@@ -52,7 +52,6 @@ const NOT_YET: &[&str] = &[
     "retexture",
     "sound",
     "store",
-    "texture_layer",
     "ui",
 ];
 
@@ -754,6 +753,14 @@ ops! {
         let done = s.things.tag_look(tag, a.value(1), a.value(2), a.value(3));
         done.map(|()| Out::Handle(Handle::CivilizationTag(tag)))
     }
+    TagLayer(s, a) {
+        let tag = a.civilization_tag()?;
+        s.things.tag_layer(tag, a.value(1), a.value(2)).map(|()| Out::Handle(Handle::CivilizationTag(tag)))
+    }
+    TextureLayer(s, a) {
+        let m = s.running().clone();
+        s.things.everyones_layer(&m, a.value(0), a.value(1)).map(|()| Out::Nil)
+    }
     Trait(s, a) {
         let name = a.text(0, "a trait's name")?;
         let m = s.running().clone();
@@ -1025,7 +1032,11 @@ fn set_up(l: Context<'_>) {
         (c"ee.civilization", &[(c"tag", function::<CivilizationTagged>())]),
         (
             c"ee.civilization_tag",
-            &[(c"replace_unit", function::<TagReplaceUnit>()), (c"look_of", function::<TagLookOf>())],
+            &[
+                (c"replace_unit", function::<TagReplaceUnit>()),
+                (c"look_of", function::<TagLookOf>()),
+                (c"texture_layer", function::<TagLayer>()),
+            ],
         ),
         (c"ee.player", &[(get, ops::PLAYER_GET)]),
         (c"ee.properties", &[(call, ops::DECLARE), (get, ops::PROPERTIES_GET), (set, ops::PROPERTIES_SET)]),
@@ -1081,6 +1092,7 @@ fn set_up(l: Context<'_>) {
     l.set_field(-2, c"rules");
     set_function(l, c"civilization_tag", function::<CivilizationTag>());
     set_function(l, c"trait", function::<Trait>());
+    set_function(l, c"texture_layer", function::<TextureLayer>());
     set_function(l, c"on", ops::ON);
     set_function(l, c"command", ops::COMMAND);
     set_function(l, c"player", ops::PLAYER);

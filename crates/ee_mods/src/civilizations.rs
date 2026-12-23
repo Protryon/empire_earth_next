@@ -9,7 +9,8 @@ use crate::table::{ModTable, Serial, Value};
 use crate::things::{Arg, Done, Key, RowRef, Things, EPOCH_GIVEN};
 use crate::upgrade_line::{technology, BUTTONS};
 use ee_data::node::{Kind, Node};
-use ee_data::traits::{tag_key, CivilizationMods, DeclaredCivilization, Look, LookModel, Replacement, Trait};
+use ee_data::traits::{tag_key, CivilizationMods, DeclaredCivilization, LayerMode, Look, LookModel, Replacement};
+use ee_data::traits::{TextureLayer, Trait};
 use std::collections::BTreeMap;
 use std::fs;
 
@@ -28,6 +29,8 @@ pub struct Declarations {
     traits: Vec<Declared>,
     tags: Vec<(String, String)>,
     civilizations: Vec<Civilization>,
+    /// The texture layers of every player, each with its mod's folder.
+    layers: Vec<(String, Laid)>,
     /// The premade civilizations scripts have a handle of, by their files' names.
     named: Vec<String>,
 }
@@ -41,12 +44,23 @@ struct Declared {
     tags: Vec<String>,
     replacements: Vec<(RowRef, RowRef)>,
     looks: Vec<Drawn>,
+    layers: Vec<Laid>,
 }
 
 #[derive(Clone, Debug)]
 struct Drawn {
     unit: RowRef,
     model: RowRef,
+    epochs: Epochs,
+}
+
+/// A texture layer, its units and epochs by their rows.
+#[derive(Clone, Debug)]
+pub struct Laid {
+    name: String,
+    mode: LayerMode,
+    color: Option<[u8; 3]>,
+    units: Vec<RowRef>,
     epochs: Epochs,
 }
 
@@ -112,6 +126,42 @@ fn table<'a>(value: &'a Arg, what: &str) -> Done<&'a [(Key, Arg)]> {
     } else {
         Err(format!("{what} is a table"))
     }
+}
+
+/// The entries `name = value`.
+fn named(value: &Arg) -> impl Iterator<Item = (&str, &Arg)> {
+    let entries = if let Arg::Table(entries) = value { &entries[..] } else { &[] };
+    entries.iter().filter_map(|(key, value)| if let Key::Name(key) = key { Some((key.as_str(), value)) } else { None })
+}
+
+const EPOCH_FIELDS: [&str; 3] = ["from", "to", "ages"];
+
+/// A texture layer's name: that of its folder in `Data/Layers`, in lower case.
+pub fn layer_name(value: &Arg, what: &str) -> Done<String> {
+    let is_name = |n: &String| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    let name = value.text().filter(is_name).map(|name| name.to_ascii_lowercase());
+    name.ok_or_else(|| {
+        format!("{what}: a texture layer is named by its folder in Data/Layers: letters, digits, _ and -")
+    })
+}
+
+/// `"#8d5524"`, `"8d5524"` or `{ 141, 85, 36 }`
+fn color_of(value: &Arg, what: &str) -> Done<[u8; 3]> {
+    let of_text = |text: String| {
+        let digits = text.strip_prefix('#').unwrap_or(&text);
+        let is_color = digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit());
+        let [_, red, green, blue] = u32::from_str_radix(digits, 16).ok().filter(|_| is_color)?.to_be_bytes();
+        Some([red, green, blue])
+    };
+    let part = |value: &Arg| match value {
+        Arg::Number(n) if n.trunc() == *n && (0.0..=255.0).contains(n) => Some(*n as u8),
+        _ => None,
+    };
+    let color = match (value, &places(value)[..]) {
+        (Arg::Table(_), &[red, green, blue]) => part(red).zip(part(green)).zip(part(blue)).map(|((r, g), b)| [r, g, b]),
+        _ => value.text().and_then(of_text),
+    };
+    color.ok_or_else(|| format!("{what}: a colour is \"#rrggbb\" or {{ red, green, blue }}, each 0 to 255"))
 }
 
 /// A field, or a list of such: the lists' own entries are lists.
@@ -269,6 +319,7 @@ impl Things {
             tags: Vec::new(),
             replacements: Vec::new(),
             looks: Vec::new(),
+            layers: Vec::new(),
         };
         for (key, value) in table(options, &format!("{what}: what the trait does"))? {
             let Key::Name(key) = key else { return Err(format!("{what}: an entry is name = value")) };
@@ -295,7 +346,16 @@ impl Things {
                         self.look(&mut made, unit, model, look, &what)?;
                     }
                 }
-                _ => return Err(format!("{what}: a trait has no {key} (tags, replace_unit, look_of)")),
+                "texture_layers" => {
+                    let what = format!("{what}: texture_layers");
+                    for layer in one_or_more(value) {
+                        let name = places(layer).first().copied().unwrap_or(&Arg::Nil);
+                        made.layers.push(self.layer(name, layer, &what)?);
+                    }
+                }
+                _ => {
+                    return Err(format!("{what}: a trait has no {key} (tags, replace_unit, look_of, texture_layers)"));
+                }
             }
         }
         self.declared.traits.push(made);
@@ -318,6 +378,7 @@ impl Things {
             tags: vec![key],
             replacements: Vec::new(),
             looks: Vec::new(),
+            layers: Vec::new(),
         });
         Ok(TagTrait(self.declared.traits.len() - 1))
     }
@@ -335,6 +396,20 @@ impl Things {
         let mut changed = self.declared.traits[at].clone();
         self.look(&mut changed, unit, model, options, "civilization_tag:look_of(unit, look, { from = epoch })")?;
         self.declared.traits[at] = changed;
+        Ok(())
+    }
+
+    /// `tag:texture_layer("skin", { color = "#8d5524" })`
+    pub fn tag_layer(&mut self, TagTrait(at): TagTrait, name: &Arg, options: &Arg) -> Done<()> {
+        let layer = self.layer(name, options, "civilization_tag:texture_layer(name, { color = ... })")?;
+        self.declared.traits[at].layers.push(layer);
+        Ok(())
+    }
+
+    /// `ee.texture_layer("skin", { color = "#8d5524" })`: for every player. A cosmetic mod may.
+    pub fn everyones_layer(&mut self, m: &Mod, name: &Arg, options: &Arg) -> Done<()> {
+        let layer = self.layer(name, options, "ee.texture_layer(name, { color = ... })")?;
+        self.declared.layers.push((m.folder.clone(), layer));
         Ok(())
     }
 
@@ -375,30 +450,91 @@ impl Things {
         if unit == model {
             return Err(format!("{what}: a unit drawn as itself"));
         }
-        let mut listed = None;
-        for (key, value) in if let Arg::Table(entries) = options { &entries[..] } else { &[] } {
-            match key {
-                Key::Name(key) if key == "from" || key == "to" => {}
-                Key::Name(key) if key == "ages" => {
-                    let ages: Done<Vec<Serial>> =
-                        places(value).into_iter().map(|age| self.epoch_serial(age, what)).collect();
-                    listed = Some(ages?);
-                }
-                Key::Name(key) => return Err(format!("{what}: a look has no {key} (from, to, ages)")),
-                _ => {}
+        for (key, _) in named(options) {
+            if !EPOCH_FIELDS.contains(&key) {
+                return Err(format!("{what}: a look has no {key} (from, to, ages)"));
             }
         }
-        let (from, to) = (self.age(options, "from", what)?, self.age(options, "to", what)?);
-        let epochs = match listed {
-            Some(ages) if ages.is_empty() => return Err(format!("{what}: ages is a list of epochs")),
-            Some(_) if from.is_some() || to.is_some() => {
-                return Err(format!("{what}: a look has ages, or from and to, not both"));
-            }
-            Some(ages) => Epochs::Listed(ages),
-            None => Epochs::Range(from, to),
-        };
+        let epochs = self.epochs_of(options, "a look", what)?;
         into.looks.push(Drawn { unit, model, epochs });
         Ok(())
+    }
+
+    /// The epochs of a declaration: its `from` and `to`, or its `ages`.
+    fn epochs_of(&mut self, options: &Arg, of: &str, what: &str) -> Done<Epochs> {
+        let (from, to) = (self.age(options, "from", what)?, self.age(options, "to", what)?);
+        let Some((_, listed)) = named(options).find(|(key, _)| *key == "ages") else {
+            return Ok(Epochs::Range(from, to));
+        };
+        let ages: Done<Vec<Serial>> = places(listed).into_iter().map(|age| self.epoch_serial(age, what)).collect();
+        match ages? {
+            ages if ages.is_empty() => Err(format!("{what}: ages is a list of epochs")),
+            _ if from.is_some() || to.is_some() => Err(format!("{what}: {of} has ages, or from and to, not both")),
+            ages => Ok(Epochs::Listed(ages)),
+        }
+    }
+
+    /// A texture layer: `{ color = "#8d5524", mode = "tone", units = { ... }, from = epoch }`, all of it optional.
+    pub fn layer(&mut self, name: &Arg, options: &Arg, what: &str) -> Done<Laid> {
+        let name = layer_name(name, what)?;
+        let entries = if *options == Arg::Nil { &[] } else { table(options, &format!("{what}: a texture layer"))? };
+        let (mut mode, mut color, mut units) = (None, None, Vec::new());
+        for (key, value) in entries {
+            // (in a trait the layer's name is the first entry)
+            let Key::Name(key) = key else {
+                if *key == Key::Place(1) && value.text().is_some() {
+                    continue;
+                }
+                return Err(format!("{what}: a texture layer's name is its first entry, the rest are name = value"));
+            };
+            match key.as_str() {
+                "color" | "colour" => color = Some(color_of(value, what)?),
+                "mode" => {
+                    let word = value.text().unwrap_or_default();
+                    let found = LayerMode::ALL.into_iter().find(|m| m.word() == word);
+                    mode = Some(found.ok_or_else(|| {
+                        let words = LayerMode::ALL.map(LayerMode::word).join(", ");
+                        format!("{what}: a texture layer's mode is one of {words}")
+                    })?);
+                }
+                "units" => {
+                    table(value, &format!("{what}: units"))?;
+                    let rows = places(value).into_iter().map(|unit| self.named_row(self::units(), unit, what));
+                    units = rows.collect::<Done<_>>()?;
+                    if units.is_empty() {
+                        return Err(format!("{what}: units is a list of units (without it the layer is for all)"));
+                    }
+                }
+                key if EPOCH_FIELDS.contains(&key) => {}
+                _ => {
+                    let fields = "color, mode, units, from, to, ages";
+                    return Err(format!("{what}: a texture layer has no {key} ({fields})"));
+                }
+            }
+        }
+        // (its epochs are counted in the tree when the mods have run)
+        self.db.open(TECH_TREE)?;
+        let mode = mode.unwrap_or(if color.is_some() { LayerMode::Recolor } else { LayerMode::Paint });
+        if mode.needs_color() && color.is_none() {
+            return Err(format!("{what}: a texture layer with the mode {} has a colour", mode.word()));
+        }
+        let mut place = |key: &str| {
+            let given = named(options).find(|(name, _)| *name == key);
+            given.and_then(|(_, epoch)| self.epoch_number(epoch))
+        };
+        if place("from").zip(place("to")).is_some_and(|(from, to)| to < from) {
+            return Err(format!("{what}: to is an epoch before from"));
+        }
+        let epochs = self.epochs_of(options, "a texture layer", what)?;
+        Ok(Laid { name, mode, color, units, epochs })
+    }
+
+    /// The layer in the numbers of the game a handler runs in.
+    pub fn layer_in_numbers(&mut self, layer: &Laid) -> Done<Option<TextureLayer>> {
+        for name in [UNITS, TECH_TREE] {
+            self.db.open(name)?;
+        }
+        Ok(numbered(&self.db, layer))
     }
 
     fn epoch_serial(&mut self, value: &Arg, what: &str) -> Done<Serial> {
@@ -568,13 +704,9 @@ pub fn resolve(
     civilizations: Resolved,
     log: &mut Vec<String>,
 ) -> CivilizationMods {
-    let number = |table: &str, row: Serial, field: &str| {
-        let t = db.tables.get(table)?;
-        t.find_serial(row).map(|row| t.number(row, field))
-    };
-    let unit = |row: RowRef| number(UNITS, row.serial, "mUnitType").map(|n| n as i32);
-    let epoch = |row: Serial| number(TECH_TREE, row, "mID").map(|n| n as i32);
-    let last = db.tables.get(TECH_TREE).map_or(0, |t| t.epochs().count() as i32 - 1);
+    let unit = |row: RowRef| number_in(db, UNITS, row.serial, "mUnitType");
+    let epoch = |row: Serial| number_in(db, TECH_TREE, row, "mID");
+    let last = last_epoch(db);
     let mut lost = |of: &Declared, what: &str| {
         log.push(format!("{}: its trait \"{}\": {what} is not there any more, left out", of.owner, of.name));
     };
@@ -601,22 +733,16 @@ pub fn resolve(
                 let place = db.tables.get(GRAPHICS).and_then(|t| t.find_serial(look.model.serial));
                 place.map(|at| LookModel::Graphic(at as i32))
             };
-            let epochs: Vec<i32> = match &look.epochs {
-                Epochs::Listed(rows) => {
-                    let mut places: Vec<i32> = rows.iter().filter_map(|row| epoch(*row)).collect();
-                    places.sort();
-                    places.dedup();
-                    places
-                }
-                // (from an epoch that was left out on is never, and up to one is to the end)
-                Epochs::Range(from, to) => match from.map(epoch) {
-                    Some(None) => Vec::new(),
-                    from => (from.flatten().unwrap_or(0)..=to.and_then(epoch).unwrap_or(last)).collect(),
-                },
-            };
+            let epochs = epoch_places(db, &look.epochs);
             match unit(look.unit).zip(model) {
                 Some((unit, model)) => made.looks.push(Look { unit, model, epochs, button }),
                 None => lost(t, "a unit it draws"),
+            }
+        }
+        for layer in &t.layers {
+            match numbered(db, layer) {
+                Some(layer) => made.layers.push(layer),
+                None => lost(t, "each unit of a texture layer"),
             }
         }
         traits.push(made);
@@ -639,6 +765,61 @@ pub fn resolve(
     });
     let declared_civilizations = added.collect();
     CivilizationMods { traits, tags: declared.tags.clone(), declared: declared_civilizations, premades: Vec::new() }
+}
+
+fn number_in(db: &Database, table: &str, row: Serial, field: &str) -> Option<i32> {
+    let t = db.tables.get(table)?;
+    t.find_serial(row).map(|row| t.number(row, field) as i32)
+}
+
+fn last_epoch(db: &Database) -> i32 {
+    db.tables.get(TECH_TREE).map_or(0, |t| t.epochs().count() as i32 - 1)
+}
+
+/// The epochs by their places, in order.
+fn epoch_places(db: &Database, epochs: &Epochs) -> Vec<i32> {
+    let epoch = |row: Serial| number_in(db, TECH_TREE, row, "mID");
+    match epochs {
+        Epochs::Listed(rows) => {
+            let mut places: Vec<i32> = rows.iter().filter_map(|row| epoch(*row)).collect();
+            places.sort();
+            places.dedup();
+            places
+        }
+        // (from an epoch that was left out on is never, and up to one is to the end)
+        Epochs::Range(from, to) => match from.map(epoch) {
+            Some(None) => Vec::new(),
+            from => (from.flatten().unwrap_or(0)..=to.and_then(epoch).unwrap_or(last_epoch(db))).collect(),
+        },
+    }
+}
+
+/// None when it is for units and none of them is there any more.
+fn numbered(db: &Database, layer: &Laid) -> Option<TextureLayer> {
+    let units: Vec<i32> =
+        layer.units.iter().filter_map(|unit| number_in(db, UNITS, unit.serial, "mUnitType")).collect();
+    (layer.units.is_empty() || !units.is_empty()).then(|| TextureLayer {
+        name: layer.name.clone(),
+        mode: layer.mode,
+        color: layer.color,
+        units,
+        epochs: epoch_places(db, &layer.epochs),
+    })
+}
+
+/// The layers of every player, in the numbers of the tables as they were written.
+pub fn resolve_layers(db: &Database, declared: &Declarations, log: &mut Vec<String>) -> Vec<TextureLayer> {
+    let mut layers = Vec::new();
+    for (owner, layer) in &declared.layers {
+        match numbered(db, layer) {
+            Some(layer) => layers.push(layer),
+            None => log.push(format!(
+                "{owner}: its texture layer {}: none of its units is there any more, left out",
+                layer.name
+            )),
+        }
+    }
+    layers
 }
 
 /// The sum by which the game knows a premade civilization's file: its upgrades' count and numbers and its letters.

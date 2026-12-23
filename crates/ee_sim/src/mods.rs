@@ -15,6 +15,7 @@ use crate::units::save_prim::SaveIo;
 use crate::world::Player;
 use crate::World;
 use ee_data::mod_events::{EventSet, Property, PropertyOf, ScriptValue, SimEvent};
+use ee_data::traits::{layers_of, ChosenLayer, LayerMode, TextureLayer};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -44,11 +45,13 @@ pub struct Given {
     /// Traits, by their names among all mods'.
     pub traits: Vec<String>,
     pub replacements: Vec<ReplacedUnit>,
+    /// The texture layers chosen for the player, one for each name. Only the drawing reads them.
+    pub layers: Vec<ChosenLayer>,
 }
 
 impl Given {
     pub fn is_empty(&self) -> bool {
-        self.tags.is_empty() && self.traits.is_empty() && self.replacements.is_empty()
+        self.tags.is_empty() && self.traits.is_empty() && self.replacements.is_empty() && self.layers.is_empty()
     }
 }
 
@@ -186,7 +189,11 @@ impl ModState {
                 hash = add(add(hash, text.as_bytes()), &[0xff]);
             }
             let units = given.replacements.iter().flat_map(|r| [r.old, r.new]);
-            units.fold(hash, |h, unit| add(h, &unit.to_le_bytes()))
+            let hash = units.fold(hash, |h, unit| add(h, &unit.to_le_bytes()));
+            given.layers.iter().fold(hash, |h, layer| {
+                let words = layer_words(layer).into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
+                add(add(h, layer.name.as_bytes()), &words)
+            })
         });
         values.chain(given).fold(0, u32::wrapping_add)
     }
@@ -228,6 +235,46 @@ fn read_value((kind, bits): (u32, u64)) -> ScriptValue {
         3 => ScriptValue::YesNo(bits != 0),
         _ => ScriptValue::Nil,
     }
+}
+
+/// No layer of the name, in the place of a mode.
+const NO_LAYER: u32 = u32::MAX;
+/// In the place of a colour.
+const NO_COLOR: u32 = u32::MAX;
+
+/// A chosen layer past its name: the mode, the colour, the units and the epochs, each list after its length.
+fn layer_words(chosen: &ChosenLayer) -> Vec<u32> {
+    let Some(layer) = &chosen.laid else { return vec![NO_LAYER] };
+    let mode = LayerMode::ALL.iter().position(|m| *m == layer.mode).map_or(NO_LAYER, |at| at as u32);
+    let color = layer.color.map_or(NO_COLOR, |[red, green, blue]| u32::from_be_bytes([0, red, green, blue]));
+    let mut words = vec![mode, color];
+    for list in [&layer.units, &layer.epochs] {
+        words.push(list.len() as u32);
+        words.extend(list.iter().map(|&n| n as u32));
+    }
+    words
+}
+
+fn read_layer<F: SaveIo + ?Sized>(file: &mut F) -> Result<ChosenLayer, i32> {
+    let name = read_text(file)?;
+    let mode = read_word(file)?;
+    if mode == NO_LAYER {
+        return Ok(ChosenLayer { name, laid: None });
+    }
+    let mode = LayerMode::ALL.get(mode as usize).copied().ok_or(BAD)?;
+    let color = Some(read_word(file)?).filter(|&word| word != NO_COLOR).map(|word| {
+        let [_, red, green, blue] = word.to_be_bytes();
+        [red, green, blue]
+    });
+    let mut lists = [Vec::new(), Vec::new()];
+    for list in &mut lists {
+        for _ in 0..read_word(file)? {
+            list.push(read_word(file)? as i32);
+        }
+    }
+    let [units, epochs] = lists;
+    let laid = Some(TextureLayer { name: name.clone(), mode, color, units, epochs });
+    Ok(ChosenLayer { name, laid })
 }
 
 fn whole(n: impl Into<i64>) -> ScriptValue {
@@ -316,6 +363,23 @@ impl World {
     /// The tags of a player's civilization, and what mods' handlers gave the player.
     pub fn mod_tags(&self, player: &Player) -> Vec<String> {
         crate::tech::traits::tags_of(&self.data.civilizations, player, self.given_to(player))
+    }
+
+    /// The texture layers a player has now, in the order they are laid: what handlers chose, its traits', then
+    /// `everyone`'s. For the drawing.
+    pub fn texture_layers<'a>(&'a self, player: &Player, everyone: &'a [TextureLayer]) -> Vec<&'a TextureLayer> {
+        let given = self.given_to(player);
+        let traits = crate::tech::traits::traits_of(&self.data.civilizations, player, given);
+        let chosen = given.map_or(&[][..], |g| &g.layers);
+        let tree = crate::tech::nodes::active_tree(self, player.handle());
+        let Some(tree) = tree else { return Vec::new() };
+        layers_of(self.tech().tree_fields(tree).mCurrentEpoch, chosen, &traits, everyone)
+    }
+
+    /// Whether any player may have a texture layer of its own.
+    pub fn has_texture_layers(&self) -> bool {
+        self.data.civilizations.traits.iter().any(|t| !t.layers.is_empty())
+            || self.mods.given.values().any(|given| !given.layers.is_empty())
     }
 
     /// The node of a player's technology; none for an epoch.
@@ -440,6 +504,11 @@ impl SavedMods {
                 done(file.write_long(r.old))?;
                 done(file.write_long(r.new))?;
             }
+            write_count(file, given.layers.len())?;
+            for layer in &given.layers {
+                write_text(file, &layer.name)?;
+                layer_words(layer).into_iter().try_for_each(|word| done(file.write_ulong(word)))?;
+            }
         }
         Ok(())
     }
@@ -468,6 +537,9 @@ impl SavedMods {
             for _ in 0..read_word(file)? {
                 let (old, new) = (read_word(file)? as i32, read_word(file)? as i32);
                 given.replacements.push(ReplacedUnit { old, new });
+            }
+            for _ in 0..read_word(file)? {
+                given.layers.push(read_layer(file)?);
             }
             state.given.push((player, given));
         }

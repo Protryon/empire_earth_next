@@ -45,7 +45,7 @@ pub use computers::Computers;
 use database::Database;
 pub use database::Source;
 use ee_data::mod_events::{EventSet, Property};
-use ee_data::traits::CivilizationMods;
+use ee_data::traits::{CivilizationMods, TextureLayer};
 pub use emit::Texts;
 pub use game::{Change, Game, GameKind, PlayerFacts, PlayerNumber, Resource, TechnologyFacts};
 pub use handlers::{Handlers, Scripts};
@@ -59,7 +59,7 @@ use things::Things;
 /// What mods may rely on: the names of `ee`, of the kinds and their fields, of rows, strings, rules and events. The
 /// second number goes up when something is added, the first when something is taken away or means another thing
 /// (`eedata.py modnames` keeps the names of the data; docs/MODS.md "The API's version").
-pub const API_VERSION: &str = "1.0";
+pub const API_VERSION: &str = "1.1";
 /// The state of OpenEE64's own API that this one follows: its `develop` branch.
 pub const API_FOLLOWS: &str = "OpenEE64 3bbb546d, 2026-12-18";
 
@@ -101,6 +101,8 @@ pub struct Loaded {
     pub strings: Vec<ModString>,
     /// What the mods say of civilizations.
     pub civilizations: CivilizationMods,
+    /// The texture layers of every player.
+    pub layers: Vec<TextureLayer>,
     /// The scripts, for the games to come: None when no mod has a handler, a command or a property.
     pub scripts: Option<Scripts>,
     /// What the mods keep in a game, in the order that a [`Game`] knows them by.
@@ -212,6 +214,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
     let texts = Arc::new(emit::emit(&mut db)?);
     emit::verify(&db, base, &texts)?;
     let civilizations = civilizations::resolve(&db, &declared, added, &mut log);
+    let layers = civilizations::resolve_layers(&db, &declared, &mut log);
     for name in texts.keys() {
         log.push(format!("table {name}: written by the mods"));
     }
@@ -237,7 +240,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         events,
         commands,
     });
-    Ok(Loaded { texts, strings: given, civilizations, scripts, properties, running, found, left_out, log })
+    Ok(Loaded { texts, strings: given, civilizations, layers, scripts, properties, running, found, left_out, log })
 }
 
 /// The properties' order: the same on every machine, whatever order the scripts declare them in.

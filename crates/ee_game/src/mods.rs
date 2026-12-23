@@ -12,7 +12,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use ee_base::plat_core::config;
 use ee_base::util::strings;
 use ee_data::mod_events::Property;
-use ee_data::traits::CivilizationMods;
+use ee_data::traits::{CivilizationMods, TextureLayer};
 use ee_mods::manifest::{self, Mod};
 
 pub(crate) mod running;
@@ -28,6 +28,8 @@ pub struct ActiveMods {
     pub simulation: Vec<String>,
     /// What they say of civilizations.
     pub civilizations: CivilizationMods,
+    /// The texture layers they lay for every player: a cosmetic mod may, so the players' may differ.
+    pub layers: Vec<TextureLayer>,
     /// Sums those mods, the tables and civilizations they changed and every mod's models (the simulation reads a model's size and tag
     /// points): every player of a game needs the same.
     pub checksum: u32,
@@ -188,6 +190,7 @@ impl ActiveMods {
             computers,
             media: media.iter().map(|m| m.folder.clone()).collect(),
             civilizations: loaded.civilizations,
+            layers: loaded.layers,
             properties: loaded.properties.into(),
             scripts: loaded.scripts,
             texts,
