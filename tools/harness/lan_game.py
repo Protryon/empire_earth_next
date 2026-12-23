@@ -168,6 +168,17 @@ class End(fixture_game.Game):
         time.sleep(0.5)   # the click's message runs at the next frame, its action at the next lobby pass
         return form
 
+    def ichoose(self, key, index, what):
+        """Opens the drop-down list of the iced combo box `key` and clicks its entry `index`: the list opens under the
+        box, each entry as high as the box, and must fit there. Its entries have no widgets of their own."""
+        self.iclick(key, what)
+        st = self.state()
+        x, y, w, h = next(widget['rect'] for widget in st['iced'].values() if widget['key'] == key)
+        at = f'{int(x + w / 2)} {int(y + h + 1 + round(h) * (index + 0.5))}'
+        self.iced_verdict(self.command(f'lclick {st["form"]} {at}'), 'clicked', what)
+        self.note(f'ICED {what}: entry {index} of {key} clicked')
+        time.sleep(1)   # the press comes after 300 ms, the release after 200 ms more
+
     def itype(self, key, text, what):
         """Focuses the iced input `key`, clears it and types `text`."""
         form = self.iclick(key, what)
@@ -808,7 +819,7 @@ def choose_saved_game(host, path):
     """The staging room's Game Type: Saved Game, which lists the stage's saved games (sorted as here), the row of
     `path`, Load. -> the rows."""
     rows = sorted((p.name for p in path.parent.iterdir() if p.suffix.lower() == '.ees'), key=str.lower)
-    host.iclick('ws_game_mode', 'Game Type: Saved Game')
+    host.ichoose('ws_game_mode', 1, 'Game Type: Saved Game')
     host.iclick(f'lobby_file_row_{rows.index(path.name)}', f'the saved game {path.stem}')
     host.iclick('lobby_file_load', 'Load')
     return rows
@@ -1017,6 +1028,7 @@ def exercise_lan(a, info=None):
     finally:
         for g in ends:
             g.stop()
+        fixture_driver.fail_on_exit(summary, ends)
         try:
             summary['game_logs'] = [str(p) for p in (fixture_game.STAGE / 'Logs').glob('game-*.log')]
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)

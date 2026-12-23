@@ -720,7 +720,7 @@ mod walls {
         sim_world: &mut crate::World,
     ) {
         let units: Vec<u64> = units.iter().map(|unit| unit.raw_u64()).collect();
-        uu::make_wall_junctions(&mut Session(owner), &units, placed, PlayerHandle::opt_u64(player), map, sim_world)
+        uu::make_wall_junctions(&mut Session(owner), &units, placed, player, map, sim_world)
     }
     pub fn shape_wall(
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -729,7 +729,7 @@ mod walls {
         piece: (Tile, i32),
         sim_world: &mut crate::World,
     ) {
-        crate::units::uu_ffi::shape_wall_in(owner, UnitHandle::opt_u64(complex), map, piece, sim_world);
+        crate::units::uu_ffi::shape_wall_in(owner, complex, map, piece, sim_world);
     }
 }
 

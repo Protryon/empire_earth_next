@@ -1822,7 +1822,7 @@ shims! {
     fn ug_server_lost_after_loading() -> bool = ui14a_direct::ug_server_lost_after_loading;
     fn ug_lobby_open() -> bool = crate::lobby::entry::lobby_open;
     @sim_world: &mut ee_sim::World; fn ug_create_editor() = cpp_direct::ug_create_editor;
-    @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_load_scendefault() -> i64 = ui15a_direct::ug_load_scendefault;
+    @world: &mut crate::sim_world::ReleasedWorld<'_>; @world_cell: &'static crate::sim_world::WorldCell; fn ug_load_scendefault() -> i64 = ui15a_direct::ug_load_scendefault;
     fn ug_stop_one_shots() = uit_sound::ug_stop_one_shots;
     fn ug_graphics_paused() -> bool = uit_direct::ug_graphics_paused;
     @sim_world: &ee_sim::World; fn ug_can_buy_civ() -> bool = uit_world::ug_can_buy_civ;
@@ -1834,7 +1834,7 @@ shims! {
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_max_players() = crate::ui_runtime::ui_game_ffi::max_players;
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_world_clear() = crate::ui_runtime::ui_game_ffi::world_clear;
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_state_clear() = crate::ui_runtime::ui_game_ffi::state_clear;
-    @world_cell: &crate::sim_world::WorldCell; fn ug_wait_for_preload() = crate::ui_runtime::ui_game_ffi::wait_for_preload;
+    @world_cell: &crate::sim_world::WorldCell; @world: &mut crate::sim_world::ReleasedWorld<'_>; fn ug_wait_for_preload() = crate::ui_runtime::ui_game_ffi::wait_for_preload;
     @world_cell: &crate::sim_world::WorldCell; fn ug_unload_media() = crate::ui_runtime::ui_game_ffi::unload_media;
     @sim_world: &mut ee_sim::World; fn ug_actions_clear(queue: u32) = crate::commands::runtime::clear;
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_edit_civilization() = crate::ui_runtime::ui_game_ffi::edit_civilization;

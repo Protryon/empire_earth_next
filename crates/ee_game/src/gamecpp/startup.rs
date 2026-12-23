@@ -12,6 +12,7 @@
 
 use super::database;
 use crate::civilization::civ_manager_obj::CivFile;
+use crate::sim_world::ReleasedWorld;
 use ee_base::fs::FileHandle;
 use std::ffi::CStr;
 
@@ -229,7 +230,7 @@ fn render_states(graphics: &ee_render::renderer::system::Graphics) {
 }
 
 /// Waits for the graphics thread to pause after asking it to.
-fn pause_graphics() {
+pub(crate) fn pause_graphics() {
     super::gfx_resume_pause(false);
     let mut started = crate::rts::graphics::is_paused();
     while !started {
@@ -528,26 +529,23 @@ pub fn stop_sounds() {
 }
 
 /// EEClearGame: graphics and physics paused, the scene released, the communications deleted, the world and the
-/// game state cleared under the world lock.
-pub fn clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+/// game state cleared. The graphics, the last tick, the loader and the network may each need the World to finish.
+pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut ReleasedWorld<'_>) {
     pause_graphics();
     stop_physics_timer(owner);
-    // The queue barrier below cannot wait on a second world writer.
-    super::render_object::release_scene(owner, sim_world);
+    // What this edit asks of the loader goes ahead of the barrier.
+    world.command(|sim_world| super::render_object::release_scene(owner, sim_world));
     super::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
-    // What this edit has asked of the loader goes ahead of the barrier.
-    (owner as &dyn ee_sim::world::game_hooks::GameWorld).flush_outputs_in(sim_world);
-    crate::preload::ee_preload_wait_for_queue(&owner.preload);
+    crate::preload::ee_preload_wait_for_queue(&owner.preload, world);
     if super::net::present() {
         super::comm_delete(true);
     }
-    let w = crate::gamecpp::records::world_handle(&sim_world.shared);
-    crate::gamecpp::app_direct::world_write_lock(w, true);
-    super::world::clear_g_world(owner, sim_world);
-    crate::gamecpp::sim_calls::game_state_clear(owner, sim_world);
-    owner.physics().init(sim_world);
-    sim_world.world_record.mGameScreenActive = false;
-    crate::gamecpp::app_direct::world_write_lock(w, false);
+    world.command(|sim_world| {
+        super::world::clear_g_world(owner, sim_world);
+        crate::gamecpp::sim_calls::game_state_clear(owner, sim_world);
+        owner.physics().init(sim_world);
+        sim_world.world_record.mGameScreenActive = false;
+    });
 }
 
 /// EEInitializePart2: the game threads and the saved game's persistent sections.
@@ -605,8 +603,8 @@ fn shut_down_physics(quit_thread: impl FnOnce(), detach: impl FnOnce(), delete: 
 /// data preloading and graphics threads shut down and deleted, the music manager and the user
 /// interface deleted.
 ///
-/// The physics thread takes the world writer to read its quit message, so the wait for it runs before this thread
-/// takes the writer (holding it there deadlocked Quit Game); the deletions then run under the writer.
+/// Each of these threads may need the World before it reads its quit message, so no wait for one holds it (holding it
+/// deadlocked Quit Game); only the deletions do.
 pub fn shut_down_workers(
     owner: &'static crate::sim_world::WorldCell,
     preload: &crate::preload_queue::PreloadQueue,
@@ -624,27 +622,27 @@ pub fn shut_down_workers(
             done.wait();
         },
         || owner.detach_physics(&retiring),
-        move || owner.command(move |sim_world| stop_workers(owner, preload, physics, sim_world)),
+        move || stop_workers(owner, preload, physics, &mut ReleasedWorld::new(owner)),
     );
 }
 
-/// [`shut_down_workers`]' deletions under the world writer, after the physics thread has quit.
+/// The rest of [`shut_down_workers`], after the physics thread has quit.
 fn stop_workers(
     owner: &crate::sim_world::WorldCell,
     preload: &crate::preload_queue::PreloadQueue,
     physics: std::sync::Arc<crate::physics::EePhysicsObject>,
-    sim_world: &mut ee_sim::World,
+    world: &mut ReleasedWorld<'_>,
 ) {
-    physics.destroy(sim_world);
+    world.command(|sim_world| physics.destroy(sim_world));
     super::preload_shutdown(preload);
-    super::app_direct_ops::preload_delete(preload, sim_world);
+    world.command(|sim_world| super::app_direct_ops::preload_delete(preload, sim_world));
     #[cfg(not(test))]
     if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
         crate::rts::graphics::shutdown_direct(graphics);
     }
-    super::gfx_delete(sim_world);
+    world.command(super::gfx_delete);
     super::music_io::shutdown();
-    super::app_direct_ops::user_interface_delete(sim_world);
+    world.command(super::app_direct_ops::user_interface_delete);
     crate::gamecpp::sim_calls::picker_reset(owner);
     crate::sim_world::set_enforce_guard(owner, false);
 }

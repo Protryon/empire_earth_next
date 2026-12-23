@@ -1592,14 +1592,13 @@ pub(crate) fn ug_physics_post(message: u64, owner: &crate::sim_world::WorldCell)
 // The original fixed-capacity append had no space for an extension.
 const DEFAULT_SCENARIO: &[u8] = b"ScenDefault";
 
-/// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), true, UString("data\\Scenarios\\"))`.
+/// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), UString("data\\Scenarios\\"))`.
 pub(crate) fn ug_save_scenario(sim_world: &mut ee_sim::World) -> i64 {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
     persist_save::save_game(
         owner,
         DEFAULT_SCENARIO,
         ee_base::time::current_time() as u32,
-        true,
         b"data\\Scenarios\\",
         sim_world,
     ) as i64
@@ -1623,11 +1622,10 @@ pub(crate) fn ug_sim_run() -> bool {
 
 /// `EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\Scenarios\\"), 0)`.
 pub(crate) fn ug_load_scendefault(
-    sim_world: &mut ee_sim::World,
-    world_cell: &'static crate::sim_world::WorldCell,
+    world: &mut crate::sim_world::ReleasedWorld<'_>,
+    owner: &'static crate::sim_world::WorldCell,
 ) -> i64 {
-    persist_save::load_from_directory(DEFAULT_SCENARIO, true, true, b"data\\Scenarios\\", false, sim_world, world_cell)
-        as i64
+    persist_save::reload_from_directory(DEFAULT_SCENARIO, true, b"data\\Scenarios\\", world, owner) as i64
 }
 
 // ---- EEUserInterface.cpp's UI thread message host (uim_*)

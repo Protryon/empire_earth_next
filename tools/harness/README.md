@@ -273,7 +273,7 @@ wired; `internet_game.py` already drives these names):
   `lobby_login_password`, `lobby_login_submit`, `lobby_chat_input`, `lobby_chat_send`, `lobby_tab_game`,
   `lobby_game_refresh`, `lobby_game_host`, the create-game dialog's `lobby_create_name` / `lobby_create_ok`, a game list row `lobby_game_<i>`,
   `lobby_game_join`, the joiner's `ws_ready` (the host has none: the server waits only for the others) and the
-  host's `ws_launch`; for `--share-file`: `ws_game_mode` (Game Type), the file list's `lobby_file_row_<i>` and
+  host's `ws_launch`; for `--share-file`: `ws_game_mode` (Game Type, whose click opens a drop-down list: `ichoose` in `lan_game.py`), the file list's `lobby_file_row_<i>` and
   `lobby_file_load`, and in the game the HUD's `hud_options`, the pause menu's `save_game`, the save screen's
   `save_name` and `save`;
 - after the sign-in, the client joins a room by itself (the default room) so `room` becomes 1, as the original's

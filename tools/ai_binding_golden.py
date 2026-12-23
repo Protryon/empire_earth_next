@@ -32,6 +32,8 @@ TESTS = ROOT / "tests" / "ai_units"
 GAMES = {
     "classic-2": (2, 2700, [], {}, False),
     "classic-3": (3, 2700, [], {}, False),
+    "classic-late-2": (2, 1500, ["--engine", "classic", "--cheats", "all", "--lobby", "183=#5"], {}, False),
+    "classic-islands-2": (2, 1800, ["--engine", "classic", "--map-type", "Large Islands"], {}, False),
     "ageofai-2": (2, 2700, ["--engine", "ageofai"], {}, False),
     "ageofai-3": (3, 2700, ["--engine", "ageofai"], {}, False),
     "boom-2": (2, 1800, ["--engine", "boom"], {}, False),
@@ -43,6 +45,8 @@ GAMES = {
     "helpers-2": (2, 900, [], {"EE_AI_NEXT_SCRIPT": "helpers"}, True),
     "commands-2": (2, 400, [], {"EE_AI_NEXT_SCRIPT": "commands"}, True),
     "types-2": (2, 400, [], {"EE_AI_NEXT_SCRIPT": "types"}, True),
+    "columns-2": (2, 1800, [], {"EE_AI_NEXT_SCRIPT": "columns"}, True),
+    "powers-2": (2, 240, ["--engine", "next,classic"], {"EE_AI_NEXT_SCRIPT": "powers", "EE_AI_TEST_SPAWN": "1"}, True),
     "raid-2": (2, 400, [], {"EE_AI_NEXT_SCRIPT": "raid", "EE_AI_TEST_SPAWN": "1"}, True),
     "airwing-2": (2, 400, ["--engine", "next,classic"], {"EE_AI_NEXT_SCRIPT": "airwing", "EE_AI_TEST_SPAWN": "1"},
                   True),

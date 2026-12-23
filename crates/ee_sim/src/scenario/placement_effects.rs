@@ -760,7 +760,9 @@ mod live {
             scene.owner(),
             ([point.x, point.y], [point.x, point.y]),
             (class, owner),
-            units::uu_world::WallPlacement::Complete(&mut |u, sim_world| finish_building(scene.owner(), u, sim_world)),
+            units::uu_world::WallPlacement::Complete(&mut |u, sim_world| {
+                finish_building(scene.owner(), crate::ids::UnitHandle::opt_u64(u), sim_world)
+            }),
             true,
             &mut run.wall_pieces,
             sim_world,

@@ -444,6 +444,8 @@ struct LockCounts {
 thread_local! {
     static IN_RENDER_DRAW_PASS: Cell<bool> = const { Cell::new(false) };
     static COUNTS: Cell<LockCounts> = const { Cell::new(LockCounts { reads: 0, writing: false }) };
+    /// The edits this thread runs that were entered through the gate.
+    static GATED_EDITS: Cell<u32> = const { Cell::new(0) };
     #[cfg(test)]
     static TEST_READY: Cell<bool> = const { Cell::new(false) };
     #[cfg(test)]
@@ -602,8 +604,28 @@ pub fn write_lock() {
     COUNTS.with(|slot| slot.set(LockCounts { reads: 0, writing: true }));
 }
 
-/// Releases the exclusive write guard on [`WorldCell`] for the calling thread.
+/// Marks an edit entered with the gate held. The edit keeps the World itself locked, so letting the gate go inside it
+/// lets no other thread in: that thread passes the gate, waits for the World, and this one never gets the gate back.
+struct GatedEdit(bool);
+
+impl GatedEdit {
+    fn enter() -> Self {
+        let gated = is_locked_on_current_thread();
+        GATED_EDITS.set(GATED_EDITS.get() + u32::from(gated));
+        Self(gated)
+    }
+}
+
+impl Drop for GatedEdit {
+    fn drop(&mut self) {
+        GATED_EDITS.set(GATED_EDITS.get() - u32::from(self.0));
+    }
+}
+
+/// Releases the exclusive write guard on [`WorldCell`] for the calling thread. Never inside an edit: code that must
+/// let another thread have the World takes a [`ReleasedWorld`].
 pub fn write_unlock() {
+    assert_eq!(GATED_EDITS.get(), 0, "WorldCell::write_unlock called inside an edit of the World");
     let c = COUNTS.with(Cell::get);
     assert!(c.writing, "WorldCell::write_unlock called without matching write_lock");
     assert!(c.reads == 0, "WorldCell::write_unlock called while nested read_lock is still held");
@@ -739,7 +761,6 @@ impl WorldScope<'static> {
     }
 
     /// The gate for a thread that must not wait for its holder.
-    #[cfg(not(test))]
     pub(crate) fn try_write_guard() -> Option<Self> {
         if !is_lock_ready() || is_locked_on_current_thread() || !GATE.try_enter_write() {
             return None;
@@ -950,6 +971,7 @@ impl WorldCell {
         caller: &'static Location<'static>,
         edit: impl FnOnce(&mut World) -> R,
     ) -> (R, Option<PendingOutputs>) {
+        let _edit = GatedEdit::enter();
         let mut store = self.store().lock();
         let (result, outputs) = store.write_at(caller, |world| {
             // an edit that unwound may have left some
@@ -1734,6 +1756,14 @@ mod tests {
     fn recursive_write_lock_panics() {
         let _w = WorldScope::write_if(true);
         write_lock();
+    }
+
+    /// The thread let in by it would wait for the World itself, and this one for the gate.
+    #[test]
+    #[should_panic(expected = "write_unlock called inside an edit")]
+    fn an_edit_cannot_let_the_gate_go() {
+        let _w = WorldScope::write_if(true);
+        WorldCell::isolated().update(Location::caller(), |_| write_unlock());
     }
 
     #[test]

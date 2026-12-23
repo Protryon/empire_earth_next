@@ -2479,6 +2479,7 @@ def run(a):
         g.note(f'FAIL {e}')
     finally:
         g.stop()
+        fixture_driver.fail_on_exit(summary, [g])
         try:
             summary['game_log'] = fixture_driver.copy_game_logs(STAGE, out)
         except OSError as error:

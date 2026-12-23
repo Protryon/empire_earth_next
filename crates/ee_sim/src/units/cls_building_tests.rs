@@ -52,12 +52,12 @@ impl BuildingHost for Mock {
     fn unit(&mut self, obj: u64, _sim_world: &crate::World) -> EeUnitsUuUnit {
         let u = self.u(obj);
         EeUnitsUuUnit {
-            obj,
+            obj: crate::ids::UnitHandle::from_u64(obj),
             rts: *u.rts,
             unit: *u.unit,
             class_fields: Some(*u.class),
-            complex: obj,
-            player: u.player,
+            complex: crate::ids::UnitHandle::from_u64(obj),
+            player: crate::ids::PlayerHandle::from_u64(u.player),
             player_id: u.player_id,
             location: u.location,
             stats_max_velocity: u.max_velocity,
