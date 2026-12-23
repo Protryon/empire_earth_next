@@ -152,9 +152,9 @@ pub(super) struct Mailbox {
     /// from its first use until the UI manager goes, as the form that held it lived
     #[cfg(not(test))]
     pub(super) campaign_form: Option<crate::menu::form_managers::CampaignManager>,
-    /// the scenario intro screen's manager (its media, files and flags: `sci_form_manager`), the same way
+    /// the scenario's introduction (`with_scenario_intro`), the same way
     #[cfg(not(test))]
-    pub(super) intro_form: Option<crate::menu::form_managers::SciManager>,
+    pub(super) intro_form: Option<crate::menu::scenario_intro::ScenarioIntro>,
     /// the civilization choice's model (the UI thread's: `with_civ_choice`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) civ_choice: crate::civilization::civ_choice::CivChoice,

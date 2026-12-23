@@ -353,12 +353,15 @@ mod live {
         frame.effects.push_quad_batch(batch, verts, tex_id, state, mip_map_bias, address_mode, color_mode, alpha_mode);
     }
 
-    /// [`super::load_animated`].
+    /// [`super::load_animated`]. The headless simulation draws no model: only the renderer reads their textures.
     pub(super) fn load_animated(
         library: &ee_render::renderer::textures::TextureLibrary,
         name: &str,
         load: &EeGfxTextureLoad,
     ) -> Option<AnimatedTextureId> {
+        if ee_base::plat_core::sim::SIM_MODE.get() {
+            return None;
+        }
         let stage =
             TextureStage::from_ge(load.color_mode as u32, load.alpha_mode as u32, load.addressing, load.mip_bias);
         let request = TextureRequest {
@@ -383,7 +386,9 @@ mod live {
             .find_map(|n| ee_render::openformats::find::find_texture_in_path(path.as_deref(), n.as_bytes()).ok())
             .or_else(|| ro_views::sky_texture_png(name));
         if found.is_none() {
-            ee_render::gx::ffi::log_line(&format!("renderer: model texture {name} not found (drawn untextured)"));
+            ee_render::renderer::system::log_line(&format!(
+                "renderer: model texture {name} not found (drawn untextured)"
+            ));
         }
         found
     }

@@ -921,6 +921,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(
         let result = h.utility_result(new, sim_world);
         note.resume(sim_world).i(result.id).i(result.kind);
     }
+    sim_world.unit_converts(unit, new);
     new
 }
 

@@ -139,54 +139,45 @@ pub(crate) fn header_new(sim_world: &ee_sim::World) -> Header {
     Header::new(sim_world)
 }
 
-// The save chosen for the lobby: its header, and its file once one was found. Only the UI thread reads it.
+// The save chosen for the lobby: its header. Only the UI thread reads it.
 thread_local! {
-    static LOBBY_SAVE: std::cell::RefCell<Option<(Header, FileHandle)>> = const { std::cell::RefCell::new(None) };
+    static LOBBY_SAVE: std::cell::RefCell<Option<Header>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Keeps `header` and `file` as the lobby's save, for its options, its slots and the transfers to the clients. (The
-/// file it replaces is not freed: a transfer still running may read it.)
-pub(crate) fn lobby_keep_save(header: Header, file: FileHandle) {
+/// Keeps `header` as the lobby's save, for its options and its slots.
+pub(crate) fn lobby_keep_save(header: Header) {
     crate::ui_runtime::ui_objects::check_ui_thread("the lobby's save");
-    let replaced = LOBBY_SAVE.replace(Some((header, file)));
+    let replaced = LOBBY_SAVE.replace(Some(header));
     drop(replaced);
 }
 
 /// `f` on the lobby's save; `None` without one.
-pub(crate) fn with_lobby_save<R>(f: impl FnOnce(&Header, FileHandle) -> R) -> Option<R> {
+fn with_lobby_save<R>(f: impl FnOnce(&Header) -> R) -> Option<R> {
     crate::ui_runtime::ui_objects::check_ui_thread("the lobby's save");
-    LOBBY_SAVE.with_borrow(|save| save.as_ref().map(|(header, file)| f(header, *file)))
+    LOBBY_SAVE.with_borrow(|save| save.as_ref().map(f))
 }
 
 /// The options in the lobby's save.
 pub(crate) fn lobby_header_options() -> Option<usize> {
-    with_lobby_save(|header, _| header.options())
+    with_lobby_save(|header| header.options())
 }
 
 /// The number of players in the lobby's save; 0 without one.
 pub(crate) fn lobby_header_players() -> u32 {
-    with_lobby_save(|header, _| header.read(|f| f.mNumPlayers)).unwrap_or(0)
-}
-
-/// The lobby has a save whose file was found.
-pub(crate) fn lobby_has_file() -> bool {
-    with_lobby_save(|_, file| !file.is_null()).unwrap_or(false)
+    with_lobby_save(|header| header.read(|f| f.mNumPlayers)).unwrap_or(0)
 }
 
 #[test]
 fn the_lobby_keeps_its_last_save() {
-    assert_eq!((lobby_header_options(), lobby_header_players(), lobby_has_file()), (None, 0, false));
+    assert_eq!((lobby_header_options(), lobby_header_players()), (None, 0));
     let world = &ee_sim::World::new();
-    // no file was found: the header stays, for its options
-    let header = header_new(world);
-    let options = header.options();
-    header.edit(|f| f.mNumPlayers = 5);
-    lobby_keep_save(header, FileHandle::NULL);
-    assert_eq!((lobby_header_options(), lobby_header_players(), lobby_has_file()), (Some(options), 5, false));
-    let header = header_new(world);
-    let options = header.options();
-    lobby_keep_save(header, FileHandle::from_raw(7));
-    assert_eq!((lobby_header_options(), lobby_header_players(), lobby_has_file()), (Some(options), 3, true));
+    for players in [5, 3] {
+        let header = header_new(world);
+        let options = header.options();
+        header.edit(|f| f.mNumPlayers = players);
+        lobby_keep_save(header);
+        assert_eq!((lobby_header_options(), lobby_header_players()), (Some(options), players));
+    }
 }
 
 // ---- the game's other objects the screens make and delete (the game host's makers, gamecpp)

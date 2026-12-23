@@ -31,6 +31,8 @@ pub mod geom;
 pub mod ids;
 /// The game network message type ids for the C++ headers.
 pub mod message_ids;
+/// The running mods' handlers of the game's events, and what they keep in it.
+pub mod mods;
 /// The crate ee_netmsg before the restructure.
 pub mod netmsg;
 /// Orders the simulation may rely on: only what std documents (MODERNIZATION_PLAN G14).

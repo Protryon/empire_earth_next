@@ -1469,7 +1469,7 @@ struct NodeAvailable(crate::ids::TechNodeId);
 impl PlayerQuery for NodeAvailable {
     type Output = bool;
     fn read(self, w: &crate::World, _: Option<PlayerHandle>) -> bool {
-        w.tech().is_available(self.0)
+        w.tech_available(self.0)
     }
 }
 

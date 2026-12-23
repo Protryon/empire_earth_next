@@ -268,7 +268,7 @@ impl crate::World {
                 let attachment = match kind {
                     0xd => Attachment::Glow,
                     0x29 => Attachment::Farm,
-                    0x2e => Attachment::Particle { age: 0., last_time: self.shared.clock.saved().mGameClock, duration },
+                    0x2e => Attachment::Particle { age: 0., last_time: self.saved_physics().mGameClock, duration },
                     0x3a => Attachment::Emitter { time: 0. },
                     0x3e => Attachment::Damage { finished: false, children: Default::default() },
                     _ => return,

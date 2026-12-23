@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use crate::hud::{hud_sends, main_game::MainGameHost};
 use crate::iced_ui::nav::{HotKey, Trigger};
 use crate::menu::main_game_options::*;
-use crate::menu::menus_ffi::{control_call, ControlCall, Form};
+use crate::menu::menus_ffi::{on_model, Form};
 use crate::ui_host::{
     game_calls,
     game_cpp::{Cpp, EeScreensShimText, Ffi},
@@ -107,23 +107,23 @@ impl OptionsHost for Form {
         crate::ui_host::ui_direct::options_button_seen();
     }
     fn clear_hot_keys(&mut self) {
-        self.on_top(0, ControlCall::ClearHotKeys);
+        self.on_top(|m| m.clear_hot_keys());
     }
     fn add_hot_key(&mut self, key: u32, event: u32) {
-        self.on_top(0, ControlCall::HotKey(HotKey { key, modifier: HotKey::NO_MODIFIER, event }));
+        self.on_top(|m| m.add_hot_key(HotKey { key, modifier: HotKey::NO_MODIFIER, event }));
     }
     fn set_button_event(&mut self, button: Button, event: u32) {
-        self.on_top(button.control(), ControlCall::Trigger(Trigger::ButtonUp, event));
+        self.on_top(|m| m.set_trigger(button.control(), Trigger::ButtonUp, event));
     }
     fn show_button(&mut self, button: Button, shown: bool) {
-        self.on_top(button.control(), ControlCall::DisplayMode(shown.into()));
+        self.on_top(|m| m.set_display_mode(button.control(), shown.into()));
     }
     fn set_button_text(&mut self, button: Button, text: &[u8]) {
         // The pause menu owns its button captions even if the opener still has a toolkit form.
-        control_call(crate::iced_ui::FORM_PAUSE_MENU, button.control(), ControlCall::SetLabel(text));
+        on_model(crate::iced_ui::FORM_PAUSE_MENU, |m| m.set_label(button.control(), text));
     }
     fn set_button_help(&mut self, button: Button, id: u32) {
-        self.on_top(button.control(), ControlCall::StringId(id));
+        self.on_top(|m| m.set_string_id(button.control(), id));
     }
 
     fn ask(&mut self, text: &[u8], yes: u32) {

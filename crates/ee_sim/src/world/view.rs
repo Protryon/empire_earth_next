@@ -3,8 +3,8 @@
 //! resolved in its arena. Holding a session token alone does not extend
 //! the lifetime of a record beyond its owner's read closure.
 //!
-//! Published header values can be sampled independently of an arena.
-//! Use a borrowed world for queries that follow player or map links.
+//! The header is the game's own record of the session. The World owns it. An operation that edits the World
+//! keeps a [`Header`] and reads the records again after each edit.
 
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -16,7 +16,7 @@ use std::marker::PhantomData;
 
 use crate::app::options_fields::EeAppOptionsFields;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
-use crate::units::physics_save::{ClockObservation, EeUnitsPhysicsSaved};
+use crate::units::physics_save::EeUnitsPhysicsSaved;
 use crate::units::player_lists::PlayerList;
 use crate::units::player_objects::EeUnitsPlayerObjects;
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
@@ -54,7 +54,8 @@ pub const EE_WORLD_PLAYER_SLOTS: usize = 17;
 /// ```
 #[must_use = "hold this token while reading world views"]
 pub struct WorldRead<'w> {
-    publication: WorldPublication,
+    /// The header of the World the token was made for, if that was published.
+    header: Option<Header>,
     handles: RecordRead<'w>,
 }
 
@@ -77,11 +78,11 @@ pub struct RecordRead<'w> {
     owner: std::thread::ThreadId,
 }
 
-/// A transferable publication of a single session's headers. Mint a new
+/// Which publication an operation belongs to, if its World had one. Mint a new
 /// thread-bound read token on each callback. No player or tile is retained.
 #[derive(Clone)]
 pub(crate) struct WorldPublication {
-    records: Option<PublishedWorld>,
+    records: Option<Publication>,
 }
 
 enum ReadSession<'w> {
@@ -89,8 +90,6 @@ enum ReadSession<'w> {
     Resources(std::sync::Arc<super::game_hooks::SharedWorld>),
     /// A caller before installation can probe for a unit without creating a world.
     Uninstalled,
-    /// Raw records and publication metadata alone cannot resolve live links.
-    RecordsOnly,
     /// Pin only the arena identity. Every projection still borrows the live store.
     Live(&'w WorldStore),
     Host(&'w dyn Host),
@@ -132,13 +131,11 @@ impl<'w> RecordRead<'w> {
 }
 
 impl WorldPublication {
-    /// A replay belongs to the original header source and physics clock.
+    /// A replay belongs to the original publication.
     #[cfg(not(test))]
     pub(crate) fn matches_world(&self, world: &crate::World) -> bool {
-        match (&self.records, &world.published_rts) {
-            (Some(old), Some(current)) => {
-                old.records.same_source(&current.records) && old.clock.same_source(&current.clock)
-            }
+        match (&self.records, &world.publication) {
+            (Some(old), Some(current)) => old.same(current),
             (None, None) => true,
             _ => false,
         }
@@ -146,7 +143,7 @@ impl WorldPublication {
 
     /// The header, for an operation that edits the World between its reads.
     pub(crate) fn header(&self) -> Option<Header> {
-        self.records.as_ref().map(Header::new)
+        self.records.as_ref().map(Publication::header)
     }
 
     /// The records of this publication in the World it belongs to.
@@ -155,28 +152,33 @@ impl WorldPublication {
     }
 
     pub(crate) fn for_player(player: Option<PlayerView<'_>>) -> Self {
-        let records = player.and_then(|p| p.player().published_rts.clone());
+        let records = player.and_then(|p| p.player().publication.clone());
         Self { records }
     }
 
     pub(crate) fn from_world(world: &crate::World) -> Self {
-        Self { records: world.published_rts.clone() }
+        Self { records: world.publication.clone() }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn none() -> Self {
+        Self { records: None }
+    }
+
+    /// The publication of the World a token was made for.
+    #[cfg(not(test))]
+    pub(crate) fn of_token(token: &WorldRead<'_>, world: &crate::World) -> Self {
+        Self { records: token.header.and(world.publication.clone()) }
     }
 
     /// Bind a fresh script callback to a weak store on the current thread.
     pub(crate) fn read_for_vm(self, store: &std::rc::Weak<WorldStore>) -> WorldRead<'static> {
-        WorldRead { publication: self, handles: RecordRead::new(ReadSession::StandaloneVm(store.clone())) }
-    }
-
-    /// Sample published records on the current thread without borrowing an arena.
-    #[cfg(test)]
-    pub(crate) fn read(self) -> WorldRead<'static> {
-        WorldRead { publication: self, handles: RecordRead::new(ReadSession::RecordsOnly) }
+        WorldRead { header: self.header(), handles: RecordRead::new(ReadSession::StandaloneVm(store.clone())) }
     }
 
     #[track_caller]
     pub(crate) fn read_for(self, owner: &dyn GameWorld) -> WorldRead<'_> {
-        WorldRead { publication: self, handles: RecordRead::new(ReadSession::bind(owner)) }
+        WorldRead { header: self.header(), handles: RecordRead::new(ReadSession::bind(owner)) }
     }
 }
 
@@ -278,18 +280,12 @@ impl RecordRead<'_> {
 impl<'w> WorldRead<'w> {
     /// Preserve published records and shared resources without retaining an arena borrow.
     pub fn for_outputs(world: &crate::World) -> WorldRead<'static> {
-        WorldRead {
-            publication: WorldPublication::from_world(world),
-            handles: RecordRead::new(ReadSession::Resources(world.shared.clone())),
-        }
+        WorldRead { header: world.published(), handles: RecordRead::new(ReadSession::Resources(world.shared.clone())) }
     }
 
     /// Resolve projections directly in the caller's arena for the lifetime of this borrow.
     pub fn borrowed(world: &'w crate::World) -> Self {
-        Self {
-            publication: WorldPublication::from_world(world),
-            handles: RecordRead::new(ReadSession::Borrowed(world)),
-        }
+        Self { header: world.published(), handles: RecordRead::new(ReadSession::Borrowed(world)) }
     }
 
     /// Only for a Rust command between Lua argument parsing and returning
@@ -319,155 +315,71 @@ impl<'w> WorldRead<'w> {
             ReadSession::StandaloneVm(store) => store.upgrade()?.shared(),
             #[cfg(any(test, feature = "test-world"))]
             ReadSession::Fixture(owner) => owner.inspect(|world| world.shared.clone()),
-            ReadSession::Uninstalled | ReadSession::RecordsOnly => return None,
+            ReadSession::Uninstalled => return None,
         };
-        if self.publication.records.as_ref().is_some_and(|p| !p.clock.observes(&session.clock)) {
-            return None;
-        }
         session.effect_media_setup(resources, effect)
-    }
-
-    /// The RTS record associated with this read, if the game registered one.
-    pub fn view(&self) -> Option<WorldView<'_>> {
-        self.publication.records.as_ref().map(WorldView::at)
     }
 
     /// The header, for an operation that edits the World between its reads.
     pub fn header(&self) -> Option<Header> {
-        self.publication.header()
+        self.header
     }
 
     /// The published header of `world`, the World of this read.
     pub fn view_in<'a>(&self, world: &'a crate::World) -> Option<WorldView<'a>> {
-        self.publication.view_in(world)
+        self.header.map(|header| header.of(world))
     }
 
     /// Resolve live links only when the token directly borrows the arena.
     /// With a store-backed token use the store's read closure instead.
     pub fn arena_view(&self) -> Option<ArenaView<'_>> {
-        Some(self.view()?.in_arena(self.handles.arena()?))
+        let world = self.handles.arena()?;
+        Some(self.view_in(world)?.in_arena(world))
     }
 
-    pub(crate) fn publication(&self) -> WorldPublication {
-        self.publication.clone()
-    }
-
-    /// Attach this publication to the specified store. Header access copies
-    /// individual records. Arena operations borrow the store for each read
+    /// Read the specified store. Arena operations borrow the store for each read
     /// closure. A callback that already borrows the world can use
     /// [WorldRead::borrowed] to avoid taking a second borrow.
-    pub fn from_store(store: &'w WorldStore, records: &PublishedWorld) -> Self {
-        Self {
-            publication: WorldPublication { records: Some(records.clone()) },
-            handles: RecordRead::new(ReadSession::Live(store)),
-        }
+    pub fn from_store(store: &'w WorldStore) -> Self {
+        Self { header: Some(Header::of_session(&store.shared())), handles: RecordRead::new(ReadSession::Live(store)) }
     }
 
     /// The same for a World whose store the host does not lend.
-    pub fn from_host(host: &'w dyn Host, records: &PublishedWorld) -> Self {
-        Self {
-            publication: WorldPublication { records: Some(records.clone()) },
-            handles: RecordRead::new(ReadSession::Host(host)),
-        }
-    }
-
-    /// Read published settings before the physics worker enters the frame gate.
-    /// With no arena attached, this token cannot resolve live unit or group links.
-    pub fn records_only(records: &PublishedWorld) -> Self {
-        Self {
-            publication: WorldPublication { records: Some(records.clone()) },
-            handles: RecordRead::new(ReadSession::RecordsOnly),
-        }
+    pub fn from_host(host: &'w dyn Host) -> Self {
+        Self { header: Some(Header::of_session(host.session())), handles: RecordRead::new(ReadSession::Host(host)) }
     }
 
     /// A live session may have arena objects before an RTS world is published.
     #[track_caller]
     pub fn unpublished_for(owner: &'w dyn GameWorld) -> Self {
-        WorldPublication { records: None }.read_for(owner)
+        Self { header: None, handles: RecordRead::new(ReadSession::bind(owner)) }
     }
 
     /// Before installation, unit probes return None and no implicit world is created.
     pub fn unpublished() -> WorldRead<'static> {
-        WorldRead {
-            publication: WorldPublication { records: None },
-            handles: RecordRead::new(ReadSession::Uninstalled),
-        }
+        WorldRead { header: None, handles: RecordRead::new(ReadSession::Uninstalled) }
     }
 }
 
 #[test]
-fn publication_keeps_its_world_identity_and_reads_live_fields_on_each_callback() {
-    use super::view_tests::FakeWorld;
-    let mut first = Box::new(FakeWorld::default());
-    let mut second = Box::new(FakeWorld::default());
-    first.rts.mNumPlayers = 3;
-    second.rts.mNumPlayers = 7;
-    let publish = |game: &FakeWorld| {
-        WorldPublication { records: Some(WorldView::fixture(game).fixture_records()) }.read().publication()
-    };
-    let owner = publish(&first);
-    let other = publish(&second);
-    let count = |input: WorldPublication| input.read().view().unwrap().num_players();
-    assert_eq!(count(owner.clone()), 3);
-    assert_eq!(count(other.clone()), 7);
-    first.rts.mNumPlayers = 5;
-    owner.records.as_ref().unwrap().records.replace_standalone_rts(first.rts);
-    fn transferable<T: Send + Sync>() {}
-    transferable::<PublishedWorld>();
-    transferable::<WorldPublication>();
-    assert_eq!(std::thread::spawn(move || count(owner)).join().unwrap(), 5);
-    assert_eq!(count(other), 7);
-}
-
-#[test]
-fn retained_header_does_not_extend_the_clock_lifetime() {
+fn a_header_shows_the_clock_of_its_world_while_a_worker_is_registered() {
     let header = super::view_tests::FakeWorld::default();
-    let mut session = crate::World::new();
-    let clock = std::sync::Arc::downgrade(&session.shared.clock);
-    session.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 83, ..session.shared.clock.saved() });
-    let publication = PublishedWorld::new(WorldView::fixture(&header).fixture_records().records, &session.shared);
-    let token = WorldRead::records_only(&publication);
-    let view = token.view().unwrap();
-    assert!(view.physics().is_none());
-    session.publish_clock();
-    assert_eq!(view.game_time(), 83);
-    drop(session);
-    assert!(clock.upgrade().is_none());
-    assert!(view.physics().is_none());
-    assert_eq!(view.game_time(), 0);
-}
-
-#[test]
-fn retained_views_follow_only_their_own_live_physics_clock() {
-    let first = super::view_tests::FakeWorld::default();
-    let other = super::view_tests::FakeWorld::default();
-    let mut owner = crate::World::new();
-    let records = PublishedWorld::new(WorldView::fixture(&first).fixture_records().records, &owner.shared);
-    let clock = owner.shared.clock.clone();
-    owner.published_rts = Some(records);
-    let publication = WorldPublication::from_world(&owner);
-    let token = publication.clone().read();
-    let view = token.view().unwrap();
-    owner.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 35, ..owner.shared.clock.saved() });
-    assert!(view.physics().is_none());
-    assert_eq!(view.game_time(), 0);
-    owner.publish_clock();
-    assert_eq!(view.game_time(), 35);
-    let frozen = view.physics().unwrap();
-    let mut replacement = crate::World::new();
-    let other = PublishedWorld::new(WorldView::fixture(&other).fixture_records().records, &replacement.shared);
-    replacement.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 17, ..replacement.shared.clock.saved() });
-    replacement.publish_clock();
-    owner.set_time_of_day_running(true);
-    assert!(view.physics().unwrap().mTimeOfDayRuns);
-    owner.published_rts = Some(other);
-    owner.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 89, mTickTimeMs: 12, ..clock.saved() });
-    assert_eq!(view.tick_ms(), 12);
-    assert_eq!(frozen.mGameTime, 35);
-    assert_eq!(publication.read().view().unwrap().game_time(), 89);
-    owner.retire_clock();
-    assert!(view.physics().is_none());
-    assert_eq!(WorldView::from_world(&owner).unwrap().game_time(), 17);
+    let mut world = crate::World::new();
+    world.publish(WorldView::fixture(&header).fixture_records());
+    let header = world.published().unwrap();
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 35, ..world.saved_physics() });
+    assert!(header.of(&world).physics().is_none());
+    assert_eq!(header.of(&world).game_time(), 0);
+    world.publish_clock();
+    assert_eq!(header.of(&world).game_time(), 35);
+    let frozen = header.of(&world).physics().unwrap();
+    world.set_time_of_day_running(true);
+    assert!(header.of(&world).physics().unwrap().mTimeOfDayRuns);
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 89, mTickTimeMs: 12, ..world.saved_physics() });
+    assert_eq!(header.of(&world).tick_ms(), 12);
+    assert_eq!((frozen.mGameTime, header.of(&world).game_time()), (35, 89));
+    world.retire_clock();
+    assert!(header.of(&world).physics().is_none());
 }
 
 impl Drop for RecordRead<'_> {
@@ -1476,26 +1388,8 @@ impl<'t> PlayerView<'t> {
 
 mod header;
 use header::HeaderRef;
-pub use header::{Header, HeaderReaders, HeaderValue, WorldRecords};
-
-/// Game-specific publication retained by a read token or Lua interpreter.
-/// A view borrows the clock so it never consults another game's worker.
-#[derive(Clone, Debug)]
-pub struct PublishedWorld {
-    pub records: WorldRecords,
-    clock: ClockObservation,
-}
-
-impl PublishedWorld {
-    /// Both header access and clock observation refer to this session.
-    pub fn host(session: &std::sync::Arc<super::game_hooks::SharedWorld>, readers: &'static HeaderReaders) -> Self {
-        Self::new(WorldRecords::host(session, readers), session)
-    }
-
-    pub fn new(records: WorldRecords, session: &super::game_hooks::SharedWorld) -> Self {
-        Self { records, clock: ClockObservation::new(&session.clock) }
-    }
-}
+pub(crate) use header::Publication;
+pub use header::{Header, HeaderReaders, HeaderValue, PublishedWorld};
 
 /// Published fields and numeric identities. To follow live links, bind the
 /// header to the borrowed world with [WorldView::in_arena].
@@ -1508,44 +1402,41 @@ impl PublishedWorld {
 #[derive(Clone, Copy)]
 pub struct WorldView<'t> {
     records: HeaderRef<'t>,
-    clock: Option<&'t ClockObservation>,
-    _t: PhantomData<&'t RecordRead<'t>>,
 }
 
 impl<'t> WorldView<'t> {
-    fn at(publication: &'t PublishedWorld) -> Self {
-        Self { records: HeaderRef::Published(&publication.records), clock: Some(&publication.clock), _t: PhantomData }
+    fn over(world: &'t crate::World) -> Self {
+        Self { records: HeaderRef::World(world) }
     }
     #[cfg(test)]
     pub(crate) fn fixture(world: &'t super::view_tests::FakeWorld) -> Self {
-        Self { records: HeaderRef::Fixture(world), clock: None, _t: PhantomData }
+        Self { records: HeaderRef::Fixture(world) }
     }
     pub fn handle(&self) -> u64 {
         self.records.handle() as u64
     }
     #[cfg(test)]
     pub(crate) fn fixture_records(self) -> PublishedWorld {
-        let records = WorldRecords::standalone(
-            self.records.rts(),
-            self.records.fields(),
+        PublishedWorld::standalone(
+            *self.records.rts(),
+            *self.records.fields(),
             self.records.game_options(),
             self.records.lobby_options(),
-        );
-        PublishedWorld { records, clock: ClockObservation::new(&Default::default()) }
+        )
     }
-    pub fn rts(&self) -> HeaderValue<EeRtsWorldFields> {
-        HeaderValue(self.records.rts())
+    pub fn rts(&self) -> Record<'t, EeRtsWorldFields> {
+        Record::from_ref(self.records.rts())
     }
-    pub fn fields(&self) -> HeaderValue<EeWorldFields> {
-        HeaderValue(self.records.fields())
+    pub fn fields(&self) -> Record<'t, EeWorldFields> {
+        Record::from_ref(self.records.fields())
     }
     /// `mNumPlayers`
     pub fn num_players(&self) -> u64 {
-        self.records.with_rts(|r| r.mNumPlayers) as u64
+        self.records.rts().mNumPlayers as u64
     }
     /// `mCurrentPlayer` (the local player's index)
     pub fn current_player_index(&self) -> i64 {
-        self.records.with_fields(|f| f.mCurrentPlayer) as i64
+        self.records.fields().mCurrentPlayer as i64
     }
     /// Read an installed slot by index, even when a different player is published there.
     pub fn player_in(&self, world: &'t crate::World, index: usize) -> Option<PlayerView<'t>> {
@@ -1568,7 +1459,7 @@ impl<'t> WorldView<'t> {
     }
     /// Published identity only. Reading a handle never follows a pointer.
     pub fn player_key(&self, index: usize) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(self.records.with_rts(|r| r.mPlayers.get(index).copied())?)
+        PlayerHandle::from_raw(self.records.rts().mPlayers.get(index).copied()?)
     }
     /// [`Self::player_key`] as an integer, for the callers that still pass one.
     pub fn player_handle(&self, index: usize) -> Option<u64> {
@@ -1582,24 +1473,24 @@ impl<'t> WorldView<'t> {
         self.current_player_key().map(PlayerHandle::raw_u64)
     }
     pub fn map_handle(&self) -> Option<u64> {
-        let handle = self.records.with_rts(|r| r.mMap) as u64;
+        let handle = self.records.rts().mMap as u64;
         (handle != 0).then_some(handle)
     }
     /// `mGameSpeed`
     pub fn game_speed(&self) -> f32 {
-        self.records.with_rts(|r| r.mGameSpeed)
+        self.records.rts().mGameSpeed
     }
     /// `mPopulationLimit`
     pub fn population_limit(&self) -> i64 {
-        self.records.with_rts(|r| r.mPopulationLimit) as i64
+        self.records.rts().mPopulationLimit as i64
     }
     /// `mPlayerPopulationLimit`
     pub fn player_population_limit(&self) -> i64 {
-        self.records.with_rts(|r| r.mPlayerPopulationLimit) as i64
+        self.records.rts().mPlayerPopulationLimit as i64
     }
     /// `mNumberOfWondersToWin`
     pub fn wonders_to_win(&self) -> u64 {
-        self.records.with_fields(|f| f.mNumberOfWondersToWin) as u64
+        self.records.fields().mNumberOfWondersToWin as u64
     }
     pub fn game_options(&self) -> HeaderValue<EeAppOptionsFields> {
         HeaderValue(self.records.game_options())
@@ -1608,40 +1499,40 @@ impl<'t> WorldView<'t> {
         HeaderValue(self.records.lobby_options())
     }
     pub fn victory_enabled(&self) -> bool {
-        self.records.with_fields(|f| f.mVictoryEnabled)
+        self.records.fields().mVictoryEnabled
     }
     pub fn game_screen_active(&self) -> bool {
-        self.records.with_fields(|f| f.mGameScreenActive)
+        self.records.fields().mGameScreenActive
     }
     pub fn loading_saved_game(&self) -> bool {
-        self.records.with_fields(|f| f.mLoadingSavedGame)
+        self.records.fields().mLoadingSavedGame
     }
     pub fn cheats_enabled(&self) -> bool {
-        self.records.with_fields(|f| f.mCheatsEnabled)
+        self.records.fields().mCheatsEnabled
     }
     pub fn in_cinematic(&self) -> bool {
-        self.records.with_fields(|f| f.mInCinematic)
+        self.records.fields().mInCinematic
     }
     pub fn user_paused(&self) -> bool {
-        self.records.with_fields(|f| f.mUserPaused)
+        self.records.fields().mUserPaused
     }
     pub fn using_carbon(&self) -> bool {
-        self.records.with_fields(|f| f.mUsingCarbon)
+        self.records.fields().mUsingCarbon
     }
     pub fn teams_locked(&self) -> bool {
-        self.records.with_fields(|f| f.mTeamsLocked)
+        self.records.fields().mTeamsLocked
     }
     /// `mClearing`
     pub fn clearing(&self) -> bool {
-        self.records.with_fields(|f| f.mClearing)
+        self.records.fields().mClearing
     }
-    /// Take a fresh copy so callbacks cannot retain the clock lock.
+    /// The clock's record, while a physics worker is registered.
     pub fn physics(&self) -> Option<EeUnitsPhysicsSaved> {
-        self.clock?.snapshot()
-    }
-
-    pub(crate) fn observes_clock(&self, clock: &crate::units::physics_save::SessionClock) -> bool {
-        self.clock.is_some_and(|bound| bound.observes(clock))
+        match self.records {
+            HeaderRef::World(world) => world.published_physics(),
+            #[cfg(test)]
+            HeaderRef::Fixture(_) => None,
+        }
     }
 
     /// `gPhysics->mGameTime` (0 before the physics exists)
@@ -1654,7 +1545,7 @@ impl<'t> WorldView<'t> {
     }
     /// Borrow the published header without following links.
     pub fn header_of(world: &'t crate::World) -> Option<Self> {
-        world.published_rts.as_ref().map(Self::at)
+        world.published().map(|header| header.of(world))
     }
 
     /// Borrow the published header and its arena together.
@@ -1724,7 +1615,7 @@ impl crate::World {
     /// Installed maps and rosters may substitute for published records
     /// only in an explicit standalone match, never during staged loading.
     pub(crate) fn standalone_match(&self) -> bool {
-        self.published_rts.is_none() && self.standalone_speed().is_some()
+        self.publication.is_none() && self.standalone_speed().is_some()
     }
 
     /// Live games always follow their published state, even during setup.

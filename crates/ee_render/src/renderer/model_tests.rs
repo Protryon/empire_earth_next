@@ -314,7 +314,7 @@ fn the_depth_and_the_blending_are_the_classic_s() {
     assert_eq!(Compare::from_ge(6), Compare::Greater);
     assert_eq!(blend_factors(Blend::Add), (wgpu::BlendFactor::One, wgpu::BlendFactor::One));
     assert_eq!(blend_factors(Blend::Other(4, 5)), blend_factors(Blend::Alpha));
-    assert_eq!(cull_face(1), Some(wgpu::Face::Back), "GE's clockwise culling: GX's back faces");
+    assert_eq!(cull_face(1), Some(wgpu::Face::Back), "clockwise culling: the back faces");
     assert_eq!(cull_face(0), None);
 }
 

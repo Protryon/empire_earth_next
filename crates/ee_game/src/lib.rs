@@ -38,12 +38,11 @@ use ee_base as _;
 // the Graphics Engine's math and the table trigonometry (ee_ge/src/ffi.rs), called by the C++ GE classes and UMath.cpp
 use ee_render as _;
 // the Graphics Thread's and the camera's math (ee_gfx/src/ffi.rs), called by EECameraControl.cpp
-use ee_render as _;
-// the DX7 renderer plug-in behind the C++ trampolines (ee_dx7/src/ffi.rs); it imports them, absent from a test binary
 #[cfg(not(test))] // its FFI imports the C++ shim
 use ee_audio as _;
 #[cfg(not(test))] // its FFI imports the platform layer, absent from a test binary
 use ee_net_tcp as _;
+use ee_render as _;
 #[cfg(not(test))]
 use ee_render as _;
 #[cfg(not(test))] // its FFI imports the platform layer's window functions (absent from a test binary)
@@ -180,6 +179,7 @@ pub mod fixture;
 pub mod game_log;
 pub mod iced_ui;
 pub mod mods;
+pub mod restart;
 // the computer player's engine per seat and the AI manifest (ee/EECPEngine.h)
 pub mod cp_engine;
 // port: the computer player menu (the LAN lobby's and Diplomacy's)
@@ -224,6 +224,7 @@ pub mod test_fixture;
 
 /// Run `ee-aoc` with process arguments (`argv`, including `argv[0]`).
 pub fn run_aoc(args: &[String]) -> i32 {
+    restart::remember_start();
     // the session's media (the model cache and the texture library), before any loader or the renderer reaches it
     static OWNER: std::sync::OnceLock<sim_world::WorldCell> = std::sync::OnceLock::new();
     let owner = OWNER.get_or_init(|| sim_world::WorldCell::new(graphics_owner::start()));

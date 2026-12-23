@@ -498,6 +498,9 @@ impl Shot<'_> {
             sim_world,
         );
     }
+    pub(super) fn announce_hit(&self, sim_world: &mut crate::World) {
+        sim_world.announce_unit(ee_data::mod_events::SimEvent::ProjectileHit, self.unit, &[]);
+    }
     pub(super) fn start_action(&self, action: i32, sim_world: &mut crate::World) {
         cu_body::start_action(
             &mut cu_body::game::Game::for_owner(self.owner),
@@ -842,9 +845,7 @@ mod tests {
         let owner: &dyn GameWorld = &world;
         let shot =
             Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
-        let mut live = crate::World::new();
-        let records = crate::world::WorldView::fixture(&header).fixture_records().records;
-        let published = crate::world::view::PublishedWorld::new(records, &live.shared);
+        let published = crate::world::WorldView::fixture(&header).fixture_records();
         owner.update(|w| {
             w.set_standalone_rate(20, 1.);
             crate::world::game_hooks::GameSession::publish(w, published);
@@ -855,15 +856,17 @@ mod tests {
             .water
             .is_none());
         assert_eq!(shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time, 16);
-        live.set_physics_rate(10, 1.);
-        live.publish_clock();
+        owner.update(|w| {
+            w.set_physics_rate(10, 1.);
+            w.publish_clock();
+        });
         assert!(shot
             .owner
             .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false, sim_world))
             .water
             .is_none());
         assert_eq!(shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time, 116);
-        live.retire_clock();
+        owner.update(crate::World::retire_clock);
         assert!(shot
             .owner
             .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false, sim_world))

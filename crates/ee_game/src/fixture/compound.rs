@@ -54,7 +54,7 @@ pub(super) fn run(
         }
         Op::Install => {
             if i[0] == 0 {
-                // the game's debug output (PlatDebugOutput: GX's log, EE-AI lines, ...) to stderr
+                // the game's debug output (PlatDebugOutput: the renderer's log, EE-AI lines, ...) to stderr
                 ee_base::plat_core::sim::set_debug_handler(Some(debug_to_stderr));
                 // the fault report (sim_driver fault.rs, EE-SIM's own)
                 crate::sim_driver::fault::install("EE-AOC");

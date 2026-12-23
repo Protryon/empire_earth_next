@@ -60,8 +60,7 @@ impl Writer {
             .position(|&h| h == handle.raw())
             .and_then(|i| u32::try_from(i).ok())
             .ok_or("unlisted terrain image graphic")?;
-        let media =
-            world.shared.graphics.fields(handle.raw() as u64).ok_or("missing terrain image graphic")?.mMediaIndex;
+        let media = world.graphics().fields(handle.raw() as u64).ok_or("missing terrain image graphic")?.mMediaIndex;
         if media == 0 {
             return Err("invalid terrain image graphic");
         }
@@ -201,7 +200,7 @@ impl Images {
         for (&index, &slot) in &self.graphics {
             let (media, fields) = self.records[index].appearance.as_mut().ok_or("missing terrain image appearance")?;
             let handle = GraphicObjectHandle::from_media_index(world.data(), slot);
-            if world.shared.graphics.fields(handle.raw() as u64).map(|r| r.mMediaIndex as u32) != Some(*media) {
+            if world.graphics().fields(handle.raw() as u64).map(|r| r.mMediaIndex as u32) != Some(*media) {
                 return Err("terrain image graphic mismatch");
             }
             fields.mModel = handle;

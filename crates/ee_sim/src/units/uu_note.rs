@@ -402,7 +402,7 @@ mod tests {
         let clock = std::sync::Arc::downgrade(&world.shared.clock);
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mNumTicksDone: 41,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         assert_eq!(recording.unit_step.sample(), 0);
         world.publish_clock();
@@ -425,7 +425,7 @@ mod tests {
         source.set_standalone_rate(2, 1.);
         source.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mNumTicksDone: u32::MAX,
-            ..source.shared.clock.saved()
+            ..source.saved_physics()
         });
         let bytes = source.checkpoint_clock().unwrap();
         let mut restored = crate::World::new();
@@ -475,7 +475,7 @@ mod tests {
     fn set_tick(world: &mut crate::World, tick: u32) {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mNumTicksDone: tick,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         world.publish_clock();
     }

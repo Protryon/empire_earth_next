@@ -1,13 +1,13 @@
 //! Differential collision test: replays the original C++ `GEPhysicalModel` walk golden suite
 //! (`golden_physical_walk.txt`, 4 worlds x 12 top models x 3,000 cases = 12,000 `line_walk` +
-//! 12,000 `scaled_walk` cases from LCG seed 31) directly through [`CollisionStore`] and
-//! [`CollisionModelId`], proving bit-for-bit parity between the old C++ `GEModel` walks and the
-//! sim-owned `CollisionStore`.
+//! 12,000 `scaled_walk` cases from LCG seed 31) over a [`ModelCatalog`], proving bit-for-bit parity between the
+//! old C++ `GEModel` walks and the simulation's.
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 
-use crate::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel, CollisionModelId, CollisionStore};
+use crate::geom::catalog::{ModelCatalog, ModelId};
+use crate::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel};
 use crate::geom::physical_walk::{line_walk, scaled_walk, Placed};
 
 const GOLDEN: &str = include_str!("golden_physical_walk.txt");
@@ -88,14 +88,14 @@ fn set_position(t: &mut GeTransformation, x: f32, y: f32, z: f32) {
 }
 
 /// Generates one procedural model hierarchy using the exact LCG draw order of the original C++
-/// `GEPhysicalModel` golden driver and inserts every node into `store`.
-fn generate_into_store(
+/// `GEPhysicalModel` golden driver and adds every node to `nodes`.
+fn generate(
     r: &mut Rng,
-    store: &mut CollisionStore,
+    nodes: &mut Vec<(Option<ModelId>, CollisionModel)>,
     depth: u32,
     frame_count: u32,
-    has_parent: bool,
-) -> CollisionModelId {
+    parent: Option<ModelId>,
+) -> Option<ModelId> {
     let lod_count = 1 + r.next() % 4;
     let mats = 1 + r.next() % 3;
     let mut vertex_counts = Vec::with_capacity(mats as usize);
@@ -165,24 +165,24 @@ fn generate_into_store(
     let cz = r.r(-1.0, 1.0);
     let center = Ge3DPoint::new(cx, cy, cz);
 
-    let mut sub_models = Vec::new();
-    if depth < 2 {
-        let n = r.next() % 3;
-        for _ in 0..n {
-            sub_models.push(generate_into_store(r, store, depth + 1, frame_count, true));
-        }
-    }
-
-    store.insert(CollisionModel {
-        has_parent,
+    let model = CollisionModel {
+        has_parent: parent.is_some(),
         center,
         lod_count,
         materials: materials.into(),
         lod_indices: lod_indices.into(),
         vertex_arrays: vertex_arrays.into(),
         frames: frames.into(),
-        sub_models,
-    })
+    };
+    nodes.push((parent, model));
+    let id = ModelId::from_raw(nodes.len() as u64);
+    if depth < 2 {
+        let n = r.next() % 3;
+        for _ in 0..n {
+            generate(r, nodes, depth + 1, frame_count, id);
+        }
+    }
+    id
 }
 
 fn placement(r: &mut Rng, near: Option<Ge3DPoint>) -> GeTransformation {
@@ -198,22 +198,22 @@ fn placement(r: &mut Rng, near: Option<Ge3DPoint>) -> GeTransformation {
     t
 }
 
-fn run_collision_store() -> String {
+fn run_walks() -> String {
     let mut r = Rng(31);
     let mut line_section = Section::new("pw_line");
     let mut scaled_section = Section::new("pw_scaled");
     let mut counts = Section::new("pw_counts");
     let mut tally = [0u32; 6];
-    let mut store = CollisionStore::new();
     for world in 0..WORLDS {
-        store.clear();
+        let mut nodes = Vec::new();
         let mut tops = Vec::new();
         let mut frames = Vec::new();
         for _ in 0..TOPS {
             let f = 1 + r.next() % 3;
-            tops.push(generate_into_store(&mut r, &mut store, 0, f, false));
+            tops.push(generate(&mut r, &mut nodes, 0, f, None));
             frames.push(f);
         }
+        let models = ModelCatalog::of_nodes(nodes);
         for k in 0..CASES {
             let ia = (r.next() % TOPS) as usize;
             let ib = (r.next() % TOPS) as usize;
@@ -241,7 +241,7 @@ fn run_collision_store() -> String {
             let lod = r.next() % 3;
             let exact = r.next() & 1 != 0;
             let mut distance = -12345.0f32;
-            let hit = line_walk(&store, scale, &location, tops[ia], frame, &line, lod, &mut distance, exact);
+            let hit = line_walk(&models, scale, &location, tops[ia], frame, &line, lod, &mut distance, exact);
             line_section.inputs.extend([world, k, ia as u32, frame, lod, u32::from(exact), scale.to_bits()]);
             line_section.outputs.extend([u32::from(hit), distance.to_bits()]);
             tally[if hit { lod as usize } else { 3 }] += 1;
@@ -270,7 +270,8 @@ fn run_collision_store() -> String {
             let lod2 = r.next() % 3;
             let exact2 = r.next() & 1 != 0;
             let this = Placed { location, model: tops[ia], scale, frame };
-            let hit2 = scaled_walk(&store, &this, &other_location, tops[ib], other_frame, &line, exact2, lod2, x, y, z);
+            let hit2 =
+                scaled_walk(&models, &this, &other_location, tops[ib], other_frame, &line, exact2, lod2, x, y, z);
             scaled_section.inputs.extend([world, k, ia as u32, ib as u32, other_frame, lod2, u32::from(exact2)]);
             scaled_section.outputs.push(u32::from(hit2));
             tally[if hit2 { 4 } else { 5 }] += 1;
@@ -289,8 +290,8 @@ fn golden_counts() -> Vec<u32> {
 }
 
 #[test]
-fn collision_store_walks_match_original_cpp_ge_goldens_bit_for_bit() {
-    let ours = run_collision_store();
+fn catalog_walks_match_original_cpp_ge_goldens_bit_for_bit() {
+    let ours = run_walks();
     let golden: String = GOLDEN.replace("\r\n", "\n");
     for (a, b) in ours.lines().zip(golden.lines()) {
         assert_eq!(a, b);

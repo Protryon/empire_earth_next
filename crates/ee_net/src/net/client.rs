@@ -1,9 +1,8 @@
 //! `NESynchronousClient` whole (the original NESynchronousClient.cpp, LLE 0x1004607d..0x100472cf, with its inline
 //! members): the lock-step multiplayer client. Its main thread ("CommMain") hands the received messages to the lag
 //! simulator (and so to the recorder and `process_message`) and retries or fails a connect request on its timeout;
-//! its receive thread ("CommRecv") reads the game connection's packets and the file transfer connection's records
-//! and reports a lost connection after 75 s of silence. The lag simulator and the recorder are this object's own
-//! (`lagloss`, `recplay`), their callbacks its methods.
+//! its receive thread ("CommRecv") reads the game connection's packets and reports a lost connection after 75 s of silence. The lag simulator and the recorder are this object's own
+//! (`lagloss`, `recplay`), their callbacks its methods. (The original's file transfer connection is gone: see `msgmgr`.)
 //!
 //! The original's two critical sections are re-entrant locks held where it held them (the incoming queue across
 //! the main thread's whole hand-over, the outgoing queue across a tick's reply); the queues are reached only under
@@ -57,7 +56,6 @@ pub const MSG_START_GAME_RESPONSE: u8 = 0x2e;
 pub const MSG_STOP_GAME_RESPONSE: u8 = 0x30;
 pub const MSG_PAUSE_GAME_RESPONSE: u8 = 0x34;
 pub const MSG_UNPAUSE_GAME_RESPONSE: u8 = 0x36;
-pub const MSG_XFER_STATUS: u8 = 0x3c;
 
 // the members the client reads (NEMRecord's numbering: ee_netmsg engine.rs's wire order)
 /// the tick's tick; the tick response's servers' tick; the start game's offset start time
@@ -73,17 +71,6 @@ const RECONNECTION_SEND_TO_SLOT: u32 = 1;
 const RECONNECTION_CT: u32 = 2;
 /// the pause's or unpause's unique id
 const PAUSE_UNIQUE_ID: u32 = 0;
-/// The transfer message's ID and valid byte count.
-const XFER_ID: u32 = 0;
-const XFER_DATA_SIZE: u32 = 1;
-/// An initial transfer block contains two little-endian words and a padded name.
-fn transfer_header(data: &[u8]) -> Option<(u32, u32, &[u8])> {
-    let (words, name) = data.split_at_checked(8)?;
-    let id = u32::from_le_bytes(words[..4].try_into().unwrap());
-    let size = u32::from_le_bytes(words[4..].try_into().unwrap());
-    let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-    Some((id, size, &name[..end]))
-}
 
 pub use crate::net::comms::Comms;
 pub use crate::net::ffi_client::EeNetClMsgFlag as MsgFlag;
@@ -106,8 +93,8 @@ pub enum ConnectionState {
     Connected,
 }
 
-/// The client's calls out besides the queues' (`QHost`): the engine, the protocol and its connections, the messages,
-/// the received file and the C++ class's virtual members.
+/// The client's calls out besides the queues' (`QHost`): the engine, the protocol and its connections, the messages
+/// and the C++ class's virtual members.
 pub trait ClientHost: QHost + Send + Sync + 'static {
     /// An open connection to the server (`NEConnection`).
     type Connection: Copy + Send + Sync + 'static;
@@ -133,12 +120,6 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
         event: &Self::Event,
         timeout: u32,
     ) -> Result<Self::Connection, ProtocolError>;
-    /// `ConnectForXfer(connection, 1, event, out)`
-    fn connect_for_xfer(
-        &self,
-        connection: Self::Connection,
-        event: &Self::Event,
-    ) -> Result<Self::Connection, ProtocolError>;
     /// `NEConnection::Close()`
     fn conn_close(&self, connection: Self::Connection) -> Result<(), ProtocolError>;
     /// `NEConnection::Receive(buffer's size, buffer, length)`: the packet's length
@@ -150,10 +131,6 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     fn detected_game(&self, index: u32) -> Result<DetectedGame, ProtocolError>;
     /// `SearchForGame(UString("Anything"), UString("EEService"), start)`
     fn search_for_game(&self, start: bool) -> Result<(), ProtocolError>;
-    /// `XferReceive(size, buffer, received)`: the bytes read
-    fn xfer_receive(&self, buf: &mut [u8]) -> Result<usize, ProtocolError>;
-    /// `NEMXferMessage::StaticExportSize()`
-    fn xfer_export_size(&self) -> u32;
 
     fn msg_type(&self, m: Msg) -> u8;
     fn msg_flag(&self, m: Msg, f: MsgFlag) -> bool;
@@ -165,8 +142,6 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     fn msg_get(&self, m: Msg, i: u32) -> usize;
     /// a new engine message of a type (`new NEMRecord(type, values)`): its fixed members in record order
     fn msg_new(&self, message_type: u8, values: &[u32]) -> Msg;
-    /// an engine message from received bytes (`new NEMRecord(data)`: the transfer message)
-    fn msg_import(&self, data: &[u8]) -> Msg;
     /// `NEMCommunicationsTickResponse::AddPlayerInput(input)`
     /// (false when the response is full)
     fn msg_add_input(&self, response: Msg, input: Msg) -> bool;
@@ -174,22 +149,9 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     fn msg_export_bytes(&self, m: Msg) -> Vec<u8>;
     /// Optional cleanup hook after sending an exported message (used by golden replay tests).
     fn bytes_free(&self) {}
-    /// Take a snapshot of the transfer block before calling into the file system.
-    fn msg_xfer_data(&self, m: Msg) -> Vec<u8>;
 
-    /// Write the valid portion of the received block: the count written.
-    fn fsfile_write(&self, f: Self::File, data: &[u8]) -> fs::Result<usize>;
-    fn fsfile_close(&self, f: Self::File);
-    fn fsfile_delete(&self, f: Self::File);
-    /// `delete` of the received file
-    fn fsfile_free(&self, f: Self::File);
-
-    // the C++ class's virtual members (the game's EEClient)
-    /// Create the destination from the unpadded file name (None: no file made).
-    fn create_xfer_file(&self, name: &[u8], size: u32) -> Option<Self::File>;
     fn is_playback_recording_session(&self) -> bool;
     fn connect_timeout(&self) -> u32;
-    fn client_slot(&self) -> u8;
     fn ignore_connection_timeout(&self) -> bool;
     fn set_connection_state(&self, state: ConnectionState);
     fn handle_message(&self, m: Msg);
@@ -229,11 +191,8 @@ impl<H: ClientHost> QHost for ClientQ<H> {
     fn verify(&self, unit: u32, line: u32) {
         self.c().host.verify(unit, line)
     }
-    fn fpu_start(&self) {
-        self.c().host.fpu_start()
-    }
-    fn fpu_check(&self) {
-        self.c().host.fpu_check()
+    fn round_to_nearest(&self) {
+        self.c().host.round_to_nearest()
     }
     fn event_new(&self) -> H::Event {
         self.c().host.event_new()
@@ -328,12 +287,11 @@ const EV_MAIN_FINISHED: usize = 3;
 const EV_MAIN_START_CONNECT: usize = 4;
 const EV_MAIN_END_CONNECT: usize = 5;
 const EV_INCOMING_PACKET_AVAILABLE: usize = 6;
-const EV_XFER_INCOMING_AVAILABLE: usize = 7;
-const EV_RECEIVE_CAN_GO: usize = 8;
-const EV_RECEIVE_EXIT: usize = 9;
-const EV_RECEIVE_STARTED: usize = 10;
-const EV_RECEIVE_FINISHED: usize = 11;
-const EVENTS: usize = 12;
+const EV_RECEIVE_CAN_GO: usize = 7;
+const EV_RECEIVE_EXIT: usize = 8;
+const EV_RECEIVE_STARTED: usize = 9;
+const EV_RECEIVE_FINISHED: usize = 10;
+const EVENTS: usize = 11;
 
 /// The receive thread's packet buffer (`unsigned char theBuffer[0x240]`)
 const PACKET_SIZE: usize = 0x240;
@@ -359,7 +317,6 @@ pub struct Client<H: ClientHost> {
     last_tick_response: AtomicUsize,
     /// Held only to read or replace it.
     connection: Mutex<Option<H::Connection>>,
-    xfer_connection: Mutex<Option<H::Connection>>,
     start_connect_message: AtomicUsize,
     main_thread: ThreadSlot<H::Thread>,
     receive_thread: ThreadSlot<H::Thread>,
@@ -390,7 +347,6 @@ impl<H: ClientHost> Client<H> {
             outgoing: Mutex::new(VecDeque::new()),
             last_tick_response: AtomicUsize::new(0),
             connection: Mutex::new(None),
-            xfer_connection: Mutex::new(None),
             start_connect_message: AtomicUsize::new(0),
             main_thread: ThreadSlot::new(),
             receive_thread: ThreadSlot::new(),
@@ -506,10 +462,6 @@ impl<H: ClientHost> Client<H> {
         self.host.msg_reference(m);
     }
 
-    pub fn send_end_connect_message(&self) {
-        self.host.event_set(self.ev(EV_MAIN_END_CONNECT));
-    }
-
     /// `SendExitMessage` and `StopThreads`: the receive thread, then the main thread, told to exit and waited for.
     pub fn stop_threads(&self) {
         self.host.event_set(self.ev(EV_RECEIVE_EXIT));
@@ -551,27 +503,13 @@ impl<H: ClientHost> Client<H> {
         Ok(())
     }
 
-    /// `ConnectForXfer`: the file transfer connection opened when connected.
-    fn connect_for_xfer(&self) {
-        let Some(connection) = self.connection() else { return };
-        if let Ok(new) = self.host.connect_for_xfer(connection, self.ev(EV_XFER_INCOMING_AVAILABLE)) {
-            *lock(&self.xfer_connection) = Some(new);
-        }
-    }
-
-    /// `Disconnect`: the connection's close, or [`NetError::NotConnected`] with none open; the file transfer's
-    /// connection closed either way.
+    /// `Disconnect`: the connection's close, or [`NetError::NotConnected`] with none open.
     pub fn disconnect(&self) -> Result<(), NetError> {
         let connection = lock(&self.connection).take();
-        let closed = match connection {
+        match connection {
             Some(connection) => self.host.conn_close(connection).map_err(NetError::from),
             None => Err(NetError::NotConnected),
-        };
-        let transfer = lock(&self.xfer_connection).take();
-        if let Some(transfer) = transfer {
-            let _ = self.host.conn_close(transfer);
         }
-        closed
     }
 
     pub fn detected_game(&self, index: u32) -> Result<DetectedGame, ProtocolError> {
@@ -626,7 +564,6 @@ impl<H: ClientHost> Client<H> {
     pub fn main_thread(&self) {
         let mut timeout = WAIT_INFINITE;
         self.host.event_set(self.ev(EV_MAIN_STARTED));
-        self.host.fpu_start();
         let events = [
             self.ev(EV_INCOMING_MESSAGE_AVAILABLE),
             self.ev(EV_MAIN_EXIT),
@@ -634,7 +571,7 @@ impl<H: ClientHost> Client<H> {
             self.ev(EV_MAIN_END_CONNECT),
         ];
         loop {
-            self.host.fpu_check();
+            self.host.round_to_nearest();
             match self.host.wait_any_real(&events, timeout) {
                 WaitAny::Set(0) => {
                     self.host.event_clear(events[0]);
@@ -688,28 +625,19 @@ impl<H: ClientHost> Client<H> {
     }
 
     /// `Receive`: the game connection's packets read into messages for the main thread (one batch at a time: the
-    /// main thread lets the next go), the transfer connection's records assembled and written to the received
-    /// file, and the connection's silence: a warning every 10 s, after 75 s the connection lost (when connected,
+    /// main thread lets the next go), and the connection's silence: a warning every 10 s, after 75 s the connection lost (when connected,
     /// in a game, and the game does not ignore it).
     pub fn receive_thread(&self) {
         let mut exit = false;
         let mut timed_out = false;
-        let mut xfer_buffer: Vec<u8> = Vec::new();
-        let mut xfer_received: u32 = 0;
-        let mut file: Option<H::File> = None;
         let mut last_time: u32 = 0;
         let mut elapsed: u32 = 0;
         let mut timeout: u32 = SILENCE_STEP;
         let mut buffer = [0u8; PACKET_SIZE];
-        let mut xfer_id: u32;
-        let percent_done: u32 = 100;
-        let status_id: u32 = 3;
         self.host.event_set(self.ev(EV_RECEIVE_STARTED));
-        self.host.fpu_start();
-        let events =
-            [self.ev(EV_INCOMING_PACKET_AVAILABLE), self.ev(EV_RECEIVE_EXIT), self.ev(EV_XFER_INCOMING_AVAILABLE)];
+        let events = [self.ev(EV_INCOMING_PACKET_AVAILABLE), self.ev(EV_RECEIVE_EXIT)];
         loop {
-            self.host.fpu_check();
+            self.host.round_to_nearest();
             self.host.real_time();
             match self.host.wait_any_real(&events, timeout) {
                 WaitAny::Set(0) => 'packets: {
@@ -746,78 +674,6 @@ impl<H: ClientHost> Client<H> {
                     elapsed = 0;
                     self.host.event_clear(events[1]);
                     exit = true;
-                }
-                WaitAny::Set(2) => {
-                    timeout = SILENCE_STEP;
-                    elapsed = 0;
-                    self.host.event_clear(events[2]);
-                    // (NEMXferMessage::StaticExportSize(), a constant, read once)
-                    let size = self.host.xfer_export_size();
-                    if xfer_received == 0 {
-                        xfer_buffer = vec![0u8; size as usize];
-                    }
-                    let want = size.wrapping_sub(xfer_received);
-                    let from = (xfer_received as usize).min(xfer_buffer.len());
-                    let to = from.saturating_add(want as usize).min(xfer_buffer.len());
-                    let received = self.host.xfer_receive(&mut xfer_buffer[from..to]).unwrap_or(0);
-                    xfer_received = xfer_received.wrapping_add(received as u32);
-                    if xfer_received > size {
-                        self.host.verify(UNIT, 1038);
-                    } else if xfer_received == size {
-                        let x = self.host.msg_import(&xfer_buffer);
-                        xfer_buffer = Vec::new();
-                        xfer_received = 0;
-                        if x == 0 {
-                            continue;
-                        }
-                        match self.host.msg_get(x, XFER_ID) as u8 {
-                            0 => {
-                                let data = self.host.msg_xfer_data(x);
-                                let Some((id, file_size, name)) = transfer_header(&data) else {
-                                    self.host.msg_dereference(x);
-                                    continue;
-                                };
-                                xfer_id = id;
-                                file = self.host.create_xfer_file(name, file_size);
-                                if file.is_none() {
-                                    let slot = self.host.client_slot();
-                                    let values = [slot as u32, percent_done, xfer_id, status_id];
-                                    let s = self.host.msg_new(MSG_XFER_STATUS, &values);
-                                    self.local_user_input(s, SLOT_SERVER);
-                                }
-                            }
-                            1 => {
-                                if let Some(file) = file {
-                                    let data = self.host.msg_xfer_data(x);
-                                    let n = self.host.msg_get(x, XFER_DATA_SIZE) as u32;
-                                    if let Some(payload) = data.get(..n as usize) {
-                                        let _ = self.host.fsfile_write(file, payload);
-                                    }
-                                } else {
-                                    xfer_id = 0xffff;
-                                    let slot = self.host.client_slot();
-                                    let values = [slot as u32, percent_done, xfer_id, status_id];
-                                    let s = self.host.msg_new(MSG_XFER_STATUS, &values);
-                                    self.local_user_input(s, SLOT_SERVER);
-                                }
-                            }
-                            2 => {
-                                if let Some(file) = file.take() {
-                                    self.host.fsfile_close(file);
-                                    self.host.fsfile_free(file);
-                                }
-                            }
-                            3 => {
-                                if let Some(file) = file.take() {
-                                    self.host.fsfile_close(file);
-                                    self.host.fsfile_delete(file);
-                                    self.host.fsfile_free(file);
-                                }
-                            }
-                            _ => {}
-                        }
-                        self.host.msg_dereference(x);
-                    }
                 }
                 WaitAny::TimedOut => timed_out = true,
                 WaitAny::Failed => {
@@ -993,7 +849,6 @@ impl<H: ClientHost> Client<H> {
                 let slot = self.host.msg_get(m, CONNECTION_SEND_TO_SLOT) as u8;
                 if slot != SLOT_NONE {
                     self.my_send_to_slot.store(self.host.msg_get(m, CONNECTION_SEND_TO_SLOT) as u8, SeqCst);
-                    self.connect_for_xfer();
                 }
                 self.comms.set(BaseField::LastTickReceived, -2i32 as u32);
                 self.host.event_set(self.ev(EV_MAIN_END_CONNECT));
@@ -1030,18 +885,5 @@ impl<H: ClientHost> Client<H> {
             }
             _ => self.host.handle_message(m),
         }
-    }
-}
-
-#[cfg(test)]
-mod transfer_tests {
-    use super::*;
-
-    #[test]
-    fn initial_block_reads_both_words_and_only_the_name() {
-        let data = b"\x34\x12\0\0\x78\x56\0\0sample.scn\0padding";
-        assert_eq!(transfer_header(data), Some((0x1234, 0x5678, &b"sample.scn"[..])));
-        assert_eq!(transfer_header(&data[..7]), None);
-        assert_eq!(transfer_header(&data[..11]), Some((0x1234, 0x5678, &b"sam"[..])));
     }
 }

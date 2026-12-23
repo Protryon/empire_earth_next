@@ -971,6 +971,12 @@ fn set_str(l: LuaCtx<'_>, key: &CStr, v: &CStr) {
 fn set_bool(l: LuaCtx<'_>, key: &CStr, v: bool) {
     units_lua::set_bool(l, key, v);
 }
+fn int(v: i32) -> Scalar<'static> {
+    Scalar::Int(v as i64)
+}
+fn text(v: &CStr) -> Scalar<'_> {
+    Scalar::Str(v.to_bytes())
+}
 fn opt_bool(l: LuaCtx<'_>, table: i32, key: &CStr, default: bool) -> bool {
     units_lua::opt_bool(l, table, key, default)
 }
@@ -1310,45 +1316,11 @@ impl PlayerMutation for ResourceList<'_, '_> {
     }
 }
 
-/// The workers on a resource, and whether it has room for one more (false when that is not asked for).
-struct ResourceRecord<'a, 't> {
-    game: &'a CommandSeat<'t>,
-    resource: u64,
-    room: bool,
-    /// The state that holds the counts already; None: they are made for this record.
-    counted: Option<UnitsStateId>,
-}
-
-impl PlayerMutation for ResourceRecord<'_, '_> {
-    type Output = (i32, bool);
-
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let Self { game: g, resource, room, counted } = self;
-        let counts = match counted {
-            Some(state) => {
-                std::mem::take(&mut world.ai_units_states_mut().get_mut(state).expect("live UnitsState").assigned)
-            }
-            None => super::next_game::Assignments::collect(world, g.me.view(world).expect("registered player")),
-        };
-        let found = (counts.count(resource), room && counts.has_room(world, g.me_handle, g.mining_limit(), resource));
-        if let Some(state) = counted {
-            world.ai_units_states_mut().get_mut(state).expect("live UnitsState").assigned = counts;
-        }
-        found
-    }
-}
-
-/// Counts the workers on every resource for the records of one call.
-struct CountWorkers<'a, 't>(UnitsStateId, &'a CommandSeat<'t>);
-
-impl PlayerMutation for CountWorkers<'_, '_> {
-    type Output = ();
-
-    fn apply_in(self, world: &mut crate::World) {
-        let Self(state, g) = self;
-        let counts = super::next_game::Assignments::collect(world, g.me.view(world).expect("registered player"));
-        world.ai_units_states_mut().get_mut(state).expect("live UnitsState").assigned = counts;
-    }
+/// A resource's assigned workers, and whether it has room for another.
+fn resource_workers(world: &mut crate::World, g: &CommandSeat<'_>, resource: u64) -> (i32, bool) {
+    let me = g.me.view(world).expect("registered player");
+    let counts = super::next_game::Assignments::for_resource(world, me, resource);
+    (counts.count(resource), counts.has_room(world, g.me_handle, g.mining_limit(), resource))
 }
 
 /// `ai.resources(filter)`
@@ -1367,168 +1339,8 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     1
 }
 
-macro_rules! record_fields {
-    ($($field:ident = $name:literal,)*) => {
-        /// A field of a unit's record (docs/AI_LUA_UNITS.md §2.3).
-        #[derive(Clone, Copy)]
-        enum Field { $($field),* }
-        const FIELD_NAMES: [&CStr; [$($name),*].len()] = [$($name),*];
-    };
-}
-record_fields! {
-    Id = c"id",
-    Type = c"type",
-    Category = c"category",
-    Player = c"player",
-    X = c"x",
-    Y = c"y",
-    Px = c"px",
-    Py = c"py",
-    Kind = c"kind",
-    Amount = c"amount",
-    Untapped = c"untapped",
-    Workers = c"workers",
-    HasRoom = c"has_room",
-    Hp = c"hp",
-    HpMax = c"hp_max",
-    Attack = c"attack",
-    Range = c"range",
-    Sight = c"sight",
-    Speed = c"speed",
-    Armed = c"armed",
-    Built = c"built",
-    Pending = c"pending",
-    Action = c"action",
-    Tx = c"tx",
-    Ty = c"ty",
-    Gathers = c"gathers",
-    Waiting = c"waiting",
-    Stalled = c"stalled",
-    Target = c"target",
-    Inside = c"inside",
-    Base = c"base",
-    CrossesForest = c"crosses_forest",
-    CrossesCliff = c"crosses_cliff",
-    Cargo = c"cargo",
-    Garrisoned = c"garrisoned",
-    Queue = c"queue",
-    Producing = c"producing",
-    Queued = c"queued",
-    Stance = c"stance",
-    Held = c"held",
-    Power = c"power",
-    PowerMax = c"power_max",
-    Attacker = c"attacker",
-}
-
-/// Some of a record's fields.
-#[derive(Clone, Copy)]
-struct Fields(u64);
-
-impl Fields {
-    const ALL: Self = Self(u64::MAX);
-    /// What a unit's upgraded statistics give.
-    const STATS: Self = Self::of(&[
-        Field::HpMax,
-        Field::Attack,
-        Field::Range,
-        Field::Sight,
-        Field::Speed,
-        Field::Power,
-        Field::PowerMax,
-    ]);
-    const GOAL_PLACE: Self = Self::of(&[Field::Tx, Field::Ty]);
-    const CROSSES: Self = Self::of(&[Field::CrossesForest, Field::CrossesCliff]);
-    /// What `host_ops::facts` finds out.
-    const FACTS: Self = Self::of(&[
-        Field::Tx,
-        Field::Ty,
-        Field::Gathers,
-        Field::Waiting,
-        Field::Stalled,
-        Field::Target,
-        Field::Inside,
-        Field::Base,
-        Field::CrossesForest,
-        Field::CrossesCliff,
-        Field::Garrisoned,
-        Field::Stance,
-        Field::Held,
-        Field::Attacker,
-    ]);
-    /// What only a unit's own player and its allies see, after the facts of its goal.
-    const REST: Self = Self::of(&[
-        Field::Cargo,
-        Field::Garrisoned,
-        Field::Queue,
-        Field::Producing,
-        Field::Queued,
-        Field::Stance,
-        Field::Held,
-        Field::Power,
-        Field::PowerMax,
-        Field::Attacker,
-    ]);
-    const WORKERS: Self = Self::of(&[Field::Workers, Field::HasRoom]);
-
-    const fn of(fields: &[Field]) -> Self {
-        let (mut bits, mut i) = (0, 0);
-        while i < fields.len() {
-            bits |= 1 << fields[i] as u64;
-            i += 1;
-        }
-        Self(bits)
-    }
-    const fn any(self, of: Self) -> bool {
-        self.0 & of.0 != 0
-    }
-    const fn has(self, field: Field) -> bool {
-        self.any(Self::of(&[field]))
-    }
-}
-
-/// Where a record's fields go.
-#[derive(Clone, Copy)]
-struct Sink<'a> {
-    wanted: Fields,
-    /// Each wanted field's column on the stack, and the unit's place in them; None: all go into the table on the top of
-    /// the stack, by their names.
-    columns: Option<(&'a [i32; FIELD_NAMES.len()], i64)>,
-}
-
-impl Sink<'_> {
-    fn wants(self, field: Field) -> bool {
-        self.wanted.has(field)
-    }
-    /// Takes the field's value from the top of the stack.
-    fn store(self, l: LuaCtx<'_>, field: Field) {
-        match self.columns {
-            Some((slots, row)) => l.raw_seti(slots[field as usize], row),
-            None => l.set_field(-2, FIELD_NAMES[field as usize]),
-        }
-    }
-    fn int(self, l: LuaCtx<'_>, field: Field, v: i32) {
-        if self.wants(field) {
-            l.push_integer(v as i64);
-            self.store(l, field);
-        }
-    }
-    fn text(self, l: LuaCtx<'_>, field: Field, v: &CStr) {
-        if self.wants(field) {
-            l.push_cstr(v);
-            self.store(l, field);
-        }
-    }
-    fn flag(self, l: LuaCtx<'_>, field: Field, v: bool) {
-        if self.wants(field) {
-            l.push_boolean(v);
-            self.store(l, field);
-        }
-    }
-}
-
 /// Scalar results may cross Lua calls. Goal callbacks resolve their unit
-/// again because a callback may change the owning arena. What was not asked for is left empty.
+/// again because a callback may change the owning arena.
 struct UnitReport {
     handle: u64,
     id: i32,
@@ -1540,7 +1352,7 @@ struct UnitReport {
     resource_kind: usize,
     amount: i32,
     player: i32,
-    type_name: Option<TypeName>,
+    type_name: TypeName,
     category: &'static CStr,
     resource: bool,
     complex: Option<ComplexReport>,
@@ -1564,13 +1376,13 @@ enum Relation {
 }
 
 impl<'t> CommandSeat<'t> {
-    fn report_in(&self, world: &crate::World, state: &UnitsState, id: i32, wanted: Fields) -> Option<UnitReport> {
+    fn report_in(&self, world: &crate::World, state: &UnitsState, id: i32) -> Option<UnitReport> {
         let record = self.known_in(world, state, id)?;
         let u = &record.unit;
         let owner = u.player_in(world);
         let class = u.class_in(world)?;
         let resource = self.is_resource(u, owner, record.gaia);
-        let stats = (!resource && wanted.any(Fields::STATS)).then(|| u.stats()).flatten();
+        let stats = (!resource).then(|| u.stats()).flatten();
         let complex = u.complex_unit_in(world).map(|c| {
             let relation = match owner {
                 Some(p) if p.key() == self.me.key() => Relation::Own,
@@ -1581,11 +1393,7 @@ impl<'t> CommandSeat<'t> {
             let class = c.class_in(world);
             let building = class.is_some_and(|k| is_building(&k));
             let pending = building && !c.is_built() && (u.tile_xy().0 == NO_TILE || u.tile_in(world).is_none());
-            let action = if wanted.has(Field::Action) {
-                action(&c, contained(world, &c), class, || c.goal_in(world))
-            } else {
-                c""
-            };
+            let action = action(&c, contained(world, &c), class, || c.goal_in(world));
             let at = c.location();
             let power = stats.as_ref().and_then(|st| {
                 let maximum = st.power() as i32;
@@ -1604,7 +1412,7 @@ impl<'t> CommandSeat<'t> {
         });
         Some(UnitReport {
             player: owner.map_or(0, |p| p.id() as i32),
-            type_name: wanted.has(Field::Type).then(|| TypeName::read(state, class.unit_type() as i32)),
+            type_name: TypeName::read(state, class.unit_type() as i32),
             category: category_class(&class, u.resource_amount() > 0),
             resource,
             complex,
@@ -1622,66 +1430,177 @@ impl<'t> CommandSeat<'t> {
                     centi(st.upgrade().fields.mMaxVelocity),
                 ]
             }),
-            armed: !resource && wanted.has(Field::Armed) && armed(u),
+            armed: !resource && armed(u),
             resource_kind: if resource { (u.resource_type() - RESOURCE_FOOD) as usize } else { 0 },
             amount: u.resource_amount() as i32,
         })
     }
 }
 
-/// `EECPUnitsPushRecord`: one unit's fields into `out` (by what the player may know: AI_LUA_UNITS §2.3).
-/// `report` was made for the fields that `out` wants.
-fn push_record(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, report: UnitReport, out: Sink<'_>) {
-    let wanted = out.wanted;
-    out.int(l, Field::Id, report.id);
-    if let Some(name) = report.type_name {
-        out.text(l, Field::Type, name.resolve(l, s).as_cstr());
+macro_rules! unit_fields {
+    ($($name:ident $key:literal),* $(,)?) => {
+        /// A unit record's fields, in the order the script's table is filled.
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Field {
+            $($name),*
+        }
+        impl Field {
+            const ALL: &[(Field, &CStr)] = &[$((Field::$name, $key)),*];
+        }
+    };
+}
+
+unit_fields! {
+    Id c"id", Type c"type", Category c"category", Player c"player", X c"x", Y c"y", Px c"px", Py c"py",
+    Kind c"kind", Amount c"amount", Untapped c"untapped", Workers c"workers", HasRoom c"has_room",
+    Hp c"hp", HpMax c"hp_max", Attack c"attack", Range c"range", Sight c"sight", Speed c"speed", Armed c"armed",
+    Built c"built", Pending c"pending", Action c"action", Tx c"tx", Ty c"ty", Gathers c"gathers",
+    Waiting c"waiting", Stalled c"stalled", Target c"target", Inside c"inside", Base c"base",
+    CrossesForest c"crosses_forest", CrossesCliff c"crosses_cliff", Cargo c"cargo", Garrisoned c"garrisoned",
+    Queue c"queue", Producing c"producing", Queued c"queued", Stance c"stance", Held c"held",
+    Power c"power", PowerMax c"power_max", Attacker c"attacker",
+}
+
+/// A set of record fields.
+#[derive(Clone, Copy, Default)]
+struct Fields(u64);
+
+impl Fields {
+    const EVERY: Self = Self(u64::MAX);
+
+    fn add(&mut self, field: Field) {
+        self.0 |= 1 << field as u32;
     }
-    out.text(l, Field::Category, report.category);
-    out.int(l, Field::Player, report.player);
+    fn has(self, field: Field) -> bool {
+        self.0 & (1 << field as u32) != 0
+    }
+}
+
+/// A unit's record before it goes to Lua: plain values, so an error raised by a push leaves nothing behind.
+struct Record {
+    values: [Option<Scalar<'static>>; Field::ALL.len()],
+    type_name: Option<StackCStr>,
+    /// the complex unit and the length of its build queue ([`Field::Queued`], when it is not empty)
+    queue: (u64, usize),
+}
+
+impl Record {
+    fn set(&mut self, field: Field, value: Scalar<'static>) {
+        self.values[field as usize] = Some(value);
+    }
+    fn int(&mut self, field: Field, value: i32) {
+        self.set(field, int(value));
+    }
+    fn flag(&mut self, field: Field, value: bool) {
+        self.set(field, Scalar::Bool(value));
+    }
+    fn text(&mut self, field: Field, value: &'static CStr) {
+        self.set(field, text(value));
+    }
+
+    fn scalar(&self, field: Field) -> Option<Scalar<'_>> {
+        match field {
+            Field::Type => self.type_name.as_ref().map(|name| text(name.as_cstr())),
+            _ => self.values[field as usize],
+        }
+    }
+
+    fn push_queue(&self, l: LuaCtx<'_>, s: StateRef) {
+        let (handle, n) = self.queue;
+        l.create_table(n as c_int, 0);
+        for k in 0..n {
+            l.push_integer(
+                s.read(|w, _| UnitView::from_world_handle(w, handle)?.build_queue_technology(k)).unwrap_or(0),
+            );
+            l.raw_seti(-2, k as i64 + 1);
+        }
+    }
+
+    /// The record as a table.
+    fn push(&self, l: LuaCtx<'_>, s: StateRef) {
+        let set = |fields: &[(Field, &'static CStr)]| {
+            let mut present = [(c"", Scalar::Bool(false)); Field::ALL.len()];
+            let mut n = 0;
+            for &(field, key) in fields {
+                if let Some(value) = self.scalar(field) {
+                    present[n] = (key, value);
+                    n += 1;
+                }
+            }
+            l.set_fields(&present[..n]);
+        };
+        let (before, after) = Field::ALL.split_at(Field::Queued as usize);
+        l.create_table(0, 24);
+        set(before);
+        if self.queue.1 > 0 {
+            self.push_queue(l, s);
+            l.set_field(-2, c"queued");
+        }
+        set(after);
+    }
+
+    /// One field's value (nil: not in the record).
+    fn push_field(&self, l: LuaCtx<'_>, s: StateRef, field: Field) {
+        if field == Field::Queued && self.queue.1 > 0 {
+            return self.push_queue(l, s);
+        }
+        match self.scalar(field) {
+            None => l.push_nil(),
+            Some(Scalar::Bool(b)) => l.push_boolean(b),
+            Some(Scalar::Int(n)) => l.push_integer(n),
+            Some(Scalar::Str(t)) => l.push_bytes(t),
+        }
+    }
+}
+
+/// `EECPUnitsPushRecord`: one unit's record (the fields by what the player may know: AI_LUA_UNITS §2.3). The
+/// fields that cost a search are left out when they are not `wanted`. The goal is asked for its place all the same:
+/// it may run its own logic.
+fn record(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, report: UnitReport, wanted: Fields) -> Record {
+    let mut r = Record { values: [None; Field::ALL.len()], type_name: None, queue: (0, 0) };
+    r.int(Field::Id, report.id);
+    if wanted.has(Field::Type) {
+        r.type_name = Some(report.type_name.resolve(l, s));
+    }
+    r.text(Field::Category, report.category);
+    r.int(Field::Player, report.player);
     let (x, y) = report.tile;
-    out.int(l, Field::X, x as i32);
-    out.int(l, Field::Y, y as i32);
+    r.int(Field::X, x as i32);
+    r.int(Field::Y, y as i32);
     if let Some(c) = &report.complex {
         let at = c.position;
-        out.int(l, Field::Px, at[0]);
-        out.int(l, Field::Py, at[1]);
+        r.int(Field::Px, at[0]);
+        r.int(Field::Py, at[1]);
     }
     if report.resource {
-        let r = report.resource_kind;
-        out.text(l, Field::Kind, RESOURCE_KINDS[r]);
-        out.int(l, Field::Amount, report.amount);
+        r.text(Field::Kind, RESOURCE_KINDS[report.resource_kind]);
+        r.int(Field::Amount, report.amount);
         // a resource's hit points stand at 1 until it is first gathered from
-        out.flag(l, Field::Untapped, report.hp > 0);
-        if wanted.any(Fields::WORKERS) {
-            let (workers, room) = s.command().submit(ResourceRecord {
-                game: g,
-                resource: report.handle,
-                room: wanted.has(Field::HasRoom),
-                counted: out.columns.is_some().then_some(s.ctx),
-            });
-            out.int(l, Field::Workers, workers);
-            out.flag(l, Field::HasRoom, room);
+        r.flag(Field::Untapped, report.hp > 0);
+        if wanted.has(Field::Workers) || wanted.has(Field::HasRoom) {
+            let (workers, room) = s.command().execute(|world| resource_workers(world, g, report.handle));
+            r.int(Field::Workers, workers);
+            r.flag(Field::HasRoom, room);
         }
-        return;
+        return r;
     }
-    out.int(l, Field::Hp, report.hp);
+    r.int(Field::Hp, report.hp);
     if let Some([hp, attack, range, sight, speed]) = report.stats {
-        out.int(l, Field::HpMax, hp);
-        out.int(l, Field::Attack, attack);
-        out.int(l, Field::Range, range);
-        out.int(l, Field::Sight, sight);
-        out.int(l, Field::Speed, speed);
+        r.int(Field::HpMax, hp);
+        r.int(Field::Attack, attack);
+        r.int(Field::Range, range);
+        r.int(Field::Sight, sight);
+        r.int(Field::Speed, speed);
     }
-    out.flag(l, Field::Armed, report.armed);
+    r.flag(Field::Armed, report.armed);
     let Some(ComplexReport { handle, position: _, power, built, building, pending, action: mut act, relation }) =
         report.complex
     else {
-        return;
+        return r;
     };
-    out.flag(l, Field::Built, built);
+    r.flag(Field::Built, built);
     if pending {
-        out.flag(l, Field::Pending, true); // a foundation the builders have not reached (ai.build's id)
+        r.flag(Field::Pending, true); // a foundation the builders have not reached (ai.build's id)
     }
     let own = matches!(relation, Relation::Own);
     if matches!(relation, Relation::Other) {
@@ -1689,86 +1608,72 @@ fn push_record(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, report: UnitRepo
         if act != c"move" && act != c"attack" && act != c"idle" {
             act = c"busy";
         }
-        out.text(l, Field::Action, act);
-        return;
+        r.text(Field::Action, act);
+        return r;
     }
-    out.text(l, Field::Action, act);
+    r.text(Field::Action, act);
     let mut f = EeAiUnitsFacts::default();
-    let mut attacker = None;
-    if wanted.any(Fields::FACTS) {
-        attacker = s.command().execute(|sim_world| {
-            host_ops::facts(s, g, report.gaia, own.then_some(report.id), handle, wanted, &mut f, sim_world)
-        });
-    }
+    let attacker = s
+        .command()
+        .execute(|sim_world| host_ops::facts(s, g, report.gaia, own.then_some(report.id), handle, &mut f, sim_world));
     if f.has_goal {
-        out.int(l, Field::Tx, f.tx);
-        out.int(l, Field::Ty, f.ty);
+        r.int(Field::Tx, f.tx);
+        r.int(Field::Ty, f.ty);
         if f.gathers >= 0 {
-            out.text(l, Field::Gathers, RESOURCE_KINDS[f.gathers as usize]);
+            r.text(Field::Gathers, RESOURCE_KINDS[f.gathers as usize]);
         }
         if f.waiting {
-            out.flag(l, Field::Waiting, true);
+            r.flag(Field::Waiting, true);
         }
         if f.stalled {
-            out.flag(l, Field::Stalled, true);
+            r.flag(Field::Stalled, true);
         }
         if f.target != 0 {
-            out.int(l, Field::Target, f.target);
+            r.int(Field::Target, f.target);
         }
     }
     if let Some(container) = f.inside {
-        out.int(l, Field::Inside, container);
+        r.int(Field::Inside, container);
     }
     if own && f.home_base != 0 {
-        out.int(l, Field::Base, f.home_base);
+        r.int(Field::Base, f.home_base);
     }
     if f.moves {
         if f.crosses_forest {
-            out.flag(l, Field::CrossesForest, true);
+            r.flag(Field::CrossesForest, true);
         }
         if f.crosses_cliff {
-            out.flag(l, Field::CrossesCliff, true);
+            r.flag(Field::CrossesCliff, true);
         }
-    }
-    if !wanted.any(Fields::REST) {
-        return;
     }
     let Some((cargo, research, n)) = s.read(|world, _| {
         let c = UnitView::from_world_handle(world, handle)?;
         Some((c.cargo_len() as i32, c.current_research(), c.build_queue_len()))
     }) else {
-        return;
+        return r;
     };
-    out.int(l, Field::Cargo, cargo);
-    out.int(l, Field::Garrisoned, f.garrisoned);
+    r.int(Field::Cargo, cargo);
+    r.int(Field::Garrisoned, f.garrisoned);
     if building {
         let producing = research != NO_RESEARCH;
-        out.int(l, Field::Queue, n as i32 + producing as i32);
+        r.int(Field::Queue, n as i32 + producing as i32);
         if producing {
-            out.int(l, Field::Producing, research as i32);
+            r.int(Field::Producing, research as i32);
         }
-        if n > 0 && out.wants(Field::Queued) {
-            l.create_table(n as c_int, 0);
-            for k in 0..n {
-                l.push_integer(
-                    s.read(|w, _| UnitView::from_world_handle(w, handle)?.build_queue_technology(k)).unwrap_or(0),
-                );
-                l.raw_seti(-2, k as i64 + 1);
-            }
-            out.store(l, Field::Queued);
-        }
+        r.queue = (handle, n);
     }
-    out.int(l, Field::Stance, f.stance);
+    r.int(Field::Stance, f.stance);
     if own {
-        out.text(l, Field::Held, if f.held { c"lua" } else { c"engine" });
+        r.text(Field::Held, if f.held { c"lua" } else { c"engine" });
         if let Some((current, maximum)) = power {
-            out.int(l, Field::Power, current);
-            out.int(l, Field::PowerMax, maximum);
+            r.int(Field::Power, current);
+            r.int(Field::PowerMax, maximum);
         }
         if let Some(attacker) = attacker {
-            out.int(l, Field::Attacker, attacker);
+            r.int(Field::Attacker, attacker);
         }
     }
+    r
 }
 
 /// `ai.unit(id)`
@@ -1784,14 +1689,20 @@ fn lua_unit(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     }
     let id = int_at(l, 1);
-    match s.read(|world, state| g.report_in(world, state, id, Fields::ALL)) {
+    match s.read(|world, state| g.report_in(world, state, id)) {
         None => l.push_nil(),
-        Some(u) => {
-            l.create_table(0, 24);
-            push_record(l, &g, s, u, Sink { wanted: Fields::ALL, columns: None });
-        }
+        Some(u) => record(l, &g, s, u, Fields::EVERY).push(l, s),
     }
     1
+}
+
+/// The record's field a script names at `index`.
+fn field_at(l: LuaCtx<'_>, index: i32) -> Option<Field> {
+    if l.type_of(index) != LUA_TSTRING {
+        return None;
+    }
+    let name = l.to_bytes(index)?;
+    Field::ALL.iter().find(|(_, key)| key.to_bytes() == name).map(|&(field, _)| field)
 }
 
 /// `ai.get(ids, fields)` -> {field = {values...}}; a unit not known: nil in each
@@ -1811,27 +1722,43 @@ fn lua_get(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.new_table();
         l.set_table(result);
     }
-    // the columns that a record can fill, above the result; a name given twice has one column
-    let mut slots = [0; FIELD_NAMES.len()];
-    let mut wanted = Fields(0);
+    // the fields' columns stay on the stack, for as many fields as a record has
+    let mut names = [None; Field::ALL.len()];
+    let mut wanted = Fields::default();
+    let known = (fields as usize).min(names.len());
+    l.check_stack_msg(known as i32, c"the fields");
+    for (f, name) in names[..known].iter_mut().enumerate() {
+        l.raw_geti(2, f as i64 + 1);
+        *name = field_at(l, -1);
+        l.get_table(result);
+    }
     for f in 1..=fields {
         l.raw_geti(2, f as i64);
-        let name = if l.type_of(-1) == LUA_TSTRING { l.to_bytes(-1) } else { None };
-        match name.and_then(|name| FIELD_NAMES.iter().position(|field| field.to_bytes() == name)) {
-            Some(field) if slots[field] == 0 => {
-                l.get_table(result);
-                slots[field] = l.get_top();
-                wanted.0 |= 1 << field;
-            }
-            _ => l.pop(1),
+        if let Some(field) = field_at(l, -1) {
+            wanted.add(field);
         }
-    }
-    if wanted.any(Fields::WORKERS) {
-        s.command().submit(CountWorkers(s.ctx, &g));
+        l.pop(1);
     }
     for k in 0..n {
-        let Some(u) = s.read(|world, st| g.report_in(world, st, st.ids[k], wanted)) else { continue };
-        push_record(l, &g, s, u, Sink { wanted, columns: Some((&slots, k as i64 + 1)) });
+        let Some(u) = s.read(|world, st| g.report_in(world, st, st.ids[k])) else { continue };
+        let record = record(l, &g, s, u, wanted);
+        let put = |field: Option<Field>, column: i32| {
+            match field {
+                Some(field) => record.push_field(l, s, field),
+                None => l.push_nil(),
+            }
+            l.raw_seti(column, k as i64 + 1);
+        };
+        for (f, &field) in names[..known].iter().enumerate() {
+            put(field, result + 1 + f as i32);
+        }
+        for f in known as i32 + 1..=fields {
+            l.raw_geti(2, f as i64);
+            let field = field_at(l, -1);
+            l.get_table(result);
+            put(field, l.get_top());
+            l.pop(1);
+        }
     }
     l.set_top(result);
     1

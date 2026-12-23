@@ -166,7 +166,7 @@ pub trait PostGameHost {
     fn clear_scenario(&mut self);
     /// The history's campaign.
     fn campaign_name(&mut self) -> Vec<u8>;
-    /// False when `Campaigns\\NAME.ext` does not load.
+    /// False when `Campaigns\NAME.ext` does not load.
     fn load_campaign(&mut self, name: &[u8], world: &mut ee_sim::World) -> bool;
     fn set_campaign_name(&mut self, name: &[u8]);
     /// The loaded campaign's first scenario and description; the demo's and the learning campaign's scenarios open.

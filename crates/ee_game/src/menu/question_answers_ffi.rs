@@ -5,14 +5,11 @@ use crate::menu::dialog::request::Question;
 
 use crate::menu::campaign_editor::*;
 #[cfg(not(test))]
-use crate::menu::dialog::request::{PendingSave, SaveSlot};
+use crate::menu::dialog::request::PendingSave;
 #[cfg(not(test))]
 use crate::menu::menus_ffi::Form;
 #[cfg(not(test))]
 use crate::menu::save_load::EE_SCREENS_SL_SAVED;
-
-#[cfg(not(test))]
-pub(crate) static SAVE: SaveSlot = SaveSlot::new();
 
 /// Each queue takes the producer's reference before the save screen advances.
 #[cfg(not(test))]

@@ -62,10 +62,6 @@ pub const EE_SCREENS_GAME_PAUSE_SERVER: u32 = 0x178; // the local server, when r
 #[cfg(test)]
 pub const EE_SCREENS_GAME_CTS_PROCESSED: u32 = 0x179; // -> gCommunications->GetNumberOfCTsProcessedInPhysics()
 #[cfg(test)]
-pub const EE_SCREENS_GAME_SAVE_SEND: u32 = 0x17a; // the pending save message to every player (then SL_SAVED)
-#[cfg(test)]
-pub const EE_SCREENS_GAME_SAVE_POST: u32 = 0x17b; // the pending save action posted (then SL_SAVED)
-#[cfg(test)]
 pub const EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM: u32 = 0x17d; // OpenForm(gSavedMainGameForm)
 /// Texts.
 #[cfg(test)]
@@ -155,6 +151,8 @@ impl FileKind {
 /// What the load and save screens ask of the toolkit and the game. Texts are the game's UTF-8 bytes. A list or a box
 /// is named by its form and its control.
 pub(crate) trait SaveLoadHost {
+    /// A save not yet submitted.
+    type Save;
     // ---- the screens
 
     fn open_screen(&mut self, id: u32, world: &mut World);
@@ -208,21 +206,14 @@ pub(crate) trait SaveLoadHost {
     fn load_saved_game(&mut self, file: &[u8], directory: &[u8], world: &mut World);
     /// The scenario's header into the scenario intro: whether it loaded.
     fn load_intro(&mut self, file: &[u8], directory: &[u8], world: &mut World) -> bool;
-    /// The pending save becomes a message to every player.
-    fn prepare_save_request(&mut self, file: &[u8]);
-    /// The pending save becomes an action.
-    fn prepare_save_action(&mut self, file: &[u8], directory: &[u8]);
-    /// Ask before the pending save writes over a file; yes sends the request or posts the action.
-    fn ask_overwrite(&mut self, pending: Pending, text: &[u8], world: &mut World);
-    fn send_save_request(&mut self, world: &mut World);
-    fn post_save_action(&mut self, world: &mut World);
-}
-
-/// The form a pending save has.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Pending {
-    Request,
-    Action,
+    /// The save as a message to every player.
+    fn save_request(&mut self, file: &[u8]) -> Self::Save;
+    /// The save as an action.
+    fn save_action(&mut self, file: &[u8], directory: &[u8]) -> Self::Save;
+    /// Ask before `save` writes over a file; yes submits it.
+    fn ask_overwrite(&mut self, save: Self::Save, text: &[u8], world: &mut World);
+    /// The save sent or posted, then the save screen told.
+    fn submit_save(&mut self, save: Self::Save, world: &mut World);
 }
 
 /// The save/load form's event (forms 3 and 4) for a control event id; 0 for another (the load form's Cancel,
@@ -300,9 +291,14 @@ fn message(host: &mut impl SaveLoadHost, id: u32, world: &mut World) {
     host.message(&text);
 }
 
-fn ask_overwrite(host: &mut impl SaveLoadHost, pending: Pending, world: &mut World) {
-    let text = host.string(SL_IDS_FILE_ALREADY_EXISTS, world);
-    host.ask_overwrite(pending, &text, world);
+/// Submit `save`, or ask first when it writes over a file.
+fn hand_on<H: SaveLoadHost>(host: &mut H, save: H::Save, overwrites: bool, world: &mut World) {
+    if overwrites {
+        let text = host.string(SL_IDS_FILE_ALREADY_EXISTS, world);
+        host.ask_overwrite(save, &text, world);
+    } else {
+        host.submit_save(save, world);
+    }
 }
 
 /// Save under the typed name: in a running game the host's save message (asking before an overwrite), in the
@@ -322,21 +318,15 @@ fn save(host: &mut impl SaveLoadHost, state: &RefCell<SaveLoad>, kind: FileKind,
     if !host.in_editor() && host.screen_active(world) {
         host.set_last_name(FileKind::SavedGame, &name);
         if host.is_server(world) && host.ticks_processed(world) > 0 {
-            host.prepare_save_request(&[directory, &file].concat());
-            if host.file_exists(&file, FileKind::SavedGame.directory()) {
-                ask_overwrite(host, Pending::Request, world);
-            } else {
-                host.send_save_request(world);
-            }
+            let save = host.save_request(&[directory, &file].concat());
+            let overwrites = host.file_exists(&file, FileKind::SavedGame.directory());
+            hand_on(host, save, overwrites, world);
         }
     } else {
         host.set_last_name(FileKind::Scenario, &name);
-        host.prepare_save_action(&file, directory);
-        if host.file_exists(&file, directory) {
-            ask_overwrite(host, Pending::Action, world);
-        } else {
-            host.post_save_action(world);
-        }
+        let save = host.save_action(&file, directory);
+        let overwrites = host.file_exists(&file, directory);
+        hand_on(host, save, overwrites, world);
     }
 }
 

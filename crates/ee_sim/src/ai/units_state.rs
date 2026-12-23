@@ -688,9 +688,6 @@ pub struct UnitsState {
     pub ids: Vec<i32>,
     pub ids2: Vec<i32>,
     pub sorted: Vec<EeAiUnitsSortEntry>,
-    /// the citizens on each resource, counted once for all the units of an ai.get
-    #[cfg(not(test))]
-    pub(super) assigned: super::next_game::Assignments,
     pub names: BTreeMap<i32, CString>,
     /// tiles as (x, y) (the continent and wall bindings: units_more.rs), the water sites (distance, y, x)
     pub tiles: Vec<(i32, i32)>,
@@ -735,8 +732,6 @@ impl Default for UnitsState {
             ids: Vec::new(),
             ids2: Vec::new(),
             sorted: Vec::new(),
-            #[cfg(not(test))]
-            assigned: Default::default(),
             names: BTreeMap::new(),
             tiles: Vec::new(),
             sites: Vec::new(),

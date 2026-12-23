@@ -31,15 +31,15 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
         mCivTimerRuns: true,
         mCivTimerFirstWarning: true,
         mResourceTimerPending: true,
-        ..live.shared.clock.saved()
+        ..live.saved_physics()
     });
     let image = live.checkpoint_clock().unwrap();
     other.shared.clock.set_presentation_ms(100);
     other.restore_clock(&image).unwrap();
-    assert!(other.shared.clock.snapshot().is_none());
+    assert!(other.published_physics().is_none());
     assert_eq!(other.shared.clock.presentation_ms(), 100);
     assert_eq!(other.gameplay_seed(), 0);
-    assert_eq!(other.shared.clock.saved(), live.shared.clock.saved());
+    assert_eq!(other.saved_physics(), live.saved_physics());
     assert_eq!(other.checkpoint_clock().unwrap(), image);
     // EECL v1 stores the pending start as the second of nine trailing flags.
     assert_eq!(image[image.len() - 8], 1);
@@ -61,11 +61,11 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
     assert!(PhysicsTick::begin(&mut other, 0).is_none());
     live.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
         mGameOver: true,
-        ..live.shared.clock.saved()
+        ..live.saved_physics()
     });
-    assert!(!other.shared.clock.saved().mGameOver);
+    assert!(!other.saved_physics().mGameOver);
     other.restore_clock(&live.checkpoint_clock().unwrap()).unwrap();
-    assert!(other.shared.clock.saved().mGameOver);
+    assert!(other.saved_physics().mGameOver);
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
             mNumTicksDone: 16,
             mTicksToProcess: 1,
             mAreaEffectsClock: 350.,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         })
     });
     live.update(ee_sim::World::start_offline_projectiles);
@@ -184,7 +184,7 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
         let step = driver.step(store, None, Turn::default());
         assert!(step.tick.unwrap().is_some());
         assert!(step.outputs.is_empty());
-        assert_eq!(store.shared().clock.saved().mTicksToProcess, 0);
+        assert_eq!(store.inspect(|world| world.saved_physics()).mTicksToProcess, 0);
         assert!(driver.cursor.pending_daylight.is_empty());
         assert_eq!(driver.time_of_day, 0.35);
     }
@@ -207,16 +207,15 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
         world.set_player(id, player);
         world.initialize_player_groups(id);
     });
-    let session = store.shared();
     store.update(|world| {
         world.set_standalone_rate(4, 1.);
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mCivTimerRuns: true,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         })
     });
     assert!(advance(&store, Inputs::default()).unwrap().is_none());
-    assert!(session.clock.saved().mCivTimerRuns);
+    assert!(store.inspect(|world| world.saved_physics()).mCivTimerRuns);
     for (local, chosen, observer, scenario_game, blink) in [
         (Some(id), false, false, false, true),
         (None, false, false, false, false),
@@ -231,7 +230,7 @@ fn activation_samples_the_local_civilization_choice_only_for_admitted_ticks() {
             world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
                 mCivTimerRuns: true,
                 mTicksToProcess: 1,
-                ..world.shared.clock.saved()
+                ..world.saved_physics()
             });
         });
         let outcome = advance(&store, Inputs { local, scenario_game, ..Default::default() }).unwrap().unwrap();
@@ -267,7 +266,7 @@ fn standalone_activation_publishes_all_timers_between_tick_and_wind_draws() {
         store.update(|world| {
             world.observe_draws(move |_, world| {
                 let draw = count.fetch_add(1, Ordering::Relaxed);
-                let mut clock = world.shared.clock.saved();
+                let mut clock = world.saved_physics();
                 match draw {
                     0 => {
                         assert_eq!(clock.mTicksToProcess, 1);
@@ -312,7 +311,7 @@ fn native_multiplayer_chunk_restores_only_after_the_network_tail() {
     world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
         mShiftModeClock: 14.,
         mGameStarted: true,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     world.restore_gameplay_seed(27);
     let before = world.checkpoint_clock().unwrap();
@@ -353,13 +352,13 @@ fn native_multiplayer_chunk_restores_only_after_the_network_tail() {
     }
     assert_eq!(world.checkpoint_clock().unwrap(), before);
     assert_eq!(world.restore_native_clock(&bytes, 2.5).unwrap(), counters);
-    let saved = world.shared.clock.saved();
+    let saved = world.saved_physics();
     assert_eq!((saved.mCurrentTick, saved.mNumTicksDone, saved.mTicksToProcess), (33, 32, 1));
     assert_eq!((saved.mTickTimeMs, saved.mGameTime, saved.mShiftModeClock), (62, 2000, 14.));
     assert!(saved.mGameStarted && saved.mCivTimerFirstWarning && saved.mResourceTimerPending);
     assert_eq!(world.gameplay_seed(), 0xab12cd34);
     let mut replay = World::new();
     replay.restore_clock(&world.checkpoint_clock().unwrap()).unwrap();
-    assert_eq!(replay.shared.clock.saved(), saved);
+    assert_eq!(replay.saved_physics(), saved);
     assert_eq!(replay.draw(), world.draw());
 }

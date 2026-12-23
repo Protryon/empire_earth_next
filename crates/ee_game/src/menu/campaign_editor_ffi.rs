@@ -6,7 +6,7 @@ use crate::iced_ui::FORM_CAMPAIGN_EDITOR;
 use crate::menu::campaign_editor::*;
 use crate::menu::campaign_model::{CampaignList, Field};
 use crate::menu::campaign_model_calls::CampaignFiles;
-use crate::menu::campaign_model_ffi::{self, model};
+use crate::menu::campaign_model_ffi::{self, with_model};
 use crate::ui_host::game_calls;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText, Ffi};
 
@@ -96,37 +96,37 @@ impl CampaignEditorHost for Editor {
         crate::ui_runtime::ui_objects_ffi::close_form();
     }
     fn reset(&mut self, world: &mut ee_sim::World) {
-        model().reset(&mut CampaignFiles(Ffi), world);
+        with_model(|m| m.reset(&mut CampaignFiles(Ffi), world));
     }
     fn new_campaign(&mut self) -> i32 {
-        model().new_campaign(&mut CampaignFiles(Ffi))
+        with_model(|m| m.new_campaign(&mut CampaignFiles(Ffi)))
     }
     fn unlocked(&mut self) -> bool {
         campaign_model_ffi::unlocked()
     }
     fn password_entered(&mut self) -> bool {
-        model().password_entered
+        with_model(|m| m.password_entered)
     }
     fn save(&mut self, world: &mut ee_sim::World) -> bool {
-        model().save(&mut CampaignFiles(Ffi), world)
+        with_model(|m| m.save(&mut CampaignFiles(Ffi), world))
     }
     fn list_ok(&mut self) -> bool {
-        model().list_ok
+        with_model(|m| m.list_ok)
     }
     fn changed(&mut self, control: u32, field: Field) -> bool {
         self.first_line(control) != self.field(field)
     }
     fn field(&mut self, field: Field) -> Vec<u8> {
-        model().field(&mut CampaignFiles(Ffi), field)
+        with_model(|m| m.field(&mut CampaignFiles(Ffi), field))
     }
     fn set_field(&mut self, field: Field, text: &[u8]) {
-        model().set_field(&mut CampaignFiles(Ffi), field, text)
+        with_model(|m| m.set_field(&mut CampaignFiles(Ffi), field, text))
     }
     fn campaign_list(&mut self, list: CampaignList, world: &mut ee_sim::World) -> Vec<Vec<u8>> {
-        model().list(&mut CampaignFiles(Ffi), list, world)
+        with_model(|m| m.list(&mut CampaignFiles(Ffi), list, world))
     }
     fn error(&mut self) -> Vec<u8> {
-        model().error.clone()
+        with_model(|m| m.error.clone())
     }
     fn string(&mut self, id: u32) -> Vec<u8> {
         game_calls::string(id)
@@ -137,19 +137,19 @@ impl CampaignEditorHost for Editor {
         bytes
     }
     fn add_scenario(&mut self, text: &[u8]) -> bool {
-        model().add_scenario(&mut CampaignFiles(Ffi), text)
+        with_model(|m| m.add_scenario(&mut CampaignFiles(Ffi), text))
     }
     fn remove_scenario(&mut self, text: &[u8]) -> bool {
-        model().remove_scenario(&mut CampaignFiles(Ffi), text)
+        with_model(|m| m.remove_scenario(&mut CampaignFiles(Ffi), text))
     }
     fn move_scenario(&mut self, text: &[u8], delta: i32) -> bool {
-        model().move_scenario(&mut CampaignFiles(Ffi), text, delta)
+        with_model(|m| m.move_scenario(&mut CampaignFiles(Ffi), text, delta))
     }
     fn delete(&mut self, text: &[u8]) -> bool {
-        model().delete(&mut CampaignFiles(Ffi), text)
+        with_model(|m| m.delete(&mut CampaignFiles(Ffi), text))
     }
     fn load(&mut self, text: &[u8], world: &mut ee_sim::World) -> bool {
-        model().load(&mut CampaignFiles(Ffi), text, world)
+        with_model(|m| m.load(&mut CampaignFiles(Ffi), text, world))
     }
     fn question(&mut self, prompt: CampaignPrompt, text: &[u8]) {
         crate::ui_host::scr_direct::campaign_question(prompt, text);

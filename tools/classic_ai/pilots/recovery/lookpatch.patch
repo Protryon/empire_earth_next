@@ -1,0 +1,20 @@
+--- a/classic_lua/spears.lua
++++ b/classic_lua/spears.lua
+@@ -112,4 +112,17 @@
+     local extended = view.time >= 480000
+     if extended and #R.state(memory).lists.food > 6 then return end
++    if extended then
++        local tx, ty = R.town(view)
++        if tx then
++            local rows = {}
++            for _, id in ipairs(ai.resources{kind="food", near={tx, ty, 30}}) do
++                local u = ai.unit(id)
++                if u and u.type == C.forage_bush then
++                    rows[#rows + 1] = string.format("%d:%d,%d,%d,%d", id, u.x, u.y, u.amount or 0, ai.reach(tx,ty,u.x,u.y) and 1 or 0)
++                end
++            end
++            print(string.format("classic_lua scoutpatch town=%d,%d food=%d sites=%s", tx,ty,#R.state(memory).lists.food,table.concat(rows,"/")))
++        end
++    end
+     local rm = R.state(memory)
+     local patches = 0

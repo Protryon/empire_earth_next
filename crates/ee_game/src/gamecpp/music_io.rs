@@ -12,8 +12,6 @@ use ee_audio::sound::objects::Score;
 use ee_base::random::LcgRandom;
 use ee_base::ts::{Event, MessageThread, SCHEDULER};
 
-const PRECISION_53: u32 = 0x10000;
-
 fn verify(ok: bool, line: u32, expression: &'static [u8]) {
     if !ok {
         let s = std::str::from_utf8(expression).unwrap_or("");
@@ -310,14 +308,8 @@ fn run(mut host: MusicHost) {
     let mut last = ee_base::time::current_time();
     let signals = Arc::clone(&host.signals);
     signals.created.set();
-    ee_base::util::fp::set_precision(PRECISION_53);
     loop {
-        if ee_base::util::fp::precision() != PRECISION_53 {
-            ee_base::util::fp::set_precision(PRECISION_53);
-        }
-        if ee_base::util::fp::rounding() != 0 {
-            ee_base::util::fp::round_to_nearest();
-        }
+        ee_base::util::fp::round_to_nearest();
         let wake = signals.wait(host.time_to_next_song());
         let now = ee_base::time::current_time();
         let elapsed = now.wrapping_sub(last);

@@ -1,7 +1,7 @@
 //! The server's golden (`golden_server.txt`, recorded by tests/net/ne_server_test over the Rust side, whose world
-//! traces equal the original C++ unit's): each recorded call is made again on a fresh Rust server whose hosts answer
-//! from the record, and every op the Rust makes must be the next recorded one, with the same arguments. The main,
-//! send and transfer threads are real threads here too, handed the baton where the record's `sw` lines say; the
+//! traces equal the original C++ unit's; the transfer thread and the transfers' calls were taken out with that code): each recorded call is made again on a fresh Rust server whose hosts answer
+//! from the record, and every op the Rust makes must be the next recorded one, with the same arguments. The main
+//! and send threads are real threads here too, handed the baton where the record's `sw` lines say; the
 //! server's state after each step must be the recorded one. Then the out-of-sync order's edges.
 
 use std::cell::Cell;
@@ -15,7 +15,6 @@ use ee_base::fs;
 use ee_net_tcp::plugin::{status_code, ProtocolError};
 
 use crate::net::handles::NetError;
-use crate::net::msgmgr::BLOCK;
 use crate::net::qhost::*;
 use crate::net::server::*;
 
@@ -129,10 +128,7 @@ impl QHost for Replay {
     fn verify(&self, unit: u32, line: u32) {
         self.num(format!("1 {unit} {line}"));
     }
-    fn fpu_start(&self) {
-        self.num("2".into());
-    }
-    fn fpu_check(&self) {
+    fn round_to_nearest(&self) {
         self.num("3".into());
     }
     fn event_new(&self) -> usize {
@@ -240,7 +236,6 @@ fn status(code: i64) -> Result<(), ProtocolError> {
         3 => ProtocolError::BadIndex,
         7 => ProtocolError::WouldBlock,
         10 => ProtocolError::IndexRange,
-        13 => ProtocolError::BadTransfer,
         // (9; the receive thread looks at no code, and the driver's own 17 is only recorded there)
         _ => ProtocolError::Unavailable,
     })
@@ -258,16 +253,6 @@ mod mm_op {
     pub const NEW_RESPONSE: u32 = 7;
     pub const PROCESS_SYSTEM_MESSAGE: u32 = 12;
     pub const RESET_CLIENT_CONNECTION: u32 = 17;
-    pub const XFER_STATUS: u32 = 18;
-    pub const XFER_SEND: u32 = 19;
-    pub const FILE_CLONE: u32 = 20;
-    pub const FILE_FREE: u32 = 21;
-    pub const FILE_IS_OPEN: u32 = 22;
-    pub const FILE_OPEN: u32 = 23;
-    pub const FILE_CLOSE: u32 = 24;
-    pub const FILE_LENGTH: u32 = 25;
-    pub const FILE_READ: u32 = 26;
-    pub const FILE_NAME: u32 = 27;
 }
 
 impl Replay {
@@ -277,13 +262,9 @@ impl Replay {
     fn mm_msg(&self, o: u32, m: Msg) -> i64 {
         self.num(format!("x{o} {}", mtok(m)))
     }
-    fn mm_file(&self, o: u32, f: File) -> i64 {
-        self.num(format!("x{o} f{f}"))
-    }
 }
 
 impl ManagerHost for Replay {
-    type File = File;
     fn msg_reference(&self, m: Msg) {
         self.mm_msg(mm_op::MSG_REFERENCE, m);
     }
@@ -314,41 +295,6 @@ impl ManagerHost for Replay {
     fn reset_client_connection(&self, slot: u8) {
         self.num(format!("x{} {slot}", mm_op::RESET_CLIENT_CONNECTION));
     }
-    fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8) {
-        self.num(format!("x{} {slot} {percent} {id} {status}", mm_op::XFER_STATUS));
-    }
-    fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
-        self.num(format!("x{} {slot} {status} {}", mm_op::XFER_SEND, hex(data))) != 0
-    }
-    fn file_clone(&self, spec: File) -> File {
-        id(&self.op(format!("x{} f{spec}", mm_op::FILE_CLONE)))
-    }
-    fn file_free(&self, f: File) {
-        self.mm_file(mm_op::FILE_FREE, f);
-    }
-    fn file_is_open(&self, f: File) -> bool {
-        self.mm_file(mm_op::FILE_IS_OPEN, f) != 0
-    }
-    fn file_open(&self, f: File) -> bool {
-        self.mm_file(mm_op::FILE_OPEN, f) != 0
-    }
-    fn file_close(&self, f: File) {
-        self.mm_file(mm_op::FILE_CLOSE, f);
-    }
-    fn file_length(&self, f: File) -> u32 {
-        self.mm_file(mm_op::FILE_LENGTH, f) as u32
-    }
-    fn file_read(&self, f: File, buf: &mut [u8; BLOCK]) -> Option<u32> {
-        let ans = self.op(format!("x{} f{f}", mm_op::FILE_READ));
-        let (r, bytes) = ans.split_once(' ').unwrap();
-        let bytes = unhex(bytes);
-        buf[..bytes.len()].copy_from_slice(&bytes);
-        let r: i64 = r.parse().unwrap();
-        (r >= 0).then_some(r as u32)
-    }
-    fn file_name(&self, f: File) -> Vec<u8> {
-        self.op(format!("x{} f{f}", mm_op::FILE_NAME)).into_bytes()
-    }
 }
 
 impl ServerHost for Replay {
@@ -365,22 +311,19 @@ impl ServerHost for Replay {
     fn sim_mode(&self) -> bool {
         self.num("s3".into()) != 0
     }
-    fn manager(&self) -> &dyn ManagerHost<File = File> {
+    fn manager(&self) -> &dyn ManagerHost {
         self
     }
-    fn publish(&self, events: [&usize; 3]) -> Result<(), ProtocolError> {
+    fn publish(&self, input: &usize) -> Result<(), ProtocolError> {
         // (whether a second game of the name may be published was the constructor's argument)
         let twice = self.0.allow_duplicates.load(Ordering::SeqCst);
-        let a = self.op(format!("s8 p e{},e{},e{} {}", events[0], events[1], events[2], twice as u32));
+        let a = self.op(format!("s8 p e{input} {}", twice as u32));
         let (r, v) = a.split_once(' ').unwrap();
         self.0.published.store(id(v), Ordering::SeqCst);
         status(r.parse().unwrap())
     }
     fn allow_new_connections(&self, allow: bool) {
         self.num(format!("s9 p v{} {}", self.published(), allow as u32));
-    }
-    fn accept_for_xfer(&self) {
-        self.num(format!("s10 p v{}", self.published()));
     }
     fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
         status(self.num(format!("s11 p {}", start as u32)))
@@ -566,7 +509,7 @@ fn replay(lines: Vec<String>) {
                 s.release();
                 drop(s);
             }
-            "run" | "pass" | "packets" | "xferevent" => {}
+            "run" | "pass" | "packets" => {}
             "base" => {
                 // the driver's fields: the humans, multiplayer, paused, the average, the CTs processed
                 let f = [
@@ -599,10 +542,6 @@ fn replay(lines: Vec<String>) {
                     "reconnects" => s.start_waiting_for_reconnects(n(1)),
                     "resume" => s.set_event(SvEvent::ResumeMigratedGame),
                     "setct" => s.set_field(SvSet::CurrentCommunicationsTick, n(1)),
-                    "xfer" => {
-                        r = if s.xfer_file_to_client(id(w[1]), 5, n(3) as u8).is_some() { 0 } else { 0x10 };
-                    }
-                    "abortxfer" => s.abort_xfer(n(1)),
                     "checksum" => s.log_checksum_response(n(1), n(2), SLOT_SERVER),
                     "broadcast" => r = status_code(s.broadcast_message(id(w[1]))).into(),
                     "remove" => {
@@ -647,7 +586,7 @@ fn replay(lines: Vec<String>) {
             }
         }
         // (the world's own calls' rets come after the switches their threads made; the loop skips them)
-        if !matches!(w[0], "run" | "pass" | "packets" | "base" | "xferevent") {
+        if !matches!(w[0], "run" | "pass" | "packets" | "base") {
             expect_ret(&host, r);
         }
     }

@@ -5,7 +5,7 @@ use winit::event::{ElementState, Ime, WindowEvent};
 use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
 
 use crate::plat_ui::event::{Event, KeyEvent, Modifiers};
-use crate::plat_ui::keys::{find_scan_code, virtual_key_of, VK_CAPITAL, VK_NUMLOCK, VK_SCROLL};
+use crate::plat_ui::keys::{find_scan_code, virtual_key_of, VK_CAPITAL, VK_NUMLOCK};
 
 // USB keyboard usages used by the game's platform key table. Winit's KeyCode
 // discriminants are private to winit and don't encode the usage numbers.
@@ -61,22 +61,12 @@ pub(super) struct Keyboard {
     modifiers: Modifiers,
     // Track sides so releasing one Shift while holding the other keeps Shift down.
     sides: [Modifiers; 2],
-    scroll_lock: bool,
     composing: bool,
 }
 
 impl Keyboard {
     pub(super) fn modifiers(&self) -> Modifiers {
         self.modifiers
-    }
-
-    pub(super) fn toggled(&self, vk: u32) -> bool {
-        match vk {
-            VK_CAPITAL => self.modifiers.contains(Modifiers::CAPS_LOCK),
-            VK_NUMLOCK => self.modifiers.contains(Modifiers::NUM_LOCK),
-            VK_SCROLL => self.scroll_lock,
-            _ => false,
-        }
     }
 
     fn set_modifiers(&mut self, state: ModifiersState) {
@@ -110,7 +100,6 @@ impl Keyboard {
                     match vk {
                         VK_CAPITAL => self.modifiers.toggle(Modifiers::CAPS_LOCK),
                         VK_NUMLOCK => self.modifiers.toggle(Modifiers::NUM_LOCK),
-                        VK_SCROLL => self.scroll_lock = !self.scroll_lock,
                         _ => {}
                     }
                 }
@@ -258,18 +247,16 @@ mod tests {
     #[test]
     fn repeats_synthetic_presses_and_focus_changes_do_not_flip_locks() {
         let mut keyboard = Keyboard::default();
-        for vk in [VK_CAPITAL, VK_NUMLOCK, VK_SCROLL] {
+        for (vk, flag) in [(VK_CAPITAL, Modifiers::CAPS_LOCK), (VK_NUMLOCK, Modifiers::NUM_LOCK)] {
             let mut out = vec![];
             for (repeat, synthetic) in [(false, false), (true, false), (false, true)] {
                 keyboard.key(&mut out, (0, vk), ElementState::Pressed, repeat, synthetic, None);
             }
             keyboard.key(&mut out, (0, vk), ElementState::Released, false, false, None);
-            assert!(keyboard.toggled(vk));
+            assert!(keyboard.modifiers().contains(flag));
         }
         keyboard.event(&WindowEvent::Focused(false));
         assert_eq!(keyboard.modifiers(), Modifiers::CAPS_LOCK | Modifiers::NUM_LOCK);
-        assert!(keyboard.toggled(VK_SCROLL));
-        assert!(!keyboard.toggled(0x41));
         keyboard.modifier_key(VK_CAPITAL, true, true);
         assert_eq!(keyboard.modifiers(), Modifiers::NUM_LOCK);
     }

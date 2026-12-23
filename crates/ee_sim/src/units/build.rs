@@ -1088,8 +1088,8 @@ pub struct RefundPrice {
 }
 
 impl RefundPrice {
-    fn finish(mut self) -> BuildStep {
-        let cost = self.pricing.resource(self.resource, 1.);
+    fn finish(mut self, world: &crate::World) -> BuildStep {
+        let cost = self.pricing.resource(world, self.resource, 1.);
         self.refund.credit = Some((self.resource, self.computer.map_or(cost, |scale| scale.apply(cost))));
         BuildStep::Refund(self.refund)
     }
@@ -1252,7 +1252,7 @@ pub fn step(goal: GoalId, unit: u64, host: &mut dyn BuildHost, sim_world: &mut c
                 host.location_goal(unit, point, sim_world);
             }
             BuildAction::Price(price) => {
-                next = price.finish();
+                next = price.finish(sim_world);
                 continue;
             }
             BuildAction::Gather(resource) => {
@@ -1407,6 +1407,23 @@ impl SiteCheck {
             }
         })
     }
+}
+
+/// The triggers that ask about the building site. The others are the base goal's.
+pub(super) fn is_site_trigger(event: i64) -> bool {
+    matches!(
+        event,
+        TRIGGER_BUILDING_REPAIRED
+            | TRIGGER_REPAIR_SITE_IN_RANGE
+            | TRIGGER_REPAIR_IS_SPECIAL_UNIT
+            | TRIGGER_BUILD_SITE_CLEAR
+            | TRIGGER_BUILD_SITE_VALID
+            | TRIGGER_BUILDING_DESTROYED
+            | TRIGGER_BUILDING_NOT_PAID_FOR
+            | TRIGGER_GOAL_IS_BUILD
+            | TRIGGER_CANNOT_AFFORD_REPAIR
+            | TRIGGER_BUILD_SITE_VISIBLE
+    )
 }
 
 /// `EvaluateCondition`: the build/repair triggers; others the base goal's.
@@ -2518,7 +2535,7 @@ pub(crate) mod tests {
         for resource in 2..7 {
             let Some(BuildAction::Price(quote)) = next.prepare_in(&mut world) else { panic!("expected price") };
             assert_eq!(quote.resource, resource);
-            next = quote.finish();
+            next = quote.finish(&world);
             if resource == 2 {
                 world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(second);
                 world.tech_mut().data_mut(data).unwrap().fields.mCosts[3] = 25;

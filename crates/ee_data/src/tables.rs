@@ -874,65 +874,6 @@ pub fn button_file_name(r: &DbButton) -> EeDataName {
     name_of_field(&r.mFileName)
 }
 
-/// A button texture's sizes, as `EEButtonObject`'s bitmap setters read them.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeDataButtonTexture {
-    /// `GETexture::GetWidth`, `GetHeight` (the logical size) and `GetNumMipLevelsToDrop`.
-    pub width: u32,
-    pub height: u32,
-    pub drop: u32,
-    /// The surface's `GetHeight`.
-    pub surface_height: u32,
-}
-
-/// A button's cell on a bitmap: the texture coordinates of its corners and the bitmap's scale.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeDataButtonCell {
-    pub left: f32,
-    pub top: f32,
-    pub right: f32,
-    pub bottom: f32,
-    pub scale_x: f32,
-    pub scale_y: f32,
-}
-
-/// `EEButtonObject::LoadTexture`'s cell offset: the cell's 41-texel step over the texture's full width (height).
-#[allow(clippy::unnecessary_cast)] // `c_ulong` is u64 on LP64: the shift counts are u32
-pub fn button_cell_offset(column: i32, row: i32, t: &EeDataButtonTexture) -> [f32; 2] {
-    [
-        column.wrapping_mul(41) as f32 / t.width.wrapping_shl(t.drop as u32) as f32,
-        row.wrapping_mul(41) as f32 / t.height.wrapping_shl(t.drop as u32) as f32,
-    ]
-}
-
-/// `EEButtonObject::SetFaceBitmap` (`inset`: one texel in) and `SetPressedBitmap`: a 40-texel cell on a texture
-/// 256 or more wide at full size, else the whole texture less a texel; the bitmap scaled to the rectangle.
-#[allow(clippy::unnecessary_cast)] // `c_ulong` is u64 on LP64: the shift counts are u32
-pub fn button_cell(t: &EeDataButtonTexture, cell: [f32; 2], inset: bool, rect: [f32; 2]) -> EeDataButtonCell {
-    let width = t.width.wrapping_shl(t.drop as u32) as f32;
-    let (u, v) = if width >= 256.0 {
-        (40.0 / width, 40.0 / t.surface_height.wrapping_shl(t.drop as u32) as f32)
-    } else {
-        (t.width.wrapping_sub(1) as f32 / t.width as f32, t.height.wrapping_sub(1) as f32 / t.height as f32)
-    };
-    let (left, top) = if inset {
-        let texel = 1.0 / t.width as f32;
-        (texel + cell[0], texel + cell[1])
-    } else {
-        (cell[0], cell[1])
-    };
-    EeDataButtonCell {
-        left,
-        top,
-        right: left + u,
-        bottom: top + v,
-        scale_x: (rect[0] + 1.0) / t.width as f32,
-        scale_y: (rect[1] + 1.0) / t.surface_height as f32,
-    }
-}
-
 // ---- the damage tables (db\dbfamily)
 
 /// The damage columns of a dbfamily row (`EE_COMBAT_DAMAGE_COLUMNS`).
@@ -2651,20 +2592,6 @@ mod tests_round3 {
         let (f, n) = (button_fields(&record), button_file_name(&record));
         assert_eq!(name_of(&n), b"btn01.png");
         assert_eq!(f, EeDataButtonFields { mPosition: 7, mHotKeyIndex: 11, mColumn: 5, mRow: 2, mID: 3 });
-    }
-
-    #[test]
-    fn button_cells_follow_the_texture_size() {
-        let t = EeDataButtonTexture { width: 256, height: 128, drop: 1, surface_height: 128 };
-        assert_eq!(button_cell_offset(2, 1, &t), [82.0 / 512.0, 41.0 / 256.0]);
-        let c = button_cell(&t, [0.25, 0.5], true, [39.0, 19.0]);
-        let texel = 1.0f32 / 256.0;
-        assert_eq!((c.left, c.top), (texel + 0.25, texel + 0.5));
-        assert_eq!((c.right, c.bottom), (texel + 0.25 + 40.0 / 512.0, texel + 0.5 + 40.0 / 256.0));
-        assert_eq!((c.scale_x, c.scale_y), (40.0 / 256.0, 20.0 / 128.0));
-        let small = EeDataButtonTexture { width: 64, height: 32, drop: 0, surface_height: 32 };
-        let p = button_cell(&small, [0.0, 0.0], false, [63.0, 31.0]);
-        assert_eq!((p.left, p.top, p.right, p.bottom), (0.0, 0.0, 63.0 / 64.0, 31.0 / 32.0));
     }
 
     #[test]

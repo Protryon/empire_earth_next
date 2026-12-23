@@ -40,7 +40,7 @@ pub struct Player {
     pub(super) ai_session: Option<std::sync::Arc<crate::ai::Session>>,
     /// The same installation binds the game's records. AI reactions can
     /// run before a script opens or while the arena is already borrowed.
-    pub(super) published_rts: Option<super::view::PublishedWorld>,
+    pub(super) publication: Option<super::view::Publication>,
     pub kind: EeUnitsPlayerKind,
     pub rts: EeUnitsRtsPlayerFields,
     pub saved: EeUnitsPlayerSaved,
@@ -67,7 +67,7 @@ impl Default for Player {
     fn default() -> Self {
         Self {
             ai_session: None,
-            published_rts: None,
+            publication: None,
             kind: EeUnitsPlayerKind::default(),
             rts: EeUnitsRtsPlayerFields::default(),
             saved: EeUnitsPlayerSaved::default(),

@@ -184,10 +184,20 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
     ee_base::time::current_time();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
     // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
-    // the same on every platform. The data files below are what still have to match.
+    // the same on every platform. The data files are what still have to match, but not in the headless
+    // simulation, which meets only its own server: reading them all takes a third of a second.
     let mut checksum = entry_lobby_code(ENTRY_COMMIT);
+    if !ee_base::plat_core::sim::SIM_MODE.get() {
+        checksum = checksum.wrapping_add(data_checksum());
+    }
+    ee_base::time::current_time();
+    cell.set_build_identity(BuildIdentity::summed(checksum));
+}
+
+/// The data's part of the lobby checksum.
+fn data_checksum() -> u32 {
     // the db tables, which the game reads only as text (EEDbFindFile; the original summed the .dat files here)
-    checksum = checksum.wrapping_add(folder_checksum(NET_DB, c"*.csv"));
+    let mut checksum = folder_checksum(NET_DB, c"*.csv");
     checksum = checksum.wrapping_add(folder_checksum(NET_DB, c"*.yaml"));
     checksum = checksum.wrapping_add(folder_checksum(NET_TAI, c"*.tai"));
     // the models (glTF only since D9: GEFindModelFile)
@@ -209,8 +219,7 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
         }
     })
     .expect("the data path is made at startup");
-    ee_base::time::current_time();
-    cell.set_build_identity(BuildIdentity::summed(checksum));
+    checksum
 }
 
 /// What an Internet game's players must share (MODERNIZATION_PLAN G7/G8): the build's commit and the lobby checksum
@@ -525,7 +534,6 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             #[cfg(any(not(windows), test))]
             let com = ENTRY_S_OK;
             crate::gamecpp::gameops_direct::verify(com == ENTRY_S_OK || com == ENTRY_S_FALSE, 3600);
-            ee_base::util::fp::set_precision(ee_base::lle_enums::FloatPrecision::Bits53 as u32);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
             // (the original's first command-line pass here only chose whether to play the intro movies)
             // the game's directory is the data root (the executable's directory, or EE_DATA_ROOT), wherever it was
@@ -647,6 +655,8 @@ pub fn EECreateInstanceMutex() -> bool {
 pub(super) fn release_instance_mutex(_shutdown: bool) {
     #[cfg(all(windows, not(test)))]
     ee_game_platform::release_instance();
+    #[cfg(unix)]
+    ee_base::plat_core::message::release_instance();
     super::preferences::save_g_prefs();
 }
 

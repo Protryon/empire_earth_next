@@ -2,7 +2,7 @@
 //! Worlds built from this snapshot need neither a renderer nor file access.
 use ee_models::{geometry, model_store::SharedFrames, Geometry};
 use ee_sim::{
-    geom::model_library::ModelTree,
+    geom::model_tree::ModelTree,
     units::world_save::{NativeGraphics, NativeModel},
 };
 use std::{
