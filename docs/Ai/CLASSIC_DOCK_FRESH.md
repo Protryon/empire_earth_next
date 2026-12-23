@@ -32,8 +32,11 @@ In that window on 1300 the first boat delivered 200 food
 in both games, and the rest of the fleet delivered 700
 either way. On 1307 the first boat gave up 20 food and
 the others brought in an extra 200. On 1376 the first
-gave up 60 and the others earned an extra 260. No fishing
-boats were lost on these six starts through the short cutoff.
+gave up 60 and the others earned an extra 260. By the
+75-minute cutoff the original player on 1300 had lost
+ten fishing boats to warships. The other five games had
+no boat losses. This [corrected count](CLASSIC_DOCK_COSTS.md)
+uses the naval worker events.
 
 ## Does it hold across Copper rolls?
 

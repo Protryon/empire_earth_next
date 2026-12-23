@@ -13,6 +13,12 @@ STOCK = (2000, 500, 250, 700, 580)
 
 
 class Withdrawal(unittest.TestCase):
+    def test_both_bowman_variants_in_spending_window(self):
+        data = [(10, f"next next.cmd train n=1 a={tech} b=1 first=7 result=ok reason=none", STOCK)
+                for tech in (3018, 3019)]
+        result = study.window(data, 10, 30)
+        self.assertEqual((result["sec30_troops"], result["sec30_bow"]), (2, 2))
+
     def test_match_home_alert_and_first_release(self):
         data = study.signals([(10, EVENT, STOCK), (20, GAP, STOCK), (30, GATE, STOCK), (35, GAP, STOCK)])
         self.assertEqual(data, dict(release_ms=20, kind="iron", miners_gold=8, miners_iron=0, release_gold=700,

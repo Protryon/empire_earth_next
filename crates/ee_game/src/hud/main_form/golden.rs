@@ -3,8 +3,8 @@
 //! each method answered from its recorded call.
 
 use crate::hud::main_form::{
-    ChatHost, ClockMode, ControlGroup, FormAction, FormHost, HeldUnit, HotKeyMode, MainPanel, MessageSound, Picked,
-    Retired, StatusHost,
+    ChatHost, ClockMode, ControlGroup, FormAction, FormHost, HeldUnit, HotKeyMode, MainPanel, Picked, Retired,
+    StatusHost,
 };
 use crate::hud::main_form::{FormHotKey, HudControl, CHAT_LINES, EE_SCREENS_MF_ERROR_LINES};
 use crate::hud::resource::Resource;
@@ -13,6 +13,7 @@ use crate::input::camera::CameraEvent;
 use crate::input::mouse_modes::*;
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
+use ee_audio::sound::managerobj::SampleId;
 use ee_base::lle_enums::KeyCode;
 use ee_sim::game_ids::EESoundID;
 use ee_sim::World;
@@ -689,8 +690,8 @@ impl<T: Trace> FormHost for T {
     fn play_sound(&mut self, sound: EESoundID) {
         self.a(Op::PlaySound, sound as i64);
     }
-    fn play_time(&mut self, sample: u32) -> i32 {
-        self.a(Op::PlayTime, sample.into()) as i32
+    fn play_time(&mut self, sample: SampleId) -> i32 {
+        self.a(Op::PlayTime, sample.raw().into()) as i32
     }
     fn has_message_text(&mut self) -> bool {
         self.t(Op::InfoHasText)
@@ -707,9 +708,9 @@ impl<T: Trace> FormHost for T {
     fn show_message_portrait(&mut self, _: &mut World) {
         self.a(Op::InfoPortrait, 0);
     }
-    fn load_message_sound(&mut self) -> MessageSound {
+    fn load_message_sound(&mut self) -> Option<SampleId> {
         let [sample, length] = self.io(Op::InfoSound, 0, 0, Io::default()).n.map(|v| v as u32);
-        MessageSound { sample, length }
+        SampleId::from_raw(sample).filter(|_| length != u32::MAX)
     }
     fn message_duration(&mut self) -> u32 {
         self.a(Op::InfoDuration, 0) as u32

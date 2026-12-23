@@ -322,6 +322,30 @@ fn punctuation_typed_in_chat_does_not_select_idle_military_or_follow_units() {
     }
 }
 
+/// Escape on the mods' screen closes the form in front, once for a press, and nothing under the screen has the key.
+#[test]
+fn escape_on_a_mods_form_is_that_forms_alone() {
+    use ee_base::plat_ui::event::{Event as Platform, KeyEvent, Modifiers};
+
+    let key = |repeat| KeyEvent { scan_code: 1, virtual_key: 0x1b, modifiers: Modifiers::empty(), repeat };
+    let iced = |event| ee_iced::events::to_iced(&event).unwrap();
+    let press = iced(Platform::KeyDown(key(false)));
+    let after = [iced(Platform::KeyDown(key(true))), iced(Platform::KeyUp(key(false)))];
+    for focused in [false, true] {
+        let action = hot_key_action(ScreenId::ModForm, &press, focused);
+        let closes = actions::InGameAction::ModForm(mod_form::Action::CloseFront);
+        assert_eq!(action, Some(actions::ScreenAction::InGame(closes)));
+        for event in &after {
+            assert_eq!(hot_key_action(ScreenId::ModForm, event, focused), None, "{event:?}");
+        }
+        for event in after.iter().chain([&press]) {
+            assert!(key_route(true, focused, ScreenId::ModForm.is_model_backed(), event).consume, "{event:?}");
+        }
+    }
+    // the release after the last form closed is the HUD's, and opens nothing
+    assert_eq!(hot_key_action(ScreenId::Hud, &after[1], false), None);
+}
+
 #[test]
 fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
     use iced_core::keyboard::{key::Named, Event as K, Key, Location, Modifiers};

@@ -12,7 +12,7 @@ use crate::iced_ui::hud::{CTL_CONTROL_GROUP_FIRST, CTL_TITLE};
 use crate::iced_ui::hud_model;
 use crate::input::mouse_modes::*;
 use crate::rts::mouse::PointerShape;
-use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimULongOut as OutUL};
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL};
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::{self, FormKey};
 use crate::ui_runtime::{ui_objects, world_stack};
@@ -424,9 +424,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn play_sound(&mut self, sound: ee_sim::game_ids::EESoundID) {
         self.c.mf_play_sound(sound);
     }
-    fn play_time(&mut self, sample: u32) -> i32 {
-        let Some(m) = sound_manager() else { return -1 };
-        SampleId::from_raw(sample).map_or(0, |sample| m.total_play_time(sample).unwrap_or(-1))
+    fn play_time(&mut self, sample: SampleId) -> i32 {
+        sound_manager().and_then(|m| m.total_play_time(sample)).unwrap_or(-1)
     }
 
     // ---- the dialog message
@@ -447,10 +446,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn show_message_portrait(&mut self, world: &mut World) {
         hud_model::record_dialog_portrait(self.c.mf_info_portrait_id(self.rec, world));
     }
-    fn load_message_sound(&mut self) -> MessageSound {
-        let mut sound = MessageSound { sample: 0, length: 0 };
-        self.c.mf_info_load_sound(self.rec, OutUL::of(&mut sound.sample), OutUL::of(&mut sound.length));
-        sound
+    fn load_message_sound(&mut self) -> Option<SampleId> {
+        self.c.mf_info_load_sound(self.rec)
     }
     fn message_duration(&mut self) -> u32 {
         self.c.mf_info_duration(self.rec) as u32

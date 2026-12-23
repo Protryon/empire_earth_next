@@ -1,0 +1,11 @@
+--- a/classic_lua/explore.lua
++++ b/classic_lua/explore.lua
+@@ -136,4 +136,8 @@
+     local tx, ty = R.town(view)
+     if not tx then return false end
++    local jobs = R.metal_jobs(memory, tx, ty)
++    local iron = #rm.lists.iron < limit and rm.needs.iron > 0 and jobs.iron < limit
++    local gold = #rm.lists.gold < limit and rm.needs.gold > 0 and jobs.gold < limit
++    if not (iron or gold) then return false end
+     local home = ai.tile(tx, ty)
+     local here = u.x and ai.tile(u.x, u.y)

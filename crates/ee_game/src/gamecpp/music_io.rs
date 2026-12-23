@@ -278,7 +278,7 @@ impl Manager {
     ) -> Self {
         let signals = Arc::new(Signals::new());
         let host = MusicHost::new(owner, Arc::clone(&signals), conductor, ee_base::time::current_time());
-        let thread = SCHEDULER.spawn(0, move || run(host)).ok();
+        let thread = SCHEDULER.spawn("music", 0, move || run(host)).ok();
         verify(
             thread.is_some(),
             133,
@@ -287,7 +287,6 @@ impl Manager {
         if let Some(thread) = &thread {
             thread.set_priority(priority);
             signals.created.wait();
-            thread.set_name("MusicManager");
         }
         if let Some(c) = conductor {
             let _ = c.set_intensity(0, true);

@@ -62,8 +62,8 @@ impl QHost for QueueAdapter {
     fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
         native::event_wait(e, timeout)
     }
-    fn thread_new(&self, _kind: u32, body: ThreadBody) -> Option<native::Thread> {
-        native::thread_new(body)
+    fn thread_new(&self, _kind: u32, name: &str, body: ThreadBody) -> Option<native::Thread> {
+        native::thread_new(name, body)
     }
     fn thread_name(&self, t: &native::Thread, name: &str) {
         native::thread_name(t, name)

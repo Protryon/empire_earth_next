@@ -655,7 +655,7 @@ impl<H: Host> Tcp<H> {
                 let (exit, inbox) = mpsc::channel();
                 let tcp = Arc::clone(self);
                 let name = name.to_vec();
-                let thread = std::thread::spawn(move || loop {
+                let search = move || loop {
                     match inbox.recv_timeout(Duration::from_millis(50)) {
                         Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
                         Err(RecvTimeoutError::Timeout) => {
@@ -663,7 +663,9 @@ impl<H: Host> Tcp<H> {
                             let _ = tcp.query_games(&name);
                         }
                     }
-                });
+                };
+                let thread = std::thread::Builder::new().name("lan search".into());
+                let thread = thread.spawn(search).expect("the search's thread");
                 *guard = Some(Searcher { exit, thread });
             }
         } else {

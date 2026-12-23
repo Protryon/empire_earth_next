@@ -130,6 +130,9 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
     fn msg_type(&self, m: Msg) -> u8;
     /// `SetForSpecificSlot` (false) or `SetOriginatingSlot` (true)
     fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8);
+    /// The message came over the connection `slot`: that is its sender, and its type says who runs it. What the
+    /// message itself says of either is not read.
+    fn msg_from_client(&self, m: Msg, slot: u8);
     fn msg_flag(&self, m: Msg, f: MsgFlag) -> bool;
     /// `GetOriginatingSlot()` (any message)
     fn msg_slot(&self, m: Msg) -> u8;
@@ -156,6 +159,8 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
     fn handle_reconnect_wait_timed_out(&self);
     fn player_send_to_slot(&self, player: u8) -> u8;
     fn filter_player_input(&self, m: Msg) -> bool;
+    /// Releases a client's message that is not taken, and notes it in the game log.
+    fn refuse_player_input(&self, m: Msg);
     fn prepare_local_input(&self, m: Msg);
     fn is_player_present(&self, player: u8) -> bool;
     fn report_laggers(&self, slots: &[u8], warning: bool);
@@ -564,6 +569,9 @@ pub struct Server<H: ServerHost> {
     game_was_published: AtomicBool,
     ping: AtomicBool,
     processing_s2aw: AtomicBool,
+    /// The original's record is older than the rule that only a seated client sends: its clients have no seats.
+    #[cfg(test)]
+    pub(crate) takes_from_all: AtomicBool,
 }
 
 impl<H: ServerHost> Server<H> {
@@ -621,6 +629,8 @@ impl<H: ServerHost> Server<H> {
             game_was_published: AtomicBool::new(false),
             ping: AtomicBool::new(false),
             processing_s2aw: AtomicBool::new(false),
+            #[cfg(test)]
+            takes_from_all: AtomicBool::new(false),
         });
         s.verify((a.max_players as u32) < 0xff + 1, 149);
         let me = Arc::downgrade(&s);
@@ -706,10 +716,11 @@ impl<H: ServerHost> Server<H> {
         if !self.game_was_published.load(SeqCst) {
             return;
         }
-        if self.msg_slot(m) == SLOT_SERVER {
+        let slot = self.msg_slot(m);
+        if slot == SLOT_SERVER {
             self.process_local_user_input2(m);
         } else {
-            self.process_pending_player_inputs2(m);
+            self.process_pending_player_inputs2(m, slot);
         }
     }
     fn with_inputs<R>(&self, f: impl FnOnce(&mut PlayerInputs) -> R) -> R {
@@ -926,8 +937,7 @@ impl<H: ServerHost> Server<H> {
         let mut i = 0;
         while i < self.host.msg_get(m, TICK_RESPONSE_INPUTS) {
             if let Some(input) = self.host.msg_tick_response_input(m, i) {
-                // its sender is the connection it came over
-                self.host.msg_set_slot(input, true, self.msg_slot(m));
+                self.host.msg_from_client(input, self.msg_slot(m));
                 self.host.msg_reference(input);
                 self.take_in(input);
             }
@@ -1009,16 +1019,27 @@ impl<H: ServerHost> Server<H> {
         let Ok((size, index)) = self.host.server_receive_from(&mut buf) else { return };
         let m = buf.get(..size).map_or(0, |data| self.host.msg_from_bytes(Some(data)));
         if m != 0 {
-            self.host.msg_set_slot(m, true, index as u8);
+            self.host.msg_from_client(m, index as u8);
             self.take_in(m);
         }
     }
 
     /// ProcessPendingPlayerInputs2 (a client's message): connection and reconnection
-    /// requests, tick responses, checksums and pause answers handled; any other input queued
-    fn process_pending_player_inputs2(&self, m: Msg) {
+    /// requests, tick responses, checksums and pause answers handled; any other input queued. Only a request counts
+    /// from a connection that has no seat, or has lost it.
+    fn process_pending_player_inputs2(&self, m: Msg, connection: u8) {
         self.verify(m != 0, 958);
-        match self.host.msg_type(m) {
+        let message_type = self.host.msg_type(m);
+        let request = matches!(message_type, MSG_CLIENT_CONNECTION_REQUEST | MSG_CLIENT_RECONNECTION_REQUEST);
+        #[cfg(not(test))]
+        let takes_from_all = false;
+        #[cfg(test)]
+        let takes_from_all = self.takes_from_all.load(SeqCst);
+        if !request && !takes_from_all && !self.mm().is_registered(connection) {
+            self.host.refuse_player_input(m);
+            return;
+        }
+        match message_type {
             MSG_ADD_PLAYER_RESPONSE | MSG_START_GAME_RESPONSE | MSG_STOP_GAME_RESPONSE => {
                 self.host.msg_dereference(m);
             }
@@ -1027,6 +1048,7 @@ impl<H: ServerHost> Server<H> {
                 // it first here too, before the host enters the world and
                 // re-enters the tick lock to update lobby slots.
                 self.with_communications_tick(|| {
+                    // (one that has its seat asks again when the answer was lost: nothing else repeats it)
                     if self.game_state.load(SeqCst) == STATE_OPEN {
                         self.mm().register_slot(self.msg_slot(m));
                         self.host.process_system_message(m);
@@ -1057,6 +1079,7 @@ impl<H: ServerHost> Server<H> {
                 let _l = self.sct_lock.lock();
                 if self.reconnect_count.load(SeqCst) < self.wait_for_reconnects_time.load(SeqCst)
                     && self.game_state.load(SeqCst) == STATE_OPEN
+                    && (takes_from_all || !self.mm().is_registered(connection))
                 {
                     self.mm().register_slot(self.msg_slot(m));
                     if self.host.msg_get(m, RECONNECTION_REQUEST_CT) < self.lowest_reconnect_ct.load(SeqCst) {
@@ -1072,6 +1095,10 @@ impl<H: ServerHost> Server<H> {
                     let _ = self.mm().send_to(response, slot, true);
                     self.host.process_system_message(m);
                     self.host.msg_dereference(m);
+                    // the game took the seat away again: it was not the player's to have
+                    if !self.mm().is_registered(slot) {
+                        return;
+                    }
                     let count = self.reconnect_count.fetch_add(1, SeqCst).wrapping_add(1);
                     if count == self.wait_for_reconnects_time.load(SeqCst) {
                         self.comms.set(BaseField::NumHumanPlayers, (count as u8).wrapping_add(1) as u32);
@@ -1284,11 +1311,11 @@ impl<H: ServerHost> Server<H> {
         };
         let main = [EV_MAIN_STARTED, EV_MAIN_FINISHED];
         let send = [EV_SEND_STARTED, EV_SEND_FINISHED];
-        for (kind, run, waited_for, slot, line) in [
-            (THREAD_SV_MAIN, Self::main_thread as fn(&Self), main, &self.main_thread, 1584),
-            (THREAD_SV_SEND, Self::send_thread, send, &self.send_thread, 1585),
+        for (kind, name, run, waited_for, slot, line) in [
+            (THREAD_SV_MAIN, "CommMain", Self::main_thread as fn(&Self), main, &self.main_thread, 1584),
+            (THREAD_SV_SEND, "CommSend", Self::send_thread, send, &self.send_thread, 1585),
         ] {
-            let t = self.host.thread_new(kind, body(run, waited_for));
+            let t = self.host.thread_new(kind, name, body(run, waited_for));
             self.verify(t.is_some(), line);
             slot.put(t);
         }

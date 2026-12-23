@@ -73,6 +73,15 @@ impl Sockets {
             Self::Direct(host) => host.to_string(),
         }
     }
+
+    /// How often a client asks for its seat on one connection: after 10 s without an answer, then every 5 s. A LAN
+    /// client makes a new connection instead ([`DIRECT_JOIN_TRIES`]); over the relay this one is all it has.
+    fn requests(&self) -> u32 {
+        match self {
+            Self::Relay(_) => 3,
+            Self::Direct(_) => 1,
+        }
+    }
 }
 
 /// A launch being made.
@@ -250,7 +259,7 @@ pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_wo
                 };
                 session::host_game(&plan, held, sim_world, world_cell)
             } else {
-                session::join_game(&plan, &sockets.address(), sim_world, world_cell)
+                session::join_game(&plan, &sockets.address(), sockets.requests(), sim_world, world_cell)
             };
             if made {
                 Phase::Connecting { game, host, origin, until: Instant::now() + CONNECT_WAIT, again }

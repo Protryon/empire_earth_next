@@ -470,10 +470,10 @@ impl IntroHost for Driver {
         self.line(&format!("sleep {milliseconds}"));
     }
 
-    fn stop_sound(&mut self, sound: u32, _: &World) {
-        self.line(&format!("soundstop {sound} 0"));
+    fn stop_sound(&mut self, sound: InstanceId, _: &World) {
+        self.line(&format!("soundstop {} 0", sound.raw()));
     }
-    fn play_sound(&mut self, _: Option<u32>) -> Option<u32> {
+    fn play_sound(&mut self) -> Option<InstanceId> {
         let sound = if self.open_media(2) { self.files[2].clone().unwrap() } else { Vec::new() };
         let file = cat(&[b"Sounds\\", &sound]);
         self.line("latency 500");
@@ -481,7 +481,7 @@ impl IntroHost for Driver {
         self.next_sound += 1;
         self.bytes(&[b"loadsound '", &file, format!("' 49 -> {id}").as_bytes()]);
         self.line(&format!("register 7 {id}"));
-        Some(id)
+        InstanceId::from_raw(id)
     }
     fn set_sound_latency(&mut self, milliseconds: u32, _: &World) {
         self.line(&format!("latency {milliseconds}"));
@@ -602,6 +602,8 @@ fn replays_the_cpp_golden() {
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with(b"case ")).collect();
     assert_eq!(starts.len(), 2000);
     let mut d = Driver { next_sound: 40, ..Default::default() };
+    // (the original's zeroed static: a close before any open stopped instance 0)
+    d.state.borrow_mut().sound = InstanceId::from_raw(0);
     let mut seen = [0usize; 20];
     for (n, &a) in starts.iter().enumerate() {
         let b = starts.get(n + 1).copied().unwrap_or(lines.len());

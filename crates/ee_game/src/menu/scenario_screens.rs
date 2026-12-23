@@ -9,6 +9,7 @@
 use ee_base::string_ids;
 use std::cell::RefCell;
 
+use ee_audio::sound::managerobj::InstanceId;
 use ee_base::plat_core::utf8;
 use ee_sim::World;
 
@@ -115,13 +116,13 @@ pub(crate) enum IntroBackground {
 const DIFFICULTIES: [u32; 3] = [string_ids::IDS_LOBBY_EASY, string_ids::IDS_LOBBY_MEDIUM, string_ids::IDS_LOBBY_HARD];
 /// The intro's briefing sound (`sSoundID`: its close and sound-over stop it, its open resets it to none).
 pub struct ScenarioScreens {
-    /// The playing instance (`None`: no sound). It starts as the original's zeroed static, instance 0.
-    pub sound: Option<u32>,
+    /// The playing instance.
+    pub sound: Option<InstanceId>,
 }
 
 impl ScenarioScreens {
     pub const fn new() -> Self {
-        ScenarioScreens { sound: Some(0) }
+        ScenarioScreens { sound: None }
     }
 }
 
@@ -275,9 +276,9 @@ pub(crate) trait IntroHost: IntroView {
 
     // ---- the sound
 
-    fn stop_sound(&mut self, sound: u32, world: &World);
-    /// The briefing sound played once after `last`: its instance.
-    fn play_sound(&mut self, last: Option<u32>) -> Option<u32>;
+    fn stop_sound(&mut self, sound: InstanceId, world: &World);
+    /// The briefing sound played once: its instance.
+    fn play_sound(&mut self) -> Option<InstanceId>;
     fn set_sound_latency(&mut self, milliseconds: u32, world: &World);
     /// The sound manager's volume to 0.
     fn mute(&mut self, world: &World);
@@ -577,7 +578,7 @@ pub(crate) fn intro_event(
             }
             host.enable_buttons();
             if host.open_sound() {
-                let sound = host.play_sound(last);
+                let sound = host.play_sound();
                 state.borrow_mut().sound = sound;
             }
             host.post_event(IntroEvent::Briefing, world);
@@ -658,7 +659,7 @@ mod tests {
 
     /// A briefing sound that opens; every other question gets a no.
     struct Sounds {
-        play: Option<u32>,
+        play: Option<InstanceId>,
         log: Vec<String>,
     }
 
@@ -701,11 +702,11 @@ mod tests {
         fn close_screen(&mut self) {}
         fn stop_blinking(&mut self) {}
         fn sleep(&mut self, _: u32) {}
-        fn stop_sound(&mut self, sound: u32, _: &World) {
-            self.log.push(format!("stop {sound}"));
+        fn stop_sound(&mut self, sound: InstanceId, _: &World) {
+            self.log.push(format!("stop {}", sound.raw()));
         }
-        fn play_sound(&mut self, last: Option<u32>) -> Option<u32> {
-            self.log.push(format!("play after {last:?}"));
+        fn play_sound(&mut self) -> Option<InstanceId> {
+            self.log.push("play".into());
             self.play
         }
         fn set_sound_latency(&mut self, _: u32, _: &World) {}
@@ -720,24 +721,24 @@ mod tests {
         fn start_game(&mut self, _: bool, _: &mut World) {}
     }
 
-    /// The briefing sound: the zeroed start stops instance 0, a played instance is stopped and passed on, and a
-    /// play that finds no instance leaves nothing to stop.
+    /// The briefing sound: a played instance is stopped before the next, and a play that finds no instance leaves
+    /// nothing to stop.
     #[test]
     fn the_briefing_sound_is_stopped_only_when_one_plays() {
         let world = &mut World::new();
         let state = RefCell::new(ScenarioScreens::new());
-        let mut h = Sounds { play: Some(7), log: Vec::new() };
+        let mut h = Sounds { play: InstanceId::from_raw(7), log: Vec::new() };
         intro_event(&mut h, &state, IntroEvent::SoundOver, world);
-        assert_eq!(h.log, ["stop 0", "play after Some(0)"]);
-        assert_eq!(state.borrow().sound, Some(7));
+        assert_eq!(h.log, ["play"]);
+        assert_eq!(state.borrow().sound, InstanceId::from_raw(7));
         h.log.clear();
         h.play = None;
         intro_event(&mut h, &state, IntroEvent::SoundOver, world);
-        assert_eq!(h.log, ["stop 7", "play after Some(7)"]);
+        assert_eq!(h.log, ["stop 7", "play"]);
         assert_eq!(state.borrow().sound, None);
         h.log.clear();
         intro_event(&mut h, &state, IntroEvent::SoundOver, world);
         intro_event(&mut h, &state, IntroEvent::Close, world);
-        assert_eq!(h.log, ["play after None"]);
+        assert_eq!(h.log, ["play"]);
     }
 }

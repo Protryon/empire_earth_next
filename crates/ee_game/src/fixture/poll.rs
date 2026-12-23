@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
+use ee_base::plat_ui::event::{Event, KeyEvent, Modifiers};
 use ee_sim::world::Header;
 
 use super::host::{self, Call, EeFixtureOp as Op};
@@ -106,7 +107,7 @@ pub fn start(worker: &'static crate::sim_world::WorldCell, sim_world: &mut ee_si
     worker.graphics().settings().set_capture_hook(Some(present_hook));
     Call::new(Op::Install).i(&[1]).go(worker, sim_world);
     host::stderr(&format!("TEST UI fixture on {dir}\n"));
-    std::thread::spawn(move || {
+    let poll_loop = move || {
         let mut last = 0u64;
         loop {
             let pump = pass(&dir, worker, |command, sim_world| poll(command, &mut last, worker, sim_world));
@@ -115,7 +116,8 @@ pub fn start(worker: &'static crate::sim_world::WorldCell, sim_world: &mut ee_si
             }
             host::sleep_ms(250);
         }
-    });
+    };
+    std::thread::Builder::new().name("fixture".into()).spawn(poll_loop).expect("the fixture's thread");
 }
 
 /// One pass of the poll: the newest command read, `poll` with the World, the state it returns written. The UI thread waits
@@ -232,6 +234,13 @@ fn hold_pointer(
     if !HOLD_THREAD.swap(true, Ordering::SeqCst) {
         std::thread::spawn(move || hold_loop(worker));
     }
+}
+
+/// The key with this DirectInput scan code, as the window tells of it.
+fn window_key(scan_code: u64) -> Option<KeyEvent> {
+    let key = ee_base::plat_ui::keys::KEYS.iter().find(|key| u64::from(key.dik) == scan_code)?;
+    let (scan_code, virtual_key) = (key.dik.into(), key.vk.into());
+    Some(KeyEvent { scan_code, virtual_key, modifiers: Modifiers::empty(), repeat: false })
 }
 
 // ---- the poll
@@ -589,13 +598,16 @@ fn execute(
             }
         });
         result = "clicked";
-    } else if op == "key" && five && on_form && b > 0 && b < 0x100 && c <= 10000 {
-        std::thread::spawn(move || {
-            host::input(host::EE_FIXTURE_KEY_DOWN, b as i64);
-            host::sleep_ms(c);
-            host::input(host::EE_FIXTURE_KEY_UP, b as i64);
-        });
-        result = "key-pressed";
+    } else if op == "key" && five && on_form && c <= 10000 {
+        // (into the window's queue: a screen that takes the key has it before the game)
+        if let Some(key) = window_key(b) {
+            std::thread::spawn(move || {
+                ee_base::plat_winit::queue_event(Event::KeyDown(key));
+                host::sleep_ms(c);
+                ee_base::plat_winit::queue_event(Event::KeyUp(key));
+            });
+            result = "key-pressed";
+        }
     } else if op == "wheel" && five && on_form && b <= 1 && c > 0 && c <= 20 {
         let notch = if b == 0 { 1.0f32 } else { -1.0 };
         std::thread::spawn(move || {
@@ -650,11 +662,12 @@ fn execute(
         let at = if b == 1 { super::scene::LoadPoint::Start } else { super::scene::LoadPoint::Loaded };
         super::scene::load_hold(at, c != 0);
         result = "load-held";
-    } else if cfg!(feature = "test_profile") && op == "crash" && on_form && b <= 2 {
+    } else if cfg!(feature = "test_profile") && op == "crash" && on_form && b <= 3 {
         match b {
             0 => panic!("a crash asked for"),
             1 => super::scene::panic_on(super::scene::PanicOn::Simulation),
-            _ => super::scene::panic_on(super::scene::PanicOn::Loader),
+            2 => super::scene::panic_on(super::scene::PanicOn::Loader),
+            _ => super::scene::panic_on(super::scene::PanicOn::Ui),
         }
         result = "crashing";
     } else if cfg!(feature = "test_profile") && op == "commhold" && five && on_form {
