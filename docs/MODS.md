@@ -256,7 +256,7 @@ simulation, one for what the interface asks of its rules.
 ```lua
 ee.camera_shape { field_of_view = 40, view_distance = 50, fog_start = 0.7 }
 ee.retexture("Inf04 - Phalanx", "textures\\red_phalanx", { from = ee.epochs.bronze })
-ee.trait("Red Houses", { tags = { "japan" }, retexture = { "b  House", "red_house" } })
+ee.trait("Red Houses", { tags = { "japan" }, retexture = { "b  House", "textures\\red_house" } })
 
 ee.on("unit_opacity", function(unit, opacity) if unit % 2 == 0 then return opacity * 0.5 end end)
 ee.on("selection_card", function(unit, class, family) return family end)    -- one card for each family
