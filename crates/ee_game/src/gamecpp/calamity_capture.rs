@@ -486,8 +486,8 @@ pub fn ee_gamecpp_capture_calamity_aged(
 
 // ---- the calamity records of the runs (was EETechCapture.cpp's calamity part): CALW, CCAS, CALT, CONT
 
-/// The event lists the hooks collect while a run's record is open (the physics thread's; a run inside a run's
-/// collects into the outer one, as the C++'s file statics did).
+/// The event lists the hooks collect while a run's record is open (a run inside a run's collects into
+/// the outer one).
 #[derive(Default)]
 struct Events {
     bytes: Vec<u8>,
@@ -496,15 +496,20 @@ struct Events {
 }
 
 impl Events {
-    const fn new() -> Events {
-        Events { bytes: Vec::new(), count: 0, collecting: 0 }
-    }
     fn clear(&mut self) {
         self.bytes.clear();
         self.count = 0;
     }
+    fn begin(&mut self) {
+        self.clear();
+        self.collecting += 1;
+    }
+    /// An event, kept while a record is open.
     fn push(&mut self, op: i32, a: i32, b: i32, c: f32, d: f32) {
-        for v in [op as i32, a as i32, b as i32] {
+        if self.collecting == 0 {
+            return;
+        }
+        for v in [op, a, b] {
             self.bytes.extend_from_slice(&v.to_le_bytes());
         }
         self.bytes.extend_from_slice(&c.to_le_bytes());
@@ -517,13 +522,6 @@ impl Events {
         r.0.extend_from_slice(&self.bytes);
         self.clear();
     }
-}
-
-static UPDATE_EVENTS: std::sync::Mutex<Events> = std::sync::Mutex::new(Events::new());
-static START_EVENTS: std::sync::Mutex<Events> = std::sync::Mutex::new(Events::new());
-
-fn events(list: &std::sync::Mutex<Events>) -> std::sync::MutexGuard<'_, Events> {
-    list.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn unit_id(u: P, sim_world: &ee_sim::World) -> u32 {
@@ -569,39 +567,27 @@ fn calamity_state(r: &mut Record, k: P, sim_world: &ee_sim::World) {
     r.u32(f.mPlayerNumber as u32);
 }
 
-/// EECalamityCaptureEventHook: a world call of the update being recorded.
-pub fn ee_gamecpp_capture_calamity_event(op: i32, a: i32, b: i32, c: f32, d: f32) {
-    let mut e = events(&UPDATE_EVENTS);
-    if e.collecting == 0 {
-        return;
-    }
-    e.push(op, a, b, c, d);
-}
-
-fn begin_update(kl: P, k: P, elapsed: f32, sim_world: &ee_sim::World) -> Record {
+fn begin_update(capture: &OrderCapture, kl: P, k: P, elapsed: f32, sim_world: &ee_sim::World) -> Record {
     let mut r = Record::default();
     r.i32(crate::gamecpp::records::calamity_class(kl).mClassEnum as i32);
     calamity_state(&mut r, k, sim_world);
     r.f32(elapsed);
-    {
-        let mut e = events(&UPDATE_EVENTS);
-        e.clear();
-        e.collecting += 1;
-    }
+    capture.open().update.begin();
     r
 }
 
 fn finish_update(
+    capture: &OrderCapture,
     env: &ee_sim::world::environment::Environment,
     k: P,
     mut r: Record,
     result: i32,
     sim_world: &ee_sim::World,
 ) {
-    events(&UPDATE_EVENTS).collecting -= 1;
+    capture.open().update.collecting -= 1;
     calamity_state(&mut r, k, sim_world);
     r.i32(result);
-    events(&UPDATE_EVENTS).drain_into(&mut r);
+    capture.open().update.drain_into(&mut r);
     r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALW"));
 }
 
@@ -648,24 +634,6 @@ fn start_state(_owner: &dyn ee_sim::world::game_hooks::GameWorld, r: &mut Record
     r.u32(effects.map_or(0, |m| m.count(true)));
 }
 
-/// EECalamityCaptureStartEventHook: a world call of the start or stop being recorded.
-pub fn ee_gamecpp_capture_start_event(op: i32, a: i32, b: i32, c: f32, d: f32) {
-    let mut e = events(&START_EVENTS);
-    if e.collecting == 0 {
-        return;
-    }
-    e.push(op, a, b, c, d);
-}
-
-/// EECalamityCaptureStartPoint: an effect's location (z as the int's bits; kCalamityStartEffect).
-pub fn ee_gamecpp_capture_start_point(which: i32, x: f32, y: f32, z: f32) {
-    let mut e = events(&START_EVENTS);
-    if e.collecting == 0 {
-        return;
-    }
-    e.push(1, which, z.to_bits() as i32 as i32, x, y);
-}
-
 fn begin_start(
     owner: &crate::sim_world::WorldCell,
     env: &ee_sim::world::environment::Environment,
@@ -674,18 +642,14 @@ fn begin_start(
     stop: bool,
     sim_world: &ee_sim::World,
 ) -> Option<Record> {
-    if !env.calamities.recording.active() || events(&START_EVENTS).collecting != 0 {
+    if !env.calamities.recording.active() || owner.order_capture.open().start.collecting != 0 {
         return None;
     }
     let mut r = Record::default();
     r.i32(stop as i32);
     r.i32(crate::gamecpp::records::calamity_class(kl).mClassEnum as i32);
     start_state(owner, &mut r, k, sim_world);
-    {
-        let mut e = events(&START_EVENTS);
-        e.clear();
-        e.collecting += 1;
-    }
+    owner.order_capture.open().start.begin();
     Some(r)
 }
 
@@ -698,10 +662,10 @@ fn finish_start(
     sim_world: &ee_sim::World,
 ) {
     let Some(mut r) = record else { return };
-    events(&START_EVENTS).collecting -= 1;
+    owner.order_capture.open().start.collecting -= 1;
     start_state(owner, &mut r, k, sim_world);
     r.i32(result as i32);
-    events(&START_EVENTS).drain_into(&mut r);
+    owner.order_capture.open().start.drain_into(&mut r);
     r.commit_to(&env.calamities.recording, u32::from_le_bytes(*b"CALT"));
 }
 
@@ -713,22 +677,46 @@ enum OrderPhase {
     Contagion(i32),
 }
 
-/// Pending prefixes for this session's synchronous observations. A nested
-/// start or stop has no CALT of its own but still needs a matching stack entry.
+/// This session's open records. The lock is held for one step of one record, never across gameplay.
 #[derive(Default)]
-pub(crate) struct OrderCapture {
-    prefixes: std::sync::Mutex<Vec<(OrderPhase, Option<Record>)>>,
-    contagion: std::sync::Mutex<Events>,
+pub(crate) struct OrderCapture(std::sync::Mutex<Open>);
+
+#[derive(Default)]
+struct Open {
+    /// Pending prefixes of the synchronous observations. A nested start or stop has no CALT of its own but still needs
+    /// a matching stack entry.
+    prefixes: Vec<(OrderPhase, Option<Record>)>,
+    contagion: Events,
+    update: Events,
+    start: Events,
 }
 
 impl OrderCapture {
+    fn open(&self) -> std::sync::MutexGuard<'_, Open> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A world call of the update being recorded.
+    pub(super) fn update_event(&self, op: i64, a: i32, b: i32, c: f32, d: f32) {
+        self.open().update.push(op as i32, a, b, c, d);
+    }
+
+    /// A world call of the start or stop being recorded.
+    pub(super) fn start_event(&self, op: i32, a: i32, b: i32, c: f32, d: f32) {
+        self.open().start.push(op, a, b, c, d);
+    }
+
+    /// An effect's location in the start being recorded (z as an int's bits).
+    fn start_point(&self, at: &ee_base::math::types::Ge3DPoint) {
+        self.start_event(1, 1, at.z.to_bits() as i32, at.x, at.y);
+    }
+
     fn begin(&self, phase: OrderPhase, record: Option<Record>) {
-        self.prefixes.lock().unwrap_or_else(|e| e.into_inner()).push((phase, record));
+        self.open().prefixes.push((phase, record));
     }
 
     fn finish(&self, phase: OrderPhase) -> Option<Record> {
-        let (opened, record) =
-            self.prefixes.lock().unwrap_or_else(|e| e.into_inner()).pop().expect("missing order observation");
+        let (opened, record) = self.open().prefixes.pop().expect("missing order observation");
         assert_eq!(opened, phase);
         record
     }
@@ -741,7 +729,6 @@ pub(crate) fn observe_order(
     observation: ee_sim::tech::calamity_record::OrderObservation,
     sim_world: &mut ee_sim::World,
 ) {
-    use ee_sim::tech::calamity_orders::Observation;
     use ee_sim::tech::calamity_record::OrderObservation::*;
 
     let shared = owner.shared();
@@ -752,7 +739,8 @@ pub(crate) fn observe_order(
     }
     let capture = &owner.order_capture;
     use super::calamity::cap;
-    let warp_event = |event: i64| ee_gamecpp_capture_calamity_event(event as i32, 0, 0, 0., 0.);
+    let event = |op: i64, a: i32, b: i32, c: f32, d: f32| capture.update_event(op, a, b, c, d);
+    let mark = |op: i64| capture.update_event(op, 0, 0, 0., 0.);
     match observation {
         Begin { handle } => {
             let class = super::records::calamity(handle, sim_world).links.mClass;
@@ -764,22 +752,22 @@ pub(crate) fn observe_order(
         Saved { handle, slot } => ee_gamecpp_capture_calamity_save(db, handle, slot, sim_world),
         Updating { handle, elapsed } => {
             let class = super::records::calamity(handle, sim_world).links.mClass;
-            capture.begin(OrderPhase::Update(handle), Some(begin_update(class, handle, elapsed, sim_world)));
+            capture.begin(OrderPhase::Update(handle), Some(begin_update(capture, class, handle, elapsed, sim_world)));
         }
-        StartPoint(at) => super::calamity::start_point(&at),
-        TeleportHold => super::calamity::capture_teleport_hold(),
-        TeleportJump => super::calamity::capture_teleport_jump(),
-        BombMark => super::calamity::capture_bomb_mark(),
-        BombDisable => super::calamity::capture_bomb_disable(),
-        Morale => super::calamity::capture_morale(),
-        DestroyEffect(effect) => super::calamity::capture_destroy(effect),
-        CreateHelper(id) => ee_gamecpp_capture_calamity_event(cap::CAL_W_CREATE_HELPER as i32, id, 0, 0., 0.),
-        ApplyEffect => ee_gamecpp_capture_calamity_event(cap::CAL_W_APPLY_EFFECT as i32, 0, 0, 0., 0.),
+        StartPoint(at) => capture.start_point(&at),
+        TeleportHold => mark(cap::CAL_W_HOLD),
+        TeleportJump => mark(cap::CAL_W_TELEPORT),
+        BombMark => mark(cap::CAL_W_LOGIC_BOMB_MARK),
+        BombDisable => mark(cap::CAL_W_LOGIC_BOMB_DISABLE),
+        Morale => mark(cap::CAL_W_MORALE),
+        DestroyEffect(effect) => event(cap::CAL_W_DESTROY_EFFECT, effect as i32, 0, 0., 0.),
+        CreateHelper(id) => event(cap::CAL_W_CREATE_HELPER, id, 0, 0., 0.),
+        ApplyEffect => mark(cap::CAL_W_APPLY_EFFECT),
         PlacedEffect { effect, at } => {
-            ee_gamecpp_capture_calamity_event(cap::CAL_W_PLACED_EFFECT as i32, effect as i32, 0, at.x, at.z);
+            event(cap::CAL_W_PLACED_EFFECT, effect as i32, 0, at.x, at.z);
         }
         HelperUpdate { id, present } => {
-            ee_gamecpp_capture_calamity_event(cap::CAL_W_HELPER_UPDATE as i32, id, i32::from(present), 0., 0.);
+            event(cap::CAL_W_HELPER_UPDATE, id, i32::from(present), 0., 0.);
         }
         ContagionBegin { helper, elapsed } => {
             capture.begin_contagion(helper.fields.mHelperID, || {
@@ -798,35 +786,27 @@ pub(crate) fn observe_order(
                 r.commit_to(&db.recording, u32::from_le_bytes(*b"CONT"));
             }
         }
-        CreateVolcano(result) => ee_gamecpp_capture_calamity_event(cap::CAL_W_CREATE_VOLCANO as i32, result, 0, 0., 0.),
-        CreateStorm(created) => {
-            ee_gamecpp_capture_calamity_event(cap::CAL_W_CREATE_STORM as i32, i32::from(created), 0, 0., 0.)
-        }
-        Strike(unit) => ee_gamecpp_capture_calamity_event(cap::CAL_W_STRIKE as i32, unit as i32, 0, 0., 0.),
-        UnitsNear(count) => ee_gamecpp_capture_calamity_event(cap::CAL_W_UNITS_NEAR as i32, count as i32, 0, 0., 0.),
-        Immune(unit) => ee_gamecpp_capture_calamity_event(cap::CAL_W_IMMUNE as i32, unit as i32, 0, 0., 0.),
+        CreateVolcano(result) => event(cap::CAL_W_CREATE_VOLCANO, result, 0, 0., 0.),
+        CreateStorm(created) => event(cap::CAL_W_CREATE_STORM, i32::from(created), 0, 0., 0.),
+        Strike(unit) => event(cap::CAL_W_STRIKE, unit as i32, 0, 0., 0.),
+        UnitsNear(count) => event(cap::CAL_W_UNITS_NEAR, count as i32, 0, 0., 0.),
+        Immune(unit) => event(cap::CAL_W_IMMUNE, unit as i32, 0, 0., 0.),
         TakeHit { unit, damage, player, mode } => {
-            ee_gamecpp_capture_calamity_event(
-                cap::CAL_W_TAKE_HIT as i32,
-                unit as i32,
-                damage,
-                player as f32,
-                mode as f32,
-            );
+            event(cap::CAL_W_TAKE_HIT, unit as i32, damage, player as f32, mode as f32);
         }
-        Cracks => ee_gamecpp_capture_calamity_event(cap::CAL_W_CRACKS as i32, 0, 0, 0., 0.),
-        LaunchMeteor => ee_gamecpp_capture_calamity_event(cap::CAL_W_LAUNCH_METEOR as i32, 0, 0, 0., 0.),
-        RandomGenerate(value) => ee_gamecpp_capture_calamity_event(cap::CAL_W_RANDOM as i32, 0, 0, value, 0.),
-        RandomRange(value) => ee_gamecpp_capture_calamity_event(cap::CAL_W_RANDOM as i32, 1, 0, value, 0.),
-        WarpTint => warp_event(cap::CAL_W_WARP_TINT),
-        WarpDepart => warp_event(cap::CAL_W_WARP_DEPART),
-        WarpReturn => warp_event(cap::CAL_W_WARP_RETURN),
-        WarpBlink => warp_event(cap::CAL_W_WARP_BLINK),
-        SpecialAttack(id) => super::calamity::capture_order(Observation::SpecialAttack(id)),
-        SpecialLocation => super::calamity::capture_order(Observation::SpecialLocation),
+        Cracks => mark(cap::CAL_W_CRACKS),
+        LaunchMeteor => mark(cap::CAL_W_LAUNCH_METEOR),
+        RandomGenerate(value) => event(cap::CAL_W_RANDOM, 0, 0, value, 0.),
+        RandomRange(value) => event(cap::CAL_W_RANDOM, 1, 0, value, 0.),
+        WarpTint => mark(cap::CAL_W_WARP_TINT),
+        WarpDepart => mark(cap::CAL_W_WARP_DEPART),
+        WarpReturn => mark(cap::CAL_W_WARP_RETURN),
+        WarpBlink => mark(cap::CAL_W_WARP_BLINK),
+        SpecialAttack(id) => event(cap::CAL_W_SPECIAL_ATTACK, id as i32, 0, 0., 0.),
+        SpecialLocation => mark(cap::CAL_W_SPECIAL_LOCATION),
         Updated { handle, result } => {
             let record = capture.finish(OrderPhase::Update(handle)).expect("missing CALW prefix");
-            finish_update(env, handle, record, result, sim_world);
+            finish_update(capture, env, handle, record, result, sim_world);
         }
         Aged { handle, slot, before } => ee_gamecpp_capture_calamity_aged(owner, db, handle, slot, before, sim_world),
         Stopping { handle } => {
@@ -897,26 +877,23 @@ impl OrderCapture {
     /// A nested helper contributes its events to the outer CONT, without
     /// serializing a second prefix or taking a lock across gameplay.
     fn begin_contagion(&self, id: i32, prefix: impl FnOnce() -> Record) {
-        let outer = events(&self.contagion).collecting == 0;
+        let outer = self.open().contagion.collecting == 0;
         let record = outer.then(prefix);
         if outer {
-            events(&self.contagion).collecting = 1;
+            self.open().contagion.collecting = 1;
         }
         self.begin(OrderPhase::Contagion(id), record);
     }
 
     pub(crate) fn contagion_event(&self, op: i32, a: i32, b: i32, c: f32, d: f32) {
-        let mut e = events(&self.contagion);
-        if e.collecting != 0 {
-            e.push(op, a, b, c, d);
-        }
+        self.open().contagion.push(op, a, b, c, d);
     }
 
     fn finish_contagion(&self, id: i32, suffix: impl FnOnce(&mut Record)) -> Option<Record> {
         let mut record = self.finish(OrderPhase::Contagion(id))?;
-        events(&self.contagion).collecting = 0;
+        self.open().contagion.collecting = 0;
         suffix(&mut record);
-        events(&self.contagion).drain_into(&mut record);
+        self.open().contagion.drain_into(&mut record);
         Some(record)
     }
 }
@@ -1024,6 +1001,28 @@ mod tests {
         capture.contagion_event(10, 0, 0, 0., 0.);
         capture.begin_contagion(3, Record::default);
         assert_eq!(capture.finish_contagion(3, |_| {}).unwrap().payload(), &[0; 4]);
+    }
+
+    #[test]
+    fn events_go_to_their_own_sessions_open_record_and_nowhere_without_one() {
+        let (capture, other) = (OrderCapture::default(), OrderCapture::default());
+        capture.update_event(1, 2, 3, 0., 0.);
+        capture.open().update.begin();
+        other.open().start.begin();
+        capture.update_event(4, 5, 6, 0., 0.);
+        capture.start_event(7, 8, 9, 0., 0.);
+        other.update_event(1, 2, 3, 0., 0.);
+        other.start_point(&ee_base::math::types::Ge3DPoint::new(1., 2., 3.));
+        let words = |events: &mut Events| {
+            let mut r = Record::default();
+            events.drain_into(&mut r);
+            r.0.chunks_exact(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect::<Vec<_>>()
+        };
+        assert_eq!(words(&mut capture.open().update), [1, 4, 5, 6, 0, 0]);
+        assert_eq!(words(&mut capture.open().start), [0]);
+        assert_eq!(words(&mut other.open().update), [0]);
+        let [x, y, z] = [1_f32, 2., 3.].map(|v| v.to_bits() as i32);
+        assert_eq!(words(&mut other.open().start), [1, 1, 1, z, x, y]);
     }
 
     #[test]

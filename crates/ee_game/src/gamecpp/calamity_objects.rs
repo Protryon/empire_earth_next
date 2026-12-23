@@ -22,7 +22,6 @@ use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctor
 use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
 use super::P;
-use crate::gamecpp::calamity_capture as cap;
 use ee_sim::world::heads::CalamityHead;
 
 // ---- the records
@@ -555,7 +554,7 @@ pub(super) fn play_primary(
     let params = if let Some((owner, at)) = position {
         const CAL_C_START_SOUND: i32 = 2;
         let params = projected_sound(owner, sound, at, sim_world);
-        cap::ee_gamecpp_capture_start_event(CAL_C_START_SOUND, 0, 0, params[0], params[1]);
+        owner.order_capture.start_event(CAL_C_START_SOUND, 0, 0, params[0], params[1]);
         params
     } else {
         [sample_volume(sound), 0.0, 1.0]
