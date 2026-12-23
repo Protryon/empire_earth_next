@@ -692,3 +692,50 @@ with real changes visible separately. If there are fewer than
 four active maps, increase the sample by another consecutive
 16 before considering any default. Keep the zero-soldier
 variant and the withdrawal test out of this comparison.
+
+## Retest repeat retreats on the Copper rolls
+
+In the iron-only Temple test, the five changed games lost
+42 fewer citizens over ten minutes and then 236 more. The
+increase included 137 additional deaths with a repeat order
+to the same refuge. On 1228 P1 offset ten, 57 of the 60
+deaths during the worst two minutes followed a militia move.
+
+Repeat the [original tests](CLASSIC_RETREAT_ORDERS.md#letting-a-worker-finish-a-move)
+for a moving worker with a recent withdrawal. Skip the new
+order if the individual goal already matches exactly, lies
+within two tiles, or the last accepted group destination
+matches exactly. Use the same 12-second memory and clear
+stored destinations when workers join a fight. Use an
+observer that leaves the order alone for a replay check.
+For the [remembered destination](../../tools/classic_ai/pilots/recovery/roll-remember.patch)
+apply `watchmove` and `samemove` first. Remember a target
+only if the command was accepted for the whole group.
+
+First take the iron-only rule on 1228 offset ten and
+the ordinary hospital controls on that same start, 1238
+offset five and 1240 offset one. Keep these cases separate.
+Use verified accepted selections to match the first changed
+group, then follow the same citizens on both sides for two
+minutes. Check the entire town too. Compare changed orders,
+deliveries, combat deaths with a withdrawal before contact,
+late orders and the worst two minutes of losses. A changed
+formation can affect even the workers who received an order.
+
+For a rule that saves lives in the first groups without a
+broad increase in immediate deaths, use all four offsets
+on the three ordinary maps. Include all cases with no change.
+Only then consider an independent screen. Never use later
+death positions to choose a destination at runtime.
+
+## Check the gold rule on fresh maps
+
+Repeat the [gold rule](CLASSIC_TEMPLE_ROLLS.md) independently
+on 1545–1560. Share only the controls with the guard test
+and again use all four offsets. Keep the direct payment,
+exposure, ten-minute losses, army and Bronze comparisons
+even when the overall score is flat. Check each map's worst
+roll and report changed games separately. If fewer than four
+maps change, add 1561–1576 to check frequency. A rare trigger
+or results concentrated on just one map will require separate
+evidence before promotion.
