@@ -8,7 +8,8 @@ heading there in both cases. Sending parties to remembered
 crews reduced kills of current and recent miners from 28 to
 19. Giving a nearby miner priority during a fight turned one
 stalemate into an 85-minute win. It also delayed two wins.
-Keep the ordinary targets while checking more maps.
+On eight further maps it changed no simulation checks through
+minute 105. Keep the ordinary targets.
 
 ## Defenders during an age advance
 
