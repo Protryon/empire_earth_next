@@ -9,6 +9,7 @@
 //! the token takes no lock, so it is right in all three.
 
 use crate::editor::editor_unit::*;
+use ee_sim::ids::ClassId;
 
 /// `kAIKindHero`, `kUnitCategoryLandMilitaryHero` (ee/EEUnitClassIDs.h).
 const AI_KIND_HERO: u32 = 0x1b;
@@ -53,13 +54,9 @@ pub(crate) trait EditorWorld {
     }
 }
 
-pub(crate) fn class_at(world: &ee_sim::World, index: i32) -> Option<&ee_sim::world::UnitClass> {
-    world.class(ee_sim::ids::ClassId::new(u16::try_from(index).ok()?))
-}
-
 /// Resolve the unit type and its editor filters from the same catalog slot.
-pub(super) fn class_filters(world: &ee_sim::World, index: i32) -> Option<ClassEntry> {
-    let c = &class_at(world, index)?.fields;
+pub(super) fn class_filters(world: &ee_sim::World, class: ClassId) -> Option<ClassEntry> {
+    let c = &world.class(class)?.fields;
     let mut flags = 0;
     let mut set = |on: bool, flag: i32| {
         if on {
@@ -75,7 +72,7 @@ pub(super) fn class_filters(world: &ee_sim::World, index: i32) -> Option<ClassEn
     set(c.mDomains & MOVEMENT_LAND != 0, EE_SCREENS_SEUN_CLASS_LAND);
     set(c.mDomains & MOVEMENT_SEA != 0, EE_SCREENS_SEUN_CLASS_SEA);
     set(c.mDomains & MOVEMENT_SPACE != 0, EE_SCREENS_SEUN_CLASS_SPACE);
-    Some(ClassEntry { unit_type: c.mUnitType as i32, flags })
+    Some(ClassEntry { class: ClassId::new(c.mUnitType as u16), flags })
 }
 
 impl EditorWorld for ee_sim::world::view::ArenaView<'_> {
@@ -119,6 +116,11 @@ mod traced {
             *self
         }
     }
+    impl Traced for usize {
+        fn write(&self, _: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
+            *self as i32
+        }
+    }
     impl Traced for u32 {
         fn write(&self, _: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
             *self as i32
@@ -143,7 +145,7 @@ mod traced {
     impl Traced for Option<crate::editor::editor_unit::ClassEntry> {
         fn write(&self, ints: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
             let Some(class) = self else { return 0 };
-            ints[1] = class.unit_type;
+            ints[1] = class.class.raw().into();
             class.flags
         }
     }
@@ -242,14 +244,17 @@ mod tests {
         ship.fields.mCategory = CATEGORY_LAND_MILITARY_HERO;
         ship.fields.mDomains = MOVEMENT_AIR | MOVEMENT_SEA | MOVEMENT_SPACE;
         ship.fields.mIsLandBuildingClass = true;
-        world.unit_classes_mut().insert(ee_sim::ids::ClassId::new(0), hero);
-        world.unit_classes_mut().insert(ee_sim::ids::ClassId::new(2), ship);
+        world.unit_classes_mut().insert(ClassId::new(0), hero);
+        world.unit_classes_mut().insert(ClassId::new(2), ship);
         assert_eq!(world.class_count(), 3);
         assert_eq!(
-            class_filters(&world, 0),
-            Some(ClassEntry { unit_type: 77, flags: EE_SCREENS_SEUN_CLASS_HERO | EE_SCREENS_SEUN_CLASS_LAND })
+            class_filters(&world, ClassId::new(0)),
+            Some(ClassEntry {
+                class: ClassId::new(77),
+                flags: EE_SCREENS_SEUN_CLASS_HERO | EE_SCREENS_SEUN_CLASS_LAND
+            })
         );
-        assert_eq!(class_filters(&world, 1), None);
+        assert_eq!(class_filters(&world, ClassId::new(1)), None);
         let all = EE_SCREENS_SEUN_CLASS_SELECTABLE
             | EE_SCREENS_SEUN_CLASS_GAIA
             | EE_SCREENS_SEUN_CLASS_PLAYER
@@ -258,8 +263,7 @@ mod tests {
             | EE_SCREENS_SEUN_CLASS_BUILDING
             | EE_SCREENS_SEUN_CLASS_SEA
             | EE_SCREENS_SEUN_CLASS_SPACE;
-        assert_eq!(class_filters(&world, 2), Some(ClassEntry { unit_type: 5, flags: all }));
-        assert_eq!(class_filters(&world, 3), None);
-        assert_eq!(class_filters(&world, 65536), None);
+        assert_eq!(class_filters(&world, ClassId::new(2)), Some(ClassEntry { class: ClassId::new(5), flags: all }));
+        assert_eq!(class_filters(&world, ClassId::new(3)), None);
     }
 }

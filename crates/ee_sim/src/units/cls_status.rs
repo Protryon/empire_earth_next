@@ -288,10 +288,7 @@ impl UnitStep<'_> {
     pub(super) fn power(self, class: Option<UnitClassHandle>, clock: Clock, interval: i64) {
         let UnitStep { world, key, id, capture, .. } = self;
         let unit = key.and_then(|key| world.units().get(key));
-        let s = unit
-            .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-            .map(|s| s.fields)
-            .unwrap_or_default();
+        let s = unit.and_then(|u| world.upgrade(u.unit.mStats)).map(|s| s.fields).unwrap_or_default();
         let land = world
             .unit_classes()
             .by_handle(class)

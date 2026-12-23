@@ -1,41 +1,32 @@
 //! The world's x-sorted unit chain. Link edits and their store updates are
 //! atomic with respect to readers. No game callbacks run under a world borrow.
 use crate::ids::{UnitClassHandle, UnitHandle};
-use crate::world::unit::{RtsUnitLink, Units};
+use crate::world::unit::{Before, RtsUnitLink, Units};
 use core::ffi::CStr;
 
 /// A unit waiting to be placed, and the unit that created it.
 pub(crate) type QueuedPlacement = (UnitHandle, Option<UnitHandle>);
 
-/// The previous link of the first unit. An issued unit handle carries its kind
-/// in the upper bits, so 1 is never a unit. It is not a saved ID either.
-pub const HEAD: usize = 1;
-
-pub(super) fn first_in(units: &Units) -> usize {
-    units.first_placed().map_or(0, |unit| unit.as_handle() as usize)
+pub(super) fn first_in(units: &Units) -> Option<UnitHandle> {
+    units.first_placed().and_then(|unit| unit.key())
 }
 
-fn set_first(units: &mut Units, unit: usize) {
-    units.chain_first = units.id_of_handle(unit as u64);
+fn set_first(units: &mut Units, unit: Option<UnitHandle>) {
+    units.chain_first = units.id_of_handle(unit);
 }
 
-fn fields(units: &Units, unit: usize) -> &crate::world::unit_fields::EeUnitsRtsUnitFields {
-    &units.get_by_handle(unit as u64).expect("live unit").rts
+fn fields(units: &Units, unit: UnitHandle) -> &crate::world::unit_fields::EeUnitsRtsUnitFields {
+    &units.get_by_handle(unit).expect("live unit").rts
 }
 
-enum LinkSlot {
-    Next,
-    Prev,
+fn link_of(units: &Units, unit: UnitHandle) -> Option<RtsUnitLink> {
+    units.get_by_handle(unit)?.tile_node
 }
-fn link_pair(units: &Units, unit: usize) -> Option<(usize, usize)> {
-    units.get_by_handle(unit as u64)?.tile_node.map(|l| (l.next, l.prev))
-}
-fn set_link(units: &mut Units, unit: usize, which: LinkSlot, value: usize) {
-    if let Some(link) = units.get_by_handle_mut(unit as u64).and_then(|u| u.tile_node.as_mut()) {
-        match which {
-            LinkSlot::Next => link.next = value,
-            LinkSlot::Prev => link.prev = value,
-        }
+
+/// Changes the link of a unit that has one.
+fn edit_link(units: &mut Units, unit: UnitHandle, edit: impl FnOnce(&mut RtsUnitLink)) {
+    if let Some(link) = units.get_by_handle_mut(unit).and_then(|u| u.tile_node.as_mut()) {
+        edit(link);
     }
 }
 macro_rules! failed {
@@ -46,32 +37,42 @@ macro_rules! failed {
 
 /// `RTSUnitListFailed`: the broken chain reported on stderr (where, what, the unit and its links, the other unit's or
 /// the chain head's), then the process stops (a test panics with `what`).
-fn list_failed(c: &Units, where_: &CStr, what: &CStr, unit: usize, other: usize) {
+fn list_failed(c: &Units, where_: &CStr, what: &CStr, unit: UnitHandle, other: Option<Before>) {
     let text = |p: &CStr| p.to_string_lossy().into_owned();
     let mut line = format!("EE-UNITLIST FAILED in {}: {}; ", text(where_), text(what));
-    let links = |c: &Units, u: usize| link_pair(c, u).map_or((0, 0), |(next, prev)| (prev, next));
-    if unit != 0 {
-        let (id, x, y, valid) = {
-            let f = fields(c, unit);
-            (f.mUnitID, f.mTileX, f.mTileY, f.mIsValid as i32)
+    let links = |u: UnitHandle| {
+        let link = link_of(c, u).unwrap_or_default();
+        let prev = match link.prev {
+            Some(Before::Head) => "the head".to_string(),
+            prev => format!("{:#x}", UnitHandle::opt_raw(prev.and_then(Before::unit))),
         };
-        let node = crate::ids::TileNodeHandle::opt_raw(fields(c, unit).mTileNode);
-        let (prev, next) = links(c, unit);
-        line += &format!(
-            "unit {unit:#x} id {id:08x} x {x} y {y} valid {valid} node {node:#x} prev {prev:#x} next {next:#x}"
-        );
-    } else {
-        line += "unit 0x0 id 00000000 x 0 y 0 valid -1 node 0x0 prev 0x0 next 0x0";
-    }
-    if other != 0 && other != HEAD {
-        let (id, x, valid) = {
+        format!("prev {prev} next {:#x}", UnitHandle::opt_raw(link.next))
+    };
+    let f = fields(c, unit);
+    line += &format!(
+        "unit {:#x} id {:08x} x {} y {} valid {} node {:#x} {}",
+        unit.raw(),
+        f.mUnitID,
+        f.mTileX,
+        f.mTileY,
+        f.mIsValid as i32,
+        crate::ids::TileNodeHandle::opt_raw(f.mTileNode),
+        links(unit)
+    );
+    match other {
+        None => {}
+        Some(Before::Head) => line += "; other: the chain's head",
+        Some(Before::Unit(other)) => {
             let f = fields(c, other);
-            (f.mUnitID, f.mTileX, f.mIsValid as i32)
-        };
-        let (prev, next) = links(c, other);
-        line += &format!("; other {other:#x} id {id:08x} x {x} valid {valid} prev {prev:#x} next {next:#x}");
-    } else if other != 0 {
-        line += &format!("; other: the chain's head {other:#x}");
+            line += &format!(
+                "; other {:#x} id {:08x} x {} valid {} {}",
+                other.raw(),
+                f.mUnitID,
+                f.mTileX,
+                f.mIsValid as i32,
+                links(other)
+            );
+        }
     }
     eprintln!("{line}");
     #[cfg(test)]
@@ -80,35 +81,41 @@ fn list_failed(c: &Units, where_: &CStr, what: &CStr, unit: usize, other: usize)
     std::process::abort();
 }
 
-/// A unit (or a chain head) is in a chain: a head always is; a unit has a previous link.
-fn in_chain(c: &Units, unit: usize) -> bool {
-    if unit == HEAD {
-        return true;
+/// Whether the chain has this place: its head always, a unit when it has a previous link.
+fn in_chain(c: &Units, place: Before) -> bool {
+    match place {
+        Before::Head => true,
+        Before::Unit(unit) => link_of(c, unit).is_some_and(|link| link.prev.is_some()),
     }
-    link_pair(c, unit).is_some_and(|(_, prev)| prev != 0)
 }
 
 /// `RTSCheckNeighbours` (debugging): the unit's neighbours point back at it.
-fn check_neighbours(c: &Units, unit: usize, where_: &core::ffi::CStr) {
-    let (next, prev) = link_pair(c, unit).unwrap_or((0, 0));
-    if prev == 0 {
-        if next != 0 {
-            failed!(c, where_, c"a next link without a previous one", unit, next);
+fn check_neighbours(c: &Units, unit: UnitHandle, where_: &core::ffi::CStr) {
+    let RtsUnitLink { next, prev } = link_of(c, unit).unwrap_or_default();
+    let Some(prev) = prev else {
+        if let Some(next) = next {
+            failed!(c, where_, c"a next link without a previous one", unit, Some(Before::Unit(next)));
         }
         return;
-    }
-
-    if prev == HEAD {
-        if first_in(c) != unit {
-            failed!(c, where_, c"the head's first unit is another", unit, prev);
+    };
+    match prev {
+        Before::Head => {
+            if first_in(c) != Some(unit) {
+                failed!(c, where_, c"the head's first unit is another", unit, Some(prev));
+            }
         }
-    } else if link_pair(c, prev).is_none_or(|(pnext, _)| pnext != unit) {
-        failed!(c, where_, c"the previous unit's next is another", unit, prev);
-    } else if !in_chain(c, prev) {
-        failed!(c, where_, c"the previous unit is in no chain", unit, prev);
+        Before::Unit(before) => {
+            if link_of(c, before).is_none_or(|link| link.next != Some(unit)) {
+                failed!(c, where_, c"the previous unit's next is another", unit, Some(prev));
+            } else if !in_chain(c, prev) {
+                failed!(c, where_, c"the previous unit is in no chain", unit, Some(prev));
+            }
+        }
     }
-    if next != 0 && link_pair(c, next).is_none_or(|(_, nprev)| nprev != unit) {
-        failed!(c, where_, c"the next unit's previous is another", unit, next);
+    if let Some(next) = next {
+        if link_of(c, next).is_none_or(|link| link.prev != Some(Before::Unit(unit))) {
+            failed!(c, where_, c"the next unit's previous is another", unit, Some(Before::Unit(next)));
+        }
     }
 }
 
@@ -117,55 +124,51 @@ fn check_list(c: &Units, where_: &CStr) {
     if !c.checks_links() {
         return;
     }
-    let mut prev = HEAD;
+    let mut prev = Before::Head;
     let mut count: u32 = 0;
-    let mut unit = first_in(c);
-    while unit != 0 {
-        let Some((unext, uprev)) = link_pair(c, unit) else {
-            list_failed(c, where_, c"a unit in the chain has no node", unit, prev);
+    let mut next = first_in(c);
+    while let Some(unit) = next {
+        let Some(link) = link_of(c, unit) else {
+            list_failed(c, where_, c"a unit in the chain has no node", unit, Some(prev));
             return;
         };
-        if uprev != prev {
-            list_failed(c, where_, c"a unit's previous is not the unit before it", unit, prev);
+        if link.prev != Some(prev) {
+            list_failed(c, where_, c"a unit's previous is not the unit before it", unit, Some(prev));
         }
         if !fields(c, unit).mIsValid {
-            list_failed(c, where_, c"an invalid (removed) unit is in the chain", unit, prev);
+            list_failed(c, where_, c"an invalid (removed) unit is in the chain", unit, Some(prev));
         }
         count += 1;
         if count > (1 << 22) {
-            list_failed(c, where_, c"the chain loops (over 4M units)", unit, prev);
+            list_failed(c, where_, c"the chain loops (over 4M units)", unit, Some(prev));
         }
-        prev = unit;
-        unit = unext;
+        prev = Before::Unit(unit);
+        next = link.next;
     }
 }
 
 /// `RTSUnit::Link`: into the tile chain after `after` (a unit, or the chain's head: then first).
-fn link_after(c: &mut Units, unit: usize, after: usize) {
+fn link_after(c: &mut Units, unit: UnitHandle, after: Before) {
     unlink_in(c, unit);
     let check = c.checks_links();
     if check && !fields(c, unit).mIsValid {
-        failed!(c, c"RTSUnit::Link", c"linking a removed (invalid) unit", unit, after);
+        failed!(c, c"RTSUnit::Link", c"linking a removed (invalid) unit", unit, Some(after));
     }
     if check && !in_chain(c, after) {
-        failed!(c, c"RTSUnit::Link", c"linking after a unit that is in no chain", unit, after);
+        failed!(c, c"RTSUnit::Link", c"linking after a unit that is in no chain", unit, Some(after));
     }
 
-    let next = if after == HEAD {
-        let first = first_in(c);
-        set_link(c, unit, LinkSlot::Next, first);
-        set_link(c, unit, LinkSlot::Prev, after);
-        set_first(c, unit);
-        first
-    } else {
-        let after_next = link_pair(c, after).map_or(0, |(n, _)| n);
-        set_link(c, unit, LinkSlot::Next, after_next);
-        set_link(c, unit, LinkSlot::Prev, after);
-        set_link(c, after, LinkSlot::Next, unit);
-        after_next
+    let next = match after {
+        Before::Head => first_in(c),
+        Before::Unit(before) => link_of(c, before).and_then(|link| link.next),
     };
-    if next != 0 {
-        set_link(c, next, LinkSlot::Prev, unit);
+    edit_link(c, unit, |link| *link = RtsUnitLink { next, prev: Some(after) });
+    match after {
+        Before::Head => set_first(c, Some(unit)),
+        Before::Unit(before) => edit_link(c, before, |link| link.next = Some(unit)),
+    }
+    if let Some(next) = next {
+        edit_link(c, next, |link| link.prev = Some(Before::Unit(unit)));
     }
     if check {
         check_neighbours(c, unit, c"RTSUnit::Link (after)");
@@ -173,79 +176,77 @@ fn link_after(c: &mut Units, unit: usize, after: usize) {
 }
 
 /// `RTSUnit::Unlink`: out of the tile chain.
-fn unlink_in(c: &mut Units, unit: usize) {
+fn unlink_in(c: &mut Units, unit: UnitHandle) {
     if c.checks_links() {
         check_neighbours(c, unit, c"RTSUnit::Unlink (before)");
     }
-    let (next, prev) = link_pair(c, unit).unwrap_or((0, 0));
-    if next != 0 {
-        set_link(c, next, LinkSlot::Prev, prev);
+    let RtsUnitLink { next, prev } = link_of(c, unit).unwrap_or_default();
+    if let Some(next) = next {
+        edit_link(c, next, |link| link.prev = prev);
     }
-    if prev != 0 {
-        if prev == HEAD {
-            set_first(c, next);
-        } else {
-            set_link(c, prev, LinkSlot::Next, next);
-        }
+    match prev {
+        None => {}
+        Some(Before::Head) => set_first(c, next),
+        Some(Before::Unit(before)) => edit_link(c, before, |link| link.next = next),
     }
-    set_link(c, unit, LinkSlot::Next, 0);
-    set_link(c, unit, LinkSlot::Prev, 0);
+    edit_link(c, unit, |link| *link = RtsUnitLink::default());
 }
 
 /// Locate the insertion point from the current neighbours. Resorting
 /// stops between equal keys; fresh placements stop before the next equal
-/// key. The chain head is a sentinel, never a unit.
-fn resort_after(units: &Units, x: i32, link: RtsUnitLink) -> usize {
-    let RtsUnitLink { prev, mut next } = link;
-    let mut at = if prev == HEAD { next } else { prev };
-    if next == 0 {
-        next = prev;
-    }
-    while next != 0 && at != HEAD {
-        let left = units.get_by_handle(at as u64).expect("live left neighbour");
+/// key.
+fn resort_after(units: &Units, x: i32, prev: Before, next: Option<UnitHandle>) -> Before {
+    // Start between the two neighbours, or at the only one.
+    let (mut at, mut next) = match (prev, next) {
+        (Before::Head, Some(only)) => (Before::Unit(only), next),
+        (_, None) => (prev, prev.unit()),
+        _ => (prev, next),
+    };
+    while let (Before::Unit(before), Some(after)) = (at, next) {
+        let left = units.get_by_handle(before).expect("live left neighbour");
         if left.rts.mTileX > x {
-            next = at;
-            at = left.tile_node.expect("linked neighbour").prev;
+            next = Some(before);
+            at = left.tile_node.and_then(|link| link.prev).expect("linked neighbour");
         } else {
-            let right = units.get_by_handle(next as u64).expect("live right neighbour");
+            let right = units.get_by_handle(after).expect("live right neighbour");
             if right.rts.mTileX >= x {
                 break;
             }
-            at = next;
+            at = Before::Unit(after);
             next = right.tile_node.expect("linked neighbour").next;
         }
     }
     at
 }
 
-fn place_after(units: &Units, creator: Option<UnitHandle>, x: i32) -> usize {
+fn place_after(units: &Units, creator: Option<UnitHandle>, x: i32) -> Before {
     let mut next = first_in(units);
-    let mut at = HEAD;
+    let mut at = Before::Head;
     if let Some(creator) = creator {
-        at = creator.raw();
+        at = Before::Unit(creator);
         let anchor = units.get_by_handle(creator).expect("live creator");
         match x.cmp(&anchor.rts.mTileX) {
             std::cmp::Ordering::Equal => return at,
             std::cmp::Ordering::Less => {
-                at = anchor.tile_node.expect("linked creator").prev;
-                while at != HEAD {
-                    let u = units.get_by_handle(at as u64).expect("live previous unit");
+                at = anchor.tile_node.and_then(|link| link.prev).expect("linked creator");
+                while let Before::Unit(before) = at {
+                    let u = units.get_by_handle(before).expect("live previous unit");
                     if x >= u.rts.mTileX {
                         break;
                     }
-                    at = u.tile_node.expect("linked unit").prev;
+                    at = u.tile_node.and_then(|link| link.prev).expect("linked unit");
                 }
                 return at;
             }
             std::cmp::Ordering::Greater => next = anchor.tile_node.expect("linked creator").next,
         }
     }
-    while next != 0 {
-        let u = units.get_by_handle(next as u64).expect("live next unit");
+    while let Some(unit) = next {
+        let u = units.get_by_handle(unit).expect("live next unit");
         if x <= u.rts.mTileX {
             break;
         }
-        at = next;
+        at = Before::Unit(unit);
         next = u.tile_node.expect("linked unit").next;
     }
     at
@@ -254,25 +255,23 @@ fn place_after(units: &Units, creator: Option<UnitHandle>, x: i32) -> usize {
 #[derive(Clone, Copy)]
 pub(super) enum Change {
     Unlink,
-    Link(usize),
+    Link(Before),
     Queue(Option<UnitHandle>),
     Place { anchor: Option<UnitHandle>, x: i32 },
     Resort,
-    Reset,
 }
 
 impl Change {
     pub(super) fn apply_in(self, w: &mut crate::World, handle: Option<UnitHandle>) {
+        let Some(unit) = handle else { return };
         let units = w.units_mut();
-        let mut unit = UnitHandle::opt_raw(handle);
         match self {
             Self::Queue(creator) => {
-                if let Some((id, handle)) = units.id_of_handle(handle).zip(handle) {
+                if let Some(id) = units.id_of_handle(unit) {
                     units.add_holder(id);
-                    w.active_lists.placements.push((handle, creator));
+                    w.active_lists.placements.push((unit, creator));
                 }
             }
-            Self::Reset => units.chain_first = None,
             Self::Unlink => unlink_in(units, unit),
             Self::Link(after) => link_after(units, unit, after),
             Self::Place { anchor, x } => {
@@ -280,19 +279,19 @@ impl Change {
                 link_after(units, unit, at);
             }
             Self::Resort => {
-                let Some(cx) =
-                    units.get_by_handle(handle).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.get(id))
+                let Some(cx) = units.get_by_handle(unit).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.get(id))
                 else {
                     return;
                 };
-                let Some(link) = cx.tile_node else { return };
-                if link.prev == HEAD && link.next == 0 {
+                let Some((unit, link)) = cx.key().zip(cx.tile_node) else { return };
+                // A unit that is not in the chain has no place to change, and the only one keeps its own.
+                let Some(prev) = link.prev else { return };
+                if prev == Before::Head && link.next.is_none() {
                     return;
                 }
-                unit = cx.as_handle() as usize;
                 let x = cx.rts.mTileX;
                 unlink_in(units, unit);
-                let at = resort_after(units, x, link);
+                let at = resort_after(units, x, prev, link.next);
                 link_after(units, unit, at);
             }
         }
@@ -303,8 +302,7 @@ pub fn queue_in(world: &mut crate::World, unit: Option<UnitHandle>, creator: Opt
     Change::Queue(creator).apply_in(world, unit)
 }
 
-/// `after` is a unit's handle or [`HEAD`], as in the chain's links.
-pub fn link_in(world: &mut crate::World, unit: UnitHandle, after: usize) {
+pub fn link_in(world: &mut crate::World, unit: UnitHandle, after: Before) {
     Change::Link(after).apply_in(world, Some(unit));
 }
 
@@ -358,7 +356,7 @@ impl PlacementEntry {
             return None;
         }
         let anchor = w.units().get_by_handle(creator).and_then(|at| {
-            if at.rts.mIsValid && at.rts.mTileNode.is_some() && at.tile_node.is_some_and(|l| l.prev != 0) {
+            if at.rts.mIsValid && at.rts.mTileNode.is_some() && at.tile_node.is_some_and(|l| l.prev.is_some()) {
                 creator
             } else {
                 let id = at.rts.mUnitID;
@@ -476,7 +474,7 @@ pub fn take_queued(world: &mut crate::World) -> Vec<QueuedPlacement> {
 }
 
 pub fn reset_in(world: &mut crate::World) {
-    Change::Reset.apply_in(world, None);
+    world.units_mut().chain_first = None;
 }
 
 #[cfg(test)]
@@ -484,27 +482,27 @@ mod tests {
     use super::*;
     #[test]
     fn placement_and_resort_keep_the_original_equal_x_order() {
-        use crate::world::unit::{RtsUnitLink, Unit, Units};
+        use crate::world::unit::Unit;
+        use Before::Head;
         let mut units = Units::new();
-        let head = HEAD;
         let [a, b, c] = [10, 20, 30].map(|x| {
             let mut unit = Unit::new(true);
             unit.rts.mTileX = x;
-            units.insert(Box::new(unit), false).1 as usize
+            units.insert_unit(Box::new(unit), false).1
         });
-        set_first(&mut units, a);
-        for (prev, current, next) in [(head, a, b), (a, b, c), (b, c, 0)] {
-            units.get_by_handle_mut(current as u64).unwrap().tile_node = Some(RtsUnitLink { prev, next });
+        set_first(&mut units, Some(a));
+        for (prev, current, next) in [(Head, a, Some(b)), (Before::Unit(a), b, Some(c)), (Before::Unit(b), c, None)] {
+            units.get_by_handle_mut(current).unwrap().tile_node = Some(RtsUnitLink { prev: Some(prev), next });
         }
-        assert_eq!(place_after(&units, None, 20), a);
-        assert_eq!(place_after(&units, UnitHandle::from_raw(b), 20), b);
-        assert_eq!(place_after(&units, UnitHandle::from_raw(c), 20), b);
-        assert_eq!(place_after(&units, UnitHandle::from_raw(b), 5), head);
-        assert_eq!(place_after(&units, UnitHandle::from_raw(a), 35), c);
-        assert_eq!(resort_after(&units, 20, RtsUnitLink { prev: a, next: b }), a);
-        assert_eq!(resort_after(&units, 20, RtsUnitLink { prev: b, next: c }), b);
-        assert_eq!(resort_after(&units, 5, RtsUnitLink { prev: c, next: 0 }), head);
-        assert_eq!(resort_after(&units, 35, RtsUnitLink { prev: head, next: a }), c);
+        assert_eq!(place_after(&units, None, 20), Before::Unit(a));
+        assert_eq!(place_after(&units, Some(b), 20), Before::Unit(b));
+        assert_eq!(place_after(&units, Some(c), 20), Before::Unit(b));
+        assert_eq!(place_after(&units, Some(b), 5), Head);
+        assert_eq!(place_after(&units, Some(a), 35), Before::Unit(c));
+        assert_eq!(resort_after(&units, 20, Before::Unit(a), Some(b)), Before::Unit(a));
+        assert_eq!(resort_after(&units, 20, Before::Unit(b), Some(c)), Before::Unit(b));
+        assert_eq!(resort_after(&units, 5, Before::Unit(c), None), Head);
+        assert_eq!(resort_after(&units, 35, Head, Some(a)), Before::Unit(c));
     }
 
     #[test]
@@ -549,8 +547,8 @@ mod tests {
         for (unit, creator) in snapshot {
             Change::Place { anchor: creator, x: 0 }.apply_in(&mut w, Some(unit));
         }
-        assert_eq!(first_in(w.units()), a.raw());
-        assert_eq!(link_pair(w.units(), b.raw()), Some((0, a.raw())));
+        assert_eq!(first_in(w.units()), Some(a));
+        assert_eq!(link_of(w.units(), b), Some(RtsUnitLink { next: None, prev: Some(Before::Unit(a)) }));
         Change::Queue(Some(a)).apply_in(&mut w, Some(b));
         let release = take_queued(&mut w);
         assert!(take_queued(&mut w).is_empty());
@@ -571,37 +569,52 @@ mod tests {
             let mut u = crate::world::Unit::new(true);
             u.rts.mIsValid = true;
             u.tile_node = Some(Default::default());
-            w.units_mut().insert(Box::new(u), true).1 as usize
+            w.units_mut().insert_unit(Box::new(u), true).1
         });
-        for (unit, after) in [(a, HEAD), (b, HEAD), (c, b)] {
-            Change::Link(after).apply_in(&mut w, UnitHandle::from_raw(unit));
+        for (unit, after) in [(a, Before::Head), (b, Before::Head), (c, Before::Unit(b))] {
+            Change::Link(after).apply_in(&mut w, Some(unit));
         }
         let chain = |world: &crate::World| {
             check_list(world.units(), c"test");
             let mut v = Vec::new();
-            let mut u = first_in(world.units());
-            while u != 0 {
+            let mut next = first_in(world.units());
+            while let Some(u) = next {
                 v.push(u);
-                u = link_pair(world.units(), u).unwrap().0;
+                next = link_of(world.units(), u).unwrap().next;
             }
             v
         };
         assert_eq!(chain(&w), [b, c, a]);
-        let id = w.units().id_of_handle(b as u64).unwrap();
+        let id = w.units().id_of_handle(b).unwrap();
         let moving = w.units_mut().get_mut(id).unwrap();
         moving.unit.mComplexUnit = Some(id);
         moving.rts.mTileX = 1;
-        Change::Resort.apply_in(&mut w, UnitHandle::from_raw(b));
+        Change::Resort.apply_in(&mut w, Some(b));
         assert_eq!(chain(&w), [c, a, b]);
         w.units_mut().get_mut(id).unwrap().rts.mTileX = -1;
-        Change::Resort.apply_in(&mut w, UnitHandle::from_raw(b));
+        Change::Resort.apply_in(&mut w, Some(b));
         assert_eq!(chain(&w), [b, c, a]);
-        Change::Unlink.apply_in(&mut w, UnitHandle::from_raw(b));
+        // No unit: every change leaves the chain and the queue alone.
+        let placed = [Change::Place { anchor: None, x: 0 }, Change::Place { anchor: Some(a), x: 9 }];
+        let others = [Change::Unlink, Change::Link(Before::Head), Change::Link(Before::Unit(a)), Change::Resort];
+        for change in placed.into_iter().chain(others).chain([Change::Queue(Some(a))]) {
+            change.apply_in(&mut w, None);
+            assert_eq!(chain(&w), [b, c, a]);
+            assert!(w.active_lists.placements.is_empty());
+        }
+        Change::Unlink.apply_in(&mut w, Some(b));
         assert_eq!(chain(&w), [c, a]);
-        assert_eq!(link_pair(w.units(), c).unwrap().1, HEAD);
-        Change::Unlink.apply_in(&mut w, UnitHandle::from_raw(a));
+        // A unit out of the chain stays out, wherever its tile would put it.
+        for x in [-1, 0, 1] {
+            w.units_mut().get_mut(id).unwrap().rts.mTileX = x;
+            Change::Resort.apply_in(&mut w, Some(b));
+            assert_eq!(chain(&w), [c, a]);
+            assert_eq!(link_of(w.units(), b), Some(RtsUnitLink::default()));
+        }
+        assert_eq!(link_of(w.units(), c).unwrap().prev, Some(Before::Head));
+        Change::Unlink.apply_in(&mut w, Some(a));
         assert_eq!(chain(&w), [c]);
-        Change::Unlink.apply_in(&mut w, UnitHandle::from_raw(c));
+        Change::Unlink.apply_in(&mut w, Some(c));
         assert!(chain(&w).is_empty());
     }
 }

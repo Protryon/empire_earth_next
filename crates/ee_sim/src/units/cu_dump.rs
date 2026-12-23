@@ -181,7 +181,7 @@ impl UnitDump {
     pub fn following(world: &crate::World, previous: &crate::world::Unit) -> Option<Self> {
         let mut next = previous.tile_node?.next;
         loop {
-            let record = world.units().get_by_handle(next as u64)?;
+            let record = world.units().get_by_handle(next)?;
             if let Some(report) = Self::snapshot(world, record) {
                 return Some(report);
             }
@@ -198,7 +198,7 @@ impl UnitDump {
             return None;
         }
         let class = w.class(record.unit.mUnitClass?)?;
-        let stats = w.upgrade(record.unit.mStats?.raw_u64())?;
+        let stats = w.upgrade(record.unit.mStats?)?;
         let input = dump_fill(w, record);
         let parts = std::array::from_fn(|part| {
             crate::units::unit_bulk::dump(
@@ -478,7 +478,7 @@ mod tests {
         let base = crate::units::eu_describe::DescribeFields::read(&w, w.units().get(id).unwrap(), false);
         assert_eq!((base.unit_type, base.max_hit_points), (42, 75));
         let mut simple = Box::new(crate::world::Unit::new(false));
-        simple.tile_node = Some(crate::world::unit::RtsUnitLink { next: unit as usize, prev: 0 });
+        simple.tile_node = Some(crate::world::unit::RtsUnitLink { next: UnitHandle::from_u64(unit), prev: None });
         let (first, _) = w.units_mut().insert(simple, false);
         let report = UnitDump::first(&w, w.units().get(first).unwrap()).unwrap();
         assert_eq!(report.id(), id);

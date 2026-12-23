@@ -1,4 +1,4 @@
-"""Verify spare-income defender orders in Stone on stalled Classic openings."""
+"""Verify spare-income defender orders in Stone or Copper on stalled Classic openings."""
 import argparse
 from pathlib import Path
 import re
@@ -9,13 +9,17 @@ import copper_scores as audit
 
 
 RECEIPT = re.compile(r"next next\.print classic_lua relief\.train class=(\w+) tech=(\d+) army=(\d+) "
-                     r"age=1 slow=(\w+) draw=(\w+) cost=(\d+) income=(\d+) ")
+                     r"age=[12] slow=(\w+) draw=(\w+) cost=(\d+) income=(\d+) ")
 
 
-def payments(lines, seat):
+def payments(lines, seat, *, receipts=None, age=1, end=None):
     """Check for an accepted order in the same update with exactly matching balances."""
+    if age not in (1, 2):
+        raise ValueError("expected Stone or Copper")
+    name = "stone_defenders" if age == 1 else "copper_defenders"
     first = dict(paid_ms=None, first_unit=None, army_at_payment=None, slow=None, draw=None,
-                 price=None, income=None, stone_defenders=0)
+                 price=None, income=None)
+    first[name] = 0
     pending = None
     for line in lines:
         if not line.startswith("EE-AI "):
@@ -24,25 +28,29 @@ def payments(lines, seat):
         if player != f"p{seat}":
             continue
         ms = int(time)
+        if end is not None and ms > end:
+            continue
         if body.startswith("next next.cmd "):
             order = audit.copper_orders.TRAIN.match(body)
             stock = audit.copper_orders.STOCK.search(body)
             pending = None
             if order and stock and order[1] == order[3] == "1" and order[4] == "ok":
                 pending = (ms, int(order[2]), stock.groups())
-        if "relief.train " not in body or " age=1 " not in body:
+        if "relief.train " not in body or f" age={age} " not in body:
             continue
         r = RECEIPT.match(body)
         stock = audit.copper_orders.STOCK.search(body)
         if not r or not stock or pending != (ms, int(r[2]), stock.groups()):
-            raise ValueError(f"unmatched Stone payment at {ms}")
+            raise ValueError(f"unmatched defender payment at {ms}")
         pending = None
         if int(r[3]) >= 8 or int(r[6]) <= 0 or int(r[7]) < 2*int(r[6]):
             raise ValueError("unaffordable relief or enough defenders")
-        if not first["stone_defenders"]:
+        if receipts is not None:
+            receipts.append((ms, r.groups(), stock.groups()))
+        if not first[name]:
             first.update(paid_ms=ms, first_unit=r[1], army_at_payment=int(r[3]), slow=r[4],
                          draw=r[5], price=int(r[6]), income=int(r[7]))
-        first["stone_defenders"] += 1
+        first[name] += 1
     return first
 
 

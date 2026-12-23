@@ -532,3 +532,35 @@ army first gets a paid replacement, actual Temple charges,
 the first ten minutes of losses and gold deliveries, and
 whether Bronze is paid. Use these as probes of a failure,
 separate from the independent comparisons.
+
+## Repeating the Temple test
+
+The Temple limit alone changed one of four games on 1088 P2
+with the new fishing rule. It addressed the large gold payment
+in that game. Test it independently of the fishing rule, with
+the usual starting scripts and the same four offsets on all five
+[old mine cases](CLASSIC_MINE_QUEUES.md), even ones without
+a trigger at zero. Use 1078 P2, 1140 P2, 1087 P1, 1092 P2
+and 1117 P2. Count changes to paid Temple orders, gold left for
+other purchases, gold deliveries, Bronze, workers and troops.
+Look for towns where the wait leaves them undefended. Keep this
+separate from the 1088 diagnosis and from fresh maps.
+
+## Separate the cost of a ceiling from the benefit of earlier guards
+
+For development only, inspect the 64 control logs on 1225–1240.
+Count reports from Classic between its first Copper draw and
+payment for Bronze with zero soldiers and a nonzero threat.
+Restrict to periods after the town has asked for Bronze. Pick
+up to five maps with the most such reports, using all four offsets
+to rank them, then lower seed to break a tie. Skip maps with none.
+These are known failures, so this is a test of the mechanism.
+
+On each chosen map retain all four offsets. First try relaxing
+the shortage rule below four soldiers while retaining all
+existing emergency purchases. If it changes orders, compare
+against the four-purchase ceiling used in the [1088 diagnosis](CLASSIC_COPPER_TRAINING.md).
+Record early purchases, changes to the time without soldiers
+under threat, losses over ten minutes, the timing of Bronze,
+land workers, income and combat. Count purchases prevented by
+the cap. Only a separate block of unseen maps can test generality.

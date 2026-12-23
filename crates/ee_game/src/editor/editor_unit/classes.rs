@@ -1,11 +1,12 @@
 //! The unit palette's sorted class IDs and captions. Ties retain the database order.
 
 use super::UnitSort;
+use ee_sim::ids::ClassId;
 use std::sync::Arc;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UnitClasses {
-    pub ids: Arc<[i32]>,
+    pub ids: Arc<[ClassId]>,
     pub labels: Arc<[String]>,
     pub selected: Option<usize>,
     pub top: usize,
@@ -44,9 +45,8 @@ impl Cargo {
     }
 }
 
-#[derive(Default)]
 pub struct ClassRow {
-    pub id: i32,
+    pub class: ClassId,
     pub name: Vec<u8>,
     pub rank: i32,
 }
@@ -57,7 +57,7 @@ impl UnitClasses {
     pub fn new(mut rows: Vec<ClassRow>, sort: UnitSort) -> Self {
         rows.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| a.name.cmp(&b.name)));
         let selected = (!rows.is_empty()).then_some(0);
-        let ids = rows.iter().map(|row| row.id).collect();
+        let ids = rows.iter().map(|row| row.class).collect();
         let labels = rows
             .into_iter()
             .map(|row| {
@@ -83,10 +83,10 @@ impl UnitClasses {
 
 #[test]
 fn class_labels_keep_equal_names_in_database_order_and_show_one_based_epochs() {
-    let row = |id, rank, name: &str| ClassRow { id, rank, name: name.as_bytes().to_vec() };
+    let row = |id, rank, name: &str| ClassRow { class: ClassId::new(id), rank, name: name.as_bytes().to_vec() };
     let rows = vec![row(7, 1, "Cart"), row(4, 0, "Zebra"), row(3, 1, "Archer"), row(2, 1, "Cart")];
     let mut list = UnitClasses::new(rows, UnitSort::Epoch);
-    assert_eq!(list.ids.as_ref(), [4, 3, 7, 2]);
+    assert_eq!(list.ids.as_ref(), [4, 3, 7, 2].map(ClassId::new));
     assert_eq!(list.labels.as_ref(), ["1: Zebra", "2: Archer", "2: Cart", "2: Cart"]);
     assert_eq!(list.selected, Some(0));
     assert!(list.select(3));

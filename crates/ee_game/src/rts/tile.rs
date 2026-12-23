@@ -5,17 +5,24 @@
 use ee_base::fs::FileHandle;
 #[cfg(not(test))]
 use ee_base::fs::ResultCode as _;
+use ee_sim::ids::TileHandle;
 
 /// Tile operations for [`load`], [`save`], and [`dump`].
 pub trait TileCpp {
-    fn terrain_type(&mut self, tile: usize, sim_world: &ee_sim::World) -> i32;
-    fn visibility_word(&mut self, tile: usize, index: usize, sim_world: &ee_sim::World) -> u32;
-    fn height(&mut self, tile: usize, sim_world: &ee_sim::World) -> f32;
-    fn set_height(&mut self, tile: usize, value: f32, sim_world: &mut ee_sim::World);
+    fn terrain_type(&mut self, tile: TileHandle, sim_world: &ee_sim::World) -> i32;
+    fn visibility_word(&mut self, tile: TileHandle, index: usize, sim_world: &ee_sim::World) -> u32;
+    fn height(&mut self, tile: TileHandle, sim_world: &ee_sim::World) -> f32;
+    fn set_height(&mut self, tile: TileHandle, value: f32, sim_world: &mut ee_sim::World);
     fn read_float(&mut self, file: FileHandle, out: &mut f32) -> i32;
     fn write_float(&mut self, file: FileHandle, value: f32) -> i32;
-    fn read_visibility(&mut self, tile: usize, file: FileHandle, bytes: &u32, sim_world: &mut ee_sim::World) -> i32;
-    fn write_visibility(&mut self, tile: usize, file: FileHandle, bytes: &u32, sim_world: &ee_sim::World) -> i32;
+    fn read_visibility(
+        &mut self,
+        tile: TileHandle,
+        file: FileHandle,
+        bytes: &u32,
+        sim_world: &mut ee_sim::World,
+    ) -> i32;
+    fn write_visibility(&mut self, tile: TileHandle, file: FileHandle, bytes: &u32, sim_world: &ee_sim::World) -> i32;
     fn write_line(&mut self, file: FileHandle, line: &str, sim_world: &mut ee_sim::World);
 }
 
@@ -25,16 +32,16 @@ use crate::gamecpp::global_objects::{edit_tile, with_tile};
 /// [`CppFile`], and the dump's lines through the game's shared file writer.
 #[cfg(not(test))]
 impl TileCpp for ee_base::seam::Live {
-    fn terrain_type(&mut self, tile: usize, sim_world: &ee_sim::World) -> i32 {
+    fn terrain_type(&mut self, tile: TileHandle, sim_world: &ee_sim::World) -> i32 {
         with_tile(tile, |t| t.terrain_type() as i32, sim_world)
     }
-    fn visibility_word(&mut self, tile: usize, index: usize, sim_world: &ee_sim::World) -> u32 {
+    fn visibility_word(&mut self, tile: TileHandle, index: usize, sim_world: &ee_sim::World) -> u32 {
         with_tile(tile, |t| t.visibility_words()[index], sim_world)
     }
-    fn height(&mut self, tile: usize, sim_world: &ee_sim::World) -> f32 {
+    fn height(&mut self, tile: TileHandle, sim_world: &ee_sim::World) -> f32 {
         with_tile(tile, |t| t.height, sim_world)
     }
-    fn set_height(&mut self, tile: usize, value: f32, sim_world: &mut ee_sim::World) {
+    fn set_height(&mut self, tile: TileHandle, value: f32, sim_world: &mut ee_sim::World) {
         edit_tile(tile, |t| t.height = value, sim_world);
     }
     fn read_float(&mut self, file: FileHandle, out: &mut f32) -> i32 {
@@ -43,7 +50,13 @@ impl TileCpp for ee_base::seam::Live {
     fn write_float(&mut self, file: FileHandle, value: f32) -> i32 {
         ee_base::fs::FsWrite::write_f32(&mut { file }, value).code()
     }
-    fn read_visibility(&mut self, tile: usize, file: FileHandle, bytes: &u32, sim_world: &mut ee_sim::World) -> i32 {
+    fn read_visibility(
+        &mut self,
+        tile: TileHandle,
+        file: FileHandle,
+        bytes: &u32,
+        sim_world: &mut ee_sim::World,
+    ) -> i32 {
         let mut buf = vec![0u8; *bytes as usize];
         let status = file.read_text(&mut buf).code();
         edit_tile(
@@ -59,7 +72,7 @@ impl TileCpp for ee_base::seam::Live {
         );
         status as i32
     }
-    fn write_visibility(&mut self, tile: usize, file: FileHandle, bytes: &u32, sim_world: &ee_sim::World) -> i32 {
+    fn write_visibility(&mut self, tile: TileHandle, file: FileHandle, bytes: &u32, sim_world: &ee_sim::World) -> i32 {
         let buf = with_tile(
             tile,
             |t| {
@@ -83,26 +96,26 @@ impl TileCpp for ee_base::seam::Live {
 
 #[cfg(test)]
 impl TileCpp for ee_base::seam::Fake {
-    fn terrain_type(&mut self, _: usize, _sim_world: &ee_sim::World) -> i32 {
+    fn terrain_type(&mut self, _: TileHandle, _sim_world: &ee_sim::World) -> i32 {
         self.next("terrain_type") as i32
     }
-    fn visibility_word(&mut self, _: usize, _: usize, _sim_world: &ee_sim::World) -> u32 {
+    fn visibility_word(&mut self, _: TileHandle, _: usize, _sim_world: &ee_sim::World) -> u32 {
         self.next("visibility_word") as u32
     }
-    fn height(&mut self, _: usize, _sim_world: &ee_sim::World) -> f32 {
+    fn height(&mut self, _: TileHandle, _sim_world: &ee_sim::World) -> f32 {
         f32::from_bits(self.next("height") as u32)
     }
-    fn set_height(&mut self, _: usize, _: f32, _sim_world: &mut ee_sim::World) {}
+    fn set_height(&mut self, _: TileHandle, _: f32, _sim_world: &mut ee_sim::World) {}
     fn read_float(&mut self, _: FileHandle, _: &mut f32) -> i32 {
         self.next("read_float") as i32
     }
     fn write_float(&mut self, _: FileHandle, _: f32) -> i32 {
         self.next("write_float") as i32
     }
-    fn read_visibility(&mut self, _: usize, _: FileHandle, _: &u32, _sim_world: &mut ee_sim::World) -> i32 {
+    fn read_visibility(&mut self, _: TileHandle, _: FileHandle, _: &u32, _sim_world: &mut ee_sim::World) -> i32 {
         self.next("read_visibility") as i32
     }
-    fn write_visibility(&mut self, _: usize, _: FileHandle, _: &u32, _sim_world: &ee_sim::World) -> i32 {
+    fn write_visibility(&mut self, _: TileHandle, _: FileHandle, _: &u32, _sim_world: &ee_sim::World) -> i32 {
         self.next("write_visibility") as i32
     }
     fn write_line(&mut self, _: FileHandle, line: &str, _sim_world: &mut ee_sim::World) {
@@ -113,7 +126,7 @@ impl TileCpp for ee_base::seam::Fake {
 const OK: i32 = 0;
 
 /// `GetVisibility`: player `id`'s count, two 16-bit entries a word, its low byte.
-fn visibility_of<C: TileCpp>(c: &mut C, tile: usize, id: u32, sim_world: &ee_sim::World) -> u32 {
+fn visibility_of<C: TileCpp>(c: &mut C, tile: TileHandle, id: u32, sim_world: &ee_sim::World) -> u32 {
     let w = c.visibility_word(tile, (id >> 1) as usize, sim_world);
     (w >> ((id & 1) << 4)) & 0xff
 }
@@ -124,7 +137,13 @@ fn visibility_bytes(players: u32) -> u32 {
 }
 
 /// `RTSTile::Load`: the height, then the visibility words.
-pub fn load<C: TileCpp>(c: &mut C, tile: usize, file: FileHandle, players: u32, sim_world: &mut ee_sim::World) -> i32 {
+pub fn load<C: TileCpp>(
+    c: &mut C,
+    tile: TileHandle,
+    file: FileHandle,
+    players: u32,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let mut height = 0.0f32;
     let r = c.read_float(file, &mut height);
     if r != OK {
@@ -136,7 +155,7 @@ pub fn load<C: TileCpp>(c: &mut C, tile: usize, file: FileHandle, players: u32, 
 }
 
 /// `RTSTile::Save`: the height, then the visibility words.
-pub fn save<C: TileCpp>(c: &mut C, tile: usize, file: FileHandle, players: u32, sim_world: &ee_sim::World) -> i32 {
+pub fn save<C: TileCpp>(c: &mut C, tile: TileHandle, file: FileHandle, players: u32, sim_world: &ee_sim::World) -> i32 {
     let height = c.height(tile, sim_world);
     let r = c.write_float(file, height);
     if r != OK {
@@ -147,7 +166,7 @@ pub fn save<C: TileCpp>(c: &mut C, tile: usize, file: FileHandle, players: u32, 
 }
 
 /// `RTSTile::Dump`: every player's visibility count, then the terrain type.
-pub fn dump<C: TileCpp>(c: &mut C, tile: usize, file: FileHandle, players: u32, sim_world: &mut ee_sim::World) {
+pub fn dump<C: TileCpp>(c: &mut C, tile: TileHandle, file: FileHandle, players: u32, sim_world: &mut ee_sim::World) {
     for i in 0..players {
         let count = visibility_of(c, tile, i, sim_world);
         c.write_line(file, &format!("Tile Vis Count For Player {i} has a value of {count}\n"), sim_world);
@@ -174,7 +193,7 @@ mod tests {
         let mut c = ee_base::seam::Fake::default();
         c.answer("visibility_word", &[0x0203_0105, 0x0203_0105]);
         c.answer("terrain_type", &[-1]);
-        dump(&mut c, 1, FileHandle::NULL, 2, sim_world);
+        dump(&mut c, TileHandle::from_raw(1).unwrap(), FileHandle::NULL, 2, sim_world);
         assert_eq!(
             c.log.concat(),
             "Tile Vis Count For Player 0 has a value of 5\nTile Vis Count For Player 1 has a value of 3\nTile Terrain Type has value -1\n"

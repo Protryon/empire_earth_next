@@ -1,7 +1,7 @@
 //! Actions accepted by the cheat decoder. Only message delivery and
 //! presentation need the application, including for the capture sweep.
 use super::CheatAction;
-use crate::ids::{PlayerHandle, PlayerId, StatsHandle, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
 use crate::units::player::ImprovementOrder;
 use crate::units::player_units;
 use crate::units::player_upgrades::{next_research_class, ResearchClass};
@@ -192,7 +192,7 @@ fn edit_unit(world: &mut World, action: CheatAction, unit: UnitHandle, local: Op
     if u.unit.mHitPoints <= 0 {
         return None;
     }
-    let stats = &world.upgrade(StatsHandle::opt_u64(u.unit.mStats))?.fields;
+    let stats = &world.upgrade(u.unit.mStats)?.fields;
     match action {
         CheatAction::Heal => {
             let points = i64::from(stats.mMaxHitPoints);

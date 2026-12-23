@@ -515,7 +515,7 @@ impl Worker {
         world: &World,
         stats: Option<crate::ids::StatsHandle>,
     ) -> std::result::Result<(), &'static str> {
-        let model = stats.and_then(|s| world.upgrade(s.raw_u64())).ok_or("missing turret stats")?.model_handle();
+        let model = stats.and_then(|s| world.upgrade(s)).ok_or("missing turret stats")?.model_handle();
         if world.graphics().turret_count(model) != self.angles.len() {
             return Err("turret mount mismatch");
         }

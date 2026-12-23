@@ -413,6 +413,8 @@ pub fn dispatch<H: DiplomacyHost + ?Sized>(h: &mut H, event: DiplomacyEvent, sim
 
 #[cfg(test)]
 mod golden;
+#[cfg(test)]
+mod tribute_tests;
 
 #[cfg(test)]
 mod tests {

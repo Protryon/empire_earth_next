@@ -114,7 +114,7 @@ fn moving_pair(xs: [i32; 2]) -> (std::cell::RefCell<crate::World>, [UnitHandle; 
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-    let mut after = crate::units::placement::HEAD;
+    let mut after = crate::world::unit::Before::Head;
     let handles = xs.map(|x| {
         let (id, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         let u = world.units_mut().get_mut(id).unwrap();
@@ -122,10 +122,10 @@ fn moving_pair(xs: [i32; 2]) -> (std::cell::RefCell<crate::World>, [UnitHandle; 
         u.unit.mComplexUnit = Some(id);
         u.rts.mIsValid = true;
         u.rts.mTileX = x;
-        u.rts.mUnitID = if after == crate::units::placement::HEAD { 1 } else { 2 };
+        u.rts.mUnitID = if after == crate::world::unit::Before::Head { 1 } else { 2 };
         u.tile_node = Some(Default::default());
         crate::units::placement::link_in(&mut world, handle, after);
-        after = handle.raw();
+        after = crate::world::unit::Before::Unit(handle);
         handle
     });
     (std::cell::RefCell::new(world), handles)
