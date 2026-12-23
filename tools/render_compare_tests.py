@@ -116,6 +116,48 @@ class GlowCheck(unittest.TestCase):
         self.assertFalse(report['shots']['stone-volcano-later']['regions']['crater']['passed'])
 
 
+class ScriptsTest(unittest.TestCase):
+    """Two runs with other computer player scripts (data/ai) are not compared by accident."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = pathlib.Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_folder(self, label, folder_hash):
+        folder = self.dir / label / 'middle'
+        folder.mkdir(parents=True)
+        write_bmp24(folder / 'middle-start.bmp', 8, 8, lambda x, y: GRASS)
+        (folder / 'summary.json').write_text(json.dumps(
+            {'shots': [{'milestone': 'middle-start', 'pt': 10, 'steady': True}]}))
+        line = f'EE-AI engine Data\\ai\\ais.json: 3 AIs (classic_lua) folder hash {folder_hash}'
+        (folder / 'game.log').write_text(f'first\ndebugstring {line}\nlast\n' if folder_hash else 'first\n')
+        return self.dir / label
+
+    def compare(self, a, b, **options):
+        render_compare.compare_runs(a, b, self.dir / 'out', 8, **options)
+        return json.loads((self.dir / 'out' / 'report.json').read_text())['scripts']
+
+    def test_other_scripts_are_refused_unless_asked_for(self):
+        a, b = self.run_folder('a', '8c614892'), self.run_folder('b', '0f000001')
+        with self.assertRaises(SystemExit) as e:
+            self.compare(a, b)
+        self.assertIn('middle: A 8c614892, B 0f000001', str(e.exception))
+        self.assertFalse((self.dir / 'out').exists())
+        self.assertEqual(self.compare(a, b, other_scripts=True),
+                         ['OTHER SCRIPTS (data/ai) in middle: A 8c614892, B 0f000001'])
+
+    def test_the_same_scripts_are_compared(self):
+        self.assertEqual(self.compare(self.run_folder('a', '8c614892'), self.run_folder('b', '8c614892')), [])
+
+    def test_a_log_without_the_hash_is_named(self):
+        notes = self.compare(self.run_folder('a', '8c614892'), self.run_folder('b', None))
+        self.assertEqual(len(notes), 1)
+        self.assertIn('names no script folder hash (A 8c614892, B None)', notes[0])
+
+
 class SessionConfigsTest(unittest.TestCase):
     def test_renderer_uses_game_defaults(self):
         self.assertEqual(render_compare.session_configs({}, []), [])

@@ -2,7 +2,7 @@
 
   python -I tools/render_compare.py run --set core [--label A] [--config block.key=VALUE ...] [--data TREE]
                                         [--only SESSION ...] [--into RUN]
-  python -I tools/render_compare.py compare RUN_A RUN_B [--out DIR] [--tolerance 8]
+  python -I tools/render_compare.py compare RUN_A RUN_B [--out DIR] [--tolerance 8] [--other-scripts]
   python -I tools/render_compare.py ab --set core [--a-config KEY=VAL ...] [--b-config KEY=VAL ...] [--data TREE]
 
 
@@ -16,6 +16,9 @@ off by more than --tolerance, their box and the largest channel difference). `ab
 
 Stability: two runs of one build (`ab` with no configs) must differ nowhere; a shot whose two captures in one run
 differed is flagged "unsteady" (the frame moved while everything was held: a time source not yet pinned).
+The computer players' scripts (data/ai) decide what happens in a session, so other scripts give other frames with no
+fault in the renderer: `compare` refuses two runs whose game logs name another folder hash of the scripts, unless
+--other-scripts says that is wanted (the report then says so).
 Pure Python: no image library (tools/iced_compare.py's BMP reader and PNG writer).
 """
 
@@ -83,6 +86,28 @@ def shots_of(run):
             if path.exists():
                 found[name] = (path, row)
     return found
+
+
+def script_hashes(run):
+    """{session: the folder hash of data/ai its game log names, None when it names none} of a run folder."""
+    found = {}
+    for summary in sorted(run.glob('*/summary.json')):
+        log = summary.parent / 'game.log'
+        text = log.read_text(errors='replace') if log.exists() else ''
+        hashes = re.findall(r'^.*EE-AI engine .* folder hash ([0-9a-f]{8})', text, re.M)
+        found[summary.parent.name] = hashes[-1] if hashes else None
+    return found
+
+
+def script_differences(run_a, run_b):
+    """What is wrong with the scripts of the sessions two runs share: (the sessions played with other scripts, those
+    of which it is not known), a line each."""
+    a, b = script_hashes(run_a), script_hashes(run_b)
+    shared = [s for s in a if s in b]
+    unknown = [f'{s}: a game log names no script folder hash (A {a[s]}, B {b[s]})'
+               for s in shared if None in (a[s], b[s])]
+    other = [f'{s}: A {a[s]}, B {b[s]}' for s in shared if None not in (a[s], b[s]) and a[s] != b[s]]
+    return other, unknown
 
 
 def difference(a, b, tolerance):
@@ -200,16 +225,26 @@ def region_failures_of(name, img_a, img_b, tolerance, stats):
     return notes, failures
 
 
-def compare_runs(run_a, run_b, out, tolerance):
+def compare_runs(run_a, run_b, out, tolerance, other_scripts=False):
+    other, unknown = script_differences(run_a, run_b)
+    if other and not other_scripts:
+        sys.exit("REFUSED: the two runs played other computer player scripts (data/ai's folder hash), which changes "
+                 'the frames by itself:\n  ' + '\n  '.join(other)
+                 + '\nPlay one again with the same data/ai, or compare them anyway with --other-scripts.')
+    script_notes = [f'OTHER SCRIPTS (data/ai) in {line}' for line in other] + unknown
+    for note in script_notes:
+        print(f'WARNING {note}', flush=True)
     a_shots, b_shots = shots_of(run_a), shots_of(run_b)
     names = [n for n in a_shots if n in b_shots]
     if not names:
         sys.exit(f'no shot in both {run_a} and {run_b}')
     out.mkdir(parents=True, exist_ok=True)
     report = dict(a=str(run_a), b=str(run_b), tolerance=tolerance, shots={},
+                  scripts=script_notes,
                   only_a=sorted(set(a_shots) - set(b_shots)), only_b=sorted(set(b_shots) - set(a_shots)))
     lines = ['# render compare', '', f'- A: `{run_a}`', f'- B: `{run_b}`',
-             f'- tolerance {tolerance}; images: A | B | difference', '',
+             f'- tolerance {tolerance}; images: A | B | difference',
+             *(f'- **{note}**' for note in script_notes), '',
              '| shot | PT | differing | max delta | box (x0, y0, x1, y1) | steady A/B | image |',
              '|---|---|---|---|---|---|---|']
     region_failures = []
@@ -273,8 +308,14 @@ def main():
     for p in (c, b):
         p.add_argument('--out', type=pathlib.Path, help='default build/render_compare/<time>')
         p.add_argument('--tolerance', type=int, default=8, help='a channel difference counted as equal (default 8)')
+        p.add_argument('--other-scripts', action='store_true',
+                       help='compare although the runs played other computer player scripts')
     a = ap.parse_args()
     if a.cmd == 'run':
+        known = [s['name'] for s in render_scenes.SETS[a.set]]
+        unknown = [name for name in a.only if name not in known]
+        if unknown:
+            ap.error(f"--only {' '.join(unknown)}: the set {a.set} has the sessions {', '.join(known)}")
         run_set(a.set, a.label, a.config, a.data, a.extra, a.owner, a.only, a.into)
         return
     if a.cmd == 'ab':
@@ -283,7 +324,7 @@ def main():
     else:
         run_a, run_b = a.a, a.b
     out = a.out or ROOT / 'build' / 'render_compare' / time.strftime('%Y%m%d-%H%M%S')
-    compare_runs(run_a, run_b, out, a.tolerance)
+    compare_runs(run_a, run_b, out, a.tolerance, a.other_scripts)
 
 
 if __name__ == '__main__':
