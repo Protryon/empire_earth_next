@@ -276,9 +276,8 @@ fn area_snapshot_keeps_patrol_point_order_and_stale_groups() {
     point.rts.mTileX = -4;
     point.rts.mTileY = 19;
     let point = crate::ids::UnitHandle::from_u64(world.units_mut().insert(point, false).1).unwrap();
-    let patrol = world
-        .patrol_groups_mut()
-        .alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![point, point]));
+    let patrol =
+        world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![point, point]));
     let mut owner = Box::new(crate::world::Player::new());
     let mut lists = EeUnitsPlayerLists::default();
     lists[PlayerList::Patrols].extend([0, patrol.to_raw()]);
@@ -400,11 +399,12 @@ fn list_releases_continue_through_shared_units_and_stop_at_the_first_callback() 
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     world.units_mut().add_holder(id);
     let drop = RefChange::Release(ListReference::Unit(unit));
-    let mut changes = vec![drop, drop, RefChange::Release(ListReference::Patrol(9))].into_iter();
+    let route = PatrolGroupId::from_raw(1 << 32 | 9).unwrap();
+    let mut changes = vec![drop, drop, RefChange::Release(ListReference::Patrol(route.to_raw()))].into_iter();
     let Some(ListRelease::Unit(release)) = advance_references(&mut world, &mut changes) else { panic!() };
     assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(unit));
     assert_eq!(world.units().holders(id), Some(1));
-    assert!(matches!(advance_references(&mut world, &mut changes), Some(ListRelease::Patrol(9))));
+    assert!(matches!(advance_references(&mut world, &mut changes), Some(ListRelease::Patrol(id)) if id == route));
     assert!(advance_references(&mut world, &mut changes).is_none());
 }
 
@@ -461,6 +461,7 @@ fn clearing_off_map_pauses_for_each_destructor_and_keeps_reentrant_additions() {
         }
         unit
     });
+    let route = PatrolGroupId::from_raw(1 << 32 | 81).unwrap();
     let mut drain = ListDrain::new([
         ListEdit::OffMap(owner, OffMapOp::Clear),
         ListEdit::Entry(owner.into(), PlayerList::Patrols, ListOp::Clear(true)),
@@ -469,13 +470,13 @@ fn clearing_off_map_pauses_for_each_destructor_and_keeps_reentrant_additions() {
         matches!(drain.advance(&mut world), Some(ListRelease::Unit(r)) if r.unit == crate::ids::UnitHandle::from_u64(a))
     );
     assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit: c, x: 1, y: 2, time: 3 }).is_none());
-    world.player_by_handle_mut(owner).unwrap().lists.as_mut().unwrap()[PlayerList::Patrols].push(81);
+    world.player_by_handle_mut(owner).unwrap().lists.as_mut().unwrap()[PlayerList::Patrols].push(route.to_raw());
     assert!(
         matches!(drain.advance(&mut world), Some(ListRelease::Unit(r)) if r.unit == crate::ids::UnitHandle::from_u64(b))
     );
     assert!(!drain.done());
-    assert_eq!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [81]);
-    assert!(matches!(drain.advance(&mut world), Some(ListRelease::Patrol(81))));
+    assert_eq!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [route.to_raw()]);
+    assert!(matches!(drain.advance(&mut world), Some(ListRelease::Patrol(id)) if id == route));
     assert!(drain.done());
     assert_eq!(drain.result, 0);
     let records = &world.player_by_handle(owner).unwrap().lists.as_ref().unwrap().off_map;

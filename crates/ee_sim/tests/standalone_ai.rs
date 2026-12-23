@@ -2239,7 +2239,7 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
             assert_eq!(routes.len(), 1);
             let positions: Vec<_> = world
                 .patrol_groups()
-                .get_raw(routes[0])
+                .get(ee_sim::ids::PatrolGroupId::from_raw(routes[0]).unwrap())
                 .unwrap()
                 .points()
                 .iter()

@@ -2330,12 +2330,10 @@ mod tests {
         });
         assert_eq!(load_a, load_b);
 
-        let patrol_a = first.update(|sim_world| {
-            patrol_in(first, true, PatrolGroupId::from_raw(route_a), UnitHandle::from_u64(res_a), sim_world)
-        });
-        let patrol_b = second.update(|sim_world| {
-            patrol_in(second, false, PatrolGroupId::from_raw(route_b), UnitHandle::from_u64(res_b), sim_world)
-        });
+        let patrol_a =
+            first.update(|sim_world| patrol_in(first, true, Some(route_a), UnitHandle::from_u64(res_a), sim_world));
+        let patrol_b =
+            second.update(|sim_world| patrol_in(second, false, Some(route_b), UnitHandle::from_u64(res_b), sim_world));
         assert_eq!(patrol_a, patrol_b);
 
         let explore_a = first.update(|sim_world| explore_in(first, true, sim_world));

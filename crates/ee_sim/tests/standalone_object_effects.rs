@@ -3114,7 +3114,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             })
             .collect();
         assert_eq!(actual, [(mover.raw() + 1, 3, 4), (mover.raw() + 2, 3, 2), (mover.raw() + 3, 5, 3)]);
-        (member, unit.as_handle(), [points[0], points[1], points[2]])
+        (member, unit.as_handle(), [points[0], points[1], points[2]].map(|point| point.raw_u64()))
     };
     let (member, actor, [first, _, _]) = s.owner.inspect(inspect);
     s.owner.update(|sim_world| {

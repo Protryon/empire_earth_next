@@ -974,7 +974,7 @@ mod tests {
             let leader = GroupSlot::read(world, state.task_group(), 0);
             assert_eq!((leader.count, leader.id), (2, Some(18)));
             let other = goal_calls::empty_patrol_in(world, true);
-            let replacement = patrol::group_in(world, other).unwrap().to_raw();
+            let replacement = patrol::group_in(world, other).unwrap();
             let body = world.goals_mut().take_kind_state(other).unwrap();
             let previous = world.goals_mut().replace_kind_state(state.mGroupGoal, Some(body)).unwrap();
             world.goals_mut().set_kind_state(other, previous);

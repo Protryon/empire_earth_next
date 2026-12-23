@@ -2110,7 +2110,9 @@ impl World {
         loop {
             self.log.push("repair borrow".into());
             match repair.advance_links(self) {
-                RepairCallback::Relink { unit, group } => self.log.push(format!("relink {unit} {group}")),
+                RepairCallback::Relink { unit, group } => {
+                    self.log.push(format!("relink {} {}", unit.raw(), group.to_raw()))
+                }
                 RepairCallback::AddBuilding(unit) => self.log.push(format!("body add_to_town {:#x} 0 0", unit)),
                 RepairCallback::Refresh(town) => self.log.push(format!("body town_refresh {:#x} 0 0", town)),
                 RepairCallback::Diagnostic(text) => self.log.push(text),
@@ -2155,7 +2157,7 @@ impl crate::units::player_body::RepairRecords for World {
         &mut self,
         _player: PlayerHandle,
         _routes: &mut crate::units::player_body::Routes,
-    ) -> Option<(u64, u64)> {
+    ) -> Option<(UnitHandle, crate::ids::PatrolGroupId)> {
         for group in self.body_lists.get(&PlayerList::Patrols).into_iter().flatten() {
             self.log.push(format!("patrol repair {group:#x}"));
         }
