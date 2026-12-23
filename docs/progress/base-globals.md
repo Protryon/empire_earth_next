@@ -18,7 +18,7 @@ events. *Any* includes the physics thread inside a tick, with the World held.
 | `plat_core/sim.rs` `SIM_SEED` | the harness's start seed, a mutex | EE-SIM's driver, the fixture | the start of a game | **removed**: `World::start_seed` |
 | `util/system.rs` `SHUTDOWN` | the shutdown closures, a mutex. Not held while one runs | game, at the start | game, at the end | **removed**: the entry owns the list (`Shutdown`) and the start-up fills it |
 | `util/system.rs` `IN_PROGRESS` | the shutdown has begun, an atomic | game | game | **removed**: `SharedWorld::shutting_down` says the same, set just before |
-| `fs/handle.rs` `FILES`, `IDLE` | the files behind the `FileHandle` numbers, a mutex and a condition variable. A use from a second thread waits for the first | any | any | remove: pass the file itself. 98 files outside `ee_base` name `FileHandle` |
+| `fs/handle.rs` `FILES`, `IDLE` | the files behind the `FileHandle` numbers, a mutex and a condition variable. A use from a second thread waits for the first | any | any | remove: pass the file itself. 98 files outside `ee_base` name `FileHandle`. The plan is below |
 | `plat_core/message.rs` `INSTANCE` (POSIX) | the single-instance lock file, a mutex | game | game | **removed**: the shutdown owns the claim (`InstanceClaim`). Windows keeps its static in `ee_game_platform` |
 | `plat_core/config.rs` `STORE` | `config.yaml`, a mutex, held while the file is read or written | game, lobby and network threads | the same | keep: one file with several writers, and it calls nothing outside. No tick reads it |
 | `plat_core/sim_clock.rs` `CURRENT`, `ACTIVE` | the harness's time factor, an `RwLock` behind an atomic | the fixture | any | keep: nobody takes the lock without a factor, so never in a player's game. Nothing is taken inside it |
@@ -50,3 +50,18 @@ with the file handles.
 `WINDOW` and never the World: a redraw request sets a flag (`rts/graphics.rs` `redraw_requested`). So a caller that holds
 the World waits, but cannot deadlock there. The one long wait is a message box, which holds the main thread until the player
 closes it.
+
+`show_cursor`, `reset_cursor` and `start_text_input` need no answer and could be sent without waiting. They run when the
+lobby or the window opens or closes, so little would be gained.
+
+## The file handles, not started
+
+A table per thread instead of the shared one would not do: `ui_host/fs_direct.rs` keeps handles for the whole process, and
+`a_use_from_another_thread_waits_for_this_one` (`fs/handle.rs`) pins the use from a second thread. The files themselves have
+to be passed, one owner at a time, and the table goes with the last one:
+
+1. `ee_net`'s record and playback of the message stream (`net/recplay.rs`). Only `ee_fuzz` and tests start either; the game
+   only passes messages on. If nobody wants it, deleting it takes the handles out of `ee_net`.
+2. `ui_host/fs_direct.rs`: the files kept for the whole process, with their owner.
+3. The saves: `SaveCtx` (`units/player_save.rs`) and the `file` fields of the save hosts take `&mut GameFile`. That is most
+   of the 98 files outside `ee_base`, and belongs with the saves' lane.
