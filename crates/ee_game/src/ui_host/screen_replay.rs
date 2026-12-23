@@ -105,7 +105,7 @@ pub(crate) fn call(
         }
         EE_SCREENS_GAME_LE_LOBBY_REJOIN => le_lobby_rejoin(c),
         EE_SCREENS_GAME_LE_START_SERVER => {
-            le_start_server(c, a as u8, b as u8);
+            le_start_server(c);
             0
         }
         EE_SCREENS_GAME_LE_FULL_PLAYER => {

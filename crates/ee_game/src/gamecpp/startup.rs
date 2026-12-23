@@ -346,8 +346,8 @@ pub fn unload_media(graphics: &ee_render::renderer::system::Graphics) {
     });
 }
 
-/// The game's data search path (`gDataPath`). The managers it is handed to keep their own references; searches and
-/// archive additions lock the path itself.
+/// The game's data search path (`gDataPath`). The managers it is handed to keep their own references. A search locks
+/// nothing, and a change publishes another path.
 static DATA_PATH: std::sync::Mutex<Option<ee_base::fs::path_obj::SharedPath>> = std::sync::Mutex::new(None);
 
 /// The game's data search path, shared (None before startup made it or after shutdown released it).
@@ -355,18 +355,19 @@ pub(crate) fn data_path() -> Option<ee_base::fs::path_obj::SharedPath> {
     DATA_PATH.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
-/// A read of the data search path, locked for the read; None without one.
+/// A read of the data search path; None without one.
 pub(crate) fn with_data_path<R>(read: impl FnOnce(&ee_base::fs::path_obj::FsPath) -> R) -> Option<R> {
-    let path = data_path()?;
-    let guard = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    Some(read(&guard))
+    Some(read(&*data_path()?))
 }
 
-/// An update of the data search path (an archive added), seen by every manager sharing it; None without one.
-pub(crate) fn with_data_path_mut<R>(update: impl FnOnce(&mut ee_base::fs::path_obj::FsPath) -> R) -> Option<R> {
-    let path = data_path()?;
-    let mut guard = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    Some(update(&mut guard))
+/// A changed copy of the data search path published in its place; nothing without a path.
+/// Both callers have the World to write, so no change is lost to another.
+pub(crate) fn change_data_path(change: impl FnOnce(&mut ee_base::fs::path_obj::FsPath)) {
+    if let Some(path) = data_path() {
+        let mut next = path.copy();
+        change(&mut next);
+        replace_data_path(Some(next.into_shared()));
+    }
 }
 
 fn replace_data_path(path: Option<ee_base::fs::path_obj::SharedPath>) {
@@ -384,12 +385,11 @@ type SoundResolver = std::sync::Arc<dyn Fn(&str) -> Option<ee_audio::sound::mana
 
 fn sound_resolver(path: ee_base::fs::path_obj::SharedPath) -> SoundResolver {
     std::sync::Arc::new(move |name: &str| {
-        let guard = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // a name with a NUL is never found (the C string stopped there before)
         if name.contains('\0') {
             return None;
         }
-        guard.find_owned(name.as_bytes()).ok()
+        path.find_owned(name.as_bytes()).ok()
     })
 }
 
@@ -419,7 +419,7 @@ pub fn update_data_paths(sim_world: &mut ee_sim::World) {
     replace_data_path(Some(data.into_shared()));
     // the mods read the game's own tables through the path; then their media go in front of it, the last mod's first
     let media = crate::mods::start().media_directories();
-    with_data_path_mut(|path| {
+    change_data_path(|path| {
         for directory in &media {
             path.add_startup_directory(directory, false);
         }
@@ -636,7 +636,7 @@ fn stop_workers(
     world.command(super::gfx_delete);
     super::music_io::shutdown();
     world.command(super::app_direct_ops::user_interface_delete);
-    crate::gamecpp::sim_calls::picker_reset(owner);
+    super::picker::reset(owner);
     crate::sim_world::set_enforce_guard(owner, false);
 }
 

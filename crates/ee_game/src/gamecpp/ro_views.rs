@@ -204,6 +204,7 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
 /// `quad` is the shadows' model ([`ee_render::gfx::shadows::shadow_model`], read before the system is held).
 pub fn ground_shadows_render_scene(
     g: &mut System,
+    owner: &crate::sim_world::WorldCell,
     s: &Snapshot,
     graphics: &ee_sim::geom::graphic_store::GraphicTable,
     quad: ee_render::gfx::raster::EeGfxModel,
@@ -212,7 +213,7 @@ pub fn ground_shadows_render_scene(
     let mut units = Vec::new();
     let draw = super::global_objects::with_settings(|p| p.mDisplayShadows);
     if draw {
-        super::ro_lists::with_view(Some(graphics), |frame| gs_lists(&frame, &mut shadows, &mut units));
+        gs_lists(&owner.frame_lists.lock().view(Some(graphics)), &mut shadows, &mut units);
     }
     let scene = EeGfxShadowScene {
         shadows: &shadows,
@@ -532,21 +533,24 @@ pub(crate) fn te_terrain_ripple(g: &mut System, ripple: (ee_render::renderer::te
 
 /// The scene's camera and fog on the frame's terrain (when the new renderer draws it), before the terrain's scene.
 #[cfg(not(test))]
-pub fn te_place_terrain(g: &mut System) {
+pub fn te_place_terrain(g: &mut System, owner: &crate::sim_world::WorldCell) {
     use ee_render::renderer::terrain::{polyline_3d_corners, LineDraw};
     let viewport = super::rast::frame_viewport(g);
     let orthographic = orthographic();
     let fog = super::render_object::scene_fog(g.renderer());
-    let lines: Vec<_> = super::ro_lists::lines_snapshot().into_iter().collect();
+    let lines = owner.frame_lists.lock().lines.clone();
     let r = g.renderer();
     {
         // (the lines' texture at the frame it shows: the area-effect texture's one)
         let resolved: Vec<_> = lines
             .iter()
-            .map(|(pts, texture, width)| {
-                let tex =
-                    texture.material().and_then(|m| r.texture_library().animated().resolve(m)).and_then(|(t, _)| t);
-                (pts, tex, *width)
+            .map(|line| {
+                let tex = line
+                    .texture
+                    .material()
+                    .and_then(|m| r.texture_library().animated().resolve(m))
+                    .and_then(|(t, _)| t);
+                (&line.points, tex, line.width)
             })
             .collect();
         if let Some(t) = r.frame_mut().and_then(|f| f.terrain.as_mut()) {
@@ -688,6 +692,7 @@ fn sn_take_terrain(s: &mut Snapshot, map: usize, sim_world: &ee_sim::World) {
 /// RFIL's fill record of the frame (EERenderObject::FillRenderLists, under the world's read lock): the render lists'
 /// view and the world's key. `info` is FillRenderLists' frame state (EERenderFrameInfo).
 pub(super) fn rc_fill(
+    lists: &mut super::ro_lists::FrameLists,
     g: &mut System,
     owner: &crate::sim_world::WorldCell,
     camera: &ee_render::camera::GameCamera,
@@ -707,13 +712,11 @@ pub(super) fn rc_fill(
 
     // Snapshot list identities before borrowing the simulation. Resolving
     // model names and writing the record may acquire unrelated locks.
-    let handles = super::ro_lists::with_pools(|p| {
-        p.units[..p.unit_count as usize]
-            .iter()
-            .filter_map(|u| u.head.info)
-            .chain(p.ghosts.iter().filter_map(|g| g.unit.head.info))
-            .collect::<Vec<_>>()
-    });
+    let handles: Vec<_> = lists.units[..lists.unit_count as usize]
+        .iter()
+        .filter_map(|u| u.head.info)
+        .chain(lists.ghosts.iter().filter_map(|g| g.unit.head.info))
+        .collect();
     use ee_sim::units::group_obj::GroupRecords;
     let (picked, world_key, classes) = {
         let world = sim_world;
@@ -725,23 +728,21 @@ pub(super) fn rc_fill(
         (picked, world_key, rfil::ClassNames::capture(world, handles))
     };
     let session = owner.shared();
-    super::ro_lists::with_view(Some(session.graphics.active()), |lists| {
-        let f = rfil::EeGfxRfilFrame {
-            frame: info.frame,
-            ticks,
-            sway: info.scene.sway,
-            yaw: info.yaw,
-            world_transformation,
-            flags,
-            picked,
-            world_key,
-            fighting: info.fighting,
-            unit_count,
-            ..lists
-        };
-        let models = renderer.media().models.clone();
-        renderer.fill_capture.write(&models, &classes, &f);
-    });
+    let f = rfil::EeGfxRfilFrame {
+        frame: info.frame,
+        ticks,
+        sway: info.scene.sway,
+        yaw: info.yaw,
+        world_transformation,
+        flags,
+        picked,
+        world_key,
+        fighting: info.fighting,
+        unit_count,
+        ..lists.view(Some(session.graphics.active()))
+    };
+    let models = renderer.media().models.clone();
+    renderer.fill_capture.write(&models, &classes, &f);
 }
 
 #[cfg(test)]
