@@ -22,26 +22,26 @@ use ee_base::fs::ResultCode as _;
 
 use crate::ui_runtime::ui_objects::UiSignal;
 
-// ---- the lobby options' lock (`gWorld.mLobbyOptions.mLock` / `gWorld.GetLobbyOptions().mLock`)
+// ---- the lobby options' lock
 
 /// `->WriteLock()`.
-pub fn options_write_lock(sim_world: &ee_sim::World) {
-    crate::gamecpp::entry_options_write_lock(true, &sim_world.shared)
+pub fn options_write_lock(_: &ee_sim::World) {
+    records::user_interface().owner.lobby_lock.write_lock()
 }
 
 /// `->WriteUnlock()`.
-pub fn options_write_unlock(sim_world: &ee_sim::World) {
-    crate::gamecpp::entry_options_write_lock(false, &sim_world.shared)
+pub fn options_write_unlock(_: &ee_sim::World) {
+    records::user_interface().owner.lobby_lock.write_unlock()
 }
 
 /// `->ReadLock()`.
-pub fn options_read_lock(sim_world: &ee_sim::World) {
-    crate::gamecpp::msg_direct::lobby_read_lock(sim_world)
+pub fn options_read_lock(_: &ee_sim::World) {
+    records::user_interface().owner.lobby_lock.read_lock()
 }
 
 /// `->ReadUnlock()`.
-pub fn options_read_unlock(sim_world: &ee_sim::World) {
-    crate::gamecpp::msg_direct::lobby_read_unlock(sim_world)
+pub fn options_read_unlock(_: &ee_sim::World) {
+    records::user_interface().owner.lobby_lock.read_unlock()
 }
 
 pub fn lobby_options_write_lock(sim_world: &ee_sim::World) {

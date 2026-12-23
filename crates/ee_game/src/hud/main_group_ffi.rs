@@ -1,7 +1,7 @@
 //! The live main panel group. Its key is resolved on each access of the group's own state, so an action may replace the
 //! group.
 
-use crate::hud::command_panel::Command;
+use crate::hud::command_panel::{Command, PanelMode};
 use crate::hud::hud_views;
 use crate::hud::main_form_fields::{with_fields, with_group};
 use crate::hud::main_group::{self, BuildQueue, GroupHost, HotKeyStep, MissingFace, PanelUnit, UnitTraits};
@@ -40,10 +40,10 @@ impl Panel {
 }
 
 impl GroupHost for Panel {
-    fn mode(&mut self) -> i32 {
+    fn mode(&mut self) -> PanelMode {
         self.fields(|r| r.mMode)
     }
-    fn set_mode(&mut self, mode: i32) {
+    fn set_mode(&mut self, mode: PanelMode) {
         self.fields(|r| r.mMode = mode);
     }
     fn hit_points(&mut self) -> i32 {

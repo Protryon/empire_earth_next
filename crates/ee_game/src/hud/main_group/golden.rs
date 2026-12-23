@@ -174,11 +174,11 @@ pub(crate) trait Numbered {
 }
 
 impl<T: Numbered> GroupHost for T {
-    fn mode(&mut self) -> i32 {
-        self.get(0) as i32
+    fn mode(&mut self) -> PanelMode {
+        PanelMode::from_number(self.get(0))
     }
-    fn set_mode(&mut self, mode: i32) {
-        self.set(0, mode.into());
+    fn set_mode(&mut self, mode: PanelMode) {
+        self.set(0, mode as i64);
     }
     fn hit_points(&mut self) -> i32 {
         self.get(1) as i32

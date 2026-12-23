@@ -1,0 +1,17 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4746,4 +4746,14 @@
+     end
+     if best then
++        -- A single quiet production step can fall between two normal
++        -- orders. Wait for four consecutive 15-second observations.
++        local a = army(memory)
++        local wait = a.spare_wait
++        if not wait or view.time - wait.last > 17000 then
++            wait = {last=view.time, count=0}
++            a.spare_wait = wait
++        end
++        wait.last, wait.count = view.time, wait.count + 1
++        if wait.count < 4 then return end
+         U.request(view, memory, best, 1)
+         print(string.format("classic_lua forces.order class=%s army=%d waiting=%d threat=%d price=%d",

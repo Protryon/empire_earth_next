@@ -377,7 +377,11 @@ impl UpdateSteps for LiveUpdate<'_> {
         );
     }
     fn goal_work(&mut self, heal: Self::Heal, sim_world: &mut crate::World) {
-        heal.invoke_in(self.owner, (self.queries.unit.handle, 0), sim_world);
+        heal.invoke_in(
+            self.owner,
+            crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(self.queries.unit.handle)),
+            sim_world,
+        );
     }
     fn refresh_sound(&mut self, sim_world: &mut crate::World) {
         self.note(30, 0, 0, sim_world);

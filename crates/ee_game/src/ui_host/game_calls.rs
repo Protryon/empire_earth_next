@@ -2,6 +2,7 @@
 use crate::lobby::lobby_form::{
     LobbyPlayer, EE_SCREENS_LE_READ_LOCK, EE_SCREENS_LE_READ_UNLOCK, EE_SCREENS_LE_WRITE_LOCK,
 };
+use crate::rts::mouse::PointerShape;
 use crate::ui_host::game_cpp::{
     Cpp, EeScreensShimFileOut as OutFile, EeScreensShimI32Out as OutI32, EeScreensShimOut as Out,
     EeScreensShimText as Text, EeScreensShimULongOut as OutUL, IntroFlag, PlayerInformation,
@@ -574,7 +575,7 @@ pub(crate) fn mg_set_ui_state<C: Cpp + ?Sized>(
     c.sc_mg_set_ui_state(form, mode, sim_world);
 }
 
-pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: i32) {
+pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: PointerShape) {
     c.sc_mg_pointer(pointer);
 }
 
@@ -707,13 +708,13 @@ pub(crate) fn open_saved_main_form<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut e
 
 /// The main game's briefing button blinking or not, the large briefing alert shown while it blinks.
 pub(crate) fn blink_briefing<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
-    use crate::hud::main_form::{EE_SCREENS_MF_CTL_BRIEFING, EE_SCREENS_MF_CTL_BRIEFING_ALERT};
+    use crate::iced_ui::hud::{CTL_BRIEFING, CTL_LARGE_SCEN_BRIEFING_ALERT};
     let form = c.sci_main_form();
     c.sci_set_info_blinking(form, blinking);
     if form != 0 {
-        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING, blinking);
-        c.hud_visible(EE_SCREENS_MF_CTL_BRIEFING_ALERT, blinking);
-        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING_ALERT, blinking);
+        c.hud_blink(CTL_BRIEFING, blinking);
+        c.hud_visible(CTL_LARGE_SCEN_BRIEFING_ALERT, blinking);
+        c.hud_blink(CTL_LARGE_SCEN_BRIEFING_ALERT, blinking);
     }
 }
 

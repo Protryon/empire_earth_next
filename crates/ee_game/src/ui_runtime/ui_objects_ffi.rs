@@ -20,9 +20,7 @@ pub fn ee_screens_ui_construct(
 }
 
 pub fn ee_screens_ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut ee_sim::World) {
-    for queue in 0..3 {
-        crate::commands::runtime::clear(queue, sim_world);
-    }
+    crate::commands::runtime::clear(sim_world);
     if let Some(owner) = UI.matching(rec) {
         owner.owner.ui.unregister(&owner.posts);
     }

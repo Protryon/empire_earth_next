@@ -205,10 +205,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         }
     }
     fn clear_actions(&mut self, world: &mut World) {
-        // the actions, the undo and the redo lists
-        for queue in 0..3 {
-            self.c.ug_actions_clear(queue, world);
-        }
+        self.c.ug_actions_clear(world);
     }
 
     fn restart_ambient_sounds(&mut self) {

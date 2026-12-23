@@ -12,6 +12,25 @@ use crate::world::{
     WorldView,
 };
 
+/// What the game draws a storm with. The storm owns it, and the simulation only hands it on: a headless match has none.
+pub trait StormVisual: std::fmt::Debug + Send + Sync {
+    /// The storm moved, or got its first geometry.
+    fn moved(&self, state: &StormState, world: &crate::World);
+    fn set_intensity(&self, intensity: f32);
+    /// The effect is told to end.
+    fn end(&self);
+    /// The storm is gone.
+    fn release(&self, world: &mut crate::World);
+}
+
+/// Two storms never share a visual, so it equals only itself.
+impl PartialEq for dyn StormVisual {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other)
+    }
+}
+impl Eq for dyn StormVisual {}
+
 #[derive(Debug, Default, Clone)]
 pub struct StormState {
     pub fields: EeAppStormFields,
@@ -22,6 +41,7 @@ pub struct StormState {
     pub request: u64,
     pub tiles: Vec<[i32; 2]>,
     pub center: [i32; 2],
+    pub visual: Option<std::sync::Arc<dyn StormVisual>>,
 }
 
 #[derive(Debug, Default, PartialEq)]

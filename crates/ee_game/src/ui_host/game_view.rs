@@ -10,6 +10,7 @@ use ee_base::ustring::until_nul;
 use ee_sim::World;
 
 use crate::hud::hud_views::{airport_selected, of_current_player, world_state};
+use crate::hud::main_form::HotKeyMode;
 use crate::hud::main_game::SpeedEntry;
 use crate::lobby::lobby_form::EE_SCREENS_LE_SOURCE_LOBBY;
 use crate::menu::chat::ChatEntry;
@@ -61,9 +62,9 @@ pub(crate) fn camera_mode() -> u32 {
 pub(crate) fn hidden_mode<C: Cpp + ?Sized>(c: &mut C) -> u32 {
     value("hidden_mode", 0, || c.gv_hidden_mode() as u32)
 }
-/// The main game form's hot key mode, 0 without the form.
-pub(crate) fn hot_key_mode<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    value("hot_key_mode", 0, || if c.gv_main_form() { c.gv_hot_key_mode() } else { 0 })
+/// The main game form's hot key mode, the first without the form.
+pub(crate) fn hot_key_mode<C: Cpp + ?Sized>(c: &mut C) -> HotKeyMode {
+    value("hot_key_mode", 0, || if c.gv_main_form() { c.gv_hot_key_mode() } else { HotKeyMode::First })
 }
 /// An entry of the world's game speed table.
 pub(crate) fn speed_entry<C: Cpp + ?Sized>(c: &mut C, entry: SpeedEntry) -> f32 {

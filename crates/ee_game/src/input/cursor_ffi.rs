@@ -11,7 +11,7 @@ pub fn ee_screens_update_cursor_kind(
     sim_world: &mut ee_sim::World,
 ) {
     if let Some(mut read) = crate::hud::hud_views::cursor_selection(owner, sim_world) {
-        let kind = cursor_kind(&mut LiveCursor { calls: &mut Ffi, read: &mut read }, sim_world);
-        crate::ui_runtime::uit_direct::cur_set_pointer(kind);
+        let shape = cursor_kind(&mut LiveCursor { calls: &mut Ffi, read: &mut read }, sim_world);
+        crate::rts::mouse::set_pointer(shape);
     }
 }

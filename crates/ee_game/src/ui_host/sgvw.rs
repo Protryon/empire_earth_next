@@ -90,6 +90,11 @@ impl TraceValue for u32 {
         self.to_string()
     }
 }
+impl TraceValue for crate::hud::main_form::HotKeyMode {
+    fn traced(&self) -> String {
+        (*self as u32).to_string()
+    }
+}
 impl TraceValue for i32 {
     fn traced(&self) -> String {
         self.cast_unsigned().to_string()

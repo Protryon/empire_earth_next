@@ -306,7 +306,7 @@ fn parse(line: &str) -> World {
 fn run(w: &World, sim_world: &mut ee_sim::World) -> (i32, String) {
     let mut h = Host { w, trace: String::new() };
     let r = cursor_kind(&mut h, sim_world);
-    (r, h.trace)
+    (r as i32, h.trace)
 }
 
 const GOLDEN: &str = include_str!("../golden_cursor.txt");

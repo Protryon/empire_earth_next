@@ -2,8 +2,7 @@
 
 use crate::commands::game_actions::{ActionKind, EeScreensGaFields};
 use std::collections::BTreeMap;
-use std::sync::{Condvar, Mutex};
-use std::thread::ThreadId;
+use std::sync::Mutex;
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_base::time::TimePoll;
@@ -27,20 +26,28 @@ pub(crate) struct ActionData {
 
 struct Entry {
     references: usize,
+    /// None while the action is in use ([`ActionBorrow`]).
     payload: Option<Box<EeScreensGaFields>>,
-    thread: Option<ThreadId>,
 }
 
-// Only the ownership transfer is serialized. Host calls, new posts and the final
-// release can all re-enter this registry and must run without the registry lock.
-static ACTIONS: Mutex<BTreeMap<usize, Entry>> = Mutex::new(BTreeMap::new());
-static AVAILABLE: Condvar = Condvar::new();
+/// The actions that are known by an ID. Any thread may make one: it is complete before it has an entry here. Then
+/// the UI thread alone uses it, so nobody waits for an action that is in use.
+struct Registry {
+    actions: BTreeMap<usize, Entry>,
+    /// The last ID given. One is never used again: a stale delayed command cannot reach a new object.
+    last: usize,
+    /// A destructor can run inside a world edit. Its handle is gone at once, and the payload that needs the
+    /// simulation is finished at the edit's end. (The retired fields keep the boxes their handles were made from.)
+    #[allow(clippy::vec_box)]
+    retired: Vec<Box<EeScreensGaFields>>,
+}
+
+/// Locked only to move an action in or out. Host calls, new posts and the final release can all come back here.
+static REGISTRY: Mutex<Registry> = Mutex::new(Registry { actions: BTreeMap::new(), last: 0, retired: Vec::new() });
 
 /// A temporary exclusive borrow that survives a nested release of the last
 /// external owner. The action returns to its slot even if dispatch unwinds.
 pub(crate) struct ActionBorrow {
-    // The recursion check belongs to the acquiring thread.
-    thread_bound: core::marker::PhantomData<std::rc::Rc<()>>,
     id: usize,
     payload: Option<Box<EeScreensGaFields>>,
 }
@@ -59,21 +66,10 @@ impl core::ops::DerefMut for ActionBorrow {
 }
 
 impl ActionBorrow {
+    /// None for an action that is gone, and for one in use: a recursive callback must never alias its borrow.
     fn take(id: usize) -> Option<Self> {
-        let thread = std::thread::current().id();
-        let mut actions = ACTIONS.lock().unwrap();
-        loop {
-            let entry = actions.get_mut(&id)?;
-            if let Some(payload) = entry.payload.take() {
-                entry.thread = Some(thread);
-                return Some(Self { id, payload: Some(payload), thread_bound: core::marker::PhantomData });
-            }
-            // Recursive callbacks must never alias the active mutable borrow.
-            if entry.thread == Some(thread) {
-                return None;
-            }
-            actions = AVAILABLE.wait(actions).unwrap();
-        }
+        let payload = REGISTRY.lock().unwrap().actions.get_mut(&id)?.payload.take()?;
+        Some(Self { id, payload: Some(payload) })
     }
 }
 
@@ -81,11 +77,9 @@ impl Drop for ActionBorrow {
     fn drop(&mut self) {
         let payload = self.payload.take().unwrap();
         {
-            let mut actions = ACTIONS.lock().unwrap();
-            if let Some(entry) = actions.get_mut(&self.id) {
+            let mut registry = REGISTRY.lock().unwrap();
+            if let Some(entry) = registry.actions.get_mut(&self.id) {
                 entry.payload = Some(payload);
-                entry.thread = None;
-                AVAILABLE.notify_all();
                 return;
             }
         }
@@ -109,27 +103,21 @@ pub(crate) fn retain(id: usize) {
     if id == 0 {
         return;
     }
-    let mut actions = ACTIONS.lock().unwrap();
-    let entry = actions.get_mut(&id).expect("retaining an expired action");
+    let mut registry = REGISTRY.lock().unwrap();
+    let entry = registry.actions.get_mut(&id).expect("retaining an expired action");
     entry.references = entry.references.checked_add(1).expect("too many action references");
 }
 
-// A destructor can run inside a world edit. Retire the handle immediately,
-// then finish payloads that require the simulation at the edit boundary.
-// the retired fields keep the boxes their handles were made from
-#[allow(clippy::vec_box)]
-static RETIRED: Mutex<Vec<Box<EeScreensGaFields>>> = Mutex::new(Vec::new());
-
 fn retire(fields: Box<EeScreensGaFields>) {
     #[cfg(not(test))]
-    RETIRED.lock().unwrap().push(fields);
+    REGISTRY.lock().unwrap().retired.push(fields);
     #[cfg(test)]
     drop(fields);
 }
 
 pub(crate) fn finish_releases(world: &mut ee_sim::World) {
     loop {
-        let pending = core::mem::take(&mut *RETIRED.lock().unwrap());
+        let pending = core::mem::take(&mut REGISTRY.lock().unwrap().retired);
         if pending.is_empty() {
             return;
         }
@@ -155,18 +143,14 @@ fn remove_reference(id: usize) -> Option<Box<EeScreensGaFields>> {
     if id == 0 {
         return None;
     }
-    let removed = {
-        let mut actions = ACTIONS.lock().unwrap();
-        let entry = actions.get_mut(&id).expect("releasing an expired action");
-        entry.references -= 1;
-        if entry.references != 0 {
-            return None;
-        }
-        actions.remove(&id).unwrap()
-    };
+    let mut registry = REGISTRY.lock().unwrap();
+    let entry = registry.actions.get_mut(&id).expect("releasing an expired action");
+    entry.references -= 1;
+    if entry.references != 0 {
+        return None;
+    }
     // If dispatch still holds the payload, its guard performs the final cleanup.
-    AVAILABLE.notify_all();
-    removed.payload
+    registry.actions.remove(&id).unwrap().payload
 }
 
 /// Allocate a game action with one reference owned by the caller.
@@ -188,21 +172,18 @@ impl GameAction {
     }
 
     pub(crate) fn new_with(kind: ActionKind, configure: impl FnOnce(&mut EeScreensGaFields)) -> Self {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static NEXT: AtomicUsize = AtomicUsize::new(1);
-        // Never recycle an ID. A stale delayed command cannot reach a new object.
-        let id = NEXT
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
-            .expect("action handles exhausted");
+        let id = {
+            let mut registry = REGISTRY.lock().unwrap();
+            registry.last = registry.last.checked_add(1).expect("action handles exhausted");
+            registry.last
+        };
         let mut payload = Box::new(EeScreensGaFields::zeroed(kind));
         payload.data.owner = id;
         payload.data.poll = TimePoll::new(10);
         payload.set_defaults();
-        let entry = Entry { references: 1, payload: Some(payload), thread: None };
-        ACTIONS.lock().unwrap().insert(id, entry);
-        let initial = Self(id);
-        configure(&mut initial.fields());
-        initial
+        configure(&mut payload);
+        REGISTRY.lock().unwrap().actions.insert(id, Entry { references: 1, payload: Some(payload) });
+        Self(id)
     }
 
     /// Another reference to the live action `id`.
@@ -255,6 +236,10 @@ mod hud_action_tests {
         let slot = GameAction::new(ActionKind::Scroll);
         assert_eq!(slot.fields().data.owner, slot.handle());
         assert_ne!(slot.handle(), 0);
+        // the editor's jobs copy the handle while the action is filled in
+        let mut seen = 0;
+        let filled = GameAction::new_with(ActionKind::Scroll, |fields| seen = fields.data.owner);
+        assert_eq!(seen, filled.handle());
         let standalone = crate::commands::game_actions::EeScreensGaFields::zeroed(ActionKind::MiniMap);
         assert_eq!(standalone.data.owner, 0);
     }
@@ -279,24 +264,28 @@ mod hud_action_tests {
     #[test]
     fn pending_command_observes_the_completed_payload_even_after_its_producer_releases_it() {
         let sim_world = &mut ee_sim::World::new();
-        let owner = GameAction::new(ActionKind::Build);
-        let mut fields = owner.fields();
-        let id = owner.handle();
-        super::retain(id);
         let (posted, ready) = std::sync::mpsc::channel();
-        let worker = std::thread::spawn(move || {
-            let sim_world = &mut ee_sim::World::new();
-            posted.send(()).unwrap();
-            let value = super::with_fields(id, |r| r.mTechnology);
-            super::release(id, sim_world);
-            value
+        let producer = std::thread::spawn(move || {
+            let owner = GameAction::new_with(ActionKind::Build, |fields| fields.mTechnology = 37);
+            super::retain(owner.handle());
+            posted.send(owner.handle()).unwrap();
         });
-        ready.recv().unwrap();
-        drop(owner);
-        fields.mTechnology = 37;
-        drop(fields);
-        assert_eq!(worker.join().unwrap(), Some(37));
+        let id = ready.recv().unwrap();
+        producer.join().unwrap();
+        assert_eq!(super::with_fields(id, |r| r.mTechnology), Some(37));
+        super::release(id, sim_world);
         assert!(super::with_fields(id, |_| ()).is_none());
+    }
+
+    /// The thread that asked for an action in use on another thread waited for it, whatever it held itself.
+    #[test]
+    fn an_action_in_use_on_another_thread_is_refused_and_not_waited_for() {
+        let owner = GameAction::new(ActionKind::Build);
+        let id = owner.handle();
+        let fields = owner.fields();
+        assert!(std::thread::spawn(move || super::with_fields(id, |_| ()).is_none()).join().unwrap());
+        drop(fields);
+        assert!(std::thread::spawn(move || super::with_fields(id, |_| ()).is_some()).join().unwrap());
     }
 
     #[test]

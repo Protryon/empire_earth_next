@@ -1,6 +1,9 @@
 //! Screen host calls. The production implementation dispatches directly to Rust functions.
 //! Tests use a recording fake generated from the same list of signatures.
 
+use crate::hud::command_panel::PanelMode;
+use crate::hud::main_form::HotKeyMode;
+use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use core::fmt;
 use ee_base::fs::FileHandle;
@@ -147,6 +150,26 @@ impl ShimArg for GameWindow {}
 impl ShimArg for crate::hud::main_form::HudUpdate {}
 #[cfg(test)]
 impl ShimArg for ScreenEvent {}
+#[cfg(test)]
+impl ShimRet for PanelMode {
+    fn from_fake(v: i64) -> Self {
+        Self::from_number(v)
+    }
+}
+#[cfg(test)]
+impl ShimRet for HotKeyMode {
+    fn from_fake(v: i64) -> Self {
+        Self::from_number(v)
+    }
+}
+#[cfg(test)]
+impl ShimArg for PointerShape {}
+#[cfg(test)]
+impl ShimRet for PointerShape {
+    fn from_fake(v: i64) -> Self {
+        Self::from_slot(v as u32).unwrap()
+    }
+}
 #[cfg(test)]
 impl ShimArg for crate::ui_runtime::ui_objects::QueuedDialog {}
 #[cfg(test)]
@@ -1086,7 +1109,6 @@ shims! {
     @sim_world: &ee_sim::World; fn mf_calamity_set_caster(rec: &FormCallHead) = ui14a_direct::mf_calamity_set_caster;
     @sim_world: &ee_sim::World; fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 = ui14a_direct::mf_calamity_target_kind;
     fn mouse_shift_off() = uit_direct::mouse_shift_off;
-    fn mouse_set_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
     fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = tk_direct::mouse_set_bounds;
     fn server_unpause(server: usize) = ui14a_direct::server_unpause;
     fn graphics() -> usize = gfx_direct::graphics;
@@ -1201,7 +1223,7 @@ shims! {
     fn mg_hide(control: u32) = tk_direct::mg_hide;
     fn mg_show(control: u32) = tk_direct::mg_show;
     fn mg_cancel_hidden() -> bool = tk_direct::mg_cancel_hidden;
-    fn mg_mode(group: usize) -> i64 = ui15a_direct::mg_mode;
+    fn mg_mode(group: usize) -> PanelMode = ui15a_direct::mg_mode;
     @sim_world: &ee_sim::World; fn mg_unit_complex(unit: UnitHandle) -> Option<UnitHandle> = uit_direct::mg_unit_complex;
     @sim_world: &ee_sim::World; fn mg_unit_alive(unit: UnitHandle) -> bool = uit_direct::mg_unit_alive;
     @sim_world: &ee_sim::World; fn mg_unit_player(unit: UnitHandle) -> Option<PlayerHandle> = uit_direct::mg_unit_player;
@@ -1260,7 +1282,7 @@ shims! {
     fn mm_window_width() -> u32 = obj_direct::mm_window_width;
     fn mm_window_height() -> u32 = obj_direct::mm_window_height;
     @sim_world: &ee_sim::World; fn mm_tile_exists(x: i64, y: i64) -> bool = ui14a_direct::mm_tile_exists;
-    fn mm_pointer() -> i64 = uit_direct::mm_pointer;
+    fn mm_pointer() -> PointerShape = crate::rts::mouse::pointer;
     // EEScreens.cpp's campaign editor model (campaign_model_calls.rs)
     fn cem_kept_clear() = str_direct::cem_kept_clear;
     fn cem_string(id: u32) -> u32 = str_direct::cem_string;
@@ -1348,7 +1370,7 @@ shims! {
     fn gv_speed_low() -> f32 = es_direct::gv_speed_low;
     fn gv_speed_high() -> f32 = es_direct::gv_speed_high;
     fn gv_main_form() -> bool = scr_direct::gv_main_form;
-    fn gv_hot_key_mode() -> u32 = obj_direct::gv_hot_key_mode;
+    fn gv_hot_key_mode() -> HotKeyMode = obj_direct::gv_hot_key_mode;
     fn gv_red(player: u32) -> f32 = es_direct::gv_red;
     fn gv_green(player: u32) -> f32 = es_direct::gv_green;
     fn gv_blue(player: u32) -> f32 = es_direct::gv_blue;
@@ -1450,7 +1472,7 @@ shims! {
     fn sc_cl_unpause() = cpp_direct::sc_cl_unpause;
     @sim_world: &mut ee_sim::World; fn sc_mg_clear_gate_ghosts(form: usize) = uit_direct::sc_mg_clear_gate_ghosts;
     @sim_world: &mut ee_sim::World; fn sc_mg_set_ui_state(form: usize, mode: MouseMode) = ui15a_direct::sc_mg_set_ui_state;
-    fn sc_mg_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
+    fn sc_mg_pointer(pointer: PointerShape) = crate::rts::mouse::set_pointer;
     fn sc_mg_show_dialog() -> u32 = cpp_direct::sc_mg_show_dialog;
     @sim_world: &mut ee_sim::World; fn sc_mg_entity_group(form: usize, group: u32) = ui15a_direct::sc_mg_entity_group;
     fn sc_mg_set_hidden_mode(mode: u32) = es_direct::sc_mg_set_hidden_mode;
@@ -1851,7 +1873,7 @@ shims! {
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_state_clear() = crate::ui_runtime::ui_game_ffi::state_clear;
     @world_cell: &crate::sim_world::WorldCell; @world: &mut crate::sim_world::ReleasedWorld<'_>; fn ug_wait_for_preload() = crate::ui_runtime::ui_game_ffi::wait_for_preload;
     @world_cell: &crate::sim_world::WorldCell; fn ug_unload_media() = crate::ui_runtime::ui_game_ffi::unload_media;
-    @sim_world: &mut ee_sim::World; fn ug_actions_clear(queue: u32) = crate::commands::runtime::clear;
+    @sim_world: &mut ee_sim::World; fn ug_actions_clear() = crate::commands::runtime::clear;
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_edit_civilization() = crate::ui_runtime::ui_game_ffi::edit_civilization;
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_create_civilization(civ: CivSource) = crate::ui_runtime::ui_game_ffi::create_civilization;
     // the civilization capture (civ_capture.rs)

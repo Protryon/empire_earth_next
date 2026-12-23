@@ -71,7 +71,7 @@ fn the_physics_and_the_graphics() {
     assert_eq!(calls(|h, w| h.set_screen_active(false, w)), "ug_screen_active(false)");
     assert_eq!(calls(|h, w| h.resize_to_game(true, false, w)), "ug_resize_game(true, false)");
     assert_eq!(calls(|h, w| h.resize_to_menu(true, false, w)), "ug_resize_menu(true, false)");
-    assert_eq!(calls(|h, w| h.clear_actions(w)), "ug_actions_clear(0)\nug_actions_clear(1)\nug_actions_clear(2)");
+    assert_eq!(calls(|h, w| h.clear_actions(w)), "ug_actions_clear()");
 }
 
 /// The graphics are paused around the scene's release, unless they stand already.

@@ -428,8 +428,10 @@ fn repair_saves_the_interrupted_target_before_refreshing_live_goal_links() {
         let goals = world.goals_mut();
         let linked = goals.alloc(GOAL_BUILD_REPAIR, false, 0);
         let current = goals.alloc(GOAL_BUILD_REPAIR, false, 0);
-        goals.get_mut(linked).unwrap().state =
-            crate::world::GoalKind::Build(Build { target: Held::Object(interrupted), ..Build::empty() });
+        goals.get_mut(linked).unwrap().state = crate::world::GoalKind::Build(Build {
+            target: Held::Object(UnitHandle::from_u64(interrupted).unwrap()),
+            ..Build::empty()
+        });
         let record = world.units_mut().get_mut(worker).unwrap();
         record.complex.mGoalState = Some(linked);
         record.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {

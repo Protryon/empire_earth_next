@@ -722,7 +722,7 @@ impl SessionHost for CommandContext<'_> {
         global_objects::set_network_name(if as_sierra_id { NetworkName::Sierra } else { NetworkName::Player }, name);
     }
     fn reset_options(&mut self, world: &mut World) {
-        crate::gamecpp::entry_options_write_lock(true, &world.shared);
+        self.action_owner().lobby_lock.write_lock();
         let options = records::lobby_options_ptr(&world.shared);
         let last = global_objects::prefs() + global_objects::SET_OPTIONS;
         crate::gamecpp::options::assign(self.action_owner(), options, last, world);
@@ -730,7 +730,7 @@ impl SessionHost for CommandContext<'_> {
             options.mIsMultiplayer = true;
             options.mCheatCodes = false;
         });
-        crate::gamecpp::entry_options_write_lock(false, &world.shared);
+        self.action_owner().lobby_lock.write_unlock();
     }
     fn connect(&mut self, address: &[u8]) -> bool {
         connect_to(address)
@@ -994,12 +994,6 @@ impl EditorHost for CommandContext<'_> {
     }
     fn free_whole(&mut self, action: &SewActionRef, world: &mut World) {
         action.free(world);
-    }
-    fn undo(&mut self, world: &mut World) {
-        crate::commands::runtime::undo(world);
-    }
-    fn redo(&mut self, world: &mut World) {
-        crate::commands::runtime::redo(self.action_owner(), self.action_session(), world);
     }
 }
 

@@ -280,9 +280,7 @@ impl<R: Record> StartHost for R {
         self.ask(Op::ReleaseScene, &[]);
     }
     fn clear_actions(&mut self, _: &mut World) {
-        for queue in 0..3 {
-            self.ask(Op::ActionsClear, &[queue]);
-        }
+        self.ask(Op::ActionsClear, &[]);
     }
     fn restart_ambient_sounds(&mut self) {
         self.ask(Op::Ambient, &[]);

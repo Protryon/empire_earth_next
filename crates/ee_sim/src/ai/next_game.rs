@@ -12,6 +12,7 @@ use super::units_bind::{CommandSeat, Seat};
 use crate::astar::cm_query::PathRegion;
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
+use crate::ids::UnitHandle;
 use crate::units::player::PlayerMutation;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
@@ -576,9 +577,9 @@ impl Assignments {
             if u.class_in(world).is_some_and(|k| k.category() == CAT_LAND_CITIZEN)
                 && c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_GATHER)
             {
-                let resource = crate::units::gather::resource_of_in(world, c.active_goal_id());
-                if wanted(resource) && world.units().get_by_handle(resource).is_some() {
-                    counts.add(resource);
+                let Some(resource) = crate::units::gather::resource_of_in(world, c.active_goal_id()) else { continue };
+                if wanted(resource.raw_u64()) && world.units().get_by_handle(resource).is_some() {
+                    counts.add(resource.raw_u64());
                 }
             }
         }
@@ -594,7 +595,7 @@ impl Assignments {
     }
 
     pub(super) fn has_room(&self, world: &mut crate::World, me: CpHandle, limit: i32, resource: u64) -> bool {
-        let (users, kind) = crate::units::gather_world::workers_and_type(world, resource);
+        let (users, kind) = crate::units::gather_world::workers_and_type(world, UnitHandle::from_u64(resource));
         if users >= limit || self.count(resource) >= limit {
             return false;
         }
