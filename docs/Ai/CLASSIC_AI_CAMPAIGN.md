@@ -70,7 +70,11 @@ On [128 new openings](CLASSIC_DOCK_CLEARANCE.md) a
 three-minute wait identified three blocked docks. Every
 second boat arrived over 36 minutes earlier. One of the
 three towns still ended with a much smaller army on land.
-Check the other seats and the late training decisions.
+On the [opposite seats](CLASSIC_DOCK_OPPOSITE.md), all
+five additional blocked docks launched a second boat at
+least 25 minutes sooner. Four towns reached Copper by
+minute 75 against two originally. One still fell sooner.
+Check the late training decisions and the losses on 1459.
 
 In the [first half hour of Copper](CLASSIC_ROLL_GROWTH.md)
 the stronger rolls had more workers on 12 of 15 maps.
