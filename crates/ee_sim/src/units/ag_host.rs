@@ -89,10 +89,7 @@ impl ag::AgRecords for crate::World {
     fn tile_units(&self, x: i32, y: i32) -> Vec<UnitHandle> {
         super::rec::MapSource::Active(0)
             .select(self)
-            .and_then(|m| {
-                m.tile(i64::from(x), i64::from(y))
-                    .map(|t| t.units().iter().filter_map(|&unit| UnitHandle::from_u64(unit)).collect())
-            })
+            .and_then(|m| m.tile(i64::from(x), i64::from(y)).map(|t| t.unit_snapshot()))
             .unwrap_or_default()
     }
     fn passable_by(&self, obj: UnitHandle, by: UnitHandle) -> bool {

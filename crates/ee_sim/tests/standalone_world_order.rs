@@ -2,6 +2,7 @@
 //! publishing an RTS header or prepopulating the live unit registry.
 use ee_base::fs::{spec::MemoryFile, FileHandle, MemoryBuffer};
 use ee_sim::app::{active::StepList, active_ffi};
+use ee_sim::ids::UnitHandle;
 use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::units::{
     kinds::EE_OBJECT_COMPLEX_UNIT,
@@ -51,8 +52,8 @@ fn session(ids: [u32; 2]) -> WorldStore {
     let (tile, _) = map.take_next_tile(0.).unwrap();
     map.set_grid_slot(0, 0, Some(tile));
     let tile = map.tile_by_grid_index_mut(0).unwrap();
-    tile.add_unit_raw(a);
-    tile.add_unit_raw(b);
+    tile.add_unit_raw(UnitHandle::from_u64(a).unwrap());
+    tile.add_unit_raw(UnitHandle::from_u64(b).unwrap());
     map.init_unit_regions(1, 1);
     let regions = map.unit_regions_mut().unwrap();
     regions.add(0, 0, ee_sim::ids::UnitHandle::from_u64(a));

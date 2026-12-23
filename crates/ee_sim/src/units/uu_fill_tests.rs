@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{ClassId, StatsHandle, UnitHandle};
+use crate::ids::{ClassId, UnitHandle};
 use crate::units::uu_line::tests::Mock;
 use crate::world::{unit_class_upgrade::UnitClassUpgrade, UnitClass};
 
@@ -27,7 +27,8 @@ fn ballistic_high_arc_over_walls_needs_animation_8() {
     let handle = m.world.register_upgrade(stats);
     m.edit(a).complex.mIsFiringHigh = true;
     m.edit(a).complex.mAnimation = 8;
-    let (reached, angle) = ballistic_pitch(&mut m, UnitHandle::from_u64(a), handle, [0.; 3], [3., 0., 0.], sim_world);
+    let (reached, angle) =
+        ballistic_pitch(&mut m, UnitHandle::from_u64(a), handle.raw_u64(), [0.; 3], [3., 0., 0.], sim_world);
     let i = EeCombatBallisticIn {
         from_x: 0.0,
         from_y: 0.0,
@@ -44,13 +45,13 @@ fn ballistic_high_arc_over_walls_needs_animation_8() {
     assert_eq!(m.records[0].tag, TAG_CBBP);
     assert_eq!(m.records[0].data.len(), 9 * 4 + 8);
     m.edit(a).complex.mAnimation = 7;
-    let arc = ArcParameters::read(&m.world, UnitHandle::from_u64(a), handle);
+    let arc = ArcParameters::read(&m.world, UnitHandle::from_u64(a), handle.raw_u64());
     assert!(arc.clears_walls);
     assert!(!arc.high);
-    ballistic_pitch(&mut m, UnitHandle::from_u64(a), handle, [0.; 3], [3., 0., 0.], sim_world);
+    ballistic_pitch(&mut m, UnitHandle::from_u64(a), handle.raw_u64(), [0.; 3], [3., 0., 0.], sim_world);
     assert_eq!(&m.records[1].data[32..36], &0_i32.to_le_bytes());
     m.world.class_mut(id).unwrap().fields.mShootsHigh = true;
-    ballistic_pitch(&mut m, UnitHandle::from_u64(a), handle, [0.; 3], [3., 0., 0.], sim_world);
+    ballistic_pitch(&mut m, UnitHandle::from_u64(a), handle.raw_u64(), [0.; 3], [3., 0., 0.], sim_world);
     assert_eq!(&m.records[2].data[32..36], &1_i32.to_le_bytes());
 }
 
@@ -71,7 +72,7 @@ fn can_heal_asks_the_set_only_in_range() {
     let handle = m.world.register_upgrade(stats);
     for u in [a, b] {
         m.edit(u).unit.mUnitClass = Some(id);
-        m.edit(u).unit.mStats = StatsHandle::from_u64(handle);
+        m.edit(u).unit.mStats = Some(handle);
     }
     m.edit(b).unit.mHitPoints = 10;
     m.edit(b).complex.mIsBuilt = true;

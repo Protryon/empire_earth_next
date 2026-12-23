@@ -1008,11 +1008,11 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.rts.mUnitID = saved;
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        unit.unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
+        unit.unit.mStats = Some(upgrade);
         unit.unit.mHitPoints = 0;
         let (id, handle) = world.units_mut().insert(unit, false);
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.upgrades.push(upgrade);
+        player.objects.upgrades.push(upgrade.raw_u64());
         player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
         player.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
@@ -1167,7 +1167,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     ));
     let outputs = owner.update(crate::World::take_outputs).unwrap();
     assert!(matches!(outputs.as_slice(), [crate::world::outputs::Output::AreaIcon(icon)]
-        if icon.source == id && icon.unit == first.raw_u64() && icon.graphic_effect == graphic && icon.reserved.is_none()));
+        if icon.source == id && icon.unit == first && icon.graphic_effect == graphic && icon.reserved.is_none()));
     owner.update(|w| {
         let store = w.scenario_mut();
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.clear();

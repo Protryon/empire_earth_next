@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn healing_yields_for_selection_then_rechecks_the_effects_and_health() {
-        use crate::ids::{PlayerId, StatsHandle, TileNodeHandle};
+        use crate::ids::{PlayerId, TileNodeHandle};
         use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields, EE_AREA_EFFECT_HEALING};
         use crate::world::heads::AreaEffectHead;
 
@@ -276,7 +276,7 @@ mod tests {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mMaxHitPoints = 100;
         let mut unit = Box::new(Unit::new(true));
-        unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+        unit.unit.mStats = Some(world.register_upgrade(stats));
         unit.unit.mHitPoints = 10;
         unit.rts.mTileNode = TileNodeHandle::from_u64(1);
         unit.rts.mPlayer = Some(slot);

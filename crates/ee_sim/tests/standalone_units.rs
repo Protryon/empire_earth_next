@@ -1,6 +1,7 @@
 //! A preinstalled match owns the roster and the units. Only supported unit
 //! properties and stable identities cross the checkpoint boundary.
 use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::UnitHandle;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, StatsHandle, UnitId},
     units::{
@@ -37,7 +38,7 @@ fn content_after(serial: u32, complex: bool) -> (World, Box<Player>, ClassId, Op
     world.unit_classes_mut().insert(class_id, class);
     let mut stats = UnitClassUpgrade::new(Some(class_id));
     stats.fields.mMaxHitPoints = 100_000_000;
-    let upgrade = StatsHandle::from_u64(world.register_upgrade(stats));
+    let upgrade = Some(world.register_upgrade(stats));
     (world, player, class_id, upgrade)
 }
 
@@ -292,7 +293,7 @@ fn linked(tiles: [bool; 2]) -> (World, [UnitId; 2]) {
         }
         world.units_mut().add_holder(key);
         let map = world.map_mut().unwrap();
-        map.tile_mut(2, 1).unwrap().add_unit_raw(handle);
+        map.tile_mut(2, 1).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
         map.unit_regions_mut().unwrap().add(
             1,
             0,
@@ -320,7 +321,7 @@ fn restore_keeps_chain_tile_and_region_order_with_new_handles() {
     assert_eq!(target.units().get(b).unwrap().tile_node.unwrap().prev as u64, first);
     assert_eq!(target.units().get(b).unwrap().complex.mReloadTimer, 472);
     let map = target.map().unwrap();
-    assert_eq!(map.tile(2, 1).unwrap().units(), &[second, first]);
+    assert_eq!(map.tile(2, 1).unwrap().units(), ee_sim::ids::UnitHandle::list(vec![second, first]));
     assert_eq!(
         map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(),
         &[None, ee_sim::ids::UnitHandle::from_u64(second)]
@@ -405,9 +406,9 @@ fn reject_stale_placements_and_missing_terrain_before_writing() {
     assert_eq!(target.units().holders(first), Some(1));
 
     let second = source.units().handle_of(b).unwrap();
-    source.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(second);
+    source.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(UnitHandle::from_u64(second).unwrap());
     assert!(UnitArchive::capture(&source).is_err());
-    source.map_mut().unwrap().tile_mut(2, 1).unwrap().remove_unit_raw(second);
+    source.map_mut().unwrap().tile_mut(2, 1).unwrap().remove_unit_raw(UnitHandle::from_u64(second).unwrap());
     source.units_mut().get_mut(b).unwrap().tile_node.as_mut().unwrap().next =
         source.units().handle_of(a).unwrap() as usize;
     assert!(UnitArchive::capture(&source).is_err());
@@ -479,16 +480,16 @@ fn a_mixed_chain_restores_only_tiled_members_to_the_combat_region() {
     assert_eq!(target.units().holders(first), Some(1));
     assert_eq!(target.units().holders(second), Some(2));
     let map = target.map().unwrap();
-    assert_eq!(map.tile(2, 1).unwrap().units(), &[handle]);
+    assert_eq!(map.tile(2, 1).unwrap().units(), ee_sim::ids::UnitHandle::list(vec![handle]));
     assert_eq!(
         map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(),
         &[ee_sim::ids::UnitHandle::from_u64(handle)]
     );
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
     let actor = source.units().handle_of(a).unwrap();
-    source.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(actor);
+    source.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(UnitHandle::from_u64(actor).unwrap());
     assert!(UnitArchive::capture(&source).is_err());
-    source.map_mut().unwrap().tile_mut(2, 1).unwrap().remove_unit_raw(actor);
+    source.map_mut().unwrap().tile_mut(2, 1).unwrap().remove_unit_raw(UnitHandle::from_u64(actor).unwrap());
     source.units_mut().add_holder(a);
     assert!(UnitArchive::capture(&source).is_err());
 }
@@ -661,7 +662,7 @@ fn resource_footprint_rebinds_tile_only_occupants_without_fabricating_regions() 
         let h = unit.as_handle();
         let count = if key == keys[0] { 1 } else { 3 };
         for (x, y) in [(2, 1), (3, 1), (2, 2)].into_iter().take(count) {
-            source.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(h);
+            source.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(UnitHandle::from_u64(h).unwrap());
             source.units_mut().add_holder(key);
         }
     }
@@ -685,15 +686,15 @@ fn resource_footprint_rebinds_tile_only_occupants_without_fabricating_regions() 
     assert_eq!(target.units().holders(a), Some(2));
     assert_eq!(target.units().holders(b), Some(4));
     let map = target.map().unwrap();
-    assert_eq!(map.tile(2, 1).unwrap().units(), &[second.as_handle(), first.as_handle()]);
-    assert_eq!(map.tile(3, 1).unwrap().units(), &[second.as_handle()]);
-    assert_eq!(map.tile(2, 2).unwrap().units(), &[second.as_handle()]);
+    assert_eq!(map.tile(2, 1).unwrap().units(), &[second.key().unwrap(), first.key().unwrap()]);
+    assert_eq!(map.tile(3, 1).unwrap().units(), &[second.key().unwrap()]);
+    assert_eq!(map.tile(2, 2).unwrap().units(), &[second.key().unwrap()]);
     assert!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().is_empty());
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
     source.units_mut().release_holder(keys[1]);
     assert!(UnitArchive::capture(&source).is_err());
     let h = source.units().handle_of(keys[1]).unwrap();
-    source.map_mut().unwrap().tile_mut(3, 1).unwrap().remove_unit_raw(h);
+    source.map_mut().unwrap().tile_mut(3, 1).unwrap().remove_unit_raw(UnitHandle::from_u64(h).unwrap());
     assert!(UnitArchive::capture(&source).is_err());
 }
 

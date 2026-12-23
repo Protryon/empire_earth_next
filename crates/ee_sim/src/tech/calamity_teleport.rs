@@ -54,7 +54,7 @@ fn notify_airport(owner: &dyn GameWorld, change: (Option<UnitHandle>, i64), reas
 fn visual(caster: Option<UnitHandle>, graphic_effect: u64) -> EffectRequest<'static> {
     EffectRequest {
         graphic_effect,
-        place: EffectPlace::Unit { unit: UnitHandle::opt_u64(caster), keeps_unit: false, tag_point: 0, goal_index: 0 },
+        place: EffectPlace::Unit { unit: caster, keeps_unit: false, tag_point: 0, goal_index: 0 },
     }
 }
 

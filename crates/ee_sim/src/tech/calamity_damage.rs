@@ -288,7 +288,7 @@ mod live {
                     Strike::Impact(Impact::Immune { victim, graphic: effect }) => {
                         if effect != 0 {
                             let place = EffectPlace::Unit {
-                                unit: victim.unit.raw_u64(),
+                                unit: Some(victim.unit),
                                 keeps_unit: false,
                                 tag_point: 0,
                                 goal_index: 0,

@@ -102,7 +102,7 @@ impl Visual {
             Self::Reserve { caster, target, tint } => {
                 let at = target.above();
                 let place = if let Some(unit) = caster {
-                    EffectPlace::UnitToPoint { unit: unit.raw_u64(), at, goal_index: 0 }
+                    EffectPlace::UnitToPoint { unit: Some(unit), at, goal_index: 0 }
                 } else {
                     let unit = world.units_mut().get_mut(target.id)?;
                     if tint {
@@ -288,7 +288,7 @@ mod tests {
         stats.fields.mMaxHitPoints = 100;
         let mut head = Box::new(Unit::new(true));
         head.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        head.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        head.unit.mStats = Some(world.register_upgrade(stats));
         head.unit.mHitPoints = 50;
         head.complex.mIsBuilt = false;
         head.complex.mIsTinted = false;
@@ -350,7 +350,7 @@ mod tests {
                 Output::Effect {
                     request: EffectRequest {
                         graphic_effect: class.effects[0],
-                        place: EffectPlace::UnitToPoint { unit: complex.raw_u64(), at, goal_index: 0 }
+                        place: EffectPlace::UnitToPoint { unit: Some(complex), at, goal_index: 0 }
                     },
                     reserved: Some(EffectHandle(1)),
                 },

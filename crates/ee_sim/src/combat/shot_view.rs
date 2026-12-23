@@ -45,12 +45,7 @@ impl ImpactEffect {
                 UnitEdit::Position(x, y, Some(height)).apply_in(world, unit);
                 EffectRequest {
                     graphic_effect: graphic,
-                    place: EffectPlace::Unit {
-                        unit: UnitHandle::opt_u64(unit),
-                        keeps_unit: false,
-                        tag_point: 0,
-                        goal_index: 0,
-                    },
+                    place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
                 }
             }
         };
@@ -576,7 +571,7 @@ mod tests {
     use crate::combat::cg_query::CaptureScope;
     use crate::combat::goal_attack::EeCombatAttackGoal;
     use crate::combat::regions::{regions_order_in, regions_restore_in, EeCombatUnitRegions};
-    use crate::ids::{ClassId, GoalId, PlayerId, StatsHandle, UnitId};
+    use crate::ids::{ClassId, GoalId, PlayerId, UnitId};
     use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade};
     use std::sync::Mutex;
 
@@ -631,7 +626,7 @@ mod tests {
 
             let mut stats = UnitClassUpgrade::new(None);
             stats.fields.mLineOfSight = 10.0 + seed_offset as f32;
-            let stats_handle = StatsHandle::from_u64(w.register_upgrade(stats));
+            let stats_handle = Some(w.register_upgrade(stats));
 
             let mut player = Box::new(Player::new());
             player.rts.mPlayerID = 1;

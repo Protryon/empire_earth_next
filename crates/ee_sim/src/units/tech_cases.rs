@@ -762,7 +762,7 @@ mod slot_tests {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mBuildTimeScale = 1.5;
         let stats = world.register_upgrade(stats);
-        owner.objects.upgrades = vec![0, 0, stats];
+        owner.objects.upgrades = vec![0, 0, stats.raw_u64()];
         world.set_player(player, owner);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mPlayer = Some(player);

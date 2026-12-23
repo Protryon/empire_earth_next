@@ -166,7 +166,7 @@ pub(crate) fn cursor_selection<'t>(
     let token = WorldRead::borrowed(sim_world);
     let selected = player.selected_group(&token)?;
     let player = ee_sim::ids::PlayerId::from_index(player.id() as usize);
-    let group = ee_sim::ids::GroupId::from_raw(selected.handle());
+    let group = Some(selected.id());
     let first = sim_world.units().id_of_handle(selected.first_unit_key());
     Some(crate::hud::hud_direct::EeScreensCursorRead { owner, player, group, first, target: None })
 }
@@ -176,7 +176,7 @@ pub(crate) fn local_player_id(world: &ee_sim::World) -> i32 {
 }
 
 pub(crate) fn hot_key_group(index: u32, sim_world: &ee_sim::World) -> Option<GroupId> {
-    GroupId::from_raw(current(sim_world)?.hot_key_group_handle(index as usize))
+    current(sim_world)?.hot_key_group_id(index as usize)
 }
 
 pub(crate) fn computer_player(index: u32, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
@@ -515,14 +515,14 @@ pub(crate) fn hot_key_units(
     {
         let Some(player) = current(sim_world) else { return Vec::new() };
         let first = player.player().objects.mFirstUnit;
-        let group = player.selected_group_handle();
+        let group = player.selected_group_id();
         let target = Ge3DPoint { x: target[0], y: target[1], z: 0.0 };
         // The selection, unit chain and all related views belong to one world.
         // No host calls or world reacquisition during the walk.
         read_unit_in(
             UnitKey::of(first),
             |world, head| {
-                let selected = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
+                let selected = group.and_then(|id| world.groups().get(id)).map_or(&[][..], |g| g.units.as_slice());
                 let mut out = Vec::new();
                 let chain = std::iter::successors(Some(head), |u| world.units().get(u.rts.mNext?));
                 for u in chain {

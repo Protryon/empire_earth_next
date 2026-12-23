@@ -917,7 +917,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     world.unit_classes_mut().insert(class, base);
     let mut stats = crate::world::UnitClassUpgrade::new(Some(class));
     stats.fields.mAreaEffectTemplates = [3, 0, 0, 0];
-    let stats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    let stats = Some(world.register_upgrade(stats));
     let [(first, handle), (second, other)] = [1, 2].map(|id| {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = super::kinds::EE_OBJECT_COMPLEX_UNIT;

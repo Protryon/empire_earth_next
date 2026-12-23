@@ -2366,9 +2366,9 @@ mod tests {
         for expected in [TILE_UNIT_OBSTACLE, 1] {
             let tile = world.map_mut().unwrap().tile_mut(0, 0).unwrap();
             if expected == TILE_UNIT_OBSTACLE {
-                tile.add_unit_raw(handle);
+                tile.add_unit_raw(UnitHandle::from_u64(handle).unwrap());
             } else {
-                assert!(tile.remove_unit_raw(handle));
+                assert!(tile.remove_unit_raw(UnitHandle::from_u64(handle).unwrap()));
             }
             queue_wall_tiles(&mut world, &[EeHullPoint::new(0, 0)]);
             assert_eq!(search_terrain(&world).unwrap().tables().sector_tiles.len(), 1);

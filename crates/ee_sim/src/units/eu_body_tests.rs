@@ -331,7 +331,7 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.links.mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_raw(55);
     let stats = world.register_upgrade(stats);
-    world.units_mut().get_mut(id).unwrap().unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+    world.units_mut().get_mut(id).unwrap().unit.mStats = Some(stats);
     assert!(matches!(
         UnitStep::new(&mut world, unit, false).mark_dead(true),
         DeathPhase::Sound { link: 55, class: None }
@@ -378,7 +378,7 @@ fn a_simple_units_death_plays_its_effects_and_reports_it() {
 
 #[test]
 fn gathering_uses_the_current_target_and_player_records() {
-    use crate::ids::{ClassId, PlayerId, StatsHandle, TilePos};
+    use crate::ids::{ClassId, PlayerId, TilePos};
     use crate::world::{unit_class_upgrade::UnitClassUpgrade, Map, Player, Unit, UnitClass};
     let mut world = crate::World::new();
     let mine = PlayerId::new(1).unwrap();
@@ -393,7 +393,7 @@ fn gathering_uses_the_current_target_and_player_records() {
     let mut stats = UnitClassUpgrade::new(None);
     stats.fields.mMaxHitPoints = 10;
     stats.fields.mCarryAmount = 1;
-    let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+    let stats = Some(world.register_upgrade(stats));
     let mut citizen = Unit::new(true);
     citizen.rts.mPlayer = Some(mine);
     citizen.unit.mStats = stats;
@@ -693,7 +693,7 @@ fn region_callback_observes_new_tiles_and_references_before_activation() {
     let mut owner = MoveOwner { world: &world, edits: 0 };
     let mut entry = || {
         let mut w = world.borrow_mut();
-        assert_eq!(w.map().unwrap().tile(0, 0).unwrap().units(), [unit]);
+        assert_eq!(w.map().unwrap().tile(0, 0).unwrap().units(), crate::ids::UnitHandle::list(vec![unit]));
         assert_eq!(w.units().holders(key), Some(2));
         assert!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Activate).is_empty());
         w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = None;

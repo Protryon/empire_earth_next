@@ -1,5 +1,6 @@
 //! Restore a complete match on fresh terrain. The owner lists, x chain,
 //! tile lists and region lists must all refer to destination allocations.
+use ee_sim::ids::UnitHandle;
 use ee_sim::{
     app::storm::{StormContinent, StormSector, StormTerrain},
     astar::continent_grid::TilePoint,
@@ -80,7 +81,7 @@ fn generated(occupied: bool) -> WorldStore {
             previous = handle as usize;
             world.units_mut().add_holder(key);
             let map = world.map_mut().unwrap();
-            map.tile_mut(2, 1).unwrap().add_unit_raw(handle);
+            map.tile_mut(2, 1).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
             map.unit_regions_mut().unwrap().add(1, 0, None);
         }
     }
@@ -114,7 +115,7 @@ fn occupied_match_rebinds_two_seats_and_land_routes_before_resuming() {
     let map = world.map().unwrap();
     let tile = map.tile(2, 1).unwrap();
     assert_eq!(tile.height(), 6.);
-    assert_eq!(tile.units(), &[one, two]);
+    assert_eq!(tile.units(), ee_sim::ids::UnitHandle::list(vec![one, two]));
     assert_eq!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(), &[None, None]);
     let target = WorldStore::new(world);
     let resumed = archive.restore_turn(&target, None).unwrap();

@@ -6,6 +6,7 @@ use crate::editor::editor_tech as records;
 use crate::editor::editor_world::{traced, EditorWorld};
 use crate::gamecpp::global_objects::with_world_options;
 use crate::gamecpp::records::player_at;
+use crate::ui_runtime::world_form::FormKey;
 use ee_sim::ids::PlayerHandle;
 use ee_sim::records::EeWorldFields;
 use ee_sim::world::view::ArenaView;
@@ -231,7 +232,7 @@ impl PlayersHost for Host {
     fn set_shared_los(&mut self, player: u32, shared: bool, sim_world: &mut ee_sim::World) {
         change(sim_world, player, (EE_SCREENS_SEPL_PV_SHARED_LOS, 0, i32::from(shared)), |world| {
             let handle = player_at(world, player as usize) as u64;
-            let owner = crate::editor::editor_form_ffi::editor_owner(0)
+            let owner = crate::editor::editor_form_ffi::editor_owner(None)
                 .or_else(|| crate::ui_runtime::ui_objects::ui().map(|ui| ui.owner));
             let refs = owner
                 .filter(|_| handle != 0)
@@ -461,7 +462,7 @@ impl PlayersHost for Host {
     }
 }
 
-pub(crate) fn create(form: usize, index: &mut u32, sim_world: &mut ee_sim::World) -> std::sync::Arc<Tab> {
+pub(crate) fn create(form: FormKey, index: &mut u32, sim_world: &mut ee_sim::World) -> std::sync::Arc<Tab> {
     let (model, owner, _) = crate::editor::editor_form_ffi::building_tab(form);
     let mut host = Host(owner);
     let players = Players::new(&mut host, index, model, owner, sim_world);

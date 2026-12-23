@@ -164,7 +164,7 @@ impl Publication {
                 let record = world.unit_classes().by_handle(class)?;
                 if i64::from(record.fields.mUnitType) == UNIT_TYPE_AIRPORT {
                     let player = world.player_by_handle(player)?.raw_id() as i32;
-                    let plan = crate::units::cls_level::prepare_runways(world, class, UnitHandle::opt_u64(complex));
+                    let plan = crate::units::cls_level::prepare_runways(world, class, complex);
                     return Some(Airport { plan, player, foundation, unit, keep });
                 }
                 let effect = record.links.mAttachedEffect.raw() as u64;
@@ -172,12 +172,7 @@ impl Publication {
                     use crate::world::effects::{EffectPlace, EffectRequest};
                     world.emit_effect(EffectRequest {
                         graphic_effect: effect,
-                        place: EffectPlace::Unit {
-                            unit: UnitHandle::opt_u64(unit),
-                            keeps_unit: keep,
-                            tag_point: 0,
-                            goal_index: 0,
-                        },
+                        place: EffectPlace::Unit { unit, keeps_unit: keep, tag_point: 0, goal_index: 0 },
                     });
                 }
                 return None;
@@ -1782,7 +1777,7 @@ pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::cls_move_host::RoutePlan::Centre.apply(h.action_owner(), UnitHandle::opt_u64(unit), sim_world);
+    super::cls_move_host::RoutePlan::Centre.apply(h.action_owner(), unit, sim_world);
     #[cfg(test)]
     match h.centre_move(unit, sim_world) {
         CentreMove::Step(t) => h.update_unit_tile(unit, &t.m, sim_world),

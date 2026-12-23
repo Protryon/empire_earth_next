@@ -1246,8 +1246,8 @@ mod clearance {
             let (index, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(x, 3, Some(index));
         }
-        map.tile_mut(3, 3).unwrap().add_unit_raw(occupant);
-        map.tile_mut(2, 3).unwrap().add_unit_raw(building);
+        map.tile_mut(3, 3).unwrap().add_unit_raw(crate::ids::UnitHandle::from_u64(occupant).unwrap());
+        map.tile_mut(2, 3).unwrap().add_unit_raw(crate::ids::UnitHandle::from_u64(building).unwrap());
         for x in 4..=5 {
             for y in 3..=4 {
                 map.terrain.set_z(x, y, 2.);

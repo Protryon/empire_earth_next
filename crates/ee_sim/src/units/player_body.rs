@@ -3100,7 +3100,7 @@ mod borrowed_player_tests {
         let mut pl = Box::new(Player::new());
         pl.rts.mPlayerID = 4;
         pl.objects.upgrades.resize(TYPE_CITIZEN + 1, 0);
-        pl.objects.upgrades[TYPE_CITIZEN] = world.register_upgrade(upgrade);
+        pl.objects.upgrades[TYPE_CITIZEN] = world.register_upgrade(upgrade).raw_u64();
         let player = world.register_unplaced_player(pl);
         world.teams = std::sync::Arc::new(vec![vec![1], vec![3, 4], vec![4]]);
         assert_eq!(team_index(&world, player), 1);
@@ -3307,7 +3307,8 @@ fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
     let cold = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
     let hot = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
     world.upgrade_mut(hot).unwrap().fields.mMediaCount = 1;
-    world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![cold, hot];
+    world.player_by_handle_mut(player).unwrap().objects.upgrades =
+        [cold, hot].map(|upgrade| upgrade.raw_u64()).to_vec();
     let Some(ReleaseAsset::Upgrade(_session)) = phase.advance(&mut world, player) else { panic!("loaded slot") };
     assert!(!world.is_live_upgrade(cold));
     assert!(world.is_live_upgrade(hot));

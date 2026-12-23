@@ -373,7 +373,9 @@ impl OrderWorld for Game<'_> {
         data.mMakesUnit.then_some(i64::from(data.mUnitClass))
     }
     fn group_units(&mut self) -> Vec<Option<(i64, u64)>> {
-        let Some(g) = self.world.groups().get_raw(self.player.active_group_handle()) else { return Vec::new() };
+        let Some(g) = self.player.active_group_id().and_then(|id| self.world.groups().get(id)) else {
+            return Vec::new();
+        };
         g.units
             .iter()
             .map(|&handle| {

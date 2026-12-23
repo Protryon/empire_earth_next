@@ -1,5 +1,7 @@
 //! Map tab initialization, elevation file discovery and submission to the world.
 use super::editor_map::{MapAction, MapHost, MapRow, MapTab};
+use crate::editor::editor_groups::EditorPage;
+use crate::ui_runtime::world_form::FormKey;
 use std::sync::Arc;
 
 struct Host<'a>(&'a mut ee_sim::World);
@@ -29,7 +31,7 @@ impl MapHost for Host<'_> {
 }
 
 /// Reserve stable script indices for the map panel without allocating toolkit controls.
-pub(super) fn mount_map(form: usize, index: &mut u32) -> Arc<MapTab> {
+pub(super) fn mount_map(form: FormKey, index: &mut u32) -> Arc<MapTab> {
     let model = crate::editor::editor_form_ffi::building_model(form);
     model.lock().map_start = Some(*index);
     *index += MapRow::ALL.len() as u32;
@@ -59,9 +61,12 @@ pub(super) fn refresh_files(tab: &MapTab) {
     tab.model.lock().map_mut().refresh_files(names);
 }
 
+fn shown_tab() -> Option<Arc<MapTab>> {
+    crate::editor::editor_groups_ffi::map_tab(crate::editor::editor_form_ffi::shown_tab(EditorPage::Map)?)
+}
+
 pub(crate) fn select_elevation_file(name: &str) -> bool {
-    let group = crate::editor::editor_form_ffi::editor_handle(crate::editor::editor_form::EE_SCREENS_SEFM_GROUP);
-    let Some(tab) = crate::editor::editor_groups_ffi::map_tab(group) else { return false };
+    let Some(tab) = shown_tab() else { return false };
     refresh_files(&tab);
     let mut model = tab.model.lock();
     let Some(index) = model.map.files.iter().position(|f| f.eq_ignore_ascii_case(name.as_bytes())) else {
@@ -73,16 +78,14 @@ pub(crate) fn select_elevation_file(name: &str) -> bool {
 
 /// The scripted editor's `blank` command bypasses the button after setting the file and levels.
 pub(crate) fn capture_blank_map_inputs() {
-    let group = crate::editor::editor_form_ffi::editor_handle(crate::editor::editor_form::EE_SCREENS_SEFM_GROUP);
-    if let Some(tab) = crate::editor::editor_groups_ffi::map_tab(group) {
+    if let Some(tab) = shown_tab() {
         let mut model = tab.model.lock();
         model.map_elevation = model.map.elevation();
     }
 }
 
 pub(crate) fn create_from_model(sim_world: &mut ee_sim::World) {
-    let group = crate::editor::editor_form_ffi::editor_handle(crate::editor::editor_form::EE_SCREENS_SEFM_GROUP);
-    if let Some(tab) = crate::editor::editor_groups_ffi::map_tab(group) {
+    if let Some(tab) = shown_tab() {
         tab.create_from_model(&mut Host(sim_world));
     }
 }

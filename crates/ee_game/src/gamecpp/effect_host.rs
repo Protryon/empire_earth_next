@@ -592,7 +592,7 @@ impl ee_render::gfx::goal_markers::GoalQueries for Markers {
         let view = ee_sim::world::WorldView::from_world(world).expect("live marker world");
         let index = view.current_player_index() as u32;
         let player = view.current_player().expect("live marker player");
-        let group = ee_sim::ids::GroupId::from_raw(player.selected_group_handle());
+        let group = player.selected_group_id();
         let epoch = player.tech_tree_in(world).map_or(0, |t| t.current_epoch());
         ee_render::gfx::goal_markers::MarkerSelection {
             player: index,

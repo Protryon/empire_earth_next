@@ -134,7 +134,7 @@ fn player(f: &mut Fold, world: &crate::World, p: &PlayerView) -> u32 {
     for v in p.color() {
         f.float(v);
     }
-    f.flag(p.selected_group_handle() != 0);
+    f.flag(p.selected_group_id().is_some());
     for i in 0..17 {
         f.word(p.enemy(i) as u32);
     }

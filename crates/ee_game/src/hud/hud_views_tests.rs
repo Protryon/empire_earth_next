@@ -124,7 +124,7 @@ fn hud_reads_over_the_views() {
                 u.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_raw(1);
                 u.rts.mPlayer = Some(me_id);
                 u.unit.mUnitClass = Some(citizen_cid);
-                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(stats_handle as usize);
+                u.unit.mStats = Some(stats_handle);
                 u.rts.mUnitID = 77;
                 u.rts.mTileX = 5;
                 u.rts.mTileY = -3;
@@ -152,7 +152,7 @@ fn hud_reads_over_the_views() {
                 u.rts.mObjectKind.mValue = 1;
                 u.rts.mPlayer = Some(enemy_id);
                 u.unit.mUnitClass = Some(airport_cid);
-                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(stats_handle as usize);
+                u.unit.mStats = Some(stats_handle);
                 u
             },
             false,
@@ -173,7 +173,7 @@ fn hud_reads_over_the_views() {
     let group = ee_sim::world::game_hooks::with_world_mut(|w| {
         let group = ee_sim::units::group_obj::detached(w, &units);
         let me = w.player_mut(me_id).unwrap();
-        me.objects.upgrades = vec![stats_handle];
+        me.objects.upgrades = vec![stats_handle.raw_u64()];
         me.objects.mSelectedGroup = Some(group);
         me.objects.mSelectedViewedUnit = ee_sim::ids::UnitHandle::from_u64(airport_h);
         group
@@ -356,7 +356,7 @@ fn hud_reads_over_the_views() {
                 u.rts.mObjectKind.mValue = 1;
                 u.rts.mPlayer = Some(enemy_id);
                 u.unit.mUnitClass = Some(citizen_cid);
-                u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(stats_handle as usize);
+                u.unit.mStats = Some(stats_handle);
                 u
             },
             false,

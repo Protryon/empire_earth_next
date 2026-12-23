@@ -97,7 +97,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         class: Option<UnitClassHandle>,
         sim_world: &mut crate::World,
     ) -> bool {
-        super::cls_host::ConditionAction::Select(class).run(self, unit.raw_u64(), sim_world)
+        super::cls_host::ConditionAction::Select(class).run(self, Some(unit), sim_world)
     }
     fn erupt_volcano(
         &mut self,

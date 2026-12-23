@@ -535,7 +535,7 @@ fn insert_created(world: &mut crate::World, group: PatrolGroupId, after: Option<
 fn append_after(world: &mut crate::World, group: PatrolGroupId, at: [i32; 2]) -> Option<Option<UnitHandle>> {
     let route = world.patrol_groups().get(group).expect("live patrol group");
     let on_tile = |first: UnitHandle| {
-        world.map().and_then(|m| m.tile(at[0].into(), at[1].into())).is_some_and(|t| t.has_unit(first.raw_u64()))
+        world.map().and_then(|m| m.tile(at[0].into(), at[1].into())).is_some_and(|t| t.has_unit(first))
     };
     if route.points.first().is_some_and(|&first| on_tile(first)) {
         world.patrol_groups_mut().get_mut(group).unwrap().fields.is_loop = true;

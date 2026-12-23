@@ -448,7 +448,7 @@ mod tests {
             let mut replacement = crate::world::UnitClassUpgrade::new(None);
             replacement.fields.mLineOfSight = 24.;
             let replacement = world.register_upgrade(replacement);
-            world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![upgrade];
+            world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![upgrade.raw_u64()];
             (upgrade, replacement, world.scenario_mut().new_manager())
         });
         let mut log = Vec::new();
@@ -472,7 +472,7 @@ mod tests {
                         world.units_mut().get_mut(f.soldier_id).unwrap().rts.mNext = Some(f.cargo_id);
                     }
                     if on {
-                        world.player_by_handle_mut(player).unwrap().objects.upgrades[0] = replacement;
+                        world.player_by_handle_mut(player).unwrap().objects.upgrades[0] = replacement.raw_u64();
                     }
                 });
             });
@@ -502,7 +502,7 @@ mod tests {
             world.unit_classes_mut().insert(id, class);
             let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
             let mut p = Box::new(crate::world::Player::new());
-            p.objects.upgrades.push(upgrade);
+            p.objects.upgrades.push(upgrade.raw_u64());
             let player = world.name_player(&mut p);
             world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
             (player, world.scenario_mut().new_manager())

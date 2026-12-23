@@ -89,7 +89,7 @@ fn admit(world: &mut World, step: &UnitSpell<'_>, units: &mut Vec<UnitHandle>) -
     while let Some(action) = next(world, &step.class, step.links.mCasterUnit, units) {
         match action {
             Action::ShowImmunity { unit, graphic } => {
-                let place = EffectPlace::Unit { unit: unit.raw_u64(), keeps_unit: false, tag_point: 0, goal_index: 0 };
+                let place = EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 };
                 world.emit_effect(EffectRequest { graphic_effect: graphic, place });
                 return Some(Spread::Immunity);
             }

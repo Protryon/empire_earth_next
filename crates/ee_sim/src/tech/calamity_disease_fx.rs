@@ -33,7 +33,7 @@ fn targeted(world: &mut World, step: &UnitSpell<'_>) -> bool {
         if graphic_effect == 0 {
             return true;
         }
-        EffectPlace::Unit { unit: to.raw_u64(), keeps_unit: false, tag_point: 0, goal_index: 0 }
+        EffectPlace::Unit { unit: Some(to), keeps_unit: false, tag_point: 0, goal_index: 0 }
     } else {
         let Some(from) = from.filter(|_| graphic_effect != 0) else { return true };
         let kind = world.shared.graphic_effects.read(graphic_effect as usize, |row| row.fields.mKind);
@@ -47,7 +47,7 @@ fn targeted(world: &mut World, step: &UnitSpell<'_>) -> bool {
                 };
                 EffectPlace::Between { from: position(Some(from)), to: position(to) }
             }
-            Some(0x40) => EffectPlace::BetweenUnits { from: from.raw_u64(), to: UnitHandle::opt_u64(to) },
+            Some(0x40) => EffectPlace::BetweenUnits { from: Some(from), to },
             _ => return true,
         }
     };
@@ -209,7 +209,7 @@ impl AreaLaunch {
 
 fn place(world: &mut World, graphic_effect: u64, mut at: Ge3DPoint, source: Option<UnitHandle>) -> Placement {
     let place = if let Some(unit) = source {
-        EffectPlace::UnitToPoint { unit: unit.raw_u64(), at, goal_index: 0 }
+        EffectPlace::UnitToPoint { unit: Some(unit), at, goal_index: 0 }
     } else {
         at.z = map(world).map_or(0., |map| map.terrain.mesh_z(at.x, at.y)) + 0.05;
         EffectPlace::Placed { at }
@@ -348,7 +348,7 @@ mod tests {
         let shot = |at, handle| Output::Effect {
             request: EffectRequest {
                 graphic_effect: class.effects[0],
-                place: EffectPlace::UnitToPoint { unit: unit.raw_u64(), at, goal_index: 0 },
+                place: EffectPlace::UnitToPoint { unit: Some(unit), at, goal_index: 0 },
             },
             reserved: Some(EffectHandle(handle)),
         };
@@ -558,13 +558,13 @@ mod tests {
             [
                 output(
                     disease.effects[0],
-                    EffectPlace::Unit { unit: to.raw_u64(), keeps_unit: false, tag_point: 0, goal_index: 0 }
+                    EffectPlace::Unit { unit: Some(to), keeps_unit: false, tag_point: 0, goal_index: 0 }
                 ),
                 output(
                     disease.effects[0],
                     EffectPlace::Between { from: Ge3DPoint::new(1., 0., 0.), to: Ge3DPoint::new(4., 0., 0.) }
                 ),
-                output(beam.effects[0], EffectPlace::BetweenUnits { from: from.raw_u64(), to: to.raw_u64() }),
+                output(beam.effects[0], EffectPlace::BetweenUnits { from: Some(from), to: Some(to) }),
             ]
         );
     }

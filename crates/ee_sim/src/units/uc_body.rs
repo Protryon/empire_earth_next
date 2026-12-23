@@ -289,7 +289,7 @@ fn emit_trail_if_due(world: &mut crate::World, class: Option<UnitClassHandle>, u
     let Some(class) = world.unit_classes().by_handle(class) else { return false };
     world.emit_effect(EffectRequest {
         graphic_effect: class.links.mTrailEffect.raw() as u64,
-        place: EffectPlace::Unit { unit: UnitHandle::opt_u64(unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
+        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
     });
     true
 }
@@ -1812,10 +1812,7 @@ impl UnitActionHost for game::SessionGame<'_> {
             let graphic_effect =
                 effects.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32) as u64;
             self.emit_effect_at(
-                EffectRequest {
-                    graphic_effect,
-                    place: EffectPlace::BetweenUnits { from: UnitHandle::opt_u64(unit), to: UnitHandle::opt_u64(unit) },
-                },
+                EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from: unit, to: unit } },
                 sim_world,
             );
         }
@@ -1856,9 +1853,9 @@ fn heal_request(
     target: impl FnOnce() -> Option<UnitHandle>,
 ) -> Option<EffectRequest<'static>> {
     let place = if HEAL_BETWEEN_KINDS.contains(&kind) {
-        EffectPlace::BetweenUnits { from: UnitHandle::opt_u64(unit), to: UnitHandle::opt_u64(target()) }
+        EffectPlace::BetweenUnits { from: unit, to: target() }
     } else if HEAL_ON_TARGET_KINDS.contains(&kind) {
-        EffectPlace::Unit { unit: UnitHandle::opt_u64(target()), keeps_unit: false, tag_point: 0, goal_index: 0 }
+        EffectPlace::Unit { unit: target(), keeps_unit: false, tag_point: 0, goal_index: 0 }
     } else {
         return None;
     };
@@ -2199,7 +2196,7 @@ pub(crate) mod game {
         /// Only goals with dynamic locations need a callback. Re-resolve
         /// the model and current angles on return, keeping the goal's point.
         pub(crate) fn update_turrets(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-            crate::units::cls_status_host::turn_turrets(self.records.owner, UnitHandle::opt_u64(unit), sim_world);
+            crate::units::cls_status_host::turn_turrets(self.records.owner, unit, sim_world);
         }
 
         pub(crate) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
@@ -2414,12 +2411,7 @@ pub(crate) mod game {
             unit: Option<UnitHandle>,
             sim_world: &mut crate::World,
         ) {
-            crate::units::cls_status_host::ee_units_st_camouflage_in(
-                self.records.owner,
-                class,
-                UnitHandle::opt_u64(unit),
-                sim_world,
-            );
+            crate::units::cls_status_host::ee_units_st_camouflage_in(self.records.owner, class, unit, sim_world);
         }
         fn advance_effects(
             &mut self,

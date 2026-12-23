@@ -394,7 +394,7 @@ fn native_effects_bind_in_slot_order_before_retiring_only_trailing_waypoints() {
         })
         .collect();
     let mut record = Box::new(Unit::new(true));
-    record.unit.mStats = crate::ids::StatsHandle::from_raw(stats as usize);
+    record.unit.mStats = Some(stats);
     record.unit.mHitPoints = 1;
     record.complex.mNumAreaEffects = 17;
     record.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: goals.clone(), ..Default::default() }));

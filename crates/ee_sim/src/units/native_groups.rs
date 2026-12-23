@@ -160,7 +160,7 @@ mod tests {
         let class = ClassId::new(2);
         let mut stats = UnitClassUpgrade::new(Some(class));
         stats.fields.mMaxHitPoints = 50;
-        unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+        unit.unit.mStats = Some(world.register_upgrade(stats));
         unit.rts.mUnitID = id.raw();
         unit.rts.mIsValid = true;
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;

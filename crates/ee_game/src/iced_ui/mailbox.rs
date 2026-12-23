@@ -142,6 +142,8 @@ pub(super) struct Mailbox {
     /// the civilization builder's forms' model (the UI thread's: `with_civ_builder`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) civ_builder: crate::civilization::civ_builder_model::CivBuilderForms,
+    /// the civilization being edited in the builder
+    pub(super) edited_civilization: Option<std::sync::Arc<crate::civilization::civ_edit::Editable>>,
     /// the game lobby's form's model (the UI thread's, read by the fixture's poll: `with_lobby`)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) lobby: crate::lobby::setup_model::LobbyControls,
@@ -152,6 +154,9 @@ pub(super) struct Mailbox {
     /// from its first use until the UI manager goes, as the form that held it lived
     #[cfg(not(test))]
     pub(super) campaign_form: Option<crate::menu::form_managers::CampaignManager>,
+    /// the campaign editor's campaign, kept across screens and scenario saves
+    #[cfg(not(test))]
+    pub(super) editor_campaign: Option<crate::campaign::Campaign>,
     /// the scenario's introduction (`with_scenario_intro`), the same way
     #[cfg(not(test))]
     pub(super) intro_form: Option<crate::menu::scenario_intro::ScenarioIntro>,

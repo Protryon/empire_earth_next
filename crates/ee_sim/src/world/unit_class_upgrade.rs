@@ -155,7 +155,6 @@ mod tests {
         assert!(w.remove_upgrade(0).is_none());
 
         let h = w.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(7))));
-        assert_ne!(h, 0);
         assert!(w.is_live_upgrade(h));
         assert_eq!(w.upgrade(h).map(|u| u.class_id()), Some(Some(ClassId::new(7))));
         if let Some(u) = w.upgrade_mut(h) {

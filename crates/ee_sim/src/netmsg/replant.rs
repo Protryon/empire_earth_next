@@ -224,10 +224,7 @@ mod tests {
         player.rts.mSlot = 8;
         assert!(world.set_player(id, player).is_none());
         let [a, b, c] = [1, 2, 3].map(|n| granary(&mut world, id, SavedUnitId::from_parts(id, n).raw()));
-        let group = world.groups_mut().alloc(Group {
-            units: [a, b].map(|unit| UnitHandle::from_u64(unit.raw_u64()).unwrap()).to_vec(),
-            ..Default::default()
-        });
+        let group = world.groups_mut().alloc(Group { units: [a, b].map(|unit| unit).to_vec(), ..Default::default() });
         world.player_mut(id).unwrap().objects.mActiveGroup = Some(group);
         assert!(AcceptedReplant::new(7, u32::MAX).resolve(&world).is_none());
         let mut orders = AcceptedReplant::new(8, u32::MAX).resolve(&world).unwrap();
@@ -241,11 +238,10 @@ mod tests {
         world.unit_classes_mut().insert(ClassId::new(0), UnitClass::new());
         let (batch, first) = accepted().advance(&world).unwrap();
         assert!(first.is_some());
-        world.groups_mut().get_mut(group).unwrap().units = vec![UnitHandle::from_u64(a.raw_u64()).unwrap()];
+        world.groups_mut().get_mut(group).unwrap().units = vec![a];
         let (_, second) = ReplantPass::Selected(batch).advance(&world).unwrap();
         assert!(second.is_none());
-        world.groups_mut().get_mut(group).unwrap().units =
-            [a, c, b].map(|unit| UnitHandle::from_u64(unit.raw_u64()).unwrap()).to_vec();
+        world.groups_mut().get_mut(group).unwrap().units = [a, c, b].map(|unit| unit).to_vec();
         assert_eq!(orders.next_member(&world), Some(c));
         assert_eq!(orders.next_member(&world), None);
         assert_eq!(orders.next_member(&world), None);

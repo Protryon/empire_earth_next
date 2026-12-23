@@ -480,7 +480,12 @@ mod terrain_tests {
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             let (_, handle) = world.units_mut().insert(unit, true);
-            world.map_mut().unwrap().tile_mut(0, 0).unwrap().add_unit_raw(handle);
+            world
+                .map_mut()
+                .unwrap()
+                .tile_mut(0, 0)
+                .unwrap()
+                .add_unit_raw(crate::ids::UnitHandle::from_u64(handle).unwrap());
             handle
         });
         b.update(|world| world.set_standalone_rate(10, 1.));

@@ -623,7 +623,7 @@ fn turning_and_speed_inputs_follow_the_live_class_and_waypoints() {
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.mAcceleration = 1.25;
     stats.fields.mMaxAngularVelocity = 1.5;
-    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.unit.mStats = Some(world.register_upgrade(stats));
     unit.complex.mAngularVelocity.yaw = -0.125;
     unit.complex.mVelocity = 2.;
     class.fields.mSlopeSpeedPenalty = 0.25;
@@ -1260,7 +1260,7 @@ fn collision_motion_samples_live_fields_and_does_not_cache_contacts() {
     class.fields.mIsMelee = true;
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.mMaxVelocity = 3.;
-    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.unit.mStats = Some(world.register_upgrade(stats));
     unit.complex.mCollisionRadius = 0.75;
     unit.complex.mVelocity = 1.5;
     unit.physical_model.location.m[0][3] = 5.;
@@ -1507,7 +1507,7 @@ fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_stopping_preserves_
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.mScale = 4.;
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.unit.mStats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
+    u.unit.mStats = Some(w.register_upgrade(stats));
     u.unit.mUnitClass = Some(class);
     u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (id, obj) = w.units_mut().insert_unit(u, true);

@@ -403,7 +403,7 @@ fn follow_order<H: UcaRust + ?Sized>(
         target,
         snap: true,
     }
-    .apply(h.action_owner(), UnitHandle::opt_u64(unit), sim_world);
+    .apply(h.action_owner(), unit, sim_world);
     #[cfg(test)]
     {
         target[2] = h.class_profile(class, sim_world).cruise;
@@ -422,7 +422,7 @@ pub(crate) fn approach_carrier<H: UcaRust + ?Sized>(
 ) {
     super::cls_move_host::RoutePlan::Airfield(class, super::ucn_noted::Flight::CarrierApproach(landing)).apply(
         h.action_owner(),
-        unit,
+        UnitHandle::from_u64(unit),
         sim_world,
     );
 }
@@ -446,7 +446,7 @@ pub(crate) fn take_off_from_carrier<H: UcaRust + ?Sized>(
 ) {
     super::cls_move_host::RoutePlan::Airfield(class, super::ucn_noted::Flight::CarrierTakeoff).apply(
         h.action_owner(),
-        unit,
+        UnitHandle::from_u64(unit),
         sim_world,
     );
 }
@@ -474,7 +474,7 @@ pub(crate) fn approach_landing<H: UcaRust + ?Sized>(
 ) {
     super::cls_move_host::RoutePlan::Airfield(class, super::ucn_noted::Flight::Approach(landing)).apply(
         h.action_owner(),
-        unit,
+        UnitHandle::from_u64(unit),
         sim_world,
     );
 }
@@ -506,7 +506,7 @@ pub(crate) fn takeoff<H: UcaRust + ?Sized>(
     #[cfg(not(test))]
     super::cls_move_host::RoutePlan::Airfield(class, super::ucn_noted::Flight::Takeoff).apply(
         h.action_owner(),
-        unit,
+        UnitHandle::from_u64(unit),
         sim_world,
     );
     #[cfg(test)]
@@ -840,7 +840,11 @@ fn fly_off_map<H: UcaRust + ?Sized>(
     let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
     let goal = UcaRust::new_location(h, [fx, fy, 0.], true, sim_world);
     #[cfg(not(test))]
-    super::cls_move_host::RoutePlan::FlyOff { class, point: [fx, fy] }.apply(h.action_owner(), plane, sim_world);
+    super::cls_move_host::RoutePlan::FlyOff { class, point: [fx, fy] }.apply(
+        h.action_owner(),
+        UnitHandle::from_u64(plane),
+        sim_world,
+    );
     #[cfg(test)]
     {
         h.drop_path(plane);

@@ -703,7 +703,7 @@ fn a_high_shot_uses_the_last_timer_and_does_not_write_to_a_replacement() {
     stats.fields.mReloadTime = 1250;
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.unit.mStats = Some(world.register_upgrade(stats));
     unit.complex.mReloadTimer = 1;
     let (key, handle) = world.units_mut().insert(unit, false);
     assert!(Reload::prepare(&mut UnitStep::new(&mut world, handle, false), ReloadSource::Expired, |_| panic!(
@@ -1125,7 +1125,7 @@ fn effect_rebuild_uses_the_current_upgrade_after_each_installation() {
     stats.fields.mAreaEffectTemplates = [-1, 4, 1, 2];
     let first = world.register_upgrade(stats);
     let mut source = Box::new(crate::world::Unit::new(true));
-    source.unit.mStats = crate::ids::StatsHandle::from_raw(first as usize);
+    source.unit.mStats = Some(first);
     source.complex.mNumAreaEffects = 99;
     let (id, unit) = world.units_mut().insert(source, true);
     let mut slots = 0..4;
@@ -1134,7 +1134,7 @@ fn effect_rebuild_uses_the_current_upgrade_after_each_installation() {
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.mAreaEffectTemplates = [10, 11, 0, 9];
     let replacement = world.register_upgrade(stats);
-    world.units_mut().get_mut(id).unwrap().unit.mStats = crate::ids::StatsHandle::from_raw(replacement as usize);
+    world.units_mut().get_mut(id).unwrap().unit.mStats = Some(replacement);
     assert_eq!(next_effect(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 9);
     assert_eq!(world.units().get(id).unwrap().complex.mNumAreaEffects, 1);
     assert!(next_effect(UnitStep::new(&mut world, unit, false), &mut slots).is_none());
@@ -1376,7 +1376,7 @@ fn last_attack_reads_the_current_goal_and_keeps_the_ground_radius_boundary() {
     let mut stats = UnitClassUpgrade::new(None);
     stats.fields.mAreaEffect = 5.0;
     let mut attacker = Box::new(Unit::new(true));
-    attacker.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    attacker.unit.mStats = Some(world.register_upgrade(stats));
     attacker.complex.mGoalState = Some(ground);
     let (key, last) = world.units_mut().insert(attacker, false);
     let mut defender = Box::new(Unit::new(true));
@@ -1588,7 +1588,7 @@ fn final_upgrade_slot_counts_the_install_attempt_even_when_the_template_is_missi
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.mAreaEffectTemplates = [0, 0, 0, 4];
     let mut source = Box::new(crate::world::Unit::new(true));
-    source.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    source.unit.mStats = Some(world.register_upgrade(stats));
     let (id, unit) = world.units_mut().insert(source, false);
     let session = TestOwner(std::sync::Mutex::new(world));
     let owner: &dyn GameWorld = &session;

@@ -3,6 +3,7 @@
 mod climate;
 
 use climate::{Climate, MANAGER};
+use ee_sim::ids::UnitHandle;
 use ee_sim::{
     app::storm::{StormRoute, StormSchedule, STORM_RAIN, STORM_SNOW},
     ids::PlayerId,
@@ -138,7 +139,7 @@ fn incomplete_or_occupied_terrain_never_replaces_a_destination() {
     TerrainArchive::decode(&original).unwrap().install(&mut target).unwrap();
     assert!(TerrainArchive::decode(&original).unwrap().install(&mut target).is_err());
     assert_eq!(TerrainArchive::save(&target).unwrap(), original);
-    target.map_mut().unwrap().tile_mut(0, 0).unwrap().add_unit_raw(1);
+    target.map_mut().unwrap().tile_mut(0, 0).unwrap().add_unit_raw(ee_sim::ids::UnitHandle::from_u64(1).unwrap());
     assert!(TerrainArchive::save(&target).is_err());
     target.map_mut().unwrap().tile_mut(0, 0).unwrap().take_units();
 }
@@ -183,7 +184,7 @@ fn place_unit(world: &mut World, size: u32) -> ee_sim::ids::UnitId {
     seat.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
     seat.buckets[1].count = 1;
     let map = world.map_mut().unwrap();
-    map.tile_mut(11, 2).unwrap().add_unit_raw(handle);
+    map.tile_mut(11, 2).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
     if size != 0 {
         map.init_unit_regions(12u32.div_ceil(size), size as i32);
         // Ordinary units contribute the no-complex-unit sentinel.
@@ -234,7 +235,7 @@ fn occupied_maps_require_the_matching_full_archive_and_rebuild_empty_grids_first
         saved.install(&mut target).unwrap();
         let handle = target.units().first_placed().unwrap().as_handle();
         let map = target.map().unwrap();
-        assert_eq!(map.tile(11, 2).unwrap().units(), &[handle]);
+        assert_eq!(map.tile(11, 2).unwrap().units(), ee_sim::ids::UnitHandle::list(vec![handle]));
         if let Some(table) = map.unit_regions_ref() {
             assert_eq!(table.region(11 / size, 2 / size).unwrap().as_slice(), &[None]);
         }

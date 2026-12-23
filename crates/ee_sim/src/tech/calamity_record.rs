@@ -467,7 +467,7 @@ impl EeCalamityLinks {
         };
         let Some(caster) = self.mCasterUnit.filter(|_| graphic_effect != 0) else { return Ge3DPoint::default() };
         let at = self.mTargetLocation;
-        let place = EffectPlace::UnitToPoint { unit: caster.raw_u64(), at, goal_index: 0 };
+        let place = EffectPlace::UnitToPoint { unit: Some(caster), at, goal_index: 0 };
         if capture {
             OrderObservation::StartPoint(at).emit(owner, sim_world);
         }

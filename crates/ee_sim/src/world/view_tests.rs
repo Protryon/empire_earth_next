@@ -134,8 +134,8 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
     t0.set_visibility_word(0, 0x0002_0102);
     t0.set_visibility_word(1, 0x0000_00ff);
     // tile 0 holds the tree and a 0 entry (H5 prepend order: insert 0 first, then tree)
-    t0.add_unit_raw(0);
-    t0.add_unit_raw(tree_h);
+    t0.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
+    t0.add_unit_raw(UnitHandle::from_u64(tree_h).unwrap());
 
     let mut sim_player = Box::new(crate::world::Player::new());
     sim_player.rts.mPlayerID = 1;
@@ -183,7 +183,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         sources.insert(name, vec![]).unwrap();
         let mut class = UnitClass::new();
         class.links.mAIScript = sources.prepare(name).unwrap().install(w, name);
-        (w.register_upgrade(stats) as usize, crate::units::script::class_action(w, &class, 5000) as usize)
+        (w.register_upgrade(stats).raw(), crate::units::script::class_action(w, &class, 5000) as usize)
     });
     f.stats = stats_addr as u64;
     let tree_addr = f.tree_addr;
@@ -472,8 +472,8 @@ fn players_world_map_and_tiles() {
         let p = w.current_player().unwrap();
         assert_eq!((p.id(), p.slot(), p.sees_all(), p.observer()), (1, 0xff, true, false));
         assert_eq!(
-            (p.color(), p.selected_group_handle(), p.enemy(2), p.enemy(3), p.enemy(99)),
-            ([0.25, 0.5, 0.75], crate::ids::GroupId::from_parts(0x77, 1).to_raw(), 1, 0, 0)
+            (p.color(), p.selected_group_id(), p.enemy(2), p.enemy(3), p.enemy(99)),
+            ([0.25, 0.5, 0.75], Some(crate::ids::GroupId::from_parts(0x77, 1)), 1, 0, 0)
         );
         assert_eq!(
             (p.viewed_unit_key(), p.selected_viewed_unit_key()),
@@ -690,14 +690,14 @@ fn group_and_stats_links() {
     let t = read_token();
     let player = player_view(&p);
     let group = player.selected_group(&t).unwrap();
-    assert_eq!(group.handle(), g.to_raw());
+    assert_eq!(group.id(), g);
     assert_eq!(group.len(), 2);
     assert!(!group.is_empty());
     assert_eq!(group.first_unit_key(), UnitHandle::from_u64(0x1000));
     assert_eq!(group.unit_key(1), UnitHandle::from_u64(0x2000));
     assert_eq!(group.unit_key(2), None);
-    assert!(group.contains(0x2000) && !group.contains(0x3000));
-    let group = GroupView::of(&t, empty.to_raw()).unwrap();
+    assert!(group.contains(UnitHandle::fixture(0x2000)) && !group.contains(UnitHandle::fixture(0x3000)));
+    let group = GroupView::of(&t, empty).unwrap();
     assert!(group.is_empty());
     assert_eq!(group.first_unit_key(), None);
     let stats = super::view::StatsView::from_upgrade(&s);
@@ -1023,7 +1023,7 @@ fn live_read_binds_once_and_rechecks_units_and_groups_in_the_bound_store() {
             unit.rts.mUnitID = saved;
             let (id, handle) = world.units_mut().insert_unit(unit, true);
             let group = world.groups_mut().alloc(crate::world::Group { units: vec![handle], ..Default::default() });
-            (id, handle, group.to_raw())
+            (id, handle, group)
         })
     };
     let (id, first, group) = setup(&owner.stores[0], 100);
@@ -1038,10 +1038,10 @@ fn live_read_binds_once_and_rechecks_units_and_groups_in_the_bound_store() {
     super::view::RecordRead::scope_for(&owner, |records| {
         assert_eq!(records.with_unit(other_id, |u| u.id()).unwrap(), 200);
         assert_eq!(GroupView::of(records, group).unwrap().first_unit_key(), Some(second));
-        assert!(members.contains(first.raw_u64()));
+        assert!(members.contains(first));
     });
     owner.stores[0].update(|world| {
-        world.groups_mut().remove_raw(group);
+        world.groups_mut().remove(group);
         world.units_mut().remove(id);
     });
     assert!(members.is_empty());

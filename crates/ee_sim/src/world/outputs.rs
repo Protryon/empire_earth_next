@@ -2,7 +2,7 @@
 //! after releasing the World. A bounded phase may collect owned notifications.
 
 use super::effects::{EffectHandle, EffectRequest};
-use crate::ids::{UnitHandle, UnitId};
+use crate::ids::{PlayerHandle, UnitHandle, UnitHandleKey, UnitId};
 use crate::units::ag::GroupMarker;
 use crate::world::graphic_effects::GraphicEffectId;
 
@@ -130,7 +130,7 @@ pub enum Output {
     /// result announcement. This is presentation only, never a network order.
     PlayerDeparture {
         slot: u32,
-        player: crate::ids::PlayerHandle,
+        player: PlayerHandle,
     },
     /// Deliver before the corresponding saved result is committed.
     ResultAnnouncement {
@@ -345,7 +345,7 @@ impl crate::World {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn announce_departure(&mut self, slot: u32, player: crate::ids::PlayerHandle) {
+    pub(crate) fn announce_departure(&mut self, slot: u32, player: PlayerHandle) {
         self.outputs.push(Output::PlayerDeparture { slot, player });
     }
 
@@ -392,7 +392,7 @@ impl crate::World {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn local_feedback(&mut self, player: Option<crate::ids::PlayerHandle>, event: Output) {
+    pub(crate) fn local_feedback(&mut self, player: Option<PlayerHandle>, event: Output) {
         if crate::units::player_units::Roster::Current.resolve_key(self) == player {
             self.outputs.push(event);
         }
@@ -445,7 +445,7 @@ impl crate::World {
     }
 
     /// A wonder or its builder may be gone before a host displays the chat.
-    pub(crate) fn announce_wonder(&mut self, builder: u64, building: u64) {
+    pub(crate) fn announce_wonder(&mut self, builder: impl UnitHandleKey, building: impl UnitHandleKey) {
         let Some(id) = self.units().get_by_handle(builder).and_then(|u| u.rts.mPlayer) else { return };
         let Some(player) = self.player_by_handle(self.player_handle(id)) else { return };
         let Some(class) = self.units().get_by_handle(building).and_then(|u| self.class(u.unit.mUnitClass?)) else {
