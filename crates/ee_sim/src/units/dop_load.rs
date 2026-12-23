@@ -1,6 +1,7 @@
 //! Complex unit load sections. Slot indices and build flags belong to one
 //! entry at a time. File transfers may synchronously load another unit.
 
+use crate::ids::UnitHandle;
 use crate::units::dop_records::UnitEdit;
 use crate::units::save_prim::SaveIo;
 use crate::world::unit_fields::{EeUnitsIgnoredTarget, EeUnitsProductionEntry, EeUnitsTilePoint};

@@ -26,7 +26,7 @@ impl RecordUpdate<u64> for RestoreImage {
         let unit = super::player_units::UnitQuery::WorldId(saved.unit).resolve(world);
         bind_source(world, d, unit);
         let player = world.player_at(i64::from(saved.player));
-        let (linked, image) = bind_viewer(world, d, player);
+        let (linked, image) = bind_viewer(world, d, PlayerHandle::from_u64(player));
         let media = super::dm_dop::ImageMedia::read(world, image.unit, image.complex);
         let model = saved.model.map(|index| GraphicObjectHandle::from_media_index(world.data(), index));
         (model, super::dm_dop::RestoredImage { linked, complex: image.complex, media })
@@ -84,7 +84,7 @@ pub(super) fn install_native(
     let d = NewImage::Saved(appearance.is_some()).apply(world, None).id;
     super::dm_dop::Links { tile: Some(anchor), ..Default::default() }.apply(world, d);
     bind_source(world, d, unit);
-    bind_viewer(world, d, player);
+    bind_viewer(world, d, Some(player));
     if let Some(state) = appearance {
         ImageEdit::Model(ModelView::Decoded(state)).apply(world, d);
         PlaceModel { model: GraphicObjectHandle::NONE, last: u32::MAX }

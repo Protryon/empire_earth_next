@@ -353,7 +353,7 @@ impl PmHost for Game<'_> {
         // `SetLocation(GE3DPoint(x, y, z), true)`
         crate::units::u12a_small::set_location(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            obj.raw_u64(),
+            obj,
             [p.x, p.y, p.z],
             true,
             sim_world,
@@ -365,12 +365,7 @@ impl PmHost for Game<'_> {
         push: super::pm::PushMove,
         sim_world: &mut crate::World,
     ) -> super::pm::PushResult {
-        super::u12a_small::push_to(
-            &mut super::cu_body::game::Game::for_owner(self.owner),
-            obj.raw_u64(),
-            push,
-            sim_world,
-        )
+        super::u12a_small::push_to(&mut super::cu_body::game::Game::for_owner(self.owner), obj, push, sim_world)
     }
     fn update_tile(&mut self, obj: UnitHandle, t: &GeTransformation, sim_world: &mut crate::World) {
         crate::units::uu_body::game::update_tile(self.owner, Some(obj), &t.m, sim_world);

@@ -605,7 +605,7 @@ impl BuildingCheck {
             let player = plan.finish(host.world_owner(), sim_world).player;
             super::cu_body::game::complete_researched(
                 host.world_owner(),
-                (crate::ids::PlayerHandle::from_u64(player), Some(outer)),
+                (player, Some(outer)),
                 target_type,
                 sim_world,
             );

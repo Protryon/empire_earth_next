@@ -657,14 +657,14 @@ impl ProductionQueue {
         let node = crate::ids::TechNodeId::from_raw(offer.node);
         let query = AffordQuery { node, unit_type: offer.kind, count: 1 };
         let purchase = Purchase { query, base: false };
-        if offer.player.is_none() || !purchase.read(step.world, crate::ids::PlayerHandle::from_u64(offer.player)) {
+        if offer.player.is_none() || !purchase.read(step.world, offer.player) {
             return None;
         }
         match ResearchAdmission(offer.node).resolve(step.world, unit) {
             Eligibility::Disallowed => return None,
             Eligibility::CheckHeroes(limit) => {
                 let heroes = Heroes(HeroTotal { living: true, orders: true });
-                if heroes.read(step.world, crate::ids::PlayerHandle::from_u64(offer.player)) >= limit {
+                if heroes.read(step.world, offer.player) >= limit {
                     return None;
                 }
             }
@@ -676,7 +676,7 @@ impl ProductionQueue {
         Change::Field(edit).apply(step.world, unit);
         let notice = ProductionNotice::new();
         HeroSlot::Reserve.apply_node(&mut step, offer.node);
-        if let Some(player) = crate::ids::PlayerHandle::from_u64(offer.player) {
+        if let Some(player) = offer.player {
             crate::cp::player_game::pay_in(step.world, player, node, offer.kind, 1.);
         }
         let node = super::tech_cases::nd(offer.node).expect("live node");

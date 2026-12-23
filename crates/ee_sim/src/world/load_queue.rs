@@ -115,12 +115,7 @@ impl OutsideWorld {
             #[cfg(not(test))]
             Self::Contacts(saved) => {
                 for &(unit, id, _) in &saved {
-                    crate::units::cu_world::clear_loaded_contacts(
-                        owner,
-                        crate::ids::UnitHandle::from_u64(unit),
-                        id,
-                        sim_world,
-                    );
+                    crate::units::cu_world::clear_loaded_contacts(owner, Some(unit), id, sim_world);
                 }
                 return Some(WorldFixup::Contacts(saved));
             }

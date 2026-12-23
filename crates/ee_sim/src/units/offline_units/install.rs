@@ -1,7 +1,6 @@
 //! Rebuild units in owner-list order, then attach the saved spatial lists. UnitId and upgrade handles
 //! are local to the destination and never cross the archive boundary.
 use super::{Row, UnitArchive, EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
-use crate::ids::PlayerHandle;
 use crate::{
     ids::{PlayerId, SavedUnitId, StatsHandle},
     units::player_objects::{UnitPtrHandle, EE_UNITS_PLAYER_UNIT_BUCKETS},
