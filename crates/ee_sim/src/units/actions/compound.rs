@@ -1,7 +1,6 @@
 //! Compound action changes. Calls that can re-enter the game operate on handles,
 //! and the next part is resolved again after every such call.
 use super::{ActionNote, ActionReads};
-#[cfg(not(test))]
 use crate::ids::UnitHandle;
 #[cfg(not(test))]
 use crate::units::rust_goal::GoalAction;
@@ -28,21 +27,18 @@ fn next_part<'a>(world: &'a crate::World, part: Option<&crate::world::Unit>) -> 
     world.units().get(part?.complex.mNextPart?)
 }
 
-fn door(world: &crate::World, gate: Option<&crate::world::Unit>, second: bool) -> u64 {
+fn door(world: &crate::World, gate: Option<&crate::world::Unit>, second: bool) -> Option<UnitHandle> {
     let first = next_part(world, gate);
-    (if second { next_part(world, first) } else { first }).map_or(0, crate::world::Unit::as_handle)
+    (if second { next_part(world, first) } else { first }).and_then(crate::world::Unit::key)
 }
 
 fn start_doors(
     sim_world: &mut crate::World,
-    select: impl Fn(bool, &crate::World) -> u64,
-    mut start: impl FnMut(u64, &mut crate::World),
+    select: impl Fn(bool, &crate::World) -> Option<UnitHandle>,
+    mut start: impl FnMut(UnitHandle, &mut crate::World),
 ) {
     for second in [false, true] {
-        let part = select(second, sim_world);
-        if part == 0 {
-            break;
-        }
+        let Some(part) = select(second, sim_world) else { break };
         start(part, sim_world);
     }
 }
@@ -184,17 +180,15 @@ impl ActionReads<'_> {
                 .inspect_target(
                     |t| {
                         t.inspect_class(|world, unit, _| {
-                            Some(world.units().handle_of_opt(unit.complex_fields().mNextPart))
+                            Some(world.units().key_of_opt(unit.complex_fields().mNextPart))
                         })
                     },
                     sim_world,
                 )
-                .unwrap_or_default();
-            if part == 0 {
-                return;
-            }
+                .flatten();
+            let Some(part) = part else { return };
             self.note(ActionNote::NextPartAction, i64::from(action), 0, sim_world);
-            live::start_action(self.owner, UnitHandle::from_u64(part), i64::from(action), sim_world);
+            live::start_action(self.owner, Some(part), i64::from(action), sim_world);
             // Starting the part can replace its link or class.
             self.host
                 .inspect_link(
@@ -213,15 +207,10 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             live::start_action(self.owner, unit, i64::from(super::ACTION_IDLE), sim_world);
-            crate::units::uck_kinds::game::current_action(
-                self.owner,
-                crate::ids::UnitHandle::opt_u64(unit),
-                false,
-                sim_world,
-            );
+            crate::units::uck_kinds::game::current_action(self.owner, unit, false, sim_world);
         }
     }
-    pub(super) fn find_healee(&mut self, sim_world: &mut crate::World) -> Option<u64> {
+    pub(super) fn find_healee(&mut self, sim_world: &mut crate::World) -> Option<Option<UnitHandle>> {
         self.note(ActionNote::FindHealee, 0, 0, sim_world);
         #[cfg(test)]
         {
@@ -236,10 +225,9 @@ impl ActionReads<'_> {
                 crate::units::uc_rest::HealingRange::FromStats,
                 sim_world,
             )
-            .map(crate::ids::UnitHandle::opt_u64)
         }
     }
-    pub(super) fn set_heal_goal(&mut self, healee: u64, queue: bool, sim_world: &mut crate::World) {
+    pub(super) fn set_heal_goal(&mut self, healee: Option<UnitHandle>, queue: bool, sim_world: &mut crate::World) {
         self.note(ActionNote::SetHealGoal, i64::from(queue), 0, sim_world);
         #[cfg(test)]
         let _ = healee;
@@ -262,17 +250,11 @@ impl ActionReads<'_> {
         {
             let storage = crate::units::rust_goal::StorageRequest::Dispatched { class: self.host.class, any }.find(
                 self.owner,
-                crate::ids::UnitHandle::opt_u64(self.host.unit),
+                self.host.unit,
                 sim_world,
             );
-            if storage != 0 {
-                let goal = crate::units::goal_calls::gather_in(
-                    self.owner,
-                    false,
-                    None,
-                    crate::ids::UnitHandle::from_u64(storage),
-                    sim_world,
-                );
+            if storage.is_some() {
+                let goal = crate::units::goal_calls::gather_in(self.owner, false, None, storage, sim_world);
                 crate::units::goals::set_goal(
                     self.host.unit,
                     Some(goal),
@@ -297,17 +279,24 @@ impl ActionReads<'_> {
                     }
                     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
                     let target = attack.target?.raw_u64();
-                    Some((id, ucn_noted::nearest_target_building(world, self.host.class, target)))
+                    Some((
+                        id,
+                        ucn_noted::nearest_target_building(
+                            world,
+                            self.host.class,
+                            crate::ids::UnitHandle::from_u64(target),
+                        ),
+                    ))
                 },
                 sim_world,
             );
             if let Some((goal, building)) = attack {
-                if building != 0 {
+                if building.is_some() {
                     crate::units::goal_obj::invoke_in(
                         self.owner,
                         goal,
                         GoalAction::SetTarget,
-                        crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(building)),
+                        crate::units::rust_goal::GoalArgs::Unit(building),
                         sim_world,
                     );
                 }
@@ -346,7 +335,7 @@ impl ActionReads<'_> {
             sim_world,
             |second, sim_world| self.host.inspect_link(|world, unit| door(world, unit, second), sim_world),
             |part, sim_world| {
-                live::start_action(self.owner, UnitHandle::from_u64(part), i64::from(action), sim_world);
+                live::start_action(self.owner, Some(part), i64::from(action), sim_world);
             },
         );
     }
@@ -363,12 +352,7 @@ impl ActionReads<'_> {
             self.host.step(
                 |mut step| {
                     if let Some(point) = step.height_point(height) {
-                        let value = ucn_noted::height_at_in(
-                            step.world,
-                            self.host.class,
-                            crate::ids::UnitHandle::opt_u64(step.handle),
-                            point,
-                        );
+                        let value = ucn_noted::height_at_in(step.world, self.host.class, step.handle, point);
                         step.finish_height(height, value);
                     }
                 },
@@ -446,19 +430,19 @@ mod tests {
             started.push(id);
             sim_world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(replacement);
         });
-        assert_eq!(started, [a.raw_u64(), c.raw_u64()]);
+        assert_eq!(started, [a, c]);
         started.clear();
         start_doors(&mut world, select, |id, sim_world| {
             started.push(id);
             sim_world.units_mut().get_mut(head).unwrap().complex.mNextPart = None;
         });
-        assert_eq!(started, [b.raw_u64()]);
+        assert_eq!(started, [b]);
         start_doors(&mut world, select, |_, _sim_world| panic!("missing gate door"));
     }
 
     #[test]
     fn kill_chain_queues_each_link_once_with_the_original_player() {
-        use crate::units::{player_lists::PlayerList, step::UnitStep};
+        use crate::units::step::UnitStep;
         let mut world = crate::World::new();
         let player = crate::ids::PlayerId::new(1).unwrap();
         let mut owner = Box::new(crate::world::Player::new());
@@ -474,10 +458,7 @@ mod tests {
         world.units_mut().get_mut(part).unwrap().complex.mNextPart = Some(tail);
         kill_chain(&mut UnitStep::for_tick(&mut world, a));
         kill_chain(&mut UnitStep::for_tick(&mut world, a));
-        assert_eq!(
-            world.player(player).unwrap().lists.as_deref().unwrap()[PlayerList::Killed],
-            [a.raw_u64(), b.raw_u64(), c.raw_u64()]
-        );
+        assert_eq!(world.player(player).unwrap().lists.as_deref().unwrap().killed, [a, b, c]);
         assert!([root, part, tail].iter().all(|&id| world.units().get(id).unwrap().rts.mIsQueuedForDelete));
     }
 

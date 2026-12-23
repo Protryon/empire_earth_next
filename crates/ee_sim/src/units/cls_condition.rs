@@ -537,7 +537,7 @@ impl TriggerRecords for Records<'_> {
             super::ucn_noted::gate_near_in(
                 &mut super::uu_cases::View(self.world),
                 source.class,
-                UnitHandle::opt_u64(source.unit),
+                source.unit,
                 passers,
                 sim_world,
             )

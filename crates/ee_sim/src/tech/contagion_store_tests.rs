@@ -438,7 +438,7 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     // unit 0x22 is gone; the second helper's calamity (index 0) too
     let mut record = crate::world::view_tests::FakeWorld::default();
     let mut player = Box::new(crate::world::Player::new());
-    player.buckets[0x11].first = u[0].raw();
+    player.buckets[0x11].first = Some(u[0]);
     player.buckets[0x11].count = 1;
     record.rts.mNumPlayers = 1;
     record.rts.mPlayers[0] = arena.update(|world| world.register_unplaced_player(player)).raw();

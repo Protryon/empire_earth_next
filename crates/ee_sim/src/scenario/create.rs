@@ -268,7 +268,7 @@ fn installed_copies(world: &crate::World, members: &[u32]) -> bool {
             || c.mIsComplex != 1
             || c.mTileSize != 1
             || class.id().index() != c.mUnitType as usize
-            || world.units().handle_of_opt(unit.unit.mComplexUnit) != unit.as_handle()
+            || world.units().key_of_opt(unit.unit.mComplexUnit) != unit.key()
             || !installed_class(world, player, class)
         {
             return false;
@@ -563,12 +563,8 @@ pub(crate) fn installed_roster(
     player: &crate::world::Player,
     count: u32,
 ) -> bool {
-    use crate::units::player_lists::PlayerList;
     let Some(pending) = player.lists.as_deref() else { return false };
-    if player.rts.mPlayerID != id.index() as u32
-        || player.group_lists.is_none()
-        || !pending[PlayerList::Pending].is_empty()
-    {
+    if player.rts.mPlayerID != id.index() as u32 || player.group_lists.is_none() || !pending.pending.is_empty() {
         return false;
     }
     // Registering a pending unit checks capitol permissions even when

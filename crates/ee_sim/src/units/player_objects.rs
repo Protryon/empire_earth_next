@@ -7,6 +7,7 @@
 
 #![allow(non_snake_case)]
 
+use crate::ids::UnitHandle;
 use crate::wide_text::WideText;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::{load_text, save_wide_text};
@@ -19,13 +20,13 @@ pub const EE_UNITS_PLAYER_AIR_TRAFFIC: usize = 4;
 pub(crate) use crate::world::unit_class_fields::define_opaque_handle as define_player_handle;
 
 define_player_handle! {
-    /// Opaque handle to a player's linked `EEUnit` (`mFirstUnit`, `mLastUnit`).
+    /// Opaque handle to the unit of an image: its handle, or its saved id while a game loads.
     UnitPtrHandle;
     /// Opaque handle to a `EEComputerPlayer`.
     ComputerPlayerHandle;
     /// Opaque handle to a human `EEPlayer`.
     HumanPlayerHandle;
-    /// Opaque handle to an `RTSUnit` (`mViewedUnit`, `mSelectedViewedUnit`).
+    /// Opaque handle to the unit of an off-map record: its handle, or its saved id while a game loads.
     RtsUnitHandle;
     /// Opaque handle to the player's `mUnitClassUpgrades` array.
     UnitClassUpgradesHandle;
@@ -79,8 +80,8 @@ impl CivilizationFile {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EeUnitsPlayerObjects {
     /// its units, linked through `RTSUnit::mNext` (`RTSPlayer::RemoveKilledUnits` fixes both ends)
-    pub mFirstUnit: UnitPtrHandle,
-    pub mLastUnit: UnitPtrHandle,
+    pub mFirstUnit: Option<UnitHandle>,
+    pub mLastUnit: Option<UnitHandle>,
     /// the saved (hot-key) groups, indexed by a byte
     pub mGroups: [Option<crate::ids::GroupId>; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
     /// non-null for a computer player (its `EEComputerPlayer`), for a human player (itself; player/tech round 9:
@@ -97,8 +98,8 @@ pub struct EeUnitsPlayerObjects {
     /// its tech tree
     pub mTechnologies: Option<crate::ids::TechTreeId>,
     /// the unit the interface views, and the selected one (referenced)
-    pub mViewedUnit: RtsUnitHandle,
-    pub mSelectedViewedUnit: RtsUnitHandle,
+    pub mViewedUnit: Option<UnitHandle>,
+    pub mSelectedViewedUnit: Option<UnitHandle>,
     /// the player's colour (saved; `SetColor`), and its shade (0.6 of it): `GEColor`s, (1, 1, 1) as constructed
     pub mColor: GeColor,
     pub mShadeColor: GeColor,
@@ -114,8 +115,8 @@ impl Default for EeUnitsPlayerObjects {
     /// every handle null, the colours white (the constructors' state before `Reset`)
     fn default() -> Self {
         EeUnitsPlayerObjects {
-            mFirstUnit: UnitPtrHandle::NONE,
-            mLastUnit: UnitPtrHandle::NONE,
+            mFirstUnit: None,
+            mLastUnit: None,
             mGroups: [None; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
             mComputerPlayer: ComputerPlayerHandle::NONE,
             mHumanPlayer: HumanPlayerHandle::NONE,
@@ -124,8 +125,8 @@ impl Default for EeUnitsPlayerObjects {
             mHealedUnitSet: None,
             mAirTraffic: [None; EE_UNITS_PLAYER_AIR_TRAFFIC],
             mTechnologies: None,
-            mViewedUnit: RtsUnitHandle::NONE,
-            mSelectedViewedUnit: RtsUnitHandle::NONE,
+            mViewedUnit: None,
+            mSelectedViewedUnit: None,
             mColor: WHITE,
             mShadeColor: WHITE,
             upgrades: Vec::new(),
@@ -159,7 +160,7 @@ impl Default for EeUnitsPlayerNames {
 /// `RTSUnitBucket`: the first unit of the bucket's chain and its count.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRtsUnitBucket {
-    pub first: usize,
+    pub first: Option<UnitHandle>,
     pub count: u32,
 }
 
@@ -353,7 +354,7 @@ mod tests {
         let o = EeUnitsPlayerObjects::default();
         assert_eq!(o.mColor, WHITE);
         assert_eq!(o.mShadeColor, WHITE);
-        assert!(o.mFirstUnit.is_null());
+        assert!(o.mFirstUnit.is_none());
         assert!(o.mComputerPlayer.is_null());
     }
 }

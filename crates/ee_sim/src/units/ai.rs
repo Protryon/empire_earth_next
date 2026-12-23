@@ -427,7 +427,7 @@ impl Effect {
     pub(super) fn deliver(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<crate::ids::UnitHandle>,
         sim_world: &mut crate::World,
     ) -> Option<Answer> {
         match self {
@@ -437,12 +437,7 @@ impl Effect {
                 return Some(Answer { trigger, event });
             }
             Effect::Start(action) => {
-                crate::units::uai_fwd_view::start_action(
-                    owner,
-                    crate::ids::UnitHandle::from_u64(unit),
-                    i64::from(action),
-                    sim_world,
-                );
+                crate::units::uai_fwd_view::start_action(owner, unit, i64::from(action), sim_world);
             }
             Effect::Changed(change) => change.deliver(owner, sim_world),
             Effect::DropGoals => {
@@ -451,7 +446,7 @@ impl Effect {
             Effect::Camouflage(action) => {
                 crate::units::cu_misc::update_camouflage(
                     &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    crate::ids::UnitHandle::from_u64(unit),
+                    unit,
                     crate::units::cu_misc::CamouflageCommand::Script(action),
                     sim_world,
                 );

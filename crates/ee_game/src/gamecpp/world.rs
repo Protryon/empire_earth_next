@@ -164,13 +164,13 @@ fn progress(step: usize) {
 /// The queued placements' units dereferenced and the queue emptied.
 fn drop_queued(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut ee_sim::World) {
     for (u, _) in ee_sim::units::placement::take_queued(sim_world) {
-        super::unit_dereference(owner, u as P, sim_world);
+        super::unit_dereference(owner, u.raw(), sim_world);
     }
 }
 
 /// Give the player's units their models.
 fn install_unit_models(owner: &crate::sim_world::WorldCell, player: P, sim_world: &mut ee_sim::World) {
-    let mut unit = super::records::with_player(player, |p| p.objects.mFirstUnit, sim_world).raw();
+    let mut unit = super::records::with_player(player, |p| UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world);
     while let Some(handle) = UnitHandle::from_raw(unit) {
         ee_sim::units::unit_calls::game::restore_model(owner, handle, sim_world);
         unit = crate::gamecpp::records::unit_next(unit, sim_world);
@@ -255,7 +255,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         let world = &mut *sim_world;
         ee_sim::units::ffi::set_clearing_in(world, true)
     };
-    if !ee_base::util::system::shutdown_in_progress() && map(sim_world) != 0 {
+    if !sim_world.shared.shutting_down() && map(sim_world) != 0 {
         super::world_stats::record_statistics(w, sim_world);
         super::picker::reset(owner);
     }
@@ -556,7 +556,7 @@ pub(crate) fn publish_departure(
     sim_world: &mut ee_sim::World,
 ) {
     mark_options_out(id, sim_world);
-    notify_departure(owner, player.raw() as P, sim_world);
+    notify_departure(owner, player.raw(), sim_world);
 }
 
 fn notify_departure(owner: &crate::sim_world::WorldCell, pl: P, sim_world: &mut ee_sim::World) {
@@ -836,9 +836,10 @@ pub(crate) fn start_game(
                             super::app_direct::mesh_reference_tile(sim_world, x, y, true);
                             for p in 1..num_players(sim_world) {
                                 use ee_sim::units::tile_sight_host as ts;
-                                let pl = player(p, sim_world) as u64;
-                                ts::player_sight_in(owner, pl, tile as u64, [x, y], false, true, sim_world);
-                                ts::player_sight_in(owner, pl, tile as u64, [x, y], false, false, sim_world);
+                                let pl = PlayerHandle::from_raw(player(p, sim_world));
+                                let tile = ee_sim::ids::TileHandle::from_raw(tile);
+                                ts::player_sight_in(owner, pl, tile, [x, y], false, true, sim_world);
+                                ts::player_sight_in(owner, pl, tile, [x, y], false, false, sim_world);
                             }
                             x += 1;
                         }
@@ -1056,7 +1057,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
             && (super::records::player_rts(pl, sim_world).mPlayerID as i64)
                 < map_players(sim_world.staged_game.fields.mMap as P, sim_world)
         {
-            ee_sim::units::tile_sight_host::fog_seen_in(owner, pl as u64, sim_world);
+            ee_sim::units::tile_sight_host::fog_seen_in(owner, PlayerHandle::from_raw(pl), sim_world);
         }
         #[cfg(not(test))]
         startup.apply_saved(owner, sim_world.world_record.mLoadingSavedGame, sim_world);
@@ -1345,7 +1346,7 @@ mod tests {
                 model_tree::ModelTree,
             },
             ids::{ClassId, PlayerId},
-            units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
+            units::kinds::EE_OBJECT_COMPLEX_UNIT,
             world::{unit_class_fields::GraphicObjectHandle, Player, Unit, UnitClass, UnitClassUpgrade},
         };
         const FOUNDATION_1: usize = 0x136;
@@ -1401,7 +1402,7 @@ mod tests {
             for pair in units.windows(2) {
                 world.units_mut().get_mut(pair[0].0).unwrap().rts.mNext = Some(pair[1].0);
             }
-            world.player_mut(seat).unwrap().objects.mFirstUnit = UnitPtrHandle::from_raw(units[0].1 as usize);
+            world.player_mut(seat).unwrap().objects.mFirstUnit = UnitHandle::from_u64(units[0].1);
 
             let start = world.player_handle(seat);
             install_unit_models(owner, start as P, world);

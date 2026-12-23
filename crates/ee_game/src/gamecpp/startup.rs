@@ -20,7 +20,7 @@ use std::ffi::CStr;
 
 use ee_base::math::types::GeRectangle;
 use ee_base::util::fp;
-use ee_base::util::system::register_shutdown;
+use ee_base::util::system::Shutdown;
 use ee_data::tables::{
     linked, DbAiTargeting, DbColor, DbGameVariant, DbStartingResources, DbTerrainType, DbToHit, DbUnitBehavior,
     DbUpgrade, EeDataCpBehavior, EeDataWorldEntry, SimulationData,
@@ -246,25 +246,30 @@ fn stop_physics_timer(owner: &crate::sim_world::WorldCell) {
 /// network, database, game objects and user interface initialised; false (after a message box) when the sound fails.
 pub(super) fn initialize_services(
     claim: Option<super::entry::InstanceClaim>,
+    shutdown: &mut Shutdown,
     net_handle: ee_net::runtime::NetHandle,
     cell: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::GameSession,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    register_shutdown(move |_| super::entry::release_instance(claim));
+    // each system's end is on the list before its start, so it also runs after a start that fails halfway
+    shutdown.register(move || super::entry::release_instance(claim));
+    shutdown.register(ee_base::ts::shutdown);
     ee_base::ts::initialize();
     fp::round_to_nearest();
+    shutdown.register(ee_base::time::system_shutdown);
     ee_base::time::system_initialize();
     fp::round_to_nearest();
     let initialized = initialize_display(cell, sim_world);
     if initialized {
-        initialize_graphics(cell, sim_world);
+        initialize_graphics(cell, shutdown, sim_world);
         fp::round_to_nearest();
         // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
         let key_names = Some(100);
+        shutdown.register(ee_base::input::system::shutdown);
         ee_base::input::system::initialize(super::game_window().is_some(), key_names, 250);
         fp::round_to_nearest();
-        if !ee_gamecpp_startup_sounds(cell) {
+        if !ee_gamecpp_startup_sounds(cell, shutdown) {
             super::window_os_op(0);
             let message = super::OwnedPtr::new(super::str_new(), super::str_free);
             let title = super::OwnedPtr::new(super::str_new(), super::str_free);
@@ -274,12 +279,13 @@ pub(super) fn initialize_services(
             return false;
         }
         fp::round_to_nearest();
+        shutdown.register(ee_net::net::protocol::shutdown);
         super::entry::ee_gamecpp_entry_initialize_network(net_handle.clone(), cell);
         crate::iced_ui::start_lobby_service(&net_handle, cell.build_identity());
         fp::round_to_nearest();
-        load_database(cell, &session.shared, sim_world);
+        load_database(cell, &session.shared, shutdown, sim_world);
         fp::round_to_nearest();
-        let generators = create_game_objects(cell, session, sim_world);
+        let generators = create_game_objects(cell, session, shutdown, sim_world);
         fp::round_to_nearest();
         super::app_direct_ops::new_user_interface(cell, generators, &session.shared);
         verify(crate::ui_runtime::ui_objects::ui().is_some(), 853);
@@ -289,7 +295,11 @@ pub(super) fn initialize_services(
 
 /// EEInitializeGraphics: the screen at 640x480, the render states, the render
 /// objects and the layout font measurements. Register graphics shutdown.
-fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+fn initialize_graphics(
+    world_cell: &'static crate::sim_world::WorldCell,
+    shutdown: &mut Shutdown,
+    sim_world: &mut ee_sim::World,
+) {
     let graphics = world_cell.graphics();
     super::preferences::log_texture_resolution(super::records::with_settings(|s| s.mTextureResolution));
     set_video_mode(&graphics, [640, 480], sim_world);
@@ -300,7 +310,7 @@ fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, sim_wor
     // the game's render objects (rts render_objects.rs: only the terrain's has state)
     crate::rts::render_objects::new_terrain();
     HEIGHTS.get_or_init(|| LayoutHeights::measure(platform_cell_height));
-    register_shutdown(move |_| world_cell.command(|world| shutdown_graphics(&graphics, world)));
+    shutdown.register(move || world_cell.command(|world| shutdown_graphics(&graphics, world)));
 }
 
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
@@ -456,7 +466,11 @@ pub(crate) fn set_game_view(camera: &ee_render::camera::GameCamera, input: GeRec
 
 /// EEInitializeThreads: the music manager, graphics, data preloading and physics threads; their
 /// shutdown registered.
-pub fn start_workers(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+pub fn start_workers(
+    owner: &'static crate::sim_world::WorldCell,
+    shutdown: &mut Shutdown,
+    sim_world: &mut ee_sim::World,
+) {
     let shared = sim_world.shared.clone();
     super::music_io::create(owner);
     super::app_direct_ops::new_graphics(owner, &shared);
@@ -470,7 +484,7 @@ pub fn start_workers(owner: &'static crate::sim_world::WorldCell, sim_world: &mu
     sim_world.publish_clock();
     physics.rts.mStartThreadMainLoop.get().expect("physics start event").set();
     let preload = owner.preload.clone();
-    register_shutdown(move |_| shut_down_workers(owner, &preload, physics));
+    shutdown.register(move || shut_down_workers(owner, &preload, physics));
     crate::sim_world::set_enforce_guard(owner, true);
 }
 
@@ -541,8 +555,12 @@ pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut Releas
 }
 
 /// EEInitializePart2: the game threads and the saved game's persistent sections.
-pub fn initialize_runtime(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    start_workers(owner, sim_world);
+pub fn initialize_runtime(
+    owner: &'static crate::sim_world::WorldCell,
+    shutdown: &mut Shutdown,
+    sim_world: &mut ee_sim::World,
+) {
+    start_workers(owner, shutdown, sim_world);
     fp::round_to_nearest();
 }
 
@@ -754,9 +772,10 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
 /// if the sound engine fails. Out of line: the legacy harness's audio guard and result observer name it
 /// (tools/harness/game_session.py, exe_boot.c --audio-entry).
 #[inline(never)]
-pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
+pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell, shutdown: &mut Shutdown) -> bool {
     use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
     use ee_audio::sound::mixerobj::{self, MixerId};
+    shutdown.register(mixerobj::delete_all);
     if mixerobj::initialize().is_err() {
         return false;
     }
@@ -801,7 +820,7 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     }
     let _ = sm.set_latency(200);
     let voices = cell.voices.clone();
-    register_shutdown(move |_| delete_sound_manager(&voices));
+    shutdown.register(move || delete_sound_manager(&voices));
     true
 }
 
@@ -1082,6 +1101,7 @@ fn sort_effect_media(session: &ee_sim::world::game_hooks::SharedWorld, handles: 
 fn load_database(
     cell: &'static crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
+    shutdown: &mut Shutdown,
     sim_world: &mut ee_sim::World,
 ) {
     let publish_data = |sim_world: &mut ee_sim::World| {
@@ -1210,7 +1230,7 @@ fn load_database(
     allocate_pools();
     super::db_text::ee_gamecpp_db_dump_rules();
     let environment = shared.environment.clone();
-    register_shutdown(move |_| cell.command(|sim_world| delete_database(cell, &environment, sim_world)));
+    shutdown.register(move || cell.command(|sim_world| delete_database(cell, &environment, sim_world)));
 }
 
 /// `IDS_CIVILIZATIONS`, `kSoundHotKeyAlarm` (Empire Earth.cpp static_asserts them).
@@ -1227,6 +1247,7 @@ pub fn allocate_pools() {
 pub fn create_game_objects(
     cell: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::GameSession,
+    shutdown: &mut Shutdown,
     sim_world: &mut ee_sim::World,
 ) -> ee_sim::rmap::object::GeneratorCatalog {
     let generators = super::rmap_host::discover_generators();
@@ -1250,7 +1271,7 @@ pub fn create_game_objects(
     }));
     cell.cheats.initialize();
     *cell.game_timer.lock().unwrap() = Some(std::sync::Arc::new(ee_base::time::Timer::new()));
-    register_shutdown(move |_| cell.command(|sim_world| delete_game_objects(cell, sim_world)));
+    shutdown.register(move || cell.command(|sim_world| delete_game_objects(cell, sim_world)));
     generators
 }
 

@@ -154,11 +154,17 @@ fn cargo_adjustment_uses_current_fortress_owner_and_passenger_class() {
     let mut cargo = Box::new(Unit::new(true));
     cargo.unit.mUnitClass = Some(ClassId::new(2));
     let (_, cargo) = world.units_mut().insert(cargo, true);
-    assert_eq!(adjust_population(&mut world, carrier, cargo, false), Some(()));
+    assert_eq!(
+        adjust_population(&mut world, UnitHandle::from_u64(carrier), UnitHandle::from_u64(cargo), false),
+        Some(())
+    );
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 9);
-    assert_eq!(adjust_population(&mut world, carrier, cargo, true), Some(()));
+    assert_eq!(
+        adjust_population(&mut world, UnitHandle::from_u64(carrier), UnitHandle::from_u64(cargo), true),
+        Some(())
+    );
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(ClassId::new(2));
-    assert_eq!(adjust_population(&mut world, carrier, cargo, true), None);
+    assert_eq!(adjust_population(&mut world, UnitHandle::from_u64(carrier), UnitHandle::from_u64(cargo), true), None);
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
 }
 
@@ -253,15 +259,15 @@ fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release(
 fn region_removal_follows_the_live_placement_after_tile_release() {
     let mut world = crate::World::new();
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    assert_eq!(remaining_region(&world, unit), None);
+    assert_eq!(remaining_region(&world, UnitHandle::from_u64(unit)), None);
     world.units_mut().get_mut(key).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
-    assert_eq!(remaining_region(&world, unit), Some(None));
+    assert_eq!(remaining_region(&world, UnitHandle::from_u64(unit)), Some(None));
     let class = crate::ids::ClassId::new(1);
     let handle = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(class);
-    assert_eq!(remaining_region(&world, unit), Some(Some(handle)));
+    assert_eq!(remaining_region(&world, UnitHandle::from_u64(unit)), Some(Some(handle)));
     world.units_mut().remove(key);
-    assert_eq!(remaining_region(&world, unit), None);
+    assert_eq!(remaining_region(&world, UnitHandle::from_u64(unit)), None);
 }
 
 #[test]
@@ -280,9 +286,9 @@ fn an_open_gate_excludes_the_head_but_keeps_the_side_targetable() {
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mComplexUnit = Some(tail);
     unit.complex.mPreviousPart = Some(head);
-    assert!(part_left_out_in(&world, Some(class), first));
-    assert!(!part_left_out_in(&world, Some(class), last));
-    assert!(!part_left_out_in(&world, None, first));
+    assert!(part_left_out_in(&world, Some(class), UnitHandle::from_u64(first)));
+    assert!(!part_left_out_in(&world, Some(class), UnitHandle::from_u64(last)));
+    assert!(!part_left_out_in(&world, None, UnitHandle::from_u64(first)));
 }
 
 #[test]
@@ -292,10 +298,10 @@ fn wall_placement_uses_the_player_gameplay_id_and_missing_player_fallback() {
     player.rts.mPlayerID = 7;
     let handle = world.name_player(&mut player);
     world.set_player(crate::ids::PlayerId::new(2).unwrap(), player);
-    assert_eq!(CreationPlayer::Handle(handle.raw_u64()).resolve(&world, 0), Some(7));
-    assert_eq!(CreationPlayer::Handle(0).resolve(&world, 0), Some(0));
-    assert_eq!(CreationPlayer::Producer.resolve(&world, 0), None);
-    assert_eq!(CreationPlayer::Explicit(-1).resolve(&world, 0), Some(-1));
+    assert_eq!(CreationPlayer::Handle(Some(handle)).resolve(&world, None), Some(7));
+    assert_eq!(CreationPlayer::Handle(None).resolve(&world, None), Some(0));
+    assert_eq!(CreationPlayer::Producer.resolve(&world, None), None);
+    assert_eq!(CreationPlayer::Explicit(-1).resolve(&world, None), Some(-1));
 }
 
 #[test]
@@ -305,7 +311,7 @@ fn unit_sound_snapshots_tile_or_model_and_defers_priest_visibility() {
     part.rts.mTileX = 4;
     part.rts.mTileY = 5;
     let (id, unit) = w.units_mut().insert(part, false);
-    let simple = SpatialSound::read(&w, unit, DispatchClass::Own);
+    let simple = SpatialSound::read(&w, UnitHandle::from_u64(unit), DispatchClass::Own);
     assert_eq!(simple.point, [4., 5., 0.]);
     assert!(simple.motion.is_none());
     assert!(simple.visibility.is_none());
@@ -317,11 +323,11 @@ fn unit_sound_snapshots_tile_or_model_and_defers_priest_visibility() {
     model.complex.mVelocity = 3.;
     let (linked, handle) = w.units_mut().insert(model, true);
     w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(linked);
-    assert!(SpatialSound::for_kind(&w, unit, SoundKind::HelicopterPriest).visibility.is_none());
-    assert_eq!(SpatialSound::for_kind(&w, unit, SoundKind::LandPriest).visibility, Some(handle));
+    assert!(SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::HelicopterPriest).visibility.is_none());
+    assert_eq!(SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::LandPriest).visibility, Some(handle));
     w.units_mut().get_mut(id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_raw(1);
-    let priest = SpatialSound::for_kind(&w, unit, SoundKind::HelicopterPriest);
-    let air = SpatialSound::for_kind(&w, unit, SoundKind::Air);
+    let priest = SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::HelicopterPriest);
+    let air = SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::Air);
     w.units_mut().remove(linked);
     assert_eq!(priest.point, [4.25, 5.75, 8.]);
     assert_eq!(priest.visibility, Some(handle));
@@ -348,9 +354,9 @@ fn a_disaster_centres_the_footprint_at_the_requested_height() {
 #[test]
 fn gaia_placement_requires_the_player_and_uses_its_gameplay_id() {
     let mut world = crate::World::new();
-    assert_eq!(CreationPlayer::Gaia.resolve(&world, 0), None);
+    assert_eq!(CreationPlayer::Gaia.resolve(&world, None), None);
     let mut gaia = Box::new(crate::world::Player::new());
     gaia.rts.mPlayerID = 23;
     world.set_player(crate::ids::PlayerId::from_index(0).unwrap(), gaia);
-    assert_eq!(CreationPlayer::Gaia.resolve(&world, 0), Some(23));
+    assert_eq!(CreationPlayer::Gaia.resolve(&world, None), Some(23));
 }

@@ -395,7 +395,7 @@ pub fn update_orbitals<H: UcHost + ?Sized>(h: &mut H, unit: impl Into<UnitRef>, 
 pub fn base_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, add: bool) {
     let tile = h.unit_tile(unit);
     if tile != 0 {
-        h.tile_membership(tile, UnitHandle::opt_u64(unit), add);
+        h.tile_membership(tile, unit, add);
     }
 }
 
@@ -508,7 +508,7 @@ pub(super) fn linked_parts(
     unit: Option<UnitHandle>,
 ) -> impl Iterator<Item = &crate::world::Unit> {
     let units = world.units();
-    let mut head = super::rec::UnitKey::ComplexOf(UnitHandle::opt_u64(unit)).resolve(world).map(|(_, part)| part);
+    let mut head = super::rec::UnitKey::ComplexOf(unit).resolve(world).map(|(_, part)| part);
     while let Some(previous) = head.and_then(|p| p.complex.mPreviousPart).and_then(|id| units.get(id)) {
         head = Some(previous);
     }
@@ -827,13 +827,7 @@ pub mod game {
         }
         fn surrounding_tiles(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> Vec<[i32; 2]> {
             let mut tiles = Vec::new();
-            crate::units::ucn_noted::surrounding_tiles_in(
-                self.0,
-                (class, UnitHandle::opt_u64(unit)),
-                &mut tiles,
-                1,
-                false,
-            );
+            crate::units::ucn_noted::surrounding_tiles_in(self.0, (class, unit), &mut tiles, 1, false);
             tiles
         }
     }

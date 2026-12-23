@@ -989,7 +989,7 @@ fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee
         if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
             let staged = &mut sim_world.staged_game;
             staged.closed.push(player);
-            let retained: Vec<_> = staged.players.iter().flatten().map(|p| p.raw_u64()).collect();
+            let retained: Vec<_> = staged.players.iter().flatten().copied().collect();
             ee_sim::units::player_rest::remove_ally(sim_world, &retained, player);
         }
         let options = crate::gamecpp::records::state_options_ptr();

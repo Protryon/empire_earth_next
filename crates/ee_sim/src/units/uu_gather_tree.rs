@@ -303,7 +303,7 @@ pub(crate) mod game {
             crate::units::ucn_noted::has_gather_point(
                 self.owner,
                 crate::units::unit_queries::UnitQueries { class: probe.class, unit },
-                UnitHandle::opt_u64(probe.tree),
+                probe.tree,
                 sim_world,
             )
         }

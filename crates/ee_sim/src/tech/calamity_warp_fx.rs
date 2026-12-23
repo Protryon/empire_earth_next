@@ -90,7 +90,7 @@ impl Visual {
         match self {
             Self::Launch { caster, target } => {
                 rec::unit_in(world, caster)?;
-                let Some((id, unit)) = UnitKey::ComplexOf(UnitHandle::opt_u64(target)).resolve(world) else {
+                let Some((id, unit)) = UnitKey::ComplexOf(target).resolve(world) else {
                     return Some(Effect::Complete(0));
                 };
                 Some(Effect::Resolve(caster, Pose::read(world, id, unit, None)))
@@ -308,31 +308,28 @@ mod tests {
         let arrival_pose = |at| scene.store.inspect(|w| Pose::read(w, id, w.units().get(id).unwrap(), Some(at)));
         let color = || scene.store.inspect(|world| world.units().get(id).unwrap().complex.mColor);
         let status = |target, due| scene.store.inspect(|w| super::status(w, target, due));
-        assert!(matches!(status(UnitKey::ComplexOf(target.raw_u64()), false), Status::Alive));
+        assert!(matches!(status(UnitKey::ComplexOf(Some(target)), false), Status::Alive));
         let mut missing = links;
         missing.mCasterUnit = None;
         assert_eq!(scene.store.update(|sim_world| launch(&scene, &missing, &class, sim_world)), None);
         missing.mCasterUnit = links.mCasterUnit;
         missing.mTargetUnit = None;
         assert_eq!(scene.store.update(|sim_world| launch(&scene, &missing, &class, sim_world)), Some(0));
-        assert!(matches!(status(UnitKey::ComplexOf(0), true), Status::Dead));
+        assert!(matches!(status(UnitKey::ComplexOf(None), true), Status::Dead));
         crate::app::capture::tests::recorded_on("warp", scene.store.shared().recording.clone(), |_| {
             let mut head = CalamityHead::empty();
             head.links = links;
             let mut step =
                 super::super::calamity_record::UnitSpell::read(&scene, class, CastHandle::fixture(1), &head, true);
             assert_eq!(scene.store.update(|sim_world| launch(&scene, &links, &class, sim_world)), Some(1));
-            let Status::Tint(pose) = status(UnitKey::ComplexOf(target.raw_u64()), true) else {
-                panic!("live tint target")
-            };
+            let Status::Tint(pose) = status(UnitKey::ComplexOf(Some(target)), true) else { panic!("live tint target") };
             assert_eq!(scene.store.update(|sim_world| tint(&scene, pose, &class, sim_world)), Some(2));
             assert!(scene.store.inspect(|world| world.units().get(id).unwrap().complex.mIsTinted));
             scene.store.update(|sim_world| super::super::calamity_warp::observed_blink(&mut step, sim_world));
             assert_eq!(color(), GeColor { red: 0.484375, green: 0., blue: 0.734375 });
             scene.store.update(|sim_world| super::super::calamity_warp::observed_blink(&mut step, sim_world));
             assert_eq!(color(), GeColor::default());
-            let pose =
-                scene.store.inspect(|w| departure_pose(w, UnitKey::ComplexOf(target.raw_u64()), &class)).unwrap();
+            let pose = scene.store.inspect(|w| departure_pose(w, UnitKey::ComplexOf(Some(target)), &class)).unwrap();
             (&scene as &dyn GameWorld).update(|sim_world| away(&scene, pose, &class, sim_world));
             assert_eq!(
                 {

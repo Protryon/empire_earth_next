@@ -103,14 +103,26 @@ impl MapHost for Mock {
     }
 }
 impl map::SightMap for Mock {
-    fn next_water(&mut self, scan: &mut map::SightScan, _sim_world: &crate::World) -> Option<(u64, [i32; 2])> {
+    fn next_water(
+        &mut self,
+        scan: &mut map::SightScan,
+        _sim_world: &crate::World,
+    ) -> Option<(Option<crate::ids::TileHandle>, [i32; 2])> {
         scan.prepare(|_, _, _| (!self.disabled).then(|| (self.sees, self.near.clone())))?;
         scan.next_water(|[x, y]| {
-            (self.valid_tile(x as u32, y as u32) && self.water[Self::t(x, y)]).then(|| Self::t(x, y) as u64)
+            (self.valid_tile(x as u32, y as u32) && self.water[Self::t(x, y)])
+                .then(|| crate::ids::TileHandle::from_raw(Self::t(x, y)))
         })
     }
-    fn sight_at(&mut self, tile: u64, [x, y]: [i32; 2], add: bool, shared: bool, _sim_world: &mut crate::World) {
-        assert_eq!(tile, Self::t(x, y) as u64);
+    fn sight_at(
+        &mut self,
+        tile: Option<crate::ids::TileHandle>,
+        [x, y]: [i32; 2],
+        add: bool,
+        shared: bool,
+        _sim_world: &mut crate::World,
+    ) {
+        assert_eq!(tile, crate::ids::TileHandle::from_raw(Self::t(x, y)));
         if let Some([tx, ty]) = self.dry_after_sight.take() {
             self.water[Self::t(tx, ty)] = false;
             self.sees = false;

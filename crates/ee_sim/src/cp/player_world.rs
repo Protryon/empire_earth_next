@@ -35,7 +35,7 @@ pub(crate) fn start_action(
         action as i32 as i64,
         sim_world,
     );
-    crate::units::uck_kinds::game::current_action(owner, unit.raw_u64(), false, sim_world);
+    crate::units::uck_kinds::game::current_action(owner, Some(unit), false, sim_world);
 }
 
 use super::Owner;

@@ -72,14 +72,14 @@ impl UnitsById {
 /// may fall back to the plain-state store. A retained ID never does.
 #[derive(Clone, Copy)]
 pub enum UnitKey {
-    Handle(u64),
+    Handle(Option<UnitHandle>),
     /// Published player slot and hash bucket, including staged reloads.
     PlayerBucket(u32),
     /// Resolve the parent and follow its generational link in the same arena.
-    ComplexOf(u64),
+    ComplexOf(Option<UnitHandle>),
     /// Resolve a passenger in the carrier's current cargo list, including holes.
     Cargo {
-        carrier: u64,
+        carrier: Option<UnitHandle>,
         index: usize,
     },
     /// A building image points to its source unit through the image arena.
@@ -90,19 +90,19 @@ pub enum UnitKey {
 
 impl From<u64> for UnitKey {
     fn from(handle: u64) -> Self {
-        Self::Handle(handle)
+        Self::Handle(UnitHandle::from_u64(handle))
     }
 }
 
 impl From<UnitHandle> for UnitKey {
     fn from(handle: UnitHandle) -> Self {
-        Self::Handle(handle.raw_u64())
+        Self::Handle(Some(handle))
     }
 }
 
 impl From<Option<UnitHandle>> for UnitKey {
     fn from(handle: Option<UnitHandle>) -> Self {
-        Self::Handle(UnitHandle::opt_u64(handle))
+        Self::Handle(handle)
     }
 }
 
@@ -117,25 +117,25 @@ impl From<UnitId> for UnitKey {
 /// a callback. A bare handle converts to a reference that is searched for at each use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnitRef {
-    pub handle: u64,
+    pub handle: Option<UnitHandle>,
     pub id: Option<UnitId>,
 }
 
 impl From<u64> for UnitRef {
     fn from(handle: u64) -> Self {
-        Self { handle, id: None }
+        UnitHandle::from_u64(handle).into()
     }
 }
 
 impl From<UnitHandle> for UnitRef {
     fn from(handle: UnitHandle) -> Self {
-        Self::from(handle.raw_u64())
+        Some(handle).into()
     }
 }
 
 impl From<Option<UnitHandle>> for UnitRef {
     fn from(handle: Option<UnitHandle>) -> Self {
-        UnitHandle::opt_u64(handle).into()
+        Self { handle, id: None }
     }
 }
 
@@ -926,6 +926,12 @@ impl Units {
         self.arena.get(id).map(UnitEntry::handle)
     }
 
+    /// The handle of a unit named by a link that may be empty or stale.
+    #[inline]
+    pub fn key_of_opt(&self, id: Option<UnitId>) -> Option<UnitHandle> {
+        self.key_of(id?)
+    }
+
     /// Returns the transitional `u64` unit handle for `id`, or `0` when `None` or absent.
     #[inline]
     pub fn handle_of_opt(&self, id: Option<UnitId>) -> u64 {
@@ -1090,6 +1096,7 @@ mod tests {
         let mut vehicle = Box::new(Unit::new(true));
         vehicle.complex.mCargo = vec![None, Some(id)];
         let (_, carrier) = world.units_mut().insert(vehicle, false);
+        let carrier = UnitHandle::from_u64(carrier);
         let key = UnitKey::Cargo { carrier, index: 1 };
         assert_eq!(key.resolve(&world).unwrap().0, id);
         for index in [0, 2] {
@@ -1105,13 +1112,13 @@ mod tests {
         let mut units = Units::default();
         let (id, handle) = units.insert(Box::new(Unit::new(true)), false);
         let (_, other) = units.insert(Box::new(Unit::new(true)), false);
-        let resolved = UnitRef { handle, id: Some(id) };
+        let resolved = UnitRef { handle: UnitHandle::from_u64(handle), id: Some(id) };
         assert_eq!((resolved.id_in(&units), UnitRef::from(handle).id_in(&units)), (Some(id), Some(id)));
         units.remove(id);
         units.insert(Box::new(Unit::new(true)), false);
         assert!(resolved.get_in(&units).is_none());
         // The id decides, even when the handle names a live unit.
-        assert!(UnitRef { handle: other, id: Some(id) }.get_in(&units).is_none());
+        assert!(UnitRef { handle: UnitHandle::from_u64(other), id: Some(id) }.get_in(&units).is_none());
         assert!(UnitRef::from(other).get_in(&units).is_some());
     }
 

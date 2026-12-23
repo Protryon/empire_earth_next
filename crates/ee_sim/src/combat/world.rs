@@ -7,12 +7,12 @@ use crate::combat::captured::CaptureBytes;
 use crate::combat::ceil;
 #[cfg(test)]
 use crate::ids::PlayerHandle;
-use crate::ids::{AreaHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, MapHandle, UnitClassHandle, UnitHandle};
 use ee_data::mod_events::SimEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AttackPath {
-    pub map: u64,
+    pub map: Option<MapHandle>,
     pub from: (i32, i32),
     pub to: (i32, i32),
     pub window: EePathWindow,
@@ -564,7 +564,7 @@ impl Approach {
             return Self::Contained;
         }
         let sight = crate::world::UnitView::from_world_handle(world, unit).map_or(0., |u| sight_range(world, &u));
-        let (map, map_size) = world.map().map(|m| (m.as_handle(), m.size() as i32)).unwrap_or_default();
+        let (map, map_size) = world.map().map(|m| (m.key(), m.size() as i32)).unwrap_or_default();
         Self::search(from, to, range, sight, map, map_size)
     }
 
@@ -592,7 +592,7 @@ impl Approach {
         if h.has_container(unit) || h.has_container(target) {
             return Self::Contained;
         }
-        Self::search(from, to, range, h.line_of_sight(sim_world, unit), 0, h.map_size())
+        Self::search(from, to, range, h.line_of_sight(sim_world, unit), None, h.map_size())
     }
     fn squared_range(range: f32) -> f32 {
         let squared = range * range;
@@ -602,7 +602,7 @@ impl Approach {
             squared
         }
     }
-    fn search(from: (i32, i32), to: (i32, i32), range: f32, sight: f32, map: u64, map_size: i32) -> Self {
+    fn search(from: (i32, i32), to: (i32, i32), range: f32, sight: f32, map: Option<MapHandle>, map_size: i32) -> Self {
         // the bounds: Set(from), Extend(to)
         let (mut left, mut right) = (from.0.min(to.0), from.0.max(to.0));
         let (mut top, mut bottom) = (from.1.min(to.1), from.1.max(to.1));
@@ -692,7 +692,7 @@ impl AttackSearch {
             crate::astar::pm_entry::find_path_visited(
                 owner,
                 Some(unit),
-                path.map,
+                MapHandle::opt_u64(path.map),
                 path.from,
                 path.to,
                 path.window,
@@ -1056,7 +1056,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         crate::units::ucs_shots::launch_stored(
             &mut crate::units::uc_body::game::Game::for_owner(self.action_session()),
             self.combat_class(),
-            UnitHandle::opt_u64(unit),
+            unit,
             sim_world,
         );
     }

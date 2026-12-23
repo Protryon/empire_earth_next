@@ -311,7 +311,7 @@ impl Finishing {
             }
         }
         if self.task.acknowledge(&GroupSlot::read(world, group, 0)) {
-            crate::units::upgrade_media::GroupCue::ScenarioOrder(group.to_raw())
+            crate::units::upgrade_media::GroupCue::ScenarioOrder(group)
                 .queue_in(world, crate::units::player_units::Roster::Slot(player as usize));
         }
         None
@@ -743,7 +743,7 @@ mod tests {
             unit.complex.mIsCommandable = true;
             unit.complex.mIsDisabled = true;
             let mut player = Box::new(Player::new());
-            player.buckets[7].first = handle as usize;
+            player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
             player.buckets[7].count = 1;
             header.rts.mNumPlayers = 2;
             header.rts.mPlayers[1] = world.name_player(&mut player).raw();
@@ -785,7 +785,7 @@ mod tests {
         target.rts.mPlayer = Some(slot);
         let (_, unit) = world.units_mut().insert(target, false);
         let mut player = Box::new(Player::new());
-        player.buckets[7].first = unit as usize;
+        player.buckets[7].first = crate::ids::UnitHandle::from_u64(unit);
         player.buckets[7].count = 1;
         world.set_player(slot, player);
         let owner = world.player_handle(slot);
@@ -822,7 +822,7 @@ mod tests {
             world.set_player(slot, player);
         }
         let first = world.player_mut(a).unwrap();
-        first.buckets[7].first = unit as usize;
+        first.buckets[7].first = crate::ids::UnitHandle::from_u64(unit);
         first.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = first.as_handle() as usize;
@@ -930,7 +930,7 @@ mod tests {
 
     #[test]
     fn patrol_rechecks_the_route_and_leader_between_points() {
-        use crate::units::{goal_calls, patrol, player_lists::PlayerList};
+        use crate::units::{goal_calls, patrol};
         use crate::world::{group::GroupKind, Player};
         let session = super::super::world_views::TestOwner::new();
         let a = crate::ids::PlayerId::new(1).unwrap();
@@ -987,8 +987,8 @@ mod tests {
         });
         assert!(step(next, &mut state).is_none());
         session.inspect(|world| {
-            assert!(world.player(a).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols].is_empty());
-            assert_eq!(world.player(b).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [replacement.to_raw()]);
+            assert!(world.player(a).unwrap().lists.as_ref().unwrap().patrols.is_empty());
+            assert_eq!(world.player(b).unwrap().lists.as_ref().unwrap().patrols, [replacement]);
         });
     }
 

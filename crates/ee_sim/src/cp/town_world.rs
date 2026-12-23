@@ -310,7 +310,6 @@ mod tests {
 
     #[test]
     fn the_next_patrol_scan_publishes_only_the_previous_surviving_generation() {
-        use crate::units::player_lists::PlayerList;
         use crate::units::player_rest::{PatrolScan, TownRefresh};
         let mut world = crate::World::new();
         let mut player = Box::new(crate::world::Player::new());
@@ -323,7 +322,7 @@ mod tests {
             hull.push(EeHullPoint::new(6, 3));
             town
         });
-        player.lists.as_mut().unwrap()[PlayerList::Towns].extend(towns.map(crate::ids::TownHandle::raw_u64));
+        player.lists.as_mut().unwrap().towns.extend(towns.map(Some));
         let player = world.register_unplaced_player(player);
         let mut scan = PatrolScan::default();
         let route = scan.advance(&mut world, player, TownRefresh::Assigned).unwrap();

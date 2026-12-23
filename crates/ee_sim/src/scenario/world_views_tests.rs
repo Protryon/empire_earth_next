@@ -181,7 +181,7 @@ fn the_class_attribute_reads_on_handles_and_the_world_s() {
         assert_eq!(owner.id(), 1);
         let tree = owner.first_unit_in(w).unwrap();
         assert_eq!(tree.handle(), f.tree_addr as u64);
-        assert_eq!(tree.complex_unit_handle_in(w), 0);
+        assert_eq!(tree.complex_key_in(w), None);
         let soldier = tree.next_in(w).unwrap();
         assert_eq!(soldier.handle(), f.soldier_addr as u64);
         assert_eq!(soldier.class_in(w).unwrap().handle(), UnitClassHandle::from_u64(f.class_addr as u64).unwrap());
@@ -260,7 +260,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert!(!read_world(|world| object_unit(world, tree as u64)).unwrap().complex);
     assert!(read_world(|world| object_unit(world, soldier as u64)).unwrap().complex);
     write_world(|w| {
-        let first = w.units().handle_of(f.soldier_id).unwrap() as usize;
+        let first = w.units().key_of(f.soldier_id);
         let player = w.player_by_handle_mut(f.player_addr as u64).unwrap();
         player.buckets[SOLDIER as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
     });
@@ -517,7 +517,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     use crate::scenario::lists::ScenarioElementKind::Objects;
     let mut fixture = fixture(sim_world);
     let (manager, id) = write_world(|world| {
-        let first = world.units().handle_of(fixture.soldier_id).unwrap() as usize;
+        let first = world.units().key_of(fixture.soldier_id);
         world.player_by_handle_mut(fixture.player_addr as u64).unwrap().buckets[SOLDIER as usize & 0x7f] =
             crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
         let store = world.scenario_mut();

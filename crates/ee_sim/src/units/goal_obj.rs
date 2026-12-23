@@ -1544,7 +1544,7 @@ mod tests {
         let id = 0x0100_0007;
         world.units_mut().get_mut(loaded).unwrap().rts.mUnitID = id;
         let mut player = Box::new(crate::world::Player::new());
-        player.buckets[7].first = saved.raw();
+        player.buckets[7].first = Some(saved);
         player.buckets[7].count = 1;
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
         world.unit_ids.register(id, live.raw());

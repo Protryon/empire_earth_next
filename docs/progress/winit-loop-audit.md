@@ -166,3 +166,30 @@ minimize and restore transitions use the native minimized state at resize.
 On Wayland, clipboard reads depend on the selection owner responding.
 The Linux input checks used X11. Winit reports lock key transitions but
 does not provide initial lock states, so the adapter starts with them off.
+
+## Known limit: a pointer device that reports places
+
+Some devices report where the pointer is, not how far it moved: the pointer of a virtual machine (a USB tablet), remote
+desktops, drawing tablets. With such a device the game's own pointer jumps to a corner. Nobody has reported it. This
+was read in the code (2026-12-23), not tried with such a device. On a bare X server XTest's move to 420,180
+arrives as the raw movement 420,180, and its move by -10,-10 as -10,-10.
+
+- In the menus, the editor and a game the mouse is in relative mode (`ee_base/src/input/system.rs`
+  `set_mouse_relative`). `plat_winit/mouse.rs` `Mouse::event` then only records the place of a `CursorMoved`, and
+  `Mouse::device` moves the game's pointer by winit's `DeviceEvent::MouseMotion`. The online lobby uses the window's own pointer and
+  doesn't have the limit.
+- winit 0.30.13 hands a place on as if it were a movement, and doesn't say which it is:
+  - X11, `platform_impl/linux/x11/event_processor.rs` `xinput2_raw_mouse_motion` (line 1451): "We assume that every
+    XInput2 device with analog axes is a pointing device emitting relative coordinates."
+  - Windows, `platform_impl/windows/event_loop.rs` `handle_raw_input` (line 2569): it tests the flag
+    `MOUSE_MOVE_RELATIVE`, whose value is 0, so the test is always true. A place there is 0 to 65535 on each axis.
+- The right source is the device itself: XInput2's valuator mode, and `MOUSE_MOVE_ABSOLUTE` in raw input's flags. winit
+  would have to hand them on. (A client of XTest may move a device declared as relative by places all the same.)
+
+Two ways round it in the game, neither taken:
+
+1. The place from `CursorMoved`, raw movement only at the window's edge. X11 only confines the hidden pointer, so its
+   place is known there. On Windows it is locked, so another grab is needed. Every player would get the system's
+   acceleration, and the game's sensitivity setting would mean something else.
+2. Notice such a device by its numbers (never below zero, large several times in a row) and turn places into
+   differences. Only that device changes, but a wrong guess would spoil an ordinary mouse.

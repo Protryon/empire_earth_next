@@ -149,13 +149,7 @@ impl Orders {
             }
             Action::Unit { player, group, order } => {
                 // No network message survives to receive created classes or path results.
-                crate::units::ffi::unit_order(
-                    owner,
-                    PlayerHandle::opt_u64(player),
-                    group.map_or(0, GroupId::to_raw),
-                    order,
-                    sim_world,
-                );
+                crate::units::ffi::unit_order(owner, player, group.map_or(0, GroupId::to_raw), order, sim_world);
             }
             Action::Delete(u) => {
                 let _ = UnitCommand::Kill.apply(owner, Some(u), sim_world);

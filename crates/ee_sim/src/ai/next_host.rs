@@ -19,10 +19,7 @@ pub(super) fn area_hull(world: &crate::World, player: PlayerHandle, tile: [i32; 
         tile[0],
         tile[1],
         true,
-    );
-    if area == 0 {
-        return None;
-    }
+    )?;
     let p = crate::astar::hull::EeHullPoint { x: tile[0], y: tile[1] };
     crate::astar::area_ops::closest_in(world, area, p).map(|q| (q.x, q.y))
 }

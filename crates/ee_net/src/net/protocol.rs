@@ -142,10 +142,9 @@ impl Protocol {
 /// the engine's shutdown list, the lobby's launch and the LLM calls reach it without a session.
 static PROTOCOL: Mutex<Option<Arc<Protocol>>> = Mutex::new(None);
 
-/// `NEInitialize`: the protocol started on `runtime`, its shutdown on the engine's shutdown list.
+/// `NEInitialize`: the protocol started on `runtime`. The game's shutdown calls [`shutdown`].
 pub fn initialize(runtime: NetHandle) -> Result<(), Unusable> {
     let protocol = Protocol::start(runtime)?;
-    ee_base::util::system::register_shutdown(|_forced| shutdown());
     *PROTOCOL.lock() = Some(Arc::new(protocol));
     Ok(())
 }

@@ -834,7 +834,7 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
         for (u, c) in living(world, o) {
             if !u.tile_in(world).is_some_and(seen)
                 || u.stats().is_none()
-                || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
+                || world.units().key_of_opt(c.complex_fields().mContainer).is_some()
             {
                 continue;
             }
@@ -1757,7 +1757,7 @@ fn killer_in(world: &crate::World, c: &UnitView<'_>, x: i32, y: i32) -> (i32, i3
             }
         } else if kclass.category() == CAT_LAND_CITIZEN {
             'c'
-        } else if k.complex_unit_handle_in(world) != 0 && hp(k) > 0 && soldier_class(k, &kclass) {
+        } else if k.complex_key_in(world).is_some() && hp(k) > 0 && soldier_class(k, &kclass) {
             's'
         } else if domains(&kclass) & MOVEMENT_SEA != 0 {
             'n'
@@ -1791,7 +1791,7 @@ fn around(
         }
         for (u, c) in living(world, o) {
             if u.stats().is_none()
-                || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
+                || world.units().key_of_opt(c.complex_fields().mContainer).is_some()
                 || xy(&u).0 == NO_TILE
             {
                 continue;

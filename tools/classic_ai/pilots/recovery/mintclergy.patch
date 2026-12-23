@@ -1,0 +1,8 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -657,4 +657,5 @@
+     local cost = M.cost(q.class)
+     if (cost.gold or 0) == 0 and (cost.iron or 0) == 0 then return count end
++    if q.class ~= "priest" and q.class ~= "prophet" and q.class ~= "emissary" then return count end
+     local share, target = M.reserve_share(view, memory)
+     if not target or share ~= 1000 then return count end

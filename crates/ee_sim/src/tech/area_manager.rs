@@ -45,7 +45,7 @@ impl Pass {
             }
             let player = player_at(world, self.slot);
             self.slot += 1;
-            link = player.and_then(|p| units.id_of_handle(p.player().objects.mFirstUnit.raw() as u64));
+            link = player.and_then(|p| units.id_of_handle(p.player().objects.mFirstUnit));
         }
     }
 }
@@ -260,7 +260,6 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::player_objects::UnitPtrHandle;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit};
 
     #[test]
@@ -286,7 +285,7 @@ mod tests {
         world.groups_mut().get_mut(group).unwrap().units.push(handle);
         let mut player = Box::new(Player::new());
         player.objects.mSelectedGroup = Some(group);
-        player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
+        player.objects.mFirstUnit = Some(handle);
         header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         world.set_player(slot, player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
@@ -329,7 +328,7 @@ mod tests {
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             let mut player = Box::new(Player::new());
             player.rts.mPlayerID = slot as u32;
-            player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
+            player.objects.mFirstUnit = Some(handle);
             // Slot 2 has been installed but is not in the published game yet.
             if slot != 2 {
                 header.rts.mPlayers[slot] = world.name_player(&mut player).raw();
