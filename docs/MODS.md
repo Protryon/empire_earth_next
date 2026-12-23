@@ -5,9 +5,10 @@ mod folder and its Lua mean the same in both games. The code is ours (`crates/ee
 [OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md).
 
 **State: stage 6.** The game loads mods that change tables, epochs and texts, bring models, pictures and sounds,
-declare upgrade lines, civilizations and their traits, and run handlers for the simulation's events; the player chooses them on a page of the settings. The events of the
-interface, the editor and the presentation are still to come: a mod that uses them does not run, and the game says so
-at its start.
+declare upgrade lines, civilizations and their traits, run handlers for the simulation's events and change what the
+screen shows; the player chooses them on a page of the settings. The editor's events and a mod's own screens are still
+to come ([MODS_MISSING_PLAN.md](MODS_MISSING_PLAN.md)): a mod that uses them does not run, and the game says so at its
+start.
 
 ## Playing with mods
 
@@ -88,7 +89,7 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
 - Mistakes are errors: an unknown field, thing, epoch, string key or global stops the mod. A mod that fails leaves no
   trace, and the mods that require it do not run either.
 - `ee` has `text`, `log`, `include`, `setting`, `mod`, `mods.active` and `epochs`, and what the next sections name.
-  Everything else OpenEE64 has there (forms, sockets) is refused by name. So are a unit's `roles`.
+  Everything else OpenEE64 has there (forms, sockets, the machine's numbers) is refused by name. So are a unit's `roles`.
 - *The Art of Conquest* is built in: `ee.mods.active("unearthed.aoc")` is true, and a mod may require it. A mod with
   `Replaces = unearthed.aoc` leaves its content out (Classic, [CLASSIC_MOD.md](CLASSIC_MOD.md)): it runs before all
   others, and with it on, that is false.
@@ -237,7 +238,8 @@ Different from OpenEE64:
 
 - What a `game_saving` handler writes into its properties is in the save only. The game that goes on has the values from
   before, since the other players' games do not know of the save. It cannot change the players.
-- A cosmetic mod can hear events, not answer questions or change the game.
+- A cosmetic mod can hear these events, not answer the questions or change the game. It hears them at the next frame,
+  in the state of the next section, not in the tick.
 - `civilization` of a player with a premade civilization is its file's name.
 - `player:replace_unit` with a pair that no trait declares leaves the button of the old unit on the panel.
 - A unit that is still being made has no number yet: there it is `nil`, and nothing is told of it. OpenEE64 gives
@@ -247,7 +249,60 @@ Different from OpenEE64:
 
 The simulation tells its events through `ee_sim::mods` (`World::announce`, `ask_mods`, `inquire_mods`); `ee_game::mods`
 joins them to the scripts (`ee_mods::handlers`). Each game starts the scripts again, twice: one state for the
-simulation, one for what the interface asks.
+simulation, one for what the interface asks of its rules.
+
+## What the screen shows
+
+```lua
+ee.camera_shape { field_of_view = 40, view_distance = 50, fog_start = 0.7 }
+ee.retexture("Inf04 - Phalanx", "textures\\red_phalanx", { from = ee.epochs.bronze })
+ee.trait("Red Houses", { tags = { "japan" }, retexture = { "b  House", "textures\\red_house" } })
+
+ee.on("unit_opacity", function(unit, opacity) if unit % 2 == 0 then return opacity * 0.5 end end)
+ee.on("selection_card", function(unit, class, family) return family end)    -- one card for each family
+ee.on("frame_shown", function(milliseconds)
+    ee.store.set("Seen", "Frames", tostring(1 + (tonumber(ee.store.get("Seen", "Frames")) or 0)))
+end)
+```
+
+| Event | Arguments, the answer so far last | When, and what the answer does |
+|---|---|---|
+| `command_buttons` | unit | The buttons of the selected unit were laid out |
+| `frame_shown` | milliseconds since the last | Before a frame of a game is drawn; not while a saved game loads |
+| `unit_opacity` | unit, opacity | For each unit on the screen in each frame. Below 1 it is drawn translucent |
+| `can_gather` | player, target, resource, yes | The pointer and the right click over what the selected workers can gather from. With no, the pointer is a red X and the click sends them there |
+| `selection_card` | unit, unit class, family, category, -1 | Once for a unit, while it stays selected. Units for which the same handler gave the same number share a card in the icon bar: the first one's picture and the average of their health. A click selects them, a right click drops them |
+| `selection_card_number` | the card's first unit, its units, that number or -1 | The number on the card, less than 0 for none |
+| `production_number` | unit, technology, how many are queued, whether one is being made, that number or -1 | The number on a production button, less than 0 for none |
+| `camera_follow_ends` | unit, yes | A click on the map while the camera follows the unit. With no, it goes on following |
+| `camera_pitch` | zoom, mode (0 normal, 1 epic, 2 world, 3 free), pitch | When the zoom, the mode or the game's own pitch changed. In radians |
+| `lobby_key_needed` | | Never: this game's lobby has no keys |
+
+- **The scripts have one more state for these**, from the game's start to its end: a variable that such a handler sets
+  is not there for a handler of the simulation, and the other way round. A cosmetic mod runs in this state only.
+  Handlers read the game (`ee.player`, `ee.properties`) and change nothing in it.
+- `ee.camera_shape` takes the field of view in degrees (30 without a mod), the distance up to which the world is drawn
+  (35) and the part of it where the fog starts. Of two mods that give one of them, the later one's counts. The free
+  camera keeps its own distance.
+- `ee.retexture(unit, texture, epochs)`, or a trait's `retexture` for its players only: the unit is drawn with a texture
+  of `Data/Textures` on the parts that have its graphic's own. A player's traits go first, then the declarations in the
+  mods' order; the first that covers the epoch counts. The unit has its own texture until the picture is read.
+- `ee.store.get(section, name)` and `ee.store.set(section, name, text)` keep values on this computer, in the mod's file
+  `Mods/<folder>.ini` beside its settings, which a script cannot write (`[Settings]`, `[Permissions]`).
+- `ee.sound.statistics()` gives `channels`, `in_use` and `samples`: by a sample's id, how often it was `asked` for,
+  `played`, `replaced`, `paused` and `dropped` since the game's start. It is nil without sound.
+
+Different from OpenEE64:
+
+- There, these handlers share the variables of the scripts with the simulation's, and nothing stops a game from
+  depending on them.
+- `ee.store` and `ee.sound` are this machine's own, so the scripts of a simulation mod get nil and `false` from them
+  while they make the tables. In a handler of the simulation, and of what the interface asks of the rules, they are an
+  error.
+- The pointer of fishing boats asks `can_gather` too, as their click does in both games.
+
+`ee_game::mods::presentation` calls the handlers, each time with the world that the interface's or the drawing thread
+has borrowed; `mods::textures` finds and reads the units' textures.
 
 ## Commands
 
@@ -352,6 +407,7 @@ end)
 | `paint` | The colour itself | the layer's own colour. The default without a colour |
 
 - `units` limits it to some units; `from` and `to`, or `ages`, to some epochs.
+- A unit that `ee.retexture` gives another texture has its layers on that one, by that texture's file name.
 - Layers go on one after the other: those a handler chose, the traits' in their order, then every player's. Of two with
   one name a unit has the first that is for it. A handler's choice stands for all of that name, and is saved.
 - They are for units and buildings, also remembered ones in the fog and one that is being placed. Nature's units, trees

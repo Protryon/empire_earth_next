@@ -577,6 +577,7 @@ impl World {
             self.cam.zoom,
             self.g.free_camera,
             self.g.far_rear,
+            crate::gfx::camera::REAR_NORMAL,
         );
         self.vp.set_front_clipping_distance(r.front);
         self.vp.set_rear_clipping_distance(r.rear);

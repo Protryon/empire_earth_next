@@ -29,7 +29,8 @@ const REAR_MAXIMUM2: f32 = 85.0;
 const REAR_Z: f32 = -5.0;
 const FRONT_Z: f32 = 10.0;
 const FRONT_MINIMUM: f32 = 0.1;
-const REAR_NORMAL: f32 = 35.0;
+/// The rear clipping distance of the normal camera, at a zoom of 1 and less.
+pub const REAR_NORMAL: f32 = 35.0;
 const REAR_FREE: f32 = 58.0;
 const MINIMUM_HEIGHT: f32 = 0.4;
 const MINIMUM_HEIGHT_FREE: f32 = 0.1;
@@ -326,7 +327,7 @@ pub struct EeGfxClipping {
 }
 
 /// `SetClippingDistances`: in perspective (`rays` given) the front distance is the nearest the three rays reach
-/// height 10 (at least 0.1, at most the rear one, 0.1 in free camera) and the rear one 35 times the zoom past 1 (58
+/// height 10 (at least 0.1, at most the rear one, 0.1 in free camera) and the rear one `rear_normal` ([`REAR_NORMAL`], or a mod's) times the zoom past 1 (58
 /// in free camera or with the far rear clipping); orthographic views get 0.1 and 85.
 pub fn clipping_distances(
     rays: Option<&EeGfxCameraRays>,
@@ -335,6 +336,7 @@ pub fn clipping_distances(
     zoom: f32,
     free_camera: bool,
     far_rear_clipping: bool,
+    rear_normal: f32,
 ) -> EeGfxClipping {
     let Some(rays) = rays else {
         return EeGfxClipping { front: FRONT_MINIMUM, rear: REAR_MAXIMUM };
@@ -370,7 +372,7 @@ pub fn clipping_distances(
         front = FRONT_MINIMUM;
     }
     let rear = if mode != MODE_FREE && !free_camera && !far_rear_clipping {
-        REAR_NORMAL * (if zoom > 1.0 { zoom } else { 1.0 })
+        rear_normal * (if zoom > 1.0 { zoom } else { 1.0 })
     } else {
         REAR_FREE
     };
