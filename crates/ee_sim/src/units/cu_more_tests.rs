@@ -230,13 +230,13 @@ fn facing_a_target() {
 }
 
 /// A worker at (5.25, 7.75), 1.5 above the ground of its tile, and a target at tile (8, 9): no class, no complex part.
-fn worker_and_target() -> (crate::World, [(crate::ids::UnitId, u64); 2]) {
+fn worker_and_target() -> (crate::World, [(crate::ids::UnitId, Option<UnitHandle>); 2]) {
     let mut world = crate::World::new();
     let ids = [[5, 7], [8, 9]].map(|[x, y]| {
         let mut unit = Box::new(crate::world::Unit::new(true));
         [unit.rts.mTileX, unit.rts.mTileY] = [x, y];
         let (id, handle) = world.units_mut().insert(unit, true);
-        (id, handle)
+        (id, UnitHandle::from_u64(handle))
     });
     let m = &mut world.units_mut().get_mut(ids[0].0).unwrap().physical_model.location.m;
     [m[0][3], m[1][3], m[2][3]] = [5.25, 7.75, 1.5];
