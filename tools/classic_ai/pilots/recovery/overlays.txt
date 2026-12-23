@@ -536,3 +536,14 @@ cutwatch - militia@7abc1c2273 resource@7abc1c2273 +
 cutaway cutwatch +
 cutclear cutaway +
 cutowned cutclear +
+onepatch - spears@eaf883cd64 +
+findmore - spears@eaf883cd64 +
+switchtile findmore +
+lookpatch findmore +
+anybush - resource@eaf883cd64 +
+twobush anybush spears@eaf883cd64 +
+safeberries - resource@1ca5909581 +anybush
+worklast focusone +
+guardlast focusone +
+probeonce darkfocus +
+probeperage darkfocus +

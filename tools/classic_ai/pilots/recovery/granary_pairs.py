@@ -213,13 +213,47 @@ def without_cutter_reports(lines, seat):
             yield line
 
 
+def check_forage(before, after, seat):
+    """The first rejected trip per step is logged. Food checks can now end before tower_risk."""
+    pattern = re.compile(
+        rf"EE-AI (\d+) p{seat} next next\.print classic_lua tower\.skip kind=(food|gold|iron|stone|wood) "
+        r"site=[01] from=\d+,\d+ to=\d+,\d+ tower=\d+,\d+"
+    )
+
+    def separate(lines, warnings):
+        for line in lines:
+            text, _, stock = line.rstrip().partition(" | ")
+            match = pattern.fullmatch(text)
+            if not match:
+                yield line
+                continue
+            ms, kind = match.groups()
+            if ms in warnings:
+                raise ValueError(f"repeated tower warning at {ms}")
+            warnings[ms] = kind, stock, text
+
+    old, new = {}, {}
+    skipped_orders(separate(before, old), separate(after, new))
+    changed = 0
+    for ms in old.keys() | new.keys():
+        if old.get(ms) == new.get(ms):
+            continue
+        if (ms not in old or old[ms][0] != "food"
+                or (ms in new and (new[ms][0] == "food" or new[ms][1] != old[ms][1]))):
+            raise ValueError(f"unexpected tower warning on identical ticks at {ms}")
+        changed += 1
+    return changed
+
+
 def first_change(a, b, audit_seat=None, refill_seat=None, blocked=False, army_seat=None, audit_army=None,
-                 cutter_seat=None):
+                 cutter_seat=None, forage_seat=None):
     def decisions(root):
         return (line for line in checks.events(root) if " next.save " not in line)
     traces = [sim_oracle.tick_lines(root / "ticks") for root in (a, b)]
     change = sim_oracle.first_tick_difference(*traces)
     if change is None:
+        if forage_seat is not None:
+            return None, check_forage(decisions(a), decisions(b), forage_seat)
         if cutter_seat is not None:
             skipped_orders(decisions(a), without_cutter_reports(decisions(b), cutter_seat))
             return None, None
@@ -249,7 +283,7 @@ def check_modules(old, new, expected):
 
 
 def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_skips=False, balances=False,
-            audit_refills=False, audit_blocked=False, audit_army=None, audit_cutters=False):
+            audit_refills=False, audit_blocked=False, audit_army=None, audit_cutters=False, audit_forage=False):
     cfg = json.loads((b / "config.json").read_text())
     seat = cfg.get("candidate_seat", 1)
     seed, = cfg["seeds"]
@@ -260,7 +294,7 @@ def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_ski
         checks.checked_ticks(folder, bank.duel.copper.read_result(folder), cfg["seconds"])
     change, skipped = first_change(a, b, seat if audit_skips or audit_blocked else None,
                                    seat if audit_refills else None, audit_blocked, seat, audit_army,
-                                   seat if audit_cutters else None)
+                                   seat if audit_cutters else None, seat if audit_forage else None)
     before, after = pair
     if any(before[k] != after[k] for k in ("first_sample_ms", "last_sample_ms")):
         raise ValueError(f"mismatched samples on {seed}")
@@ -271,6 +305,8 @@ def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_ski
         position["first_changed_tick_ms"] = change
         if audit_skips or audit_blocked:
             position["extra_skips_same_ticks"] = skipped
+        if audit_forage:
+            position["food_warnings_changed_same_ticks"] = skipped
         requests = [dict(seed=seed, seat=seat, policy=policy, **r)
                     for r in sites(log, seat, int(score["last_sample_ms"]))]
         yield position, requests
@@ -339,6 +375,8 @@ if __name__ == "__main__":
                        help="on identical ticks check commands and allow the specified army reports")
     audit.add_argument("--audit-cutters", action="store_true",
                        help="on identical ticks allow only the changed seat's extra cutter reports")
+    audit.add_argument("--audit-forage", action="store_true",
+                       help="on identical ticks check the changed seat's displaced food warnings")
     args = parser.parse_args()
     if not args.label or args.label == "control":
         parser.error("choose a distinct name for the changed policy")
@@ -346,7 +384,8 @@ if __name__ == "__main__":
     modules = args.module or ["build.lua"]
     results = [record for a, b in args.pair
                for record in compare(a, b, prices, args.label, modules, args.audit_skips, args.balances,
-                                     args.audit_refills, args.audit_blocked, args.audit_army, args.audit_cutters)]
+                                     args.audit_refills, args.audit_blocked, args.audit_army, args.audit_cutters,
+                                     args.audit_forage)]
     try:
         output(args.positions, args.sites, results)
     except ValueError as error:

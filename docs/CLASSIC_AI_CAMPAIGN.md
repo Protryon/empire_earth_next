@@ -1,5 +1,17 @@
 # Classic AI campaign
 
+## Two berry bushes at one drop site
+
+Classic [checks every bush in a resource group](CLASSIC_SHARED_FORAGE.md).
+Previously six workers at the first could hide 2,500 food at
+the second. On seven food-poor starts the new crews gathered
+34% more food by minute 20. On 16 fresh maps the change
+affected four games. The two wins came sooner, the one loss
+reached the time limit and deposits rose 3.1%. Land combat
+deaths fell by 88 while the military exchange worsened by
+6,570 resources. On 879 the surviving town had only two
+soldiers left against 93.
+
 ## Repeated losses on the way to wood
 
 Classic now [tries a different stand](CLASSIC_CUTTER_LOSSES.md)

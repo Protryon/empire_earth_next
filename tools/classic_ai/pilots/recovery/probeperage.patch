@@ -1,0 +1,15 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4525,4 +4525,5 @@
+     -- strongest remembered defense to bound the cost of fighting two.
+     if not ahead and top > 0 and view.era >= ERA.dark and view.epoch >= (e.epoch or 0) + 2
++            and (a.first_probe or {})[e.player] ~= view.epoch
+             and view.threat_strength == 0 and G.role(a, "raid") == nil then
+         local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
+@@ -4536,4 +4537,6 @@
+             if ready * 100 >= (army_foe + 2 * top) * o.ratio then
+                 ahead = true
++                a.first_probe = a.first_probe or {}
++                a.first_probe[e.player] = view.epoch
+                 print(string.format("classic_lua push.edge ready=%d top=%d all=%d", ready, top, tower_foe))
+             end
