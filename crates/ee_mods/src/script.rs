@@ -42,17 +42,8 @@ const HANDLER_LIMIT: u64 = 20_000_000;
 const MAIN_SCRIPT: &str = "main.lua";
 
 /// What OpenEE64 has in `ee` and this game has not.
-const NOT_YET: &[&str] = &[
-    "camera_shape",
-    "civ_builder",
-    "editor_actions",
-    "machine",
-    "net",
-    "retexture",
-    "sound",
-    "store",
-    "ui",
-];
+const NOT_YET: &[&str] =
+    &["camera_shape", "civ_builder", "editor_actions", "machine", "net", "retexture", "sound", "store", "ui"];
 
 /// What the scripts of a run of mods share.
 pub struct Session {
