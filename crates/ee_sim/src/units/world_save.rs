@@ -1010,9 +1010,9 @@ pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
 
 fn link_chain(world: &mut crate::World, order: Vec<u64>) {
     let mut previous = super::placement::HEAD;
-    for handle in order {
+    for handle in order.into_iter().filter_map(UnitHandle::from_u64) {
         super::placement::link_in(world, handle, previous);
-        previous = handle as usize;
+        previous = handle.raw();
     }
 }
 

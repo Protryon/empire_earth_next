@@ -47,7 +47,7 @@ impl PlayerChange<'_> {
         use crate::units::upgrade_media::{UpgradeRequest, EE_UNITS_UPGRADE_MEDIA_LOAD};
         let class = crate::tech::tree_objects::needed_unit_media(world, node);
         let Some(class) = class.filter(|_| !world.tech().fields(node).mIsUnitMediaLoaded) else { return };
-        UpgradeRequest::slot(self.player.raw_u64(), class as u32 as usize, EE_UNITS_UPGRADE_MEDIA_LOAD)
+        UpgradeRequest::slot(Some(self.player), class as u32 as usize, EE_UNITS_UPGRADE_MEDIA_LOAD)
             .submit(self.owner, world);
         world.tech_mut().fields_mut(node).mIsUnitMediaLoaded = true;
     }

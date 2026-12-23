@@ -427,7 +427,7 @@ pub mod game {
             } else {
                 crate::units::upgrade_media::game::unit_class_media(
                     self.owner,
-                    unit,
+                    crate::ids::UnitHandle::from_u64(unit),
                     crate::units::upgrade_media::Request::Unload,
                     sim_world,
                 );

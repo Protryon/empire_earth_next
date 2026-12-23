@@ -1034,7 +1034,7 @@ fn landable(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
         ACTION_EMERGENCY_TAKEOFF => {
             u.set_physics_action(0, sim_world);
             let airport = u.find_nearest_airport(sim_world);
-            if u.host.waypoints(sim_world) <= 3 || airport == 0 {
+            if u.host.waypoints(sim_world) <= 3 || airport.is_none() {
                 u.kill(true, sim_world);
                 return;
             }
@@ -1060,7 +1060,7 @@ fn landable(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
             let result = if u.host.home_base(sim_world) { u.queue_landing(sim_world) } else { 9 };
             if result != 0 {
                 let airport = u.find_nearest_airport(sim_world);
-                if airport == 0 {
+                if airport.is_none() {
                     u.kill(true, sim_world);
                 } else {
                     u.set_home_base_found(airport, sim_world);
@@ -1224,7 +1224,7 @@ mod tests {
     #[derive(Default)]
     pub(in crate::units) struct Mock {
         pub(super) face_yaw: bool,
-        pub(super) airport: u64,
+        pub(super) airport: Option<UnitHandle>,
         pub(super) animation: u32,
         pub(super) attack_frame_set: u32,
         pub(super) swimming: bool,
@@ -1268,7 +1268,7 @@ mod tests {
         pub(super) conversion_start: u32,
         pub(super) flight_time: i32,
         pub(super) has_next_part: bool,
-        pub(super) healee: Option<u64>,
+        pub(super) healee: Option<Option<UnitHandle>>,
         pub(super) log: Vec<(ActionNote, i64, i64)>,
     }
     impl Mock {
@@ -1596,7 +1596,7 @@ mod tests {
         );
         // a healer finding a healee: the heal goal in front of an attack goal
         let mut m = unit(ACTION_LOOK_FOR_HEALEE);
-        m.healee = Some(1);
+        m.healee = Some(Some(UnitHandle::fixture(1)));
         assert_eq!(
             ops(&run(ActionSequence::Base, &mut m, sim_world))[1..].to_vec(),
             vec![ActionNote::FindHealee, ActionNote::SetHealGoal, ActionNote::ResetHealSearch]
@@ -1984,7 +1984,7 @@ mod tests {
         assert_eq!(ops(&run(ActionSequence::Landable, &mut m, sim_world))[0], ActionNote::TakeOffFromCarrier);
         // an emergency: killed with few waypoints or no airport, else a landing request handled again
         let mut m = unit(ACTION_EMERGENCY_TAKEOFF);
-        m.airport = 1;
+        m.airport = Some(UnitHandle::fixture(1));
         m.waypoints = 3;
         assert_eq!(*run(ActionSequence::Landable, &mut m, sim_world).last().unwrap(), (ActionNote::Kill, 1, 0));
         m.log.clear();

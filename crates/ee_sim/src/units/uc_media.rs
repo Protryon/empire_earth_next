@@ -132,7 +132,7 @@ impl ResearchAsset {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         environment: &crate::world::environment::Environment,
-        player: u64,
+        player: Option<PlayerHandle>,
         data: &ee_data::tables::SimulationData,
         load: bool,
         sim_world: &mut crate::World,
@@ -186,7 +186,7 @@ impl super::player::PlayerQuery for ClassAssets {
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         match self {
             Self::Upgrade { handle, buttons } => {
-                ClassMedia::resolve(world, world.upgrade(handle.raw_u64())?, PlayerHandle::opt_u64(player), buttons)
+                ClassMedia::resolve(world, world.upgrade(handle.raw_u64())?, player, buttons)
             }
             Self::AfterPriest { class } => {
                 Some(ClassMedia::Base(BaseMedia::of(world.unit_classes().by_handle(class)?)))
@@ -207,7 +207,7 @@ impl ClassMedia {
     pub(super) fn resolve(
         world: &crate::World,
         upgrade: &crate::world::UnitClassUpgrade,
-        player: u64,
+        player: Option<PlayerHandle>,
         buttons: bool,
     ) -> Option<Self> {
         let class = world.class(upgrade.class_id()?)?;
@@ -219,7 +219,7 @@ impl ClassMedia {
                 Self::Base(BaseMedia::of(class))
             });
         }
-        let tree = world.player_id_of_addr(player as usize).and_then(|id| world.player(id)?.objects.mTechnologies);
+        let tree = world.player_id_of_addr(player).and_then(|id| world.player(id)?.objects.mTechnologies);
         let research = if tree.is_some() { class.research_technologies().to_vec() } else { Vec::new() };
         let human = super::player_kind::kind_of(world, player) == super::player_kind::EeUnitsPlayerKindTag::Human;
         Some(Self::Buttons(ResearchButtons::new(world.data().clone(), human, tree, research, class.fields.mCommands)))
@@ -230,7 +230,7 @@ impl ClassMedia {
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         catalog: &crate::tech::area_records::AreaRecords,
-        player: u64,
+        player: Option<PlayerHandle>,
         load: bool,
         sim_world: &mut crate::World,
     ) -> Option<ResearchButtons> {
@@ -252,7 +252,7 @@ impl ClassMedia {
 fn calamity_media(
     owner: &dyn crate::world::game_hooks::GameWorld,
     environment: &crate::world::environment::Environment,
-    player: u64,
+    player: Option<PlayerHandle>,
     id: u32,
     load: bool,
     sim_world: &mut crate::World,
@@ -276,14 +276,14 @@ fn calamity_media(
                 }
                 ClassAsset::Unit(index) => player_class_media(
                     owner,
-                    player,
+                    PlayerHandle::opt_u64(player),
                     index,
                     if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD },
                     sim_world,
                 ),
                 ClassAsset::Buttons(index) => player_class_media(
                     owner,
-                    player,
+                    PlayerHandle::opt_u64(player),
                     index,
                     if load { EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS },
                     sim_world,
@@ -341,7 +341,7 @@ fn base_media(
     owner: &dyn crate::world::game_hooks::GameWorld,
     catalog: &crate::tech::area_records::AreaRecords,
     base: BaseMedia,
-    player: u64,
+    player: Option<PlayerHandle>,
     load: bool,
     sim_world: &mut crate::World,
 ) {
@@ -353,7 +353,7 @@ fn base_media(
     dependencies(base.unit_type, load, base.related, base.effects, |dep, load| match dep {
         Dependency::Unit(kind) => crate::units::host_fwd::player_class_media(
             owner,
-            player,
+            PlayerHandle::opt_u64(player),
             kind,
             if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD },
             sim_world,

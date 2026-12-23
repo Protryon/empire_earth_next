@@ -1746,8 +1746,7 @@ impl RetireAssets {
                     *self = Self::Upgrades(0..world.unit_classes().len());
                 }
                 Self::Upgrades(slots) => {
-                    if let Some(session) =
-                        super::upgrade_media::MediaSession::next_release(world, player.raw_u64(), slots)
+                    if let Some(session) = super::upgrade_media::MediaSession::next_release(world, Some(player), slots)
                     {
                         return Some(ReleaseAsset::Upgrade(session));
                     }

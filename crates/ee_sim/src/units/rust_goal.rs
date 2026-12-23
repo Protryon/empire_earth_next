@@ -1597,7 +1597,7 @@ pub(super) fn carrier_in(world: &crate::World, unit: UnitHandle, u: &crate::worl
         range: class.as_ref().map_or(0.0, |c| c.unload_range()),
         tile: (x as i32, y as i32),
         count: u.cargo_len() as u32,
-        first: UnitHandle::opt_u64(u.cargo_id(0).and_then(|id| world.units().key_of(id))),
+        first: u.cargo_id(0).and_then(|id| world.units().key_of(id)),
     }
 }
 
@@ -1679,7 +1679,7 @@ impl UnloadHost for OpHost<'_> {
         return super::ucn_noted::can_unload_near(
             self.owner,
             crate::units::unit_queries::UnitQueries { class: carrier.class, unit: Some(carrier.unit) },
-            carrier.first,
+            UnitHandle::opt_u64(carrier.first),
             tiles.map(Into::into),
             sim_world,
         );

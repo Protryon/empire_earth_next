@@ -756,7 +756,7 @@ mod tests {
     #[derive(Default)]
     struct World {
         log: Vec<String>,
-        fish: Option<u64>,
+        fish: Option<UnitHandle>,
         text: String,
         human: bool,
         sees_all: bool,

@@ -219,7 +219,12 @@ pub mod game {
         if let Some(post) = background {
             post.post(sim_world);
         } else if !foundation {
-            upgrade_media::game::unit_class_media(owner, unit, upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD, sim_world);
+            upgrade_media::game::unit_class_media(
+                owner,
+                crate::ids::UnitHandle::from_u64(unit),
+                upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+                sim_world,
+            );
         }
         if complex {
             cu_misc::finish_media(

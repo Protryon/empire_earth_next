@@ -352,7 +352,7 @@ impl Action {
         }
         detach(w.units_mut(), unit);
         if w.units().get_by_handle(unit).unwrap().rts.mTileNode.is_some() {
-            super::placement::Change::Unlink.apply_in(w, unit);
+            super::placement::Change::Unlink.apply_in(w, crate::ids::UnitHandle::from_u64(unit));
         }
         w.units_mut().get_by_handle_mut(unit).unwrap().rts.mIsValid = false;
         Self::Done

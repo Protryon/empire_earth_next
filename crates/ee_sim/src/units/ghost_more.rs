@@ -56,8 +56,8 @@ impl crate::app::ghosts::GhostMedia {
                 if let Some(upgrade) = initial.upgrade {
                     upgrade_media::game::player_media(
                         world,
-                        upgrade,
-                        player,
+                        crate::ids::StatsHandle::from_u64(upgrade),
+                        crate::ids::PlayerHandle::from_u64(player),
                         upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                         sim_world,
                     );
@@ -83,8 +83,8 @@ impl crate::app::ghosts::GhostMedia {
                 if let Some(upgrade) = p.upgrade {
                     upgrade_media::game::player_media(
                         world,
-                        upgrade,
-                        p.player,
+                        crate::ids::StatsHandle::from_u64(upgrade),
+                        crate::ids::PlayerHandle::from_u64(p.player),
                         upgrade_media::Request::Unload,
                         sim_world,
                     );

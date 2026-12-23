@@ -233,7 +233,7 @@ impl TickData for LiveTick<'_> {
         let world = &*self.world;
         let unit = self.queries.resolve(world).unit();
         let Some(unit) = unit else { return MiningTick::default() };
-        let mine = unit.complex.mMine.map(|id| world.units().handle_of(id).unwrap_or(0));
+        let mine = unit.complex.mMine.map(|id| world.units().key_of(id));
         if unit.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
             || unit.unit.mUnitClass.and_then(|id| world.class(id)).is_none()
         {
@@ -506,8 +506,8 @@ impl UpdateSteps for LiveUpdate<'_> {
             sim_world,
         );
     }
-    fn deplete_mine(&mut self, mine: u64, sim_world: &mut crate::World) {
+    fn deplete_mine(&mut self, mine: Option<crate::ids::UnitHandle>, sim_world: &mut crate::World) {
         self.note(60, 0, 0, sim_world);
-        crate::units::eu_body::game::deplete_resource_in(self.owner, mine, 1, sim_world);
+        crate::units::eu_body::game::deplete_resource_in(self.owner, UnitHandle::opt_u64(mine), 1, sim_world);
     }
 }

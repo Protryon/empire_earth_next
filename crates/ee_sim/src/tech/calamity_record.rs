@@ -506,15 +506,18 @@ impl ClassSnapshot {
                 ClassAsset::Sound(sound) => shared.sounds.load_media(owner, sound as usize, true, sim_world),
                 ClassAsset::Unit(index) => {
                     let request = match phase {
-                        AssetPhase::Cast => UpgradeRequest::cast_unit(player, index),
-                        AssetPhase::Restore => {
-                            UpgradeRequest::slot(player, index as u32 as usize, EE_UNITS_UPGRADE_MEDIA_LOAD)
-                        }
+                        AssetPhase::Cast => UpgradeRequest::cast_unit(PlayerHandle::from_u64(player), index),
+                        AssetPhase::Restore => UpgradeRequest::slot(
+                            PlayerHandle::from_u64(player),
+                            index as u32 as usize,
+                            EE_UNITS_UPGRADE_MEDIA_LOAD,
+                        ),
                     };
                     request.submit(owner, sim_world);
                 }
                 ClassAsset::Buttons(index) => {
-                    UpgradeRequest::slot(player, index as u32 as usize, Request::LoadButtons).submit(owner, sim_world);
+                    UpgradeRequest::slot(PlayerHandle::from_u64(player), index as u32 as usize, Request::LoadButtons)
+                        .submit(owner, sim_world);
                 }
             }
         }
@@ -575,11 +578,9 @@ impl ClassSnapshot {
                     };
                     let index = index as u32 as usize;
                     if let Some(player) = player {
-                        UpgradeRequest::slot(PlayerHandle::opt_u64(player), index, Request::Unload)
-                            .submit(owner, sim_world);
+                        UpgradeRequest::slot(player, index, Request::Unload).submit(owner, sim_world);
                         if buttons {
-                            UpgradeRequest::slot(PlayerHandle::opt_u64(player), index, Request::UnloadButtons)
-                                .submit(owner, sim_world);
+                            UpgradeRequest::slot(player, index, Request::UnloadButtons).submit(owner, sim_world);
                         }
                     } else {
                         UpgradeRequest::unload_cast(caster, index, buttons).submit(owner, sim_world);

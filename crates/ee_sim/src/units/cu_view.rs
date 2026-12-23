@@ -224,14 +224,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::u12a_small::set_owner(self, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(owner), sim_world);
     }
     fn release_sound(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        super::audio::VoiceChange::Clear.apply(self.world_owner(), UnitHandle::opt_u64(unit), sim_world);
+        super::audio::VoiceChange::Clear.apply(self.world_owner(), unit, sim_world);
     }
     fn copy_sound(&mut self, unit: Option<UnitHandle>, other: Option<UnitHandle>, sim_world: &mut crate::World) {
-        super::audio::VoiceChange::Copy(UnitHandle::opt_u64(other)).apply(
-            self.world_owner(),
-            UnitHandle::opt_u64(unit),
-            sim_world,
-        );
+        super::audio::VoiceChange::Copy(other).apply(self.world_owner(), unit, sim_world);
     }
     fn atc_remove_airport(&mut self, unit: Option<UnitHandle>, traffic_type: i64, sim_world: &mut crate::World) {
         atc::remove_airport(self.world_owner(), UnitHandle::opt_u64(unit), traffic_type, sim_world);

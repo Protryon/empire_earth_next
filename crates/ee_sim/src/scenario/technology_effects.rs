@@ -352,7 +352,7 @@ mod live {
                 change,
                 |handle, class, sim_world| {
                     crate::units::upgrade_media::UpgradeRequest::slot(
-                        crate::ids::PlayerHandle::opt_u64(handle),
+                        handle,
                         class as u32 as usize,
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                     )

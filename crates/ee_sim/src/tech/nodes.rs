@@ -2233,7 +2233,7 @@ impl<'a> TreeMutation<'a> {
             return None;
         }
         let player = crate::tech::tree_objects::tree_owner_in(world, self.id);
-        Some(UpgradeRequest::slot(PlayerHandle::opt_u64(player), class as u32 as usize, Request::Unload))
+        Some(UpgradeRequest::slot(player, class as u32 as usize, Request::Unload))
     }
 }
 

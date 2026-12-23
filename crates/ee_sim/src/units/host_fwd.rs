@@ -39,8 +39,12 @@ pub fn player_class_media(
     media_op: crate::units::upgrade_media::Request,
     sim_world: &mut crate::World,
 ) {
-    crate::units::upgrade_media::UpgradeRequest::slot(player, unit_type as u32 as usize, media_op)
-        .submit(owner, sim_world);
+    crate::units::upgrade_media::UpgradeRequest::slot(
+        crate::ids::PlayerHandle::from_u64(player),
+        unit_type as u32 as usize,
+        media_op,
+    )
+    .submit(owner, sim_world);
 }
 
 use crate::units::upgrade_media::game::unit_class_media;
@@ -511,7 +515,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn unload_buttons(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         unit_class_media(
             crate::units::cu_body::CuHost::world_owner(self),
-            UnitHandle::opt_u64(unit),
+            unit,
             crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
             sim_world,
         );
@@ -519,7 +523,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn load_buttons(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         unit_class_media(
             crate::units::cu_body::CuHost::world_owner(self),
-            UnitHandle::opt_u64(unit),
+            unit,
             crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
             sim_world,
         );

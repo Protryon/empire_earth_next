@@ -75,11 +75,11 @@ impl MediaStep {
         };
         let slot = class as u32 as usize;
         let op = if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { Request::Unload };
-        UpgradeRequest::slot(PlayerHandle::opt_u64(player), slot, op).submit(owner, sim_world);
+        UpgradeRequest::slot(player, slot, op).submit(owner, sim_world);
         if buttons {
             // Resolve the same slot again after any callbacks from the class load.
             let op = if load { Request::LoadButtons } else { Request::UnloadButtons };
-            UpgradeRequest::slot(PlayerHandle::opt_u64(player), slot, op).submit(owner, sim_world);
+            UpgradeRequest::slot(player, slot, op).submit(owner, sim_world);
         }
     }
 }

@@ -5,7 +5,7 @@
 //! the World until it is done, so no other thread can be inside a load: a second
 //! request can only come from a callback of the first.
 
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{GroupId, HandleKey, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
 use crate::world::environment::Environment;
 use crate::world::game_hooks::GameWorld;
 use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
@@ -153,7 +153,7 @@ impl LoadChange {
 
 /// Media and buttons count and load independently.
 struct ChangeRef {
-    upgrade: crate::ids::StatsHandle,
+    upgrade: StatsHandle,
     kind: LoadKind,
     change: LoadChange,
 }
@@ -230,8 +230,8 @@ fn member(world: &crate::World, slot: MediaSlot, object: u64) -> Media {
 /// A loader resumes by handle. Only the driver calls the presentation layer.
 /// No record borrow crosses that boundary.
 struct MediaCursor {
-    upgrade: crate::ids::StatsHandle,
-    player: u64,
+    upgrade: StatsHandle,
+    player: Option<PlayerHandle>,
     stage: Stage,
 }
 
@@ -364,7 +364,7 @@ impl MediaCursor {
                         self.stage = Stage::Finish(kind);
                     }
                     let request = ClassAssets::Upgrade { handle: self.upgrade, buttons: kind == LoadKind::Buttons };
-                    if let Some(assets) = request.read(world, PlayerHandle::from_u64(self.player)) {
+                    if let Some(assets) = request.read(world, self.player) {
                         if let super::uc_media::ClassMedia::Priest { class } = &assets {
                             self.stage = Stage::AfterPriest { class: *class, load };
                         }
@@ -375,9 +375,7 @@ impl MediaCursor {
                     if load {
                         self.stage = Stage::Finish(LoadKind::Media);
                     }
-                    if let Some(assets) =
-                        (ClassAssets::AfterPriest { class }).read(world, PlayerHandle::from_u64(self.player))
-                    {
+                    if let Some(assets) = (ClassAssets::AfterPriest { class }).read(world, self.player) {
                         return Work::Class { assets, load };
                     }
                 }
@@ -448,7 +446,7 @@ impl SoundTurns {
 
 impl crate::World {
     /// Resolve the sound while the upgrade is live, before invoking the audio host.
-    pub fn upgrade_sound(&mut self, handle: u64, selection: bool, index: i32) -> u64 {
+    pub fn upgrade_sound(&mut self, handle: impl HandleKey<StatsHandle>, selection: bool, index: i32) -> u64 {
         let Some(links) = self.upgrade(handle).map(|u| u.links) else {
             return 0;
         };
@@ -458,9 +456,9 @@ impl crate::World {
 
 /// The source determines when a turn is consumed, including a silent or remote command.
 pub enum GroupCue {
-    Command { unit: u64, cue: super::selection::Sound },
-    SavedSelection(u64),
-    ScenarioOrder(u64),
+    Command { unit: Option<UnitHandle>, cue: super::selection::Sound },
+    SavedSelection(Option<UnitHandle>),
+    ScenarioOrder(GroupId),
 }
 
 impl GroupCue {
@@ -476,7 +474,7 @@ impl GroupCue {
                 // A command consumes its turn even for remote players or missing media.
                 let slot = world.sound_turns.next(selection);
                 let unit = world.units().get_by_handle(unit)?;
-                let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
+                let stats = unit.unit.mStats;
                 let sound = world.upgrade(stats)?.links.media_slot(slot);
                 return Some(sound);
             }
@@ -486,11 +484,11 @@ impl GroupCue {
                 }
                 (unit, true)
             }
-            Self::ScenarioOrder(group) => ((*world.groups().get_raw(group)?.units.first()?).raw_u64(), false),
+            Self::ScenarioOrder(group) => (Some(*world.groups().get(group)?.units.first()?), false),
         };
         // Missing upgrades in saved groups and scenario orders do not consume a turn.
         let stats = world.units().get_by_handle(unit)?.unit.mStats;
-        Some(world.upgrade_sound(crate::ids::StatsHandle::opt_u64(stats), selection, -1))
+        Some(world.upgrade_sound(stats, selection, -1))
     }
 }
 
@@ -500,7 +498,8 @@ struct LocalCue {
 }
 
 impl LocalCue {
-    fn select(self, world: &mut crate::World, local: Option<u64>) -> Option<super::audio::Cue> {
+    /// `local` is the published view's player. Without a view it is `None`, without a player `Some(None)`.
+    fn select(self, world: &mut crate::World, local: Option<Option<PlayerHandle>>) -> Option<super::audio::Cue> {
         // Selection commands require a published local roster even to take
         // a turn. Other commands advance before checking who hears them.
         if local.is_none() && matches!(self.source, GroupCue::Command { cue: super::selection::Sound::Selection, .. }) {
@@ -508,14 +507,15 @@ impl LocalCue {
         }
         let sound = self.source.resolve(world)?;
         let local = local?;
-        (sound != 0 && self.player.resolve(world) == local).then(|| super::audio::Cue::new(world, sound))
+        (sound != 0 && PlayerHandle::from_u64(self.player.resolve(world)) == local)
+            .then(|| super::audio::Cue::new(world, sound))
     }
 }
 
 impl GroupCue {
     pub fn queue_in(self, world: &mut crate::World, player: impl Into<super::player_units::Roster>) {
         let local =
-            crate::world::WorldView::from_world(world).map(|view| view.current_player().map_or(0, |p| p.handle()));
+            crate::world::WorldView::from_world(world).map(|view| view.current_player().map(|p| p.player().handle()));
         let request = LocalCue { source: self, player: player.into() };
         if let Some(cue) = request.select(world, local) {
             cue.queue(world, super::audio::Playback::DefaultVolume);
@@ -544,9 +544,9 @@ pub const EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS: Request = Request::UnloadButton
 /// After a callback, continue with the same upgrade even if the slot changed.
 #[derive(Debug, PartialEq)]
 enum MediaSource {
-    Handle(crate::ids::StatsHandle),
+    Handle(StatsHandle),
     Slot(usize),
-    Unit(u64),
+    Unit(Option<UnitHandle>),
     Class(crate::ids::ClassId),
 }
 
@@ -554,8 +554,8 @@ enum MediaSource {
 /// the player's slot during an unload.
 #[derive(Debug)]
 pub(super) struct MediaSession {
-    upgrade: crate::ids::StatsHandle,
-    player: u64,
+    upgrade: StatsHandle,
+    player: Option<PlayerHandle>,
     assets: Arc<Environment>,
 }
 
@@ -566,7 +566,7 @@ impl PartialEq for MediaSession {
 }
 
 impl MediaSession {
-    fn new(world: &crate::World, player: u64, upgrade: crate::ids::StatsHandle) -> Self {
+    fn new(world: &crate::World, player: Option<PlayerHandle>, upgrade: StatsHandle) -> Self {
         Self { upgrade, player, assets: world.shared.environment.clone() }
     }
 
@@ -574,25 +574,24 @@ impl MediaSession {
     /// each callback. Empty and unloaded upgrades require no callback.
     pub(super) fn next_release(
         world: &mut crate::World,
-        player: u64,
+        player: Option<PlayerHandle>,
         slots: &mut std::ops::Range<usize>,
     ) -> Option<Self> {
         for index in slots {
             let Some(upgrade) = upgrade_at(world, player, index) else { continue };
-            let key = upgrade.raw_u64();
-            if world.upgrade(key).is_some_and(|u| u.fields.mMediaCount > 0) {
-                return Some(Self::new(world, 0, upgrade));
+            if world.upgrade(upgrade).is_some_and(|u| u.fields.mMediaCount > 0) {
+                return Some(Self::new(world, None, upgrade));
             }
             // Its fields are plain owned data with no media or game callbacks.
-            drop(world.remove_upgrade(key));
+            drop(world.remove_upgrade(upgrade.raw_u64()));
         }
         None
     }
 }
 
-fn upgrade_at(world: &crate::World, player: u64, index: usize) -> Option<crate::ids::StatsHandle> {
+fn upgrade_at(world: &crate::World, player: Option<PlayerHandle>, index: usize) -> Option<StatsHandle> {
     let raw = *world.player_by_handle(player)?.objects.upgrades.get(index)?;
-    crate::ids::StatsHandle::from_u64(raw)
+    StatsHandle::from_u64(raw)
 }
 
 /// The loader keeps the unit type for the button pass, even if the
@@ -604,16 +603,16 @@ struct OpenedMedia {
 }
 
 impl MediaSource {
-    fn bind(self, world: &crate::World, player: u64) -> OpenedMedia {
+    fn bind(self, world: &crate::World, player: Option<PlayerHandle>) -> OpenedMedia {
         let mut class_slot = None;
         let (player, upgrade) = match self {
             Self::Handle(handle) => (player, Some(handle)),
             Self::Slot(index) => (player, upgrade_at(world, player, index)),
             Self::Unit(handle) => {
-                let Some((_, unit)) = super::rec::UnitKey::Handle(handle).resolve(world) else {
+                let Some((_, unit)) = super::rec::UnitKey::Handle(UnitHandle::opt_u64(handle)).resolve(world) else {
                     return OpenedMedia::default();
                 };
-                let owner = super::rec::player_handle_in(world, unit.rts.mPlayer);
+                let owner = unit.rts.mPlayer.and_then(|id| world.player(id)).map(|player| player.handle());
                 let index = unit
                     .unit
                     .mUnitClass
@@ -627,7 +626,7 @@ impl MediaSource {
             }
         };
         let session = upgrade
-            .filter(|handle| world.upgrade(handle.raw_u64()).is_some())
+            .filter(|handle| world.upgrade(*handle).is_some())
             .map(|handle| MediaSession::new(world, player, handle));
         OpenedMedia { session, class_slot }
     }
@@ -640,35 +639,35 @@ pub struct UpgradeRequest(Order);
 
 #[derive(Debug, PartialEq)]
 enum Order {
-    CastUnit { player: u64, index: i32 },
-    UnloadCast { caster: Option<crate::ids::UnitHandle>, index: usize, buttons: bool },
-    Begin { source: MediaSource, player: u64, request: Request, preload: bool },
-    Destroy(crate::ids::StatsHandle),
-    Replace(crate::ids::StatsHandle, MediaSlot, u64),
+    CastUnit { player: Option<PlayerHandle>, index: i32 },
+    UnloadCast { caster: Option<UnitHandle>, index: usize, buttons: bool },
+    Begin { source: MediaSource, player: Option<PlayerHandle>, request: Request, preload: bool },
+    Destroy(StatsHandle),
+    Replace(StatsHandle, MediaSlot, u64),
     Release(MediaSession),
 }
 
 impl UpgradeRequest {
-    fn begin(source: MediaSource, player: u64, request: Request) -> Self {
+    fn begin(source: MediaSource, player: Option<PlayerHandle>, request: Request) -> Self {
         Self(Order::Begin { source, player, request, preload: false })
     }
 
-    pub(crate) fn cast_unit(player: u64, index: i32) -> Self {
+    pub(crate) fn cast_unit(player: Option<PlayerHandle>, index: i32) -> Self {
         Self(Order::CastUnit { player, index })
     }
 
     /// No sound or graphic preceded this unload, so the first unit slot
     /// selects the caster’s player. A button pass retains the player, not
     /// the current upgrade.
-    pub(crate) fn unload_cast(caster: Option<crate::ids::UnitHandle>, index: usize, buttons: bool) -> Self {
+    pub(crate) fn unload_cast(caster: Option<UnitHandle>, index: usize, buttons: bool) -> Self {
         Self(Order::UnloadCast { caster, index, buttons })
     }
 
-    pub fn slot(player: u64, index: usize, request: Request) -> Self {
+    pub fn slot(player: Option<PlayerHandle>, index: usize, request: Request) -> Self {
         Self::begin(MediaSource::Slot(index), player, request)
     }
 
-    pub fn class(player: u64, class: crate::ids::ClassId, load: bool, preload: bool) -> Self {
+    pub fn class(player: Option<PlayerHandle>, class: crate::ids::ClassId, load: bool, preload: bool) -> Self {
         let request = if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { Request::Unload };
         Self(Order::Begin { source: MediaSource::Class(class), player, request, preload })
     }
@@ -697,9 +696,9 @@ impl UpgradeRequest {
             Order::UnloadCast { caster, index, buttons: has_buttons } => {
                 let player = crate::tech::calamity_record::media_player(world, caster);
                 if has_buttons {
-                    buttons = Some(Self::slot(PlayerHandle::opt_u64(player), index, Request::UnloadButtons));
+                    buttons = Some(Self::slot(player, index, Request::UnloadButtons));
                 }
-                let opened = MediaSource::Slot(index).bind(world, PlayerHandle::opt_u64(player));
+                let opened = MediaSource::Slot(index).bind(world, player);
                 (opened.session, Stage::Begin(Request::Unload))
             }
             Order::CastUnit { player, index } => {
@@ -725,9 +724,9 @@ impl UpgradeRequest {
                 }
                 (opened.session, Stage::Begin(request))
             }
-            Order::Destroy(handle) => (MediaSource::Handle(handle).bind(world, 0).session, Stage::Destroy),
+            Order::Destroy(handle) => (MediaSource::Handle(handle).bind(world, None).session, Stage::Destroy),
             Order::Replace(handle, slot, value) => {
-                (MediaSource::Handle(handle).bind(world, 0).session, Stage::Replace(slot, value))
+                (MediaSource::Handle(handle).bind(world, None).session, Stage::Replace(slot, value))
             }
             Order::Release(session) => (Some(session), Stage::unloading()),
         };
@@ -794,8 +793,6 @@ pub mod game {
         }
     }
 
-    use crate::ids::StatsHandle;
-
     impl UpgradeDriver {
         /// Called only after the world edit and its sound outputs have returned.
         pub(super) fn deliver(&mut self, owner: &dyn GameWorld, delivery: Work, sim_world: &mut crate::World) {
@@ -831,8 +828,8 @@ pub mod game {
         UpgradeRequest(Order::Release(session)).submit(owner, sim_world);
     }
 
-    pub fn destroy_upgrade(owner: &dyn GameWorld, upgrade: u64, sim_world: &mut crate::World) {
-        if let Some(handle) = StatsHandle::from_u64(upgrade) {
+    pub fn destroy_upgrade(owner: &dyn GameWorld, upgrade: Option<StatsHandle>, sim_world: &mut crate::World) {
+        if let Some(handle) = upgrade {
             UpgradeRequest(Order::Destroy(handle)).submit(owner, sim_world);
         }
     }
@@ -849,23 +846,23 @@ pub mod game {
 
     pub fn player_media(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        upgrade: u64,
-        player: u64,
+        upgrade: Option<StatsHandle>,
+        player: Option<PlayerHandle>,
         request: Request,
         sim_world: &mut crate::World,
     ) {
-        if let Some(handle) = StatsHandle::from_u64(upgrade) {
+        if let Some(handle) = upgrade {
             UpgradeRequest::begin(MediaSource::Handle(handle), player, request).submit(owner, sim_world);
         }
     }
 
     pub(crate) fn unit_class_media(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         request: Request,
         sim_world: &mut crate::World,
     ) {
-        UpgradeRequest::begin(MediaSource::Unit(unit), 0, request).submit(owner, sim_world);
+        UpgradeRequest::begin(MediaSource::Unit(unit), None, request).submit(owner, sim_world);
     }
 }
 
@@ -895,7 +892,7 @@ mod tests {
         assert!(matches!(job.cursor.advance(&mut world), Work::Done));
         drop(job);
         assert_eq!(world.upgrade(key).unwrap().links.media_slot(MediaSlot::Model), 55);
-        let release = UpgradeRequest(Order::Release(MediaSession::new(&world, 0, cursor.upgrade)));
+        let release = UpgradeRequest(Order::Release(MediaSession::new(&world, None, cursor.upgrade)));
         let mut driver = UpgradeDriver::new(release);
         assert!(matches!(driver.advance(&mut world), Some(Work::Member { asset: Media::Model(55), load: false })));
         assert!(world.is_live_upgrade(key));
@@ -926,7 +923,7 @@ mod tests {
         let mut p = Box::new(crate::world::Player::new());
         p.objects.upgrades = vec![old.raw_u64()];
         let player = w.register_unplaced_player(p);
-        let session = MediaSession::next_release(&mut w, player.raw_u64(), &mut (0..1)).unwrap();
+        let session = MediaSession::next_release(&mut w, Some(player), &mut (0..1)).unwrap();
         assert_eq!(w.upgrade(old).unwrap().fields.mMediaCount, 2);
         w.player_by_handle_mut(player).unwrap().objects.upgrades[0] = new.raw_u64();
         let mut cursor = MediaCursor { upgrade: session.upgrade, player: session.player, stage: Stage::unloading() };
@@ -937,7 +934,7 @@ mod tests {
         assert!(w.is_live_upgrade(new));
         cursor.stage = Stage::Destroy;
         assert!(matches!(cursor.advance(&mut w), Work::Removed(None)));
-        assert!(MediaSession::next_release(&mut w, player.raw_u64(), &mut (0..1)).is_none());
+        assert!(MediaSession::next_release(&mut w, Some(player), &mut (0..1)).is_none());
         assert!(!w.is_live_upgrade(new));
         let shared = Arc::downgrade(&w.shared);
         drop(w);
@@ -955,7 +952,7 @@ mod tests {
         p.objects.upgrades = vec![0, loaded.raw_u64(), original.raw_u64()];
         let player = w.register_unplaced_player(p);
         let mut slots = 0..3;
-        let session = MediaSession::next_release(&mut w, player.raw_u64(), &mut slots).unwrap();
+        let session = MediaSession::next_release(&mut w, Some(player), &mut slots).unwrap();
         assert_eq!(session.upgrade, loaded);
         let replacement = w.register_upgrade(crate::world::UnitClassUpgrade::new(None));
         let appended = w.register_upgrade(crate::world::UnitClassUpgrade::new(None));
@@ -963,7 +960,7 @@ mod tests {
         upgrades[2] = replacement.raw_u64();
         upgrades.push(appended.raw_u64());
         drop(w.remove_upgrade(loaded));
-        assert!(MediaSession::next_release(&mut w, player.raw_u64(), &mut slots).is_none());
+        assert!(MediaSession::next_release(&mut w, Some(player), &mut slots).is_none());
         assert!(w.is_live_upgrade(original));
         assert!(w.is_live_upgrade(appended));
         assert!(!w.is_live_upgrade(replacement));
@@ -975,7 +972,7 @@ mod tests {
         let key = outer.upgrade.raw_u64();
         assert!(matches!(outer.advance(&mut world), Work::Member { load: true, .. }));
         assert!(world.upgrade(key).unwrap().loading_media);
-        let request = UpgradeRequest::begin(MediaSource::Handle(outer.upgrade), 0, Request::Unload);
+        let request = UpgradeRequest::begin(MediaSource::Handle(outer.upgrade), None, Request::Unload);
         let mut nested = UpgradeDriver::new(request);
         assert!(matches!(nested.advance(&mut world), Some(Work::Member { load: false, .. })));
         assert_eq!(world.upgrade(key).unwrap().fields.mMediaCount, 0);
@@ -1077,11 +1074,11 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mPlayer = Some(id);
         let (_, handle) = w.units_mut().insert(unit, true);
-        let running = MediaSource::Unit(handle).bind(&w, 0).session.unwrap();
-        assert_eq!((running.player, running.upgrade), (owner.raw_u64(), old));
+        let running = MediaSource::Unit(UnitHandle::from_u64(handle)).bind(&w, None).session.unwrap();
+        assert_eq!((running.player, running.upgrade), (Some(owner), old));
         w.player_by_handle_mut(owner).unwrap().objects.upgrades[0] = new.raw_u64();
-        assert_eq!(MediaSource::Slot(0).bind(&w, owner.raw_u64()).session.unwrap().upgrade, new);
-        assert_eq!(MediaSource::Handle(running.upgrade).bind(&w, owner.raw_u64()).session.unwrap().upgrade, old);
+        assert_eq!(MediaSource::Slot(0).bind(&w, Some(owner)).session.unwrap().upgrade, new);
+        assert_eq!(MediaSource::Handle(running.upgrade).bind(&w, Some(owner)).session.unwrap().upgrade, old);
     }
 
     #[test]
@@ -1095,7 +1092,7 @@ mod tests {
         let second = PlayerId::new(2).unwrap();
         world.set_player(first, Box::new(Player::new()));
         world.set_player(second, Box::new(Player::new()));
-        let player = world.player_handle(first);
+        let player = world.player(first).unwrap().handle();
         let (key, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(first);
         let before = world.register_upgrade(UnitClassUpgrade::new(None));
@@ -1107,7 +1104,7 @@ mod tests {
         world.player_by_handle_mut(player).unwrap().objects.upgrades[0] = after.raw_u64();
         let (button_job, more) = buttons.unwrap().prepare(&mut world);
         let button = button_job.unwrap().cursor;
-        assert_eq!((button.player, button.upgrade), (player, after));
+        assert_eq!((button.player, button.upgrade), (Some(player), after));
         assert!(more.is_none());
         assert!(UpgradeRequest::unload_cast(UnitHandle::from_u64(caster), 0, false).prepare(&mut world).1.is_none());
     }
@@ -1121,16 +1118,16 @@ mod tests {
         class.fields.mUnitType = 1;
         let class = w.unit_classes_mut().insert(id, class);
         let player = w.register_unplaced_player(Box::new(Player::new()));
-        let empty = MediaSource::Class(id).bind(&w, player.raw_u64());
+        let empty = MediaSource::Class(id).bind(&w, Some(player));
         assert!(empty.session.is_none());
         assert_eq!(empty.class_slot, Some(1));
         let first = w.register_upgrade(UnitClassUpgrade::new(None));
         let second = w.register_upgrade(UnitClassUpgrade::new(None));
         w.player_by_handle_mut(player).unwrap().objects.upgrades = vec![first.raw_u64(), first.raw_u64()];
-        let media = MediaSource::Class(id).bind(&w, player.raw_u64());
+        let media = MediaSource::Class(id).bind(&w, Some(player));
         w.unit_classes_mut().by_handle_mut(class).unwrap().fields.mUnitType = 0;
         w.player_by_handle_mut(player).unwrap().objects.upgrades[1] = second.raw_u64();
-        let buttons = MediaSource::Slot(media.class_slot.unwrap()).bind(&w, player.raw_u64());
+        let buttons = MediaSource::Slot(media.class_slot.unwrap()).bind(&w, Some(player));
         assert_eq!(media.session.unwrap().upgrade, first);
         assert_eq!(buttons.session.unwrap().upgrade, second);
     }
@@ -1152,7 +1149,7 @@ mod tests {
         world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
         let handle = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
         let upgrade = handle;
-        (world, MediaCursor { upgrade, player: 0, stage })
+        (world, MediaCursor { upgrade, player: None, stage })
     }
 
     #[test]
@@ -1188,7 +1185,7 @@ mod tests {
     fn joining_an_in_progress_load_keeps_media_and_buttons_independent() {
         let (mut world, mut cursor) = fixture(Stage::Begin(Request::Load(!0)));
         assert!(matches!(cursor.advance(&mut world), Work::Member { load: true, .. }));
-        let mut second = MediaCursor { upgrade: cursor.upgrade, player: 0, stage: Stage::Begin(Request::Load(!0)) };
+        let mut second = MediaCursor { upgrade: cursor.upgrade, player: None, stage: Stage::Begin(Request::Load(!0)) };
         assert!(matches!(second.advance(&mut world), Work::Done));
         second.stage = Stage::Begin(Request::LoadButtons);
         assert!(matches!(
@@ -1298,43 +1295,42 @@ mod tests {
     fn group_cues_preserve_remote_and_missing_upgrade_turns() {
         use crate::world::{Group, Unit, UnitClassUpgrade};
         let mut world = crate::World::new();
-        let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        let group =
-            world.groups_mut().alloc(Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
-        assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), Some(0));
+        let (id, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let group = world.groups_mut().alloc(Group { units: vec![unit], ..Default::default() });
+        assert_eq!(GroupCue::ScenarioOrder(group).resolve(&mut world), Some(0));
         let upgrade = world.register_upgrade(UnitClassUpgrade::new(None));
         let links = &mut world.upgrade_mut(upgrade).unwrap().links;
         links.set_media_slot(MediaSlot::AcknowledgeFirst, 101);
         links.set_media_slot(MediaSlot::AcknowledgeSecond, 102);
         links.set_media_slot(MediaSlot::SelectionFirst, 103);
         world.units_mut().get_mut(id).unwrap().unit.mStats = Some(upgrade);
-        assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), Some(101));
+        assert_eq!(GroupCue::ScenarioOrder(group).resolve(&mut world), Some(101));
         let remote = LocalCue {
-            source: GroupCue::Command { unit, cue: crate::units::selection::Sound::Acknowledgement },
+            source: GroupCue::Command { unit: Some(unit), cue: crate::units::selection::Sound::Acknowledgement },
             player: 77_u64.into(),
         };
-        assert!(remote.select(&mut world, Some(11)).is_none());
-        assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), Some(101));
+        assert!(remote.select(&mut world, Some(Some(PlayerHandle::fixture(11)))).is_none());
+        assert_eq!(GroupCue::ScenarioOrder(group).resolve(&mut world), Some(101));
         world.executing_local_selection = false;
-        assert_eq!(GroupCue::SavedSelection(unit).resolve(&mut world), None);
+        assert_eq!(GroupCue::SavedSelection(Some(unit)).resolve(&mut world), None);
         world.executing_local_selection = true;
-        assert_eq!(GroupCue::SavedSelection(unit).resolve(&mut world), Some(103));
-        let order = || LocalCue { source: GroupCue::ScenarioOrder(group.to_raw()), player: 11u64.into() };
-        assert!(order().select(&mut world, Some(77)).is_none());
-        let cue = order().select(&mut world, Some(11)).unwrap();
+        assert_eq!(GroupCue::SavedSelection(Some(unit)).resolve(&mut world), Some(103));
+        let order = || LocalCue { source: GroupCue::ScenarioOrder(group), player: 11u64.into() };
+        assert!(order().select(&mut world, Some(Some(PlayerHandle::fixture(77)))).is_none());
+        let cue = order().select(&mut world, Some(Some(PlayerHandle::fixture(11)))).unwrap();
         assert!(std::sync::Arc::ptr_eq(&cue.catalog, &world.shared.sounds));
         assert_eq!(cue.handle, 101);
         let selection = || LocalCue {
-            source: GroupCue::Command { unit, cue: crate::units::selection::Sound::Selection },
+            source: GroupCue::Command { unit: Some(unit), cue: crate::units::selection::Sound::Selection },
             player: 11u64.into(),
         };
         // No published world means no selection turn. The second slot
         // is silent, but still advances the next local command to the first.
         assert!(selection().select(&mut world, None).is_none());
-        assert!(selection().select(&mut world, Some(11)).is_none());
-        assert_eq!(selection().select(&mut world, Some(11)).unwrap().handle, 103);
+        assert!(selection().select(&mut world, Some(Some(PlayerHandle::fixture(11)))).is_none());
+        assert_eq!(selection().select(&mut world, Some(Some(PlayerHandle::fixture(11)))).unwrap().handle, 103);
         world.groups_mut().remove(group);
-        assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), None);
+        assert_eq!(GroupCue::ScenarioOrder(group).resolve(&mut world), None);
     }
 
     #[test]

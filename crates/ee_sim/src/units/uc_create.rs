@@ -202,7 +202,7 @@ fn add_pending(
         world.units_mut().add_holder(id);
     }
     if let Some(creator) = place_after {
-        crate::units::placement::Change::Queue(creator).apply_in(world, UnitHandle::opt_u64(unit));
+        crate::units::placement::Change::Queue(UnitHandle::from_u64(creator)).apply_in(world, unit);
     }
 }
 
@@ -1607,7 +1607,7 @@ impl DeathMedia {
                 return Self::Effect(effect);
             }
         }
-        let sound = super::audio::UnitCue::Death.handle(world, UnitHandle::opt_u64(unit));
+        let sound = super::audio::UnitCue::Death.handle(world, unit);
         if sound == 0 {
             return Self::Done;
         }

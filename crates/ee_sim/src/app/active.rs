@@ -49,7 +49,7 @@ pub struct ActiveLists {
     /// Waiting deactivations before assignment of an RTS id. Each holds its unit alive.
     unborn: Vec<UnitHandle>,
     /// Ordered (unit, creator) pairs. Each entry holds its unit alive until flush.
-    pub(crate) placements: Vec<(u64, u64)>,
+    pub(crate) placements: Vec<(crate::ids::UnitHandle, Option<crate::ids::UnitHandle>)>,
     /// `mActiveUnits`' keys (each holds a reference, as does its entry in the stepped list)
     pub active: BTreeSet<u32>,
 }
@@ -443,7 +443,10 @@ impl ClearLists {
 
 /// Release the detached queue in order. Only a final holder can trigger
 /// destruction, and placements queued by that destructor belong to a later batch.
-fn release_placements(world: &mut crate::World, queued: &mut impl Iterator<Item = (u64, u64)>) -> DrainStep {
+fn release_placements(
+    world: &mut crate::World,
+    queued: &mut impl Iterator<Item = crate::units::placement::QueuedPlacement>,
+) -> DrainStep {
     queued.find_map(|(unit, _)| release(world, unit, 1)).into()
 }
 
@@ -531,7 +534,7 @@ enum Phase<'a> {
     Placement {
         physics: bool,
         batch: Option<crate::units::placement::PlacementBatch>,
-        releasing: Option<std::vec::IntoIter<(u64, u64)>>,
+        releasing: Option<std::vec::IntoIter<crate::units::placement::QueuedPlacement>>,
     },
     Roster(crate::units::player_roster::RosterWalk),
     Additions(crate::units::player_roster::RosterWalk, usize),
