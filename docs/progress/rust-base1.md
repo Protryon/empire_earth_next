@@ -46,6 +46,12 @@ What changed beside the statics:
   The simulation, which does not know `ee_audio`, keeps a calamity's as `Option<SoundNode>`.
 - **The civilization builder opens without sounds.** Without a sound manager, or when its button's sound was the first
   sample ever loaded (number 0), it gave up and left its lists empty (`the_builder_opens_without_its_sounds`).
+- **No 0 or -1 for "none" in the rest of the crate.** A score is a `ScoreId`; the output's rate and a new manager's count
+  of channels are `Option`s; a looping sound's length is `PlayTime::Endless`; a note without a MIDI value and a variation
+  not drawn yet are `None`. The engine's numbers are only made in the replays, and in the two atomics of `preload_media`
+  that hold a song's score and a sound's sample.
+- **The first channel counts.** "Is this sound playing" said no for a sound on channel 0, as the original did, so an alarm
+  playing there did not keep the next alarm from starting over it (`a_sound_on_the_first_channel_is_playing`).
 
 The goldens (`golden_*.txt`, `mixer/golden.txt`) are unchanged. Events only the C++ had (the pool's own lock, the dead
 plug-in entries) are printed by the replay itself and marked "gone" there. The test of the reentrant section went with
