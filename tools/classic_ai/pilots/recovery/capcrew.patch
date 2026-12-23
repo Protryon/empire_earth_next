@@ -1,0 +1,52 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -434,4 +434,30 @@
+         return
+     end
++    -- A scheduled search and the regular routing pass can see the
++    -- same available citizens before either order reaches the field.
++    local dispatch
++    if view.era >= ERA.bronze and U.hire_for_jobs(memory) then
++        dispatch = R.memo("garrison_order", function() return {} end)
++        if dispatch.sent then return end
++    end
++    local crew
++    if u.type == C.town_center and view.era >= ERA.bronze and U.hire_for_jobs(memory) then
++        -- Count only workers still following the order. A dead worker,
++        -- a new job or a completed arrival should free its reservation.
++        local civ = M.state(memory)
++        crew = {id=id, units={}}
++        local old = civ.capitol_crew
++        if old and old.id == id then
++            for _, entry in ipairs(old.units) do
++                local c = R.unit(entry.id)
++                if c and not c.inside and c.action == "garrison" and view.time - entry.ms < 30000 then
++                    crew.units[#crew.units + 1] = entry
++                end
++            end
++        end
++        civ.capitol_crew = crew
++        room = room - #crew.units
++        if room <= 0 then return end
++    end
+     local island = memory.t.island or memory.t.planets
+     if island and u.type == C.town_center then
+@@ -473,5 +499,11 @@
+             print(string.format("classic_lua capital.fill id=%d x=%d y=%d room=%d sent=%d", id, u.x, u.y, room, #ids))
+         end
+-        ai.garrison(ids, id)
++        local result = ai.garrison(ids, id)
++        if result == "ok" and crew then
++            for _, cid in ipairs(ids) do
++                crew.units[#crew.units + 1] = {id=cid, ms=view.time}
++            end
++        end
++        if dispatch and result == "ok" then dispatch.sent = true end
+         local rm = R.state(memory)
+         for _, cid in ipairs(ids) do
+@@ -777,4 +809,5 @@
+         if f == nil or f.type ~= C.town_center then
+             civ.fortress = nil
++            civ.capitol_crew = nil
+         end
+         local held = civ.garrison ~= nil and civ.fortress ~= nil and (ai.random(0, 1) == 0 and civ.fortress or civ.garrison)

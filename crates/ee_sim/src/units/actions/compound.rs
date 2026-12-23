@@ -235,10 +235,11 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             crate::units::uc_rest::find_target_near(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 crate::units::uc_rest::HealingRange::FromStats,
                 sim_world,
             )
+            .map(crate::ids::UnitHandle::opt_u64)
         }
     }
     pub(super) fn set_heal_goal(&mut self, healee: u64, queue: bool, sim_world: &mut crate::World) {

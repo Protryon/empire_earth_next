@@ -256,7 +256,9 @@ impl ChunkKind {
                     ObjectKind::Scenario => super::new_scenario_manager(owner, world),
                     ObjectKind::Map => super::map_more::map_new_empty(owner, world),
                     ObjectKind::Effects => new_effect_manager(owner, destination.session),
-                    ObjectKind::Environment => super::weather::new_manager(destination.session.environment.clone()),
+                    ObjectKind::Environment => {
+                        super::weather::new_manager(destination.session.environment.clone(), world)
+                    }
                 };
                 kind.owned(owner, object)
             }
@@ -609,7 +611,7 @@ mod tests {
             );
             assert_eq!(i64::from(item.tag()), PS_TAG_ENVIRONMENT);
             let SaveChunk::Object(object) = &item else { unreachable!() };
-            let owner = super::super::weather::owner(object.object).unwrap();
+            let owner = super::super::weather::owner(object.object, sim_world).unwrap();
             assert!(Arc::ptr_eq(&owner, &session.environment));
             item.release(sim_world);
         }

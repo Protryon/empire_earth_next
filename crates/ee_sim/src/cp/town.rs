@@ -9,7 +9,7 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, TownHandle, UnitHandle};
 
 /// `EETown`'s counters, continent, reach and flags (+0x70 .. +0x99 in the original), then its owner and patrol group
 /// (+0x68, +0x6c in the original; player/tech lane round 6: the class's last plain members). The constructor
@@ -139,15 +139,16 @@ pub type Point = (i32, i32);
 /// The live world and the simulation fixtures share these town operations.
 /// Geometry uses a single borrowed World. Patrol commands own their point lists.
 pub trait TownHost {
-    fn unit(&self, unit: u64) -> EeTownUnit;
-    fn is_town_unit(&self, unit: u64) -> bool;
+    fn unit(&self, unit: UnitHandle) -> EeTownUnit;
+    fn is_town_unit(&self, unit: UnitHandle) -> bool;
     fn has_tiles(&self) -> bool;
     fn hull_contains(&self, p: Point) -> bool;
     fn hull_points(&self) -> Vec<Point>;
     fn insert_tile(&mut self, p: Point);
     fn contains_tile(&self, p: Point) -> bool;
     fn remove_tile(&mut self, p: Point);
-    fn tiles(&self, other: Option<u64>) -> Vec<Point>;
+    /// The tiles of another town, or of this one.
+    fn tiles(&self, other: Option<TownHandle>) -> Vec<Point>;
     fn create(&mut self, points: &[Point]);
     fn set_hull(&mut self, points: &[Point]);
     fn clear_hull(&mut self);
@@ -199,7 +200,7 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
 
     /// `AddUnit` (0xabc27): a building joins when it is the first or the town can take it: its tile added, the patrol
     /// group's points set to the hull, the counters (walls at a tenth of their value).
-    pub fn add_unit(&mut self, unit: u64) -> bool {
+    pub fn add_unit(&mut self, unit: UnitHandle) -> bool {
         let u = self.h.unit(unit);
         let mut value = u.influence as u32;
         let mut count: i32 = 1;
@@ -260,7 +261,7 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
     }
 
     /// `Merge` (0xabede): the other town's counters and tiles added (the hull is not made again).
-    pub fn merge(&mut self, other: u64, o: &EeTownFields) {
+    pub fn merge(&mut self, other: TownHandle, o: &EeTownFields) {
         let points = self.h.tiles(Some(other));
         let f = self.f();
         f.mNumAirports = f.mNumAirports.wrapping_add(o.mNumAirports);
@@ -322,7 +323,7 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
 
     /// `RemoveUnit` (0xac351): the mirror of `AddUnit`, the counters down to 0 at least; whether its tile was in the
     /// town (true when the town cannot take it).
-    pub fn remove_unit(&mut self, unit: u64) -> bool {
+    pub fn remove_unit(&mut self, unit: UnitHandle) -> bool {
         let u = self.h.unit(unit);
         let mut value = u.influence as u32;
         let mut count: i32 = 1;
@@ -395,11 +396,11 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
 
     /// `CanTake` (0xac6f7): an own town building belongs when the town is empty, else when it stands on the town's
     /// continent inside the hull or within the reach of its closest hull point.
-    pub fn can_take(&mut self, unit: u64) -> bool {
+    pub fn can_take(&mut self, unit: UnitHandle) -> bool {
         let mut result = false;
-        let player = self.f.mPlayer.raw() as u64;
+        let player = PlayerHandle::from_raw(self.f.mPlayer.raw());
         let u = self.h.unit(unit);
-        if u.player == PlayerHandle::from_u64(player) && self.h.is_town_unit(unit) {
+        if u.player == player && self.h.is_town_unit(unit) {
             result = !self.h.has_tiles();
             if !result {
                 let t = (u.area_x, u.area_y);

@@ -252,7 +252,7 @@ fn soldier_lost(
 }
 
 /// Observe the same unit and goal generation as the taken notification.
-pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: u64) -> Option<DeathTrace> {
+pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: crate::ids::UnitHandle) -> Option<DeathTrace> {
     let (player, objects) = me.select_in(world)?;
     let view = PlayerView::from_player(player);
     let roster = WorldView::from_world(world)?;

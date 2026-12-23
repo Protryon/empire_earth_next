@@ -1059,6 +1059,11 @@ fn module_bytes(m: &[u8]) -> &[u8] {
 const MEMORY_MAGIC: &[u8; 4] = b"EELM";
 const MEMORY_VERSION: u8 = 1;
 
+/// A gameplay script keeps up to 4 MB and throws away a view and many unit records each step. Fewer collections cost
+/// memory only. No script can see them: there is no `collectgarbage`, finalizer or weak table
+/// (`lua_setmetatable_fn`), and at the memory limit Lua collects before it fails.
+const GC_PAUSE: i32 = 400;
+
 // ---- the state's entry points (`EECPLuaState`'s methods)
 
 impl LuaHost {
@@ -1094,11 +1099,8 @@ impl LuaHost {
             host.close();
             host.fail(Status::NoState, e);
         }
-        // A gameplay script keeps up to 4 MB and throws away a view and many unit records each step. Fewer collections
-        // cost memory only. No script can see them: there is no `collectgarbage`, finalizer or weak table
-        // (`lua_setmetatable_fn`), and at the memory limit Lua collects before it fails.
-        if host.is_open() && host.host().config.world.is_some() {
-            host.ctx().set_gc_pause(400);
+        if host.is_open() && host.alloc.world.is_some() {
+            host.ctx().set_gc_pause(GC_PAUSE);
         }
         host
     }
@@ -1589,6 +1591,8 @@ mod tests {
         let owner = Some(&BindingOwner::Game(&TestOwner));
         let script = LuaHost::new(gameplay, owner);
         let replay = LuaHost::new(config(11), None);
+        assert_eq!(script.ctx().set_gc_pause(GC_PAUSE), GC_PAUSE);
+        assert_ne!(replay.ctx().set_gc_pause(GC_PAUSE), GC_PAUSE);
         {
             let binding = script.binding(owner).unwrap();
             let l = script.ctx().bind(&binding);

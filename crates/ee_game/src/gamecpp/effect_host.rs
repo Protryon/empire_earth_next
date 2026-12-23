@@ -937,7 +937,10 @@ mod tests {
             let media = GraphicMedia::new(std::sync::Arc::new(NoFiles));
             let object = table.push_with_media(row, Default::default(), Some(Box::new(media)));
             world.install_graphics(table);
-            let map = world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
+            let mut map = Box::new(ee_sim::world::Map::new(1.0));
+            map.rts.mSize = 4;
+            map.terrain.create_flat_mesh(2, 2); // the ground that the rain falls on
+            let map = world.install_map(map);
             let player = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
             world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), player);
             let mut rts = ee_sim::records::EeRtsWorldFields { mMap: map as _, mNumPlayers: 2, ..Default::default() };

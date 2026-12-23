@@ -176,7 +176,7 @@ impl RoutePlan {
                 Some(FollowUp::Escape(goal)) => {
                     super::uc_create::start_escape(
                         &mut super::uc_body::game::Game::for_owner(owner),
-                        unit,
+                        crate::ids::UnitHandle::from_u64(unit),
                         goal,
                         sim_world,
                     );
@@ -597,7 +597,8 @@ impl MoveHost for ClsGame<'_> {
                     mv::PathOrigin::Ready(tile) => (tile, None),
                     mv::PathOrigin::CheckAvoidance(player) => {
                         let player = step.world.player_by_handle(player).expect("live computer player");
-                        let modifier = crate::cp::player_game::avoids_enemies_in(step.world, player, unit)
+                        let modifier = walker
+                            .is_some_and(|unit| crate::cp::player_game::avoids_enemies_in(step.world, player, unit))
                             .then(|| GraphPlanner::enemy_avoidance(player.raw_id()));
                         (step.finish_path_request(goal), modifier)
                     }

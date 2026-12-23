@@ -7,33 +7,33 @@ use super::place_host::Tile;
 use super::placement::{CP_TYPE_GRANARY, CP_TYPE_HOUSE, CP_TYPE_SETTLEMENT};
 use super::placement_tests::Fake;
 use super::resource_center::*;
-use crate::ids::PlayerHandle;
+use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 
-fn center(h: &mut Fake, units: &[u64], main: u64, active: bool) -> u64 {
-    let ids = units.iter().map(|&u| h.units[u as usize - 1].id).collect();
-    let main = if main == 0 { u32::MAX } else { h.units[main as usize - 1].id };
+fn center(h: &mut Fake, units: &[UnitHandle], main: Option<UnitHandle>, active: bool) -> CenterHandle {
+    let ids = units.iter().map(|&u| h.record(u).id).collect();
+    let main = main.map_or(u32::MAX, |main| h.record(main).id);
     h.centers.push((ids, main, active));
-    0x1000 + h.centers.len() as u64 - 1
+    CenterHandle::fixture(0x1000 + h.centers.len() - 1)
 }
 
 #[test]
 fn get_center_of_one_unit_and_of_many() {
     let mut h = Fake::default();
     let mine = h.add(0x60, [10, 10], false);
-    let c = center(&mut h, &[mine], 0, true);
+    let c = center(&mut h, &[mine], None, true);
     let mut out: Tile = [-5, -5];
     get_center(&mut h, c, &mut out);
     // the block ring's first free tile: the left side
     assert_eq!(out, [9, 10]);
     // nothing to measure: unchanged
-    let empty = center(&mut h, &[], 0, true);
+    let empty = center(&mut h, &[], None, true);
     let mut out: Tile = [-5, -5];
     get_center(&mut h, empty, &mut out);
     assert_eq!(out, [-5, -5]);
     // two units: the free tile nearest the middle of their box
     let a = h.add(0x60, [20, 20], false);
     let b = h.add(0x60, [24, 20], false);
-    let c = center(&mut h, &[a, b], 0, true);
+    let c = center(&mut h, &[a, b], None, true);
     let mut out: Tile = [0, 0];
     get_center(&mut h, c, &mut out);
     assert_eq!(out, [22, 20]);
@@ -67,29 +67,29 @@ fn area_effects_and_radius() {
 fn drop_site_adoption_and_resource_units() {
     let mut h = Fake::default();
     let gold = h.add(0x61, [10, 10], false);
-    h.units[gold as usize - 1].resource_type = 5;
-    let c = center(&mut h, &[gold], 0, true);
+    h.record(gold).resource_type = 5;
+    let c = center(&mut h, &[gold], None, true);
     let camp = h.add(0x30, [12, 12], true);
-    h.units[camp as usize - 1].player = Some(PlayerHandle::fixture(0x77));
-    h.units[camp as usize - 1].drop_site = 1;
+    h.record(camp).player = Some(PlayerHandle::fixture(0x77));
+    h.record(camp).drop_site = 1;
     assert!(adopt_drop_site(&mut h, c, camp));
     // not a granary, not someone else's
-    h.units[camp as usize - 1].unit_type = CP_TYPE_GRANARY;
+    h.record(camp).unit_type = CP_TYPE_GRANARY;
     assert!(!adopt_drop_site(&mut h, c, camp));
-    h.units[camp as usize - 1].unit_type = 0x30;
-    h.units[camp as usize - 1].player = Some(PlayerHandle::fixture(0x78));
+    h.record(camp).unit_type = 0x30;
+    h.record(camp).player = Some(PlayerHandle::fixture(0x78));
     assert!(!adopt_drop_site(&mut h, c, camp));
-    assert_eq!(find_resource_unit(&mut h, c, 5), gold);
-    assert_eq!(find_resource_unit(&mut h, c, 6), 0);
-    h.units[gold as usize - 1].resource_amount = 0;
-    assert_eq!(find_resource_unit(&mut h, c, 5), 0);
+    assert_eq!(find_resource_unit(&mut h, c, 5), Some(gold));
+    assert_eq!(find_resource_unit(&mut h, c, 6), None);
+    h.record(gold).resource_amount = 0;
+    assert_eq!(find_resource_unit(&mut h, c, 5), None);
 }
 
 #[test]
 fn morale_fill() {
     let mut h = Fake::default();
     let tc = h.add(0x23, [10, 10], true);
-    let c = center(&mut h, &[], tc, true);
+    let c = center(&mut h, &[], Some(tc), true);
     // no effect: full
     assert_eq!(super::resource_center::morale_fill(&mut h, c), 1.0);
     h.morale = Some((1, 4, 3.0));
@@ -101,7 +101,7 @@ fn morale_fill() {
 fn settlement_site_in_the_rings() {
     let mut h = Fake::default();
     let tree = h.add(0x62, [15, 15], false);
-    let c = center(&mut h, &[tree], 0, true);
+    let c = center(&mut h, &[tree], None, true);
     let mut out: Tile = [0, 0];
     assert!(find_build_site(&mut h, c, CP_TYPE_SETTLEMENT, &mut out));
     // ring 2 round the centre's tile (14, 15), with the margin free of the tree
@@ -114,15 +114,15 @@ fn save_then_load() {
     let mut h = Fake::default();
     let a = h.add(0x61, [1, 1], false);
     let b = h.add(0x61, [2, 2], false);
-    h.units[b as usize - 1].valid = 0;
+    h.record(b).valid = 0;
     let tc = h.add(0x23, [3, 3], true);
-    let c = center(&mut h, &[a, b], tc, true);
+    let c = center(&mut h, &[a, b], Some(tc), true);
     let mut bytes = Bytes::default();
     let record = save_record(&mut h, c);
     let r = save(&mut test_file::file(&mut bytes), &record);
     assert_eq!(r, OK);
     // the valid unit only, the main building, the flag
-    let (ida, idtc) = (h.units[a as usize - 1].id, h.units[tc as usize - 1].id);
+    let (ida, idtc) = (h.record(a).id, h.record(tc).id);
     let mut want = Bytes::default();
     want.u32(1).u32(ida).u32(idtc).b(true);
     assert_eq!(bytes.data, want.data);

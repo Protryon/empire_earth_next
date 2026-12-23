@@ -917,7 +917,7 @@ pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32
         let Some(first) = call.o.mFirst.and_then(|id| w.units().get(id)) else { return 0 };
         w.units().handle_of_opt(first.unit.mComplexUnit)
     })(sim_world);
-    ee_sim::units::uc_rest::game::distance_3d(owner, cx, [x, y, z], sim_world)
+    ee_sim::units::uc_rest::game::distance_3d(owner, UnitHandle::from_u64(cx), [x, y, z], sim_world)
 }
 
 pub(crate) fn player_add_event(x: i64, y: i64, kind: i32, sim_world: &mut ee_sim::World) {
@@ -1172,10 +1172,9 @@ pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {
 }
 
 pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64, sim_world: &ee_sim::World) {
-    call.o.mCalamity = core::num::NonZeroUsize::new(crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(
-        &sim_world.calamity_classes,
-        calamity as u32,
-    ));
+    let class =
+        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity as u32);
+    call.o.mCalamity = class.and_then(|class| core::num::NonZeroUsize::new(class.raw()));
 }
 
 pub(crate) fn md_point(call: &mut FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {

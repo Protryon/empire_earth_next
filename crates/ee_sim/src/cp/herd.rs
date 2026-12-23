@@ -10,7 +10,7 @@
 // the original's tests read as it wrote them (`!(a < b)` is not `a >= b` for a NaN)
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::field_reassign_with_default)]
 
-use crate::ids::PlayerHandle;
+use crate::ids::{AreaRef, HerdHandle, PlayerHandle, UnitHandle};
 use std::collections::BTreeMap;
 
 use ee_base::math::types::Ge3DPoint;
@@ -407,13 +407,13 @@ pub struct EeHerdUnit {
     /// `mHeldUnits.size()`
     pub held: i64,
     /// `mHolder`
-    pub holder: u64,
+    pub holder: Option<UnitHandle>,
     /// `mHerd` (`EEHerd*`)
-    pub herd: u64,
+    pub herd: Option<HerdHandle>,
     pub herd_animal: Option<u64>,
     /// `mPlayer`
     pub player: Option<PlayerHandle>,
-    pub last_attacker: u64,
+    pub last_attacker: Option<UnitHandle>,
     /// `mStats->mModel` (its `EEMedia`)
     pub model: u64,
     /// the class's `mAttack`, `mAmmoType`, `mAnimalID`
@@ -481,7 +481,7 @@ pub(super) fn within_radius(
 pub enum Formation {
     Chase { target_id: u32 },
     MoveTo { tile: [i32; 2], continent: u16, radius: f32 },
-    Surround { target: u64 },
+    Surround { target: UnitHandle },
 }
 
 pub(super) fn movement_center([x, y]: [i32; 2], height: f32) -> Ge3DPoint {
@@ -516,18 +516,19 @@ pub enum TargetQuery {
 #[derive(Debug, PartialEq)]
 pub enum Targets {
     Keep,
-    Ships(Vec<u64>),
-    Prey(u64),
-    Grazers(Vec<u64>),
+    Ships(Vec<UnitHandle>),
+    Prey(Option<UnitHandle>),
+    /// The roster, with a `None` for each member that is gone.
+    Grazers(Vec<Option<UnitHandle>>),
 }
 
 /// Candidates are visited from last to first, preferring the earlier
 /// roster entry on ties. A missing handle resets the current best.
-pub(super) fn closest_prey(candidates: impl Iterator<Item = (u64, f32)>) -> u64 {
-    let mut target = 0;
+pub(super) fn closest_prey(candidates: impl Iterator<Item = (Option<UnitHandle>, f32)>) -> Option<UnitHandle> {
+    let mut target = None;
     let mut nearest = 0.;
     for (unit, d) in candidates {
-        if target == 0 || d <= nearest {
+        if target.is_none() || d <= nearest {
             target = unit;
             nearest = d;
         }
@@ -539,7 +540,7 @@ impl ShipSearch {
     /// Chase keeps a moving target and its original search rectangle.
     /// Hunt refreshes the rectangle after dropping the old target.
     pub(super) fn keep_target(self, unit: &Member) -> bool {
-        self == Self::Chase && unit.alive() && unit.tile.mX != OFF_MAP && unit.waypoints > 1
+        self == Self::Chase && unit.alive().is_some() && unit.tile.mX != OFF_MAP && unit.waypoints > 1
     }
 }
 /// `kHeightEpsilon`.
@@ -549,13 +550,13 @@ pub(super) const OFF_MAP: i32 = -10000;
 
 /// Visit in reverse order. A zero distance resets the best comparison,
 /// and ties replace the previous choice.
-pub(super) fn nearest_herd(herds: &[u64], mut distance: impl FnMut(u64) -> f32) -> u64 {
+pub(super) fn nearest_herd(herds: &[HerdHandle], mut distance: impl FnMut(HerdHandle) -> f32) -> Option<HerdHandle> {
     let mut best = 0.0;
-    let mut chosen = 0;
+    let mut chosen = None;
     for &herd in herds.iter().rev() {
         let d = distance(herd);
         if best == 0.0 || d <= best {
-            chosen = herd;
+            chosen = Some(herd);
             best = d;
         }
     }
@@ -569,29 +570,28 @@ pub enum HerdTerritory<'a> {
 }
 
 pub enum GrazeTimers<'a> {
-    Joined { unit: u64, time: u32, ids: &'a [u32] },
-    Set { units: &'a [u64], time: u32 },
+    Joined { unit: UnitHandle, time: u32, ids: &'a [u32] },
+    Set { units: &'a [Option<UnitHandle>], time: u32 },
 }
 
 /// Facts available directly on a saved member. Re-resolve after a goal,
 /// media or reference-release callback instead of keeping a roster snapshot.
 #[derive(Clone, Copy, Default)]
 pub struct Member {
-    pub handle: u64,
+    pub handle: Option<UnitHandle>,
     pub tile: EeHerdPoint,
     pub hit_points: i32,
-    pub herd: u64,
+    pub herd: Option<HerdHandle>,
     pub growth: f32,
     pub has_goal: bool,
     pub waypoints: usize,
 }
 
-/// PickLeader keeps the first member on an HP tie. Handle zero is
-/// the legacy sentinel for an unresolved member.
-pub(super) fn leader_candidate(members: impl Iterator<Item = Member>) -> u64 {
+/// PickLeader keeps the first member on an HP tie. A member that is gone has no handle.
+pub(super) fn leader_candidate(members: impl Iterator<Item = Member>) -> Option<UnitHandle> {
     let mut best = Member::default();
     for member in members {
-        if best.handle == 0 || member.hit_points > best.hit_points {
+        if best.handle.is_none() || member.hit_points > best.hit_points {
             best = member;
         }
     }
@@ -599,8 +599,9 @@ pub(super) fn leader_candidate(members: impl Iterator<Item = Member>) -> u64 {
 }
 
 impl Member {
-    fn alive(self) -> bool {
-        self.handle != 0 && self.hit_points > 0
+    /// The unit, while it lives.
+    fn alive(self) -> Option<UnitHandle> {
+        self.handle.filter(|_| self.hit_points > 0)
     }
 }
 
@@ -608,12 +609,13 @@ pub trait HerdHost {
     fn random_long(&mut self, min: i32, max: i32, sim_world: &mut crate::World) -> i32;
     fn cancel_request(&mut self, request: u64, sim_world: &mut crate::World);
     /// The `EEHerd*` the herd is.
-    fn this(&self) -> u64;
-    fn unit(&mut self, u: u64, sim_world: &crate::World) -> EeHerdUnit;
+    fn this(&self) -> Option<HerdHandle>;
+    /// All zero without a unit, as for one that is gone.
+    fn unit(&mut self, u: Option<UnitHandle>, sim_world: &crate::World) -> EeHerdUnit;
     fn member(&mut self, id: u32, sim_world: &crate::World) -> Member;
-    fn reference(&mut self, u: u64, sim_world: &mut crate::World);
-    fn dereference(&mut self, u: u64, sim_world: &mut crate::World);
-    fn set_herd(&mut self, u: u64, herd: u64, sim_world: &mut crate::World);
+    fn reference(&mut self, u: UnitHandle, sim_world: &mut crate::World);
+    fn dereference(&mut self, u: UnitHandle, sim_world: &mut crate::World);
+    fn set_herd(&mut self, u: UnitHandle, herd: Option<HerdHandle>, sim_world: &mut crate::World);
     /// Joined animals also need the live roster and media after the draw.
     fn set_graze(
         &mut self,
@@ -626,21 +628,33 @@ pub trait HerdHost {
     /// Recheck the live terrain and prey roster after its destructor.
     fn targets(&mut self, query: TargetQuery, fields: &EeHerdFields, sim_world: &mut crate::World) -> Targets;
     fn area_create(&mut self, territory: HerdTerritory<'_>, sim_world: &mut crate::World) -> EeHerdRect;
-    fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32], sim_world: &crate::World) -> bool;
+    fn stand(&mut self, u: UnitHandle, x: i32, y: i32, members: &[u32], sim_world: &crate::World) -> bool;
     fn media(&mut self, media: u64, load: bool, sim_world: &mut crate::World);
     fn animal(&mut self, index: i32) -> u64;
     fn animal_media(&mut self, animal: u64) -> u64;
-    fn flee(&mut self, u: u64, sim_world: &mut crate::World);
-    fn can_damage(&mut self, unit: u64, ammo: i32, sim_world: &crate::World) -> bool;
-    fn clear_attacker(&mut self, u: u64, sim_world: &mut crate::World);
-    fn held(&mut self, u: u64, index: usize, sim_world: &crate::World) -> (u64, f32);
-    fn waypoint(&mut self, u: u64, index: usize, sim_world: &crate::World) -> Ge3DPoint;
-    fn position(&mut self, u: u64, sim_world: &crate::World) -> Ge3DPoint;
-    fn distance_squared(&mut self, a: u64, b: u64, sim_world: &crate::World) -> f32;
-    fn next_exit(&mut self, walk: &mut ExitWalk<'_>, sim_world: &mut crate::World) -> Option<(u64, EeHerdPoint)>;
+    fn flee(&mut self, u: UnitHandle, sim_world: &mut crate::World);
+    fn can_damage(&mut self, unit: UnitHandle, ammo: i32, sim_world: &crate::World) -> bool;
+    fn clear_attacker(&mut self, u: UnitHandle, sim_world: &mut crate::World);
+    /// A held animal and its growth.
+    fn held(&mut self, u: UnitHandle, index: usize, sim_world: &crate::World) -> Option<(UnitHandle, f32)>;
+    fn waypoint(&mut self, u: Option<UnitHandle>, index: usize, sim_world: &crate::World) -> Ge3DPoint;
+    fn position(&mut self, u: Option<UnitHandle>, sim_world: &crate::World) -> Ge3DPoint;
+    fn distance_squared(&mut self, a: Option<UnitHandle>, b: Option<UnitHandle>, sim_world: &crate::World) -> f32;
+    fn next_exit(
+        &mut self,
+        walk: &mut ExitWalk<'_>,
+        sim_world: &mut crate::World,
+    ) -> Option<(Option<UnitHandle>, EeHerdPoint)>;
     fn flags(&mut self) -> (bool, bool);
-    fn goal_attack(&mut self, u: u64, target: u64, sim_world: &mut crate::World) -> bool;
-    fn goal_move(&mut self, u: u64, at: Ge3DPoint, move_goal: MoveGoal, sim_world: &mut crate::World) -> bool;
+    /// A goal is made even for a member that is gone, and deleted again.
+    fn goal_attack(&mut self, u: Option<UnitHandle>, target: Option<UnitHandle>, sim_world: &mut crate::World) -> bool;
+    fn goal_move(
+        &mut self,
+        u: Option<UnitHandle>,
+        at: Ge3DPoint,
+        move_goal: MoveGoal,
+        sim_world: &mut crate::World,
+    ) -> bool;
     fn animal_fields(&mut self, animal: u64) -> EeDataAnimalFields;
 }
 
@@ -649,13 +663,13 @@ pub trait HerdHost {
 pub struct GrazingWalk {
     pub(super) remaining: usize,
     pub(super) time: u32,
-    pub(super) check: Option<(u64, EeHerdPoint, u16)>,
+    pub(super) check: Option<(UnitHandle, EeHerdPoint, u16)>,
     pub(super) prefer_young: Option<bool>,
 }
 
 pub enum Grazing {
-    Sample { unit: u64, area: u64, tile: EeHerdPoint, continent: u16 },
-    Move { unit: u64, tile: EeHerdPoint, side: i32 },
+    Sample { unit: UnitHandle, area: Option<AreaRef>, tile: EeHerdPoint, continent: u16 },
+    Move { unit: UnitHandle, tile: EeHerdPoint, side: i32 },
     ChooseMother,
     ResetBirthTimer,
 }
@@ -673,7 +687,7 @@ impl GrazingWalk {
             && fields.mState == 0
             && u.initialized
             && u.graze_time < self.time
-            && u.holder == 0
+            && u.holder.is_none()
     }
 
     pub(super) fn birth_due(&self, fields: &EeHerdFields) -> bool {
@@ -686,9 +700,12 @@ impl GrazingWalk {
 /// In reverse roster order the first unencumbered adult wins, unless the
 /// rare draw prefers a parent already holding one or two young. The legacy
 /// fallback remembers the last adult but tests the smallest held count.
-pub(super) fn find_mother(animals: impl Iterator<Item = (u64, EeHerdUnit)>, prefer_young: bool) -> u64 {
-    let mut free = 0;
-    let mut best = 0;
+pub(super) fn find_mother(
+    animals: impl Iterator<Item = (Option<UnitHandle>, EeHerdUnit)>,
+    prefer_young: bool,
+) -> Option<UnitHandle> {
+    let mut free = None;
+    let mut best = None;
     let mut count = i64::MAX;
     for (handle, u) in animals {
         if u.tile_x == OFF_MAP || u.disabled {
@@ -697,7 +714,7 @@ pub(super) fn find_mother(animals: impl Iterator<Item = (u64, EeHerdUnit)>, pref
         if prefer_young && (1..=2).contains(&u.held) {
             return handle;
         }
-        if u.growth != 1.0 || free != 0 {
+        if u.growth != 1.0 || free.is_some() {
             continue;
         }
         if u.held == 0 {
@@ -710,19 +727,25 @@ pub(super) fn find_mother(animals: impl Iterator<Item = (u64, EeHerdUnit)>, pref
             count = count.min(u.held);
         }
     }
-    if free != 0 {
+    if free.is_some() {
         free
     } else if count <= 2 {
         best
     } else {
-        0
+        None
     }
 }
 
 /// Only physics updates may move formations or advance births and growth.
 pub trait HerdTickHost: HerdHost {
-    fn area_point(&mut self, area: u64, sim_world: &mut crate::World) -> EeHerdPoint;
-    fn formation(&mut self, plan: Formation, ids: &[u32], sim_world: &mut crate::World) -> (Vec<u64>, Vec<Slot>);
+    fn area_point(&mut self, area: AreaRef, sim_world: &mut crate::World) -> EeHerdPoint;
+    /// The members in roster order, `None` for each that is gone, and the slots.
+    fn formation(
+        &mut self,
+        plan: Formation,
+        ids: &[u32],
+        sim_world: &mut crate::World,
+    ) -> (Vec<Option<UnitHandle>>, Vec<Slot>);
     fn next_grazing(
         &mut self,
         walk: &mut GrazingWalk,
@@ -781,7 +804,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     fn random_float(&mut self, min: f32, max: f32, sim_world: &mut crate::World) -> f32 {
         self.h.draw(sim_world) * (max - min) + min
     }
-    fn stand(&mut self, u: u64, x: i32, y: i32, sim_world: &crate::World) -> bool {
+    fn stand(&mut self, u: UnitHandle, x: i32, y: i32, sim_world: &crate::World) -> bool {
         self.h.stand(u, x, y, &self.f.mLists.units, sim_world)
     }
 
@@ -789,8 +812,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     /// `ReleaseLeader`.
     fn release_leader(&mut self, sim_world: &mut crate::World) {
         let leader = self.f().mLeader;
-        let p = self.h.member(leader, sim_world).handle;
-        if p != 0 {
+        if let Some(p) = self.h.member(leader, sim_world).handle {
             self.h.dereference(p, sim_world);
         }
         self.f().mLeader = NO_UNIT;
@@ -798,8 +820,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     /// `ReleaseTarget`.
     fn release_target(&mut self, sim_world: &mut crate::World) {
         let target = self.f().mTarget;
-        let p = self.h.member(target, sim_world).handle;
-        if p != 0 {
+        if let Some(p) = self.h.member(target, sim_world).handle {
             self.h.dereference(p, sim_world);
         }
         self.f().mTarget = NO_UNIT;
@@ -877,10 +898,11 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let this = self.h.this();
         for i in (0..self.unit_count()).rev() {
             let u = self.unit_at(i, sim_world);
+            let Some(handle) = u.handle else { continue };
             if u.herd == this {
-                self.h.set_herd(u.handle, 0, sim_world);
+                self.h.set_herd(handle, None, sim_world);
             }
-            self.h.dereference(u.handle, sim_world);
+            self.h.dereference(handle, sim_world);
         }
         self.lists().units.clear();
         self.lists().media.clear();
@@ -888,7 +910,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `AddUnit`: an animal joins (unchecked once the herd has tiles, else if `CanTake` accepts it); the area is made
     /// again when it is adult or the territory small.
-    pub(super) fn join(&mut self, unit: u64, (u, continent): (EeHerdUnit, u16), sim_world: &mut crate::World) {
+    pub(super) fn join(&mut self, unit: UnitHandle, (u, continent): (EeHerdUnit, u16), sim_world: &mut crate::World) {
         if u.growth != 1.0 {
             self.f().mNumYoung = self.f().mNumYoung.wrapping_add(1);
         }
@@ -913,21 +935,23 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if u.growth == 1.0 || (b.mRight.wrapping_sub(b.mLeft) <= 4 && b.mBottom.wrapping_sub(b.mTop) <= 4) {
             self.create(&tiles, sim_world);
         }
-        if self.h.unit(unit, sim_world).regrowing {
+        if self.h.unit(Some(unit), sim_world).regrowing {
             self.f().mState = 10;
         }
     }
 
     /// `HandleUnitHit`: a predator strikes back one time in four at an attacker it can hurt, else the animal flees;
     /// its last attacker is forgotten.
-    pub(super) fn handle_unit_hit(&mut self, unit: u64, u: EeHerdUnit, sim_world: &mut crate::World) {
+    pub(super) fn handle_unit_hit(&mut self, unit: UnitHandle, u: EeHerdUnit, sim_world: &mut crate::World) {
         let attacker = u.last_attacker;
         let herd = u.herd;
         let herd_animal = if herd == self.h.this() { self.f.mAnimal } else { u.herd_animal.expect("live herd fields") };
         let predator = self.h.animal_fields(herd_animal).mIsPredator;
         if predator && !(self.h.draw(sim_world) < 0.75) {
-            if attacker != 0 && u.attack > 0 && self.h.can_damage(attacker, u.ammo_type, sim_world) {
-                self.attack(attacker, &[unit], sim_world);
+            if let Some(attacker) = attacker {
+                if u.attack > 0 && self.h.can_damage(attacker, u.ammo_type, sim_world) {
+                    self.attack(attacker, &[Some(unit)], sim_world);
+                }
             }
         } else {
             self.h.flee(unit, sim_world);
@@ -936,14 +960,14 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `Attack`: an attack goal per unit, from the last.
-    pub(super) fn attack(&mut self, target: u64, units: &[u64], sim_world: &mut crate::World) {
+    pub(super) fn attack(&mut self, target: UnitHandle, units: &[Option<UnitHandle>], sim_world: &mut crate::World) {
         for &u in units.iter().rev() {
-            self.h.goal_attack(u, target, sim_world);
+            self.h.goal_attack(u, Some(target), sim_world);
         }
     }
 
     /// `Attack` over the herd's own list (read live, as the original's reference was).
-    fn attack_all(&mut self, target: u64, sim_world: &mut crate::World) {
+    fn attack_all(&mut self, target: Option<UnitHandle>, sim_world: &mut crate::World) {
         for i in (0..self.unit_count()).rev() {
             let u = self.unit_at(i, sim_world);
             self.h.goal_attack(u.handle, target, sim_world);
@@ -965,10 +989,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             if !targets.is_empty() {
                 let i = self.h.random_long(0, (targets.len() as i32).wrapping_sub(1), sim_world);
                 let t = targets[i as usize];
-                let handle = self.h.unit(t, sim_world).handle;
+                let handle = self.h.unit(Some(t), sim_world).handle;
                 self.f().mTarget = handle;
                 self.h.reference(t, sim_world);
-                let u = self.h.unit(t, sim_world);
+                let u = self.h.unit(Some(t), sim_world);
                 self.f().mCenter = EeHerdPoint::new(u.tile_x, u.tile_y);
             }
         }
@@ -1045,10 +1069,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         }
         let i = self.h.random_long(0, (units.len() as i32).wrapping_sub(1), sim_world);
         let t = units[i as usize];
-        let info = self.h.unit(t, sim_world);
+        let info = self.h.unit(Some(t), sim_world);
         self.f().mTarget = info.handle;
         self.h.reference(t, sim_world);
-        let info = self.h.unit(t, sim_world);
+        let info = self.h.unit(Some(t), sim_world);
         self.f().mCenter = EeHerdPoint::new(info.tile_x, info.tile_y);
         let radius = self.h.random_long(2, 5, sim_world);
         self.move_to(info.tile_x, info.tile_y, radius as u32, sim_world)
@@ -1059,21 +1083,19 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let best = leader_candidate((0..self.unit_count()).map(|i| self.unit_at(i, sim_world)));
         let leader = self.f().mLeader;
         let leader = self.h.member(leader, sim_world).handle;
-        if best == 0 || best == leader {
-            return;
-        }
+        let Some(best) = best.filter(|_| best != leader) else { return };
         let animal = self.f().mAnimal;
         let media = self.h.animal_media(animal);
         if media != 0 {
-            let id = self.h.unit(best, sim_world).unit_id;
+            let id = self.h.unit(Some(best), sim_world).unit_id;
             self.set_unit_media(media, id, sim_world);
         }
-        if leader != 0 {
+        if leader.is_some() {
             let l = self.h.unit(leader, sim_world);
             self.set_unit_media(l.model, l.unit_id, sim_world);
         }
         self.release_leader(sim_world);
-        self.f().mLeader = self.h.unit(best, sim_world).handle;
+        self.f().mLeader = self.h.unit(Some(best), sim_world).handle;
         self.h.reference(best, sim_world);
     }
 
@@ -1110,12 +1132,18 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// Try the supplied sample before drawing another. A failed search
     /// still passes the final tile through the live continent check.
-    fn graze_tile(&mut self, unit: u64, area: u64, mut tile: EeHerdPoint, sim_world: &mut crate::World) -> EeHerdPoint
+    fn graze_tile(
+        &mut self,
+        unit: UnitHandle,
+        area: Option<AreaRef>,
+        mut tile: EeHerdPoint,
+        sim_world: &mut crate::World,
+    ) -> EeHerdPoint
     where
         H: HerdTickHost,
     {
         let mut found = false;
-        if area != 0 {
+        if let Some(area) = area {
             for attempt in 0..15 {
                 if attempt != 0 {
                     tile = self.h.area_point(area, sim_world);
@@ -1135,7 +1163,14 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         tile
     }
 
-    fn graze(&mut self, walk: &GrazingWalk, unit: u64, mut tile: EeHerdPoint, side: i32, sim_world: &mut crate::World) {
+    fn graze(
+        &mut self,
+        walk: &GrazingWalk,
+        unit: UnitHandle,
+        mut tile: EeHerdPoint,
+        side: i32,
+        sim_world: &mut crate::World,
+    ) {
         let time = walk.time;
         let mut tried = Vec::new();
         let mut location = Ge3DPoint::default();
@@ -1143,14 +1178,14 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         location.y = tile.mY as f32 + self.random_float(HEIGHT_EPSILON, 0.99, sim_world);
         let a = self.animal();
         let moved = self.h.goal_move(
-            unit,
+            Some(unit),
             location,
             MoveGoal { forced: !a.mIsPredator, face: false, heading: 0.0, keep: false },
             sim_world,
         );
         let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime, sim_world);
-        self.h.set_graze(GrazeTimers::Set { units: &[unit], time: (r as u32).wrapping_add(time) }, sim_world);
-        let held = if moved { self.h.unit(unit, sim_world).held } else { 0 };
+        self.h.set_graze(GrazeTimers::Set { units: &[Some(unit)], time: (r as u32).wrapping_add(time) }, sim_world);
+        let held = if moved { self.h.unit(Some(unit), sim_world).held } else { 0 };
         if held == 0 {
             return;
         }
@@ -1161,9 +1196,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let right = start.mX.wrapping_add(1).min(limit);
         let bottom = start.mY.wrapping_add(1).min(limit);
         for k in (0..held).rev() {
-            let (young, growth) = self.h.held(unit, k as usize, sim_world);
+            let child = self.h.held(unit, k as usize, sim_world);
+            let young = child.map(|(young, _)| young);
             tile = start;
-            if growth > 0.79 {
+            if let Some((young, _)) = child.filter(|&(_, growth)| growth > 0.79) {
                 let mut found = false;
                 let mut other = EeHerdPoint::default();
                 let mut m = 0;
@@ -1211,10 +1247,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     {
         let Targets::Prey(target) = self.h.targets(TargetQuery::Prey, self.f, sim_world) else { return false };
         self.f.mTarget = NO_UNIT;
-        if target != 0 {
+        if let Some(target) = target {
             self.surround(target, sim_world);
         }
-        self.target(sim_world).handle != 0
+        self.target(sim_world).handle.is_some()
     }
 
     /// Dispatch the state after the player's growth and holder releases.
@@ -1237,11 +1273,11 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `RemoveUnit`: an animal leaves (leader, herd link, look); the area is made again once the herd is empty.
-    pub fn remove_unit(&mut self, unit: u64, sim_world: &mut crate::World) -> bool {
+    pub fn remove_unit(&mut self, unit: UnitHandle, sim_world: &mut crate::World) -> bool {
         let mut tiles = Vec::new();
         let mut at = None;
         for i in 0..self.unit_count() {
-            if self.unit_at(i, sim_world).handle == unit {
+            if self.unit_at(i, sim_world).handle == Some(unit) {
                 at = Some(i);
                 break;
             }
@@ -1255,13 +1291,13 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             tiles.push(self.unit_at(i, sim_world).tile);
         }
         let leader = self.f().mLeader;
-        if unit == self.h.member(leader, sim_world).handle {
+        if Some(unit) == self.h.member(leader, sim_world).handle {
             self.release_leader(sim_world);
         }
         let this = self.h.this();
-        let u = self.h.unit(unit, sim_world);
-        if u.herd == this && u.herd != 0 {
-            self.h.set_herd(unit, 0, sim_world);
+        let u = self.h.unit(Some(unit), sim_world);
+        if u.herd == this && u.herd.is_some() {
+            self.h.set_herd(unit, None, sim_world);
         }
         self.remove_unit_media(u.unit_id, sim_world);
         let (_, clearing) = self.h.flags();
@@ -1272,8 +1308,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `HasUnit`.
-    pub fn has_unit(&mut self, unit: u64, sim_world: &crate::World) -> bool {
-        (0..self.unit_count()).any(|i| self.unit_at(i, sim_world).handle == unit)
+    pub fn has_unit(&mut self, unit: UnitHandle, sim_world: &crate::World) -> bool {
+        (0..self.unit_count()).any(|i| self.unit_at(i, sim_world).handle == Some(unit))
     }
 
     /// Resolve before shuffling. Draws may change the live roster, so use
@@ -1328,13 +1364,13 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `Surround`: the herd on a ring round the target (the nearest animal to each slot, from the last); it becomes
     /// the target.
-    fn surround(&mut self, target: u64, sim_world: &mut crate::World)
+    fn surround(&mut self, target: UnitHandle, sim_world: &mut crate::World)
     where
         H: HerdTickHost,
     {
         let (mut units, mut slots) = self.h.formation(Formation::Surround { target }, &self.f.mLists.units, sim_world);
         while !units.is_empty() && !slots.is_empty() {
-            let mut best = 0u64;
+            let mut best = None;
             let mut best_index = 0usize;
             let mut best_distance = -1.0f32;
             let slot = *slots.last().unwrap();
@@ -1359,7 +1395,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         }
         self.h.reference(target, sim_world);
         self.release_target(sim_world);
-        let u = self.h.unit(target, sim_world);
+        let u = self.h.unit(Some(target), sim_world);
         self.f().mTarget = u.handle;
         self.f().mCenter = EeHerdPoint::new(u.tile_x, u.tile_y);
     }
@@ -1371,9 +1407,9 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         H: HerdTickHost,
     {
         let t = self.target(sim_world);
-        if t.alive() {
+        if let Some(target) = t.alive() {
             if t.tile != self.f().mCenter {
-                self.surround(t.handle, sim_world);
+                self.surround(target, sim_world);
             }
             if self.f().mFollowTime <= time {
                 let t = self.target(sim_world);
@@ -1394,7 +1430,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     {
         let mut following = true;
         let t = self.target(sim_world);
-        if t.alive() && self.f().mChaseTime > time {
+        if t.alive().is_some() && self.f().mChaseTime > time {
             let tile = t.tile;
             if distance_squared_f(tile, self.f().mCenter) > 9.0 {
                 following = self.chase(sim_world);
@@ -1420,7 +1456,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         H: HerdTickHost,
     {
         let t = self.target(sim_world);
-        if t.alive() && self.f().mHuntTime > time {
+        if t.alive().is_some() && self.f().mHuntTime > time {
             let tile = t.tile;
             if tile == self.f().mCenter {
                 return 1000;
@@ -1443,7 +1479,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     /// `UpdateAttacking` (state 3).
     fn update_attacking(&mut self, time: u32, sim_world: &mut crate::World) -> u32 {
         let t = self.target(sim_world);
-        if t.alive() {
+        if t.alive().is_some() {
             for i in (0..self.unit_count()).rev() {
                 let u = self.unit_at(i, sim_world);
                 if u.has_goal {
@@ -1494,7 +1530,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if self.f().mState == 0 && a.mAnimalID == 0xb && self.f().mChaseTime <= time {
             if self.h.draw(sim_world) <= 0.45 && self.chase(sim_world) {
                 let target = self.target(sim_world);
-                if target.handle != 0 {
+                if target.handle.is_some() {
                     self.f().mCenter = target.tile;
                     self.f().mState = 7;
                 }
@@ -1507,7 +1543,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if self.f().mState == 0 && a.mAnimalID == 0xa && self.f().mHuntTime <= time {
             if self.h.draw(sim_world) <= 0.45 && self.hunt(sim_world) {
                 let target = self.target(sim_world);
-                if target.handle != 0 {
+                if target.handle.is_some() {
                     self.f().mCenter = target.tile;
                     self.f().mState = 9;
                 }
@@ -1567,7 +1603,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 }
             }
             let leader = self.f().mLeader;
-            if self.h.member(leader, sim_world).handle == 0 && self.h.animal_fields(animal).mHasLeader {
+            if self.h.member(leader, sim_world).handle.is_none() && self.h.animal_fields(animal).mHasLeader {
                 self.pick_leader(sim_world);
             }
         }
@@ -1599,7 +1635,7 @@ pub struct SavedHerd {
 }
 
 impl SavedHerd {
-    pub(crate) fn read(world: &crate::World, handle: u64) -> Self {
+    pub(crate) fn read(world: &crate::World, handle: Option<HerdHandle>) -> Self {
         let mut fields = world.areas().herd_fields(handle).cloned().unwrap_or_default();
         let unit = |id, missing| crate::units::ffi::resolve_unit_in(world, id).map_or(missing, |u| u.rts.mUnitID);
         fields.mAnimal = world.data().animal_fields(fields.mAnimal).unwrap_or_default().mAnimalID as u32 as u64;
