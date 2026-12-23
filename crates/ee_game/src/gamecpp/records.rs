@@ -3,7 +3,9 @@
 //! Copy facts out before callbacks can replace an object or switch sessions.
 
 use ee_sim::app::options_fields::EeAppOptionsFields;
-use ee_sim::ids::{CalamityClassHandle, PlayerHandle, PlayerKey, UnitClassHandle, UnitHandle, UnitHandleKey};
+use ee_sim::ids::{
+    CalamityClassHandle, HandleKey, PlayerHandle, PlayerKey, StatsHandle, UnitClassHandle, UnitHandle, UnitHandleKey,
+};
 use ee_sim::tech::calamity_class::EeCalamityClassFields;
 use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
@@ -105,20 +107,24 @@ pub(crate) fn with_unit_mut<R>(
     with_unit_mut_in(u, edit, sim_world)
 }
 
-/// Read unit class `c` (its transitional handle) under a shared borrow of the game's `World`.
+/// Read unit class `c` under a shared borrow of the game's `World`.
 #[track_caller]
-pub(crate) fn with_class<R>(c: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R, world: &ee_sim::World) -> R {
-    ClassRef::Handle(ee_sim::ids::UnitClassHandle::from_raw(c)).resolve(world).map(read).expect("live unit class")
+pub(crate) fn with_class<R>(
+    c: impl Into<Option<UnitClassHandle>>,
+    read: impl FnOnce(&ee_sim::world::UnitClass) -> R,
+    world: &ee_sim::World,
+) -> R {
+    ClassRef::Handle(c.into()).resolve(world).map(read).expect("live unit class")
 }
 
-/// Read class upgrade `s` (a unit's `mStats`, its transitional handle) under a shared borrow of the game's `World`.
+/// Read class upgrade `s` (a unit's `mStats`) under a shared borrow of the game's `World`.
 #[track_caller]
 pub(crate) fn with_upgrade<R>(
-    s: P,
+    s: impl HandleKey<StatsHandle>,
     read: impl FnOnce(&ee_sim::world::UnitClassUpgrade) -> R,
     world: &ee_sim::World,
 ) -> R {
-    world.upgrade(s as u64).map(read).expect("live class upgrade")
+    world.upgrade(s).map(read).expect("live class upgrade")
 }
 
 /// The record of a cast that is active, starting or being released. The world owns it.

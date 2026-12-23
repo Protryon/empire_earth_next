@@ -463,7 +463,7 @@ impl UnitHost for Host<'_> {
     }
     fn delete_at_mouse(&mut self, sim_world: &mut ee_sim::World) {
         if let Some(unit) = crate::ui_host::tk_direct::pick_at_mouse(self.owner, 0, sim_world) {
-            crate::ui_host::ui15a_direct::delete_unit(unit.raw(), sim_world);
+            crate::ui_host::ui15a_direct::delete_unit(unit, sim_world);
             crate::gamecpp::unit_dereference(self.owner, unit, sim_world);
         }
     }
