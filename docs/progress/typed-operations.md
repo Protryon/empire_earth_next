@@ -482,7 +482,7 @@ have tests.
 | --- | --- | --- |
 | The orders given with Shift (`input`, now in the main form) | outlived the game | No. Fixed in the sixteenth round, tested in this one |
 | The settings' music (`menu/settings_form_ffi.rs` and its model) | silent in a game; the end of a game closed the form without the Cancel or OK that undoes it | No. Each opening starts with the form's music |
-| The launch of a lobby game (`lobby_launch.rs`) | went on after the player left the lobby | No. Leaving gives it up, with its session and its relay |
+| The launch of a lobby game (`lobby_launch.rs`) | went on after the player left the lobby or its game room | No. Leaving gives it up, with its session and its relay |
 | The settings' "opened in a game" | until the next opening is done | Yes. Nothing reads it while the form is closed or opening |
 | The game a lobby launched (`lobby_launch.rs`) | until the lobby is back | Yes. It is how the player leaves that game |
 | The lobby's shell | reset when the lobby opens and when it closes | Yes |
@@ -497,11 +497,13 @@ have tests.
 | Counters and guards of a call in progress (`sim_world.rs`, `gamecpp/mod.rs`, `net.rs`, `map_capture.rs`, `mods/running.rs`) | the call | Yes. A guard's drop ends them |
 | `picker.rs`, `hud_views.rs`, `hotkeyobj_tests.rs`, `lobby_form/golden.rs`, `sed_run.rs` | tests and EE-SIM only | Yes |
 
-The launch was the serious one. The player could leave the lobby, by Back or by closing its window, while the relay
-opened or the players connected (up to 90 s). At the next visit the launch went on: it started the game he had left, or
-deleted the session of that moment when its time was up. A relay that opened after he had left carried the next session,
-a single player's too. `relay_host::install` is split for it: `open` on the launch's thread, `OpenRelay::install` on
-the user interface thread when the launch goes on.
+The launch was the serious one. The player could leave the lobby or dissolve the game while the relay opened or the
+players connected (up to 90 s). A launch whose game room was left went on at once. After Back it went on at the next
+visit: it started the game he had left, or deleted the session of that moment when its time was up. A relay that opened
+after he had left carried the next session, a single player's too.
+
+`relay_host::install` is split for it: `open` on the launch's thread, `OpenRelay::install` on the user interface thread
+when the launch goes on. `lan_game.py --leave-launch back|dissolve|close` plays it.
 
 ### The constants that are left
 
