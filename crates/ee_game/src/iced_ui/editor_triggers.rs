@@ -28,13 +28,6 @@ use super::hud::{is_point_in_rects, MinimapSnapshot};
 use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction, ToolbarCommand, RECT_BOTTOM_PANEL};
 use super::theme::{self, DESIGN};
 use crate::editor::editor_area::{AreaMode, TriggerArea};
-use crate::editor::editor_ids::{
-    EE_SCREENS_SE_ENTITY_GROUP_AREA, EE_SCREENS_SE_ENTITY_GROUP_CONDITION, EE_SCREENS_SE_ENTITY_GROUP_EFFECT,
-    EE_SCREENS_SE_ENTITY_GROUP_OBJECT, EE_SCREENS_SE_ENTITY_GROUP_TRIGGER, EE_SCREENS_SE_TRIGGER_SCREEN_AREA,
-    EE_SCREENS_SE_TRIGGER_SCREEN_CONDITION, EE_SCREENS_SE_TRIGGER_SCREEN_EFFECT, EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT,
-    EE_SCREENS_SE_TRIGGER_SCREEN_TRIGGER, EE_SCREENS_SE_TRIGGER_TAB_AREA, EE_SCREENS_SE_TRIGGER_TAB_CONDITION,
-    EE_SCREENS_SE_TRIGGER_TAB_EFFECT, EE_SCREENS_SE_TRIGGER_TAB_OBJECT, EE_SCREENS_SE_TRIGGER_TAB_TRIGGER,
-};
 use crate::editor::editor_object::{
     FilterState, ObjectCategory, ObjectChoice, ObjectFields, ObjectFilter, ObjectFlag, ObjectMode, ObjectNumber,
     ObjectPlayer, ObjectReference,
@@ -51,6 +44,7 @@ use crate::editor::editor_trigger::{
 };
 use crate::editor::editor_tscreen::EffectText;
 use crate::editor::editor_tscreen::TriggerPlayer;
+use crate::editor::editor_tsubs::TriggerSubScreen;
 use crate::editor::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_DEC_PRIORITY,
     EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY,
@@ -59,12 +53,7 @@ use crate::editor::scenario_editor::{
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
 // `editor_subscreens.rs`, `editor_conditions.rs`, `editor_object.rs`, `editor_area.rs`).
-pub const CTL_HIDE_UI_CHECKBOX: u32 = crate::editor::editor_ids::EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32;
-pub const CTL_TAB_TRIGGER: u32 = EE_SCREENS_SE_TRIGGER_TAB_TRIGGER as u32;
-pub const CTL_TAB_CONDITION: u32 = EE_SCREENS_SE_TRIGGER_TAB_CONDITION as u32;
-pub const CTL_TAB_EFFECT: u32 = EE_SCREENS_SE_TRIGGER_TAB_EFFECT as u32;
-pub const CTL_TAB_OBJECT: u32 = EE_SCREENS_SE_TRIGGER_TAB_OBJECT as u32;
-pub const CTL_TAB_AREA: u32 = EE_SCREENS_SE_TRIGGER_TAB_AREA as u32;
+pub const CTL_HIDE_UI_CHECKBOX: u32 = crate::editor::editor_form::HIDE_UI;
 pub const CTL_NAME_EDIT: u32 = 0x7db;
 pub const CTL_TEXT_EDIT: u32 = 0x963;
 
@@ -207,25 +196,7 @@ pub const RECT_UPPER_PANEL: [f32; 4] = [0.0, 447.0 / 768.0, 1.0, 606.0 / 768.0];
 pub const RECT_WORKBENCH: [f32; 4] = [0.0, 447.0 / 768.0, 1.0, 1.0];
 pub const RECT_HIDE_UI_CHECKBOX: [f32; 4] = scenario_editor::RECT_HIDE_UI_CHECKBOX;
 
-/// The five trigger-editor sub-screens (`EESETriggerScreenKind`, `editor_ids.rs`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TriggerSubScreen {
-    Triggers,
-    Conditions,
-    Effects,
-    Objects,
-    Areas,
-}
-
 impl TriggerSubScreen {
-    pub const ALL: [TriggerSubScreen; 5] = [
-        TriggerSubScreen::Triggers,
-        TriggerSubScreen::Conditions,
-        TriggerSubScreen::Effects,
-        TriggerSubScreen::Objects,
-        TriggerSubScreen::Areas,
-    ];
-
     pub const fn probe_key(self) -> &'static str {
         match self {
             TriggerSubScreen::Triggers => "et_tab_triggers",
@@ -236,28 +207,6 @@ impl TriggerSubScreen {
         }
     }
 
-    /// Toolkit radio button control ID (`kSETriggerTab*`, `0x7d0..=0x7d4`).
-    pub const fn tab_control_id(self) -> u32 {
-        match self {
-            TriggerSubScreen::Triggers => CTL_TAB_TRIGGER,
-            TriggerSubScreen::Conditions => CTL_TAB_CONDITION,
-            TriggerSubScreen::Effects => CTL_TAB_EFFECT,
-            TriggerSubScreen::Objects => CTL_TAB_OBJECT,
-            TriggerSubScreen::Areas => CTL_TAB_AREA,
-        }
-    }
-
-    /// `EESETriggerScreenKind` index (`0..=4`).
-    pub const fn screen_index(self) -> i32 {
-        match self {
-            TriggerSubScreen::Triggers => EE_SCREENS_SE_TRIGGER_SCREEN_TRIGGER,
-            TriggerSubScreen::Conditions => EE_SCREENS_SE_TRIGGER_SCREEN_CONDITION,
-            TriggerSubScreen::Effects => EE_SCREENS_SE_TRIGGER_SCREEN_EFFECT,
-            TriggerSubScreen::Objects => EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT,
-            TriggerSubScreen::Areas => EE_SCREENS_SE_TRIGGER_SCREEN_AREA,
-        }
-    }
-
     pub const fn string_id(self) -> u32 {
         match self {
             TriggerSubScreen::Triggers => IDS_TAB_TRIGGER,
@@ -265,28 +214,6 @@ impl TriggerSubScreen {
             TriggerSubScreen::Effects => IDS_TAB_EFFECT,
             TriggerSubScreen::Objects => IDS_TAB_OBJECT,
             TriggerSubScreen::Areas => IDS_TAB_AREA,
-        }
-    }
-
-    pub const fn from_screen_index(idx: usize) -> Option<Self> {
-        match idx {
-            0 => Some(TriggerSubScreen::Triggers),
-            1 => Some(TriggerSubScreen::Conditions),
-            2 => Some(TriggerSubScreen::Effects),
-            3 => Some(TriggerSubScreen::Objects),
-            4 => Some(TriggerSubScreen::Areas),
-            _ => None,
-        }
-    }
-
-    /// `EESEEntityGroup` control group (`9, 12, 13, 10, 11`).
-    pub const fn entity_group(self) -> i32 {
-        match self {
-            TriggerSubScreen::Triggers => EE_SCREENS_SE_ENTITY_GROUP_TRIGGER,
-            TriggerSubScreen::Conditions => EE_SCREENS_SE_ENTITY_GROUP_CONDITION,
-            TriggerSubScreen::Effects => EE_SCREENS_SE_ENTITY_GROUP_EFFECT,
-            TriggerSubScreen::Objects => EE_SCREENS_SE_ENTITY_GROUP_OBJECT,
-            TriggerSubScreen::Areas => EE_SCREENS_SE_ENTITY_GROUP_AREA,
         }
     }
 }
@@ -509,7 +436,7 @@ pub trait EditorTriggersHost {
     fn area_state(&mut self) -> TriggerArea {
         TriggerArea::default()
     }
-    fn active_sub_index(&mut self) -> Option<usize> {
+    fn active_sub(&mut self) -> Option<TriggerSubScreen> {
         None
     }
     fn minimap(&mut self, _rect_w: f32, _rect_h: f32) -> MinimapSnapshot {
@@ -579,7 +506,7 @@ pub struct Snapshot {
     pub action_palette: Vec<PaletteItem>,
     pub selected_action: Option<u32>,
     pub effect_props: Vec<PropertyRow>,
-    pub effect_target_pages: [u32; 4],
+    pub effect_target_pages: [TriggerSubScreen; 4],
     // Object sub-screen state
     pub object_select_on_map: bool,
     pub object_props: Vec<PropertyRow>,
@@ -613,7 +540,7 @@ impl Snapshot {
 
     /// Reads the live trigger workbench state from `host`. Empty live lists stay empty (no demo/placeholder data).
     pub fn read(host: &mut impl EditorTriggersHost) -> Self {
-        let active_sub = detect_active_sub(host);
+        let active_sub = host.active_sub().unwrap_or_default();
         let tab_labels = core::array::from_fn(|i| {
             let sub = TriggerSubScreen::ALL[i];
             tr(host, sub.string_id())
@@ -1345,10 +1272,6 @@ fn append_object_labels(host: &mut impl EditorTriggersHost, controls: &mut Vec<D
     }
 }
 
-fn detect_active_sub(host: &mut impl EditorTriggersHost) -> TriggerSubScreen {
-    host.active_sub_index().and_then(TriggerSubScreen::from_screen_index).unwrap_or(TriggerSubScreen::Triggers)
-}
-
 /// Reproduce the two visible clauses of each kind, including their original geometry.
 fn append_statement(
     host: &mut impl EditorTriggersHost,
@@ -1899,7 +1822,7 @@ impl Assets {
 pub enum Action {
     Minimap(scenario_editor::EditorMinimapInput),
     EditClause(ClauseEdit),
-    JumpToEntry(u32, u32),
+    JumpToEntry(TriggerSubScreen, u32),
     Statement(StatementAction),
     SetTriggerFlag(TriggerFlag, bool),
     SetTriggerDuration(String),
@@ -1967,7 +1890,7 @@ pub enum Message {
         visible: usize,
     },
     Minimap(scenario_editor::EditorMinimapInput),
-    JumpToEntry(u32, u32),
+    JumpToEntry(TriggerSubScreen, u32),
     SelectSubScreen(TriggerSubScreen),
     SwitchFormTab(EditorPage),
     BackToEditor,
@@ -3377,13 +3300,13 @@ impl EditorTriggersScreen {
                         })
                         .on_press(Message::ToggleCombo(dc.id));
                     let page = match dc.id {
-                        CTL_CONDITION_SCEN_COMBO => Some(0),
+                        CTL_CONDITION_SCEN_COMBO => Some(TriggerSubScreen::Triggers),
                         id if (CTL_EFFECT_SCEN_COMBO..=CTL_EFFECT_SCEN_COMBO + 3).contains(&id) => {
                             Some(self.snapshot.effect_target_pages[(id - CTL_EFFECT_SCEN_COMBO) as usize])
                         }
-                        0x9ce | 0x9cf => Some(1),
-                        0x9d4 | 0x9d5 => Some(2),
-                        0x847 => Some(4),
+                        0x9ce | 0x9cf => Some(TriggerSubScreen::Conditions),
+                        0x9d4 | 0x9d5 => Some(TriggerSubScreen::Effects),
+                        0x847 => Some(TriggerSubScreen::Areas),
                         _ => None,
                     };
                     let combo: Element<'_, Message, R> = if dc.id == CTL_CONDITION_PLAYER_COMBO {
@@ -3401,8 +3324,8 @@ impl EditorTriggersScreen {
                     } else {
                         combo.into()
                     };
-                    if let Some((kind, target)) = page.zip(dc.selected) {
-                        iced_widget::mouse_area(combo).on_right_press(Message::JumpToEntry(kind, target as u32)).into()
+                    if let Some((page, target)) = page.zip(dc.selected) {
+                        iced_widget::mouse_area(combo).on_right_press(Message::JumpToEntry(page, target as u32)).into()
                     } else {
                         combo
                     }

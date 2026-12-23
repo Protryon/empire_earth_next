@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use crate::editor::editor_form::*;
-use crate::editor::editor_ids::*;
 use crate::editor::editor_object::*;
 use crate::editor::editor_players::options::PER_PLAYER_COUNT;
 use crate::editor::editor_players::*;
@@ -68,7 +67,7 @@ fn eeseloadthread_cpp_editor_selt_rs_s_numbers() {
         c("IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING")
     );
     assert_eq!(EE_SCREENS_SELTX_IDS_LCL_FILE_HAS_INVALID_VERSION as i64, c("IDS_LCL_FILE_HAS_INVALID_VERSION"));
-    assert_eq!(EE_SCREENS_SELTX_LOCALIZATION_EDIT as i64, EE_SCREENS_SE_INSTRUCTIONS_LOCALIZATION_EDIT_BOX as i64);
+    assert_eq!(EE_SCREENS_SELTX_LOCALIZATION_EDIT as i64, 0x45b);
 }
 
 /// Once EESERBUnitTypes.cpp's static_assert "the strings".
@@ -112,27 +111,6 @@ fn eeserbunittypes_cpp_editor_seplx_rs_s_strings() {
     assert_eq!(EE_SCREENS_SEPX_IDS_UNIT_FAMILY_FIRST as i64, c("IDS_UNIT_FAMILY_FIRST"));
 }
 
-/// Once EESETSEffect.cpp's static_assert "editor_effects.rs's values".
-#[test]
-fn eesetseffect_cpp_editor_effects_rs_s_values() {
-    assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_TRIGGER as i64, 0);
-    assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT as i64, 3);
-    assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_AREA as i64, 4);
-    assert_eq!(EE_SCREENS_SE_TS_EFFECT_TITLE_LABEL as i64, 0x960);
-    assert_eq!(EE_SCREENS_SE_TS_EFFECT_TYPE_COMBO_BOX as i64, 0x961);
-    assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_NAME_EDIT_BOX as i64, 0x7db);
-    assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_NAME_LABEL as i64, 0x7dc);
-    assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_DUPLICATE_BUTTON as i64, 0x7d6);
-    assert_eq!(EE_SCREENS_SE_TRIGGER_SCREEN_DELETE_BUTTON as i64, 0x7d7);
-}
-
-/// Once EESETSEffect.cpp's static_assert "editor_conditions.rs's values".
-#[test]
-fn eesetseffect_cpp_editor_conditions_rs_s_values() {
-    assert_eq!(EE_SCREENS_SE_TS_CONDITION_TITLE_LABEL as i64, 0x8fc);
-    assert_eq!(EE_SCREENS_SE_TS_CONDITION_TYPE_COMBO_BOX as i64, 0x8fd);
-}
-
 /// Once EESETSEffect.cpp's static_assert "editor_trigx.rs's values".
 #[test]
 fn eesetseffect_cpp_editor_trigx_rs_s_values() {
@@ -172,12 +150,12 @@ fn eesetsobject_cpp_the_strings() {
 /// Once EESETSObject.cpp's static_assert "the ids".
 #[test]
 fn eesetsobject_cpp_the_ids() {
-    assert_eq!(EE_SCREENS_SEOB_AREA_CHECK as i64, EE_SCREENS_SE_TS_OBJECT_AREA_CHECK as i64);
-    assert_eq!(EE_SCREENS_SEOB_NEAR_CHECK as i64, EE_SCREENS_SE_TS_OBJECT_NEAR_CHECK as i64);
-    assert_eq!(EE_SCREENS_SEOB_VISIBLE_BY_CHECK as i64, EE_SCREENS_SE_TS_OBJECT_VISIBLE_BY_CHECK as i64);
-    assert_eq!(EE_SCREENS_SEOB_HAS_STATE_CHECK as i64, EE_SCREENS_SE_TS_OBJECT_HAS_STATE_CHECK as i64);
-    assert_eq!(EE_SCREENS_SEOB_SELECTED_BY_CHECK as i64, EE_SCREENS_SE_TS_OBJECT_SELECTED_BY_CHECK as i64);
-    assert_eq!(EE_SCREENS_SEOB_SELECT_UNITS as i64, EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS as i64);
+    assert_eq!(EE_SCREENS_SEOB_AREA_CHECK as i64, 0x846);
+    assert_eq!(EE_SCREENS_SEOB_NEAR_CHECK as i64, 0x848);
+    assert_eq!(EE_SCREENS_SEOB_VISIBLE_BY_CHECK as i64, 0x84e);
+    assert_eq!(EE_SCREENS_SEOB_HAS_STATE_CHECK as i64, 0x850);
+    assert_eq!(EE_SCREENS_SEOB_SELECTED_BY_CHECK as i64, 0x852);
+    assert_eq!(EE_SCREENS_SEOB_SELECT_UNITS as i64, 0x855);
 }
 
 /// Once EESETSTrigger.cpp's static_assert "the strings".
@@ -210,18 +188,6 @@ fn eesetriggerscreen_cpp_the_strings() {
     assert_eq!(EE_SCREENS_SETS_IDS_DESCRIPTION as i64, c("IDS_DESCRIPTION_76A8"));
 }
 
-/// Once EESETriggerScreen.cpp's static_assert "the sub-tabs".
-#[test]
-fn eesetriggerscreen_cpp_the_sub_tabs() {
-    assert_eq!(EE_SCREENS_SETS_TAB_FIRST as i64, EE_SCREENS_SE_TRIGGER_TAB_TRIGGER as i64);
-    assert_eq!(EE_SCREENS_SE_TRIGGER_TAB_AREA as i64, EE_SCREENS_SE_TRIGGER_TAB_TRIGGER as i64 + 4);
-    assert_eq!(EE_SCREENS_SETS_GROUPS[0] as i64, EE_SCREENS_SE_ENTITY_GROUP_TRIGGER as i64);
-    assert_eq!(EE_SCREENS_SETS_GROUPS[1] as i64, EE_SCREENS_SE_ENTITY_GROUP_CONDITION as i64);
-    assert_eq!(EE_SCREENS_SETS_GROUPS[2] as i64, EE_SCREENS_SE_ENTITY_GROUP_EFFECT as i64);
-    assert_eq!(EE_SCREENS_SETS_GROUPS[3] as i64, EE_SCREENS_SE_ENTITY_GROUP_OBJECT as i64);
-    assert_eq!(EE_SCREENS_SETS_GROUPS[4] as i64, EE_SCREENS_SE_ENTITY_GROUP_AREA as i64);
-}
-
 /// Once EESEUnit.cpp's static_assert "the strings".
 #[test]
 fn eeseunit_cpp_the_strings() {
@@ -236,41 +202,25 @@ fn eeseunit_cpp_the_strings() {
 /// Once EESEUnit.cpp's static_assert "the palettes".
 #[test]
 fn eeseunit_cpp_the_palettes() {
-    assert_eq!(EE_SCREENS_SEUN_PALETTE_LAND as i64, EE_SCREENS_SE_UNIT_PALETTE_LAND_UNITS as i64);
-    assert_eq!(EE_SCREENS_SEUN_PALETTE_AIR as i64, EE_SCREENS_SE_UNIT_PALETTE_AIR_UNITS as i64);
-    assert_eq!(EE_SCREENS_SEUN_PALETTE_NAVAL as i64, EE_SCREENS_SE_UNIT_PALETTE_NAVAL_UNITS as i64);
-    assert_eq!(EE_SCREENS_SEUN_PALETTE_STRUCTURES as i64, EE_SCREENS_SE_UNIT_PALETTE_STRUCTURES as i64);
-    assert_eq!(EE_SCREENS_SEUN_PALETTE_HEROES as i64, EE_SCREENS_SE_UNIT_PALETTE_HEROES as i64);
-    assert_eq!(EE_SCREENS_SEUN_PALETTE_RESOURCES as i64, EE_SCREENS_SE_UNIT_PALETTE_RESOURCES as i64);
+    assert_eq!(EE_SCREENS_SEUN_PALETTE_LAND as i64, 0);
+    assert_eq!(EE_SCREENS_SEUN_PALETTE_AIR as i64, 1);
+    assert_eq!(EE_SCREENS_SEUN_PALETTE_NAVAL as i64, 2);
+    assert_eq!(EE_SCREENS_SEUN_PALETTE_STRUCTURES as i64, 3);
+    assert_eq!(EE_SCREENS_SEUN_PALETTE_HEROES as i64, 4);
+    assert_eq!(EE_SCREENS_SEUN_PALETTE_RESOURCES as i64, 5);
 }
 
 /// Once EEUIFSEElevation.cpp's static_assert "editor_elevation.rs's ids".
 #[test]
 fn eeuifseelevation_cpp_editor_elevation_rs_s_ids() {
-    assert_eq!(EE_SCREENS_SE_ELEVATION_PAINT as i64, 0xa1);
-    assert_eq!(EE_SCREENS_SE_ELEVATION_ELEVATION_SLIDER as i64, 0x9d);
-    assert_eq!(EE_SCREENS_SE_ELEVATION_STRENGTH_SLIDER as i64, 0xa2);
-    assert_eq!(EE_SCREENS_SE_ELEVATION_RAISE_BUTTON as i64, 0x96);
-    assert_eq!(EE_SCREENS_SE_ELEVATION_LEVEL_BUTTON as i64, 0xa0);
-    assert_eq!(EE_SCREENS_SE_ELEVATION_STRENGTH_LABEL as i64, 0x9f);
     assert_eq!(c("IDS_PAINT_HILLS"), 30465);
     assert_eq!(c("IDS_SE_MAP_TERRAIN"), 20018);
-}
-
-/// Once EEUIFSEMap.cpp's static_assert "editor_map.rs's ids".
-#[test]
-fn eeuifsemap_cpp_editor_map_rs_s_ids() {
-    assert_eq!(EE_SCREENS_SE_MAP_ELEVATION_FILE as i64, 0x75);
-    assert_eq!(EE_SCREENS_SE_MAP_WIDTH as i64, 0x6b);
-    assert_eq!(EE_SCREENS_SE_MAP_LAND_CUTOFF as i64, 0x78);
-    assert_eq!(EE_SCREENS_SE_MAP_DEFAULT_TERRAIN_LABEL as i64, 0x64);
-    assert_eq!(EE_SCREENS_SE_MAP_WATER_CUTOFF as i64, 0x7d);
 }
 
 /// Once EEUIFSETRBPaintType.cpp's static_assert "ee/EESEARust.h's event kinds".
 #[test]
 fn eeuifsetrbpainttype_cpp_ee_eesearust_h_s_event_kinds() {
-    assert_eq!(PER_PLAYER_COUNT as i64, EE_SCREENS_SE_RB_UNIT_TYPES_PER_PLAYER_COUNT_LABEL as i64);
+    assert_eq!(PER_PLAYER_COUNT as i64, 0x162);
 }
 
 /// Once EEUIFSETerrain.cpp's static_assert "editor_terrain.rs's ids".
@@ -280,13 +230,6 @@ fn eeuifseterrain_cpp_editor_terrain_rs_s_ids() {
     assert_eq!(c("IDS_BULLDOZER"), 20510);
     assert_eq!(c("IDS_TERRAIN_TYPE"), 20511);
     assert_eq!(c("IDS_TERRAIN_COLOR"), 20542);
-    assert_eq!(EE_SCREENS_SE_TERRAIN_TERRAIN_BUTTON as i64, 0xc8);
-    assert_eq!(EE_SCREENS_SE_TERRAIN_BITMAP as i64, 0xc9);
-    assert_eq!(EE_SCREENS_SE_TERRAIN_MOUNTAINS_BUTTON as i64, 0xca);
-    assert_eq!(EE_SCREENS_SE_TERRAIN_TERRAIN_TYPE_LABEL as i64, 0xcb);
-    assert_eq!(EE_SCREENS_SE_TERRAIN_TERRAIN_TYPE as i64, 0xcc);
-    assert_eq!(EE_SCREENS_SE_TERRAIN_TERRAIN_COLOR_TYPE_LABEL as i64, 0xce);
-    assert_eq!(EE_SCREENS_SE_TERRAIN_TERRAIN_COLOR_TYPE as i64, 0xcf);
     assert_eq!(c("IDS_BRUSH_SIZE"), 20500);
     assert_eq!(c("IDS_SE_TINY"), 20501);
     assert_eq!(c("IDS_SE_HUGE"), 20505);
@@ -295,7 +238,6 @@ fn eeuifseterrain_cpp_editor_terrain_rs_s_ids() {
 /// Once EEUIFScenarioEditor.cpp's static_assert "editor_form.rs's numbers".
 #[test]
 fn eeuifscenarioeditor_cpp_editor_form_rs_s_numbers() {
-    assert_eq!(EE_SCREENS_SE_TOOLBAR_BUTTON_EXIT as i64, 15);
     assert_eq!(c("IDS_CIVILIZATION_BUILDER_TOOL"), EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL as i64);
 }
 

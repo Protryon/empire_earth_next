@@ -33,7 +33,6 @@ pub mod editor_groups;
 pub(crate) mod editor_groups_ffi;
 #[cfg(not(test))]
 pub(crate) mod editor_hosts;
-pub mod editor_ids;
 pub mod editor_instructions;
 #[cfg(not(test))]
 pub(crate) mod editor_instructions_ffi;

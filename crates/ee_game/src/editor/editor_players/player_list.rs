@@ -1,4 +1,4 @@
-/// The player list's entries by flag (`kPlayerListWorld` .. `kPlayerListAnyExcludeWorld`, editor_ids.rs)
+/// The player list's entries by flag (`kPlayerListWorld` .. `kPlayerListAnyExcludeWorld`)
 /// and their strings (`IDS_TRIGGER_PLAYER_WORLD`, `IDS_ANY_HUMAN`, `IDS_ANY_COMPUTER`, `IDS_ALL_HUMAN`,
 /// `IDS_ALL_COMPUTER`, `IDS_ANY_PLAYER`, `IDS_ANY_EXCLUDE_WORLD`).
 const PLAYER_LIST_ENTRIES: [(u32, i64); 7] =

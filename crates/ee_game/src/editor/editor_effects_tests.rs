@@ -343,7 +343,7 @@ fn effect_pairs_refill_the_matching_selector_only_on_a_change() {
     let kinds = m.requested_names;
     assert_eq!(kinds, [NameList::Areas, NameList::Objects, NameList::Objects, NameList::Areas]);
     let targets = m.model.lock().trigger_draft.effect_targets.clone();
-    assert_eq!(targets.pages, [0, 4, 3, 4]);
+    assert_eq!(targets.pages.map(|page| page as u32), [0, 4, 3, 4]);
     assert_eq!(targets.choices[1].selected, Some(0));
     assert_eq!(targets.choices[2].selected, Some(0));
     assert!(m.model.lock().trigger_draft.effect_radios[0].checked);

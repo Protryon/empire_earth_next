@@ -16,6 +16,7 @@ use ee_sim::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields
 use ee_sim::scenario::trigger_members::TriggerList;
 
 use crate::editor::editor_records::Fields;
+use crate::editor::editor_tsubs::TriggerSubScreen;
 use ee_sim::ids::{ScenarioElementId, ScenarioManagerId};
 use ee_sim::scenario::store::ScenarioStore;
 
@@ -768,7 +769,7 @@ fn trigger_controls(model: &crate::editor::editor_form::EditorModel, condition: 
             out.push(format!(
                 "  scenario{i} mode={} kind={} lines={} selection={}",
                 u8::from(field.bounds.is_some()),
-                targets.pages[i],
+                targets.pages[i] as u32,
                 field.lines.len(),
                 selection_text(field.selected)
             ));
@@ -1849,7 +1850,7 @@ pub fn trigger_report(
 /// The trigger tab's open trigger: the sub-screen's selection, then the trigger's flags, timer, conditions (not,
 /// condition, operator) and effects (delay, effect, operator).
 pub fn trigger_digest(_owner: &'static crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &ee_sim::World) {
-    let (selection, has) = x::sub_selection(0); // kSETriggerScreenTrigger
+    let (selection, has) = x::sub_selection(TriggerSubScreen::Triggers);
     out.push(format!("  trigger selection={selection} has={}", has as i32));
     (|world: &ee_sim::World| {
         let lists = ee_sim::scenario::store::ScenarioLists::current(world);
@@ -1895,7 +1896,7 @@ pub fn object_digest(
     out: &mut Vec<String>,
     sim_world: &mut ee_sim::World,
 ) {
-    let (selection, has) = x::sub_selection(3); // kSETriggerScreenObject
+    let (selection, has) = x::sub_selection(TriggerSubScreen::Objects);
     let o = h(owner, O::SmGetObject, x::sm(sim_world), &[selection as i64 + 1], sim_world) as usize;
     out.push(format!("  object selection={selection} has={}", has as i32));
     if o == 0 {

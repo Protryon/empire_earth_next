@@ -71,7 +71,7 @@ impl ObjectTypes {
                     sim_world,
                 );
                 label(c, 2, IDS_TRIGGER_SCREEN_TAB_OBJECT, 220.0, 641.0, 200.0, 20.0, sim_world);
-                c.show_target(1, [220.0, 666.0], 200, Some((MODE_OBJECT, NameList::Objects)), sim_world);
+                c.show_target(1, [220.0, 666.0], 200, Some((TriggerSubScreen::Objects, NameList::Objects)), sim_world);
             }
             DetailEvent::UpdateName => self.update_name(c, sim_world),
         }
@@ -200,7 +200,11 @@ fn task<H: DetailHost + ?Sized>(
                 scen,
                 [x, y],
                 200,
-                Some(if area { (MODE_AREA, NameList::Areas) } else { (MODE_OBJECT, NameList::Objects) }),
+                Some(if area {
+                    (TriggerSubScreen::Areas, NameList::Areas)
+                } else {
+                    (TriggerSubScreen::Objects, NameList::Objects)
+                }),
                 sim_world,
             );
             let y = c.target_rect(scen)[3] + 10.0;

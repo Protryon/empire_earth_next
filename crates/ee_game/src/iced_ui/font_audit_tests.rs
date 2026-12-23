@@ -938,7 +938,7 @@ fn audit_every_screen(
     // 25. editor_triggers (real English string-table texts + Conditions workbench)
     let mut et_snap = editor_triggers::Snapshot::read(&mut *host);
     et_snap.ui_hidden = false;
-    et_snap.active_sub = editor_triggers::TriggerSubScreen::Conditions;
+    et_snap.active_sub = crate::editor::editor_tsubs::TriggerSubScreen::Conditions;
     et_snap.has_live_entries = true;
     et_snap.selected_entry = Some(1);
     et_snap.condition_type = ee_sim::scenario::kinds::ConditionKind::PlayerAttribute;

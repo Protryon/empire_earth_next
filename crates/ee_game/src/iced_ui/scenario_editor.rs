@@ -1002,7 +1002,7 @@ pub enum Action {
     Minimap(EditorMinimapInput),
     /// Dispatch a scenario editor screen event through `editor::scenario_editor_ffi::dispatch`.
     ScenarioEvent(u32),
-    ShowTriggerTab(super::editor_triggers::TriggerSubScreen),
+    ShowTriggerTab(crate::editor::editor_tsubs::TriggerSubScreen),
     SelectElevationTool(ElevationTool),
     SelectUnitPalette(UnitPalette),
     SelectUnitFilter(UnitFilter),
@@ -1396,7 +1396,7 @@ impl ScenarioEditorScreen {
                     actions.push(Action::Toolbar(ToolbarCommand::Tab(page)));
                 }
                 if tab == EditorTab::Areas {
-                    actions.push(Action::ShowTriggerTab(super::editor_triggers::TriggerSubScreen::Areas));
+                    actions.push(Action::ShowTriggerTab(crate::editor::editor_tsubs::TriggerSubScreen::Areas));
                 }
                 actions
             }

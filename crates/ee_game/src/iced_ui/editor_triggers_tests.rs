@@ -26,7 +26,7 @@ struct FakeTriggersHost {
     draft: crate::editor::editor_tscreen::TriggerDraft,
     entries: crate::editor::editor_tscreen::TriggerEntries,
     area_state: TriggerArea,
-    active_sub: Option<usize>,
+    active_sub: Option<TriggerSubScreen>,
     object_fields: ObjectFields,
     trigger_types: TriggerTypes,
 }
@@ -205,7 +205,7 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.object_fields.clone()
     }
 
-    fn active_sub_index(&mut self) -> Option<usize> {
+    fn active_sub(&mut self) -> Option<TriggerSubScreen> {
         self.active_sub
     }
 }
@@ -228,9 +228,9 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 #[test]
 fn effect_area_target_routes_both_selection_and_jump_to_its_own_page() {
     let mut h = FakeTriggersHost::sample();
-    h.active_sub = Some(2);
+    h.active_sub = Some(TriggerSubScreen::Effects);
     let targets = &mut h.draft.effect_targets;
-    targets.pages[1] = 4;
+    targets.pages[1] = TriggerSubScreen::Areas;
     let target = &mut targets.choices[1];
     target.lines = vec![b"Town".to_vec(), b"Harbor".to_vec()].into();
     target.bounds = Some([405, 713, 580, 731]);
@@ -240,7 +240,7 @@ fn effect_area_target_routes_both_selection_and_jump_to_its_own_page() {
     let field = snapshot.detail_controls.iter().find(|d| d.id == control).unwrap();
     assert_eq!(field.text, "Harbor");
     assert_eq!(field.selected, Some(1));
-    assert_eq!(snapshot.effect_target_pages, [0, 4, 3, 4]);
+    assert_eq!(snapshot.effect_target_pages.map(|page| page as u32), [0, 4, 3, 4]);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
     assert_eq!(screen.update(Message::SelectDetailCombo { control, line: 0 }), vec![Action::SetEffectTarget(1, 0)]);
 }
@@ -248,7 +248,7 @@ fn effect_area_target_routes_both_selection_and_jump_to_its_own_page() {
 #[test]
 fn effect_choice_defaults_to_the_first_caption_without_storing_a_selection() {
     let mut h = FakeTriggersHost::sample();
-    h.active_sub = Some(2);
+    h.active_sub = Some(TriggerSubScreen::Effects);
     let choice = &mut h.draft.effect_choices[5];
     choice.lines = vec![b"Allied".to_vec(), b"Enemy".to_vec()].into();
     choice.bounds = Some([435, 713, 535, 731]);
@@ -266,7 +266,7 @@ fn effect_choice_defaults_to_the_first_caption_without_storing_a_selection() {
 #[test]
 fn effect_player_picker_uses_its_own_groups_and_updates_the_other_player() {
     let mut h = FakeTriggersHost::sample();
-    h.active_sub = Some(2);
+    h.active_sub = Some(TriggerSubScreen::Effects);
     let picker = &mut h.draft.effect_players[1];
     picker.visible = true;
     picker.count = 2;
@@ -291,7 +291,7 @@ fn effect_player_picker_uses_its_own_groups_and_updates_the_other_player() {
 #[test]
 fn diplomacy_uses_both_player_lists_and_their_separate_selections() {
     let mut h = FakeTriggersHost::sample();
-    h.active_sub = Some(1);
+    h.active_sub = Some(TriggerSubScreen::Conditions);
     h.trigger_types.condition = Some(ConditionKind::PlayerDiplomacy);
     h.draft.condition_players.count = Some(2);
     h.draft.condition_players.set_player(0, 1);
@@ -311,7 +311,7 @@ fn diplomacy_uses_both_player_lists_and_their_separate_selections() {
 #[test]
 fn trigger_attribute_dropdown_uses_the_draft_for_display_and_selection() {
     let mut h = FakeTriggersHost::sample();
-    h.active_sub = Some(1);
+    h.active_sub = Some(TriggerSubScreen::Conditions);
     h.trigger_types.condition = Some(ConditionKind::TriggerAttribute);
     h.draft.condition_trigger.names = vec![b"Intro".to_vec(), b"Next".to_vec()].into();
     h.draft.condition_trigger.select(1);
@@ -330,7 +330,7 @@ fn trigger_attribute_dropdown_uses_the_draft_for_display_and_selection() {
 #[test]
 fn the_amount_and_elapsed_time_controls_follow_the_selected_condition() {
     let mut h = FakeTriggersHost::sample();
-    h.active_sub = Some(1);
+    h.active_sub = Some(TriggerSubScreen::Conditions);
     h.trigger_types.condition = Some(ConditionKind::PlayerAttribute);
     h.draft.set_number(0, "456");
     h.draft.choices[1] =
@@ -382,7 +382,7 @@ fn the_amount_and_elapsed_time_controls_follow_the_selected_condition() {
 #[test]
 fn condition_chat_uses_the_draft_and_commits_only_on_enter() {
     let mut h = FakeTriggersHost::sample();
-    h.active_sub = Some(1);
+    h.active_sub = Some(TriggerSubScreen::Conditions);
     h.trigger_types.condition = Some(ConditionKind::ChatContains);
     h.draft.set_chat(b"hello\nignored");
     let snap = Snapshot::read(&mut h);
@@ -400,7 +400,7 @@ fn condition_chat_uses_the_draft_and_commits_only_on_enter() {
 #[test]
 fn the_condition_preview_ends_when_the_host_publishes_the_selected_page() {
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(2);
+    host.active_sub = Some(TriggerSubScreen::Effects);
     host.draft.effect_sliders[0].visible = true;
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     assert!(screen.snapshot().detail_controls.iter().any(|control| control.id == 0x9a6));
@@ -408,7 +408,7 @@ fn the_condition_preview_ends_when_the_host_publishes_the_selected_page() {
     assert!(screen.snapshot().detail_controls.is_empty());
     assert!(screen.snapshot().condition_preview.is_some());
     assert!(screen.update(Message::PropertyChanged(PropertyChange::Toggle(4, false))).is_empty());
-    host.active_sub = Some(1);
+    host.active_sub = Some(TriggerSubScreen::Conditions);
     host.trigger_types.condition = Some(ConditionKind::GameAttribute);
     host.draft.condition_checks[2] = true;
     host.draft.hour.set(14);
@@ -425,13 +425,13 @@ fn the_condition_preview_ends_when_the_host_publishes_the_selected_page() {
 fn built_in_types_hide_the_entry_controls_only_on_their_own_page() {
     let mut h = FakeTriggersHost::sample();
     h.trigger_types = TriggerTypes { condition: Some(ConditionKind::AlwaysTrue), effect: Some(EffectKind::None) };
-    for page in [1, 2] {
+    for page in [TriggerSubScreen::Conditions, TriggerSubScreen::Effects] {
         h.active_sub = Some(page);
         let snap = Snapshot::read(&mut h);
         assert!(snap.built_in_entry);
         assert!(!snap.duplicate_visible && !snap.delete_visible);
     }
-    h.active_sub = Some(3);
+    h.active_sub = Some(TriggerSubScreen::Objects);
     assert!(!Snapshot::read(&mut h).built_in_entry);
 }
 
@@ -448,11 +448,11 @@ fn snapshot_reads_host_and_detects_active_sub_screen() {
     assert_eq!(snap.trigger_props[5].value, PropertyValue::Toggle(true));
     assert_eq!(snap.selected_map_units, vec!["Town Center #1", "Citizen #2"]);
 
-    for (page, expected) in [(1, TriggerSubScreen::Conditions), (2, TriggerSubScreen::Effects)] {
+    for page in [TriggerSubScreen::Conditions, TriggerSubScreen::Effects] {
         let mut h = FakeTriggersHost::with_strings();
         h.active_sub = Some(page);
         let s = Snapshot::read(&mut h);
-        assert_eq!(s.active_sub, expected);
+        assert_eq!(s.active_sub, page);
         assert!(s.entry_tree.is_empty());
         assert_eq!(s.selected_entry, None);
         assert!(s.trigger_conditions.is_empty());
@@ -509,7 +509,7 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
 
     // No area selected -> empty area_props and live status from no-area label
     let mut no_area = FakeTriggersHost::with_strings();
-    no_area.active_sub = Some(4);
+    no_area.active_sub = Some(TriggerSubScreen::Areas);
     no_area.area_state.no_selection_visible = true;
     let snap_empty = Snapshot::read(&mut no_area);
     assert!(snap_empty.area_props.is_empty());
@@ -517,7 +517,7 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
 
     // 2. GameAttribute condition reads live hour slider + min/max edits + string table labels
     let mut g = FakeTriggersHost::sample();
-    g.active_sub = Some(1);
+    g.active_sub = Some(TriggerSubScreen::Conditions);
     g.trigger_types.condition = Some(ConditionKind::GameAttribute);
     g.draft.condition_checks[1] = true;
     g.draft.condition_checks[2] = true;
@@ -537,24 +537,6 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
 
 #[test]
 fn sub_screen_metadata_matches_toolkit_ids() {
-    assert_eq!(TriggerSubScreen::Triggers.tab_control_id(), 0x7d0);
-    assert_eq!(TriggerSubScreen::Conditions.tab_control_id(), 0x7d1);
-    assert_eq!(TriggerSubScreen::Effects.tab_control_id(), 0x7d2);
-    assert_eq!(TriggerSubScreen::Objects.tab_control_id(), 0x7d3);
-    assert_eq!(TriggerSubScreen::Areas.tab_control_id(), 0x7d4);
-
-    assert_eq!(TriggerSubScreen::Triggers.screen_index(), 0);
-    assert_eq!(TriggerSubScreen::Conditions.screen_index(), 1);
-    assert_eq!(TriggerSubScreen::Effects.screen_index(), 2);
-    assert_eq!(TriggerSubScreen::Objects.screen_index(), 3);
-    assert_eq!(TriggerSubScreen::Areas.screen_index(), 4);
-
-    assert_eq!(TriggerSubScreen::Triggers.entity_group(), 9);
-    assert_eq!(TriggerSubScreen::Objects.entity_group(), 10);
-    assert_eq!(TriggerSubScreen::Areas.entity_group(), 11);
-    assert_eq!(TriggerSubScreen::Conditions.entity_group(), 12);
-    assert_eq!(TriggerSubScreen::Effects.entity_group(), 13);
-
     assert_eq!(EntryToolbarOp::New.screen_event(), EE_SCREENS_SE_NEW_ENTRY);
     assert_eq!(EntryToolbarOp::Duplicate.screen_event(), EE_SCREENS_SE_DUPLICATE_ENTRY);
     assert_eq!(EntryToolbarOp::Delete.screen_event(), EE_SCREENS_SE_DELETE_ENTRY);
@@ -976,7 +958,7 @@ fn hide_ui_checkbox_dispatches_roundtrips_and_matches_toolkit_checked_state() {
 fn effect_palette_all_chip_resets_the_category_and_reads_the_string_table() {
     theme::load_test_fonts();
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(2);
+    host.active_sub = Some(TriggerSubScreen::Effects);
     let snap = Snapshot::read(&mut host);
     assert_eq!(snap.palette_all_label, "All");
     assert_eq!(snap.palette_filter_placeholder, "Filter...");
@@ -1123,7 +1105,7 @@ fn golden_snapshot_of_the_live_detail_controls() {
 #[test]
 fn trigger_flags_and_timer_are_driven_by_the_draft() {
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(0);
+    host.active_sub = Some(TriggerSubScreen::Triggers);
     host.options.visible = true;
     host.checked.insert(CTL_TRIGGER_TIMER);
     let snapshot = Snapshot::read(&mut host);
@@ -1151,7 +1133,7 @@ fn trigger_flags_and_timer_are_driven_by_the_draft() {
     ] {
         assert_eq!(screen.update(Message::ClickDetailControl(control)), vec![Action::SetTriggerFlag(flag, value)]);
     }
-    host.active_sub = Some(1);
+    host.active_sub = Some(TriggerSubScreen::Conditions);
     let snapshot = Snapshot::read(&mut host);
     assert!(snapshot.detail_controls.iter().all(|dc| dc.id != CTL_TRIGGER_TIMER));
 }
@@ -1160,7 +1142,7 @@ fn trigger_flags_and_timer_are_driven_by_the_draft() {
 fn statement_buttons_and_row_names_follow_the_visible_clause_window() {
     use crate::editor::editor_trigger::ClauseWindow;
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(0);
+    host.active_sub = Some(TriggerSubScreen::Triggers);
     host.statement = Some(TriggerStatement {
         conditions: ClauseWindow { first: 1, count: 4 },
         effects: ClauseWindow { first: 0, count: 1 },
@@ -1192,7 +1174,7 @@ fn statement_buttons_and_row_names_follow_the_visible_clause_window() {
 fn statement_edits_use_the_visible_operators_and_targets() {
     use crate::editor::editor_trigger::ClauseWindow;
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(0);
+    host.active_sub = Some(TriggerSubScreen::Triggers);
     host.statement = Some(TriggerStatement {
         conditions: ClauseWindow { first: 1, count: 3 },
         effects: ClauseWindow { first: 0, count: 1 },
@@ -1218,13 +1200,16 @@ fn statement_edits_use_the_visible_operators_and_targets() {
         screen.update(Message::EditText { control: 0x9d2, text: "8".into() }),
         vec![Action::EditClause(ClauseEdit::Delay(0, "8".into()))]
     );
-    assert_eq!(screen.update(Message::JumpToEntry(1, 2)), vec![Action::JumpToEntry(1, 2)]);
+    assert_eq!(
+        screen.update(Message::JumpToEntry(TriggerSubScreen::Conditions, 2)),
+        vec![Action::JumpToEntry(TriggerSubScreen::Conditions, 2)]
+    );
 }
 
 #[test]
 fn object_mode_radios_follow_selection_and_share_the_model_action() {
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(3);
+    host.active_sub = Some(TriggerSubScreen::Objects);
     host.object_mode = Some(ObjectMode::Specification);
     let snap = Snapshot::read(&mut host);
     let radios = &snap.detail_controls;
@@ -1265,7 +1250,7 @@ fn object_category_fields_have_distinct_targets_and_captions() {
     assert_eq!(controls[4].rect, [589.0, 496.0, 788.0, 511.0]);
     assert_eq!(controls[5].text, "Class");
     assert_eq!(controls[5].rect, [589.0, 534.0, 788.0, 549.0]);
-    h.active_sub = Some(3);
+    h.active_sub = Some(TriggerSubScreen::Objects);
     let mut snap = Snapshot::read(&mut h);
     snap.detail_controls = controls;
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
@@ -1280,7 +1265,7 @@ fn object_category_fields_have_distinct_targets_and_captions() {
 #[test]
 fn object_numeric_edits_and_flags_follow_the_model_and_are_visible_by_mode() {
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(3);
+    host.active_sub = Some(TriggerSubScreen::Objects);
     host.object_mode = Some(ObjectMode::Map);
     assert!(!Snapshot::read(&mut host).detail_controls.iter().any(|d| d.id == CTL_OBJECT_MIN_EDIT));
     host.object_mode = Some(ObjectMode::Specification);
@@ -1301,7 +1286,7 @@ fn object_numeric_edits_and_flags_follow_the_model_and_are_visible_by_mode() {
 #[test]
 fn negated_filter_has_a_distinct_visual_state_and_cycles_to_off() {
     let mut h = FakeTriggersHost::sample();
-    h.active_sub = Some(3);
+    h.active_sub = Some(TriggerSubScreen::Objects);
     h.object_mode = Some(ObjectMode::Map);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut h));
     for filter in ObjectFilter::ALL {
@@ -1320,7 +1305,7 @@ fn negated_filter_has_a_distinct_visual_state_and_cycles_to_off() {
 #[test]
 fn proximity_is_always_available_and_attribute_choices_follow_the_filter() {
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(3);
+    host.active_sub = Some(TriggerSubScreen::Objects);
     host.object_mode = Some(ObjectMode::Map);
     host.strings.insert(29003, "Near".into());
     host.strings.insert(29104, "Wood".into());
@@ -1361,7 +1346,7 @@ fn object_filters_preserve_the_two_directly_drawn_control_bounds() {
 #[test]
 fn player_selectors_use_their_own_categories_and_follow_mode_and_filter_visibility() {
     let mut h = FakeTriggersHost::sample();
-    h.active_sub = Some(3);
+    h.active_sub = Some(TriggerSubScreen::Objects);
     h.object_mode = Some(ObjectMode::Specification);
     h.strings.insert(29057, "Player %d".into());
     let mut snap = Snapshot::read(&mut h);
@@ -1388,7 +1373,7 @@ fn player_selectors_use_their_own_categories_and_follow_mode_and_filter_visibili
 #[test]
 fn reference_dropdowns_share_names_but_have_distinct_selections() {
     let mut h = FakeTriggersHost::sample();
-    h.active_sub = Some(3);
+    h.active_sub = Some(TriggerSubScreen::Objects);
     h.object_mode = Some(ObjectMode::Specification);
     let mut snap = Snapshot::read(&mut h);
     snap.detail_controls.clear();
@@ -1419,7 +1404,7 @@ fn reference_dropdowns_share_names_but_have_distinct_selections() {
 #[test]
 fn effect_amount_tracks_the_selected_action_and_accepts_six_digits() {
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(2);
+    host.active_sub = Some(TriggerSubScreen::Effects);
     let amount = &mut host.draft.effect_amount;
     amount.visible = true;
     amount.origin = [405, 667];
@@ -1440,7 +1425,7 @@ fn effect_amount_tracks_the_selected_action_and_accepts_six_digits() {
 #[test]
 fn only_visible_effect_flags_accept_clicks() {
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(2);
+    host.active_sub = Some(TriggerSubScreen::Effects);
     host.draft.effect_checks[0].bounds = Some([430, 692, 529, 711]);
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     assert_eq!(screen.update(Message::ClickDetailControl(CTL_EFFECT_CHECK_0)), vec![Action::SetEffectCheck(0, true)]);
@@ -1450,7 +1435,7 @@ fn only_visible_effect_flags_accept_clicks() {
 #[test]
 fn effect_text_drafts_keep_line_breaks_only_for_message_boxes() {
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(2);
+    host.active_sub = Some(TriggerSubScreen::Effects);
     for field in [EffectText::Dialogue, EffectText::Line] {
         let edit = &mut host.draft.effect_text[field as usize];
         edit.visible = true;
@@ -1477,7 +1462,7 @@ fn simulator_edits_media_message_lines_and_reveals_the_last_row() {
     use iced_core::keyboard::key::Named;
     theme::load_test_fonts();
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(2);
+    host.active_sub = Some(TriggerSubScreen::Effects);
     let edit = &mut host.draft.effect_text[EffectText::Dialogue as usize];
     edit.visible = true;
     edit.rect = [404, 639, 628, 718];
@@ -1512,7 +1497,7 @@ fn simulator_edits_media_message_lines_and_reveals_the_last_row() {
 #[test]
 fn only_visible_effect_sliders_supply_their_model_thumb() {
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(2);
+    host.active_sub = Some(TriggerSubScreen::Effects);
     let slider = &mut host.draft.effect_sliders[0];
     slider.resize(634.0, 637.0, 110.0, 20.0);
     slider.range(0, 11);
@@ -1531,7 +1516,7 @@ fn description_cursor_selects_the_clicked_line_and_scrolls_independently() {
     use iced_core::keyboard::key::Named;
     theme::load_test_fonts();
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(2);
+    host.active_sub = Some(TriggerSubScreen::Effects);
     host.draft.set(true, b"first\nsecond");
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     assert!(screen.snapshot.description_visible);
@@ -1559,7 +1544,7 @@ fn description_cursor_selects_the_clicked_line_and_scrolls_independently() {
 #[test]
 fn visible_effect_radio_pairs_toggle_independently() {
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(2);
+    host.active_sub = Some(TriggerSubScreen::Effects);
     for (index, field) in host.draft.effect_radios.iter_mut().enumerate() {
         field.visible = index < 4;
         field.checked = index % 2 == 0;
@@ -1576,7 +1561,7 @@ fn visible_effect_radio_pairs_toggle_independently() {
 #[test]
 fn military_lists_move_the_clicked_line_and_hide_on_page_change() {
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(2);
+    host.active_sub = Some(TriggerSubScreen::Effects);
     host.draft.military.load(vec![vec![], b"Scout".to_vec(), b"Officer".to_vec()], vec![2]);
     host.draft.military.visible = true;
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
@@ -1601,7 +1586,7 @@ fn military_lists_move_the_clicked_line_and_hide_on_page_change() {
 #[test]
 fn effect_captions_follow_action_visibility_and_alignment() {
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(2);
+    host.active_sub = Some(TriggerSubScreen::Effects);
     let caption = &mut host.draft.effect_captions[5];
     caption.visible = true;
     caption.rect = [142, 688, 191, 708];
@@ -1619,7 +1604,7 @@ fn effect_captions_follow_action_visibility_and_alignment() {
 #[test]
 fn military_list_rows_receive_pointer_clicks_on_both_sides() {
     let mut host = FakeTriggersHost::sample();
-    host.active_sub = Some(2);
+    host.active_sub = Some(TriggerSubScreen::Effects);
     host.trigger_types.effect = Some(EffectKind::Computer);
     host.draft.effect_choices[0].lines =
         vec![b"Modify AI Military Target".to_vec(), b"Create AI Military Group".to_vec()].into();

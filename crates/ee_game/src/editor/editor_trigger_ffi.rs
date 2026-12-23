@@ -15,8 +15,8 @@ use crate::editor::editor_hosts::trigger_command;
 use crate::editor::editor_records::{Edit, RecordText};
 use crate::editor::editor_scenario_lists::{display_names, edit_scenario_list, scenario_element};
 use crate::editor::editor_trigger::*;
-use crate::editor::editor_tscreen::{TriggerCommand, EE_SCREENS_SETS_TAB_FIRST};
-use crate::editor::editor_tsubs::PageEvent;
+use crate::editor::editor_tscreen::TriggerCommand;
+use crate::editor::editor_tsubs::{PageEvent, TriggerSubScreen};
 
 struct Host(&'static crate::sim_world::WorldCell);
 
@@ -149,7 +149,7 @@ impl TriggerPage {
 
 /// `EESETriggerJump`: the page and entry a line of the trigger page's lists stands for opened ([`trigger_jump`]).
 /// The entry is selected before its page is shown.
-pub(crate) fn jump_to_entry(page: u32, selection: u32, sim_world: &mut ee_sim::World) {
+pub(crate) fn jump_to_entry(page: TriggerSubScreen, selection: u32, sim_world: &mut ee_sim::World) {
     if crate::editor::editor_form_ffi::editor_owner(None).is_none() {
         return;
     }
@@ -161,10 +161,10 @@ pub(crate) fn jump_to_entry(page: u32, selection: u32, sim_world: &mut ee_sim::W
             .is_some_and(|condition| condition.mFields.is(ConditionKind::Object))
     });
     let selection = (selection != u32::MAX).then_some(selection);
-    let target = trigger_jump(page as usize, selection, first_object.map(|index| index as u32));
+    let target = trigger_jump(page, selection, first_object.map(|index| index as u32));
     let Some((page, entry)) = target else { return };
     crate::editor::editor_calls::with_trigger_pages(current_tab(EditorPage::Triggers), |pages| {
         pages.select(page, entry);
-        pages.handle(TriggerCommand::ShowTab(EE_SCREENS_SETS_TAB_FIRST + page as u32), sim_world);
+        pages.handle(TriggerCommand::ShowTab(page), sim_world);
     });
 }

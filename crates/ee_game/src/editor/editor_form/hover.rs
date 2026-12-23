@@ -2,6 +2,7 @@
 use super::*;
 use crate::editor::editor_map::MapRow;
 use crate::editor::editor_players::{DiplomacyGrid, PlayerPage};
+use crate::editor::editor_tsubs::TriggerSubScreen;
 use crate::editor::editor_unit::UnitPalette;
 
 fn strip_help(x: i32, y: i32) -> Option<i64> {
@@ -67,7 +68,7 @@ impl EditorModel {
         };
         let previous_effect = self.help.effect_control;
         self.help.effect_control = if self.current_tab == EditorPage::Triggers
-            && self.trigger_screen == Some(crate::editor::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_EFFECT as usize)
+            && self.trigger_screen == Some(TriggerSubScreen::Effects)
             && !self.viewport.hide_requested
         {
             self.trigger_draft.effect_help.hit(x, y)
@@ -104,13 +105,16 @@ mod tests {
 
     #[test]
     fn effect_fields_restart_timers_and_clear_when_the_page_changes() {
-        let mut model =
-            EditorModel { current_tab: EditorPage::Triggers, trigger_screen: Some(2), ..EditorModel::default() };
+        let mut model = EditorModel {
+            current_tab: EditorPage::Triggers,
+            trigger_screen: Some(TriggerSubScreen::Effects),
+            ..EditorModel::default()
+        };
         model.trigger_draft.effect_help.show(0, 28504, true);
         assert_eq!(model.move_pointer(10, 692), Some(Some(28504)));
         assert_eq!(model.move_pointer(135, 712), None);
         assert_eq!(model.move_pointer(135, 713), Some(Some(28504)));
-        model.trigger_screen = Some(1);
+        model.trigger_screen = Some(TriggerSubScreen::Conditions);
         assert_eq!(model.move_pointer(135, 713), Some(None));
     }
 

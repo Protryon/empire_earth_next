@@ -5,13 +5,36 @@ use std::sync::Mutex;
 
 use crate::editor::editor_effects::ListEdit;
 
-/// The pages by index, in the order they are made.
-pub const SUB_TRIGGER: usize = 0;
-pub const SUB_CONDITION: usize = 1;
-pub const SUB_EFFECT: usize = 2;
-pub const SUB_OBJECT: usize = 3;
-pub const SUB_AREA: usize = 4;
-pub const SUB_COUNT: usize = 5;
+/// The trigger editor's pages, in the order of their tabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TriggerSubScreen {
+    #[default]
+    Triggers,
+    Conditions,
+    Effects,
+    Objects,
+    Areas,
+}
+
+impl TriggerSubScreen {
+    pub const ALL: [Self; 5] = [Self::Triggers, Self::Conditions, Self::Effects, Self::Objects, Self::Areas];
+
+    /// The page of a former tab button's id, as the scripts and the fixture name it.
+    pub fn from_tab_control(id: u32) -> Option<Self> {
+        Self::ALL.get(id.checked_sub(0x7d0)? as usize).copied()
+    }
+
+    /// The page's group of controls in the editor's form.
+    pub const fn group(self) -> u32 {
+        match self {
+            Self::Triggers => 9,
+            Self::Objects => 10,
+            Self::Areas => 11,
+            Self::Conditions => 12,
+            Self::Effects => 13,
+        }
+    }
+}
 
 /// What the trigger tab asks of a page, with the page's selection. A page ignores what it has no use for: only the
 /// area page updates with the frame, only the object and area pages follow the mouse or are deactivated, only the
@@ -76,12 +99,11 @@ impl Sub {
 
 /// The five pages' selections.
 #[derive(Default)]
-pub struct Subs([Sub; SUB_COUNT]);
+pub struct Subs([Sub; TriggerSubScreen::ALL.len()]);
 
 impl Subs {
-    /// The page `page`'s selection (`None` out of range).
-    pub fn get(&self, page: usize) -> Option<&Sub> {
-        self.0.get(page)
+    pub fn get(&self, page: TriggerSubScreen) -> &Sub {
+        &self.0[page as usize]
     }
 }
 
@@ -94,7 +116,7 @@ mod tests {
         fn shared<T: Send + Sync>() {}
         shared::<Subs>();
         let subs = Subs::default();
-        let area = subs.get(SUB_AREA).unwrap();
+        let area = subs.get(TriggerSubScreen::Areas);
         assert_eq!(area.current(), (0, false));
         area.set(Some(4), None);
         assert_eq!(area.current(), (4, false));
@@ -102,9 +124,17 @@ mod tests {
         assert_eq!(area.current(), (4, true));
         area.set(None, Some(false));
         assert_eq!(area.current(), (4, false));
-        // another page is untouched; there is no sixth
-        assert_eq!(subs.get(SUB_TRIGGER).unwrap().current(), (0, false));
-        assert!(subs.get(SUB_COUNT).is_none());
+        // another page is untouched
+        assert_eq!(subs.get(TriggerSubScreen::Triggers).current(), (0, false));
+    }
+
+    #[test]
+    fn a_page_keeps_its_old_tab_button_and_group() {
+        let pages = TriggerSubScreen::ALL;
+        assert_eq!([0x7d0, 0x7d1, 0x7d2, 0x7d3, 0x7d4].map(TriggerSubScreen::from_tab_control), pages.map(Some));
+        assert_eq!([0x7cf, 0x7d5].map(TriggerSubScreen::from_tab_control), [None, None]);
+        assert_eq!(pages.map(TriggerSubScreen::group), [9, 12, 13, 10, 11]);
+        assert_eq!(pages.map(|page| page as i32), [0, 1, 2, 3, 4]);
     }
 
     #[test]

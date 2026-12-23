@@ -342,7 +342,7 @@ fn players_areas_instructions_groups_tech_dispatch_correctly() {
         screen.update(Message::SelectSubscreen(SubscreenKind::Areas)),
         vec![
             Action::Toolbar(ToolbarCommand::Tab(EditorPage::Triggers)),
-            Action::ShowTriggerTab(crate::iced_ui::editor_triggers::TriggerSubScreen::Areas)
+            Action::ShowTriggerTab(crate::editor::editor_tsubs::TriggerSubScreen::Areas)
         ]
     );
     assert_eq!(
@@ -529,7 +529,7 @@ fn emitted_subscreen_events_are_valid_scenario_editor_events() {
     let actions = screen.update(Message::SelectSubscreen(SubscreenKind::Areas));
     assert!(actions
         .iter()
-        .any(|a| matches!(a, Action::ShowTriggerTab(crate::iced_ui::editor_triggers::TriggerSubScreen::Areas))));
+        .any(|a| matches!(a, Action::ShowTriggerTab(crate::editor::editor_tsubs::TriggerSubScreen::Areas))));
     let actions = screen.update(Message::CenterOnArea);
     assert!(actions.iter().any(|a| matches!(a, Action::ScenarioEvent(ev) if *ev == crate::editor::scenario_editor::EE_SCREENS_SE_CENTER_CAMERA_ON_AREA)));
 }

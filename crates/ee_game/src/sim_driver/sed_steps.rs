@@ -24,6 +24,7 @@ use super::sed_digest::{self as d, g, head_of, rect_text};
 use super::sed_host::{self as x, h, hf, hs, ht, EeSimDriverSed as O};
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_tscreen::TriggerCommand;
+use crate::editor::editor_tsubs::TriggerSubScreen;
 use crate::editor::editor_whole::SewKind;
 #[cfg(not(test))]
 use crate::editor::editor_whole::{SewGate, SewWall};
@@ -85,13 +86,11 @@ fn trigger_slider(word: &str, effect_start: Option<u32>) -> Option<TriggerSlider
 }
 
 /// The former trigger tab radios occupied logical indices 98..=102.
-fn trigger_radio(word: &str) -> Option<u32> {
-    use crate::editor::editor_tscreen::EE_SCREENS_SETS_TAB_FIRST;
-    let page = match word.strip_prefix('%') {
-        Some(index) => strtoul_0(index).checked_sub(98)?,
-        None => strtoul_0(word).checked_sub(EE_SCREENS_SETS_TAB_FIRST)?,
-    };
-    (page < 5).then_some(page)
+fn trigger_radio(word: &str) -> Option<TriggerSubScreen> {
+    match word.strip_prefix('%') {
+        Some(index) => TriggerSubScreen::ALL.get(strtoul_0(index).checked_sub(98)? as usize).copied(),
+        None => TriggerSubScreen::from_tab_control(strtoul_0(word)),
+    }
 }
 
 /// Scripts use the index of the old radio control or its control id.
@@ -910,9 +909,11 @@ fn with_command(
             out.push("editorsave".into());
             d::file_digest(target().0, &ht(target().0, O::EditorSaveName, 0, 0, sim_world), out, sim_world);
         }),
-        "trigger" => {
-            Box::new(|_, sim_world| x::trigger_call(TriggerCommand::ShowTab((0x7d0 + l(1)) as u32), sim_world))
-        }
+        "trigger" => Box::new(|_, sim_world| {
+            if let Some(&page) = TriggerSubScreen::ALL.get(l(1) as usize) {
+                x::trigger_call(TriggerCommand::ShowTab(page), sim_world);
+            }
+        }),
         "newentry" => Box::new(|_, sim_world| x::trigger_call(TriggerCommand::NewEntry, sim_world)),
         "ctype" => Box::new(|_, sim_world| {
             #[cfg(not(test))]
@@ -1220,11 +1221,8 @@ fn with_command(
                     return;
                 }
                 if let Some(page) = trigger_radio(w1) {
-                    if x::editor_snapshot().trigger_screen != Some(page as usize) {
-                        x::trigger_call(
-                            TriggerCommand::ShowTab(crate::editor::editor_tscreen::EE_SCREENS_SETS_TAB_FIRST + page),
-                            sim_world,
-                        );
+                    if x::editor_snapshot().trigger_screen != Some(page) {
+                        x::trigger_call(TriggerCommand::ShowTab(page), sim_world);
                     }
                     return;
                 }
@@ -1960,7 +1958,7 @@ fn with_command(
         "tscreenstate" => Box::new(|out, sim_world| {
             // the trigger tab's list, open sub-screen and the sub-screens' selections
             let state = x::editor_snapshot();
-            let screen = state.trigger_screen.unwrap_or(0);
+            let screen = state.trigger_screen.unwrap_or_default() as u32;
             let entries = state.trigger_entries;
             let n = entries.names.len();
             let mut line = format!(
@@ -1974,8 +1972,9 @@ fn with_command(
                 Some(v) => line += &format!(" selected {v}"),
                 None => line += " none",
             }
-            for k in 0..5u32 {
-                let (selection, has) = x::sub_selection(k);
+            for page in TriggerSubScreen::ALL {
+                let k = page as u32;
+                let (selection, has) = x::sub_selection(page);
                 line += &format!(" s{k}={selection}{}", if has { "+" } else { "-" });
             }
             out.push(line);
@@ -2150,9 +2149,9 @@ mod tests {
 
     #[test]
     fn scripted_trigger_page_and_list_selection_match_the_retired_controls() {
-        for page in 0..5 {
-            assert_eq!(trigger_radio(&format!("%{}", 98 + page)), Some(page));
-            assert_eq!(trigger_radio(&format!("{:#x}", 0x7d0 + page)), Some(page));
+        for page in TriggerSubScreen::ALL {
+            assert_eq!(trigger_radio(&format!("%{}", 98 + page as u32)), Some(page));
+            assert_eq!(trigger_radio(&format!("{:#x}", 0x7d0 + page as u32)), Some(page));
         }
         for word in ["%97", "%103", "0x7cf", "0x7d5"] {
             assert_eq!(trigger_radio(word), None);

@@ -703,7 +703,7 @@ fn replay_groups_follow_editor_tabs_player_pages_and_trigger_visibility() {
         assert_eq!(enabled(&state), [0, group]);
     }
     state.enable_group(14);
-    state.trigger_screen = Some(2);
+    state.trigger_screen = Some(crate::editor::editor_tsubs::TriggerSubScreen::Effects);
     state.trigger_screen_enabled = true;
     assert_eq!(enabled(&state), [0, 13, 14]);
     state.ui_hidden = true;

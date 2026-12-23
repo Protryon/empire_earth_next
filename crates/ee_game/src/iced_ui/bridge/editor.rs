@@ -287,7 +287,7 @@ pub(crate) fn dispatch_scenario_editor_action(action: scenario_editor::Action, s
             crate::editor::editor_form_ffi::update_model(form, |m| m.elevation.select(tool));
         }
         scenario_editor::Action::ShowTriggerTab(page) => {
-            crate::editor::editor_tabsx::show_trigger_tab(form, page.tab_control_id(), sim_world);
+            crate::editor::editor_tabsx::show_trigger_tab(form, page, sim_world);
         }
         scenario_editor::Action::ScenarioEvent(event) => {
             crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world);
@@ -617,7 +617,7 @@ pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Actio
             crate::editor::editor_tabsx::select_area_mode(form, mode);
         }
         editor_subscreens::Action::ShowTriggerTab(page) => {
-            crate::editor::editor_tabsx::show_trigger_tab(form, page.tab_control_id(), sim_world);
+            crate::editor::editor_tabsx::show_trigger_tab(form, page, sim_world);
         }
         editor_subscreens::Action::ScenarioEvent(event) => {
             crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world);
@@ -790,7 +790,7 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
         read_help_popup()
     }
 
-    fn active_sub_index(&mut self) -> Option<usize> {
+    fn active_sub(&mut self) -> Option<crate::editor::editor_tsubs::TriggerSubScreen> {
         self.0.trigger_screen
     }
 
@@ -810,8 +810,8 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action, s
     match action {
         editor_triggers::Action::Minimap(input) => dispatch_editor_minimap(input, sim_world),
         editor_triggers::Action::EditClause(edit) => crate::editor::editor_form_ffi::edit_clause(edit, sim_world),
-        editor_triggers::Action::JumpToEntry(kind, selection) => {
-            crate::editor::editor_trigger_ffi::jump_to_entry(kind, selection, sim_world)
+        editor_triggers::Action::JumpToEntry(page, selection) => {
+            crate::editor::editor_trigger_ffi::jump_to_entry(page, selection, sim_world)
         }
         editor_triggers::Action::Statement(action) => {
             crate::editor::editor_tabsx::statement_action(form, action, sim_world)
@@ -823,7 +823,7 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action, s
             crate::editor::editor_form_ffi::change_trigger_options(|options| options.duration = text.into());
         }
         editor_triggers::Action::ShowTab(page) => {
-            crate::editor::editor_tabsx::show_trigger_tab(form, page.tab_control_id(), sim_world);
+            crate::editor::editor_tabsx::show_trigger_tab(form, page, sim_world);
         }
         editor_triggers::Action::ChooseEntry(row) => {
             crate::editor::editor_tabsx::choose_trigger_entry(form, row, sim_world);

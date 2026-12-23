@@ -10,6 +10,7 @@ use ee_sim::scenario::kinds::Join;
 use ee_sim::scenario::trigger_members::TriggerList;
 
 use crate::editor::editor_effects::ListEdit;
+use crate::editor::editor_tsubs::TriggerSubScreen;
 
 /// The trigger's own choices as the scenario holds them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -448,18 +449,21 @@ impl Trigger {
 // ---- the combo boxes' right click (`EESETSTriggerUIComboBox::MouseRButtonUp`, EESETSEScenarioComboBox's)
 
 /// The page a combo box of the trigger screen opens on a right click and the entry it selects there: `page` the
-/// combo's own page (`SUB_*`), `selection` its selected line, `first_object` the index of the scenario's first object
+/// combo's own page, `selection` its selected line, `first_object` the index of the scenario's first object
 /// condition. The condition list starts with a leading line, the area list with two; object conditions (from the
 /// first object condition on) open the object page. None when nothing opens.
-pub fn trigger_jump(page: usize, selection: Option<u32>, first_object: Option<u32>) -> Option<(usize, u32)> {
-    use crate::editor::editor_tsubs::{SUB_AREA, SUB_CONDITION, SUB_OBJECT, SUB_TRIGGER};
+pub fn trigger_jump(
+    page: TriggerSubScreen,
+    selection: Option<u32>,
+    first_object: Option<u32>,
+) -> Option<(TriggerSubScreen, u32)> {
+    use TriggerSubScreen::{Areas, Conditions, Effects, Objects, Triggers};
     let selection = selection?;
     match (page, first_object) {
-        (SUB_TRIGGER, _) => Some((SUB_TRIGGER, selection)),
-        (SUB_CONDITION, Some(first)) if first != 0 && selection >= first => Some((SUB_OBJECT, selection - first)),
-        (SUB_CONDITION..=SUB_OBJECT, _) if selection > 0 => Some((page, selection - 1)),
-        (SUB_AREA, _) if selection > 1 => Some((SUB_AREA, selection - 2)),
-        _ => None,
+        (Triggers, _) => Some((Triggers, selection)),
+        (Conditions, Some(first)) if first != 0 && selection >= first => Some((Objects, selection - first)),
+        (Conditions | Effects | Objects, _) => Some((page, selection.checked_sub(1)?)),
+        (Areas, _) => Some((Areas, selection.checked_sub(2)?)),
     }
 }
 
@@ -468,22 +472,22 @@ mod tests {
     #[test]
     fn the_combo_boxes_right_click_opens_the_entrys_tab() {
         use super::trigger_jump;
-        assert_eq!(trigger_jump(0, None, None), None);
-        assert_eq!(trigger_jump(0, Some(0), None), Some((0, 0)));
-        assert_eq!(trigger_jump(0, Some(7), None), Some((0, 7)));
+        use crate::editor::editor_tsubs::TriggerSubScreen::{Areas, Conditions, Effects, Objects, Triggers};
+        assert_eq!(trigger_jump(Triggers, None, None), None);
+        assert_eq!(trigger_jump(Triggers, Some(0), None), Some((Triggers, 0)));
+        assert_eq!(trigger_jump(Triggers, Some(7), None), Some((Triggers, 7)));
         // conditions: the leading line, then the object conditions from the first one on
-        assert_eq!(trigger_jump(1, Some(0), Some(3)), None);
-        assert_eq!(trigger_jump(1, Some(2), Some(3)), Some((1, 1)));
-        assert_eq!(trigger_jump(1, Some(3), Some(3)), Some((3, 0)));
-        assert_eq!(trigger_jump(1, Some(4), Some(3)), Some((3, 1)));
-        assert_eq!(trigger_jump(1, Some(4), Some(0)), Some((1, 3)));
-        assert_eq!(trigger_jump(1, Some(4), None), Some((1, 3)));
-        assert_eq!(trigger_jump(2, Some(0), None), None);
-        assert_eq!(trigger_jump(2, Some(1), None), Some((2, 0)));
-        assert_eq!(trigger_jump(3, Some(2), None), Some((3, 1)));
-        assert_eq!(trigger_jump(4, Some(1), None), None);
-        assert_eq!(trigger_jump(4, Some(3), None), Some((4, 1)));
-        assert_eq!(trigger_jump(9, Some(3), None), None);
+        assert_eq!(trigger_jump(Conditions, Some(0), Some(3)), None);
+        assert_eq!(trigger_jump(Conditions, Some(2), Some(3)), Some((Conditions, 1)));
+        assert_eq!(trigger_jump(Conditions, Some(3), Some(3)), Some((Objects, 0)));
+        assert_eq!(trigger_jump(Conditions, Some(4), Some(3)), Some((Objects, 1)));
+        assert_eq!(trigger_jump(Conditions, Some(4), Some(0)), Some((Conditions, 3)));
+        assert_eq!(trigger_jump(Conditions, Some(4), None), Some((Conditions, 3)));
+        assert_eq!(trigger_jump(Effects, Some(0), None), None);
+        assert_eq!(trigger_jump(Effects, Some(1), None), Some((Effects, 0)));
+        assert_eq!(trigger_jump(Objects, Some(2), None), Some((Objects, 1)));
+        assert_eq!(trigger_jump(Areas, Some(1), None), None);
+        assert_eq!(trigger_jump(Areas, Some(3), None), Some((Areas, 1)));
     }
 
     use super::*;

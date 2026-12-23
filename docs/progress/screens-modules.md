@@ -81,7 +81,6 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `editor_groups` | [`editor::editor_groups`](../../crates/ee_game/src/editor/editor_groups.rs) |
 | `editor_groups_ffi` | [`editor::editor_groups_ffi`](../../crates/ee_game/src/editor/editor_groups_ffi.rs) |
 | `editor_hosts` | [`editor::editor_hosts`](../../crates/ee_game/src/editor/editor_hosts.rs) |
-| `editor_ids` | [`editor::editor_ids`](../../crates/ee_game/src/editor/editor_ids.rs) |
 | `editor_instructions` | [`editor::editor_instructions`](../../crates/ee_game/src/editor/editor_instructions.rs) |
 | `editor_instructions_ffi` | [`editor::editor_instructions_ffi`](../../crates/ee_game/src/editor/editor_instructions_ffi.rs) |
 | `editor_map` | [`editor::editor_map`](../../crates/ee_game/src/editor/editor_map.rs) |

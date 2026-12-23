@@ -232,7 +232,7 @@ fn media<H: DetailHost + ?Sized>(
             c.show_amount(x, y);
             label(c, 6, IDS_TRIGGER_SCREEN_TAB_OBJECT, 10.0, 690.0, 200.0, 20.0, sim_world);
             let y = c.bottom(Caption, 6) + 2.0;
-            c.show_target(1, [10.0, y], 200, Some((MODE_OBJECT, NameList::Objects)), sim_world);
+            c.show_target(1, [10.0, y], 200, Some((TriggerSubScreen::Objects, NameList::Objects)), sim_world);
         }
         // send chat message (`EESETSETMediaSendMessage`)
         (SendChat, DetailEvent::Store) => {
@@ -1023,7 +1023,7 @@ fn build_object<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_wo
         DetailEvent::Show => {
             label(c, 3, IDS_TRIGGER_SCREEN_TAB_OBJECT, 405.0, 641.0, 200.0, 20.0, sim_world);
             let y = c.bottom(Caption, 3) + 3.0;
-            c.show_target(1, [405.0, y], 200, Some((MODE_OBJECT, NameList::Objects)), sim_world);
+            c.show_target(1, [405.0, y], 200, Some((TriggerSubScreen::Objects, NameList::Objects)), sim_world);
         }
         _ => {}
     }

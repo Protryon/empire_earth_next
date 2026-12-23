@@ -195,7 +195,7 @@ pub(crate) const TOOLBAR_QUICK_SAVE: u32 = 13;
 pub(crate) const TOOLBAR_ROWS: u32 = EDITOR_TABS.len() as u32 + TOOLBAR_BUTTONS.len() as u32 + 2;
 pub(crate) const CIV_LEFT: u32 = 307;
 pub(crate) const TAB_BASE: u32 = 220;
-pub(crate) const HIDE_UI: u32 = crate::editor::editor_ids::EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32;
+pub(crate) const HIDE_UI: u32 = 0x12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ToolbarRow {

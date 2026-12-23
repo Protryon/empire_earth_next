@@ -127,9 +127,9 @@ mod live {
         groups::trigger_tab(tab(EditorPage::Triggers)?)
     }
 
-    pub(crate) fn sub_selection(page: u32) -> (i32, bool) {
+    pub(crate) fn sub_selection(page: crate::editor::editor_tsubs::TriggerSubScreen) -> (i32, bool) {
         fwd!({
-            let (entry, valid) = triggers().and_then(|tab| tab.sub(page as usize)).unwrap_or_default();
+            let (entry, valid) = triggers().map(|tab| tab.sub(page)).unwrap_or_default();
             (entry as i32, valid)
         })
     }

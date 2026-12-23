@@ -687,7 +687,7 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
 
     // EditorTriggers: empty Triggers (4, 0), Conditions with entry (4, 1), Effects (4, 2), Objects (4, 3), Areas (4, 4).
     let mut et_snap = editor_triggers::Snapshot::read(&mut host);
-    et_snap.active_sub = editor_triggers::TriggerSubScreen::Triggers;
+    et_snap.active_sub = crate::editor::editor_tsubs::TriggerSubScreen::Triggers;
     et_snap.has_live_entries = false;
     et_snap.selected_entry = None;
     let et_trig =
@@ -698,10 +698,10 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
     et_snap.has_live_entries = true;
     et_snap.selected_entry = Some(1);
     for (sub, expected_sub) in [
-        (editor_triggers::TriggerSubScreen::Conditions, 1),
-        (editor_triggers::TriggerSubScreen::Effects, 2),
-        (editor_triggers::TriggerSubScreen::Objects, 3),
-        (editor_triggers::TriggerSubScreen::Areas, 4),
+        (crate::editor::editor_tsubs::TriggerSubScreen::Conditions, 1),
+        (crate::editor::editor_tsubs::TriggerSubScreen::Effects, 2),
+        (crate::editor::editor_tsubs::TriggerSubScreen::Objects, 3),
+        (crate::editor::editor_tsubs::TriggerSubScreen::Areas, 4),
     ] {
         let mut s = et_snap.clone();
         s.active_sub = sub;
@@ -819,7 +819,7 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
 
     let mut et_snap = editor_triggers::Snapshot::read(&mut host);
     et_snap.ui_hidden = false;
-    et_snap.active_sub = editor_triggers::TriggerSubScreen::Conditions;
+    et_snap.active_sub = crate::editor::editor_tsubs::TriggerSubScreen::Conditions;
     et_snap.has_live_entries = true;
     et_snap.selected_entry = Some(1);
     et_snap.condition_type = ee_sim::scenario::kinds::ConditionKind::PlayerAttribute;

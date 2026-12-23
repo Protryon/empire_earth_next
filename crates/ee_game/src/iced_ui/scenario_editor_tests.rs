@@ -335,7 +335,7 @@ fn update_dispatches_tab_toolbar_brush_and_property_actions() {
         screen.update(Message::SelectTab(EditorTab::Areas)),
         vec![
             Action::Toolbar(ToolbarCommand::Tab(EditorPage::Triggers)),
-            Action::ShowTriggerTab(crate::iced_ui::editor_triggers::TriggerSubScreen::Areas)
+            Action::ShowTriggerTab(crate::editor::editor_tsubs::TriggerSubScreen::Areas)
         ]
     );
 

@@ -136,11 +136,7 @@ pub(crate) enum LayoutItem {
 }
 pub(crate) use LayoutItem::{Caption, Slider};
 
-/// The scenario combo boxes' kinds (`kSETriggerScreenTrigger`, `Object`, `Area`).
-pub(crate) const MODE_TRIGGER: i32 = 0;
-pub(crate) const MODE_OBJECT: i32 = 3;
-pub(crate) const MODE_AREA: i32 = 4;
-
+pub(crate) use crate::editor::editor_tsubs::TriggerSubScreen;
 pub(crate) use ee_sim::scenario::lists::NameList;
 
 /// The screen events (`EE_SCREENS_SE_*`) and the editor events (`kSEE*`) the types make.
@@ -423,14 +419,14 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
         k: u32,
         origin: [f32; 2],
         width: i32,
-        source: Option<(i32, NameList)>,
+        source: Option<(TriggerSubScreen, NameList)>,
         sim_world: &mut ee_sim::World,
     ) {
         let [x, y] = origin.map(|v| v as i32);
         let lines = source.map_or_else(Vec::new, |(_, kind)| self.names(kind, sim_world));
         let targets = &mut self.model.lock().trigger_draft.effect_targets;
-        if let Some((mode, _)) = source {
-            targets.pages[k as usize] = mode as u32;
+        if let Some((page, _)) = source {
+            targets.pages[k as usize] = page;
         }
         targets.choices[k as usize] = crate::editor::editor_tscreen::EffectChoice {
             lines: lines.into(),
@@ -449,15 +445,15 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
         self.select_target(scen, 0);
     }
     pub(crate) fn fill_scenario(&mut self, label: u32, scen: u32, areas: bool, sim_world: &mut ee_sim::World) {
-        let (title, mode, kind) = if areas {
-            (IDS_AREA, MODE_AREA, NameList::Areas)
+        let (title, page, kind) = if areas {
+            (IDS_AREA, TriggerSubScreen::Areas, NameList::Areas)
         } else {
-            (IDS_TRIGGER_SCREEN_TAB_OBJECT, MODE_OBJECT, NameList::Objects)
+            (IDS_TRIGGER_SCREEN_TAB_OBJECT, TriggerSubScreen::Objects, NameList::Objects)
         };
         self.text_id(label, title, sim_world);
         let names = self.names(kind, sim_world);
         let targets = &mut self.model.lock().trigger_draft.effect_targets;
-        targets.pages[scen as usize] = mode as u32;
+        targets.pages[scen as usize] = page;
         let field = &mut targets.choices[scen as usize];
         field.lines = names.into();
         field.selected = None;
@@ -701,7 +697,7 @@ fn trigger<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: 
         DetailEvent::Show => {
             label(c, 2, IDS_TRIGGER_EFFECT, 4.0, 616.0, 206.0, 20.0, sim_world);
             label(c, 0, IDS_TRIGGER_SCREEN_TAB_TRIGGER, 10.0, 641.0, 200.0, 20.0, sim_world);
-            c.show_target(0, [10.0, 666.0], 200, Some((MODE_TRIGGER, NameList::Triggers)), sim_world);
+            c.show_target(0, [10.0, 666.0], 200, Some((TriggerSubScreen::Triggers, NameList::Triggers)), sim_world);
             let x = c.right(Caption, 0) + 10.0;
             label(c, 1, IDS_STATE, x, 641.0, 200.0, 20.0, sim_world);
             c.show_choice_ids(5, [x, 666.0], 200, IDS_TRIGGER_SWITCH_STATE_FIRST..=IDS_NOT_FIRED, sim_world);
