@@ -8,6 +8,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 use ee_data::mod_events::{EventSet, ScriptValue, SimEvent, ViewEvent, ViewSet};
 use ee_mods::ui::hud::HudNow;
@@ -38,6 +39,8 @@ struct Presentation {
     game_begins: AtomicBool,
     /// What they made of the game's panels, for the interface: it does not wait for them.
     hud: Mutex<Arc<HudNow>>,
+    /// When the last frame without a game was drawn.
+    menu_frame: Mutex<Option<Instant>>,
 }
 
 static PRESENTATION: OnceLock<Option<Presentation>> = OnceLock::new();
@@ -73,8 +76,8 @@ pub(crate) fn begin() {
                 handlers.take_log();
                 let hud = Mutex::new(handlers.hud());
                 let (handlers, waiting) = (ReentrantMutex::new(handlers), Mutex::default());
-                let (pitch, game_begins) = (Mutex::default(), AtomicBool::new(false));
-                Some(Presentation { views, watched, handlers, waiting, pitch, game_begins, hud })
+                let (pitch, menu_frame, game_begins) = (Mutex::default(), Mutex::default(), AtomicBool::new(false));
+                Some(Presentation { views, watched, handlers, waiting, pitch, game_begins, hud, menu_frame })
             }
             Err(why) => {
                 tell(vec![format!("the mods show nothing of their own: {why}")]);
@@ -151,6 +154,14 @@ fn on_screens<R>(world: &World, call: impl FnOnce(&Handlers, Option<&dyn Game>) 
     let in_play = world.world_record.mGameScreenActive;
     let p = presentation()?;
     Some(p.with(world, |handlers, seen| call(handlers, in_play.then_some(seen as &dyn Game))))
+}
+
+/// Tells the scripts which of the game's own forms opened and closed: `open` are the ones that are open now, from the
+/// bottom, with which opening of each it is.
+pub(crate) fn follow_game_forms(world: &World, open: &[(u32, u64)]) {
+    if !super::active().screens.followed.is_empty() {
+        on_screens(world, |handlers, game| handlers.follow_game_forms(game, open));
+    }
 }
 
 /// Lets the scripts hear what their open forms wait for. The window has this size, and `covered` says whether a screen
@@ -267,4 +278,18 @@ pub(crate) fn frame(world: &World, milliseconds: f32) {
             }
         });
     }
+}
+
+/// A frame of the menus is drawn: no game is there to be asked about.
+pub(crate) fn menu_frame(world: &World) {
+    let Some(p) = presentation().filter(|p| p.views.has(ViewEvent::FrameShown)) else { return };
+    if ee_sim::world::WorldView::from_world(world).is_some_and(|view| view.loading_saved_game()) {
+        return;
+    }
+    let now = Instant::now();
+    let before = p.menu_frame.lock().replace(now);
+    let milliseconds = before.map_or(0.0, |before| now.duration_since(before).as_secs_f64() * 1000.0);
+    p.with(world, |handlers, _| {
+        handlers.show(None, ViewEvent::FrameShown, &[ScriptValue::Number(milliseconds)]);
+    });
 }

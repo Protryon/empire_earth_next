@@ -210,7 +210,7 @@ pub(super) struct Open {
 pub(super) fn areas(made: &Made, shown: &[Shown], width: f32, height: f32) -> Vec<[f32; 4]> {
     let area = |shown: &Shown| {
         let form = &made.forms[shown.form];
-        let [left, top, right, bottom] = Window { width, height, designed: form.designed }.area(&form.place);
+        let [left, top, right, bottom] = form.area(&Window { width, height, designed: form.designed });
         [left / width, top / height, right / width, bottom / height]
     };
     shown.iter().map(area).collect()
@@ -414,15 +414,15 @@ impl ModForm {
         layers: &mut Vec<Element<'a, Message, R>>,
     ) {
         let area = rectangle(window.area(&background.place).map(f32::round));
-        let clip = rectangle(window.area(&form.place).map(f32::round));
+        let clip = rectangle(form.area(&window).map(f32::round));
         let opacity = background.opacity.clamp(0.0, 1.0);
         let plain = Color { a: opacity, ..color(background.color) };
         let whole = |handle| Piece::Image { handle, area, clip, opacity };
         let sides = background.cut.map(|n| n as i32);
         let pieces = match background.kind {
-            BackgroundKind::Panel { small_corners } => {
+            BackgroundKind::Panel { large_corners } => {
                 let scale = window.scale();
-                let panel = SkinnedPanel::new(self.skins.panel.clone(), opacity, !small_corners, scale, scale);
+                let panel = SkinnedPanel::new(self.skins.panel.clone(), opacity, large_corners, scale, scale);
                 layers.push(placed(panel.with_fill(plain).clip_to(clip), area));
                 return;
             }

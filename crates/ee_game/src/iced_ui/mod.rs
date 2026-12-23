@@ -895,7 +895,8 @@ fn fixture_world_action(form: u32, event: u32) -> Option<actions::ScreenAction> 
 }
 
 /// The screens' pop (`EE_SCREENS_OP_POP`): the top screen of all closes when it is a model-backed one -> true (the
-/// toolkit pops nothing); false when the toolkit's top form is the top.
+/// toolkit pops nothing); false when the toolkit's top form is the top. The mods' forms are nothing to who closes a
+/// screen: those that lie over it go with it.
 pub(crate) fn nav_pop(sim_world: &mut ee_sim::World) -> bool {
     pop_screen(true, sim_world)
 }
@@ -912,10 +913,25 @@ pub(crate) fn nav_pop_swapped(sim_world: &mut ee_sim::World) -> bool {
 /// screens over them.)
 pub(crate) fn nav_pop_over_toolkit(sim_world: &mut ee_sim::World) {
     let toolkit = toolkit_stack();
+    nav_pop_mod_forms(sim_world);
     while mailbox(|m| m.nav.top(&toolkit)).is_some() && pop_screen(true, sim_world) {}
 }
 
+/// The mods' forms close, if they are the top screen of all.
+pub(crate) fn nav_pop_mod_forms(sim_world: &mut ee_sim::World) {
+    if nav_top() == Some(ScreenId::ModForm) {
+        pop_top(true, sim_world);
+    }
+}
+
 fn pop_screen(activate_below: bool, sim_world: &mut ee_sim::World) -> bool {
+    if nav_top() == Some(ScreenId::ModForm) {
+        pop_top(false, sim_world);
+    }
+    pop_top(activate_below, sim_world)
+}
+
+fn pop_top(activate_below: bool, sim_world: &mut ee_sim::World) -> bool {
     let toolkit = toolkit_stack();
     match mailbox(|m| {
         let entry = m.nav.pop_entry(&toolkit)?;
