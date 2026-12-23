@@ -509,7 +509,7 @@ pub fn dump_media(
     leaks: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    crate::preload_media::dump_graphic_objects(file);
+    crate::preload_media::dump_graphic_objects(file, sim_world);
     crate::preload_media::dump_sounds(file);
     super::db_media::terrain_dump(file, sim_world);
     super::app_direct::dump_models(owner, file);

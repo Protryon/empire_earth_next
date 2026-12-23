@@ -4,7 +4,7 @@
 //! "New Music.txt" override and shared per-epoch songs.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU16, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::gamecpp::database;
@@ -58,29 +58,16 @@ pub(crate) fn load_ahead(graphics: &GraphicLibrary, row: Arc<GraphicRow>) {
     }
 }
 
-/// The graphic libraries by the catalog their keys are numbered in: a key alone tells which session issued it. Catalog
-/// 0 belongs to unregistered tables.
-struct MediaCatalogs {
-    last: u16,
-    owners: BTreeMap<u16, std::sync::Weak<GraphicLibrary>>,
-}
-
-static MEDIA_CATALOGS: Mutex<MediaCatalogs> = Mutex::new(MediaCatalogs { last: 0, owners: BTreeMap::new() });
-
-/// Call before the session loads a media table. A session keeps its catalog when it loads another table.
-fn register_catalog(session: &ee_sim::world::game_hooks::SharedWorld) {
-    let mut catalogs = MEDIA_CATALOGS.lock().unwrap();
-    let catalogs = &mut *catalogs;
-    catalogs.owners.retain(|_, graphics| graphics.strong_count() != 0);
-    let next = catalogs.last.checked_add(1).expect("media catalogs exhausted");
-    let graphics = session.graphics.enter_catalog(next);
-    catalogs.last = catalogs.last.max(graphics).max(session.graphic_effects.enter_catalog(next));
-    catalogs.owners.insert(graphics, Arc::downgrade(&session.graphics));
-}
-
-fn graphic_row(handle: usize) -> Option<Arc<GraphicRow>> {
-    let graphics = MEDIA_CATALOGS.lock().unwrap().owners.get(&ee_data::keys::catalog_of(handle)).cloned();
-    graphics?.upgrade()?.active().lookup(handle).cloned()
+/// Call before the session loads a media table. Its keys are numbered in a catalog that no other session has, and it
+/// keeps the catalog when it loads another table. Catalog 0 belongs to tables without a session.
+fn enter_catalog(session: &ee_sim::world::game_hooks::SharedWorld) {
+    static LAST: AtomicU16 = AtomicU16::new(0);
+    let next = || {
+        let last = LAST.try_update(Ordering::Relaxed, Ordering::Relaxed, |last| last.checked_add(1));
+        last.expect("media catalogs exhausted") + 1
+    };
+    session.graphics.enter_catalog(next);
+    session.graphic_effects.enter_catalog(next);
 }
 
 /// Give the World its graphic table. The media index follows it.
@@ -486,13 +473,12 @@ pub(crate) static MEDIA_LOCK: parking_lot::ReentrantMutex<()> = parking_lot::con
 // ---- EEGraphicObject
 
 /// `EEDumpGraphicObjectTable`: each graphic object that is loaded, with its file name.
-pub fn dump_graphic_objects(file: FileHandle) {
+pub fn dump_graphic_objects(file: FileHandle, sim_world: &ee_sim::World) {
     print(file, b"\n\n**********Graphic Object Table*********\n\n");
-    for &object in &database::data().media {
-        if let Some(row) = graphic_row(object) {
-            if GraphicMedia::of(&row).is_some_and(|media| media.loaded().is_some()) {
-                print(file, &[b"\t", &row.definition.names[0][..], b" (filename) is loaded\n"].concat());
-            }
+    let graphics = sim_world.graphics();
+    for row in graphics.keys().iter().filter_map(|&key| graphics.lookup(key)) {
+        if GraphicMedia::of(row).is_some_and(|media| media.loaded().is_some()) {
+            print(file, &[b"\t", &row.definition.names[0][..], b" (filename) is loaded\n"].concat());
         }
     }
 }
@@ -504,7 +490,7 @@ pub fn media_count_line(name: &[u8], what: &[u8], count: i32) -> Vec<u8> {
 
 /// `EEDeleteMediaTable`: every entry deleted, the table emptied.
 pub(crate) fn delete_media_table(sim_world: &mut ee_sim::World) {
-    register_catalog(&sim_world.shared);
+    enter_catalog(&sim_world.shared);
     install_graphics(sim_world, GraphicTable::default());
 }
 
@@ -854,7 +840,7 @@ pub(crate) fn load_graphic_objects(
     media: ee_render::media::GameMedia,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    register_catalog(&sim_world.shared);
+    enter_catalog(&sim_world.shared);
     let loader = Arc::new(Loader::new(media, &sim_world.shared.graphics));
     let (result, table) = read_graphics(file, sim_world.shared.graphics.next_table(), loader);
     if let Some(table) = table {
@@ -925,7 +911,7 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
             }));
         },
     );
-    register_catalog(session);
+    enter_catalog(session);
     session.graphic_effects.replace(rows);
     result
 }
@@ -998,21 +984,23 @@ pub(crate) fn sound_set_volume(sound: SoundObjectHandle, volume: f32) {
 }
 
 /// The aim point of a graphic that has a model.
-pub(crate) fn graphic_default_point(object: usize) -> Option<ee_base::math::types::Ge3DPoint> {
-    let row = graphic_row(object)?;
-    let models = row.models()?;
+pub(crate) fn graphic_default_point(
+    object: usize,
+    sim_world: &ee_sim::World,
+) -> Option<ee_base::math::types::Ge3DPoint> {
+    let models = sim_world.graphics().lookup(object)?.models()?;
     models.shared.map(|_| models.points.default_point)
 }
 
-pub(crate) fn graphic_sound(model: usize, second: bool, index: usize) -> SoundObjectHandle {
-    let Some(row) = graphic_row(model) else { return SoundObjectHandle::NONE };
+pub(crate) fn graphic_sound(model: usize, second: bool, index: usize, sim_world: &ee_sim::World) -> SoundObjectHandle {
+    let Some(row) = sim_world.graphics().lookup(model) else { return SoundObjectHandle::NONE };
     let sounds = &row.definition.sounds[usize::from(second)];
     sounds.get(index).copied().map_or(SoundObjectHandle::NONE, SoundObjectHandle::from_raw)
 }
 
 /// The definition of a registered graphic.
-pub(crate) fn with_graphic<R>(handle: usize, read: impl FnOnce(&GraphicDefinition) -> R) -> Option<R> {
-    graphic_row(handle).map(|row| read(&row.definition))
+pub(crate) fn graphic(handle: usize, sim_world: &ee_sim::World) -> Option<&GraphicDefinition> {
+    sim_world.graphics().lookup(handle).map(|row| &row.definition)
 }
 
 /// The sound's sample (None: no such sound, or it is not loaded).
@@ -1238,25 +1226,22 @@ mod tests {
     }
 
     #[test]
-    fn a_graphic_key_finds_its_own_session_without_keeping_the_match() {
+    fn a_graphic_key_finds_no_graphic_of_another_session() {
         fn install(index: i32) -> (ee_sim::World, usize) {
             let mut world = ee_sim::World::new();
-            register_catalog(&world.shared);
+            enter_catalog(&world.shared);
             let mut table = world.shared.graphics.next_table();
             let row = push_media(&mut table, index, Arc::new(Loader::new(Default::default(), &Default::default())));
             world.install_graphics(table);
             (world, row)
         }
         let (a, first) = install(1);
-        let (_b, second) = install(2);
-        let index = |handle| graphic_row(handle).map(|row| row.definition.fields.mMediaIndex);
-        assert_eq!((index(first), index(second)), (Some(1), Some(2)));
-        let released = Arc::downgrade(&a.shared.graphics);
-        drop(a);
-        assert!(released.upgrade().is_none());
-        assert_eq!((index(first), index(second)), (None, Some(2)));
+        let (b, second) = install(2);
+        let index = |handle, world| graphic(handle, world).map(|graphic| graphic.fields.mMediaIndex);
+        assert_eq!((index(first, &a), index(second, &a)), (Some(1), None));
+        assert_eq!((index(first, &b), index(second, &b)), (None, Some(2)));
         for unknown in [0, 1, usize::MAX] {
-            assert_eq!(index(unknown), None);
+            assert_eq!(index(unknown, &a), None);
         }
     }
 
@@ -1424,8 +1409,9 @@ mod tests {
 
     #[test]
     fn empty_debug_selections_do_not_touch_records() {
-        assert!(graphic_sound(0, true, 13).is_null());
-        assert!(graphic_default_point(0).is_none());
+        let world = &ee_sim::World::new();
+        assert!(graphic_sound(0, true, 13, world).is_null());
+        assert!(graphic_default_point(0, world).is_none());
         sound_set_volume(SoundObjectHandle::NONE, 0.5);
     }
 

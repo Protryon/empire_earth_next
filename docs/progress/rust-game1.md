@@ -161,7 +161,8 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | `SESSIONS`, `mrecord::RECORDS`, `netrecord::RECORDS` | `gamecpp`, `lle` | UI, P, network | sessions stay for now; messages owned by their queues |
 | `MANAGER` | `gamecpp/music_io.rs` | UI, P, music | commands by a channel; the epoch sent with the song (hang 5) |
 | `STATE` | `preload.rs` | UI, loader | stays: the loader's queue |
-| `MEDIA_LOCK`, `MEDIA_CATALOGS` | `preload_media.rs` | UI, P, loader | the lock stays with the loader. The catalogs only find the session that issued a plain media number: they go when the callbacks carry the session |
+| `MEDIA_LOCK` | `preload_media.rs` | UI, P, loader | stays with the loader |
+| (gone) `MEDIA_CATALOGS` | `preload_media.rs` | - | done: a graphic is looked up in its World, not by its number among all sessions. One counter is left, which numbers the sessions' keys apart |
 | (gone) `TABLE`, `MUSIC` | `preload_media.rs` | - | done: the sounds and the songs are published with the database, and a reader holds no lock. The shuffles belong to the music thread, their only user |
 | (gone) `OUTPUT_NAMES`, `INFO` | `editor/es_direct.rs` | - | done: the names of the sound devices are a value; nothing read the online lobby's counters |
 | (gone) `TABLES`, `MEDIA_STEP` | `gamecpp/db_media.rs` | - | - | done: the terrain tables are published with the database, and a reader holds no lock; terrains use `MEDIA_LOCK` like the other media, and buttons count no uses any more |
