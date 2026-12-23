@@ -1,7 +1,7 @@
 # The locks and statics of ee_game (lane rust-game1)
 
-Goal: fewer process-wide locks in `ee_game`, because every lock is a chance of a deadlock. Read on `d4fec742cd`.
-Everything about hangs below was found by reading. None of them was reproduced.
+Goal: fewer process-wide locks in `ee_game`, because every lock is a chance of a deadlock. First read on `d4fec742cd`.
+The hangs in the table were found by reading, and none of them was reproduced. The one under "A hang this lane made" was.
 
 ## Counts
 
@@ -9,10 +9,11 @@ Everything about hangs below was found by reading. None of them was reproduced.
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 80 | 42 | 24 | 52 |
-| This lane's directories | 8 | 11 | 6 | 24 |
+| All of ee_game | 75 | 43 | 25 | 51 |
+| `gamecpp` | 27 | 4 | 5 | 4 |
+| The first seven directories below | 8 | 11 | 6 | 24 |
 
-This lane's directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
+The first seven directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
 
 ## The big locks
 
@@ -46,6 +47,18 @@ This lane's directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `l
 One cure fits most of these: the wait takes a `ReleasedWorld` (branch `rust-load-hang`), so that a wait inside an edit
 does not compile. For 1 there should be no wait at all: the graphics thread can finish and drop the request itself.
 For 6 there is a second cure on the physics side: a thread waiting for the gate that also sees its stop request.
+
+### A hang this lane made, and what it teaches
+
+411a9adb91 put the frame's render lists and its pools under one lock. The fill of a render unit has the pools, and from
+there it reports a selected unit and the unit under the mouse to the lists. The graphics thread waited for itself with
+the World in hand, and every other thread waited for the World. All windowed games stopped at their first frame; no
+unit test and no headless game fills a render unit, so all of them passed. It never left the lane's branch.
+
+- Before two locks become one, look for a call from inside the first to the second: through a host or callback trait too.
+- A lock that lends its data to a closure belongs in a `Record` (`gamecpp/record.rs`): a thread that comes back to it
+  panics with the record's name instead of waiting. The frame's lists use it now.
+- A slice that touches drawing needs a windowed game (`posix_game.py --exercise random-game`) before it is sent.
 
 ### Holds up others, but ends
 
@@ -141,11 +154,14 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | `STATE` | `preload.rs` | UI, loader | stays: the loader's queue |
 | `MEDIA_LOCK`, `MEDIA_CATALOGS`, `TABLE`, `MUSIC` | `preload_media.rs` | UI, P, loader | the catalogs belong to the session; the lock stays with the loader |
 | `TABLES`, `MEDIA_STEP` | `gamecpp/db_media.rs` | UI, G, loader | done: the four tables under one lock; the other orders the loading of their media |
-| `FRAME` | `gamecpp/ro_lists.rs` | G, few by UI | done: the frame's lists and pools under one lock |
+| `FRAME` | `gamecpp/ro_lists.rs` | G, few by UI | done: the frame's lists and pools in one `Record` |
 | `SNAPSHOT`, `RU_UNIT_PANEL_ACTIVE` | `gamecpp/ro_views.rs`, `ro_units.rs` | G | done: a field of the graphics thread's `GraphicsWorker`, handed to each pass. The frame's camera is part of the renderer's `SceneState`, so the raster table asks no callback for it |
 | `LINKS`, `MANAGERS`, `GAME_VIEWPORT`, `CURRENT`, `DISPLAY` | `gamecpp` render objects, `rast.rs` | G, few by UI | owned by the render objects; the viewport published |
 | `PICKER` | `gamecpp/picker.rs` | UI, G | one lock now; later the pick from the frame's published lists |
-| `HEIGHTS`, `DATA_PATH`, `GAME_WINDOW`, `LOCKS`, `LISTS` (`state.rs`), `MISSING`, `UPDATE_EVENTS`, `START_EVENTS` | `gamecpp` | mostly UI | owned state |
+| (gone) `LOCKS` | `gamecpp/session_objs.rs` | - | done: the lobby's options have one lock, a field of the `WorldCell`. The World comes first; under the options lock nothing asks for it. The staged game needs none: both its users have the World to write |
+| (gone) `LISTS` | `gamecpp/state.rs` | - | done: `World::staged_roster` |
+| (gone) `UPDATE_EVENTS`, `START_EVENTS` | `gamecpp/calamity_capture.rs` | - | done: a field of the session's `OrderCapture` |
+| `HEIGHTS`, `DATA_PATH`, `GAME_WINDOW` | `gamecpp` | mostly UI | stay for now: held for one copy each |
 | `FORMS`, `STATE`, `EVENTS`, `MANAGER`, `UI`, `SCREENS_UI_EVENT_STATE` | `ui_runtime` | UI; P and others post events | the forms are UI state; an event is owned by its message |
 | `LIVE`, `HOT_KEYS`, `STATE` (`cu_direct.rs`), `GRABS`, `EDITOR_TOOLS` | `input` | UI | UI state |
 | the forms' states (`MENUS`, `SETTINGS`, `CHAT_LOG`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `INTRO_FORMS`, `SAVE`) | `menu` | UI | UI state |
