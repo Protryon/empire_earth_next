@@ -5,10 +5,12 @@
 //!
 //!   ui          the forms and controls that the scripts make, and what the game draws them by
 //!   ui/art      a control that a mod draws from pieces of textures
+//!   ui/hud      what mods add to the panels of a running game
 //!   ui/screens  the forms that are open, and how their controls are now
 //!   ui/ops      the functions of `ee.ui`
 
 pub mod art;
+pub mod hud;
 pub(crate) mod ops;
 pub mod screens;
 
@@ -18,6 +20,7 @@ use crate::strings::Strings;
 use crate::table::ModTable;
 use crate::things::{Arg, Done, Key, RowRef, Things};
 use art::{Art, Pictured};
+use hud::{LineButton, LineRow};
 
 /// The type of a control that a mod draws itself, above the game's own types (OpenEE64's number).
 const ART: i64 = 0x7e01;
@@ -263,15 +266,25 @@ pub struct Control {
 pub struct Made {
     pub forms: Vec<Form>,
     pub controls: Vec<Control>,
+    /// Those in the lines of a game's panels.
+    pub line_buttons: Vec<LineButton>,
 }
 
 impl Made {
+    pub fn is_empty(&self) -> bool {
+        self.forms.is_empty() && self.line_buttons.is_empty()
+    }
+
     pub fn form(&self, name: &str) -> Option<usize> {
         self.forms.iter().position(|f| f.name.eq_ignore_ascii_case(name))
     }
 
     pub fn control(&self, name: &str) -> Option<usize> {
         self.controls.iter().position(|c| c.name.eq_ignore_ascii_case(name))
+    }
+
+    pub fn line_button(&self, name: &str) -> Option<usize> {
+        self.line_buttons.iter().position(|b| b.name.eq_ignore_ascii_case(name))
     }
 }
 
@@ -280,6 +293,7 @@ impl Made {
 pub struct Rows {
     forms: Vec<(RowRef, Vec<RowRef>)>,
     controls: Vec<ControlRow>,
+    line_buttons: Vec<LineRow>,
 }
 
 #[derive(Clone, Debug)]
@@ -493,11 +507,19 @@ impl Record<'_> {
     fn picture(&self, texture: &str, sides: [&str; 4]) -> Picture {
         Picture { texture: self.text(texture), cut: sides.map(|side| self.whole(side)) }
     }
+
+    fn normal_picture(&self) -> Picture {
+        self.picture("mNormalFileName", ["mNormalLeft", "mNormalTop", "mNormalRight", "mNormalBottom"])
+    }
+
+    fn pressed_picture(&self) -> Picture {
+        self.picture("mPressedFileName", ["mPressedLeft", "mPressedTop", "mPressedRight", "mPressedBottom"])
+    }
 }
 
 /// The mods' forms and controls as the scripts left their rows, with the texts of the player's language.
 pub(crate) fn resolve(db: &mut Database, strings: &Strings, rows: &Rows) -> Done<Made> {
-    if rows.forms.is_empty() {
+    if rows.forms.is_empty() && rows.line_buttons.is_empty() {
         return Ok(Made::default());
     }
     for table in [FORMS, CONTROLS, BACKGROUNDS, FONTS, art::BUTTONS] {
@@ -568,8 +590,8 @@ pub(crate) fn resolve(db: &mut Database, strings: &Strings, rows: &Rows) -> Done
             behind: r.colour(["mBackgroundRed", "mBackgroundGreen", "mBackgroundBlue"]),
             behind_opacity: r.number("mBackgroundOpacity"),
             pictures: [
-                r.picture("mNormalFileName", ["mNormalLeft", "mNormalTop", "mNormalRight", "mNormalBottom"]),
-                r.picture("mPressedFileName", ["mPressedLeft", "mPressedTop", "mPressedRight", "mPressedBottom"]),
+                r.normal_picture(),
+                r.pressed_picture(),
                 r.picture("mFocusedFileName", ["mFocusedLeft", "mFocusedTop", "mFocusedRight", "mFocusedBottom"]),
             ],
             sound: r.text("mButtonDownSound"),
@@ -578,6 +600,19 @@ pub(crate) fn resolve(db: &mut Database, strings: &Strings, rows: &Rows) -> Done
             art,
         });
     }
+    let button = |b: &LineRow| {
+        let r = record(&b.row)?;
+        Some(LineButton {
+            name: r.table.row_name(r.row),
+            line: b.line,
+            pictures: [r.normal_picture(), r.pressed_picture()],
+            help: u32::try_from(r.whole("mStringTableID")).unwrap_or_default(),
+            sound: r.text("mButtonDownSound"),
+            // (the game's own when a row has none)
+            blink_rate: u64::try_from(r.whole("mBlinkRate")).ok().filter(|&n| n > 0).unwrap_or(250).clamp(50, 5000),
+        })
+    };
+    made.line_buttons = rows.line_buttons.iter().filter_map(button).collect();
     Ok(made)
 }
 

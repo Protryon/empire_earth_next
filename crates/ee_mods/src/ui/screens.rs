@@ -2,6 +2,7 @@
 //! player change it, the game draws it; nothing of a game follows from it.
 
 use super::art::{area_at, holds, Cell, Layer, Shape};
+use super::hud::{ButtonNow, HudNow};
 use super::{Area, Control, ControlKind, Form, Made, Window};
 use crate::things::Done;
 use std::sync::Arc;
@@ -87,6 +88,8 @@ pub(crate) struct Heard {
 pub(crate) enum Target {
     Form(usize),
     Control(usize),
+    /// A button in a line of the game's panels.
+    LineButton(usize),
 }
 
 /// A form that is open.
@@ -151,6 +154,8 @@ pub(crate) struct Screens {
     controls: Vec<Now>,
     /// Which groups of each form are on.
     groups: Vec<Vec<bool>>,
+    /// Another one each time something of it changes.
+    pub hud: Arc<HudNow>,
     /// Goes up when something of it changes.
     pub revision: u64,
 }
@@ -159,7 +164,32 @@ impl Screens {
     pub fn new(made: Arc<Made>) -> Screens {
         let groups = made.forms.iter().map(|f| (0..f.groups.clamp(1, 1024)).map(|g| g == 0).collect()).collect();
         let controls = made.controls.iter().map(Now::of).collect();
-        Screens { made, window: (1024.0, 768.0), controls, groups, ..Screens::default() }
+        let hud = Arc::new(HudNow::new(&made.line_buttons));
+        Screens { made, window: (1024.0, 768.0), controls, groups, hud, ..Screens::default() }
+    }
+
+    /// A game begins: its panels are as the game has them.
+    pub fn begin_game(&mut self) {
+        self.hud = Arc::new(HudNow::new(&self.made.line_buttons));
+    }
+
+    pub fn change_button(&mut self, button: usize, change: impl FnOnce(&mut ButtonNow)) {
+        change(&mut Arc::make_mut(&mut self.hud).buttons[button]);
+    }
+
+    /// What the player does to a button of the panels -> what its handlers hear of it.
+    pub fn did_to_button(&self, button: usize, did: &Did) -> Option<Heard> {
+        let word = match did {
+            Did::Press => Word::Press,
+            Did::Click(_) => Word::Click,
+            Did::RightClick => Word::RightClick,
+            Did::DoubleClick => Word::DoubleClick,
+            Did::Over => Word::Over,
+            Did::Out => Word::Out,
+            Did::Slide(_) | Did::Wheel(_) | Did::Edit(_) | Did::Enter => return None,
+        };
+        let is_shown = self.hud.buttons.get(button).is_some_and(|b| b.shown);
+        is_shown.then_some(Heard { target: Target::LineButton(button), word, given: Given::Nothing })
     }
 
     pub fn is_open(&self, form: usize) -> bool {
@@ -177,7 +207,10 @@ impl Screens {
 
     /// The control of the name; None when its form is not open.
     pub fn control(&self, name: &str) -> Done<Option<usize>> {
-        let at = self.made.control(name).ok_or_else(|| format!("no mod made a control \"{name}\" (ee.ui.control)"))?;
+        let at = self.made.control(name).ok_or_else(|| match self.made.line_button(name) {
+            Some(_) => "a button of the game's panels takes only ee.ui.show, blink and raise".to_string(),
+            None => format!("no mod made a control \"{name}\" (ee.ui.control)"),
+        })?;
         Ok(Some(at).filter(|&at| self.is_open(self.made.controls[at].form)))
     }
 

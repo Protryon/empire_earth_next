@@ -10,6 +10,7 @@ use crate::game::{Game, PlayerNumber};
 use crate::script::{self, Call, Cause, GameCall, Part, Session, Sources};
 use crate::strings::Strings;
 use crate::things::Things;
+use crate::ui::hud::HudNow;
 use crate::ui::ops::{form_event, Asked};
 use crate::ui::screens::{Did, Given, Heard, Screens, Shown, Target, Word};
 use crate::ui::Made;
@@ -345,6 +346,7 @@ impl Handlers {
             match handler.target {
                 Target::Form(at) => made.forms[at].name.clone(),
                 Target::Control(at) => made.controls[at].name.clone(),
+                Target::LineButton(at) => made.line_buttons[at].name.clone(),
             }
         };
         if self.depth.get() == DEEPEST {
@@ -411,6 +413,22 @@ impl Handlers {
     pub fn did(&self, game: Option<&dyn Game>, control: usize, did: Did) {
         let heard = self.session.borrow_mut().screens.did(control, did);
         self.hear(game, &heard);
+    }
+
+    /// The player did something to a button that a mod put in the game's panels.
+    pub fn did_to_button(&self, game: Option<&dyn Game>, button: usize, did: &Did) {
+        let heard = self.session.borrow().screens.did_to_button(button, did);
+        self.hear(game, heard.as_slice());
+    }
+
+    /// Another game begins: its panels are as the game has them.
+    pub fn begin_game(&self) {
+        self.session.borrow_mut().screens.begin_game();
+    }
+
+    /// What the mods made of the game's panels: another one each time it changed.
+    pub fn hud(&self) -> Arc<HudNow> {
+        self.session.borrow().screens.hud.clone()
     }
 
     /// Closes the form in front, as the player or the game does.

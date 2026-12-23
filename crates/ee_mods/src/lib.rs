@@ -261,7 +261,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             Event::Game(event) => events.insert(event),
         }
     }
-    let is_needed = !(handlers.is_empty() && commands.is_empty() && properties.is_empty() && screens.forms.is_empty());
+    let is_needed = !(handlers.is_empty() && commands.is_empty() && properties.is_empty() && screens.is_empty());
     let commands_ran = Arc::new(running.iter().map(|_| AtomicU64::new(0)).collect());
     let scripts = is_needed.then(|| Scripts {
         base: base.clone(),
