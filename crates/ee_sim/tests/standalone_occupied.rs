@@ -78,7 +78,7 @@ fn generated(occupied: bool) -> WorldStore {
             seat.objects.mLastUnit = seat.objects.mFirstUnit;
             seat.buckets[34].first = handle as usize;
             seat.buckets[34].count = 1;
-            link_in(&mut world, handle, previous);
+            link_in(&mut world, UnitHandle::from_u64(handle).unwrap(), previous);
             previous = handle as usize;
             world.units_mut().add_holder(key);
             let map = world.map_mut().unwrap();

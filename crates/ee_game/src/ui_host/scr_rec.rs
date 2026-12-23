@@ -252,8 +252,9 @@ fn only_the_units_on_the_map_that_can_hide_are_marked_moved() {
     });
     let mut after = ee_sim::units::placement::HEAD;
     for &(_, unit) in &units[..3] {
+        let unit = ee_sim::ids::UnitHandle::from_u64(unit).unwrap();
         ee_sim::units::placement::link_in(&mut world, unit, after);
-        after = unit as usize;
+        after = unit.raw();
     }
     mark_hidden_moved(&world);
     let flags = units.map(|(id, _)| {

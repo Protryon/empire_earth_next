@@ -1,7 +1,6 @@
 //! A landing request can change the goal or restart ActionChanged. Keep
 //! the selected airport local to its caller, outside all nested requests.
 use super::{ActionNote, ActionReads};
-#[cfg(not(test))]
 use crate::ids::UnitHandle;
 #[cfg(not(test))]
 use crate::units::{uc_body::game::Game, uca_air as air};

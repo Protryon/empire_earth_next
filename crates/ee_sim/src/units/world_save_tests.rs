@@ -430,7 +430,7 @@ fn loaded(ids: &[u32]) -> crate::World {
             b.first = h as usize;
         }
         b.count += 1;
-        crate::units::placement::link_in(&mut w, h, after);
+        crate::units::placement::link_in(&mut w, UnitHandle::from_u64(h).unwrap(), after);
         after = h as usize;
     }
     player.rts.mUnitCount = ids.len() as u32;
@@ -444,7 +444,7 @@ fn native_unit_order_rejects_bad_rows_before_acquiring_holders() {
     let keys = [2, 5, 9, 12].map(|id| {
         let handle = restored_unit(&w, id);
         let key = w.unit_id_of_handle(handle).unwrap();
-        crate::units::placement::Change::Unlink.apply_in(&mut w, handle);
+        crate::units::placement::Change::Unlink.apply_in(&mut w, UnitHandle::from_u64(handle));
         w.units_mut().get_mut(key).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
         key
     });

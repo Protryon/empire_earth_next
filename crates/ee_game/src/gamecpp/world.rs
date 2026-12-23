@@ -164,7 +164,7 @@ fn progress(step: usize) {
 /// The queued placements' units dereferenced and the queue emptied.
 fn drop_queued(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut ee_sim::World) {
     for (u, _) in ee_sim::units::placement::take_queued(sim_world) {
-        super::unit_dereference(owner, u as P, sim_world);
+        super::unit_dereference(owner, u.raw(), sim_world);
     }
 }
 

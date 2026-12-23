@@ -758,7 +758,8 @@ mod tests {
     #[derive(Default)]
     struct World {
         log: Vec<String>,
-        fish: Option<UnitHandle>,
+        /// What the one expected search for fish finds.
+        fish: Option<Option<UnitHandle>>,
         text: String,
         human: bool,
         sees_all: bool,
@@ -868,9 +869,7 @@ mod tests {
 
     impl ExploreHost for World {
         fn nearby_fish(&mut self, _unit: UnitHandle, _sim_world: &mut crate::World) -> Option<UnitHandle> {
-            UnitHandle::from_u64(
-                self.fish.take().expect("only a fishing boat arriving at a new tile should check for fish"),
-            )
+            self.fish.take().expect("only a fishing boat arriving at a new tile should check for fish")
         }
         fn scan_rings(&mut self, unit: UnitHandle, search: &mut Explore, sim_world: &mut crate::World) -> RingOutcome {
             if !search.needs_rings(self.human, || self.sees_all) {
@@ -995,7 +994,7 @@ mod tests {
         fish.rts.mIsValid = true;
         let (_, fish) = world.units_mut().insert(fish, false);
         let mut h = human();
-        h.fish = Some(fish);
+        h.fish = Some(UnitHandle::from_u64(fish));
         step(goal, worker, &mut h, &mut world);
         let q = world.units().get(key).unwrap().owned_goal_queue(0).unwrap();
         assert_eq!(q.len(), 1);
@@ -1017,7 +1016,7 @@ mod tests {
         assert!(!can_scout_fish(&world, worker, goal));
         world.player_mut(id).unwrap().rts.mSeesAll = false;
         let mut h = human();
-        h.fish = Some(0);
+        h.fish = Some(None);
         h.sees_all = true;
         step(goal, worker, &mut h, &mut world);
         assert_eq!(h.log, [format!("start {worker:x} {ACTION_IDLE}")], "no random fallback after exhausting fog");

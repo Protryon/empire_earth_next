@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::player::Node;
 use crate::units::player_stats::EeUnitsPlayerStats;
 
@@ -1041,20 +1041,21 @@ fn pending_queue_pauses_before_effects_and_resumes_with_units_added_by_the_callb
     assert_eq!(startup.resume_in(&mut w, 0, true), Some(b));
     assert_eq!(w.tech().tree_fields(tree).mCurrentEpoch, 3);
     w.tech_mut().tree_fields_mut(tree).mCurrentEpoch = 4;
-    assert_eq!(w.active_lists.placements, [(a, 0)]);
+    let unit = |handle| UnitHandle::from_u64(handle).unwrap();
+    assert_eq!(w.active_lists.placements, [(unit(a), None)]);
     let (_, c) = w.units_mut().insert(Box::new(Unit::new(false)), false);
     w.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Pending].push(c);
     assert_eq!(startup.resume_in(&mut w, 0, true), None);
     assert_eq!(w.tech().tree_fields(tree).mCurrentEpoch, 4);
-    assert_eq!(w.active_lists.placements, [(a, 0), (b, 0), (c, 0)]);
+    assert_eq!(w.active_lists.placements, [(unit(a), None), (unit(b), None), (unit(c), None)]);
     EditorPending { player, index: 3 }.queue_in(&mut w);
     assert_eq!(w.active_lists.placements.len(), 3);
     let mut loaded = PendingPlacements::new(player);
     assert_eq!(loaded.queue_in(&mut w, 0, false), None);
-    assert_eq!(&w.active_lists.placements[3..], &[(a, 0), (b, 0), (c, 0)]);
+    assert_eq!(&w.active_lists.placements[3..], &[(unit(a), None), (unit(b), None), (unit(c), None)]);
     w.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Pending][1] = c;
     EditorPending { player, index: 1 }.queue_in(&mut w);
-    assert_eq!(&w.active_lists.placements[6..], &[(c, 0)]);
+    assert_eq!(&w.active_lists.placements[6..], &[(unit(c), None)]);
 }
 
 #[test]

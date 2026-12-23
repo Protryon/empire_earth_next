@@ -91,7 +91,7 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         actor.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
         actor.tile_node = Some(Default::default());
         let after = world.units().get_by_saved(SavedUnitId::new(super::physics::AMBIENT[0])).unwrap().as_handle();
-        placement::link_in(world, handle, after as usize);
+        placement::link_in(world, UnitHandle::from_u64(handle).unwrap(), after as usize);
         // Transfer the initial arena hold to the starting tile. The
         // roster and active queues acquire their own holds on registration.
         world

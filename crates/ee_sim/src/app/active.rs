@@ -1035,7 +1035,7 @@ mod swap_tests {
         }
         set_active_in(&mut world, id, true);
         assert!(world.queue_unit_swap(UnitSwap { old: key, new: key }));
-        world.active_lists.placements.push((object, 0));
+        world.active_lists.placements.push((UnitHandle::from_u64(object).unwrap(), None));
         assert!(world.active_lists.has_pending_handles());
 
         world.clear();
@@ -1052,8 +1052,8 @@ mod swap_tests {
     fn placement_release_stops_at_the_last_holder_and_leaves_reentrant_work_queued() {
         let mut world = crate::World::new();
         let [a, b, c] = [1, 2, 3].map(|id| install(&mut world, id, 2));
-        let [first, last, next] = [a, b, c].map(|id| world.units().handle_of(id).unwrap());
-        world.active_lists.placements = vec![(first, 0), (last, 0), (last, first), (next, 0)];
+        let [first, last, next] = [a, b, c].map(|id| world.units().key_of(id).unwrap());
+        world.active_lists.placements = vec![(first, None), (last, None), (last, Some(first)), (next, None)];
         assert!(world.active_lists.has_pending_handles());
         let mut batch = crate::units::placement::take_queued(&mut world).into_iter();
         assert!(!world.active_lists.has_pending_handles());
@@ -1063,10 +1063,10 @@ mod swap_tests {
         assert_eq!(held.generation, b);
         assert_eq!(world.units().holders(a), Some(1));
         assert_eq!(world.units().holders(c), Some(2));
-        world.active_lists.placements.push((first, next));
+        world.active_lists.placements.push((first, Some(next)));
         assert!(matches!(release_placements(&mut world, &mut batch), DrainStep::Done));
         assert_eq!(world.units().holders(c), Some(1));
-        assert_eq!(world.active_lists.placements, [(first, next)]);
+        assert_eq!(world.active_lists.placements, [(first, Some(next))]);
     }
 
     #[test]

@@ -616,6 +616,7 @@ pub(super) fn invalidate(owner: &dyn crate::world::game_hooks::GameWorld, unit: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
     use Action::*;
 
     #[test]
@@ -1010,7 +1011,7 @@ mod tests {
         rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
         use crate::units::placement::{first_in, Change, HEAD};
         w.units_mut().get_mut(id).unwrap().tile_node = Some(Default::default());
-        Change::Link(HEAD).apply_in(&mut w, unit);
+        Change::Link(HEAD).apply_in(&mut w, UnitHandle::from_u64(unit));
         assert_eq!(first_in(w.units()), unit as usize);
         assert_eq!(Invalidate(unit).advance(&mut w, None), Done);
         assert_eq!(first_in(w.units()), 0);

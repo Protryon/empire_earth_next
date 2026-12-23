@@ -262,7 +262,7 @@ Lane `rust-handles2`, base `9307248ce9`. The files of `units/` that no other lan
 
 | Files | Before | After | What is left |
 | --- | ---: | ---: | --- |
-| `upgrade_media.rs`, `uc_media.rs` | 24 | 3 | The numbers of sounds, models and buttons |
+| `upgrade_media.rs` | 19 | 0 | Most of the file went when graphics began to load on first draw (`landing-b19`) |
 | `audio.rs` | 22 | 19 | The numbers of sounds |
 | `placement.rs` | 17 | 10 | The links of the placed units, see below |
 | `sight.rs`, `sight_host.rs` | 22 | 0 | |

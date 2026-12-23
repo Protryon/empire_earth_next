@@ -1220,6 +1220,7 @@ impl ActionSequence {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
 
     #[derive(Default)]
     pub(in crate::units) struct Mock {

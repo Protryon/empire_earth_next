@@ -3666,7 +3666,7 @@ mod work_site_tests {
         assert_eq!(before.unloading, super::super::ucx_transports::UnloadPlan::Transport { tower: false });
         assert_eq!(
             (before.unit, before.class, before.first, before.count),
-            (UnitHandle::from_u64(unit).unwrap(), Some(ship_class), passenger, 1)
+            (UnitHandle::from_u64(unit).unwrap(), Some(ship_class), UnitHandle::from_u64(passenger), 1)
         );
         assert_eq!(
             (before.range, before.kind, before.teleporter),
@@ -3707,7 +3707,7 @@ mod work_site_tests {
             Departure::Empty
         );
         let after = host.owner.update(|sim_world| host.carrier(UnitHandle::from_u64(unit).unwrap(), sim_world));
-        assert_eq!((after.count, after.first, after.kind), (0, 0, 0));
+        assert_eq!((after.count, after.first, after.kind), (0, None, 0));
     }
 
     #[test]

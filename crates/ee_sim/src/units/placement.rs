@@ -496,11 +496,11 @@ mod tests {
         for (prev, current, next) in [(head, a, b), (a, b, c), (b, c, 0)] {
             units.get_by_handle_mut(current as u64).unwrap().tile_node = Some(RtsUnitLink { prev, next });
         }
-        assert_eq!(place_after(&units, 0, 20), a);
-        assert_eq!(place_after(&units, b, 20), b);
-        assert_eq!(place_after(&units, c, 20), b);
-        assert_eq!(place_after(&units, b, 5), head);
-        assert_eq!(place_after(&units, a, 35), c);
+        assert_eq!(place_after(&units, None, 20), a);
+        assert_eq!(place_after(&units, UnitHandle::from_raw(b), 20), b);
+        assert_eq!(place_after(&units, UnitHandle::from_raw(c), 20), b);
+        assert_eq!(place_after(&units, UnitHandle::from_raw(b), 5), head);
+        assert_eq!(place_after(&units, UnitHandle::from_raw(a), 35), c);
         assert_eq!(resort_after(&units, 20, RtsUnitLink { prev: a, next: b }), a);
         assert_eq!(resort_after(&units, 20, RtsUnitLink { prev: b, next: c }), b);
         assert_eq!(resort_after(&units, 5, RtsUnitLink { prev: c, next: 0 }), head);
