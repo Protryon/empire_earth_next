@@ -1,6 +1,6 @@
 use super::*;
-use crate::ids::GoalId;
-use crate::units::cu_records::{ClassField, Query, Trace};
+use crate::ids::{GoalId, PlayerHandle, UnitHandle};
+use crate::units::cu_records::{ClassField, LinkedUnit, Query, Trace};
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a, b) (0 else);
@@ -45,35 +45,48 @@ impl Mock {
 }
 
 impl CuHost for Mock {
-    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4], sim_world: &mut crate::World) -> bool {
+    fn pm_set_location(&mut self, unit: Option<UnitHandle>, m: &[[f32; 4]; 4], sim_world: &mut crate::World) -> bool {
         self.placement = Some(*m);
         self.record(Trace::TPmSetLocation, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
         true
     }
-    fn begin_copy(&mut self, unit: u64, source: u64, sim_world: &mut crate::World) -> Option<u64> {
-        assert_eq!(source, 8);
-        self.copy_step([unit, 7], CopyStep::ProjectileStart, sim_world);
-        Some(7)
+    fn begin_copy(
+        &mut self,
+        unit: Option<UnitHandle>,
+        source: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> Option<Option<UnitHandle>> {
+        assert_eq!(source, UnitHandle::from_raw(8));
+        self.copy_step([unit, UnitHandle::from_raw(7)], CopyStep::ProjectileStart, sim_world);
+        Some(UnitHandle::from_raw(7))
     }
 
-    fn copy_step(&mut self, handles: [u64; 2], step: CopyStep, sim_world: &mut crate::World) {
-        assert_eq!(handles, [1, 7]);
+    fn copy_step(&mut self, handles: [Option<UnitHandle>; 2], step: CopyStep, sim_world: &mut crate::World) {
+        assert_eq!(handles, [1, 7].map(UnitHandle::from_raw));
         if step == CopyStep::WaypointsAndBuildQueue {
-            self.record(Trace::CopyWaypoints, handles[0], handles[1], 0, 0, &mut [0.0; 4], sim_world);
+            self.record(
+                Trace::CopyWaypoints,
+                handles[0],
+                UnitHandle::opt_u64(handles[1]),
+                0,
+                0,
+                &mut [0.0; 4],
+                sim_world,
+            );
         }
         self.copies.push((self.log.len(), step));
         let limits = step.limits(|h| self.upgrades.get(&h).copied().unwrap_or_default());
         step.apply(&mut self.record, &self.source, limits);
     }
 
-    fn reset_defaults(&mut self, unit: u64, has_stats: bool) -> EeUnitsComplexResetIn {
-        assert_eq!(unit, 1);
+    fn reset_defaults(&mut self, unit: Option<UnitHandle>, has_stats: bool) -> EeUnitsComplexResetIn {
+        assert_eq!(unit, UnitHandle::from_raw(1));
         self.reset_reads.push((self.log.len(), has_stats));
         EeUnitsComplexResetIn { reload_time: if has_stats { 1500 } else { 0 }, garrison_count: 4, ..Default::default() }
     }
 
-    fn update_life(&mut self, unit: u64, change: LifeUpdate) {
-        assert_eq!(unit, 1);
+    fn update_life(&mut self, unit: Option<UnitHandle>, change: LifeUpdate) {
+        assert_eq!(unit, UnitHandle::from_raw(1));
         self.edits.push((self.log.len(), change.clone()));
         change.apply(&mut self.record);
     }
@@ -90,14 +103,15 @@ impl CuHost for Mock {
     fn record(
         &mut self,
         op: Trace,
-        unit: u64,
+        unit: Option<UnitHandle>,
         a: u64,
         b: i64,
         c: i64,
         f: &mut [f32; 4],
         _sim_world: &crate::World,
     ) -> i64 {
-        assert_eq!(unit, op.subject(1));
+        assert_eq!(unit, op.subject(UnitHandle::from_raw(1)));
+        let unit = UnitHandle::opt_u64(unit);
         self.log.push((op, a, b, c, *f));
         if let Some(v) = self.floats.get(&op) {
             *f = *v;
@@ -116,22 +130,22 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
     let sim_world = &mut crate::World::new();
     let other = 7;
     let mut h = Mock::default()
-        .answer(Trace::Read(Query::SameTileSize(0)), other, 0, 1)
+        .answer(Trace::Read(Query::SameTileSize(None)), other, 0, 1)
         .sequence(Trace::UnitGoalQueueCount, other, 0, &[1, 1])
         .answer(Trace::UnitGoalQueueCount, 1, 0, 1)
         .sequence(Trace::UnitGoalCount, other, 0, &[1, 1])
         .answer(Trace::UnitGoalAt, other, 0, 40)
         .answer(Trace::GoalKindOf, 40, 0, i64::from(GOAL_UNLOAD_TRANSPORT))
-        .answer(Trace::Read(Query::SamePlayer(0)), other, 0, 1)
+        .answer(Trace::Read(Query::SamePlayer(None)), other, 0, 1)
         .answer(Trace::GoalClone, 40, 0, 41)
-        .answer(Trace::Read(Query::Container), 0, 0, 90);
+        .answer(Trace::Linked(LinkedUnit::Container), 0, 0, 90);
     let mut transferred = None;
     assert!(copy_from(
         &mut h,
-        1,
-        8,
+        UnitHandle::from_raw(1),
+        UnitHandle::from_raw(8),
         |h, src, _| {
-            assert_eq!(src, other);
+            assert_eq!(src, UnitHandle::from_u64(other));
             transferred = Some(h.log.len());
         },
         sim_world
@@ -152,7 +166,7 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
     );
     assert_eq!(h.copies[4], (transfer, CopyStep::Movement));
     assert_eq!(h.copies[5], (h.at(Trace::CopyWaypoints) + 1, CopyStep::WaypointsAndBuildQueue));
-    assert_eq!(h.copies[6], (h.at(Trace::Read(Query::HomeBase)), CopyStep::Production));
+    assert_eq!(h.copies[6], (h.at(Trace::Linked(LinkedUnit::HomeBase)), CopyStep::Production));
     assert_eq!(transfer, h.at(Trace::TakeOverLoad));
     assert!(transfer < h.at(Trace::GoalClone));
     assert_eq!(h.log.last().map(|e| (e.0, e.1)), Some((Trace::UnitCopyFrom, 8)));
@@ -173,7 +187,7 @@ fn replacement_scales_using_each_upgrade_and_retains_movement_and_home_links() {
     h.source.mHomeBase = Some(crate::ids::UnitId::from_parts(7, 1));
     h.source.mU0DC.x = 123.5;
     h.source.mIsDisabled = true;
-    assert!(copy_from(&mut h, 1, 8, |_, _, _| {}, sim_world));
+    assert!(copy_from(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(8), |_, _, _| {}, sim_world));
     let dst = &h.record;
     assert_eq!((dst.mLastHitPoints, dst.mPower, dst.mFlightTime, dst.mReloadTimer), (75, 20, 20, 25));
     assert_eq!(dst.mHomeBase, h.source.mHomeBase);
@@ -185,7 +199,7 @@ fn replacement_scales_using_each_upgrade_and_retains_movement_and_home_links() {
 fn copy_self_assigns_both_effect_lists_on_the_source_unit() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    assert!(copy_from(&mut h, 1, 8, |_, _, _| {}, sim_world));
+    assert!(copy_from(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(8), |_, _, _| {}, sim_world));
     assert_eq!(h.copies[1].1, CopyStep::State { same_size: false });
     let ops: Vec<_> = h
         .log
@@ -220,7 +234,7 @@ fn reset_draws_the_heading_and_clears_every_field() {
         0,
         bits(0.5),
     );
-    reset(&mut h, 1, 4, true, sim_world);
+    reset(&mut h, UnitHandle::from_raw(1), 4, true, sim_world);
     assert_eq!(h.count(Trace::Random), 1);
     assert_eq!(
         h.edits,
@@ -248,7 +262,7 @@ fn reset_draws_the_heading_and_clears_every_field() {
     assert!(h.asked(Trace::ResetLinks, 0, 1));
     assert_eq!(h.at(Trace::ResetLinks) + 1, h.at(Trace::ClearModel));
     let mut h = Mock::default();
-    reset(&mut h, 1, 1, false, sim_world);
+    reset(&mut h, UnitHandle::from_raw(1), 1, false, sim_world);
     assert_eq!(h.count(Trace::Random), 0);
     assert!(h.reset_reads.is_empty());
     assert!(h.asked(Trace::ResetLinks, 0, 0));
@@ -279,7 +293,7 @@ fn resetting_waypoints_and_queues_detaches_goals_before_destruction() {
         panic!()
     };
     assert_eq!((remaining, u.goal_queue_count()), (1, 2));
-    assert_eq!(queue.unit, u.as_handle());
+    assert_eq!(queue.unit, UnitHandle::from_u64(u.as_handle()));
     assert!(matches!(QueueCleanup::pop(&mut u, remaining), QueueCleanup::Excess(_, 0)));
     assert_eq!(u.goal_queue_count(), 1);
 }
@@ -288,7 +302,7 @@ fn resetting_waypoints_and_queues_detaches_goals_before_destruction() {
 fn reset_without_a_player_reads_only_class_defaults() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Read(Query::HasClass), 0, 0, 1);
-    reset(&mut h, 1, 1, false, sim_world);
+    reset(&mut h, UnitHandle::from_raw(1), 1, false, sim_world);
     assert_eq!(h.reset_reads, [(h.at(Trace::HasPlayer) + 1, false)]);
     assert_eq!((h.record.mGarrisonCount, h.record.mReloadTimer), (4, 0));
 }
@@ -305,7 +319,15 @@ fn init_offsets_a_large_units_placement() {
     placement[0][3] = 10.5;
     placement[1][3] = -7.25;
     placement[2][3] = 5.0;
-    init(&mut h, 1, Some(UnitClassHandle::fixture(50)), placement, 60, 4, sim_world);
+    init(
+        &mut h,
+        UnitHandle::from_raw(1),
+        Some(UnitClassHandle::fixture(50)),
+        placement,
+        PlayerHandle::from_raw(60),
+        4,
+        sim_world,
+    );
     assert!(h.at(Trace::UnitInit) < h.at(Trace::TPmSetLocation));
     let set = h.placement.unwrap();
     assert_eq!((set[0][3], set[1][3], set[2][3]), (11.5, -6.25, 5.0));
@@ -355,7 +377,7 @@ fn free_node_drops_parts_before_clearing_the_model() {
     h.record.mOrbitals = vec![EeUnitsOrbital::default(); 2];
     h.record.mWheels.push(EeUnitsWheel::default());
     h.record.mTurretAngles.push(0.3);
-    free_node(&mut h, 1, sim_world);
+    free_node(&mut h, UnitHandle::from_raw(1), sim_world);
     assert_eq!(h.edits, [(0, LifeUpdate::FreeParts)]);
     assert_eq!(h.ops(), [Trace::ClearModel, Trace::UnitFreeNode]);
     assert!(h.record.mTurretAngles.is_empty() && h.record.mOrbitals.is_empty() && h.record.mWheels.is_empty());
@@ -378,7 +400,13 @@ fn swap_graphic_keeps_the_animation_progress() {
     h.record.mNumOrbitals = 1;
     h.record.mOrbitals.push(EeUnitsOrbital { angle: 1.5, ..Default::default() });
 
-    swap_graphic(&mut h, AnimationProgress { unit: 1, state: 1, frame: 15 }, old, new, sim_world);
+    swap_graphic(
+        &mut h,
+        AnimationProgress { unit: UnitHandle::from_raw(1), state: 1, frame: 15 },
+        UnitHandle::from_u64(old),
+        UnitHandle::from_u64(new),
+        sim_world,
+    );
     assert!(h.asked(Trace::SetAnimationFrame, 0, 110));
     assert!(h.asked(Trace::SetNextFrame, 0, 111));
     assert_eq!(h.record.mTurretAngles, [0.25, 0.0, 0.0]);
@@ -395,14 +423,14 @@ fn clear_goals_stops_at_a_suiting_goal() {
         .sequence(Trace::QueueGoalCount, 0, 0, &[2, 1])
         .answer(Trace::QueueFrontGoal, 0, 0, 44)
         .answer(Trace::GoalSuits, 44, 0, 1);
-    clear_goals(&mut h, 1, 0, sim_world);
+    clear_goals(&mut h, UnitHandle::from_raw(1), 0, sim_world);
     assert_eq!(h.count(Trace::QueueAbandonFront), 1);
     assert_eq!(h.count(Trace::SetClearActiveGoal), 1);
     assert!(h.asked(Trace::GoalStart, 44, 0));
     assert_eq!(h.count(Trace::RefreshGoals), 2);
     // a queue past the count: only the resource cleared
     let mut h = Mock::default();
-    clear_goals(&mut h, 1, 3, sim_world);
+    clear_goals(&mut h, UnitHandle::from_raw(1), 3, sim_world);
     assert_eq!(h.ops(), [Trace::ClearGatheredResource, Trace::GoalQueueCount]);
 }
 
@@ -413,13 +441,22 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
         .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
         .answer(Trace::CommandType, 0, 0, ACTION_IDLE)
         .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0))
-        .answer(Trace::Read(Query::Friend(0)), 9, 0, 1)
+        .answer(Trace::Read(Query::Friend(None)), 9, 0, 1)
         .answer(Trace::Read(Query::SelectedClass(None, ClassField::TileSize)), 50, 0, 1)
         .answer(Trace::NewLocationGoal, 0, 0, 77);
     // the tiles are tried from the back (the mock's shuffle leaves them): x 12 taken, (11, 12) free
     h.answers.insert((Trace::CanStandOn, 0, 12), 0);
     h.answers.insert((Trace::CanStandOn, 0, 11), 1);
-    assert!(step_aside(&mut h, 1, 9, Some(UnitClassHandle::fixture(50)), 10, 10, false, sim_world));
+    assert!(step_aside(
+        &mut h,
+        UnitHandle::from_raw(1),
+        PlayerHandle::from_raw(9),
+        Some(UnitClassHandle::fixture(50)),
+        10,
+        10,
+        false,
+        sim_world
+    ));
     // the ring of a 1-tile footprint: 5 x 5 less the inner 3 x 3 = 16 tiles, shuffled
     assert!(h.log.iter().any(|e| e.0 == Trace::ScratchTilesShuffle && e.2 == 16));
     let goal = h.log.iter().find(|e| e.0 == Trace::NewLocationGoal).unwrap();
@@ -431,7 +468,16 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
         .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
         .answer(Trace::CommandType, 0, 0, ACTION_IDLE)
         .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0));
-    assert!(!step_aside(&mut h, 1, 9, Some(UnitClassHandle::fixture(50)), 10, 10, false, sim_world));
+    assert!(!step_aside(
+        &mut h,
+        UnitHandle::from_raw(1),
+        PlayerHandle::from_raw(9),
+        Some(UnitClassHandle::fixture(50)),
+        10,
+        10,
+        false,
+        sim_world
+    ));
     assert_eq!(h.count(Trace::ScratchTilesShuffle), 0);
 }
 
@@ -445,7 +491,16 @@ fn waiting_worker_only_changes_action_when_the_gather_callback_succeeds() {
             .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0))
             .answer(Trace::GatherGoal, 0, 0, goal)
             .answer(Trace::FindGatherSpot, goal as u64, 0, i64::from(found));
-        assert!(!step_aside(&mut h, 1, 9, Some(UnitClassHandle::fixture(50)), 10, 10, true, sim_world));
+        assert!(!step_aside(
+            &mut h,
+            UnitHandle::from_raw(1),
+            PlayerHandle::from_raw(9),
+            Some(UnitClassHandle::fixture(50)),
+            10,
+            10,
+            true,
+            sim_world
+        ));
         assert_eq!(h.count(Trace::FindGatherSpot), usize::from(goal != 0));
         assert_eq!(h.asked(Trace::StartAction, 0, ACTION_MOVE_TO_WAITING_AREA), found);
         assert_eq!(h.count(Trace::ActionChanged), usize::from(found));
@@ -473,11 +528,11 @@ fn is_next_to_tile_searches_the_ring_then_the_corners() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Read(Query::TileX), 0, 0, 5).answer(Trace::Read(Query::TileY), 0, 0, 5);
     // (the rings are the view's: the mock's are empty)
-    assert!(!is_next_to_tile(&mut h, 1, 4, 4, sim_world));
+    assert!(!is_next_to_tile(&mut h, UnitHandle::from_raw(1), 4, 4, sim_world));
     assert_eq!(h.count(Trace::ScratchSquareRing), 1);
     assert_eq!(h.count(Trace::ScratchRingCorners), 1);
     let mut h = Mock::default().answer(Trace::Read(Query::TileX), 0, 0, 5).answer(Trace::Read(Query::TileY), 0, 0, 5);
-    assert!(is_next_to_tile(&mut h, 1, 5, 5, sim_world));
+    assert!(is_next_to_tile(&mut h, UnitHandle::from_raw(1), 5, 5, sim_world));
     assert_eq!(h.count(Trace::ScratchSquareRing), 0);
 }
 
@@ -485,18 +540,29 @@ fn is_next_to_tile_searches_the_ring_then_the_corners() {
 fn inactive_cloaks_skip_the_palette_and_repeat_ticks_skip_writes() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    assert_eq!(fanaticism_pulse(&mut h, 1, || panic!("inactive cloak read the palette"), sim_world), None);
+    assert_eq!(
+        fanaticism_pulse(&mut h, UnitHandle::from_raw(1), || panic!("inactive cloak read the palette"), sim_world),
+        None
+    );
     assert_eq!(h.log.len(), 1);
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HasCloakTime), 0, 0, 1)
         .answer(Trace::GameTime, 0, 0, 99)
         .answer(Trace::Read(Query::CloakTime), 0, 0, 98);
-    assert_eq!(fanaticism_pulse(&mut h, 1, || panic!("expired cloak read the palette"), sim_world), None);
+    assert_eq!(
+        fanaticism_pulse(&mut h, UnitHandle::from_raw(1), || panic!("expired cloak read the palette"), sim_world),
+        None
+    );
     assert_eq!(h.count(Trace::SetTinted), 1);
     assert_eq!(h.count(Trace::SetClearCloakedTime), 1);
     let mut h = h.answer(Trace::Read(Query::CloakTime), 0, 0, 99);
     assert_eq!(
-        fanaticism_pulse(&mut h, 1, || FanaticismColors { time: 99, ..FanaticismColors::START }, sim_world),
+        fanaticism_pulse(
+            &mut h,
+            UnitHandle::from_raw(1),
+            || FanaticismColors { time: 99, ..FanaticismColors::START },
+            sim_world
+        ),
         None
     );
     assert_eq!(h.count(Trace::SetColor), 1);
@@ -543,14 +609,14 @@ fn the_fanaticism_colour_pulses_once_a_tick() {
         .answer(Trace::Read(Query::CloakTime), 0, 0, 1250)
         .answer(Trace::FanaticismPeriod, 0, 0, 500)
         .answer(Trace::FanaticismParam, 0, 1, bits(1.0));
-    update_fanaticism_color(&mut h, 1, c, sim_world);
+    update_fanaticism_color(&mut h, UnitHandle::from_raw(1), c, sim_world);
     // phase 250 of 500: half way
     assert_eq!(c.color, [0.5, 0.0, 0.0]);
     assert_eq!(c.time, 1000);
     let set = h.log.iter().find(|e| e.0 == Trace::SetColor).unwrap();
     assert_eq!(set.4[0], 0.5);
     // the same tick again: no new reading, the colour set again
-    update_fanaticism_color(&mut h, 1, c, sim_world);
+    update_fanaticism_color(&mut h, UnitHandle::from_raw(1), c, sim_world);
     assert_eq!(h.count(Trace::FanaticismPeriod), 1);
     assert_eq!(h.count(Trace::SetColor), 2);
     // run out: the tint cleared
@@ -558,7 +624,7 @@ fn the_fanaticism_colour_pulses_once_a_tick() {
         .answer(Trace::Read(Query::HasCloakTime), 0, 0, 1)
         .answer(Trace::GameTime, 0, 0, 2000)
         .answer(Trace::Read(Query::CloakTime), 0, 0, 1250);
-    update_fanaticism_color(&mut h, 1, c, sim_world);
+    update_fanaticism_color(&mut h, UnitHandle::from_raw(1), c, sim_world);
     assert_eq!(h.count(Trace::SetTinted), 1);
     assert_eq!(h.count(Trace::SetColor), 0);
 }
@@ -600,12 +666,12 @@ fn borrowed_goal_checksums_match_live_actions_for_every_order_kind() {
         match &mut state {
             GoalKind::Location(movement) => movement.location = [1., -3., 2.],
             GoalKind::AttackUnit(attack) => {
-                attack.target = crate::ids::UnitHandle::from_u64(handle);
+                attack.target = UnitHandle::from_u64(handle);
                 attack.tile = [-17, 5];
             }
             GoalKind::AttackGround(ground) => ground.target = [u32::MAX, 1, 4],
             GoalKind::Heal(heal) => {
-                heal.target = crate::ids::UnitHandle::from_u64(handle);
+                heal.target = UnitHandle::from_u64(handle);
                 heal.elapsed = 93;
             }
             GoalKind::Calamity(cast) => cast.source = Held::Object(handle),
@@ -737,7 +803,8 @@ fn scaled_copy_resolves_both_upgrades_before_editing_the_destination() {
     u.complex.mLastHitPoints = 25;
     let (src_id, src) = world.units_mut().insert(u, false);
     let (dst_id, dst) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    CopyStep::Scaled { src_upgrade: from, dst_upgrade: to, copy_cloakable: false }.apply_in(&mut world, [dst, src]);
+    CopyStep::Scaled { src_upgrade: from, dst_upgrade: to, copy_cloakable: false }
+        .apply_in(&mut world, [UnitHandle::from_u64(dst), UnitHandle::from_u64(src)]);
     assert_eq!(world.units().get(dst_id).unwrap().complex.mLastHitPoints, 75);
     assert_eq!(world.units().get(src_id).unwrap().complex.mLastHitPoints, 25);
 }
@@ -751,14 +818,14 @@ fn copy_queues_preserves_absent_paths_and_clones_existing_ones() {
     let u = world.units_mut().get_mut(target).unwrap();
     u.waypoints.insert(Box::default()).add([1.; 3], [0.; 3]);
     u.complex.mBuildQueue.push(Default::default());
-    CopyStep::WaypointsAndBuildQueue.apply_in(&mut world, [dst, src]);
+    CopyStep::WaypointsAndBuildQueue.apply_in(&mut world, [UnitHandle::from_u64(dst), UnitHandle::from_u64(src)]);
     let u = world.units().get(target).unwrap();
     assert!(u.complex.mBuildQueue.is_empty());
     assert_eq!(u.waypoints.as_ref().unwrap().locations(), [[1.; 3]]);
     let u = world.units_mut().get_mut(source).unwrap();
     u.waypoints.insert(Box::default()).add([2.; 3], [0.; 3]);
     u.complex.mBuildQueue.push(Default::default());
-    CopyStep::WaypointsAndBuildQueue.apply_in(&mut world, [dst, src]);
+    CopyStep::WaypointsAndBuildQueue.apply_in(&mut world, [UnitHandle::from_u64(dst), UnitHandle::from_u64(src)]);
     let u = world.units_mut().get_mut(source).unwrap();
     u.waypoints.as_mut().unwrap().clear();
     u.complex.mBuildQueue.clear();
@@ -778,17 +845,17 @@ fn movement_copy_samples_owners_before_reentrant_passenger_transfers() {
     source.complex.mLastMapPosition.x = 4.5;
     let (key, src) = w.units_mut().insert(source, true);
     let (id, dst) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-    let same = UnitStep::new(&mut w, dst, false).copy_movement(src);
+    let same = UnitStep::new(&mut w, dst, false).copy_movement(UnitHandle::from_u64(src));
     assert_eq!(same, PassengerTransfer::default());
     assert_eq!(w.units().get(id).unwrap().complex.mLastMapPosition.x, 4.5);
     w.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(p);
-    let owners = UnitStep::new(&mut w, dst, false).copy_movement(src);
-    assert_eq!(owners, PassengerTransfer { player: w.player_handle(p), conversion: true });
+    let owners = UnitStep::new(&mut w, dst, false).copy_movement(UnitHandle::from_u64(src));
+    assert_eq!(owners, PassengerTransfer { player: PlayerHandle::from_u64(w.player_handle(p)), conversion: true });
     w.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(p);
     assert!(owners.conversion);
-    assert!(!UnitStep::new(&mut w, dst, false).copy_movement(src).conversion);
+    assert!(!UnitStep::new(&mut w, dst, false).copy_movement(UnitHandle::from_u64(src)).conversion);
     w.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
-    assert!(UnitStep::new(&mut w, dst, false).copy_movement(0).conversion);
+    assert!(UnitStep::new(&mut w, dst, false).copy_movement(None).conversion);
 }
 
 #[test]
@@ -803,14 +870,20 @@ fn copy_dispatch_uses_live_kinds_before_animation() {
     let (src_id, src) = w.units_mut().insert(source, true);
     let (id, dst) = w.units_mut().insert(Box::new(Unit::new(true)), true);
     w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;
-    assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(src), None);
+    assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(UnitHandle::from_u64(src)), None);
     assert_eq!(w.units().get(id).unwrap().unit.mResourceAmount, 125);
     w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-    assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(dst), Some(dst));
-    assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(src), Some(src));
+    assert_eq!(
+        UnitStep::new(&mut w, dst, false).begin_copy(UnitHandle::from_u64(dst)),
+        Some(UnitHandle::from_u64(dst))
+    );
+    assert_eq!(
+        UnitStep::new(&mut w, dst, false).begin_copy(UnitHandle::from_u64(src)),
+        Some(UnitHandle::from_u64(src))
+    );
     w.units_mut().get_mut(src_id).unwrap().rts.mObjectKind.mValue = 0;
     w.units_mut().get_mut(src_id).unwrap().complex.mProjectileStart.x = 12.0;
-    assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(src), Some(0));
+    assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(UnitHandle::from_u64(src)), Some(None));
     assert_eq!(w.units().get(id).unwrap().complex.mProjectileStart.x, 9.0);
 }
 
@@ -868,11 +941,13 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
     world.units_mut().get_mut(b).unwrap().complex.mContainer = Some(a);
     let pair = [dst, src];
     {
-        let mut records =
-            CopyPair { destination: super::super::step::UnitStep::new(&mut world, pair[0], false), source: pair[1] };
+        let mut records = CopyPair {
+            destination: super::super::step::UnitStep::new(&mut world, pair[0], false),
+            source: UnitHandle::from_u64(pair[1]),
+        };
         assert_eq!(records.upgrades(), [43, 89]);
-        assert_eq!(records.parts(src), 0);
-        assert_ne!(records.read(Query::SameTileSize(src)), 0);
+        assert_eq!(records.parts(UnitHandle::from_u64(src)), 0);
+        assert_ne!(records.read(Query::SameTileSize(UnitHandle::from_u64(src))), 0);
         records.transform();
         records.copy(CopyStep::State { same_size: true });
         records.restore_behavior();
@@ -881,12 +956,14 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
     }
     assert_eq!(world.units().get(a).unwrap().physical_model.location.m[0][3], 2.);
     world.units_mut().get_mut(b).unwrap().complex.mContainer = Some(b);
-    let mut records =
-        CopyPair { destination: super::super::step::UnitStep::new(&mut world, pair[0], false), source: pair[1] };
+    let mut records = CopyPair {
+        destination: super::super::step::UnitStep::new(&mut world, pair[0], false),
+        source: UnitHandle::from_u64(pair[1]),
+    };
     records.copy(CopyStep::Container);
-    assert_eq!(records.read(Query::Container) as u64, src);
+    assert_eq!(records.read(LinkedUnit::Container), UnitHandle::from_u64(src));
     records.destination.world.units_mut().remove(b);
-    assert_eq!(records.read(Query::Container), 0);
+    assert_eq!(records.read(LinkedUnit::Container), None);
     assert_eq!(records.upgrades(), [43, 0]);
 }
 
@@ -940,7 +1017,8 @@ fn garrison_transfer_runs_before_a_missing_first_queue() {
     let mut donor = Box::new(crate::world::Unit::new(true));
     donor.complex.mGarrisonCount = 2;
     let (source, other) = world.units_mut().insert(donor, true);
-    let mut pair = CopyPair { destination: UnitStep::for_tick(&mut world, handle), source: other };
+    let mut pair =
+        CopyPair { destination: UnitStep::for_tick(&mut world, handle), source: UnitHandle::from_u64(other) };
     pair.take_over_load();
     assert!(!pair.shared_queue(0));
     assert_eq!(world.units().get(id).unwrap().complex.mGarrisonCount, 2);
@@ -963,19 +1041,20 @@ fn copied_goals_recheck_queue_bounds_after_callbacks_and_retain_each_live_link()
     source.complex.mContainer = Some(other);
     let holders = w.units().holders(other).unwrap();
     {
-        let mut records = CopyPair { destination: UnitStep::new(&mut w, dst, false), source: src };
+        let mut records =
+            CopyPair { destination: UnitStep::new(&mut w, dst, false), source: UnitHandle::from_u64(src) };
         assert!(records.shared_queue(0));
         assert_eq!(records.goal(0, 0).map(|(id, call)| (id, call.is_some())), Some((Some(goal), true)));
         assert!(matches!(records.goal(0, 1), Some((None, None))));
         assert!(records.goal(0, 2).is_none());
         records.copy(CopyStep::Production);
-        assert_eq!(records.retain(Query::HomeBase), src);
+        assert_eq!(records.retain(LinkedUnit::HomeBase), UnitHandle::from_u64(src));
         records.copy(CopyStep::Container);
-        assert_eq!(records.retain(Query::Container), src);
+        assert_eq!(records.retain(LinkedUnit::Container), UnitHandle::from_u64(src));
     }
     assert_eq!(w.units().holders(other), Some(holders + 2));
     let _ = w.units_mut().get_mut(other).unwrap().pop_owned_goal_queue();
-    let records = CopyPair { destination: UnitStep::new(&mut w, dst, false), source: src };
+    let records = CopyPair { destination: UnitStep::new(&mut w, dst, false), source: UnitHandle::from_u64(src) };
     assert!(!records.shared_queue(0));
     assert!(records.goal(0, 0).is_none());
 }
@@ -1006,7 +1085,8 @@ fn random_heading_is_drawn_once_even_without_a_class() {
     let handle = world.units_mut().insert(actor, true).1;
     let mut expected = ee_base::random::URandom::new(23);
     world.restore_gameplay_seed(expected.seed);
-    let pending = UnitReset::Init(1).advance(&mut world, handle, ResetStage::Effects { released: None });
+    let pending =
+        UnitReset::Init(1).advance(&mut world, UnitHandle::from_u64(handle), ResetStage::Effects { released: None });
     assert!(matches!(pending, Some(ResetBoundary::Model(_))));
     let heading = world.units().get_by_handle(handle).unwrap().complex.mF220;
     assert_eq!(heading.to_bits(), (expected.generate() * TWO_PI).to_bits());
@@ -1062,7 +1142,8 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut placement = [[0.; 4]; 4];
     placement[0][3] = 2.25;
     placement[1][3] = 6.75;
-    let setup = InitialPlacement { class: None, placement, player: world.player_handle(player) };
+    let setup =
+        InitialPlacement { class: None, placement, player: PlayerHandle::from_u64(world.player_handle(player)) };
     let mut slots = 0..4;
     assert_eq!(setup.next(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 4);
     let u = world.units_mut().get_mut(id).unwrap();
@@ -1099,7 +1180,9 @@ fn copy_keeps_the_previous_frame_but_reads_the_animation_after_replacement() {
     source.physical_model.frame = 13;
     source.complex.mAnimation = 5;
     let (source, frame) =
-        CopyPair { destination: UnitStep::for_tick(&mut world, dst), source: src }.begin_frame().unwrap();
+        CopyPair { destination: UnitStep::for_tick(&mut world, dst), source: UnitHandle::from_u64(src) }
+            .begin_frame()
+            .unwrap();
     let changed = world.units_mut().get_mut(other).unwrap();
     changed.physical_model.frame = 17;
     changed.complex.mAnimation = 7;
@@ -1212,14 +1295,18 @@ fn fresh_and_pooled_construction_finish_holder_reset_after_model_release() {
         let unit = publish_complex(&mut world);
         let key = world.units().id_of_handle(unit).unwrap();
         let Some(ResetBoundary::Model(reset)) =
-            operation.advance(&mut world, unit, ResetStage::Start { identity: None })
+            operation.advance(&mut world, UnitHandle::from_u64(unit), ResetStage::Start { identity: None })
         else {
             panic!("new allocation must reach the first model boundary");
         };
         // Simulate holder and record changes while the model is being released.
         world.units_mut().set_holders(key, 1);
         world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 15;
-        let next = operation.advance(&mut world, unit, ResetStage::Appearance(reset, ModelPlacement::cleared()));
+        let next = operation.advance(
+            &mut world,
+            UnitHandle::from_u64(unit),
+            ResetStage::Appearance(reset, ModelPlacement::cleared()),
+        );
         assert_eq!(world.units().holders(key), Some(0));
         if pool {
             let Some(ResetBoundary::Cleanup(_, QueueCleanup::Removed(queues))) = next else {
@@ -1229,12 +1316,16 @@ fn fresh_and_pooled_construction_finish_holder_reset_after_model_release() {
             assert!(queues[0].is_empty());
             assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 0);
             let Some(ResetBoundary::Model(second)) =
-                operation.advance(&mut world, unit, ResetStage::Effects { released: None })
+                operation.advance(&mut world, UnitHandle::from_u64(unit), ResetStage::Effects { released: None })
             else {
                 panic!("pool reset still releases the model a second time");
             };
             assert!(operation
-                .advance(&mut world, unit, ResetStage::Appearance(second, ModelPlacement::cleared()))
+                .advance(
+                    &mut world,
+                    UnitHandle::from_u64(unit),
+                    ResetStage::Appearance(second, ModelPlacement::cleared())
+                )
                 .is_none());
         } else {
             assert!(next.is_none());
@@ -1253,7 +1344,7 @@ fn only_clear_resets_the_base_after_held_unit_cleanup() {
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.rts.mIsValid = true;
         unit.unit.mHitPoints = 42;
-        assert!(operation.advance(&mut world, handle, ResetStage::Complete).is_none());
+        assert!(operation.advance(&mut world, UnitHandle::from_u64(handle), ResetStage::Complete).is_none());
         let unit = world.units().get(key).unwrap();
         let clear = matches!(operation, UnitReset::Clear);
         assert_eq!(unit.rts.mIsValid, !clear);
@@ -1273,7 +1364,7 @@ fn clearing_uses_the_live_kind_once_before_queue_callbacks() {
         record.push_owned_goal_queue(Box::default());
         let (id, unit) = world.units_mut().insert(record, false);
         let mut clear = UnitReset::Clear;
-        let first = clear.advance(&mut world, unit, ResetStage::Start { identity: None });
+        let first = clear.advance(&mut world, UnitHandle::from_u64(unit), ResetStage::Start { identity: None });
         if kind == EE_OBJECT_COMPLEX_UNIT {
             assert!(matches!(first,Some(ResetBoundary::Cleanup(_,QueueCleanup::Removed(queues))) if queues.len()==1));
             let record = world.units_mut().get_mut(id).unwrap();
@@ -1281,14 +1372,14 @@ fn clearing_uses_the_live_kind_once_before_queue_callbacks() {
             assert_eq!(record.unit.mHitPoints, 45);
             record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
             let Some(ResetBoundary::Model(model)) =
-                clear.advance(&mut world, unit, ResetStage::Effects { released: None })
+                clear.advance(&mut world, UnitHandle::from_u64(unit), ResetStage::Effects { released: None })
             else {
                 panic!("complex clear must resume after the queue callback");
             };
             assert!(clear
                 .advance(
                     &mut world,
-                    unit,
+                    UnitHandle::from_u64(unit),
                     ResetStage::Appearance(model, super::super::cu_small::ModelPlacement::cleared())
                 )
                 .is_none());
@@ -1368,16 +1459,17 @@ fn copied_cargo_resumes_after_release_without_retaining_the_links_twice() {
     previous.unit.mResourceAmount = 10;
     world.units_mut().set_holders(old, 1);
     world.units_mut().set_holders(carrier, 3);
-    let (pending, release) = CopyPair { destination: UnitStep::for_tick(&mut world, dst), source }
-        .finish_copy(source, None)
-        .expect("last passenger release");
-    assert_eq!(release.unit, source);
+    let (pending, release) =
+        CopyPair { destination: UnitStep::for_tick(&mut world, dst), source: UnitHandle::from_u64(source) }
+            .finish_copy(UnitHandle::from_u64(source), None)
+            .expect("last passenger release");
+    assert_eq!(release.unit, UnitHandle::from_u64(source));
     assert_eq!(world.units().holders(carrier), Some(5));
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(old)]);
     assert_eq!(world.units().get(new).unwrap().unit.mResourceAmount, 0);
     world.units_mut().get_mut(old).unwrap().unit.mResourceAmount = 20;
-    assert!(CopyPair { destination: UnitStep::for_tick(&mut world, dst), source }
-        .finish_copy(source, Some(pending))
+    assert!(CopyPair { destination: UnitStep::for_tick(&mut world, dst), source: UnitHandle::from_u64(source) }
+        .finish_copy(UnitHandle::from_u64(source), Some(pending))
         .is_none());
     assert_eq!(world.units().holders(carrier), Some(4));
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(new)]);

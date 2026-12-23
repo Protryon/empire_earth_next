@@ -4,14 +4,23 @@ Mods use [OpenEE64](https://github.com/Empire-Unearthed/OpenEE64)'s format, with
 mod folder and its Lua mean the same in both games. The code is ours (`crates/ee_mods`). Why, and the stages ahead:
 [OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md).
 
-**State: stage 4.** The game loads mods that change tables, epochs and texts, bring models, pictures and sounds, and
-declare upgrade lines, civilizations and their traits. Events are still to come: a mod that uses them does not run, and
-the game says so at its start.
+**State: stage 6.** The game loads mods that change tables, epochs and texts, bring models, pictures and sounds,
+declare upgrade lines, civilizations and their traits, and run handlers for the simulation's events; the player chooses them on a page of the settings. The events of the
+interface, the editor and the presentation are still to come: a mod that uses them does not run, and the game says so
+at its start.
 
 ## Playing with mods
 
-Put the mod's folder in `Mods`, beside `Data`. It runs when its `mod.ini` says `DefaultOn = 1`; `config.yaml` has the
-last word, by folder:
+Put the mod's folder in `Mods`, beside `Data`. Game Settings then has a **Mods** tab: the mods in the order they run,
+each with its switch, what it is, why it does not run if so, and its settings. The arrows beside the list move the
+chosen mod up or down.
+
+- OK writes the changes and reads **Restart** when they make another game than the one that runs: it then starts the
+  game again. During a game OK stays OK, and the changes wait for the next start.
+- Restore Defaults on this tab puts the chosen mod's settings back; the other tabs are left alone.
+
+A mod runs when its `mod.ini` says `DefaultOn = 1`; `config.yaml` has the last word, by folder. Its order is the order
+the mods run in, and those it does not name come after them, by name:
 
 ```yaml
 mods:
@@ -19,7 +28,9 @@ mods:
   Extra Animals: off
 ```
 
-- `Mods/mods.log` says what each mod did. A change needs a restart.
+- `Mods/mods.log` says what each mod did. A change by hand needs a restart too.
+- A mod's settings are in `Mods/<folder>.ini`, as in OpenEE64, with one difference: every changed setting needs a
+  restart here, not only those with `Startup = 1`, as a mod's script runs only when the game starts.
 - Every player of a multiplayer game needs the same simulation mods: a sum of them and of the tables they changed is in
   the join check (`BuildIdentity`, `Identity.mods`). Cosmetic mods may differ, except for their models: the simulation
   reads a model's size and tag points, so every mod's models are in the sum.
@@ -72,8 +83,8 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
   own: `u.mName` for a unit.
 - Mistakes are errors: an unknown field, thing, epoch, string key or global stops the mod. A mod that fails leaves no
   trace, and the mods that require it do not run either.
-- `ee` has `text`, `log`, `include`, `setting`, `mod`, `mods.active` and `epochs`, and what the next section names.
-  Everything else OpenEE64 has there (events, forms, sockets) is refused by name. So are a unit's `roles`.
+- `ee` has `text`, `log`, `include`, `setting`, `mod`, `mods.active` and `epochs`, and what the next sections name.
+  Everything else OpenEE64 has there (forms, sockets, commands) is refused by name. So are a unit's `roles`.
 - *The Art of Conquest* is built in: `ee.mods.active("unearthed.aoc")` is true.
 - An epoch can be added or moved, not left out.
 
@@ -112,6 +123,91 @@ ee.civilization_tag("japan"):replace_unit("Inf07 - Arquebus", "x07 Ashikagu Arqu
 
 In the code: `ee_mods::civilizations` reads the declarations (`ee_data::traits`), and `ee_sim::tech::traits` applies
 them, through the event engine of the game's own technologies.
+
+## Events
+
+```lua
+ee.properties.unit { hits = 0 }                    -- declared once, each with its default
+ee.properties.player { score = 0, share = 0.5 }
+ee.properties.game { wave = 1 }
+
+ee.on("unit_damaged", function(unit, attacker, damage)
+    local u = ee.properties.unit[unit]
+    u.hits = u.hits + 1
+end)
+ee.on("damage_dealt", function(unit, target, damage)   -- a question: what it returns is the answer
+    if target and ee.properties.unit[target].hits > 9 then return damage * 2 end
+end)
+ee.on("epoch_advanced", function(player, epoch)
+    local p = ee.player(player)
+    if p.computer and p:spend { gold = 100 } then p:add_tag("rich") end
+end)
+```
+
+| Event | Arguments | When |
+|---|---|---|
+| `players_created` | | A new game's players are there, with their first units |
+| `civilization_applied` | player | The traits of its civilization are in place |
+| `game_started`, `game_loaded` | | All of a new or a saved game is there |
+| `game_saving` | | Before a game is written, on the machine that saves it |
+| `player_tick` | player | At each tick, before the units move; nature is player 0 |
+| `tick_end` | | The last thing of a tick |
+| `unit_placed`, `unit_completed` | unit | It is on the map; it is built |
+| `unit_removed` | unit | It is about to leave its player's counts |
+| `unit_killed` | unit, killer or nil | |
+| `unit_damaged` | unit, attacker or nil, damage | Before the hit points go |
+| `unit_converted` | unit, the new unit | It went over to another player, or became another unit |
+| `unit_action_changing` | unit, its action or 0, the new action | |
+| `unit_action_changed` | unit, action | After an action that an order or a rule started. The ones that follow by themselves (walking on, the next swing) have only `unit_action_changing` |
+| `research_queued`, `research_cancelled` | unit, technology | |
+| `research_completed` | player, technology or epoch | |
+| `epoch_advanced` | player, epoch | |
+| `shot_fired` | unit, target or nil | |
+| `projectile_hit` | projectile | |
+| `cargo_loaded`, `cargo_unloaded` | carrier, cargo | Not when the cargo is lost with its carrier |
+
+| Question | Arguments, the answer so far last |
+|---|---|
+| `damage_dealt` | unit, target, damage |
+| `conversion_chance`, `can_convert` | priest, target, chance or yes/no |
+| `tech_cost` | player, technology, resource, cost |
+| `payment` | player, technology, unit class, scale, paid |
+| `can_afford` | player, technology, unit class, scale, count, one resource, yes/no |
+| `age_gate` | player, technology, whether its epoch keeps it back |
+| `command_marker` | unit, command, whether the marker is shown |
+
+- A unit is its number, the same in a save and on every machine. A player is its number too; `ee.player(n)` is what a
+  script reads and changes: `civilization`, `premade`, `tags`, `computer`, `epoch`, and the functions `researched`,
+  `tech_shown`, `available`, `hide_tech`, `show_tech`, `research`, `resource`, `spend`, `convert_units`, `has_tag`,
+  `add_tag`, `give_trait` and `replace_unit`. `ee.game.kind` is `random_map`, `scenario` or `campaign`.
+- Each handler of a question gets the answer of the one before it. One that returns nothing leaves it.
+- **What must last goes into `ee.properties`**: it is saved, checked between the players, and gone with its unit. A
+  script's own variables start anew with each game and each load. A value keeps its default's type: a whole number, a
+  fraction, or yes and no.
+- `tech_cost`, `can_afford`, `can_convert` and `age_gate` are asked by the interface as well, so their handlers may not
+  change anything. An attempt is an error in `mods.log`; so is any other mistake in a handler, once for each. The game
+  goes on without that handler's answer.
+- In Lua, `^` and `/` give fractions: use `//` for a whole number.
+- Two things differ between machines, and nothing stops a script from using them: the text of a table or a function
+  (`tostring({})`), and the order of `pairs` over a table whose keys are tables or functions. Use names or numbers as
+  keys.
+
+Different from OpenEE64:
+
+- What a `game_saving` handler writes into its properties is in the save only. The game that goes on has the values from
+  before, since the other players' games do not know of the save. It cannot change the players.
+- A cosmetic mod can hear events, not answer questions or change the game.
+- `civilization` of a player with a premade civilization is its file's name.
+- `player:replace_unit` with a pair that no trait declares leaves the button of the old unit on the panel.
+- `player:texture_layer` is refused.
+- A unit that is still being made has no number yet: there it is `nil`, and nothing is told of it. OpenEE64 gives
+  4294967295 for each.
+- `unit_converted` comes when the new unit is on the map, after its `unit_placed`, so that a script can carry the old
+  unit's properties over. They stay until the end of that tick.
+
+The simulation tells its events through `ee_sim::mods` (`World::announce`, `ask_mods`, `inquire_mods`); `ee_game::mods`
+joins them to the scripts (`ee_mods::handlers`). Each game starts the scripts again, twice: one state for the
+simulation, one for what the interface asks.
 
 ## Models, pictures and sounds
 

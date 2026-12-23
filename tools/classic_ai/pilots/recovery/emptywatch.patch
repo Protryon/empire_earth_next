@@ -1,0 +1,33 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4358,4 +4358,30 @@
+         end
+         if why ~= nil then
++            if why == "nowhere" then
++                local map = ai.map()
++                local total, dark, unknown = 0, 0, 0
++                for y = 4, map.height - 1, 8 do
++                    for x = 4, map.width - 1, 8 do
++                        if ai.reach(view.town_x, view.town_y, x, y) then
++                            local t = ai.tile(x, y)
++                            total = total + 1
++                            if not t.visible then dark = dark + 1 end
++                            if not t.explored then unknown = unknown + 1 end
++                        end
++                    end
++                end
++                local known = ai.memory{player = g.target, buildings = true}
++                local mobile = ai.memory{player = g.target, buildings = false}
++                print(string.format("classic_lua sweep.view enemy=%d at=%d,%d last=%d,%d map=%dx%d land=%d dark=%d unknown=%d buildings=%d mobile=%d seen=%d lost=%d threat=%d",
++                    g.target, g.cx or -1, g.cy or -1, g.x, g.y, map.width, map.height, total, dark, unknown, #known,
++                    #mobile, #ai.seen{player = g.target}, (g.push_n or 0) - #g.units, view.threat_strength))
++                for _, rows in ipairs({known, mobile}) do
++                    for i = 1, math.min(#rows, 12) do
++                        local t = rows[i]
++                        print(string.format("classic_lua sweep.memory id=%d type=%s at=%d,%d age=%d",
++                            t.id, t.type, t.x, t.y, view.time - (t.seen or 0)))
++                    end
++                end
++            end
+             print(string.format("classic_lua army.push done ms=%d sent=%d back=%d why=%s", view.time - (g.push_sent or 0),
+                 g.push_n or 0, #g.units, why))

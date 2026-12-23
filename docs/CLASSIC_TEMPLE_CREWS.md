@@ -135,6 +135,11 @@ at (24,61). Four had already run out of targets by the limit.
 The unit's position comes from its owner's log. P2 has to
 find it through ordinary scouting.
 
+The [follow-up search](CLASSIC_TOWN_SEARCH.md) found it in
+under 72 seconds. We also tested [the two training changes](CLASSIC_TOWN_DEFENSE.md#temple-requests)
+from Prehistoric on 16 fresh maps and kept the original
+purchase policy.
+
 ## Reproduction
 
 Start with the [raid controls](CLASSIC_RAID_TARGETS.md#reproduction)

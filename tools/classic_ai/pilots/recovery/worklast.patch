@@ -1,0 +1,12 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3764,4 +3764,9 @@
+     if u ~= nil then
+         attack_target(view, memory, enemy, u)
++        if view.citizens >= 6 and #ai.units{type = {C.capitol, C.town_center}, built = true, limit = 1} > 0 then
++            print(string.format("classic_lua army.rebuild player=%d buildings=%d citizens=%d", enemy, n, view.citizens))
++            a.next_raid_check = view.time + 300000
++            return
++        end
+         local armed, unarmed = {}, {}
+         for _, id in ipairs(ai.units{category = "citizen"}) do

@@ -102,9 +102,7 @@ pub(crate) trait StartHost {
     fn physics_running(&mut self) -> bool;
     /// The ticks the physics still owes run on this thread.
     fn run_owed_ticks(&mut self, world: &mut ReleasedWorld<'_>);
-    /// Ask the physics to start over.
-    fn post_physics_init(&mut self);
-    /// Run the pending ticks, then start the physics over at once.
+    /// Start the physics over. Never posted to their thread: a load that got the World first would lose its clock.
     fn init_physics(&mut self, world: &mut World);
     fn sleep(&mut self, milliseconds: u32);
     /// The game's load asked of the session that received the request.
@@ -462,7 +460,7 @@ fn clear_map(h: &mut impl StartHost, back: Option<Back>, resize: bool, world: &m
     h.lock_world();
     h.clear_world(world);
     h.clear_game_state(world);
-    h.post_physics_init();
+    h.init_physics(world);
     h.set_screen_active(false, world);
     h.unlock_world();
     if resize {

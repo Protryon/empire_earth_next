@@ -244,9 +244,8 @@ fn load_unit_media(
 
 // ---- EEWorld
 
-/// The ctor's members (the world layout registered first; the ghost lock made; the statistics reset).
+/// The ctor's members (the ghost lock made; the statistics reset).
 pub fn init(sim_world: &mut ee_sim::World) {
-    super::fx_world::register_gfx_layout();
     sim_world.world_record.mWindYaw = 0.0;
     sim_world.world_record.mEffectManager = 0;
     sim_world.world_record.mUB80 = 0;
@@ -799,12 +798,14 @@ fn start_teams(owner: &crate::sim_world::WorldCell, teams: ee_sim::app::teams::T
 /// EEWorld::StartGame: the world set up from a game state (map, players, teams, local player, camera, sight,
 /// minimap, calamities, music, media), the load progress reported; in multiplayer the local player found by name.
 pub(crate) fn start_game(
-    owner: &crate::sim_world::WorldCell,
+    owner: &'static crate::sim_world::WorldCell,
     state: super::state::StagedGame,
     launch: super::state::Launch,
     sim_world: &mut ee_sim::World,
 ) {
     let (w, st) = (super::records::world_handle(&sim_world.shared), state.address());
+    let _simulating = crate::mods::running::Simulating::begin();
+    crate::mods::running::install(owner, sim_world);
     let mut local: u32 = 0;
     let loaded = crate::gamecpp::records::state_record(st).mIsLoadedGame;
     let mut moved = false;
@@ -1166,7 +1167,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
             let Some(unit) = next else { break };
             ee_sim::units::cu_world::make_area_effects(
                 &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                unit,
+                ee_sim::ids::UnitHandle::from_u64(unit),
                 sim_world,
             );
         }
@@ -1236,6 +1237,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
         repair_loaded_player(owner, player, &mut pb::RosterRepair::individual(version), sim_world);
         super::player_alloc::delete(owner, player.raw(), sim_world);
     }
+    sim_world.announce(ee_data::mod_events::SimEvent::PlayersCreated, &[]);
 }
 
 /// EEWorld::LoadMedia: the shared command confirmation effects and button sounds, once per game.
@@ -1489,7 +1491,7 @@ pub fn player_by_slot(slot: u8, sim_world: &ee_sim::World) -> P {
 
 /// Project the screen point onto the orthographic view plane. Both axes
 /// scale with the horizontal half-width, including on non-square displays.
-pub(crate) fn screen_to_world(vp: &ee_render::geval::viewport::GeViewport, [px, py]: [f32; 2]) -> [f32; 3] {
+pub(crate) fn screen_to_world(vp: &ee_sim::geom::viewport::GeViewport, [px, py]: [f32; 2]) -> [f32; 3] {
     let scale = 1.0f32 / vp.half_width;
     let ortho = vp.orthographic_rectangle;
     let size = (ortho.right - ortho.left) * 0.5;
@@ -1535,7 +1537,7 @@ mod tests {
 
     #[test]
     fn screen_projection_centers_the_view_and_inverts_vertical_motion() {
-        let vp = ee_render::geval::viewport::GeViewport {
+        let vp = ee_sim::geom::viewport::GeViewport {
             x_center: 512.0,
             y_center: 384.0,
             half_width: 512.0,

@@ -2,22 +2,26 @@
 //! From then on the tables and the strings they changed stand in for the game's own: [`table`] in front of the text
 //! compiler (`gamecpp::db_text`), the strings in `ee_base::util::strings`.
 //!
-//! `mods` in config.yaml switches a mod on or off by its folder; without an entry its `mod.ini` says so.
+//! `mods` in config.yaml has the mods by folder, in the order they run, each on or off. A mod without an entry comes
+//! after them, on when its `mod.ini` says so. The player changes it on the Mods page (`iced_ui::settings`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
-use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use ee_base::plat_core::config;
 use ee_base::util::strings;
+use ee_data::mod_events::Property;
 use ee_data::traits::CivilizationMods;
+use ee_mods::manifest::{self, Mod};
+
+pub(crate) mod running;
 
 /// Where the mods' media go in the forms the game reads, a folder for each mod, in the Mods folder.
 const IMPORTED: &str = ".imported";
 
 /// What the mods that run made of the game's data.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct ActiveMods {
     texts: BTreeMap<String, Vec<u8>>,
     /// The mods the simulation depends on, `Id Version` each, in the order they ran.
@@ -31,8 +35,27 @@ pub struct ActiveMods {
     media: Vec<PathBuf>,
     /// Their pictures' names (`textures\\amb_bear_00`): the game's texture pack does not stand in for them.
     pub pictures: BTreeSet<Vec<u8>>,
+    /// The scripts that hear the game's events, for each game to come.
+    pub(crate) scripts: Option<ee_mods::Scripts>,
+    /// The properties that the mods keep in a game.
+    pub(crate) properties: Arc<[Property]>,
     /// The mods that are on and did not run, with why; or why none could.
     pub problems: Vec<String>,
+    /// The mods this run of the game found, in the player's order, with the settings it uses.
+    pub(crate) found: Vec<Mod>,
+    /// The folders of the mods that did not run, with why.
+    pub(crate) left_out: Vec<(String, String)>,
+}
+
+/// What the Mods page shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Choice {
+    /// The mods in the Mods folder now, as the player's files have them.
+    pub mods: Vec<Mod>,
+    /// The mods as this run of the game started with them.
+    pub started: Vec<Mod>,
+    /// Those of them that did not run: the folder, and why.
+    pub left_out: Vec<(String, String)>,
 }
 
 static ACTIVE: OnceLock<ActiveMods> = OnceLock::new();
@@ -44,8 +67,8 @@ pub fn start() -> &'static ActiveMods {
 
 /// The mods of this run of the game; none before [`start`].
 pub fn active() -> &'static ActiveMods {
-    static NONE: ActiveMods = ActiveMods::none();
-    ACTIVE.get().unwrap_or(&NONE)
+    static NONE: LazyLock<ActiveMods> = LazyLock::new(ActiveMods::default);
+    ACTIVE.get().unwrap_or_else(|| &NONE)
 }
 
 /// A table's text as the mods left it (`None`: it is the game's own).
@@ -53,23 +76,25 @@ pub fn table(name: &str) -> Option<Vec<u8>> {
     active().texts.get(name).cloned()
 }
 
+/// The folder with the mods, beside `Data`.
+fn folder() -> Option<PathBuf> {
+    ee_base::plat_core::path::native_data_root().ok().map(|root| root.join("Mods"))
+}
+
 fn load() -> ActiveMods {
-    let Some(folder) = ee_base::plat_core::path::native_data_root().ok().map(|root| root.join("Mods")) else {
-        return ActiveMods::default();
-    };
+    let Some(folder) = folder() else { return ActiveMods::default() };
     if !folder.is_dir() {
         return ActiveMods::default();
     }
-    let found = ee_mods::manifest::find_mods(&folder, &mut Vec::new());
     let options = ee_mods::Options {
         mods: folder.clone(),
-        order: found.iter().map(|m| (m.folder.clone(), switched_on(&m.folder).unwrap_or(m.default_on))).collect(),
+        order: order(),
         language: strings::resource_strings_language(),
-        game_text: Rc::new(|id| strings::resource_string(u16::try_from(id).ok()?).map(str::to_string)),
+        game_text: Arc::new(|id| strings::resource_string(u16::try_from(id).ok()?).map(str::to_string)),
         media: Some(folder.join(IMPORTED)),
         skip_unsupported: false,
     };
-    let base: ee_mods::Source = Rc::new(|name| crate::gamecpp::db_text::read_own_table(br"db\", name));
+    let base: ee_mods::Source = Arc::new(|name| crate::gamecpp::db_text::read_own_table(br"db\", name));
     let (mods, texts, log) = match ee_mods::load(&base, &options) {
         Ok(loaded) => {
             let strings = loaded.strings.iter().filter_map(|s| Some((u16::try_from(s.id).ok()?, s.text.clone())));
@@ -79,7 +104,8 @@ fn load() -> ActiveMods {
         }
         Err(why) => {
             let problems = vec![format!("the mods' tables: {why}")];
-            (ActiveMods { problems: problems.clone(), ..Default::default() }, BTreeMap::new(), problems)
+            let found = manifest::apply_order(manifest::find_mods(&folder, &mut Vec::new()), &options.order);
+            (ActiveMods { problems: problems.clone(), found, ..Default::default() }, BTreeMap::new(), problems)
         }
     };
     strings::add_strings(texts);
@@ -88,25 +114,50 @@ fn load() -> ActiveMods {
     mods
 }
 
-/// config.yaml's word on a mod, by its folder.
-fn switched_on(folder: &str) -> Option<bool> {
-    let value = config::get_string(b"mods", folder.as_bytes(), 16)?;
-    Some(matches!(value.to_ascii_lowercase().as_slice(), b"true" | b"on" | b"yes" | b"1"))
+/// config.yaml's mods: their folders in order, each on or off.
+fn order() -> Vec<(String, bool)> {
+    let on = |value: &[u8]| matches!(value.to_ascii_lowercase().as_slice(), b"true" | b"on" | b"yes" | b"1");
+    let entries = config::values(b"mods").into_iter();
+    entries.filter_map(|(folder, value)| Some((String::from_utf8(folder).ok()?, on(&value)))).collect()
+}
+
+/// The mods and settings as the player's files have them now.
+pub(crate) fn choice() -> Choice {
+    let Some(folder) = folder() else { return Choice::default() };
+    let active = active();
+    Choice {
+        mods: manifest::apply_order(manifest::find_mods(&folder, &mut Vec::new()), &order()),
+        started: active.found.clone(),
+        left_out: active.left_out.clone(),
+    }
+}
+
+/// Writes what the player changed from `before` to `now`: the order and the switches to config.yaml, a mod's settings
+/// beside its folder. The next start of the game takes them.
+pub(crate) fn save(before: &[Mod], now: &[Mod]) -> bool {
+    folder().is_some_and(|folder| save_in(&folder, before, now))
+}
+
+fn save_in(folder: &Path, before: &[Mod], now: &[Mod]) -> bool {
+    for m in now {
+        let old = before.iter().find(|b| b.folder == m.folder);
+        if old.is_none_or(|old| old.options != m.options) && manifest::save_settings(folder, m).is_err() {
+            return false;
+        }
+    }
+    let switches = |mods: &[Mod]| -> Vec<_> { mods.iter().map(|m| (m.folder.clone(), m.enabled)).collect() };
+    switches(now) == switches(before) || config::replace_switches(b"mods", &entries(now, order()))
+}
+
+/// config.yaml's entries for the mods as they are `now`. A mod whose folder is away keeps its `old` entry, at the end.
+fn entries(now: &[Mod], old: Vec<(String, bool)>) -> Vec<(Vec<u8>, bool)> {
+    let away = |name: &String| !now.iter().any(|m| m.folder.eq_ignore_ascii_case(name));
+    let kept = old.into_iter().filter(|(name, _)| away(name));
+    let now = now.iter().map(|m| (m.folder.clone(), m.enabled));
+    now.chain(kept).map(|(name, on)| (name.into_bytes(), on)).collect()
 }
 
 impl ActiveMods {
-    const fn none() -> Self {
-        Self {
-            texts: BTreeMap::new(),
-            simulation: Vec::new(),
-            civilizations: CivilizationMods::none(),
-            checksum: 0,
-            media: Vec::new(),
-            pictures: BTreeSet::new(),
-            problems: Vec::new(),
-        }
-    }
-
     fn of(loaded: ee_mods::Loaded) -> Self {
         let simulation: Vec<String> = loaded
             .running
@@ -116,7 +167,8 @@ impl ActiveMods {
             .collect();
         let texts: BTreeMap<String, Vec<u8>> =
             loaded.texts.iter().map(|(name, text)| (name.to_string(), text.to_vec())).collect();
-        let problems = loaded.left_out.iter().map(|(m, why)| format!("{}: {why}", m.folder)).collect();
+        let left_out: Vec<_> = loaded.left_out.iter().map(|(m, why)| (m.folder.clone(), why.clone())).collect();
+        let problems = left_out.iter().map(|(folder, why)| format!("{folder}: {why}")).collect();
         let media: Vec<_> = loaded.running.iter().filter_map(|m| m.media.as_ref()).collect();
         let files = || media.iter().flat_map(|m| &m.files);
         let models: Vec<_> = files().filter(|(name, _)| name.starts_with("models/")).collect();
@@ -124,24 +176,34 @@ impl ActiveMods {
             let (stem, _) = name.rsplit_once('.')?;
             Some(stem.replace('/', "\\").into_bytes())
         });
+        let scripts = loaded.scripts.as_ref().map(ee_mods::Scripts::identity).unwrap_or_default();
         Self {
-            checksum: checksum(&simulation, &texts, &loaded.civilizations, &models),
+            checksum: checksum(&simulation, &texts, &loaded.civilizations, &models, &scripts),
             pictures: pictures.collect(),
             media: media.iter().map(|m| m.folder.clone()).collect(),
             civilizations: loaded.civilizations,
+            properties: loaded.properties.into(),
+            scripts: loaded.scripts,
             texts,
             simulation,
             problems,
+            found: loaded.found,
+            left_out,
         }
     }
 
     /// What the simulation is given of the civilizations: with the premade ones' upgrades, once the game has read their
     /// table.
     pub fn for_simulation(&self, premades: impl FnOnce() -> Vec<(String, Vec<u32>)>) -> Arc<CivilizationMods> {
-        if self.civilizations.is_empty() {
+        if !self.needs_premades() {
             return Arc::default();
         }
         Arc::new(CivilizationMods { premades: premades(), ..self.civilizations.clone() })
+    }
+
+    /// Whether a mod may ask which premade civilization a player has.
+    pub(crate) fn needs_premades(&self) -> bool {
+        !self.civilizations.is_empty() || self.scripts.is_some()
     }
 
     /// The media folders as the search path takes them: from the game's folder on, each before the ones ahead of it.
@@ -160,12 +222,14 @@ impl ActiveMods {
     }
 }
 
-/// FNV-1a over the mods, the tables, the civilizations and the models; 0 without any, so that a game without mods is what it was.
+/// FNV-1a over the mods, the tables, the civilizations, the models and the scripts with handlers; 0 without any, so
+/// that a game without mods is what it was.
 fn checksum(
     simulation: &[String],
     texts: &BTreeMap<String, Vec<u8>>,
     civilizations: &CivilizationMods,
     models: &[(&String, &u64)],
+    scripts: &[u8],
 ) -> u32 {
     let mut hash: u32 = 0x811c_9dc5;
     let mut any = false;
@@ -186,6 +250,9 @@ fn checksum(
         add(name.as_bytes());
         add(&model.to_le_bytes());
     }
+    if !scripts.is_empty() {
+        add(scripts);
+    }
     if any {
         hash
     } else {
@@ -202,20 +269,43 @@ mod tests {
         let texts = |text: &str| BTreeMap::from([("dbobjects".to_string(), text.as_bytes().to_vec())]);
         let none = CivilizationMods::default();
         let names = |name: &str| vec![name.to_string()];
-        assert_eq!(checksum(&[], &BTreeMap::new(), &none, &[]), 0);
+        assert_eq!(checksum(&[], &BTreeMap::new(), &none, &[], b""), 0);
         let tagged = CivilizationMods { tags: vec![("japan".into(), "asian".into())], ..Default::default() };
-        let one = checksum(&names("a 1"), &texts("x"), &none, &[]);
-        assert_eq!(one, checksum(&names("a 1"), &texts("x"), &none, &[]));
+        let one = checksum(&names("a 1"), &texts("x"), &none, &[], b"");
+        assert_eq!(one, checksum(&names("a 1"), &texts("x"), &none, &[], b""));
         let others = [
-            checksum(&names("a 1"), &texts("x"), &tagged, &[]),
-            checksum(&names("a 2"), &texts("x"), &none, &[]),
-            checksum(&names("a 1"), &texts("y"), &none, &[]),
-            checksum(&names("a 1"), &BTreeMap::new(), &none, &[]),
-            checksum(&[], &texts("x"), &none, &[]),
-            checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &1)]),
-            checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &2)]),
+            checksum(&names("a 1"), &texts("x"), &tagged, &[], b""),
+            checksum(&names("a 2"), &texts("x"), &none, &[], b""),
+            checksum(&names("a 1"), &texts("y"), &none, &[], b""),
+            checksum(&names("a 1"), &BTreeMap::new(), &none, &[], b""),
+            checksum(&[], &texts("x"), &none, &[], b""),
+            checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &1)], b""),
+            checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &2)], b""),
         ];
         assert!(others.iter().all(|&other| other != one && other != 0));
+    }
+
+    #[test]
+    fn a_changed_setting_is_written_and_an_absent_mod_keeps_its_entry() {
+        let root = std::env::temp_dir().join(format!("ee_mods_saved_{}", std::process::id()));
+        for name in ["one", "two"] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+            std::fs::write(root.join(name).join("mod.ini"), format!("[Mod]\nid={name}\nversion=1\n")).unwrap();
+            std::fs::write(root.join(name).join("config.ini"), "[Fast]\nType = toggle\nDefault = 0\n").unwrap();
+        }
+        let before = manifest::find_mods(&root, &mut Vec::new());
+        let mut now = before.clone();
+        now[1].options[0].set("1");
+        assert!(save_in(&root, &before, &now));
+        assert_eq!(manifest::find_mods(&root, &mut Vec::new()), now);
+        // nothing is written for the mod that was left alone
+        assert!(root.join("two.ini").is_file() && !root.join("one.ini").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+
+        now.swap(0, 1);
+        let old = vec![("gone".to_string(), true), ("ONE".to_string(), true)];
+        let entry = |name: &str, on: bool| (name.as_bytes().to_vec(), on);
+        assert_eq!(entries(&now, old), [entry("two", false), entry("one", false), entry("gone", true)]);
     }
 
     /// The game's search path over folders of the disk, the first in front.
@@ -261,14 +351,14 @@ mod tests {
         std::fs::write(root.join("Mods/one/mod.ini"), "[Mod]\nid=one\nversion=1\nDefaultOn=1\n").unwrap();
         std::fs::write(root.join("Mods/one/main.lua"), "").unwrap();
         let db = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/db");
-        let base: ee_mods::Source = Rc::new(move |name| {
+        let base: ee_mods::Source = Arc::new(move |name| {
             ["yaml", "csv"].iter().find_map(|end| std::fs::read(db.join(format!("{name}.{end}"))).ok())
         });
         let options = ee_mods::Options {
             mods: root.join("Mods"),
             order: Vec::new(),
             language: ee_mods::strings::ENGLISH,
-            game_text: Rc::new(|_| None),
+            game_text: Arc::new(|_| None),
             media: Some(root.join("Mods").join(IMPORTED)),
             skip_unsupported: false,
         };

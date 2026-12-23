@@ -68,38 +68,6 @@ impl Default for EeGfxModel {
     }
 }
 
-/// The place of a built model the draws keep between calls (the effects' planes, the units' rings, the ground
-/// shadows' quad, the sky's models: the original's statics).
-pub(crate) struct BuiltSlot(std::sync::Mutex<Option<BuiltModelId>>);
-
-impl BuiltSlot {
-    pub(crate) const fn new() -> BuiltSlot {
-        BuiltSlot(std::sync::Mutex::new(None))
-    }
-
-    fn slot(&self) -> std::sync::MutexGuard<'_, Option<BuiltModelId>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// The model kept (none: `EeGfxModel::NULL`).
-    pub(crate) fn get(&self) -> EeGfxModel {
-        self.slot().map_or(EeGfxModel::NULL, EeGfxModel::Built)
-    }
-
-    /// `model` kept (a built one; any other keeps none).
-    pub(crate) fn set(&self, model: EeGfxModel) {
-        *self.slot() = match model {
-            EeGfxModel::Built(id) => Some(id),
-            EeGfxModel::None | EeGfxModel::Loaded(_) => None,
-        };
-    }
-
-    /// The model kept, taken out (none left).
-    pub(crate) fn take(&self) -> EeGfxModel {
-        self.slot().take().map_or(EeGfxModel::NULL, EeGfxModel::Built)
-    }
-}
-
 /// A texture a draw uses: one of the renderer's animated textures (`renderer::textures`), at a fixed frame or at the
 /// frame it shows when drawn; none draws untextured. The texture handle of the `Raster` trait (R4.5b step 5): a typed
 /// id into the renderer's table, never an address. Its frame and stage are the renderer's (`texture_frame`,
@@ -214,7 +182,7 @@ pub struct EeGfxRaster {
     /// the main viewport's depth range, then the viewport set on the rasterizer (`gU4E8F08`)
     pub depth_range: fn(system: &mut System, near: f32, far: f32),
     /// `GetScreenPoint`: the world point's place on the screen (the camera, then the main viewport)
-    pub frame_view: fn(&crate::media::GameMedia) -> (crate::geval::viewport::GeViewport, bool),
+    pub frame_view: fn(&crate::media::GameMedia) -> (ee_sim::geom::viewport::GeViewport, bool),
     /// a `GEText` in Tahoma 10, transparent and centred at (`x`, `y`) in `color`, its text the UTF-8
     /// `text`, drawn by `DrawClippedText` clipped to the viewport's view rectangle on the main game form (the scenario
     /// editor's under a free camera)
@@ -300,7 +268,7 @@ impl EeGfxRaster {
         SceneReads {
             state,
             camera_inverse: (self.camera_inverse)(media),
-            standing_plane: crate::gfx::effect_batch::plane_model(true),
+            standing_plane: media.scene.effect_plane(true),
             lighting: (self.lighting_inputs)(media),
             fog: FogAnswer::Computed,
             screen: {
@@ -391,6 +359,9 @@ pub(crate) mod no_system {
     pub struct Graphics(crate::media::GameMedia);
 
     impl Graphics {
+        pub fn new(media: crate::media::GameMedia) -> Self {
+            Self(media)
+        }
         pub fn media(&self) -> &crate::media::GameMedia {
             &self.0
         }

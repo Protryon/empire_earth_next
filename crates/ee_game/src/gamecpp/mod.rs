@@ -219,13 +219,13 @@ pub fn pcolor(pl: P, sim_world: &ee_sim::World) -> [f32; 3] {
 
 /// `EEUnit::Reference()` on a unit (its head's counter; were EEContagionManager.cpp's `CgUnitReference`).
 pub(crate) fn unit_reference(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P, sim_world: &mut ee_sim::World) {
-    ee_sim::units::cu_fwd_view::unit_reference_in(owner, u as u64, sim_world);
+    ee_sim::units::cu_fwd_view::unit_reference_in(owner, ee_sim::ids::UnitHandle::from_u64(u as u64), sim_world);
 }
 
 /// `EEUnit::Dereference()` on a unit (the count down, or its `LastDereference`; were `CgUnitDereference`).
 pub(crate) fn unit_dereference(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P, sim_world: &mut ee_sim::World) {
     // SAFETY: as `unit_reference`
-    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, u as u64, sim_world)
+    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, ee_sim::ids::UnitHandle::from_u64(u as u64), sim_world)
 }
 
 enum HostCmd<'a> {
@@ -274,9 +274,9 @@ pub(crate) fn campaign_load_file(
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
 }
-/// Loads or unloads an `EEMedia` handle (an `EEGraphicObject` or `EEGraphicEffect`).
-pub(crate) fn media_load(p: P, load: bool) -> i32 {
-    crate::preload_media::media_load_inner(p, load)
+/// Loads or unloads a graphic object's media.
+pub(crate) fn media_load(object: ee_sim::world::unit_class_fields::GraphicObjectHandle, load: bool) -> i32 {
+    crate::preload_media::media_load_inner(object.raw(), load)
 }
 
 /// Loads or unloads a sound object by sound-table index.
@@ -583,7 +583,7 @@ pub(crate) fn game_window() -> Option<ee_render::window::SharedWindow> {
 
 /// Read both published dimensions without borrowing the window during a platform call.
 pub(crate) fn published_window_size() -> Option<(u32, u32)> {
-    ee_render::window::window_client_size(game_window()?.key())
+    Some(game_window()?.client_size())
 }
 
 /// The previous window is returned to the caller for teardown.

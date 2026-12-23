@@ -107,7 +107,7 @@ impl Job {
             None
         };
         let costs = PreparedCost::in_world(world, id, producer)
-            .reservation_costs()
+            .reservation_costs(world)
             .map(|cost| player.computer().map_or(cost, |cp| cp.fields.scale_cost(cost)));
         let flags = u8::from(data.mMakesUnit)
             | u8::from(node.fields.mIsAvailable) << 1
@@ -115,7 +115,7 @@ impl Job {
             | u8::from(node.fields.mIsObsolete) << 3
             | u8::from(class.is_none() && data.mKind != 3) << 4
             | u8::from(!definition.unit_classes().is_empty()) << 5
-            | u8::from(tech.is_available(id)) << 6;
+            | u8::from(world.tech_available(id)) << 6;
         Ok((id, Self { technology, product, kind: data.mKind, duration: data.mBuildTime, scale, costs, flags, epoch }))
     }
 

@@ -327,10 +327,10 @@ fn record_checksum_follows_live_kind_and_missing_unit_fallbacks() {
     let f = crate::world::view_tests::fixture(sim_world);
     write_world(|world| {
         let handle = f.soldier_addr as u64;
-        assert_eq!(tile_physics_checksum(world, 0), 0);
-        assert_eq!(tile_physics_checksum(world, handle), soldier_checksum());
+        assert_eq!(tile_physics_checksum(world, None), 0);
+        assert_eq!(tile_physics_checksum(world, crate::ids::UnitHandle::from_u64(handle)), soldier_checksum());
         world.units_mut().get_mut(f.soldier_id).unwrap().rts.mObjectKind.mValue = 1;
-        assert_eq!(tile_physics_checksum(world, handle), 0);
+        assert_eq!(tile_physics_checksum(world, crate::ids::UnitHandle::from_u64(handle)), 0);
     });
 }
 

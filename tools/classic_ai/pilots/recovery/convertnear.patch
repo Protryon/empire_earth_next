@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4707,5 +4707,5 @@
+         if not active[id] and u and u.held == "engine" and u.action == "idle" and not u.inside then
+             local prophet = u.type == "prophet"
+-            if (u.power or 0) >= (prophet and 100 or 50) and true then
++            if (u.power or 0) >= (prophet and 100 or 50) and not prophet then
+                 local t, n = temple_target(u, seen, busy)
+                 if t then

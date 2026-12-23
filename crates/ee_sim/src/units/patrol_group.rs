@@ -196,7 +196,7 @@ impl Repair {
             match old {
                 Some(old) if old.to_raw() != group => return Ok(Some(unit)),
                 None => {
-                    super::cu_records::Change::PatrolGroup(group).apply(world, unit);
+                    super::cu_records::Change::PatrolGroup(group).apply(world, crate::ids::UnitHandle::from_u64(unit));
                 }
                 _ => {}
             }
@@ -951,7 +951,7 @@ impl GoalMutation for Release {
         use std::ops::ControlFlow::{Break, Continue};
         fn set_link(world: &mut crate::World, link: Option<(u64, u64)>) {
             if let Some((unit, next)) = link {
-                super::cu_records::Change::PatrolGroup(next).apply(world, unit);
+                super::cu_records::Change::PatrolGroup(next).apply(world, crate::ids::UnitHandle::from_u64(unit));
             }
         }
         let (group, link) = match self {

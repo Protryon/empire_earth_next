@@ -1,0 +1,240 @@
+//! The mods' handlers in a running game: each game gets fresh states of the scripts, joined to its [`World`] through
+//! [`ee_sim::mods::Handlers`]. A handler sees the game as [`ee_mods::game::Game`], which [`Seen`] is for one event.
+//!
+//! There are two sets of states. The simulation's hears every event, the same on every player's machine. The other
+//! answers what this machine's interface asks (a button's price), as often as the screen needs it: a script that
+//! counts how often it is asked would otherwise differ from the other players'.
+
+use std::cell::{Cell, RefCell};
+use std::sync::Arc;
+
+use ee_data::mod_events::{ScriptValue, SimEvent};
+use ee_mods::{Change, Game, GameKind, PlayerFacts, PlayerNumber, Resource, TechnologyFacts};
+use ee_sim::ids::PlayerId;
+use ee_sim::mods::PlayerChange;
+use ee_sim::tech::traits::ReplacedUnit;
+use ee_sim::world::Player;
+use ee_sim::World;
+use parking_lot::ReentrantMutex;
+
+use crate::sim_world::WorldCell;
+
+thread_local! {
+    static SIMULATING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// This thread's questions are the simulation's until it is dropped: while a game starts, and in a tick.
+#[must_use]
+pub(crate) struct Simulating(bool);
+
+impl Simulating {
+    pub(crate) fn begin() -> Self {
+        Self(SIMULATING.replace(true))
+    }
+}
+
+impl Drop for Simulating {
+    fn drop(&mut self) {
+        SIMULATING.set(self.0);
+    }
+}
+
+struct Running {
+    owner: &'static WorldCell,
+    simulation: ReentrantMutex<ee_mods::Handlers>,
+    interface: ReentrantMutex<ee_mods::Handlers>,
+}
+
+/// Gives the game that begins the mods' handlers and properties.
+pub(crate) fn install(owner: &'static WorldCell, world: &mut World) {
+    let mods = super::active();
+    let Some(scripts) = &mods.scripts else {
+        world.mods.install(None, Default::default(), Arc::default());
+        return;
+    };
+    let started = scripts.start().and_then(|simulation| Ok((simulation, scripts.start()?)));
+    let running = match started {
+        Ok((simulation, interface)) => {
+            // (the second run says what the first did)
+            interface.take_log();
+            tell(simulation.take_log());
+            let (simulation, interface) = (ReentrantMutex::new(simulation), ReentrantMutex::new(interface));
+            Some(Arc::new(Running { owner, simulation, interface }) as Arc<dyn ee_sim::mods::Handlers>)
+        }
+        Err(why) => {
+            tell(vec![format!("the mods' handlers do not run in this game: {why}")]);
+            None
+        }
+    };
+    let events = running.as_ref().map(|_| scripts.events()).unwrap_or_default();
+    world.mods.install(running, events, mods.properties.clone());
+}
+
+/// Whether the scenario editor edits the world: a scenario that is tested from it is a game.
+fn is_edited(world: &World) -> bool {
+    crate::ui_runtime::ui_objects::in_scenario_editor() && !world.world_record.mGameScreenActive
+}
+
+/// The game that has begun, once all of it is there. Not one that the scenario editor opens.
+pub(crate) fn announce_beginning(loaded: bool, world: &mut World) {
+    let _simulating = Simulating::begin();
+    if !is_edited(world) {
+        world.announce(if loaded { SimEvent::GameLoaded } else { SimEvent::GameStarted }, &[]);
+    }
+}
+
+/// What the handlers say goes to the end of `mods.log`, and to the debug log.
+fn tell(lines: Vec<String>) {
+    if lines.is_empty() {
+        return;
+    }
+    let text = lines.join("\n") + "\n";
+    ee_base::error::debug_out(text.as_bytes());
+    if let Some(folder) = super::folder() {
+        use std::io::Write;
+        let file = std::fs::OpenOptions::new().append(true).create(true).open(folder.join("mods.log"));
+        // (as for the first lines: a folder that cannot be written has no log)
+        let _ = file.and_then(|mut file| file.write_all(text.as_bytes()));
+    }
+}
+
+impl ee_sim::mods::Handlers for Running {
+    fn call(
+        &self,
+        world: &mut World,
+        event: SimEvent,
+        args: &[ScriptValue],
+        answer: Option<ScriptValue>,
+    ) -> Option<ScriptValue> {
+        let handlers = self.simulation.lock();
+        let seen = Seen { owner: self.owner, event, world: Access::Change(RefCell::new(world)) };
+        let answer = handlers.call(&seen, event, args, answer);
+        tell(handlers.take_log());
+        answer
+    }
+
+    fn ask(&self, world: &World, event: SimEvent, args: &[ScriptValue], answer: ScriptValue) -> ScriptValue {
+        let handlers = if SIMULATING.get() { self.simulation.lock() } else { self.interface.lock() };
+        let seen = Seen { owner: self.owner, event, world: Access::Read(world) };
+        let answer = handlers.call(&seen, event, args, Some(answer)).unwrap_or(answer);
+        tell(handlers.take_log());
+        answer
+    }
+}
+
+enum Access<'a> {
+    Change(RefCell<&'a mut World>),
+    Read(&'a World),
+}
+
+/// The game during one event's handlers.
+struct Seen<'a> {
+    owner: &'static WorldCell,
+    event: SimEvent,
+    world: Access<'a>,
+}
+
+impl Seen<'_> {
+    fn read<R>(&self, read: impl FnOnce(&World) -> R) -> R {
+        match &self.world {
+            Access::Change(world) => read(&world.borrow()),
+            Access::Read(world) => read(world),
+        }
+    }
+
+    fn player<R>(&self, player: PlayerNumber, read: impl FnOnce(&World, &Player) -> R) -> Option<R> {
+        self.read(|world| Some(read(world, world.player(id(player)?)?)))
+    }
+}
+
+fn id(player: PlayerNumber) -> Option<PlayerId> {
+    u8::try_from(player.0).ok().and_then(PlayerId::new)
+}
+
+impl Game for Seen<'_> {
+    fn kind(&self) -> GameKind {
+        self.read(|world| {
+            let session = &world.shared;
+            let options = crate::gamecpp::records::world_options_ptr(crate::gamecpp::records::world_handle(session));
+            if !crate::gamecpp::records::options(options).mIsScenarioGame {
+                GameKind::RandomMap
+            } else if crate::gamecpp::wstr::len(options + crate::gamecpp::global_objects::OPT_CAMPAIGN_NAME) > 0 {
+                GameKind::Campaign
+            } else {
+                GameKind::Scenario
+            }
+        })
+    }
+
+    fn player(&self, player: PlayerNumber) -> Option<PlayerFacts> {
+        self.player(player, |world, p| {
+            let civilization = &p.civilization;
+            let mods = &world.data().civilizations;
+            let premade = mods.premade_of(civilization.mPurchasedUpgrades.as_slice()).map(str::to_string);
+            let own = || String::from_utf8_lossy(&civilization.mName.bytes_vec()).into_owned();
+            let tree = ee_sim::tech::nodes::active_tree(world, p.handle());
+            PlayerFacts {
+                civilization: premade.clone().unwrap_or_else(own),
+                premade,
+                computer: p.is_computer(),
+                epoch: tree.map_or(-1, |tree| world.tech().tree_fields(tree).mCurrentEpoch),
+            }
+        })
+    }
+
+    fn tags(&self, player: PlayerNumber) -> Vec<String> {
+        self.player(player, World::mod_tags).unwrap_or_default()
+    }
+
+    fn technology(&self, player: PlayerNumber, technology: i32) -> Option<TechnologyFacts> {
+        self.player(player, |world, p| {
+            let (_, node) = world.technology_node(p.handle(), technology)?;
+            let fields = world.tech().fields(node);
+            let (researched, shown) = (fields.mIsResearched, !fields.mScenEditorObsoleted);
+            Some(TechnologyFacts { researched, shown, available: world.tech_available(node) })
+        })?
+    }
+
+    fn resource(&self, player: PlayerNumber, resource: Resource) -> i64 {
+        // (the stock's first two places are "none" and "any")
+        let stock = |_: &World, p: &Player| p.saved.mResourceCaps.get(resource as usize + 2).copied();
+        self.player(player, stock).flatten().unwrap_or(0).into()
+    }
+
+    fn change(&self, player: PlayerNumber, change: Change) -> Result<bool, String> {
+        let Access::Change(world) = &self.world else {
+            return Err("the interface asks this too: what its handlers change would differ between the players".into());
+        };
+        if self.event == SimEvent::GameSaving {
+            return Err("a game that is being saved is not changed: only one of its players may be saving it".into());
+        }
+        let world = &mut **world.borrow_mut();
+        if is_edited(world) {
+            return Err("the players of the scenario editor are the scenario's".into());
+        }
+        let player = id(player).and_then(|id| world.player_key(id)).ok_or("the game has no such player")?;
+        let player = PlayerChange { owner: self.owner, player };
+        match change {
+            Change::ShowTechnology { technology, shown } => player.show_technology(technology, shown, world)?,
+            Change::Research(technology) => player.research(technology, world)?,
+            Change::Spend(amounts) => return Ok(player.spend(amounts, world)),
+            Change::ConvertUnits { from, to } => player.convert_units(ReplacedUnit { old: from, new: to }, world)?,
+            Change::AddTag(tag) => player.add_tag(tag, world),
+            Change::GiveTrait(name) => player.give_trait(name, world),
+            Change::ReplaceUnit { from, to } => player.replace_unit(ReplacedUnit { old: from, new: to }, world)?,
+        }
+        Ok(true)
+    }
+
+    fn property(&self, property: usize, owner: i64) -> ScriptValue {
+        self.read(|world| world.mods.property(property, owner))
+    }
+
+    fn set_property(&self, property: usize, owner: i64, value: ScriptValue) -> Result<(), String> {
+        let Access::Change(world) = &self.world else {
+            return Err("the interface asks this too: what its handlers keep would differ between the players".into());
+        };
+        world.borrow_mut().mods.set_property(property, owner, value);
+        Ok(())
+    }
+}

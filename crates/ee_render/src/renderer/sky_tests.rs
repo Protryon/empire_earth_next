@@ -5,7 +5,7 @@ use super::capture;
 use super::sky::*;
 use super::targets::FrameTargets;
 use super::test_gpu;
-use super::textures::{levels, Image, TextureLoad, Textures};
+use super::textures::{levels, Image, TextureLibrary, TextureLoad, Textures};
 
 fn vertex(position: [f32; 3], color: [u8; 4], uv: [f32; 2]) -> SkyVertex {
     SkyVertex { position, color, uv }
@@ -166,12 +166,12 @@ fn the_sky_pass_draws_behind_the_scene_in_its_viewport_lit_and_blended() {
         physical: (16, 8),
         logical: (16, 8),
     };
-    let mut textures = Textures::default();
+    let textures = TextureLibrary::default();
     // a texture: left half white and opaque, right half transparent (4 texels: the linear filter between two of a
     // half samples that half)
     let image =
         Image { width: 4, height: 1, rgba: [[255u8; 4], [255; 4], [255, 255, 255, 0], [255, 255, 255, 0]].concat() };
-    let half = textures.insert(image, TextureLoad::default());
+    let half = textures.textures().insert(image, TextureLoad::default());
     let mut clouds = full_quad([255, 255, 255, 255], SkyBlend::Alpha, SkyLight::Cloud);
     clouds.texture = Some(half);
     // the dome red, lit at half: 128; the clouds green-lit, over the left half of the view only
@@ -180,7 +180,7 @@ fn the_sky_pass_draws_behind_the_scene_in_its_viewport_lit_and_blended() {
     sky.white = [128, 128, 128];
     sky.cloud = [0, 255, 0];
     let mut pass = SkyPass::default();
-    assert_eq!(pass.draw(&sky, &mut textures, &targets), 2);
+    assert_eq!(pass.draw(&sky, &textures, &targets), 2);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert_eq!(pixel(&pixels, 16, 2, 0), [0, 255, 0, 255], "the opaque cloud texels, green-lit, over the dome");
     let right = pixel(&pixels, 16, 6, 4);
@@ -191,9 +191,9 @@ fn the_sky_pass_draws_behind_the_scene_in_its_viewport_lit_and_blended() {
     test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 0.5);
     let dome = identity_sky(vec![full_quad([255, 0, 0, 255], SkyBlend::Opaque, SkyLight::White)], [0, 0, 16, 8]);
-    assert_eq!(pass.draw(&dome, &mut textures, &targets), 1);
+    assert_eq!(pass.draw(&dome, &textures, &targets), 1);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert_eq!(pixel(&pixels, 16, 3, 3), [255, 0, 0, 255], "hidden behind the nearer scene");
     let targets_without_depth = FrameTargets { depth: None, ..targets };
-    assert_eq!(pass.draw(&dome, &mut textures, &targets_without_depth), 0, "no depth buffer: no sky");
+    assert_eq!(pass.draw(&dome, &textures, &targets_without_depth), 0, "no depth buffer: no sky");
 }

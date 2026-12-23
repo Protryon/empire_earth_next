@@ -10,7 +10,7 @@ use super::sky_tests::{clear_depth, pixel};
 use super::targets::FrameTargets;
 use super::terrain::{Fog, TerrainSampler};
 use super::test_gpu;
-use super::textures::Textures;
+use super::textures::TextureLibrary;
 
 const IDENTITY: [[f32; 4]; 4] =
     [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
@@ -105,7 +105,7 @@ fn ground_shadow_blends_without_writing_depth_and_respects_depth_test() {
     clear_depth(&gpu, &depth_view, 1.0);
 
     let mut meshes = MeshTable::default();
-    let mut textures = Textures::default();
+    let textures = TextureLibrary::default();
     let mut pass = ModelPass::default();
     let quad = meshes.id(
         MeshKey { name: b"StaticShadow".to_vec(), vertices: 4, frames: 1, polygons: 2, ..Default::default() },
@@ -154,7 +154,7 @@ fn ground_shadow_blends_without_writing_depth_and_respects_depth_test() {
         alpha_mode: StageOp::Modulate,
         state: st,
     });
-    assert_eq!(pass.draw(&draws, TerrainSampler::default(), &mut meshes, &mut textures, &targets), 1);
+    assert_eq!(pass.draw(&draws, TerrainSampler::default(), &mut meshes, &textures, &targets), 1);
     let px = capture::read_texture(&gpu.device, &gpu.queue, &color).unwrap();
     let mid = pixel(&px, size.0, 16, 16);
     // 50% black over green 200 -> green ~100
@@ -196,7 +196,7 @@ fn ground_shadow_blends_without_writing_depth_and_respects_depth_test() {
         alpha_mode: StageOp::Modulate,
         state: opaque_st,
     });
-    assert_eq!(pass.draw(&behind, TerrainSampler::default(), &mut meshes, &mut textures, &targets), 1);
+    assert_eq!(pass.draw(&behind, TerrainSampler::default(), &mut meshes, &textures, &targets), 1);
     let px = capture::read_texture(&gpu.device, &gpu.queue, &color).unwrap();
     let mid = pixel(&px, size.0, 16, 16);
     // BGRA red = [0, 0, 255, 255]

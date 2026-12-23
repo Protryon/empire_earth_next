@@ -829,7 +829,7 @@ pub mod game {
                 return None;
             }
             let complex = if mode == TargetMode::List { rec::complex_handle_in(w, t) } else { t };
-            if (complex != 0 && cu_fwd_view::is_foundation_in(w, complex))
+            if (complex != 0 && cu_fwd_view::is_foundation_in(w, UnitHandle::from_u64(complex)))
                 || (mode == TargetMode::List && target.unit.mHitPoints <= 0)
             {
                 return None;
@@ -900,8 +900,12 @@ pub mod game {
             sim_world: &mut crate::World,
         ) -> bool {
             // Flight reachability may change the gate before the part test.
-            !cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(self.owner), unit, t, sim_world)
-                && self.read(|data| !uck_dispatch::part_left_out_in(data.0, Some(class), t), sim_world)
+            !cu_world::is_on_other_continent_than(
+                &mut cu_body::game::Game::for_owner(self.owner),
+                UnitHandle::from_u64(unit),
+                UnitHandle::from_u64(t),
+                sim_world,
+            ) && self.read(|data| !uck_dispatch::part_left_out_in(data.0, Some(class), t), sim_world)
         }
         fn can_convert(&mut self, unit: u64, t: u64, sim_world: &mut crate::World) -> bool {
             uu_body::game::can_priest_convert(self.owner, unit, t, sim_world)
@@ -909,14 +913,19 @@ pub mod game {
         fn ignored(&mut self, unit: u64, t: u64, check_location: bool, sim_world: &mut crate::World) -> bool {
             cu_small::is_target_ignored(
                 &mut cu_body::game::Game::for_owner(self.owner),
-                unit,
-                t,
+                UnitHandle::from_u64(unit),
+                UnitHandle::from_u64(t),
                 check_location,
                 sim_world,
             )
         }
         fn ignore(&mut self, unit: u64, t: u64, sim_world: &mut crate::World) {
-            cu_small::ignore_target(&mut cu_body::game::Game::for_owner(self.owner), unit, t, sim_world)
+            cu_small::ignore_target(
+                &mut cu_body::game::Game::for_owner(self.owner),
+                UnitHandle::from_u64(unit),
+                UnitHandle::from_u64(t),
+                sim_world,
+            )
         }
         fn retarget(&mut self, unit: u64, goal: Option<GoalId>, t: u64, sim_world: &mut crate::World) {
             uu_body::retarget_attack(&mut uu_body::game::Game::for_owner(self.owner), unit, goal, t, sim_world)

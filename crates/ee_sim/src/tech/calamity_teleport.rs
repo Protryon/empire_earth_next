@@ -2,6 +2,7 @@
 //! Its current complex unit is the object that leaves and reenters the map.
 
 use super::{calamity_class::ClassSnapshot, calamity_placement};
+use crate::ids::UnitHandle;
 use crate::units::{
     rec,
     step::{StepUnit, UnitStep},
@@ -21,7 +22,7 @@ pub(super) fn alive(world: &crate::World, caster: u64) -> bool {
 /// reason tints the unit, so only an airport change needs host work.
 struct Departure {
     key: crate::ids::UnitId,
-    airport: Option<(u64, i64)>,
+    airport: Option<(Option<UnitHandle>, i64)>,
 }
 
 impl Departure {
@@ -38,7 +39,7 @@ impl Departure {
     }
 }
 
-fn notify_airport(owner: &dyn GameWorld, change: (u64, i64), reason: i32, sim_world: &mut crate::World) {
+fn notify_airport(owner: &dyn GameWorld, change: (Option<UnitHandle>, i64), reason: i32, sim_world: &mut crate::World) {
     #[cfg(not(test))]
     crate::units::cu_misc::finish_disabled(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
@@ -59,7 +60,7 @@ fn visual(caster: u64, graphic_effect: u64) -> EffectRequest<'static> {
 
 pub(super) enum Launch {
     Started,
-    Airport { change: (u64, i64), caster: u64, graphic: u64 },
+    Airport { change: (Option<UnitHandle>, i64), caster: u64, graphic: u64 },
 }
 
 impl Launch {
@@ -85,7 +86,7 @@ impl Launch {
 /// when already disabled and read the fallback after any airport callback.
 pub(super) enum Hold {
     Missing,
-    Airport(crate::ids::UnitId, (u64, i64)),
+    Airport(crate::ids::UnitId, (Option<UnitHandle>, i64)),
     OffMap(u64),
 }
 
@@ -153,7 +154,11 @@ impl Arrival {
             Landing::Health => {
                 let unit = step.world.units().get(self.key)?;
                 let points = arrival_health(unit.unit.mHitPoints, self.share);
-                if let Some(ui) = crate::units::eu_body::set_points_in(step.world, step.handle, i64::from(points)) {
+                if let Some(ui) = crate::units::eu_body::set_points_in(
+                    step.world,
+                    crate::ids::UnitHandle::opt_u64(step.handle),
+                    i64::from(points),
+                ) {
                     self.phase = Landing::Enable;
                     return Some(ui);
                 }
@@ -234,7 +239,7 @@ pub(super) fn jump(
 }
 
 pub(super) fn stop(world: &mut crate::World, caster: u64) {
-    UnitStep::resolve(world, StepUnit::ComplexOf(caster)).enable(0);
+    UnitStep::resolve(world, StepUnit::ComplexOf(crate::ids::UnitHandle::from_u64(caster))).enable(0);
 }
 
 #[cfg(test)]

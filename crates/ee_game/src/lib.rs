@@ -179,6 +179,7 @@ pub mod fixture;
 pub mod game_log;
 pub mod iced_ui;
 pub mod mods;
+pub mod restart;
 // the computer player's engine per seat and the AI manifest (ee/EECPEngine.h)
 pub mod cp_engine;
 // port: the computer player menu (the LAN lobby's and Diplomacy's)
@@ -223,6 +224,7 @@ pub mod test_fixture;
 
 /// Run `ee-aoc` with process arguments (`argv`, including `argv[0]`).
 pub fn run_aoc(args: &[String]) -> i32 {
+    restart::remember_start();
     // the session's media (the model cache and the texture library), before any loader or the renderer reaches it
     static OWNER: std::sync::OnceLock<sim_world::WorldCell> = std::sync::OnceLock::new();
     let owner = OWNER.get_or_init(|| sim_world::WorldCell::new(graphics_owner::start()));

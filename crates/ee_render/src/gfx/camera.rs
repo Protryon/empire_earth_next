@@ -46,7 +46,7 @@ const ORTHO_HEIGHT: f32 = -40.0;
 const ORTHO_NEAR: f32 = -5.0;
 const ORTHO_FAR: f32 = -48.0;
 const ORTHO_SCALE: f32 = 0.008417938;
-/// The free camera mode (`mMode == 3`).
+/// The free camera mode (mode 3).
 pub const MODE_FREE: i32 = 3;
 
 /// The terrain under the camera (the C++ mesh of `gWorld.GetMap()`).
@@ -431,7 +431,7 @@ pub fn scroll_is_near(offset: Ge3DPoint) -> bool {
 }
 
 /// `Scroll`'s ground direction: the screen delta scaled by `scale` (the zoom + 0.5 as the scroll began), turned by
-/// the view (`mView`; a delta the view turns straight up or down is tried as (dx, 0, dy), then (0, dy, dx)),
+/// the view (`view`; a delta the view turns straight up or down is tried as (dx, 0, dy), then (0, dy, dx)),
 /// flattened and normalized, as long as the delta.
 pub fn scroll_direction(view: &GeTransformation, dx: f32, dy: f32, scale: f32) -> GeVector {
     let mut delta = GeVector::new(scale * dx, scale * dy, 0.0);

@@ -398,9 +398,8 @@ pub(crate) mod session {
     ///
     /// The options and players are filled before the server's threads start: a client connects as soon as the
     /// launch reaches it, and one seated into the defaults would lose its ready mark to `fill_players` (the host
-    /// then waits for a player who is already connected). The relay holds the clients until the host's own
-    /// connection request is in ([`ee_net::net::relay_host::admit_peers`]): that request clears the server's seats,
-    /// and a client seated before it is dropped at the start (an observer who cannot leave).
+    /// then waits for a player who is already connected). The host's own connection request is sent after this edit,
+    /// so on the LAN a client can be seated before the host.
     pub(crate) fn host_game(
         plan: &Plan,
         sim_world: &ee_sim::World,
@@ -427,8 +426,7 @@ pub(crate) mod session {
             return false;
         }
         net.local_input(Request::new(&plan.name).into_message(), 0xff).ok();
-        // the server forgets every client's seat at the host's own request: the clients' frames, held by the relay
-        // until now, come after it (nothing is held on the LAN)
+        // the clients' frames, held by the relay until now
         ee_net::net::relay_host::admit_peers();
         true
     }

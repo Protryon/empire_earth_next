@@ -25,7 +25,7 @@ pub(super) fn improve_cost(
     let tech = world.tech();
     let node = tech.tree_get(player.objects.mTechnologies?, world.technology_of(Some(player), class.unit_class()))?;
     let costs = tech.node_data(node)?.fields.mCosts;
-    if !tech.is_available(node) || tech.is_obsolete(node) {
+    if !world.tech_available(node) || tech.is_obsolete(node) {
         return None;
     }
     let upgrade = world.data.upgrade_by_addr(class.links().mImprovements.raw())?;

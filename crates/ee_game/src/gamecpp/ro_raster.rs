@@ -16,7 +16,7 @@ fn model_draw(g: &mut System, model: EeGfxModel, opacity: f32) {
     }
 }
 /// The main viewport as the frame set it and the orthographic view (what `GetScreenPoint` projects through).
-fn frame_view(media: &ee_render::media::GameMedia) -> (ee_render::geval::viewport::GeViewport, bool) {
+fn frame_view(media: &ee_render::media::GameMedia) -> (ee_sim::geom::viewport::GeViewport, bool) {
     (media.camera.frame.snapshot(), super::orthographic())
 }
 fn depth_range(g: &mut System, near: f32, far: f32) {

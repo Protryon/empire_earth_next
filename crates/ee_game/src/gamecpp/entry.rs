@@ -655,6 +655,8 @@ pub fn EECreateInstanceMutex() -> bool {
 pub(super) fn release_instance_mutex(_shutdown: bool) {
     #[cfg(all(windows, not(test)))]
     ee_game_platform::release_instance();
+    #[cfg(unix)]
+    ee_base::plat_core::message::release_instance();
     super::preferences::save_g_prefs();
 }
 

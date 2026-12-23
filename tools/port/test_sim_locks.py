@@ -53,20 +53,14 @@ class LockTests(unittest.TestCase):
                          [(1, 'ee_base::Shared')])
         self.assertEqual(self.lower(base, '#[cfg(test)] mod tests { use ee_base::Stream; }'), [])
 
-    def test_a_lower_type_must_be_listed_while_it_is_used(self):
-        rows = [(SRC + 'a.rs', 1, 'ee_base::Stream')]
-        check = sim['check_lower']
-        self.assertEqual(list(check(rows, {'ee_base::Stream'})), [])
-        self.assertIn('holds a lock', next(check(rows, set())))
-        self.assertIn('Remove it', next(check([], {'ee_base::Stream'})))
-
-    def test_the_allowance_must_match_what_is_left(self):
-        rows = [(SRC + 'a.rs', 1, 'Mutex'), (SRC + 'a.rs', 2, 'Mutex'), (SRC + 'b.rs', 1, 'RwLock')]
+    def test_none_is_allowed(self):
         check = sim['check']
-        self.assertEqual(list(check(rows, {'a.rs': 2, 'b.rs': 1})), [])
-        self.assertIn('a.rs: 2 lock names, 1 allowed', next(check(rows, {'a.rs': 1, 'b.rs': 1})))
-        self.assertIn('Lower its entry', next(check(rows, {'a.rs': 3, 'b.rs': 1})))
-        self.assertIn('c.rs: 0 lock names left of 1', next(check(rows, {'a.rs': 2, 'b.rs': 1, 'c.rs': 1})))
+        self.assertEqual(list(check([], [])), [])
+        rows = [(SRC + 'a.rs', 1, 'Mutex'), (SRC + 'a.rs', 2, 'Mutex')]
+        found = list(check(rows, [(SRC + 'b.rs', 3, 'ee_base::Stream')]))
+        self.assertEqual(len(found), 3)
+        self.assertIn('a.rs:2: Mutex', found[1])
+        self.assertIn('b.rs:3: ee_base::Stream holds a lock', found[2])
 
 
 if __name__ == '__main__':

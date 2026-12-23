@@ -186,9 +186,6 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn run_owed_ticks(&mut self, world: &mut crate::sim_world::ReleasedWorld<'_>) {
         self.ui.owner.physics().run_owed_ticks(world);
     }
-    fn post_physics_init(&mut self) {
-        self.c.physics_post_init(self.ui.owner);
-    }
     fn init_physics(&mut self, world: &mut World) {
         self.c.physics_init(world, self.ui.owner);
     }

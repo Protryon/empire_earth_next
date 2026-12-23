@@ -17,7 +17,7 @@ type Cpu = iced_tiny_skia::Renderer;
 
 const SIZE: Size = Size::new(1024.0, 768.0);
 
-fn sample_texts() -> Texts {
+pub(super) fn sample_texts() -> Texts {
     Texts {
         video_tab: "Video".into(),
         audio_tab: "Audio".into(),
@@ -104,12 +104,12 @@ fn sample_texts() -> Texts {
     }
 }
 
-fn screen() -> SettingsScreen {
+pub(super) fn screen() -> SettingsScreen {
     theme::load_test_fonts();
     SettingsScreen::new(Assets::synthetic(), sample_texts())
 }
 
-fn simulator(s: &SettingsScreen) -> Simulator<'_, Message, Theme, Cpu> {
+pub(super) fn simulator(s: &SettingsScreen) -> Simulator<'_, Message, Theme, Cpu> {
     Simulator::with_size(Settings::default(), SIZE, s.view::<Cpu>(SIZE))
 }
 
