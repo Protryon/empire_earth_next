@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+[Guard posts near the map edge](CLASSIC_GUARD_POSTS.md)
+could be missing tiles. Keep both random draws and use
+the town centre for a missing destination. In five paired
+incidents 3,410 invalid move attempts fell to zero and all
+five groups reached their new posts within 53 seconds.
+
 [Two spending limits](CLASSIC_TRAINING_LIMITS.md) each saved
 citizens just after an emergency purchase. The rule that
 required a stronger threat saved 43 in the early windows
