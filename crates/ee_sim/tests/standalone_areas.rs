@@ -123,6 +123,7 @@ fn session_after(serial: u32, graphic: Option<EffectRow>) -> (WorldStore, UnitId
         store.shared().graphic_effects.replace(vec![None, Some(row)]);
     }
     let areas = &store.shared().areas;
+    let handle = UnitHandle::from_u64(handle).unwrap();
     let effects = [EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, EE_AREA_EFFECT_HEALING].map(|kind| {
         let graphic = i32::from(kind == EE_AREA_EFFECT_HEALING);
         let template = areas.make_template(

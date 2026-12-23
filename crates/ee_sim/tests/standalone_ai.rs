@@ -3113,7 +3113,7 @@ fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published
             buyer.objects.mTechnologies = Some(tree);
             buyer.saved.mResourceCaps[3] = 50;
             buyer.computer_mut().unwrap().fields.mIsCheating = false;
-            (epoch.to_raw(), research.to_raw())
+            (Some(epoch), Some(research))
         });
         let wood = || store.inspect(|world| world.player(slot).unwrap().saved.mResourceCaps[3]);
         store.update(|sim_world| pay(store.as_ref(), player, epoch, 32, 1., sim_world));

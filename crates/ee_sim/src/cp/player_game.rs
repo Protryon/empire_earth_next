@@ -14,7 +14,7 @@
 #[cfg(not(test))]
 use crate::ai::trace_line::scope;
 use crate::cp::Selection;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
 
@@ -35,9 +35,8 @@ use super::placement::EeCpPlacementObj;
 use super::player_world as pw;
 use std::sync::Arc;
 
-fn is_node_epoch(world: &crate::World, node: u64) -> bool {
-    crate::ids::TechNodeId::from_raw(node)
-        .and_then(|n| world.tech().node_data(n))
+fn is_node_epoch(world: &crate::World, node: Option<TechNodeId>) -> bool {
+    node.and_then(|n| world.tech().node_data(n))
         .is_some_and(|d| (0..world.tech().epoch_count()).contains(&d.fields.mID))
 }
 
@@ -563,12 +562,12 @@ pub(crate) fn avoids_enemies_in(world: &crate::World, player: &crate::world::Pla
 
 /// Inputs to a player affordability check.
 pub struct AffordQuery {
-    pub node: u64,
+    pub node: Option<TechNodeId>,
     pub unit_type: i32,
     pub count: i32,
 }
 
-pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, node: u64) -> bool {
+pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, node: Option<TechNodeId>) -> bool {
     if player.objects.mTechnologies.is_none() || !is_node_epoch(world, node) {
         return false;
     }
@@ -1059,7 +1058,13 @@ pub(crate) fn improvement_scope(
 
 /// A payment cannot invoke a controller callback. Resolve the override,
 /// settle the ledger and account for the actual spending in one edit.
-pub(crate) fn pay_in(world: &mut crate::World, player: PlayerHandle, tech: u64, unit_type: i32, fraction: f32) {
+pub(crate) fn pay_in(
+    world: &mut crate::World,
+    player: PlayerHandle,
+    tech: Option<TechNodeId>,
+    unit_type: i32,
+    fraction: f32,
+) {
     let trace = if let Some(buyer) = world.player_by_handle(player).filter(|p| p.is_computer()) {
         let epoch = is_node_epoch(world, tech);
         let id = buyer.raw_id();
@@ -1077,9 +1082,9 @@ pub(crate) fn pay_in(world: &mut crate::World, player: PlayerHandle, tech: u64, 
     } else {
         None
     };
-    crate::units::player_econ::game::pay_in(world, player, tech, unit_type, fraction);
+    crate::units::player_econ::game::pay_in(world, player, tech.map_or(0, TechNodeId::to_raw), unit_type, fraction);
     let Some((payment, epoch)) = trace else { return };
-    let facts = crate::tech::tree_objects::from_handle(tech as i64)
+    let facts = tech
         .and_then(|id| world.tech().node_data(id))
         .map(|data| data.fields.mUnitClass)
         .filter(|&made| made > 0)

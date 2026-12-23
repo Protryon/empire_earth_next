@@ -938,7 +938,7 @@ fn restored_cloaking_expires_the_existing_area_without_repeating_start() {
     let (caster, variant) = session.store.update(|world| {
         let caster = world.units_mut().get_mut(session.ids[0]).unwrap();
         caster.complex.mCloaked = 1;
-        (caster.as_handle(), AreaVariant::capture(world, CLOAK_TEMPLATE))
+        (UnitHandle::from_u64(caster.as_handle()).unwrap(), AreaVariant::capture(world, CLOAK_TEMPLATE))
     });
     session.store.update(|sim_world| {
         session.store.shared().areas.install_generated(&session.store, caster, variant, sim_world).unwrap()

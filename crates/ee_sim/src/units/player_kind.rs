@@ -87,7 +87,7 @@ pub(super) fn debit_stock(world: &mut crate::World, player: PlayerHandle, index:
 pub fn pay(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
-    tech: u64,
+    tech: Option<crate::ids::TechNodeId>,
     unit_type: i32,
     fraction: f32,
     sim_world: &mut crate::World,

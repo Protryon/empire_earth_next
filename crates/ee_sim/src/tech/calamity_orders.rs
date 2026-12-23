@@ -5,7 +5,7 @@ use super::{
     calamity_class::{ClassSnapshot, Phase},
     calamity_update::kind,
 };
-use crate::ids::{CastHandle, PlayerHandle, UnitHandle};
+use crate::ids::{CastHandle, PlayerHandle, TechNodeId, UnitHandle};
 use crate::units::rec;
 use crate::world::{
     effects::{EffectHandle, EffectPlace, EffectRequest},
@@ -257,7 +257,7 @@ enum Special {
 struct Spell {
     target: UnitHandle,
     player: PlayerHandle,
-    node: u64,
+    node: Option<TechNodeId>,
     unit_type: i32,
 }
 
@@ -272,9 +272,13 @@ impl Spell {
         }
         #[cfg(test)]
         {
-            crate::units::player::AffordQuote { node: self.node, unit_class: self.unit_type, count: 1 }
-                .read(world, Some(self.player))
-                .1
+            crate::units::player::AffordQuote {
+                node: self.node.map_or(0, TechNodeId::to_raw),
+                unit_class: self.unit_type,
+                count: 1,
+            }
+            .read(world, Some(self.player))
+            .1
         }
     }
 
@@ -286,14 +290,9 @@ impl Spell {
         let (caster, class) = rec::unit_and_class_in(world, caster)?;
         let unit_type = class?.fields.mUnitType as i32;
         let player = world.player_key(caster.rts.mPlayer?)?;
-        let node = world
-            .player_by_handle(player)?
-            .objects
-            .mTechnologies
-            .and_then(|tree| {
-                world.tech().tree_get(tree, crate::tech_tree_ids::EETechTreeTechID::kTechConscriptionSpell as i32)
-            })
-            .map_or(0, |id| id.to_raw());
+        let node = world.player_by_handle(player)?.objects.mTechnologies.and_then(|tree| {
+            world.tech().tree_get(tree, crate::tech_tree_ids::EETechTreeTechID::kTechConscriptionSpell as i32)
+        });
         Some(Self { target, player, node, unit_type })
     }
 }
@@ -634,7 +633,7 @@ mod tests {
         world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 5;
         assert_eq!(
             Spell::resolve(&world, Some(caster), Some(part)),
-            Some(Spell { target, player: world.player_key(seat).unwrap(), node: node.to_raw(), unit_type: 91 })
+            Some(Spell { target, player: world.player_key(seat).unwrap(), node: Some(node), unit_type: 91 })
         );
         let order = |w: &crate::World| OrderPhase::Conscript.prepare(w, [Some(caster), Some(part)], [0.; 3]).0;
         world.player_mut(seat).unwrap().saved.mResourceCaps[3] = 14;

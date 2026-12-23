@@ -1441,7 +1441,8 @@ impl ProductionPolicy for PlayerEdit<'_> {
             .read(self.world, Some(self.player))
     }
     fn affordable(&mut self, node: u64, (unit_type, count): (i32, i32)) -> bool {
-        let query = crate::cp::player_game::AffordQuery { node, unit_type, count };
+        let query =
+            crate::cp::player_game::AffordQuery { node: crate::ids::TechNodeId::from_raw(node), unit_type, count };
         super::player_econ::game::Purchase { query, base: false }.read(self.world, Some(self.player))
     }
 }

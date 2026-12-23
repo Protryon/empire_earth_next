@@ -7,7 +7,7 @@ use super::civ_apply::{self, EeTechCivStats, LevelValue, PlayerChange, StatStep,
 use super::civ_file::Civilization;
 use super::civilization::cost_now;
 use super::nodes::{active_tree, BoundTree};
-use crate::ids::{PlayerHandle, PlayerId, TechNodeId};
+use crate::ids::{PlayerHandle, PlayerId, TechNodeId, UnitHandle};
 use crate::units::player_units::Roster;
 use crate::units::uu_body::HealthUpgrade;
 use crate::world::game_hooks::GameWorld;
@@ -421,12 +421,12 @@ impl<'a> CivilizationEdit<'a> {
         Some(PreparedUpgrade::snapshot(self.world, self.player, target.unwrap_or(id as i32), upgrade))
     }
 
-    fn add_media(self, handle: usize) {
+    fn add_media(self, media: usize) {
         use crate::units::player_lists::PlayerList;
         let Some(player) = self.world.player_by_handle_mut(self.player) else { return };
         // Media entries do not retain unit or patrol references.
         let lists = player.lists.as_deref_mut().expect("live player lists");
-        lists.add(&mut Vec::new(), PlayerList::Media, handle as u64);
+        lists.add(&mut Vec::new(), PlayerList::Media, media as u64);
     }
 
     /// Advance until a callback. Each step observes the previous write,
@@ -511,28 +511,26 @@ impl<'a> CivilizationEdit<'a> {
 /// Resolve the player slot just once, then follow the live successor of
 /// the last match. A sight callback can change that link.
 struct SightWalk {
-    player: usize,
+    slot: usize,
     kind: u32,
-    previous: Option<u64>,
+    previous: Option<UnitHandle>,
 }
 
 impl SightWalk {
-    fn next(&mut self, world: &crate::World) -> Option<u64> {
+    fn next(&mut self, world: &crate::World) -> Option<UnitHandle> {
         let mut handle = match self.previous {
-            None => {
-                crate::units::player::with_player_in(world, resolve_player(world, Roster::Slot(self.player)), |p| {
-                    p.objects.mFirstUnit.raw() as u64
-                })?
-            }
-            Some(previous) => world.units().handle_of_opt(world.units().get_by_handle(previous)?.rts.mNext),
+            None => crate::units::player::with_player_in(world, resolve_player(world, Roster::Slot(self.slot)), |p| {
+                UnitHandle::from_raw(p.objects.mFirstUnit.raw())
+            })?,
+            Some(previous) => world.units().get_by_handle(previous)?.rts.mNext.and_then(|id| world.units().key_of(id)),
         };
         while let Some(row) = world.units().get_by_handle(handle) {
             let kind = row.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mUnitType);
             if kind == self.kind {
-                self.previous = Some(handle);
-                return Some(handle);
+                self.previous = handle;
+                return handle;
             }
-            handle = world.units().handle_of_opt(row.rts.mNext);
+            handle = row.rts.mNext.and_then(|id| world.units().key_of(id));
         }
         None
     }
@@ -593,10 +591,11 @@ impl CivHost for Session<'_> {
         }
     }
     fn sight(&mut self, player: i32, unit: i64, enabled: bool, sim_world: &mut crate::World) {
-        let mut walk = SightWalk { player: player as usize, kind: unit as u32, previous: None };
+        let mut walk = SightWalk { slot: player as usize, kind: unit as u32, previous: None };
         while let Some((sight, at)) = (|world: &crate::World| {
             while let Some(current) = walk.next(world) {
-                if let Some(prepared) = crate::units::sight_host::PreparedSight::complex(world, current, None) {
+                if let Some(prepared) = crate::units::sight_host::PreparedSight::complex(world, current.raw_u64(), None)
+                {
                     return Some(prepared);
                 }
             }
@@ -1126,30 +1125,30 @@ mod tests {
             w.unit_classes_mut().insert(class_id, class);
             let mut matching = Box::new(Unit::new(false));
             matching.unit.mUnitClass = Some(class_id);
-            let (id, target) = w.units_mut().insert(matching, false);
+            let (id, target) = w.units_mut().insert_unit(matching, false);
             let mut other = Box::new(Unit::new(false));
             other.rts.mNext = Some(id);
-            let (_, head) = w.units_mut().insert(other, false);
+            let (_, head) = w.units_mut().insert_unit(other, false);
             w.player_by_handle_mut(player).unwrap().objects.mFirstUnit =
-                crate::units::player_objects::UnitPtrHandle::from_raw(head as usize);
+                crate::units::player_objects::UnitPtrHandle::from_raw(head.raw());
             target
         });
         let session = Session { owner };
         let mut visited = Vec::new();
-        let mut appended = 0;
-        let mut walk = SightWalk { player: 2, kind: 7, previous: None };
+        let mut appended = None;
+        let mut walk = SightWalk { slot: 2, kind: 7, previous: None };
         while let Some(u) = owner.inspect(|world| walk.next(world)) {
             visited.push((session.owner.update(|sim_world| session.player(2, sim_world)), u));
             if u == expected {
-                appended = owner.update(|w| {
+                appended = Some(owner.update(|w| {
                     let mut added = Box::new(Unit::new(false));
                     added.unit.mUnitClass = Some(ClassId::new(1));
-                    let (id, unit) = w.units_mut().insert(added, false);
+                    let (id, unit) = w.units_mut().insert_unit(added, false);
                     w.units_mut().get_by_handle_mut(u).unwrap().rts.mNext = Some(id);
                     unit
-                });
+                }));
             }
         }
-        assert_eq!(visited, [(Some(player), expected), (Some(player), appended)]);
+        assert_eq!(visited, [(Some(player), expected), (Some(player), appended.unwrap())]);
     }
 }

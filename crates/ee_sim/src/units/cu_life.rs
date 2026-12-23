@@ -882,7 +882,9 @@ impl ResetStage {
                         Some(Affecting) => 2,
                     };
                     for &list in &[Generated, Affecting][start..] {
-                        if let Some(links) = AreaLinks::clear_unit(step.world, unit, list) {
+                        let links = crate::ids::UnitHandle::from_u64(unit)
+                            .and_then(|unit| AreaLinks::clear_unit(step.world, unit, list));
+                        if let Some(links) = links {
                             return Some(ResetBoundary::Release(list, links));
                         }
                     }

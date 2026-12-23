@@ -640,7 +640,8 @@ impl ProductionQueue {
         use super::player_units::HeroTotal;
         use crate::cp::player_game::AffordQuery;
         let offer = super::tech_cases::ResearchOffer(technology).resolve(step.world, unit);
-        let query = AffordQuery { node: offer.node, unit_type: offer.kind, count: 1 };
+        let node = crate::ids::TechNodeId::from_raw(offer.node);
+        let query = AffordQuery { node, unit_type: offer.kind, count: 1 };
         let purchase = Purchase { query, base: false };
         if offer.player == 0 || !purchase.read(step.world, crate::ids::PlayerHandle::from_u64(offer.player)) {
             return None;
@@ -662,7 +663,7 @@ impl ProductionQueue {
         let notice = ProductionNotice::new();
         HeroSlot::Reserve.apply_node(&mut step, offer.node);
         if let Some(player) = crate::ids::PlayerHandle::from_u64(offer.player) {
-            crate::cp::player_game::pay_in(step.world, player, offer.node, offer.kind, 1.);
+            crate::cp::player_game::pay_in(step.world, player, node, offer.kind, 1.);
         }
         let node = super::tech_cases::nd(offer.node).expect("live node");
         finish_paid_research(step.world, node).then_some(notice)

@@ -3461,7 +3461,7 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             .map(|node| {
                 let player = world.player_by_handle(g.me_handle.0).expect("wall builder");
                 let query = crate::cp::player_game::AffordQuery {
-                    node: node.to_raw(),
+                    node: Some(node),
                     unit_type: ee_data::known::unit::CITIZEN as _,
                     count: 1,
                 };

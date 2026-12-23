@@ -8,7 +8,7 @@
 
 use super::cu_transition::{Pause, UnitTransition};
 use crate::astar::cm_query::PathRegion;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
 use crate::tech::area_records::AreaLinks;
 use crate::units::cu_body::*;
@@ -955,7 +955,9 @@ impl EffectWork {
         match self {
             Self::Release(links) => links.release(owner, sim_world),
             Self::Install(unit, template) => {
-                template.records.install_generated(owner, unit, template.variant, sim_world);
+                if let Some(unit) = UnitHandle::from_u64(unit) {
+                    template.records.install_generated(owner, unit, template.variant, sim_world);
+                }
             }
         }
     }
@@ -981,7 +983,8 @@ impl UnitEffects {
     pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<EffectWork> {
         use super::step::UnitStep;
         if matches!(self.phase, EffectPhase::Strongest) {
-            if let Some((links, kept)) = AreaLinks::select(world, self.unit) {
+            if let Some((links, kept)) = UnitHandle::from_u64(self.unit).and_then(|unit| AreaLinks::select(world, unit))
+            {
                 self.phase = EffectPhase::Replace(kept);
                 return Some(EffectWork::Release(links));
             }
@@ -996,7 +999,8 @@ impl UnitEffects {
         }
         while let Some((&list, rest)) = self.lists.split_first() {
             self.lists = rest;
-            if let Some(links) = AreaLinks::clear_unit(world, self.unit, list) {
+            let links = UnitHandle::from_u64(self.unit).and_then(|unit| AreaLinks::clear_unit(world, unit, list));
+            if let Some(links) = links {
                 self.released = Some(list);
                 return Some(EffectWork::Release(links));
             }
