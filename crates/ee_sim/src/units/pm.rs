@@ -3225,7 +3225,7 @@ impl StepOrigin {
 #[cfg(not(test))]
 enum PhysicsStep {
     First(Kind),
-    Class(Option<UnitClassHandle>),
+    Class(Kind, StepInputs),
     Collapse { origin: StepOrigin, part: Option<super::pm_ground::FallenPart> },
     Flight { origin: StepOrigin, resume: super::pm_flight::FlightResume },
     After { origin: StepOrigin, tick: EeUnitsPmTick, roll: bool },
@@ -3248,10 +3248,7 @@ impl PhysicsStep {
         let mut step = super::step::UnitStep::for_tick(world, unit);
         let (kind, input) = match self {
             Self::First(kind) => (kind, None),
-            Self::Class(class) => {
-                let (kind, input) = StepInputs::for_class(step.world, class, step.unit())?;
-                (kind, Some(input))
-            }
+            Self::Class(kind, input) => (kind, Some(input)),
             Self::Collapse { origin, part } => {
                 if let Some(next) = part?.commit(step.world) {
                     return Some(ControlFlow::Continue((StepStart::Collapse(next), origin)));
@@ -3395,5 +3392,12 @@ pub(crate) fn step_of_class_in(
     unit: impl Into<UnitRef>,
     sim_world: &mut crate::World,
 ) {
-    PhysicsStep::Class(class).run(owner, unit.into(), sim_world);
+    let unit = unit.into();
+    // Most units stand still and touch nothing. They end here, before the full step sets itself up.
+    let step = StepInputs::for_class(sim_world, class, unit)
+        .filter(|(kind, input)| input.work(*kind) != ModelWork::Done || sim_world.shared.recording.active());
+    match step {
+        Some((kind, input)) => PhysicsStep::Class(kind, input).run(owner, unit, sim_world),
+        None => owner.flush_outputs_in(sim_world),
+    }
 }
