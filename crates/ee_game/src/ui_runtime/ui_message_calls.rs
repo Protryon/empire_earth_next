@@ -3,6 +3,7 @@
 use crate::civilization::CivSource;
 use crate::hud::main_form::HudUpdate;
 use crate::iced_ui;
+use crate::input::mouse_modes::MouseMode;
 use crate::menu::chat_log::ChatLogEntry;
 use crate::menu::dialog::request::Answer;
 use crate::ui_host::game_cpp::Cpp;
@@ -129,6 +130,38 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     }
     fn push_form(&mut self, form: Option<FormKey>, world: &mut World) {
         world_stack::push(form, world);
+    }
+    fn show_main_screen(&mut self, game: bool, world: &mut World) {
+        let form = if game { ui_objects::main_game_form() } else { ui_objects::editor_form() };
+        iced_ui::swap_toolkit_form(form, world);
+        if game {
+            self.0.ui.owner.ui.blinking.set(false, false);
+            self.set_hud_mode(MouseMode::Cinematic, None, world);
+        }
+    }
+    fn set_hud_mode(&mut self, mode: MouseMode, cursor_locked: Option<bool>, world: &mut World) {
+        let form = ui_objects::main_game_form();
+        #[cfg(not(test))]
+        crate::hud::main_form_ffi::set_ui_state_of(form, mode, world);
+        #[cfg(test)]
+        let _ = (mode, world);
+        if let Some(locked) = cursor_locked {
+            crate::hud::main_form_fields::with_fields(form, |r| r.mIsCursorLocked = locked);
+        }
+    }
+    fn show_selection(&mut self, world: &mut World) {
+        let Some(panel) = crate::hud::main_form_fields::main_group_key(ui_objects::main_game_form()) else { return };
+        #[cfg(not(test))]
+        crate::hud::main_group_ffi::show_selected_commands(panel, world);
+        #[cfg(test)]
+        let _ = world;
+        crate::hud::main_form_fields::with_group(panel, |g| g.fields.mReset.set(true));
+    }
+    fn bind_dock(&mut self, dock: Option<i32>) {
+        #[cfg(not(test))]
+        crate::input::hud_shortcuts::live::dock(dock);
+        #[cfg(test)]
+        let _ = dock;
     }
     fn pop(&mut self, world: &mut World) {
         iced_ui::close_top(world);

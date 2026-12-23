@@ -64,6 +64,10 @@ pub(crate) enum Op {
     PushId = 81,
     VisibleId = 82,
     StatusValueId = 83,
+    MainScreen = 84,
+    HudMode = 85,
+    ShowSelection = 86,
+    BindDock = 87,
 }
 
 /// A host that knows the calls by the records' numbers.
@@ -146,6 +150,18 @@ impl<R: RecordHost> MessageHost for R {
     }
     fn push_form(&mut self, form: Option<FormKey>, _: &mut World) {
         self.ask(Op::Push, &[word(form)]);
+    }
+    fn show_main_screen(&mut self, game: bool, _: &mut World) {
+        self.ask(Op::MainScreen, &[game.into()]);
+    }
+    fn set_hud_mode(&mut self, mode: MouseMode, cursor_locked: Option<bool>, _: &mut World) {
+        self.ask(Op::HudMode, &[mode as i64, cursor_locked.map_or(-1, i64::from)]);
+    }
+    fn show_selection(&mut self, _: &mut World) {
+        self.ask(Op::ShowSelection, &[]);
+    }
+    fn bind_dock(&mut self, dock: Option<i32>) {
+        self.ask(Op::BindDock, &[dock.map_or(-1, i64::from)]);
     }
     fn pop(&mut self, _: &mut World) {
         self.ask(Op::Pop, &[]);
@@ -605,6 +621,26 @@ fn a_model_backed_screens_request_runs_as_the_form_messages_did() {
             (Op::Resume, 0),
         ]
     );
+}
+
+#[test]
+fn the_loaded_map_takes_the_screen_without_waking_the_graphics() {
+    let sim_world = &mut ee_sim::World::new();
+    let mut h = Log::default();
+    handle_signal(&mut h, UiSignal::ShowMainScreen { game: true }, sim_world);
+    assert_eq!(h.0, [(Op::Lock, 0, 0, 0), (Op::MainScreen, 1, 0, 0), (Op::Unlock, 0, 0, 0)]);
+}
+
+#[test]
+fn a_mode_for_the_hud_needs_a_hud() {
+    let sim_world = &mut ee_sim::World::new();
+    let signal = || UiSignal::HudMode { mode: MouseMode::Normal, cursor_locked: Some(false) };
+    let mut without = Log(Vec::new(), vec![1, 0]);
+    handle_signal(&mut without, signal(), sim_world);
+    assert_eq!(without.0.len(), 2, "only the questions");
+    let mut with = Log(Vec::new(), vec![1, 1]);
+    handle_signal(&mut with, signal(), sim_world);
+    assert_eq!(with.0[2..], [(Op::Lock, 0, 0, 0), (Op::HudMode, 0, 0, 0), (Op::Unlock, 0, 0, 0)]);
 }
 
 /// The loop takes these itself, with the World released.

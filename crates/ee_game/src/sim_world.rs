@@ -1218,11 +1218,7 @@ impl WorldCell {
                     );
                 }
                 Output::ShowEpochName => crate::tech_tree::host::show_epoch_name(),
-                Output::RefreshGroup => {
-                    if crate::ui_runtime::ui_objects::main_game_form().is_some() {
-                        crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
-                    }
-                }
+                Output::RefreshGroup => crate::ui_runtime::ui_objects::UiSignal::RefreshGroup.post(),
                 Output::WonderStarted { player, name_id } => {
                     crate::gamecpp::unit_ai_host::wonder_started_chat(&player, name_id)
                 }

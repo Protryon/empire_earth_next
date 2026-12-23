@@ -65,6 +65,8 @@ pub struct UiRegistration {
     group: RwLock<Weak<PanelReset>>,
     /// The percentage of the running load that was told last.
     load_percent: AtomicU32,
+    /// What blinks on the HUD, saved with the game.
+    pub(crate) blinking: Blinking,
     /// The volumes from before the game window was minimised.
     pub(crate) window: WindowState,
     /// TEST ONLY: the simulation driver answers the scenario dialogs, so none is shown.
@@ -85,6 +87,33 @@ impl PanelReset {
 
     pub fn pending(&self) -> bool {
         self.0.load(Ordering::Acquire)
+    }
+}
+
+/// The information text and the civilization builder's button blink until the player answers them.
+#[derive(Debug, Default)]
+pub(crate) struct Blinking {
+    info: AtomicBool,
+    button: AtomicBool,
+}
+
+impl Blinking {
+    /// Whether the information blinks, and whether the button does.
+    pub(crate) fn get(&self) -> (bool, bool) {
+        (self.info.load(Ordering::Relaxed), self.button.load(Ordering::Relaxed))
+    }
+
+    pub(crate) fn set_info(&self, blinking: bool) {
+        self.info.store(blinking, Ordering::Relaxed);
+    }
+
+    pub(crate) fn set_button(&self, blinking: bool) {
+        self.button.store(blinking, Ordering::Relaxed);
+    }
+
+    pub(crate) fn set(&self, info: bool, button: bool) {
+        self.info.store(info, Ordering::Relaxed);
+        self.button.store(button, Ordering::Relaxed);
     }
 }
 

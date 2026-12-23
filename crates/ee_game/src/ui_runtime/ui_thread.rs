@@ -4,6 +4,7 @@
 //! It is decisions over host calls ([`MessageHost`]): the forms, the graphics thread, the locks and the thread object
 //! are asked in the original's order, as often as the original asked them. The live host is in `ui_message_calls.rs`.
 
+use crate::input::mouse_modes::MouseMode;
 use crate::menu::chat_log::ChatLogEntry;
 use crate::menu::dialog::request::Answer;
 use crate::ui_runtime::game_event::UiEvent;
@@ -67,6 +68,11 @@ pub(crate) trait MessageHost {
     fn run_screen_request(&mut self, world: &mut World);
     fn swap_form(&mut self, form: Option<FormKey>, world: &mut World);
     fn push_form(&mut self, form: Option<FormKey>, world: &mut World);
+    /// The HUD (`game`) or the editor in the loading screen's place.
+    fn show_main_screen(&mut self, game: bool, world: &mut World);
+    fn set_hud_mode(&mut self, mode: MouseMode, cursor_locked: Option<bool>, world: &mut World);
+    fn show_selection(&mut self, world: &mut World);
+    fn bind_dock(&mut self, dock: Option<i32>);
     /// Close the top screen.
     fn pop(&mut self, world: &mut World);
     fn pop_to(&mut self, form: FormKey, world: &mut World);
@@ -217,6 +223,19 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         }
         UiSignal::OpenForm(form) => paused_ui_read(h, |h| h.swap_form(form, world)),
         UiSignal::PushForm(form) => paused_ui_read(h, |h| h.push_form(form, world)),
+        // The graphics thread is paused already, and stays so until every player has loaded.
+        UiSignal::ShowMainScreen { game } => locked(h, &[UiLock::Frame], |h| h.show_main_screen(game, world)),
+        UiSignal::HudMode { mode, cursor_locked } => {
+            if has_main(h) {
+                locked(h, &[UiLock::Frame], |h| h.set_hud_mode(mode, cursor_locked, world));
+            }
+        }
+        UiSignal::SelectionRecalled => {
+            if has_main(h) {
+                locked(h, &[UiLock::Frame], |h| h.show_selection(world));
+            }
+        }
+        UiSignal::DockShortcut(dock) => h.bind_dock(dock),
         UiSignal::CloseForm(form) => paused_ui_read(h, |h| match form {
             None => h.pop(world),
             Some(form) => h.pop_to(form, world),

@@ -3,7 +3,9 @@
 //! Session decisions and message order live in ee_sim::netmsg::session.
 
 use crate::app::game_options::EeAppOptionsPlayerFields;
+use crate::input::mouse_modes::MouseMode;
 use crate::ui_runtime::game_event::UiEvent;
+use crate::ui_runtime::ui_objects::UiSignal;
 
 use ee_sim::ids::PlayerHandle;
 use ee_sim::netmsg::session::*;
@@ -548,7 +550,7 @@ impl SessHost for session_objs::Frame {
         while !physics.worker().rts.timer_running() {
             ee_base::plat_core::time::sleep(1);
         }
-        super::msg_direct::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Normal, sim_world);
+        UiSignal::HudMode { mode: MouseMode::Normal, cursor_locked: None }.post();
     }
 
     fn lobby_player(&mut self, slot: i64) {

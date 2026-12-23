@@ -36,6 +36,9 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     fn write(&mut self, write: impl FnOnce(&mut EeScreensMainFormFields)) {
         self.rec.with_fields(write);
     }
+    fn blinking(&self) -> Option<&'static crate::ui_runtime::ui_posts::Blinking> {
+        self.rec.owner.map(|owner| &owner.ui.blinking)
+    }
     fn targets<'b>(&'b self, world: &'b World) -> Targets<'b, 'scope> {
         Targets { call: self.rec, world }
     }
@@ -174,16 +177,16 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.write(|r| r.mIsCursorLocked = locked);
     }
     fn info_blinking(&mut self) -> bool {
-        self.read(|r| r.mInfoBlinking)
+        self.blinking().is_some_and(|blinking| blinking.get().0)
     }
     fn set_info_blinking(&mut self, blinking: bool) {
-        self.write(|r| r.mInfoBlinking = blinking);
+        self.blinking().inspect(|flags| flags.set_info(blinking));
     }
     fn button_blinking(&mut self) -> bool {
-        self.read(|r| r.mIsButtonBlinking)
+        self.blinking().is_some_and(|blinking| blinking.get().1)
     }
     fn set_button_blinking(&mut self, blinking: bool) {
-        self.write(|r| r.mIsButtonBlinking = blinking);
+        self.blinking().inspect(|flags| flags.set_button(blinking));
     }
     fn set_tooltip_shadow(&mut self, shadow: bool) {
         self.c.mf_set_tooltip_shadow(self.rec, shadow);

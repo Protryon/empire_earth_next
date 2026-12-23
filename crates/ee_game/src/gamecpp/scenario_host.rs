@@ -168,16 +168,9 @@ pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World
         }
         CinematicCue::EnterControls | CinematicCue::RestoreControls => {
             let entering = matches!(cue, CinematicCue::EnterControls);
-            crate::hud::main_form_ffi::set_ui_state_of(
-                crate::ui_runtime::ui_objects::main_game_form(),
-                if entering {
-                    crate::input::mouse_modes::MouseMode::Cinematic
-                } else {
-                    crate::input::mouse_modes::MouseMode::Normal
-                },
-                sim_world,
-            );
-            crate::gamecpp::records::with_main_form(|r| r.mIsCursorLocked = entering);
+            use crate::input::mouse_modes::MouseMode;
+            let mode = if entering { MouseMode::Cinematic } else { MouseMode::Normal };
+            crate::ui_runtime::ui_objects::UiSignal::HudMode { mode, cursor_locked: Some(entering) }.post();
             crate::rts::mouse::set_pointer(if entering { PointerShape::Hidden } else { PointerShape::Normal });
             if !entering {
                 let x = (window_size(false) / 2) as f32;

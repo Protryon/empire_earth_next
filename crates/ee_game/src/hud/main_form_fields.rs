@@ -206,8 +206,6 @@ pub struct EeScreensMainFormFields {
     pub mRefreshGroup: bool,
     pub mB5F0: bool,
     pub mB5F1: bool,
-    pub mInfoBlinking: bool,
-    pub mIsButtonBlinking: bool,
 }
 
 /// Actions owned by the HUD's UI thread.

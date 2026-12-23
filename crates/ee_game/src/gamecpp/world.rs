@@ -1047,10 +1047,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
             let world = &mut *sim_world;
             restrictions.advance(world)
         } {
-            #[cfg(not(test))]
-            crate::input::hud_shortcuts::live::dock(dock);
-            #[cfg(test)]
-            let _ = dock;
+            crate::ui_runtime::ui_objects::UiSignal::DockShortcut(dock).post();
         }
         if sim_world.staged_game.fields.mIsLoadedGame
             && (super::records::player_rts(pl, sim_world).mPlayerID as i64)

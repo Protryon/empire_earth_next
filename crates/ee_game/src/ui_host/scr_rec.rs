@@ -163,7 +163,7 @@ pub(crate) fn mark_hidden_moved(sim_world: &ee_sim::World) {
 // ---- the main game form's flags
 
 pub(crate) fn sci_set_info_blinking(form: Option<FormKey>, blinking: bool) {
-    crate::hud::main_form_fields::with_fields(form, |r| r.mInfoBlinking = blinking);
+    crate::hud::main_form_fields::with_registered_fields(form, |_, owner, _| owner.ui.blinking.set_info(blinking));
 }
 
 // ---- the lead unit's (ee_sim's), called directly (LLE/UI round 4, fork D)

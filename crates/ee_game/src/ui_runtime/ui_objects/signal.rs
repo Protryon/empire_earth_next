@@ -1,5 +1,6 @@
 use super::{EeScreensUserInterfaceFields, FormKey, QueuedDialog};
 use crate::gamecpp::game_actions_cpp_host::GameAction;
+use crate::input::mouse_modes::MouseMode;
 use crate::menu::chat_log::ChatLogEntry;
 use crate::menu::dialog::request::Answer;
 use crate::ui_runtime::game_event::UiEvent;
@@ -31,6 +32,19 @@ pub(crate) enum UiSignal {
     Restart,
     OpenForm(Option<FormKey>),
     PushForm(Option<FormKey>),
+    /// The map is loaded: the HUD, or the editor, takes the loading screen's place.
+    ShowMainScreen {
+        game: bool,
+    },
+    /// The simulation set the HUD's mode, and the cursor locked or free.
+    HudMode {
+        mode: MouseMode,
+        cursor_locked: Option<bool>,
+    },
+    /// The player's own hot key chose another selection: its commands are shown.
+    SelectionRecalled,
+    /// The local player's dock, for its hot key (`None`: no dock on this map).
+    DockShortcut(Option<i32>),
     /// Close the top form, or every form over this one.
     CloseForm(Option<FormKey>),
     /// `SwitchToForm` or `OpenForm` of a model-backed screen (`iced_ui::nav`): it has no form to name, so the request
