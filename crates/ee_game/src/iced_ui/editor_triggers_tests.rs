@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
+use crate::editor::editor_groups::EditorPage;
 use ee_iced::Rgba;
 use iced_core::{Font, Pixels, Point, Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -631,7 +632,7 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
     assert_eq!(screen.snapshot().trigger_effects.len(), 1);
 
     // Back to editor & Hide UI toggle
-    assert_eq!(screen.update(Message::BackToEditor), vec![Action::Toolbar(ToolbarCommand::Tab(0))]);
+    assert_eq!(screen.update(Message::BackToEditor), vec![Action::Toolbar(ToolbarCommand::Tab(EditorPage::Map))]);
     assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::Toolbar(ToolbarCommand::TogglePanels)]);
     assert!(screen.snapshot().ui_hidden);
     assert_eq!(screen.update(Message::ToggleHideUi), vec![Action::Toolbar(ToolbarCommand::TogglePanels)]);

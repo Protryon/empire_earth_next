@@ -7,7 +7,7 @@ mod checkpoint;
 mod native_projectiles;
 
 use super::{tracer::Projectile, EffectAction, EffectKey, EffectStore, EffectTick, EffectUpdate};
-use crate::ids::UnitId;
+use crate::ids::{UnitHandle, UnitId};
 use crate::units::{step::UnitStep, FinalRelease};
 use crate::world::{
     effects::{AreaIcon, EffectHandle, EffectPlace, EffectRequest},
@@ -177,7 +177,7 @@ impl Projectiles {
             if let Some(target) = &mut held.target {
                 transfer(target);
             }
-            if let Some(icon) = self.store.icons.get_mut(&key) {
+            if let Some(icon) = self.store.list.get_mut(&key).and_then(|l| l.icon.as_mut()) {
                 icon.attachment = Some(held.attachment);
             } else {
                 self.store.rebind_projectile(key, Some(held.attachment), held.target);
@@ -300,7 +300,7 @@ impl crate::World {
         }
         let Some(projectile) = Projectile::from_request(self, request) else { return };
         let (attachment, target) = match request.place {
-            EffectPlace::BetweenUnits { from, to } if projectile.is_beam() => (from, Some(to)),
+            EffectPlace::BetweenUnits { from, to } if projectile.is_beam() => (from, to),
             EffectPlace::BetweenUnits { to, .. } => (to, None),
             EffectPlace::UnitToPoint { unit, .. } => (unit, None),
             _ => unreachable!(),
@@ -309,28 +309,28 @@ impl crate::World {
     }
 
     pub(crate) fn attach_offline_icon(&mut self, icon: AreaIcon) {
-        if self.offline_projectiles.is_none() || self.units().handle_of(icon.source) != Some(icon.unit) {
+        if self.offline_projectiles.is_none() || self.units().key_of(icon.source) != Some(icon.unit) {
             return;
         }
-        self.hold_effect(icon.graphic_effect, icon.unit, None, icon.reserved, None, Binding::default());
+        self.hold_effect(icon.graphic_effect, Some(icon.unit), None, icon.reserved, None, Binding::default());
     }
 
     fn hold_effect(
         &mut self,
         graphic_effect: GraphicEffectId,
-        attachment: u64,
-        target: Option<u64>,
+        attachment: Option<UnitHandle>,
+        target: Option<UnitHandle>,
         reserved: Option<EffectHandle>,
         flight: Option<Projectile>,
         binding: Binding,
     ) {
-        let mut retain = |handle| {
+        let mut retain = |handle: Option<UnitHandle>| {
             let id = self.units().id_of_handle(handle).expect("admitted unit");
             self.units_mut().add_holder(id).expect("held generation");
             id
         };
         let attachment = retain(attachment);
-        let target = target.map(retain);
+        let target = target.map(|target| retain(Some(target)));
         let session = self.offline_projectiles.as_mut().unwrap();
         session.admit(
             Holders { handle: 0, binding, attachment, target, graphic: graphic_effect, released_once: false },

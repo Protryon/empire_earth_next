@@ -1,0 +1,7 @@
+seed,seat,policy,from_ms,through_ms,views,no_land_copper_on,exposed,blocked_steps,blocked_empty,first_block,orders,copper,later,first_order,last_order,food,wood,stone,gold,iron,classes
+997,1,control,2700232,9000017,206,11,4,0,0,,0,0,0,,,0,0,0,0,0,
+997,1,lastpay,2700232,9000017,206,11,4,0,0,,0,0,0,,,0,0,0,0,0,
+997,1,lastpush,2700232,9000017,206,11,4,0,0,,0,0,0,,,0,0,0,0,0,
+997,1,control,2700232,8100044,178,11,4,0,0,,0,0,0,,,0,0,0,0,0,
+997,1,keeppay,2700232,8100044,178,54,52,493,157,5452622,8,0,8,5452622,6034364,360,80,0,420,0,cav03_horseman=6/inf04_javelin=2
+997,1,keeppush,2700232,9000017,206,57,57,8,0,5452622,8,0,8,5452622,5534702,330,0,0,180,150,cav03_horseman=3/inf04_short_sword=5

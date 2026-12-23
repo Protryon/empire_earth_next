@@ -35,8 +35,9 @@ mods:
 - A mod's settings are in `Mods/<folder>.ini`, as in OpenEE64, with one difference: every changed setting needs a
   restart here, not only those with `Startup = 1`, as a mod's script runs only when the game starts.
 - Every player of a multiplayer game needs the same simulation mods: a sum of them and of the tables they changed is in
-  the join check (`BuildIdentity`, `Identity.mods`). Cosmetic mods may differ, except for their models: the simulation
-  reads a model's size and tag points, so every mod's models are in the sum.
+  the join check (`BuildIdentity`, `Identity.mods`), and a player it refuses is told that the mods differ. Cosmetic mods
+  may differ, except for their models: the simulation reads a model's size and tag points, so every mod's models are in
+  the sum.
 - A saved game or a scenario holds the ids of its units, technologies and epochs, and the mods it was made with. It
   loads only where each id has the same number (`ee_data::saved_rows`); else the game names the mods it lacks.
 - An epoch a mod adds plays as the one before it in every rule of the code and the computer players that names an epoch

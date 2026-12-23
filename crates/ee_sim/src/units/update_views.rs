@@ -561,7 +561,7 @@ mod tests {
 
     #[test]
     fn two_owners_commit_stats_and_ready_stores_without_cross_world_bleed() {
-        use crate::ids::{ClassId, StatsHandle};
+        use crate::ids::ClassId;
         use crate::world::game_hooks::GameWorld;
 
         struct StandaloneOwner(std::sync::Mutex<crate::World>);
@@ -584,7 +584,7 @@ mod tests {
             let mut stats = crate::world::UnitClassUpgrade::new(Some(class_slot));
             stats.fields.mFlightTime = flight_time;
             stats.fields.mBC = halt_bc;
-            let stats_handle = StatsHandle::from_u64(world.register_upgrade(stats));
+            let stats_handle = Some(world.register_upgrade(stats));
 
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

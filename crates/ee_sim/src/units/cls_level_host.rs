@@ -4,7 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::cls_host::ClsGame;
 use crate::units::cls_level::RunwayHost;
 
@@ -16,25 +16,27 @@ impl RunwayHost for ClsGame<'_> {
         y: i64,
         player: i64,
         foundation: bool,
-        creator: u64,
+        creator: Option<UnitHandle>,
         sim_world: &mut crate::World,
-    ) -> u64 {
+    ) -> Option<UnitHandle> {
         let unit = crate::units::uck_dispatch::game::create_unit(
             self.owner,
             class,
-            creator,
+            UnitHandle::opt_u64(creator),
             [x as i32, y as i32],
             player as i32,
             foundation,
             sim_world,
         );
-        crate::units::rec::with_unit_in(
-            self.owner,
-            crate::units::rec::UnitKey::ComplexOf(unit as u64),
-            crate::world::Unit::as_handle,
-            sim_world,
+        UnitHandle::from_u64(
+            crate::units::rec::with_unit_in(
+                self.owner,
+                crate::units::rec::UnitKey::ComplexOf(unit as u64),
+                crate::world::Unit::as_handle,
+                sim_world,
+            )
+            .unwrap_or_default(),
         )
-        .unwrap_or_default()
     }
     fn finish(&mut self, chain: super::cls_level::RunwayChain, sim_world: &mut crate::World) {
         Construction::Runway(chain.construction()).run(self.owner, sim_world);

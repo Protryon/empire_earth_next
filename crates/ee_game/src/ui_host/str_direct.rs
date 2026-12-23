@@ -132,10 +132,6 @@ pub(crate) fn campaign_error_reset() {
 pub(crate) fn shim_message_reset() {
     clear(scratch(S::kScratchShimMessage));
 }
-/// `EEScratch<UWideString>(kScratchPdcsName) = UWideString()`.
-pub(crate) fn pdcs_name_reset() {
-    clear(scratch(S::kScratchPdcsName));
-}
 /// `EEScratch<UWideString>(kScratchLobbyMissing) = ""`.
 /// The last saved-game check's problems, each ended by a line break.
 pub(crate) fn lobby_missing_set(lines: &[Vec<u8>]) {
@@ -296,10 +292,6 @@ pub(crate) fn cbh_string_at() -> usize {
 /// `&EEScratch<UWideString>(kScratchCivcName)` (a load's out name).
 pub(crate) fn civc_name_at() -> usize {
     scratch(S::kScratchCivcName)
-}
-/// `&EEScratch<UWideString>(kScratchPdcsName)` (a load's out name, a request's name).
-pub(crate) fn pdcs_name_at() -> usize {
-    scratch(S::kScratchPdcsName)
 }
 
 /// `*(UWideString*)name = EEShimText(text)`.

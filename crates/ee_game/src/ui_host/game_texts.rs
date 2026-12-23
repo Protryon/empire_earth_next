@@ -106,20 +106,6 @@ pub(crate) fn check_load<C: Cpp + ?Sized>(c: &mut C, file: &[u8], sim_world: &mu
     lobby_load(c, p[0], p[1], LobbyLoad::Start, sim_world)
 }
 
-/// The civilization in `file` made the chosen one; the code it could not be loaded with.
-pub(crate) fn load_civilization<C: Cpp + ?Sized>(
-    c: &mut C,
-    file: &[u8],
-    sim_world: &mut ee_sim::World,
-) -> Result<(), u32> {
-    c.pdcs_name_reset();
-    c.pdcs_upgrades_clear();
-    match c.pdcs_load(Text::of(file), sim_world) {
-        0 => Ok(()),
-        code => Err(code),
-    }
-}
-
 /// The cheat `line` spells, if it does, sent.
 pub(crate) fn send_cheat<C: Cpp + ?Sized>(
     c: &mut C,

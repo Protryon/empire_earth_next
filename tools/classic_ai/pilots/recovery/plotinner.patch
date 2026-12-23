@@ -1,0 +1,18 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -601,4 +601,8 @@
+     end
+     search(4, near, true)
++    if not x then
++        search(4, math.min(8, near), false)
++        if (plots or 0) < 7 and near >= 9 then search(9, near, false) end
++    end
+     if (plots or 0) < 7 and near < limit then search(near + 1, limit, true) end
+     local detail = ""
+@@ -609,5 +613,5 @@
+         if not x then
+             -- When enemies cover the best site, try narrower rings.
+-            for lo = 4, limit, 5 do
++            for lo = near + 1, limit, 5 do
+                 search(lo, math.min(lo + 4, limit), false)
+                 if (plots or 0) >= 7 then break end

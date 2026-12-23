@@ -1840,7 +1840,6 @@ pub mod game {
                         self.owner,
                         crate::ids::UnitHandle::from_u64(complex),
                         false,
-                        true,
                         sim_world,
                     );
                 },

@@ -178,7 +178,7 @@ fn fire_reads_live_health_and_skips_a_second_ignition() {
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.mMaxHitPoints = 80;
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    u.unit.mStats = Some(world.register_upgrade(stats));
     u.complex.mIsDeletable = true;
     let (id, unit) = world.units_mut().insert_unit(u, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
@@ -222,7 +222,7 @@ fn area_tick_uses_live_attack_and_drops_damage_if_the_victim_is_removed_during_d
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.mAttack = 1.5;
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    u.unit.mStats = Some(world.register_upgrade(stats));
     let (id, unit) = world.units_mut().insert_unit(u, false);
     let fields =
         EeContagionFunctorFields { mKind: EE_CALAMITY_FUNCTOR_AREA, mUpdates: 2, mDamage: 3, ..Default::default() };

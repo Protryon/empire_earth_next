@@ -35,6 +35,7 @@ const RESULT_NAMES: [&str; 19] = [
 
 #[derive(Default)]
 struct World {
+    naming_a_save: bool,
     out: Vec<String>,
     results: Vec<i32>,
     typed: [String; 2],
@@ -186,6 +187,9 @@ impl CivBuilderHost for World {
     fn hide_points(&mut self) {
         self.r("hidepoints");
     }
+    fn set_naming_a_save(&mut self, on: bool) -> bool {
+        std::mem::replace(&mut self.naming_a_save, on)
+    }
     fn set_civilization_name(&mut self, name: &[u8]) {
         self.out.push(format!("  setcivilizationname '{}'", str::from_utf8(name).unwrap()));
     }
@@ -260,7 +264,6 @@ fn golden_civ_builder() {
         cases.last_mut().unwrap().push(line);
     }
     assert_eq!(cases.len(), 2000);
-    let state = Mutex::new(CivBuilder::new());
     let mut w = World::default();
     let mut kinds = std::collections::BTreeSet::new();
     for (n, case) in cases.iter().enumerate() {
@@ -272,7 +275,7 @@ fn golden_civ_builder() {
         w.entity = head[6] == "1";
         read_state(&mut w, case[1]);
         w.out.clear();
-        let result = dispatch(&mut w, &state, event, sim_world).unwrap();
+        let result = dispatch(&mut w, event, sim_world).unwrap();
         w.out.push(format!("  result {result}"));
         w.out.push(format!(
             "  after civ {} modes {} {} {} {}",

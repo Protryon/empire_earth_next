@@ -235,6 +235,7 @@ resource,key,text
 "EELobbyGame","StartGameError","Start Game Error"
 "EELobbyGameStatus","CorruptBinaries","One or more of your Empire Earth files are either corrupt or not the correct version."
 "EELobbyGameStatus","InvalidVersion","Your game version does not match the host's version."
+"EELobbyGameStatus","ModsMismatch","Your mods do not match the host's. Use the same mods in the same order."
 "EELobbyGameStatus","NotInSavedGame","You are not a member of the saved game."
 "EELobbyInterface","ErrorReadingFile","There was an error reading the file."
 "EELobbyInterface","LoadGameError","Load Game Error"

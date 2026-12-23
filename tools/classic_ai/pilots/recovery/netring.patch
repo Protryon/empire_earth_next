@@ -1,0 +1,14 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -607,4 +607,11 @@
+         -- border. A miss lets start_building expand a small claim.
+         search(4, limit, false)
++        if not x then
++            -- When enemies cover the best site, try narrower rings.
++            for lo = 4, limit, 5 do
++                search(lo, math.min(lo + 4, limit), false)
++                if (plots or 0) >= 7 then break end
++            end
++        end
+         if plots and plots < 4 then
+             if claim < R.CLAIM_MAX then return nil end

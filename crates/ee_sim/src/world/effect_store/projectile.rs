@@ -25,7 +25,7 @@ impl Projectile {
         }
         let (entry, source, target) = match request.place {
             EffectPlace::BetweenUnits { from, to } => (EffectEntry::BetweenUnits, from, to),
-            EffectPlace::UnitToPoint { unit, .. } => (EffectEntry::UnitToPoint, unit, 0),
+            EffectPlace::UnitToPoint { unit, .. } => (EffectEntry::UnitToPoint, unit, None),
             _ => return None,
         };
         let kind =
@@ -131,7 +131,7 @@ mod tests {
         ]);
         let request = |index, unit| EffectRequest {
             graphic_effect: table.get(index) as u64,
-            place: EffectPlace::UnitToPoint { unit, at, goal_index: 0 },
+            place: EffectPlace::UnitToPoint { unit: crate::ids::UnitHandle::from_u64(unit), at, goal_index: 0 },
         };
         assert!(Projectile::from_request(&world, request(1, 0)).is_none());
         let mut timed = Projectile::from_request(&world, request(1, unit)).unwrap();

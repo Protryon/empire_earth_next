@@ -368,10 +368,6 @@ impl ScriptCommand {
     pub(crate) fn store(&self) -> &WorldStore {
         &self.0
     }
-
-    pub(crate) fn resources(&self) -> &SharedWorld {
-        &self.0.session
-    }
 }
 
 impl GameWorld for ScriptCommand {

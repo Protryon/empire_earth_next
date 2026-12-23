@@ -201,7 +201,7 @@ fn each_wheel_updates() {
     stats.fields.mInverseMaxVelocity = 0.25;
     let stats = w.register_upgrade(stats);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+    unit.unit.mStats = Some(stats);
     unit.physical_model.scale = 2.0;
     unit.complex.mCurrentPhysicsAction = 0;
     unit.complex.mVelocity = 2.0;
