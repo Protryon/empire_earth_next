@@ -116,14 +116,11 @@ impl Holding {
                             .expect("live AtcId")
                             .slots
                             .first()
-                            .map(|slot| world.units().handle_of_opt(slot.airport.live()))
+                            .map(|slot| world.units().key_of_opt(slot.airport.live()))
                     });
                     let Some(next) = airport else { return Some(HoldingPause::Kill(from)) };
-                    let change = LinkChange {
-                        previous: LinkedUnit::HomeBase.get(world, unit),
-                        next: UnitHandle::from_u64(next),
-                        link: Link::HomeBase,
-                    };
+                    let change =
+                        LinkChange { previous: LinkedUnit::HomeBase.get(world, unit), next, link: Link::HomeBase };
                     if let Some((pending, last)) = PendingLink::begin(UnitStep::for_tick(world, unit), change) {
                         return Some(HoldingPause::Release(from, pending, last));
                     }
@@ -238,7 +235,7 @@ pub(super) fn dock_target(step: &mut super::step::UnitStep<'_>) -> Ge3DPoint {
 
 fn flight_in(world: &crate::World, UnitQueries { class, unit }: UnitQueries) -> cr::FlightCommand {
     let cruise = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
-    let unit_type = super::rec::unit_and_class_in(world, UnitHandle::opt_u64(unit))
+    let unit_type = super::rec::unit_and_class_in(world, unit)
         .and_then(|(_, class)| class)
         .map_or(0, |c| u64::from(c.fields.mUnitType));
     cr::FlightCommand { cruise, command: super::cls_air::flight_command(world, unit), unit_type }

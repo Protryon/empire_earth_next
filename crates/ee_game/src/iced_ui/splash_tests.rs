@@ -272,7 +272,7 @@ fn splash_progress_and_player_rows_live_only_until_the_game_replaces_the_screen(
     let mut nav = Nav::default();
     nav.push(ScreenId::MainMenu, &[]);
     nav.push(ScreenId::Splash, &[]);
-    let model = nav.model_of(FORM_SPLASH).unwrap();
+    let model = nav.model_of(ScreenId::Splash).unwrap();
     model.set_label(CTL_LOAD_LABEL, b"Loading");
     model.set_bar_value(CTL_LOAD_STATUS, 45);
     for (row, name, colour, progress) in [(0, b"Alice".as_slice(), [0.0, 0.5, 1.0], 92), (1, b"Bob", [1.0; 3], 63)] {
@@ -292,10 +292,10 @@ fn splash_progress_and_player_rows_live_only_until_the_game_replaces_the_screen(
     assert_eq!((clamped.load_current, clamped.players[0].current), (0, 100));
     assert_eq!(nav.pop(&[]), Some(ScreenId::Splash));
     assert_eq!(nav.merged(&[11]), [12, 11]);
-    assert!(nav.model_of(FORM_SPLASH).is_none());
+    assert!(nav.model_of(ScreenId::Splash).is_none());
 
     nav.push(ScreenId::Splash, &[]);
-    let fresh = Snapshot::read(nav.model_of(FORM_SPLASH).unwrap());
+    let fresh = Snapshot::read(nav.model_of(ScreenId::Splash).unwrap());
     assert_eq!(fixture_line(&fresh), "splash load 0/100 players 0 rows -\n");
     assert!(fresh.load_label.is_empty());
 }

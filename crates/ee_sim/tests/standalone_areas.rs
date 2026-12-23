@@ -60,7 +60,7 @@ fn gate_proximity_uses_installed_unit_regions_and_ground_distance() {
     let center = [3., 3., 10.];
     assert!(units_near_in(&w, center, 2.5).is_empty());
     w.set_standalone_rate(2, 1.);
-    assert_eq!(units_near_in(&w, center, 2.5), [inside, boundary]);
+    assert_eq!(units_near_in(&w, center, 2.5), [inside, boundary].map(|unit| UnitHandle::from_u64(unit).unwrap()));
 }
 
 fn load_areas(file: &mut impl ee_sim::tech::calamity_record::CalamityIo, target: &WorldStore) -> i32 {
@@ -629,7 +629,7 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
             if let Some(&effect) = w.active_area_effects.items.first() {
                 let fields = w.area_effects.fields(effect);
                 assert_eq!(fields.mLocation.x, if n < 8 { 0.5 } else { 0.75 });
-                assert_eq!(fields.mUnit.unwrap().raw_u64(), w.units().handle_of(game.generator).unwrap());
+                assert_eq!(fields.mUnit.unwrap().raw(), w.units().key_of(game.generator).unwrap().raw());
             }
             target.as_handle()
         });

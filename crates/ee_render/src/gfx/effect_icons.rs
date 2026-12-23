@@ -9,6 +9,7 @@
 //! call was empty).
 
 use crate::gestate::{BlendFactor, ZBufferMode};
+use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_sim::world::effect_store::IconFrame;
@@ -17,8 +18,7 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
-    marching_offsets_into, square_radius, DisplayPlacement, EeGfxEffectRecord, EffectFile,
-    EE_GFX_EFFECT_KIND_SQUARE_ICONS, OK,
+    marching_offsets_into, square_radius, DisplayPlacement, EeGfxEffectRecord, EE_GFX_EFFECT_KIND_SQUARE_ICONS,
 };
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -275,55 +275,30 @@ fn draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
 
 /// `Load` (`load`) or `Save` of the icons after `EEEffect2D`'s (the C++ returns a failed base save itself; a load
 /// ignores the base's): the media (a load), the angle, speed, icon count and area effect type.
-pub fn marching_file<H: Effect2DHost, F: EffectFile>(
+pub fn marching_file<H: Effect2DHost, F: FileIo>(
     load: bool,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
     h: &mut H,
-) -> i32 {
+) -> Result<()> {
     let m = &mut r.marching;
     if load {
         // 0xe3e0f: no type until it reads one
         m.lists = None;
         m.visible = false;
         m.area_type = 0;
-        let mut res = h.object_media();
-        if res != OK {
-            return res;
-        }
-        res = f.read_f32(&mut m.angle);
-        if res != OK {
-            return res;
-        }
-        res = f.read_f32(&mut m.speed);
-        if res != OK {
-            return res;
-        }
-        res = f.read_u32(&mut m.count);
-        if res != OK {
-            return res;
-        }
-        let mut kind = 0u32;
-        res = f.read_u32(&mut kind);
-        if res == OK {
-            m.area_type = kind as i32;
-        }
-        res
+        Error::check(h.object_media())?;
+        m.angle = f.read_f32()?;
+        m.speed = f.read_f32()?;
+        m.count = f.read_u32()?;
+        m.area_type = f.read_u32()? as i32;
+        Ok(())
     } else {
         // 0xe4182
-        let mut res = f.write_f32(m.angle);
-        if res != OK {
-            return res;
-        }
-        res = f.write_f32(m.speed);
-        if res != OK {
-            return res;
-        }
-        res = f.write_u32(m.count);
-        if res == OK {
-            res = f.write_u32(m.area_type as u32);
-        }
-        res
+        f.write_f32(m.angle)?;
+        f.write_f32(m.speed)?;
+        f.write_u32(m.count)?;
+        f.write_u32(m.area_type as u32)
     }
 }
 

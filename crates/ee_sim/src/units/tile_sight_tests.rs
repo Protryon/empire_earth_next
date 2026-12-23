@@ -235,8 +235,8 @@ fn a_published_map_cannot_write_visibility_to_a_different_active_grid() {
     use crate::world::view_tests::FakeWorld;
     let (mut w, p) = fixture();
     let mut header = FakeWorld::default();
-    let published = w.map().unwrap().as_handle();
-    header.rts.mMap = published as usize;
+    let published = w.map().unwrap().key().unwrap();
+    header.rts.mMap = published.raw();
     let header = Some(header.publish_in(&mut w));
     let tile_in = |w: &crate::World| tile_at(w, header.map(|header| header.of(w)), [1, 1]);
     let tile = tile_in(&w);

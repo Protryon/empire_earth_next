@@ -767,7 +767,7 @@ pub(super) fn follows_height(mut field: impl FnMut(ClassField) -> i64) -> bool {
 /// for moves with tile updates disabled.
 #[derive(Clone, Copy)]
 pub(super) struct ContactMove {
-    old_tile: u64,
+    old_tile: Option<crate::ids::TileHandle>,
     moved: bool,
 }
 impl ContactMove {
@@ -777,7 +777,7 @@ impl ContactMove {
         update: bool,
     ) -> (Self, Option<super::eu_body::MoveOrigin>) {
         let row = step.key.and_then(|id| step.world.units().get(id));
-        let old_tile = super::rec::tile_handle_in(step.world, row.and_then(|u| u.rts.mTile));
+        let old_tile = super::rec::tile_of(step.world, row.and_then(|u| u.rts.mTile));
         let moved = row
             .is_some_and(|u| u.complex.mIsCollidable != 0 && to != (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
         let origin = super::eu_body::begin_move(step.world, step.unit(), to, update);
@@ -799,7 +799,7 @@ impl ContactMove {
             super::cu_body::find_contacts_in(world, unit);
         }
         let position = key.and_then(|id| world.units().get(id)?.rts.mTile);
-        let tile = super::rec::tile_handle_in(world, position);
+        let tile = super::rec::tile_of(world, position);
         if tile != self.old_tile {
             if let Some((point, _)) = super::waypoints::list_in(world, unit).and_then(|path| path.path_start()) {
                 if follows_height(|field| Query::Class(field).get(world, unit)) {
@@ -1246,7 +1246,7 @@ pub(crate) fn go_fanatic(
     let record = world.units_mut().get_mut(key)?;
     record.complex.mCloaked = time.wrapping_add(rule.mLongValue as u32);
     let points = ((1.0 - rule.mFloatValue) * record.unit.mHitPoints as f32) as i32;
-    if let Some(ui) = super::eu_body::set_points_in(world, UnitHandle::opt_u64(unit), i64::from(points.max(1))) {
+    if let Some(ui) = super::eu_body::set_points_in(world, unit, i64::from(points.max(1))) {
         return Some(ui);
     }
     super::uc_body::UnitEdit::Tinted(true).apply_in(world, unit);
@@ -1536,7 +1536,7 @@ fn invalidation_drains_contacts_before_removing_live_holder_links() {
     use std::ops::ControlFlow::{Break, Continue};
     let mut world = crate::World::new();
     let (key, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let (_, peer) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (_, peer) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
     let (holder, parent) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     world.units_mut().get_mut(key).unwrap().add_contact_head(peer);
     let mut plain = UnitRelease::Links(LinkDrain::default());
@@ -1548,7 +1548,7 @@ fn invalidation_drains_contacts_before_removing_live_holder_links() {
     else {
         panic!("expected contact destruction");
     };
-    assert_eq!((original, last.unit), (UnitHandle::from_u64(unit), UnitHandle::from_u64(peer)));
+    assert_eq!((original, last.unit), (UnitHandle::from_u64(unit), Some(peer)));
     assert!(world.units().get(key).unwrap().contacts().is_empty());
     // The contact destructor installs a holder. The resumed edit must
     // account for that link before clearing ignored units and sound.
@@ -1740,14 +1740,14 @@ pub(super) fn clear_production<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitH
 pub(super) struct ContactDrain {
     first: Option<UnitHandle>,
     reciprocal: bool,
-    pending: std::vec::IntoIter<Option<UnitHandle>>,
+    pending: std::vec::IntoIter<UnitHandle>,
 }
 
 impl ContactDrain {
-    fn begin(peers: Vec<Option<UnitHandle>>, unlink: impl FnOnce(Option<UnitHandle>) -> bool) -> Option<Self> {
+    fn begin(peers: Vec<UnitHandle>, unlink: impl FnOnce(UnitHandle) -> bool) -> Option<Self> {
         let mut pending = peers.into_iter();
-        let first = pending.find(|&peer| peer.is_some())?;
-        Some(Self { first, reciprocal: unlink(first), pending })
+        let first = pending.next()?;
+        Some(Self { first: Some(first), reciprocal: unlink(first), pending })
     }
 }
 
@@ -1763,12 +1763,10 @@ impl crate::units::step::UnitStep<'_> {
 
     pub(super) fn detach_contacts(&mut self) -> Option<ContactDrain> {
         let peers = self.world.units_mut().get_mut(self.key?)?.take_contacts();
-        let peers = peers.into_iter().map(UnitHandle::from_u64).collect();
+        let unit = self.handle;
         ContactDrain::begin(peers, |peer| {
-            self.world
-                .units_mut()
-                .get_by_handle_mut(peer)
-                .is_some_and(|other| other.remove_contact(UnitHandle::opt_u64(self.handle)))
+            let peer = self.world.units_mut().get_by_handle_mut(peer);
+            peer.zip(unit).is_some_and(|(peer, unit)| peer.remove_contact(unit))
         })
     }
 }
@@ -1790,12 +1788,11 @@ impl ContactDrain {
                     return Some(last);
                 }
             }
-            self.first = self.pending.find(|&peer| peer.is_some())?;
-            self.reciprocal = unit.is_some()
-                && world
-                    .units_mut()
-                    .get_by_handle_mut(self.first)
-                    .is_some_and(|other| other.remove_contact(UnitHandle::opt_u64(unit)));
+            let next = self.pending.next()?;
+            self.first = Some(next);
+            self.reciprocal = unit
+                .zip(world.units_mut().get_by_handle_mut(next))
+                .is_some_and(|(unit, peer)| peer.remove_contact(unit));
         }
     }
 }
@@ -1879,7 +1876,7 @@ impl UnitTransition for Contacts {
         (origin, to): Self::Call,
         sim_world: &mut crate::World,
     ) -> Option<Self::Output> {
-        super::eu_body::game::finish_move(owner, UnitHandle::opt_u64(self.unit.handle), origin, to, sim_world);
+        super::eu_body::game::finish_move(owner, self.unit.handle, origin, to, sim_world);
         None
     }
 }
@@ -1890,7 +1887,7 @@ pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, s
     ContactChange::Clear.run(h.world_owner(), unit, None, sim_world);
     #[cfg(test)]
     let drain = ContactDrain::begin(h.take_contacts(unit), |peer| {
-        unit.is_some() && h.write_record(peer, Change::Field(Field::RemoveContact(unit)), sim_world)
+        unit.is_some_and(|unit| h.write_record(Some(peer), Change::Field(Field::RemoveContact(unit)), sim_world))
     });
     #[cfg(test)]
     release_contacts(h, unit, drain, sim_world);
@@ -1918,9 +1915,9 @@ pub(super) fn release_contacts(
         h.dereference(first, unit, sim_world);
     }
     h.dereference(unit, first, sim_world);
-    for peer in pending.filter(|&peer| peer.is_some()) {
-        remove_contact_unit(h, peer, unit, sim_world);
-        h.dereference(unit, peer, sim_world);
+    for peer in pending {
+        remove_contact_unit(h, Some(peer), unit, sim_world);
+        h.dereference(unit, Some(peer), sim_world);
     }
 }
 
@@ -1933,7 +1930,8 @@ fn remove_contact_unit<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     let s = &mut S { h, unit };
-    if other.is_some() && s.h.write_record(s.unit, Change::Field(Field::RemoveContact(other)), sim_world) {
+    let Some(peer) = other else { return };
+    if s.h.write_record(s.unit, Change::Field(Field::RemoveContact(peer)), sim_world) {
         s.h.dereference(s.unit, other, sim_world);
     }
 }

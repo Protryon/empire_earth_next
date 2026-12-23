@@ -175,7 +175,7 @@ fn player_startup_only_resets_epoch_and_statistics_for_a_fresh_scenario_tree() {
             InstallPlayer { slot: Some(id(1)), handle: Some(handle), binding: TreeBinding::Bind }.install(&mut world);
         let bound = BoundTree::resolve(&world, installed.unwrap()).unwrap();
         let mut startup = PlayerStartup::new(handle, bound, epochs);
-        assert_eq!(startup.resume_in(&mut world, 0, true), None);
+        assert_eq!(startup.resume_in(&mut world, None, true), None);
         let fields = world.tech().tree_fields(tree);
         assert_eq!((fields.mStartEpoch, fields.mCurrentEpoch, fields.mEndEpoch), expected);
         assert_eq!(world.player(id(1)).unwrap().stats_store.last(0xc), stat);

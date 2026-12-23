@@ -850,22 +850,21 @@ pub(crate) fn group_marker(
     }
     let resolve = |id, sim_world: &mut ee_sim::World| {
         let world = &*sim_world;
-        world.units().handle_of(id)
+        world.units().key_of(id)
     };
     let (effect, unit, point) = match marker.placement {
         MarkerPlacement::Move { unit, point } => {
             let Some(handle) = resolve(unit, sim_world) else { return };
-            (EFFECT_MOVE, handle, Some(point))
+            (EFFECT_MOVE, Some(handle), Some(point))
         }
-        MarkerPlacement::AttackGround(point) => (EFFECT_ATTACK, 0, Some(point)),
+        MarkerPlacement::AttackGround(point) => (EFFECT_ATTACK, None, Some(point)),
         MarkerPlacement::TargetUnit(id) => {
             let Some(handle) = resolve(id, sim_world) else { return };
-            (EFFECT_TARGET, handle, None)
+            (EFFECT_TARGET, Some(handle), None)
         }
-        MarkerPlacement::TargetPoint(point) => (EFFECT_TARGET, 0, Some(point)),
+        MarkerPlacement::TargetPoint(point) => (EFFECT_TARGET, None, Some(point)),
     };
     let Some(effect) = owner.shared().graphic_effects.id(effect as u32) else { return };
-    let unit = ee_sim::ids::UnitHandle::from_u64(unit);
     let queue = marker.queue;
     let made = if let Some([x, y, z]) = point {
         fx_world::create(

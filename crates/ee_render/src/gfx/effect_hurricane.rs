@@ -11,19 +11,18 @@
 
 use crate::gestate::{BlendFactor, CullMode, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::um::lrintf;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, turn_orbitals, update_orbitals};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectFile, EffectRandom};
+use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectRandom};
 use crate::gfx::lighting::EeGfxLighting;
 
 /// `kEffect3DHurricane`.
 pub const EE_GFX_EFFECT_KIND_HURRICANE: EffectKind = EffectKind(0x24);
 
-/// `kErrorOK`.
-const OK: i32 = 0;
 /// The scale it starts at and shrinks back to.
 const LEAST: f32 = 0.1;
 
@@ -193,46 +192,30 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
 ///
 /// # Safety
 /// `r` is a live record.
-pub(crate) fn load_hurricane<H: Effect3DHost, F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> i32 {
+pub(crate) fn load_hurricane<H: Effect3DHost, F: FileIo>(
+    r: &mut EeGfxEffectRecord,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
     h.load_media();
-    // SAFETY (every access below): the function's contract
-    {
-        copy_orbitals(r, h, false);
-        let o = &mut r.orbit;
-        let mut res = f.read_f32(&mut o.time);
-        if res == OK {
-            res = f.read_u32(&mut o.frame);
-        }
-        if res == OK {
-            res = f.read_f32(&mut o.spawn_time);
-        }
-        if res == OK {
-            res = f.read_f32(&mut r.aged.age);
-        }
-        if res == OK {
-            res = f.read_f32(&mut r.orbit.scale);
-        }
-        res
-    }
+    copy_orbitals(r, h, false);
+    let o = &mut r.orbit;
+    o.time = f.read_f32()?;
+    o.frame = f.read_u32()?;
+    o.spawn_time = f.read_f32()?;
+    r.aged.age = f.read_f32()?;
+    o.scale = f.read_f32()?;
+    Ok(())
 }
 
 /// `Save` after the base's (ignored): the time, frame, spawn timer, age and scale; the first write error.
-pub(crate) fn save_hurricane<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
+pub(crate) fn save_hurricane<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let o = &r.orbit;
-    let mut res = f.write_f32(o.time);
-    if res == OK {
-        res = f.write_u32(o.frame);
-    }
-    if res == OK {
-        res = f.write_f32(o.spawn_time);
-    }
-    if res == OK {
-        res = f.write_f32(r.aged.age);
-    }
-    if res == OK {
-        res = f.write_f32(o.scale);
-    }
-    res
+    f.write_f32(o.time)?;
+    f.write_u32(o.frame)?;
+    f.write_f32(o.spawn_time)?;
+    f.write_f32(r.aged.age)?;
+    f.write_f32(o.scale)
 }
 
 #[cfg(test)]

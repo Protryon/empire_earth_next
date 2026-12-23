@@ -560,7 +560,7 @@ pub(crate) fn selected_unit_id(index: u32) -> u32 {
 /// another form becomes active before the caller acts on the selection.
 pub(crate) fn selected_unit(index: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
     let id = EDITORS.current()?.selected_id(index as usize);
-    UnitHandle::from_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id))
+    ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id)
 }
 
 pub(crate) fn editor_owner(shell: Option<FormKey>) -> Option<&'static crate::sim_world::WorldCell> {

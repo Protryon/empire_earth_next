@@ -153,7 +153,7 @@ pub(crate) fn hud_portrait(
 }
 
 pub(crate) fn cancel_hud(_owner: &crate::sim_world::WorldCell, id: u32, top: bool, sim_world: &ee_sim::World) {
-    let unit = UnitHandle::from_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id));
+    let unit = ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id);
     let Some(unit) = unit else { return };
     let mut host = HudPortrait::new(unit, top, sim_world);
     portrait::update(&mut host);

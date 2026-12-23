@@ -42,7 +42,16 @@ struct Mock {
     log: Vec<String>,
 }
 
-const CONT: u64 = 0x1000;
+const CONT: usize = 0x1000;
+
+fn number(continent: Option<AreaHandle>) -> u16 {
+    (continent.unwrap().raw() - CONT) as u16
+}
+
+fn tile_xy(tile: TileHandle) -> Tile {
+    let tile = tile.raw() - 0x10_0000;
+    [(tile / 0x100) as i32, (tile % 0x100) as i32]
+}
 
 impl Mock {
     fn map(w: i32, h: i32, terrain: i32, id: u16) -> Mock {
@@ -120,21 +129,17 @@ impl TransportMap for Mock {
             cx: (*u.cx).clone(),
         }
     }
-    fn map_tile(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> u64 {
-        if self.tiles.contains_key(&(x, y)) {
-            0x10_0000 + (x as u64) * 0x100 + y as u64
-        } else {
-            0
-        }
+    fn map_tile(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> Option<TileHandle> {
+        self.tiles.contains_key(&(x, y)).then(|| TileHandle::fixture(0x10_0000 + (x as usize) * 0x100 + y as usize))
     }
-    fn tile_terrain(&mut self, tile: u64) -> i32 {
-        let (x, y) = (((tile - 0x10_0000) / 0x100) as i32, ((tile - 0x10_0000) % 0x100) as i32);
+    fn tile_terrain(&mut self, tile: TileHandle) -> i32 {
+        let [x, y] = tile_xy(tile);
         self.tiles[&(x, y)].0
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         x == 0 || y == 0
     }
-    fn tile_visible_to(&mut self, _tile: u64, player: Option<crate::ids::PlayerHandle>) -> bool {
+    fn tile_visible_to(&mut self, _tile: TileHandle, player: Option<crate::ids::PlayerHandle>) -> bool {
         player == crate::ids::PlayerHandle::from_raw(5)
     }
     fn tile_location(&mut self, x: i32, y: i32) -> Ge3DPoint {
@@ -143,24 +148,20 @@ impl TransportMap for Mock {
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
         self.tiles.get(&(x, y)).map_or(0, |t| t.1)
     }
-    fn continent_at(&mut self, x: i32, y: i32) -> u64 {
+    fn continent_at(&mut self, x: i32, y: i32) -> Option<AreaHandle> {
         match self.continent_id(x, y) {
-            0 => 0,
-            id => CONT + u64::from(id),
+            0 => None,
+            id => Some(AreaHandle::fixture(CONT + usize::from(id))),
         }
     }
-    fn continent_number(&mut self, continent: u64) -> u16 {
-        (continent - CONT) as u16
+    fn continent_number(&mut self, continent: Option<AreaHandle>) -> u16 {
+        number(continent)
     }
-    fn continent_category(&mut self, continent: u64) -> u8 {
-        self.categories.get(&((continent - CONT) as u16)).copied().unwrap_or(0)
+    fn continent_category(&mut self, continent: Option<AreaHandle>) -> u8 {
+        self.categories.get(&number(continent)).copied().unwrap_or(0)
     }
-    fn continent_by_id(&mut self, id: u16) -> u64 {
-        if self.categories.contains_key(&id) {
-            CONT + u64::from(id)
-        } else {
-            0
-        }
+    fn continent_by_id(&mut self, id: u16) -> Option<AreaHandle> {
+        self.categories.contains_key(&id).then(|| AreaHandle::fixture(CONT + usize::from(id)))
     }
     fn continent_of(&mut self, [x, y]: Tile, _kind: PathRegion) -> u16 {
         // the region of a tile: its id + 100 on water
@@ -179,22 +180,22 @@ impl TransportMap for Mock {
     fn adjacent_ids(&mut self, id: u16) -> Vec<u16> {
         self.adjacent.get(&id).cloned().unwrap_or_default()
     }
-    fn shore_in_region(&mut self, continent: u64, id: u16, _kind: PathRegion) -> Vec<Tile> {
-        self.shores.get(&((continent - CONT) as u16, id)).cloned().unwrap_or_default()
+    fn shore_in_region(&mut self, continent: Option<AreaHandle>, id: u16, _kind: PathRegion) -> Vec<Tile> {
+        self.shores.get(&(number(continent), id)).cloned().unwrap_or_default()
     }
-    fn shore_next_to(&mut self, continent: u64, id: u16) -> Vec<Tile> {
-        self.shores.get(&((continent - CONT) as u16, id)).cloned().unwrap_or_default()
+    fn shore_next_to(&mut self, continent: Option<AreaHandle>, id: u16) -> Vec<Tile> {
+        self.shores.get(&(number(continent), id)).cloned().unwrap_or_default()
     }
     fn blocked(
         &mut self,
         _player: Option<crate::ids::PlayerHandle>,
         _unit_type: u32,
-        tile: u64,
+        tile: TileHandle,
         _sim_world: &crate::World,
     ) -> bool {
-        let (x, y) = (((tile - 0x10_0000) / 0x100) as i32, ((tile - 0x10_0000) % 0x100) as i32);
-        self.checks.push(("standing", [x, y]));
-        self.blocked.contains(&[x, y])
+        let at = tile_xy(tile);
+        self.checks.push(("standing", at));
+        self.blocked.contains(&at)
     }
     fn tile_line(&mut self, _: &crate::units::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile> {
         // a straight line along x or y (the tests' lines)
@@ -334,6 +335,10 @@ fn tile_distances_square_in_long_and_sum_as_floats() {
     assert_eq!(tile_distance_squared([TR_NONE, 0], [0, 0]), 1.0e8);
 }
 
+fn unit_handle(unit: u64) -> UnitHandle {
+    UnitHandle::from_u64(unit).unwrap()
+}
+
 #[test]
 fn the_gathering_tile_is_the_nearest_unit_first_found_on_ties() {
     let mut m = Mock::map(10, 10, 0, 1);
@@ -341,7 +346,7 @@ fn the_gathering_tile_is_the_nearest_unit_first_found_on_ties() {
     let b = soldier(&mut m, 2, 2);
     let c = soldier(&mut m, 2, 2);
     let mut out = [9, 9];
-    assert_eq!(gathering_tile(&mut m, &[a, b, c], [1, 1], &mut out), 1);
+    assert_eq!(gathering_tile(&mut m, &[a, b, c].map(unit_handle), [1, 1], &mut out), 1);
     assert_eq!(out, [2, 2]);
     let mut out = [9, 9];
     assert_eq!(gathering_tile(&mut m, &[], [1, 1], &mut out), 0);
@@ -592,10 +597,10 @@ fn filtering_keeps_the_order_of_both_lists() {
     m.u(b).cx.mCalamityFlags = 0x10;
     m.u(d).container = t;
     let cls = m.cls(t);
-    let (mut units, mut rejected) = (vec![a, b, c, d], vec![99]);
+    let (mut units, mut rejected) = ([a, b, c, d].map(UnitHandle::from_u64).to_vec(), vec![UnitHandle::from_raw(99)]);
     filter_loadable(&mut m, cls, &mut units, crate::ids::UnitHandle::from_u64(t), &mut rejected, sim_world);
-    assert_eq!(units, vec![a, c]);
-    assert_eq!(rejected, vec![99, b, d]);
+    assert_eq!(units, [a, c].map(UnitHandle::from_u64));
+    assert_eq!(rejected, [99, b, d].map(UnitHandle::from_u64));
 }
 
 #[test]
@@ -606,7 +611,7 @@ fn the_land_rendezvous_splits_the_line_by_speed() {
     let s = soldier(&mut m, 11, 5);
     let cls = m.cls(t);
     let (mut a, mut b) = ([0, 0], [0, 0]);
-    rendezvous_tiles(&mut m, cls, &[s], crate::ids::UnitHandle::from_u64(t), &mut a, &mut b, sim_world);
+    rendezvous_tiles(&mut m, cls, &[unit_handle(s)], crate::ids::UnitHandle::from_u64(t), &mut a, &mut b, sim_world);
     assert_eq!(m.resumes, 0, "the entire land rendezvous shares a single borrow");
     // ten line tiles, the transport's share 2 / 3: index 6
     assert_eq!(a, [8, 5]);
@@ -715,7 +720,7 @@ fn naval_rendezvous_checks_the_shore_in_one_borrow() {
     rendezvous_tiles(
         &mut m,
         cls,
-        &[passenger],
+        &[unit_handle(passenger)],
         crate::ids::UnitHandle::from_u64(ship),
         &mut berth,
         &mut shore,

@@ -560,7 +560,7 @@ fn group_completion_rechecks_route_length_before_unit_completion() {
     let mut world = crate::World::new();
     let request = crate::astar::request::from_record_in(&mut world, Default::default());
     let mut group = crate::world::group::Group::default();
-    group.requests.insert(1, PathRequest { path: request, unit_ids: vec![8], ..Default::default() });
+    group.requests.insert(1, PathRequest { path: Some(request), unit_ids: vec![8], ..Default::default() });
     let group = world.groups_mut().alloc(group);
     let mut member = Box::new(crate::world::Unit::new(true));
     member.rts.mUnitID = 8;
@@ -808,8 +808,8 @@ fn a_failed_search_at_the_start_tile_can_leave_a_crowded_fleet() {
         peer.complex.mIsCollidable = 1;
         peer.rts.mTileX = 4;
         peer.rts.mTileY = 4;
-        let (_, other) = world.units_mut().insert(peer, true);
-        world.map_mut().unwrap().tile_mut(4, 4).unwrap().add_unit_raw(UnitHandle::from_u64(other).unwrap());
+        let (_, other) = world.units_mut().insert_unit(peer, true);
+        world.map_mut().unwrap().tile_mut(4, 4).unwrap().add_unit_raw(other);
         world.units_mut().get_by_handle_mut(handle).unwrap().add_contact_head(other);
         let location = [15.5, 4.5, 0.];
         let assign = |world: &mut crate::World, location, auto_waypoint| {

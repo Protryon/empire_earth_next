@@ -575,7 +575,7 @@ pub(super) fn restore(world: &mut crate::World, goal: GoalId) -> i32 {
         _ => Patrol { group: Held::None, target: Held::None, forward: true },
     };
     let status = patrol.restore(|point, route| {
-        let unit = UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, point));
+        let unit = super::ffi::UnitLookup::Live.resolve_in(world, point);
         super::step::UnitStep::for_tick(world, unit).retain();
         if unit.is_none() || route == u32::MAX {
             return (unit, None);
@@ -1220,7 +1220,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mPlayer = Some(pid);
         let (key, handle) = world.units_mut().insert_unit(unit, true);
-        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(12, handle.raw_u64())], false);
+        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(12, handle)], false);
         let group = super::super::patrol_group::new_group_in(world.patrol_groups_mut());
         let route = world.patrol_groups().get(group).unwrap().id();
         let mut player = Box::new(crate::world::Player::new());

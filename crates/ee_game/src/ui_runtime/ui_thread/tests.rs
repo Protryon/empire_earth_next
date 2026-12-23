@@ -131,17 +131,17 @@ impl<R: RecordHost> MessageHost for R {
         let main = self.ask(Op::MainForm, &[]);
         self.ask(Op::Visible, &[main]) != 0
     }
-    fn current_form_is(&mut self, id: u32) -> bool {
-        self.ask(Op::CurrentFormIs, &[id.into()]) != 0
+    fn current_form_is(&mut self, screen: ScreenId) -> bool {
+        self.ask(Op::CurrentFormIs, &[screen.number().into()]) != 0
     }
-    fn screen_visible(&mut self, id: u32) -> bool {
-        self.ask(Op::VisibleId, &[id.into()]) != 0
+    fn screen_visible(&mut self, screen: ScreenId) -> bool {
+        self.ask(Op::VisibleId, &[screen.number().into()]) != 0
     }
-    fn swap_screen(&mut self, id: u32, _: &mut World) {
-        self.ask(Op::SwapId, &[id.into()]);
+    fn swap_screen(&mut self, screen: ScreenId, _: &mut World) {
+        self.ask(Op::SwapId, &[screen.number().into()]);
     }
-    fn push_screen(&mut self, id: u32, _: &mut World) {
-        self.ask(Op::PushId, &[id.into()]);
+    fn push_screen(&mut self, screen: ScreenId, _: &mut World) {
+        self.ask(Op::PushId, &[screen.number().into()]);
     }
     fn run_screen_request(&mut self, _: &mut World) {
         self.ask(Op::ScreenRequest, &[]);
@@ -185,8 +185,8 @@ impl<R: RecordHost> MessageHost for R {
     fn activate_game_screen(&mut self, _: &mut World) {
         self.ask(Op::ScreenActive, &[]);
     }
-    fn set_bar(&mut self, id: u32, bar: u32, value: i32) {
-        self.ask(Op::StatusValueId, &[id.into(), bar.into(), value.into()]);
+    fn set_bar(&mut self, screen: ScreenId, bar: u32, value: i32) {
+        self.ask(Op::StatusValueId, &[screen.number().into(), bar.into(), value.into()]);
     }
     fn show_loading_text(&mut self, text: i32) {
         self.ask(Op::LoadingText, &[text.into()]);
