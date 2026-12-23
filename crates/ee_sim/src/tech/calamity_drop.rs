@@ -137,7 +137,7 @@ impl Launch {
                 }
                 let launcher = step.world.unit_classes().id_of_handle(class);
                 step.world.units_mut().get_mut(key)?.complex.mLauncherClass = launcher;
-                return Some(Event::Attached(ProjectileOrder::Meteor { key, actor, point }, Some(actor)));
+                return Some(Event::Attached(ProjectileOrder::Meteor { key, actor, point }, actor));
             }
             Self::Drop { unit, class, target } => {
                 let part = UnitStep::for_tick(world, unit).key?;
