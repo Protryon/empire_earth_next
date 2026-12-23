@@ -4465,14 +4465,14 @@ fn menu_and_network_formations_target_distinct_live_selections() {
     world.groups_mut().get_mut(slots.active.unwrap()).unwrap().saved_group = saved.unwrap().to_raw();
     let pending = formations::Formation::new(3).unwrap();
     // The send may run the network order before the menu hands over its reference.
-    GroupSetup::Order { player: player, order: FormationOrder::Network { kind: 5, b5c: false } }.apply_in(&mut world);
+    GroupSetup::Order { player, order: FormationOrder::Network { kind: 5, b5c: false } }.apply_in(&mut world);
     assert_eq!(SelectedFormation.read(&world, Some(player)), 0);
     let active = formation_of_in(&world, slots.active.unwrap());
     assert_eq!(formation_of_in(&world, saved.unwrap()), active);
     let fields = formations::formation_fields_in(&world, active);
     assert_eq!(fields.mType, 5);
     assert!(!fields.mB5C);
-    GroupSetup::Order { player: player, order: FormationOrder::Menu(pending) }.apply_in(&mut world);
+    GroupSetup::Order { player, order: FormationOrder::Menu(pending) }.apply_in(&mut world);
     assert_eq!(SelectedFormation.read(&world, Some(player)), 3);
     let pending = formation_of_in(&world, slots.selected.unwrap());
     assert_ne!(active, pending);

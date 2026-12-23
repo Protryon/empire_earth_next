@@ -3,7 +3,6 @@
 
 use super::rec::UnitRef;
 /// The unit identity copied before dispatch. Updates and notes can re-enter the World.
-use crate::ids::UnitHandle;
 
 #[derive(Clone, Copy)]
 pub struct UpdateTarget {
@@ -47,8 +46,11 @@ impl ActionEntry {
         sim_world: &mut crate::World,
     ) {
         let target = self.target.expect("a live unit");
-        let host =
-            crate::units::unit_queries::ActionQueries { unit: UnitHandle::from_u64(target.unit.handle), class, owner };
+        let host = crate::units::unit_queries::ActionQueries {
+            unit: crate::ids::UnitHandle::from_u64(target.unit.handle),
+            class,
+            owner,
+        };
         let Some(session) = self.session.upgrade() else { return };
         let capture = self.capture;
         action_scope(

@@ -5,7 +5,7 @@ use super::{
     calamity_class::{ClassSnapshot, Phase},
     calamity_update::kind,
 };
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::PlayerHandle;
 use crate::units::rec;
 use crate::world::{
     effects::{EffectHandle, EffectPlace, EffectRequest},
@@ -374,12 +374,12 @@ impl PreparedOrder {
                 );
                 let (command, attack) = match order {
                     Special::Attack { target, .. } => {
-                        (CombatOrder::Attack { target: UnitHandle::from_u64(target), flag: true }, true)
+                        (CombatOrder::Attack { target: crate::ids::UnitHandle::from_u64(target), flag: true }, true)
                     }
                     Special::Location(point) => (CombatOrder::ForcedMove(point), false),
                 };
-                command.assign(owner, UnitHandle::from_u64(actor), sim_world);
-                cu_body::special_order_action(owner, UnitHandle::from_u64(actor), attack, sim_world);
+                command.assign(owner, crate::ids::UnitHandle::from_u64(actor), sim_world);
+                cu_body::special_order_action(owner, crate::ids::UnitHandle::from_u64(actor), attack, sim_world);
                 7
             }
         }

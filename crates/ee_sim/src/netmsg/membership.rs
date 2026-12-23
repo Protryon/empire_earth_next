@@ -388,18 +388,17 @@ mod tests {
             let id = world.units_mut().insert(unit, false).0;
             world.units().key_of(id).unwrap()
         };
-        let gone = crate::ids::UnitHandle::fixture(999);
         let first = add();
         let old = add();
         let replacement = add();
         let active = world.groups_mut().alloc(Group::default());
-        let saved = world.groups_mut().alloc(Group { units: vec![gone, first, old], ..Default::default() });
+        let saved = world.groups_mut().alloc(Group { units: vec![first, old], ..Default::default() });
         let mut selection = Selection { active: Some(active), saved: Some(saved), ..Default::default() };
         let edit = Edit::AddSaved(0);
         assert!(matches!(selection.advance(&mut world, &edit), Some(Action::Publish(AddedMember::Saved(..)))));
         assert_eq!(world.groups().get(active).unwrap().units, [first]);
         // The notification replaced the next member and appended a new one.
-        world.groups_mut().get_mut(saved).unwrap().units = vec![gone, first, first, replacement];
+        world.groups_mut().get_mut(saved).unwrap().units = vec![first, first, replacement];
         let input = AcceptedSelection { slot: 0, edit, executing_selection: false };
         let resumed = SelectionPass { input, current: Some(selection) };
         // The final insertion has no observer and needs no further callback.

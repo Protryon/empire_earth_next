@@ -1437,11 +1437,7 @@ pub fn kill<H: CuHost + ?Sized>(
 /// `for (i = 0; i < mGoalQueues.size(); i++) ClearGoalQueue(i)` (the size asked each pass)
 fn clear_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    super::cu_small::clear_actor_queues(
-        h,
-        super::goals::QueueActor::Listed { unit: unit, complex_only: false },
-        sim_world,
-    );
+    super::cu_small::clear_actor_queues(h, super::goals::QueueActor::Listed { unit, complex_only: false }, sim_world);
     #[cfg(test)]
     super::cu_small::clear_all_goal_queues(h, unit, sim_world);
 }
