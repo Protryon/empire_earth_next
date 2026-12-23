@@ -41,6 +41,7 @@ pub struct ChecksumParts {
     seed: u32,
     processed: u32,
     ai: u32,
+    mods: u32,
 }
 
 impl ChecksumParts {
@@ -77,6 +78,7 @@ impl ChecksumParts {
             seed: world.gameplay_seed(),
             processed,
             ai,
+            mods: world.mods.checksum(),
         }
     }
 
@@ -108,6 +110,7 @@ impl ChecksumParts {
             .wrapping_add(self.seed)
             .wrapping_add(self.processed)
             .wrapping_add(self.ai)
+            .wrapping_add(self.mods)
             .wrapping_add(map)
             .wrapping_add(continents)
             .wrapping_add(calamities)

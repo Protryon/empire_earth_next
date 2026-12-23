@@ -9,20 +9,25 @@
 //! arena, crosses back (`answer`).
 
 use crate::civilizations::{Premade, TagTrait};
+use crate::game::{Game, PlayerNumber};
+use crate::handlers::{Handler, Kept};
 use crate::kinds::{KindId, KINDS};
 use crate::manifest::{find_file, find_inside, Mod, OptionKind, AOC};
+use crate::ops;
 use crate::table::{FieldId, Serial, Value};
 use crate::things::{Arg, Done, Got, Key, Method, RowRef, Things};
+use ee_data::mod_events::{Property, PropertyOf, ScriptValue, SimEvent};
 use ee_lua::{
-    lua_upvalueindex, Callback, Context, Function, Hook, Vm, LUA_MASKCOUNT, LUA_OK, LUA_REGISTRYINDEX, LUA_TBOOLEAN,
-    LUA_TFUNCTION, LUA_TNIL, LUA_TNUMBER, LUA_TSTRING, LUA_TTABLE, LUA_TUSERDATA,
+    lua_upvalueindex, Callback, Context, Function, Hook, JobType, Vm, LUA_MASKCOUNT, LUA_OK, LUA_REGISTRYINDEX,
+    LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TNIL, LUA_TNUMBER, LUA_TSTRING, LUA_TTABLE, LUA_TUSERDATA,
 };
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString};
 use std::fs;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// The string hash seed of every state: `pairs` walks a table in the same order in every run.
 const HASH_SEED: u32 = 0x5eed_5eed;
@@ -30,6 +35,8 @@ const MEMORY_LIMIT: usize = 256 << 20;
 const HOOK_STEP: i32 = 10_000;
 /// How many instructions a mod's scripts may take: a second or two.
 const INSTRUCTION_LIMIT: u64 = 200_000_000;
+/// How many one call of a handler may take, with the handlers called in it.
+const HANDLER_LIMIT: u64 = 20_000_000;
 const MAIN_SCRIPT: &str = "main.lua";
 
 /// What OpenEE64 has in `ee` and this game has not.
@@ -38,13 +45,9 @@ const NOT_YET: &[&str] = &[
     "civ_builder",
     "command",
     "editor_actions",
-    "game",
     "machine",
     "map_size",
     "net",
-    "on",
-    "player",
-    "properties",
     "retexture",
     "sound",
     "store",
@@ -65,10 +68,26 @@ pub struct Session {
     pub log: Vec<String>,
     /// Goes on past what this game has not yet, as if it did nothing: for trying a mod's tables, not for play.
     pub skip_unsupported: bool,
+    /// The Lua files as they were first read, by the mod's folder and the file's name in lower case: a new game's
+    /// scripts are the ones every player of it has.
+    pub sources: Arc<Mutex<Sources>>,
+    /// The handlers and the properties that the scripts asked for.
+    pub handlers: Vec<Handler>,
+    pub properties: Vec<Property>,
     files_ran: BTreeSet<String>,
     /// The names of things that were named and are not there.
     unmade: Vec<String>,
     instructions: u64,
+    /// The event whose handler runs; None while the scripts first run.
+    event: Option<SimEvent>,
+}
+
+/// A mod's Lua files, by its folder: the text by the name in lower case, and the names of those that run without a
+/// main.lua.
+#[derive(Default)]
+pub struct Sources {
+    pub files: BTreeMap<(String, String), Option<Vec<u8>>>,
+    listed: BTreeMap<String, Vec<String>>,
 }
 
 impl Session {
@@ -81,28 +100,81 @@ impl Session {
             ran: Vec::new(),
             log: Vec::new(),
             skip_unsupported,
+            sources: Arc::default(),
+            handlers: Vec::new(),
+            properties: Vec::new(),
             files_ran: BTreeSet::new(),
             unmade: Vec::new(),
             instructions: 0,
+            event: None,
         }
     }
 
-    fn running(&self) -> &Mod {
+    pub(crate) fn running(&self) -> &Mod {
         &self.mods[self.current]
     }
 
-    fn say(&mut self, line: &str) {
+    pub(crate) fn say(&mut self, line: &str) {
         let line = format!("{}: {line}", self.running().folder);
         self.log.push(line);
     }
+
+    /// What only the scripts' first run does.
+    pub(crate) fn first_run_only(&self) -> Done<()> {
+        match self.event {
+            None => Ok(()),
+            Some(event) => Err(format!(
+                "the handler of {} cannot do this: a mod changes the data and declares things while its scripts first \
+                 run",
+                event.name()
+            )),
+        }
+    }
+
+    /// One of the running mod's Lua files, as it was when it was first read.
+    fn source(&self, name: &str) -> Option<Vec<u8>> {
+        let m = self.running();
+        let mut sources = self.sources.lock().unwrap_or_else(PoisonError::into_inner);
+        let text = sources.files.entry((m.folder.clone(), name.to_ascii_lowercase()));
+        text.or_insert_with(|| find_file(&m.directory, name).and_then(|p| fs::read(p).ok())).clone()
+    }
+
+    /// The names of the files that the running mod's scripts start from.
+    fn first_files(&self) -> Vec<String> {
+        if self.source(MAIN_SCRIPT).is_some() {
+            return vec![MAIN_SCRIPT.to_string()];
+        }
+        let m = self.running();
+        let mut sources = self.sources.lock().unwrap_or_else(PoisonError::into_inner);
+        sources.listed.entry(m.folder.clone()).or_insert_with(|| scripts(&m.directory)).clone()
+    }
 }
 
-type Job = RefCell<Session>;
+/// What a protected call lends to the functions that the scripts call.
+pub(crate) struct Job<'a> {
+    pub session: &'a RefCell<Session>,
+    /// The game, in a handler.
+    pub game: Option<GameCall<'a>>,
+}
+
+/// The game that a handler runs in.
+#[derive(Clone, Copy)]
+pub(crate) struct GameCall<'a> {
+    pub game: &'a dyn Game,
+    pub event: SimEvent,
+    /// Whether the handler is the simulation's: only that one changes the game.
+    pub changes: bool,
+}
+
+pub(crate) struct Lent;
+impl JobType for Lent {
+    type Of<'a> = Job<'a>;
+}
 
 // ---- values across the border
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Handle {
+pub(crate) enum Handle {
     Kind(KindId),
     /// A name its table has no thing of, ready for a block that makes it.
     Unmade(KindId, usize),
@@ -111,6 +183,12 @@ enum Handle {
     List(RowRef, FieldId),
     Civilization(Premade),
     CivilizationTag(TagTrait),
+    /// `ee.player(n)`
+    Player(PlayerNumber),
+    /// `ee.properties.unit`
+    Properties(PropertyOf),
+    /// `ee.properties.unit[id]`
+    PropertyOwner(PropertyOf, i64),
 }
 
 impl Handle {
@@ -123,19 +201,26 @@ impl Handle {
             Handle::List(row, field) => [pack(3, row.kind, field.0), row.serial.0],
             Handle::Civilization(Premade(at)) => [4, at as u64],
             Handle::CivilizationTag(TagTrait(at)) => [5, at as u64],
+            Handle::Player(PlayerNumber(n)) => [6, u64::from(n)],
+            Handle::Properties(of) => [7 | (of as u64) << 8, 0],
+            Handle::PropertyOwner(of, owner) => [8 | (of as u64) << 8, owner as u64],
         }
     }
 
     fn from_words([a, b]: [u64; 2]) -> Handle {
         let kind = KindId((a >> 8) as usize & 0xff_ffff);
         let row = RowRef { kind, serial: Serial(b) };
+        let of = PropertyOf::ALL[(a >> 8) as usize % PropertyOf::ALL.len()];
         match a & 0xff {
             0 => Handle::Kind(kind),
             1 => Handle::Unmade(kind, b as usize),
             2 => Handle::Row(row),
             3 => Handle::List(row, FieldId((a >> 32) as usize)),
             4 => Handle::Civilization(Premade(b as usize)),
-            _ => Handle::CivilizationTag(TagTrait(b as usize)),
+            5 => Handle::CivilizationTag(TagTrait(b as usize)),
+            6 => Handle::Player(PlayerNumber(b as u32)),
+            7 => Handle::Properties(of),
+            _ => Handle::PropertyOwner(of, b as i64),
         }
     }
 
@@ -148,34 +233,56 @@ impl Handle {
             Handle::List(..) => c"ee.list",
             Handle::Civilization(_) => c"ee.civilization",
             Handle::CivilizationTag(_) => c"ee.civilization_tag",
+            Handle::Player(_) => c"ee.player",
+            Handle::Properties(_) => c"ee.properties",
+            Handle::PropertyOwner(..) => c"ee.property_owner",
         }
     }
 }
 
-enum Out {
+pub(crate) enum Out {
     Nil,
     Bool(bool),
     Whole(i64),
     Value(Value),
     Numbers(Vec<i64>),
+    Texts(Vec<String>),
     Handle(Handle),
     Method(Method),
+    /// A number that stays one with a fraction (2.0).
+    Fraction(f64),
+    Function(Function),
+}
+
+impl From<ScriptValue> for Out {
+    fn from(value: ScriptValue) -> Out {
+        match value {
+            ScriptValue::Nil => Out::Nil,
+            ScriptValue::Whole(n) => Out::Whole(n),
+            ScriptValue::Number(n) => Out::Fraction(n),
+            ScriptValue::YesNo(b) => Out::Bool(b),
+        }
+    }
 }
 
 /// `Out` with its bytes in the state's arena: nothing left to drop.
 #[derive(Clone, Copy)]
-enum Flat<'a> {
+pub(crate) enum Flat<'a> {
     Nil,
     Bool(bool),
     Whole(i64),
     Number(f64),
+    Fraction(f64),
     Text(&'a [u8]),
     Numbers(&'a [u8]),
+    /// Texts, each with a NUL after it.
+    Texts(&'a [u8]),
     Handle(Handle),
     Method(Method),
+    Function(Function),
 }
 
-struct Args(Vec<(Option<Handle>, Arg)>);
+pub(crate) struct Args(Vec<(Option<Handle>, Arg)>);
 
 /// How deep a table's tables are read: a trait's looks, each with its list of epochs.
 const DEEPEST_TABLE: usize = 4;
@@ -212,7 +319,7 @@ fn read_arg(l: Context<'_>, at: i32, depth: usize) -> Arg {
 }
 
 impl Args {
-    fn read(l: Context<'_>) -> Args {
+    pub(crate) fn read(l: Context<'_>) -> Args {
         Args(
             (1..=l.get_top())
                 .map(|i| (l.to_handle(i).map(Handle::from_words), read_arg(l, i, DEEPEST_TABLE)))
@@ -220,11 +327,11 @@ impl Args {
         )
     }
 
-    fn value(&self, at: usize) -> &Arg {
+    pub(crate) fn value(&self, at: usize) -> &Arg {
         self.0.get(at).map_or(&Arg::Nil, |(_, v)| v)
     }
 
-    fn handle(&self, at: usize) -> Option<Handle> {
+    pub(crate) fn handle(&self, at: usize) -> Option<Handle> {
         self.0.get(at)?.0
     }
 
@@ -256,7 +363,7 @@ impl Args {
         }
     }
 
-    fn text(&self, at: usize, what: &str) -> Done<String> {
+    pub(crate) fn text(&self, at: usize, what: &str) -> Done<String> {
         self.value(at).text().ok_or_else(|| format!("{what} is a text"))
     }
 
@@ -268,7 +375,7 @@ impl Args {
         }
     }
 
-    fn whole(&self, at: usize, what: &str) -> Done<i64> {
+    pub(crate) fn whole(&self, at: usize, what: &str) -> Done<i64> {
         self.number(at, what)
             .ok()
             .filter(|n| n.trunc() == *n)
@@ -279,19 +386,31 @@ impl Args {
 
 /// What a function of a script does, apart from Lua.
 trait Op {
+    /// Whether only the scripts' first run does it.
+    const DECLARES: bool;
     fn run(s: &mut Session, args: &Args) -> Done<Out>;
 }
 
-struct Native<T>(PhantomData<T>);
+pub(crate) struct Native<T>(PhantomData<T>);
 
 impl<T: Op> Callback for Native<T> {
     fn invoke(l: Context<'_>) -> i32 {
         l.check_stack_msg(16, c"too many values");
-        let out = answer(l, |s| T::run(s, &Args::read(l)));
-        match out {
-            Ok(flat) => push(l, flat),
-            Err(message) => l.error_msg(message),
-        }
+        let out = answer(l, |s| {
+            if T::DECLARES {
+                s.first_run_only()?;
+            }
+            T::run(s, &Args::read(l))
+        });
+        give(l, out)
+    }
+}
+
+/// Leaves an operation's result on the stack, or raises its error.
+pub(crate) fn give(l: Context<'_>, out: Result<Flat<'_>, &CStr>) -> i32 {
+    match out {
+        Ok(flat) => push(l, flat),
+        Err(message) => l.error_msg(message),
     }
 }
 
@@ -303,8 +422,16 @@ fn raised<'a>(l: Context<'a>, message: &str) -> &'a CStr {
 }
 
 /// Runs an operation on the session; its result or its error's text is in the state's arena.
-fn answer<'a>(l: Context<'a>, run: impl FnOnce(&mut Session) -> Done<Out>) -> Result<Flat<'a>, &'a CStr> {
-    match l.with_job_data::<Job, _>(|job| run(&mut job.borrow_mut())) {
+pub(crate) fn answer<'a>(l: Context<'a>, run: impl FnOnce(&mut Session) -> Done<Out>) -> Result<Flat<'a>, &'a CStr> {
+    answer_job(l, |job| run(&mut job.session.borrow_mut()))
+}
+
+/// The same for an operation that needs the game.
+pub(crate) fn answer_job<'a>(
+    l: Context<'a>,
+    run: impl for<'x> FnOnce(&Job<'x>) -> Done<Out>,
+) -> Result<Flat<'a>, &'a CStr> {
+    match l.with_lent_job::<Lent, _>(run) {
         Ok(out) => Ok(match out {
             Out::Nil => Flat::Nil,
             Out::Bool(b) => Flat::Bool(b),
@@ -314,14 +441,19 @@ fn answer<'a>(l: Context<'a>, run: impl FnOnce(&mut Session) -> Done<Out>) -> Re
             Out::Numbers(list) => {
                 Flat::Numbers(l.copy_bytes(&list.iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<u8>>()))
             }
+            Out::Texts(list) => {
+                Flat::Texts(l.copy_bytes(&list.iter().flat_map(|t| t.bytes().chain([0])).collect::<Vec<u8>>()))
+            }
             Out::Handle(h) => Flat::Handle(h),
             Out::Method(m) => Flat::Method(m),
+            Out::Fraction(n) => Flat::Fraction(n),
+            Out::Function(f) => Flat::Function(f),
         }),
         Err(message) => Err(raised(l, &message)),
     }
 }
 
-fn push_handle(l: Context<'_>, handle: Handle) {
+pub(crate) fn push_handle(l: Context<'_>, handle: Handle) {
     l.push_handle(handle.words());
     l.get_field(LUA_REGISTRYINDEX, handle.metatable());
     l.set_metatable(-2);
@@ -334,7 +466,16 @@ fn push(l: Context<'_>, flat: Flat<'_>) -> i32 {
         Flat::Whole(n) => l.push_integer(n),
         Flat::Number(n) if n == (n as i64) as f64 => l.push_integer(n as i64),
         Flat::Number(n) => l.push_number(n),
+        Flat::Fraction(n) => l.push_number(n),
         Flat::Text(t) => l.push_bytes(t),
+        Flat::Function(f) => l.push_cfunction(f),
+        Flat::Texts(bytes) => {
+            l.new_table();
+            for (i, text) in bytes.split_inclusive(|&b| b == 0).enumerate() {
+                l.push_bytes(&text[..text.len() - 1]);
+                l.raw_seti(-2, i as i64 + 1);
+            }
+        }
         Flat::Numbers(bytes) => {
             l.create_table((bytes.len() / 8) as i32, 0);
             for (i, n) in bytes.as_chunks::<8>().0.iter().enumerate() {
@@ -361,20 +502,21 @@ const fn function<T: Op>() -> Function {
 
 /// Defines a script's function: its operation over the session and the arguments.
 macro_rules! ops {
-    ($($(#[$doc:meta])* $name:ident($s:ident, $a:ident) $body:block)*) => {
+    ($declares:literal; $($(#[$doc:meta])* $name:ident($s:ident, $a:ident) $body:block)*) => {
         $(
             $(#[$doc])*
             struct $name;
             impl Op for $name {
+                const DECLARES: bool = $declares;
                 fn run($s: &mut Session, $a: &Args) -> Done<Out> $body
             }
         )*
     };
 }
 
+// What the handlers of events may do too.
 ops! {
-    // ---- a kind
-
+    false;
     /// `unit "Battleship"`
     KindCall(s, a) {
         let kind = a.kind()?;
@@ -383,58 +525,108 @@ ops! {
         if let Some(row) = s.things.find(kind, &name)? {
             return Ok(Out::Handle(Handle::Row(row)));
         }
-        s.unmade.push(name);
-        Ok(Out::Handle(Handle::Unmade(kind, s.unmade.len() - 1)))
+        let at = s.unmade.iter().position(|n| *n == name).unwrap_or_else(|| {
+            s.unmade.push(name);
+            s.unmade.len() - 1
+        });
+        Ok(Out::Handle(Handle::Unmade(kind, at)))
     }
     KindFind(s, a) {
         let found = s.things.find(a.kind()?, &a.text(1, "a thing's name")?)?;
         Ok(found.map_or(Out::Nil, |row| Out::Handle(Handle::Row(row))))
     }
     KindCount(s, a) { Ok(Out::Whole(s.things.table(a.kind()?)?.rows.len() as i64)) }
+    UnmadeUse(s, a) {
+        let Some(Handle::Unmade(kind, name)) = a.handle(0) else { return Err("not a thing".to_string()) };
+        // (made since it was named)
+        match (s.things.find(kind, &s.unmade[name])?, a.0.len()) {
+            (Some(row), 2) => row_get(s, row, a),
+            (Some(row), _) => {
+                s.first_run_only()?;
+                s.things.set(row, &a.text(1, "a field's name")?, a.value(2)).map(|()| Out::Nil)
+            }
+            (None, _) => Err(format!("there is no {} \"{}\"", kind.get().word, s.unmade[name])),
+        }
+    }
+    RowGet(s, a) { row_get(s, a.row()?, a) }
+    RowName(s, a) { s.things.row_name(a.row()?).map(|name| Out::Value(Value::Text(name.into_bytes()))) }
+    RowIndex(s, a) { s.things.row_index(a.row()?).map(|at| Out::Whole(at as i64)) }
+    ListGet(s, a) {
+        let (row, field) = a.list()?;
+        s.things.list_get(row, field, a.whole(1, "a value's place")?).map(Out::Value)
+    }
+    ListLen(s, a) {
+        let (row, field) = a.list()?;
+        s.things.list_len(row, field).map(|n| Out::Whole(n as i64))
+    }
+    EpochFind(s, a) {
+        s.things.find_epoch(&a.text(1, "an epoch's name")?).map(|row| Out::Handle(Handle::Row(row)))
+    }
+    Setting(s, a) {
+        let key = a.text(0, "a setting's key")?;
+        let option = s.running().option(&key).filter(|o| !matches!(o.kind, OptionKind::Header { .. }));
+        let option = option.ok_or_else(|| format!("the mod's config.ini has no setting \"{key}\""))?;
+        if !option.startup && s.event.is_none() {
+            return Err(format!(
+                "the setting \"{key}\" is read while the data loads: give it Startup = 1 in config.ini, or read it in a \
+                 handler"
+            ));
+        }
+        Ok(match option.kind {
+            OptionKind::Toggle => Out::Bool(option.value == "1"),
+            OptionKind::Slider { .. } => Out::Value(Value::Number(option.value.parse().unwrap_or_default())),
+            _ => Out::Value(Value::Text(option.value.clone().into_bytes())),
+        })
+    }
+    ModsActive(s, a) {
+        let id = a.text(0, "a mod's id")?;
+        Ok(Out::Bool(id.eq_ignore_ascii_case(AOC) || s.ran.iter().any(|m| m.eq_ignore_ascii_case(&id))))
+    }
+    /// `ee.<name>` that `ee` does not hold.
+    NoMember(s, a) {
+        let name = a.text(1, "a member of ee")?;
+        if !NOT_YET.contains(&name.as_str()) {
+            return Err(format!("there is no ee.{name}"));
+        }
+        if !s.skip_unsupported {
+            return Err(format!("ee.{name}: this game does not have it yet"));
+        }
+        s.say(&format!("SKIPPED ee.{name}: this game does not have it yet"));
+        Ok(Out::Nil)
+    }
+    FrozenGlobal(_s, a) {
+        let name = a.value(1).text().unwrap_or_default();
+        Err(format!(
+            "a handler sets the global {name}: what is to stay in the game goes into ee.properties, the rest into a \
+             local"
+        ))
+    }
+    NoGlobal(_s, a) {
+        Err(match a.value(1).text() {
+            Some(name) => format!("{name}: there is no such name (no global, no kind, nothing the script set)"),
+            None => "a global that the script has not set".to_string(),
+        })
+    }
+}
 
-    // ---- a name that is not there
-
+// What the scripts do only while they first run.
+ops! {
+    true;
     /// `unit "Space Fighter" { based_on = ... }`
     UnmadeCall(s, a) {
         let Some(Handle::Unmade(kind, name)) = a.handle(0) else { return Err("not a thing".to_string()) };
         let name = s.unmade[name].clone();
         s.things.make(kind, &name, a.value(1)).map(|row| Out::Handle(Handle::Row(row)))
     }
-    UnmadeUse(s, a) {
-        let Some(Handle::Unmade(kind, name)) = a.handle(0) else { return Err("not a thing".to_string()) };
-        // (made since it was named)
-        match (s.things.find(kind, &s.unmade[name])?, a.0.len()) {
-            (Some(row), 2) => row_get(s, row, a),
-            (Some(row), _) => s.things.set(row, &a.text(1, "a field's name")?, a.value(2)).map(|()| Out::Nil),
-            (None, _) => Err(format!("there is no {} \"{}\"", kind.get().word, s.unmade[name])),
-        }
-    }
-
-    // ---- a thing
-
     RowCall(s, a) {
         let row = a.row()?;
         s.things.change(row, a.value(1)).map(|()| Out::Handle(Handle::Row(row)))
     }
-    RowGet(s, a) { row_get(s, a.row()?, a) }
     RowSet(s, a) { s.things.set(a.row()?, &a.text(1, "a field's name")?, a.value(2)).map(|()| Out::Nil) }
-    RowName(s, a) { s.things.row_name(a.row()?).map(|name| Out::Value(Value::Text(name.into_bytes()))) }
-    RowIndex(s, a) { s.things.row_index(a.row()?).map(|at| Out::Whole(at as i64)) }
     RowRemove(s, a) { s.things.remove(a.row()?).map(|()| Out::Nil) }
-
-    // ---- a field of several values
-
-    ListGet(s, a) {
-        let (row, field) = a.list()?;
-        s.things.list_get(row, field, a.whole(1, "a value's place")?).map(Out::Value)
-    }
     ListSet(s, a) {
         let (row, field) = a.list()?;
         s.things.list_set(row, field, a.whole(1, "a value's place")?, a.value(2)).map(|()| Out::Nil)
-    }
-    ListLen(s, a) {
-        let (row, field) = a.list()?;
-        s.things.list_len(row, field).map(|n| Out::Whole(n as i64))
     }
     ListAppend(s, a) {
         let (row, field) = a.list()?;
@@ -444,12 +636,6 @@ ops! {
         let (row, field) = a.list()?;
         s.things.list_change(row, field, a.number(1, "a list's value")?, false).map(|()| Out::Nil)
     }
-
-    // ---- epochs
-
-    EpochFind(s, a) {
-        s.things.find_epoch(&a.text(1, "an epoch's name")?).map(|row| Out::Handle(Handle::Row(row)))
-    }
     EpochAdd(s, a) {
         let (name, title) = (a.text(0, "an epoch's internal name")?, a.text(1, "an epoch's title")?);
         s.things.add_epoch(&name, &title, a.value(2)).map(|row| Out::Handle(Handle::Row(row)))
@@ -457,9 +643,6 @@ ops! {
     EpochAfter(s, a) { place_epoch(s, a, true) }
     EpochBefore(s, a) { place_epoch(s, a, false) }
     EpochRemove(s, a) { s.things.db.unlink_epoch(a.row()?.serial).map(|()| Out::Nil) }
-
-    // ---- civilizations
-
     Civilization(s, a) {
         let file = a.text(0, "a premade civilization's file")?;
         let m = s.running().clone();
@@ -497,9 +680,6 @@ ops! {
         let m = s.running().clone();
         s.things.add_trait(&m, &name, a.value(1)).map(|()| Out::Nil)
     }
-
-    // ---- ee
-
     UpgradeLine(s, a) {
         let folder = s.running().folder.clone();
         let mut said = Vec::new();
@@ -519,25 +699,6 @@ ops! {
         }
         Ok(Out::Nil)
     }
-    Setting(s, a) {
-        let key = a.text(0, "a setting's key")?;
-        let option = s.running().option(&key).filter(|o| !matches!(o.kind, OptionKind::Header { .. }));
-        let option = option.ok_or_else(|| format!("the mod's config.ini has no setting \"{key}\""))?;
-        if !option.startup {
-            return Err(format!(
-                "the setting \"{key}\" is read while the data loads: give it Startup = 1 in config.ini"
-            ));
-        }
-        Ok(match option.kind {
-            OptionKind::Toggle => Out::Bool(option.value == "1"),
-            OptionKind::Slider { .. } => Out::Value(Value::Number(option.value.parse().unwrap_or_default())),
-            _ => Out::Value(Value::Text(option.value.clone().into_bytes())),
-        })
-    }
-    ModsActive(s, a) {
-        let id = a.text(0, "a mod's id")?;
-        Ok(Out::Bool(id.eq_ignore_ascii_case(AOC) || s.ran.iter().any(|m| m.eq_ignore_ascii_case(&id))))
-    }
     ModUse(s, a) {
         let name = a.text(0, "a folder of the mod")?;
         let folder = s.running().directory.clone();
@@ -552,24 +713,6 @@ ops! {
             s.layers[at].push(found);
         }
         Ok(Out::Nil)
-    }
-    /// `ee.<name>` that `ee` does not hold.
-    NoMember(s, a) {
-        let name = a.text(1, "a member of ee")?;
-        if !NOT_YET.contains(&name.as_str()) {
-            return Err(format!("there is no ee.{name}"));
-        }
-        if !s.skip_unsupported {
-            return Err(format!("ee.{name}: this game does not have it yet"));
-        }
-        s.say(&format!("SKIPPED ee.{name}: this game does not have it yet"));
-        Ok(Out::Nil)
-    }
-    NoGlobal(_s, a) {
-        Err(match a.value(1).text() {
-            Some(name) => format!("{name}: there is no such name (no global, no kind, nothing the script set)"),
-            None => "a global that the script has not set".to_string(),
-        })
     }
 }
 
@@ -673,7 +816,7 @@ impl Callback for Log {
         }
         l.join_tabs(count);
         let line = l.to_bytes(-1).unwrap_or_default();
-        l.with_job_data::<Job, _>(|job| job.borrow_mut().say(&String::from_utf8_lossy(line)));
+        l.with_lent_job::<Lent, _>(|job| job.session.borrow_mut().say(&String::from_utf8_lossy(line)));
         0
     }
 }
@@ -692,11 +835,12 @@ impl Callback for Include {
 fn run_file(l: Context<'_>, name: &[u8]) {
     let mut chunk = c"";
     let source = answer(l, |s| {
+        s.first_run_only()?;
         let name = String::from_utf8_lossy(name).replace('\\', "/");
         if !s.files_ran.insert(name.to_ascii_lowercase()) {
             return Ok(Out::Nil);
         }
-        let text = find_file(&s.running().directory, &name).and_then(|p| fs::read(p).ok());
+        let text = s.source(&name);
         chunk = raised(l, &format!("@{}/{name}", s.running().folder));
         text.map(|t| Out::Value(Value::Text(t))).ok_or_else(|| format!("the mod has no file \"{name}\""))
     });
@@ -718,15 +862,15 @@ fn run_file(l: Context<'_>, name: &[u8]) {
 struct Budget;
 impl Callback for Budget {
     fn invoke(l: Context<'_>) -> i32 {
-        let over = l.with_job_data::<Job, _>(|job| {
-            let mut s = job.borrow_mut();
+        let over = l.with_lent_job::<Lent, _>(|job| {
+            let mut s = job.session.borrow_mut();
             s.instructions += HOOK_STEP as u64;
-            s.instructions > INSTRUCTION_LIMIT
+            s.instructions > if s.event.is_some() { HANDLER_LIMIT } else { INSTRUCTION_LIMIT }
         });
         if over {
             // (at every instruction from here on, so that no pcall of the script's goes on after it)
             l.set_hook(Some(Hook::new::<Budget>()), LUA_MASKCOUNT, 1);
-            l.error_msg(c"the mod's scripts do not end: they were stopped");
+            l.error_msg(c"the mod's script does not end: it was stopped");
         }
         0
     }
@@ -765,7 +909,7 @@ fn set_up(l: Context<'_>) {
     }
     let call = c"__call";
     let (get, set) = (c"__index", c"__newindex");
-    let metatables: [(&CStr, &[(&CStr, Function)]); 6] = [
+    let metatables: [(&CStr, &[(&CStr, Function)]); 9] = [
         (c"ee.kind", &[(call, function::<KindCall>()), (get, Function::new::<KindGet>())]),
         (
             c"ee.unmade",
@@ -781,6 +925,9 @@ fn set_up(l: Context<'_>) {
             c"ee.civilization_tag",
             &[(c"replace_unit", function::<TagReplaceUnit>()), (c"look_of", function::<TagLookOf>())],
         ),
+        (c"ee.player", &[(get, ops::PLAYER_GET)]),
+        (c"ee.properties", &[(call, ops::DECLARE), (get, ops::PROPERTIES_GET), (set, ops::PROPERTIES_SET)]),
+        (c"ee.property_owner", &[(get, ops::PROPERTY_GET), (set, ops::PROPERTY_SET)]),
     ];
     for (name, functions) in metatables {
         l.new_table();
@@ -805,6 +952,9 @@ fn set_up(l: Context<'_>) {
     l.get_field(-1, c"math");
     set_nil(l, c"random");
     set_nil(l, c"randomseed");
+    for (name, f) in ops::MATH {
+        set_function(l, name, f);
+    }
     l.pop(1);
     l.get_field(-1, c"table");
     set_function(l, c"sort", Function::new::<Sort>());
@@ -826,6 +976,20 @@ fn set_up(l: Context<'_>) {
     set_function(l, c"add_civilization", function::<AddCivilization>());
     set_function(l, c"civilization_tag", function::<CivilizationTag>());
     set_function(l, c"trait", function::<Trait>());
+    set_function(l, c"on", ops::ON);
+    set_function(l, c"player", ops::PLAYER);
+    l.new_table();
+    for of in PropertyOf::ALL {
+        l.push_bytes(of.word().as_bytes());
+        push_handle(l, Handle::Properties(of));
+        l.raw_set(-3);
+    }
+    l.set_field(-2, c"properties");
+    l.new_table();
+    l.new_table();
+    set_function(l, get, ops::GAME_GET);
+    l.set_metatable(-2);
+    l.set_field(-2, c"game");
     l.new_table();
     for (key, part) in [(c"id", 0), (c"name", 1), (c"version", 2), (c"folder", 3)] {
         let text = answer(l, |s| {
@@ -908,41 +1072,169 @@ struct RunAll;
 impl Callback for RunAll {
     fn invoke(l: Context<'_>) -> i32 {
         set_up(l);
-        let files = l.with_job_data::<Job, _>(|job| {
-            let s = job.borrow();
-            let folder = &s.running().directory;
-            let files =
-                if find_file(folder, MAIN_SCRIPT).is_some() { vec![MAIN_SCRIPT.to_string()] } else { scripts(folder) };
+        let files = l.with_lent_job::<Lent, _>(|job| {
+            let files = job.session.borrow().first_files();
             l.copy_bytes(files.join("\n").as_bytes())
         });
         for name in files.split(|&b| b == b'\n').filter(|name| !name.is_empty()) {
             run_file(l, name);
         }
+        freeze(l);
         0
     }
 }
 
-/// Runs the scripts of the mod `current` -> the error that stopped them.
-pub fn run(session: Session) -> (Session, Result<(), String>) {
+/// Closes the globals once the scripts have run: the handlers read them, and a name that one of them sets is an error.
+/// What a global held would be in no saved game.
+fn freeze(l: Context<'_>) {
+    l.push_global_table();
+    l.new_table();
+    l.push_nil();
+    while l.next(-3) {
+        l.push_value(-2);
+        l.push_value(-2);
+        l.raw_set(-5);
+        l.pop(1);
+        // (a name that is there may be taken out on the way)
+        l.push_value(-1);
+        l.push_nil();
+        l.raw_set(-5);
+    }
+    // the hidden table takes the globals' metatable, and the globals read through it
+    if l.get_metatable(-2) {
+        l.set_metatable(-2);
+    }
+    l.new_table();
+    l.insert(-2);
+    l.set_field(-2, c"__index");
+    set_function(l, c"__newindex", function::<FrozenGlobal>());
+    l.push_boolean(false);
+    l.set_field(-2, c"__metatable");
+    l.set_metatable(-2);
+    l.pop(1);
+}
+
+/// Runs the scripts of the mod `current` -> the error that stopped them, or the state when handlers live in it.
+pub fn run(session: Session) -> (Session, Result<Option<Kept>, String>) {
     let mut session = session;
     session.files_ran.clear();
-    session.unmade.clear();
     session.instructions = 0;
-    let job: Job = RefCell::new(session);
+    let (of, handlers) = (session.current, session.handlers.len());
+    let session = RefCell::new(session);
     let mut vm = Vm::new((), MEMORY_LIMIT, HASH_SEED);
     if !vm.is_open() {
-        return (job.into_inner(), Err("no memory for its scripts".to_string()));
+        return (session.into_inner(), Err("no memory for its scripts".to_string()));
     }
     vm.start_job();
     let l = vm.context();
     l.set_hook(Some(Hook::new::<Budget>()), LUA_MASKCOUNT, HOOK_STEP);
     l.push_cfunction(Function::new::<RunAll>());
-    let result = if vm.pcall_with(&job, 0, 0, 0) == LUA_OK {
-        Ok(())
-    } else {
-        let message = (l.type_of(-1) == LUA_TSTRING).then(|| l.to_cstr(-1)).flatten().map(CString::from);
-        Err(message.map_or_else(|| "its script failed".to_string(), |m| m.to_string_lossy().into_owned()))
+    let done = protected(&vm, &Job { session: &session, game: None }, 0, 0);
+    let session = session.into_inner();
+    let result = match done {
+        Ok(()) if session.handlers.len() > handlers => {
+            l.set_top(0);
+            Ok(Some(Kept { of, vm: RefCell::new(vm) }))
+        }
+        done => {
+            vm.close();
+            done.map(|()| None)
+        }
     };
-    vm.close();
-    (job.into_inner(), result)
+    (session, result)
+}
+
+/// Calls the function below its arguments -> the error that stopped it.
+fn protected(vm: &Vm<()>, job: &Job<'_>, args: i32, results: i32) -> Result<(), String> {
+    if vm.pcall_lending::<Lent>(job, args, results) == LUA_OK {
+        return Ok(());
+    }
+    let l = vm.context();
+    let message = (l.type_of(-1) == LUA_TSTRING).then(|| l.to_cstr(-1)).flatten().map(CString::from);
+    Err(message.map_or_else(|| "its script failed".to_string(), |m| m.to_string_lossy().into_owned()))
+}
+
+fn push_value(l: Context<'_>, value: ScriptValue) {
+    match value {
+        ScriptValue::Nil => l.push_nil(),
+        ScriptValue::Whole(n) => l.push_integer(n),
+        ScriptValue::Number(n) => l.push_number(n),
+        ScriptValue::YesNo(b) => l.push_boolean(b),
+    }
+}
+
+/// The value at the top of the stack as one like `like`; the error when it is none.
+pub(crate) fn like(l: Context<'_>, at: i32, like: ScriptValue) -> Result<ScriptValue, &'static str> {
+    let is_number = l.type_of(at) == LUA_TNUMBER;
+    match like {
+        ScriptValue::Whole(_) => {
+            let n = l.to_number(at);
+            if !is_number || n.trunc() != n {
+                Err("something that is not a whole number")
+            } else if n < f64::from(i32::MIN) || n > f64::from(i32::MAX) {
+                Err("a whole number outside -2147483648 to 2147483647")
+            } else {
+                Ok(ScriptValue::Whole(n as i64))
+            }
+        }
+        ScriptValue::Number(_) => {
+            let n = l.to_number(at);
+            if !is_number {
+                Err("something that is not a number")
+            } else if n.abs() <= f64::from(f32::MAX) {
+                Ok(ScriptValue::Number(n))
+            } else {
+                Err("a number too large for the game, or not a number")
+            }
+        }
+        ScriptValue::YesNo(_) if l.type_of(at) == LUA_TBOOLEAN => Ok(ScriptValue::YesNo(l.to_boolean(at))),
+        ScriptValue::YesNo(_) => Err("something that is not true or false"),
+        ScriptValue::Nil => Ok(ScriptValue::Nil),
+    }
+}
+
+/// One call of a handler: its function's reference in the state's registry, and what it is given.
+pub(crate) struct Call<'a> {
+    pub function: i32,
+    pub args: &'a [ScriptValue],
+    /// A question's answer so far.
+    pub answer: Option<ScriptValue>,
+    pub game: GameCall<'a>,
+}
+
+/// Calls a handler -> a question's answer, as it was when the handler gave none.
+pub(crate) fn call(kept: &Kept, session: &RefCell<Session>, call: &Call<'_>) -> Result<Option<ScriptValue>, String> {
+    // (not while a handler of this state calls the game, which calls this one)
+    if let Ok(mut vm) = kept.vm.try_borrow_mut() {
+        vm.start_job();
+    }
+    let vm = kept.vm.borrow();
+    let l = vm.context();
+    let top = l.get_top();
+    if !l.check_stack(call.args.len() as i32 + 8) {
+        return Err("no room on its stack".to_string());
+    }
+    let outer = {
+        let mut s = session.borrow_mut();
+        let instructions = if s.event.is_none() { 0 } else { s.instructions };
+        s.instructions = instructions;
+        (std::mem::replace(&mut s.current, kept.of), s.event.replace(call.game.event))
+    };
+    l.set_hook(Some(Hook::new::<Budget>()), LUA_MASKCOUNT, HOOK_STEP);
+    l.raw_geti(LUA_REGISTRYINDEX, i64::from(call.function));
+    let given = call.args.iter().copied().chain(call.answer);
+    let count = given.clone().count() as i32;
+    given.for_each(|value| push_value(l, value));
+    let job = Job { session, game: Some(call.game) };
+    let done = protected(&vm, &job, count, i32::from(call.answer.is_some()));
+    let done = done.and_then(|()| match call.answer {
+        Some(answer) if l.type_of(-1) != LUA_TNIL => {
+            like(l, -1, answer).map(Some).map_err(|what| format!("it answered {what}"))
+        }
+        answer => Ok(answer),
+    });
+    l.set_top(top);
+    let mut s = session.borrow_mut();
+    (s.current, s.event) = outer;
+    done
 }

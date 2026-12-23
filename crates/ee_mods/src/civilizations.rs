@@ -335,6 +335,16 @@ impl Things {
         Ok(())
     }
 
+    /// A declared trait's name among all mods': the mod's own of that name, or `other mod's id/name`.
+    pub fn trait_key(&self, mod_id: &str, name: &str) -> Option<String> {
+        let key = |t: &Declared| format!("{}/{}", t.owner, tag_key(&t.name));
+        let of = |owner: &str, name: &str| {
+            let named = |t: &&Declared| !t.of_tag && t.owner.eq_ignore_ascii_case(owner);
+            self.declared.traits.iter().filter(named).find(|t| tag_key(&t.name) == tag_key(name)).map(key)
+        };
+        of(mod_id, name).or_else(|| name.split_once('/').and_then(|(owner, name)| of(owner, name)))
+    }
+
     fn named_row(&mut self, kind: KindId, value: &Arg, what: &str) -> Done<RowRef> {
         let place = self.named(kind, value, what)?;
         self.row_ref(kind, place)

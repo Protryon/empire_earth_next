@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4711,5 +4711,5 @@
+                 if t then
+                     local status = "watch"
+-                    if false then
++                    if true then
+                         if prophet then
+                             status = ai.cast({id}, "zzzfamine_leprosy", t.x, t.y)
