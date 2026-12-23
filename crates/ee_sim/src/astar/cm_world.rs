@@ -18,8 +18,8 @@ pub(crate) struct Regrowth {
 impl Regrowth {
     pub(crate) fn begin(world: &mut World, unit: Option<UnitHandle>, by: Option<UnitHandle>) -> Option<Self> {
         let source = rec::unit_and_class_in(world, unit);
-        let kind = source.and_then(|(_, c)| c).map_or(0, |c| c.fields.mUnitType);
-        if matches!(kind, 0x2fb | 0x306 | 0x307 | 0x340..=0x345 | 0x348 | 0x24b | 0x24c) {
+        let class = source.and_then(|(_, c)| c);
+        if class.is_some_and(|c| !c.fields.has_role(ee_data::unit_roles::Role::Regrows)) {
             return None;
         }
         let forest =

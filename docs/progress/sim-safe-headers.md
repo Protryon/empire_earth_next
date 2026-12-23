@@ -36,6 +36,6 @@ The header unit tests cover source identity, expired sessions, independent copie
 
 ```sh
 cargo test -p ee_sim --lib world::view::
-cargo test -p ee_sim --test standalone_ai --test standalone_cast --test standalone_scenario
+cargo test -p ee_sim --features test-rng --test standalone_ai --test standalone_cast --test standalone_scenario
 cargo check -p ee_game
 ```

@@ -1200,10 +1200,13 @@ def game_log(directory):
     """The newest game log (Logs/game-*.log, EE-GAME lines; ee/EEGameLog.h) in directory -> summary dict or None:
     the start options, each player's kind/civ/personality, its last sample (pop, army, buildings, epoch) and the end."""
     logs = sorted(pathlib.Path(directory).glob('game-*.log'), key=lambda p: (p.stat().st_mtime_ns, p.name))
-    if not logs:
-        return None
-    out = dict(file=str(logs[-1]), start=None, players={}, last_sample={}, end=None, epochs={})
-    for line in logs[-1].read_text(encoding='latin-1', errors='replace').splitlines():
+    return game_log_of(logs[-1]) if logs else None
+
+
+def game_log_of(path):
+    """The summary of one game log (game_log)."""
+    out = dict(file=str(path), start=None, players={}, last_sample={}, end=None, epochs={})
+    for line in path.read_text(encoding='latin-1', errors='replace').splitlines():
         m = GAME_LINE.match(line)
         if not m:
             continue

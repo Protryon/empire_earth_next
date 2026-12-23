@@ -14,8 +14,8 @@ The counts of calls alone, of the top layer's ties and of movable tests come fro
 
 Two changes without any move save more:
 
-1. `cargo test -p ee_sim --lib` compiles the crate twice, because `ee_sim` is its own dev-dependency. Without that line the library build goes: 56 of 167 seconds of processor time.
-2. Incremental builds in the lanes: after a one-line change in `units`, a check costs 29 s of processor time instead of 76, and a test build 72 instead of 167. The price is 5.4 GB of disk a worktree.
+1. `cargo test -p ee_sim --lib` compiled the crate twice, because `ee_sim` was its own dev-dependency. That is done: the library build is gone, 51 of 161 seconds of processor time.
+2. Incremental builds in the lanes: after a one-line change in `units`, a check costs 29 s of processor time instead of 76, and a test build 72 instead of 167. The price is 5.4 GB of disk a worktree, too much for the dozen worktrees of December 2026, so it stays off.
 
 Moving tests out of the crate is no better half: almost none can go. Folders inside `units/` are worth it, for finding things, not for the compiler.
 
@@ -94,13 +94,13 @@ One `rustc` each, dev profile, `CARGO_INCREMENTAL=0` as in `heavy.sh`, read with
 
 | # | What | Gains | Costs |
 |---|---|---|---|
-| 1 | Drop `ee_sim`'s dependency on itself; its tests are then run with `--features test-rng` | A third of the processor time of `cargo test -p ee_sim --lib` (56 of 167 s), and one compiler of 3.1 GB less in the queue | One line in `Cargo.toml` and the test commands. Without the feature the integration tests fail to compile, so nobody skips them unseen. All targets check with the feature; the test build itself was not run |
+| 1 | Done: `ee_sim` no longer depends on itself. Four integration tests watch draws and require the feature `test-rng`, which the gate passes | `cargo test -p ee_sim --lib` compiles one crate: 115 s of processor time instead of 161, and one compiler of 3.1 GB less in the queue | `cargo test -p ee_sim` alone leaves the four out (125 of 5,875 tests); an ignored test in `standalone_world` names them. With the feature the same 5,875 run as before |
 | 2 | Incremental builds for the lanes (`heavy.sh` turns them off) | A check after a small change at 40% of the time and 1 GB less | 5.4 GB a worktree for checks and test builds, so only where the disk allows. Large merges gain little |
 | 3 | A crate below for ids, constants and map generation | Nothing to feel (table). It is the first step of any other split | 21 files. The trial needed three fixes: `ee_data` as a dependency, a feature for test handles, one blanket `From` written out |
 | 4 | The top layer as a crate above: `ai`, `cp`, `scenario`, `netmsg`, the map's objects, the standalone driver | Estimated from the two cuts above: 0.8 GB less for a check of the library and 1 GB or more less for its tests. Changes in the top layer no longer recompile the rules | 47 calls upwards become a trait that the `World`'s owner supplies, and the 80 types go down with the `World`. After a change in `units` both crates compile, so that case gets no faster. Weeks, in files that every lane touches |
 | 5 | `combat` or `astar` as crates of their own | None: they call `units` as much as `units` calls them | Not proposed |
 
-Order: 1 and 2 at once, folders on a quiet day, 3 only as the start of 4, and 4 only if memory still decides after 1 and 2.
+Order: folders on a quiet day, 3 only as the start of 4, and 4 only if memory still decides.
 
 ## Folders inside `units/`
 

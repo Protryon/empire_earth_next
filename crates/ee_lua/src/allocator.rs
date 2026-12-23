@@ -6,6 +6,35 @@ fn layout(size: usize) -> Option<Layout> {
     Layout::from_size_align(size, 16).ok()
 }
 
+/// lauxlib.c's LUAL_BUFFERSIZE: a buffer up to it lies on the C stack.
+const BUFFER_SIZE: usize = 16 * size_of::<*const ()>() * size_of::<f64>();
+
+impl Memory {
+    /// Whether the state may grow to `next` bytes by a request for `new`.
+    ///
+    /// Lua answers a refusal with a collection and asks again, but for the buffer of a library's function (string.rep,
+    /// table.concat): there it raises "not enough memory" at once, whatever garbage lies about. So what may be a buffer
+    /// can go over the limit, up to twice of it. The next small request, one of which comes before each buffer, is then
+    /// refused until a collection has brought the state below the limit.
+    fn allows(&self, new: usize, next: usize) -> bool {
+        next <= if new > BUFFER_SIZE { self.limit.saturating_mul(2) } else { self.limit }
+    }
+
+    fn refuse(&self, new: usize) {
+        // the second time, or an earlier one that did not come again
+        if self.refused.swap(new, Ordering::Relaxed) != 0 {
+            self.failed.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// A refusal that a collection cured is none.
+    fn grant(&self, new: usize) {
+        if self.refused.load(Ordering::Relaxed) == new && !self.failed.load(Ordering::Relaxed) {
+            self.refused.store(0, Ordering::Relaxed);
+        }
+    }
+}
+
 // Rust's global allocator, so that a program chooses one for the VM too (EE-SIM: mimalloc).
 // Lua supplies the original allocation and size to the same allocator until close.
 pub(super) unsafe extern "C" fn lua_allocate(
@@ -25,8 +54,8 @@ pub(super) unsafe extern "C" fn lua_allocate(
         return ptr::null_mut();
     }
     let next = cur.saturating_sub(old).saturating_add(new);
-    if new > old && next > a.limit {
-        a.failed.store(true, Ordering::Relaxed);
+    if new > old && !a.allows(new, next) {
+        a.refuse(new);
         return ptr::null_mut(); // Lua collects and tries once more, then raises "not enough memory"
     }
     let b = match (layout(old), layout(new)) {
@@ -35,9 +64,10 @@ pub(super) unsafe extern "C" fn lua_allocate(
         _ => ptr::null_mut(),
     };
     if b.is_null() {
-        a.failed.store(true, Ordering::Relaxed);
+        a.refuse(new);
         return ptr::null_mut();
     }
+    a.grant(new);
     a.bytes.store(next, Ordering::Relaxed);
     if next > a.peak.load(Ordering::Relaxed) {
         a.peak.store(next, Ordering::Relaxed);

@@ -1,0 +1,14 @@
+--- a/classic_lua/spears.lua
++++ b/classic_lua/spears.lua
+@@ -237,9 +237,9 @@
+     end
+     plan.launch = waiting
+-    if view.time - waiting.since < 90000 then return end
++    if view.time - waiting.since < 180000 then return end
+     print(string.format("classic_lua dock.berth dock=%d x=%d y=%d boat=%d bx=%d by=%d queue=%d target=%d since=%d",
+         dock.id, dock.x, dock.y, id, boat.x, boat.y, dock.queue, boat.target or -1, waiting.since))
+     if ai.explore({id}) == "ok" then
+-        waiting.resume = waiting.since + 105000
++        waiting.resume = waiting.since + 195000
+         R.touch(id)
+     else

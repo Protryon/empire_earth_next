@@ -349,7 +349,7 @@ error (`Error::code`) for the save's messages. A save writes the same values in 
   not -1.
 
 Left as numbers: a goal marker's effect handle (0 when none was made: the destruction queue is saved with it), an
-effect's region (-1, in saves), the scenes' records (`gfx/rfil.rs`: a file format), `MouseSignals`' pictures (the
+effect's region (-1, in saves), `MouseSignals`' pictures (the
 owner of the pointers' list is `ee_game`).
 
 ### Checks of the results, states and ids
@@ -361,7 +361,7 @@ without warnings.
 The core pictures of this slice and of step 1 below, as one program (a30a8f7c0e) against the one before them
 (20261223-164916 against 20261223-115853, scenes stone, industrial, middle and revealed): 20 of 21 pictures are the same
 byte for byte. `stone-volcano-later` differs in 1,495 bytes by 2 levels at most, which it does between runs of one
-program too (below). The editor's and the nano scenes have not been compared.
+program too (below). The editor's four and the nano scenes' two pictures are the same byte for byte.
 
 ## The volcano's puffs vary by themselves
 
@@ -387,6 +387,18 @@ The upper puff had 10 forms in the 15 runs. The largest difference of a colour b
   over each other are drawn may depend on timing.
 - So compare this frame by several runs of each program, not by one.
 
+## Half-transparent texels follow the drawing order
+
+A frame's units are drawn in the order of their texture's id. A half-transparent texel (a pitchfork's tines) blends with
+what is drawn already and writes the depth, so what comes later behind it stays hidden.
+
+- Repaired: a mod's textures got their ids from the threads that load and make them, so the same start could give
+  either picture. Units are ordered by their graphic's own texture now, as without mods.
+- Left: the own ids are fixed for one start (one thread, one list), but not between games. A technology's graphics come
+  when it is researched, a few at their first drawing, and a second match may reuse freed ids. So the same scene can
+  show the building or the ground behind such a texel. It is the original's rule, and only the picture is concerned.
+- The remedy, for the new renderer: draw the half-transparent parts after the opaque ones, by depth.
+
 ## Next: the old style inside `gfx/`
 
 The folders are gone; what is left is how the draws reach the renderer. One step a batch, each against its own base's
@@ -402,8 +414,16 @@ pictures, and each commit says what a mod could do or no longer do after it.
    reads it directly, the rest becomes one small trait.
 5. A draw carries its whole state. First a test that records the state each draw really gets now, then every kind says
    it, then the shared `SceneState` between the effects goes.
-6. An effect is an enum of its kinds, each with its own state and functions. The save format stays.
-7. The render objects (`ro_units`, `ro_terrain`, `shadows`, `units`, `scene`, `fill`): a new survey after 6.
+6. The units, objects and shadows (`ro_units`, `units_lists`, `units`, `models`, `shadows`): each becomes a value with its
+   whole state. First the units, then bars, rings, ghosts and labels, then, as a commit of its own because it changes
+   pictures, the half-transparent parts after the opaque ones.
+7. The sky, clouds and stars (`ro_terrain`, `terrain`) the same way, into the sky pass.
+8. The replay, the shared `SceneState` and the raster files go: nothing sets a state from now on any more.
+9. An effect is an enum of its kinds, each with its own state and functions. The save format stays.
+10. The fill writes the units' values directly. Done before it: the recorder of the fill (`EE_RENDER_CAPTURE`, RFIL,
+    `tools/rfil.py`) is gone. It compared the fill with the C++ one, which no longer exists, and nothing called it. The
+    lists it read are `gfx/render_lists.rs`.
+11. What reckons without drawing (camera, scene, picking, minimap, the graphics' media) moves out of `gfx/`.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.
