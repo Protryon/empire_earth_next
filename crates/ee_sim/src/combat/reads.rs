@@ -45,13 +45,11 @@ pub const EE_COMBAT_CLASS_MELEE: u32 = 8;
 
 // the constants the bodies compare with (ee/EEUnitClassIDs.h, ee/EEUnitAction.h, EEUnitClass.cpp)
 const TYPE_FLAMING_ARROW: u32 = ee_data::known::unit::FLAMING_ARROW as u32;
-const TYPE_SP15_CAPITAL_SHIP: i32 = ee_data::known::unit::SP15_CAPITAL_SHIP;
 #[cfg(test)]
 const TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
 const TYPE_PILUM: u32 = ee_data::known::unit::PILUM as u32;
 const TYPE_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 const TYPE_METEOR: u32 = ee_data::known::unit::METEOR as u32;
-const TYPE_CAPITAL_SHIP_YAMATO: i32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO;
 const TYPE_RES_FISH: u32 = ee_data::known::unit::RES_FISH as u32;
 const CATEGORY_BUILDING: u32 = 2;
 #[cfg(test)]
@@ -779,9 +777,8 @@ pub struct EeCombatFacingIn {
     pub firing_arc: f32,
     pub facing_offset: f32,
     pub fires_broadside: i32,
-    /// the unit's `mUnitClass->GetUnitType()`, `mIsSpecialAttack`
-    pub unit_type: i32,
-    pub special_attack: i32,
+    /// the unit makes its special attack with its main gun
+    pub main_gun: bool,
     /// `GetModel()->GetNumParts()` (its `mTurretParts.size()`)
     pub turrets: i32,
     /// `mStats->GetScale()`
@@ -802,7 +799,7 @@ pub fn faces_point(i: &EeCombatFacingIn, turret: impl FnMut(i32) -> EeCombatTurr
     let location = matrix(&i.location);
     let position = Ge3DPoint { x: location.x(), y: location.y(), z: location.z() };
     let mut tolerance = i.firing_arc;
-    if (i.unit_type == TYPE_SP15_CAPITAL_SHIP || i.unit_type == TYPE_CAPITAL_SHIP_YAMATO) && i.special_attack != 0 {
+    if i.main_gun {
         tolerance = SPECIAL_ARC;
     }
     if i.turrets > 0 {

@@ -88,7 +88,7 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
 - Mistakes are errors: an unknown field, thing, epoch, string key or global stops the mod. A mod that fails leaves no
   trace, and the mods that require it do not run either.
 - `ee` has `text`, `log`, `include`, `setting`, `mod`, `mods.active` and `epochs`, and what the next sections name.
-  Everything else OpenEE64 has there (forms, sockets) is refused by name. So are a unit's `roles`.
+  Everything else OpenEE64 has there (forms, sockets) is refused by name.
 - *The Art of Conquest* is built in: `ee.mods.active("unearthed.aoc")` is true, and a mod may require it. A mod with
   `Replaces = unearthed.aoc` leaves its content out (Classic, [CLASSIC_MOD.md](CLASSIC_MOD.md)): it runs before all
   others, and with it on, that is false.
@@ -98,6 +98,26 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
   `ee.leave_out_maps { "Mars" }`, which takes random maps off the lists (it adds to `ee.rules.gameoptions.maps_left_out`).
 - An epoch can be added, moved or left out (`ee.epochs.space:remove()`). Its technologies go with it, a unit of that
   epoch is of none, and what was obsolete from it on never is.
+
+### A unit's roles
+
+Some things the rules let a unit do stand in no column: farms, priests, what enters a navy yard. A unit's `roles` list
+them by name, and a mod may give the unit others.
+
+```lua
+unit "b  Granary" { roles = { "food_drop_site", "shore_site" } }   -- it has these and no other
+for _, role in ipairs(unit("b  Farm").roles) do ee.log(role) end   -- a copy: "farm"
+```
+
+- The names are OpenEE64's 30, with what each does, in `crates/ee_data/src/unit_roles.rs`. An unknown one is an error.
+- Roles go by the unit type. A copy that keeps its source's unit type has its source's roles; to give it others, give it
+  a `unit_type` of its own first (one block may do both). After that its unit type stays as it is.
+- Most roles are asked of the unit alone. A few also need what the role works with: a `farm` still needs a farm's
+  columns, and `airplane` does not make a unit fly.
+- The Classic computer player goes by unit types where it plans its buildings, so it does not farm on a unit that a mod
+  makes a `farm`. Another computer player finds the roles in `ai.class(type).roles`.
+- `enables_space_travel` and `chosen_in_threes` do nothing by themselves: only the original's computer player asked for
+  them.
 
 ## Rules
 
@@ -350,15 +370,16 @@ be deleted at any time.
 
 ## The API's version
 
-The first line of `Mods/mods.log` has it: `mod API 1.0, after OpenEE64 3bbb546d, 2026-12-18`. The second part is the
+The first line of `Mods/mods.log` has it: `mod API 1.1, after OpenEE64 3bbb546d, 2026-12-18`. The second part is the
 state of OpenEE64's `develop` branch whose words we follow: what it had then and we have not is refused by name.
 
 - The first number goes up when something that a mod may name is taken away or means another thing, the second when
   something is added. Both are `ee_mods::API_VERSION`.
 - `python -I tools/eedata/eedata.py check` keeps the data's side of it. `tools/eedata/mod_names.txt` has every table
-  word, field, row (by its number), string key, rules key, event and member of `ee` that a mod may name; the check
-  fails when one is removed, renamed or gets another number. So a new row goes to the end of its table, and a new
-  technology takes a new number.
+  word, field, row (by its number), string key, rules key, event, role and member of `ee` that a mod may name; the
+  check fails when one is removed, renamed or gets another number. So a new row goes to the end of its table, and a new technology takes a new
+  number.
+- 1.1 added `ee.civ_builder`, a unit's `roles`, `can_buy_civ_attribute` and `unit_limit_step`.
 - After adding some: `eedata.py modnames` freezes them too. A break on purpose: raise the first number, run
   `eedata.py modnames --accept-breaks`, and say here what goes. `tools/eedata/modnames.py` says how to freeze another
   kind of name.

@@ -4,6 +4,7 @@
 //! from EERenderObject.cpp's `EECore9OpA`); the methods forward here. Only a game with a window runs these.
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
+use ee_data::unit_roles::Role;
 use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_sim::geom::catalog::ModelCatalog;
@@ -109,6 +110,7 @@ pub fn add_unit(
                 unit_type: class.mUnitType,
                 category: class.mCategory,
                 projectile: class.mIsProjectile,
+                player_missile: class.has_role(Role::PlayerMissile),
                 free_camera,
             };
             let model = u.unit.mComplexUnit.and_then(|id| world.units().get(id)).map(|cx| {
@@ -287,6 +289,7 @@ impl PickHost for Walk {
                     alive: u.unit.mHitPoints > 0,
                     category: class.mCategory,
                     unit_type: class.mUnitType,
+                    player_missile: class.has_role(Role::PlayerMissile),
                     player,
                     outer_id: outer.rts.mUnitID,
                     outer_land_building: outer

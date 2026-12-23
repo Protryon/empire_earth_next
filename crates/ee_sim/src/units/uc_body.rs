@@ -349,7 +349,7 @@ impl UnitEdit {
                 // may have changed the current class that supplies power.
                 Self::ResourceFrom(class).apply_in(world, unit);
                 let class = world.units().get(id).and_then(|u| world.class(u.unit.mUnitClass?));
-                if class.is_some_and(|c| c.fields.mUnitType == super::ucg_ground::UNIT_TYPE_RADIO_MAN) {
+                if class.is_some_and(|c| c.fields.has_role(ee_data::unit_roles::Role::StartsFullPower)) {
                     return Self::PowerFromClass.apply_in(world, unit);
                 }
             }

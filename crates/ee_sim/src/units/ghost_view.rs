@@ -18,6 +18,7 @@ impl Class {
             fixed: f.mMaxAngularVelocity == 0.,
             complex: f.mIsComplex == 1,
             overlap: f.mOverlapUnitSet,
+            set_roles: f.mSetRoles,
         }
     }
     #[cfg(not(test))]

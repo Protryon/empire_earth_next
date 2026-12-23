@@ -162,8 +162,8 @@ const GOAL_ATTACK_UNIT: u8 = 2;
 pub trait Facing {
     /// the class's `mFiringArc`, `mFacingOffset`, `mFiresBroadside`
     fn class_arc(&mut self, class: Option<UnitClassHandle>) -> (f32, f32, bool);
-    /// the unit's location (`mMatrix` rows), its class's unit type, `mIsSpecialAttack`
-    fn unit_facts(&mut self, unit: Option<UnitHandle>) -> ([[f32; 4]; 4], i32, bool);
+    /// the unit's location (`mMatrix` rows) and whether it makes a special attack with its main gun
+    fn unit_facts(&mut self, unit: Option<UnitHandle>) -> ([[f32; 4]; 4], bool);
     fn model_parts(&mut self, unit: Option<UnitHandle>) -> i32;
     fn stats_scale(&mut self, unit: Option<UnitHandle>) -> f32;
     fn turret(&mut self, unit: Option<UnitHandle>, index: i32) -> crate::combat::reads::EeCombatTurret;
@@ -179,7 +179,7 @@ pub fn faces_point<F: Facing + ?Sized>(
     y: f32,
     use_tolerance: bool,
 ) -> bool {
-    let (location, unit_type, special) = f.unit_facts(unit);
+    let (location, main_gun) = f.unit_facts(unit);
     let (firing_arc, facing_offset, broadside) = f.class_arc(class);
     let mut i = crate::combat::reads::EeCombatFacingIn {
         location: [0.0; 16],
@@ -188,8 +188,7 @@ pub fn faces_point<F: Facing + ?Sized>(
         firing_arc,
         facing_offset,
         fires_broadside: i32::from(broadside),
-        unit_type,
-        special_attack: i32::from(special),
+        main_gun,
         turrets: 0,
         scale: 0.0,
     };
@@ -376,7 +375,7 @@ pub(crate) struct Aim {
     xy: [f32; 2],
     sample: Option<crate::combat::capture_units::game::ReadSample>,
     arc: (f32, f32, bool),
-    facts: ([[f32; 4]; 4], i32, bool),
+    facts: ([[f32; 4]; 4], bool),
     model: crate::units::host_fwd::UnitModel,
     scale: f32,
     angles: Vec<f32>,
@@ -407,7 +406,8 @@ impl Aim {
     ) -> Self {
         use crate::combat::capture_units::game::{ReadCapture, ReadSample};
         let (class, _) = source;
-        let unit_type = u.unit.mUnitClass.and_then(|id| w.class(id)).expect("a unit's class").fields.mUnitType;
+        let own = &u.unit.mUnitClass.and_then(|id| w.class(id)).expect("a unit's class").fields;
+        let main_gun = u.complex.mIsSpecialAttack && own.has_role(ee_data::unit_roles::Role::SpecialAttackMainGun);
         let c = &w.unit_classes().by_handle(class).expect("a live class").fields;
         let (xy, func, target, extra) = match at {
             AimAt::Target(target) => (aim_target(w, target), EE_COMBAT_HR_FACES_TARGET, target, [0, 0, 0]),
@@ -419,7 +419,7 @@ impl Aim {
             xy,
             sample,
             arc: (c.mFiringArc, c.mFacingOffset, c.mFiresBroadside),
-            facts: (u.physical_model.location.m, unit_type as i32, u.complex.mIsSpecialAttack),
+            facts: (u.physical_model.location.m, main_gun),
             model: crate::units::host_fwd::UnitModel::linked(w, Some(u)),
             scale: w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0., |s| s.fields.mScale),
             angles: u.complex.mTurretAngles.clone(),
@@ -432,7 +432,7 @@ impl Facing for Aim {
     fn class_arc(&mut self, _: Option<UnitClassHandle>) -> (f32, f32, bool) {
         self.arc
     }
-    fn unit_facts(&mut self, _: Option<UnitHandle>) -> ([[f32; 4]; 4], i32, bool) {
+    fn unit_facts(&mut self, _: Option<UnitHandle>) -> ([[f32; 4]; 4], bool) {
         self.facts
     }
     fn model_parts(&mut self, _: Option<UnitHandle>) -> i32 {
@@ -1098,10 +1098,10 @@ mod tests {
             self.log.push(format!("class {class}"));
             (1.0, 0.5, true)
         }
-        fn unit_facts(&mut self, unit: Option<UnitHandle>) -> ([[f32; 4]; 4], i32, bool) {
+        fn unit_facts(&mut self, unit: Option<UnitHandle>) -> ([[f32; 4]; 4], bool) {
             let unit = UnitHandle::opt_raw(unit);
             self.log.push(format!("unit {unit}"));
-            ([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]], 7, false)
+            ([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]], false)
         }
         fn model_parts(&mut self, unit: Option<UnitHandle>) -> i32 {
             let unit = UnitHandle::opt_raw(unit);

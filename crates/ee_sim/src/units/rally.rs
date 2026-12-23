@@ -19,7 +19,9 @@ const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
 const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
 const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
 /// `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
+#[cfg(test)]
 const CATEGORY_AIRPLANE: i64 = 3;
+#[cfg(test)]
 const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
@@ -272,8 +274,7 @@ fn rally_goal(
         if !hostile {
             return location(sim_world, host, rally);
         }
-        let aircraft =
-            matches!(building.category, CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP).then_some(building.id);
+        let aircraft = building.is_airplane().then_some(building.id);
         if host.rally_attack(target.id, owner, aircraft, sim_world) {
             let spec = EeGoalSpec::AttackUnit { attacker: building.id, target: target.id, convert: false, b1c: true };
             rally.goal = host.goal_new(&spec, sim_world);
@@ -370,7 +371,7 @@ pub fn set_rally_goal(
         host.group_ids(selection, &mut ids, sim_world);
         let first = ids.first().copied().unwrap_or(EE_UNIT_ID_NONE);
         let mut members = ids.into_iter();
-        while let Some((unit, category)) = host.next_rally_member(&mut members, building_type, sim_world) {
+        while let Some((unit, airplane)) = host.next_rally_member(&mut members, building_type, sim_world) {
             if building_type == UNIT_TYPE_AIRPORT {
                 if !queued {
                     host.unit_clear_all_goal_queues(unit, sim_world);
@@ -389,7 +390,7 @@ pub fn set_rally_goal(
                         clone_into(host, unit, rally.goal.as_ref(), q, sim_world);
                     }
                 }
-            } else if category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP {
+            } else if airplane {
                 if !queued {
                     host.unit_clear_goal_queue(unit, 0, sim_world);
                     host.unit_clear_goal_queue(unit, 1, sim_world);
@@ -422,9 +423,8 @@ pub fn set_rally_goal(
 
 /// Ordinary rally points need queue 1. A single-queue ship has no rally
 /// queue. Airports, navy yards and aircraft use their own queue rules.
-pub(super) fn needs_rally_queue(building_type: i64, category: i64) -> bool {
-    !matches!(building_type, UNIT_TYPE_AIRPORT | UNIT_TYPE_NAVY_YARD)
-        && !matches!(category, CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP)
+pub(super) fn needs_rally_queue(building_type: i64, airplane: bool) -> bool {
+    !matches!(building_type, UNIT_TYPE_AIRPORT | UNIT_TYPE_NAVY_YARD) && !airplane
 }
 
 /// `unit->QueueGoal(goal->Clone(), queue)` (a listed goal that was never made is not queued)
@@ -461,7 +461,8 @@ pub fn clear_airport_commands(host: &mut impl Host, selection: GroupRef, sim_wor
     let mut ids = Vec::new();
     host.group_ids(selection, &mut ids, sim_world);
     for &unit in &ids {
-        let (category, unit_type) = selected(host, unit, sim_world).map_or((-1, -1), |u| (u.category, u.unit_type));
+        let (category, unit_type, airplane) =
+            selected(host, unit, sim_world).map_or((-1, -1, false), |u| (u.category, u.unit_type, u.is_airplane()));
         let queues: &[i64] = if unit_type == UNIT_TYPE_AIRPORT {
             &[0, 1, 2, 3, 4]
         } else if (category == CATEGORY_NAVAL_BUILDING || category == CATEGORY_SPACE_BUILDING)
@@ -479,7 +480,7 @@ pub fn clear_airport_commands(host: &mut impl Host, selection: GroupRef, sim_wor
             }
             host.unit_start_action(unit, ACTION_AIRPORT_OPEN, sim_world);
             host.unit_clear_air_traffic(unit, sim_world);
-        } else if category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP {
+        } else if airplane {
             host.unit_queue_clear(unit, 1, sim_world);
         }
         host.unit_refresh_goals(unit, sim_world);
@@ -512,7 +513,7 @@ pub fn stop_active_group(host: &mut impl Host, selection: GroupRef, sim_world: &
         if record.hit_points <= 0 {
             continue;
         }
-        if record.category != CATEGORY_AIRPLANE && record.category != CATEGORY_PLANET_SPACESHIP {
+        if !record.is_airplane() {
             host.unit_halt(unit, sim_world);
             continue;
         }

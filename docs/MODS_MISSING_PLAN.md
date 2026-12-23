@@ -43,7 +43,7 @@ message, M about stage 3 (media), L about stage 5 (events), XL more than any sta
 | 11 | **Presentation**: a third script state, the 9 events, camera, retexture, sound counts, `ee.store` | L | - | A cosmetic mod with every event leaves the simulation's checksum trace unchanged |
 | 12 | **Texture layers** | M | - | One model shows two colours for two civilizations, at the original and the 4x size |
 | 13 | **Commands and screens**: `ee.command`, then a first part of `ee.ui` | XL | 11 | A mod's screen spends a player's resources in a LAN game without a desync |
-| 14 | **Set-up and civilization builder**: 2 events, `ee.civ_builder`, `roles` | M | 9 | A mod's upgrade can be bought, saved in a civilization and used by a computer player |
+| 14 (done) | **Set-up and civilization builder**: 2 events, `ee.civ_builder`, `roles` | M | 9 | A mod's upgrade can be bought, saved in a civilization and used by a computer player |
 | 15 | **Scenario editor**: 20 events and its controls | XL | 13 | - |
 
 ### Stage 8: maps

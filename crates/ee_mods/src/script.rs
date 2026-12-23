@@ -819,6 +819,7 @@ fn row_get(s: &mut Session, row: RowRef, a: &Args) -> Done<Out> {
         Got::Nil => Out::Nil,
         Got::Value(v) => Out::Value(v),
         Got::Numbers(list) => Out::Numbers(list),
+        Got::Texts(list) => Out::Texts(list),
         Got::Row(row) => Out::Handle(Handle::Row(row)),
         Got::List(field) => Out::Handle(Handle::List(row, field)),
         Got::Method(m) => Out::Method(m),

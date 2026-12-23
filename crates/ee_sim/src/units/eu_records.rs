@@ -55,7 +55,7 @@ impl UnitEdit {
                 u.unit.mHitPoints = points;
                 let Some(id) = u.unit.mComplexUnit else { return };
                 let Some(class) = w.units().get(id).and_then(|cx| cx.unit.mUnitClass) else { return };
-                let airborne = w.class(class).is_some_and(|c| matches!(c.fields.mCategory, 3 | 0x22));
+                let airborne = w.class(class).is_some_and(|c| c.fields.has_role(ee_data::unit_roles::Role::Airplane));
                 let cx = &mut w.units_mut().get_mut(id).expect("resolved complex unit").complex;
                 cx.mTargetSearchTimer = 0;
                 if airborne && cx.mAmmunition > 0 && points == 1 {

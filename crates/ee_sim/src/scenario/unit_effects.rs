@@ -705,7 +705,7 @@ impl AttributeWalk {
 fn freeze_action(target: super::effect::EffectUnit) -> Option<i32> {
     use super::effect::*;
     let category = i64::from(target.category);
-    if flies(category) && i64::from(target.command) != EE_SCENARIO_K_ACTION_IDLE {
+    if target.flies() && i64::from(target.command) != EE_SCENARIO_K_ACTION_IDLE {
         Some(EE_SCENARIO_K_ACTION_CIRCLE as i32)
     } else if category == EE_SCENARIO_K_CATEGORY_GATE {
         Some(EE_SCENARIO_K_ACTION_CLOSING as i32)

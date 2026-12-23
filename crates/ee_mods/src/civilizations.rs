@@ -37,6 +37,7 @@ pub struct Declarations {
     /// The premade civilizations scripts have a handle of, by their files' names.
     named: Vec<String>,
     categories: Vec<DeclaredCategory>,
+    pub roles: crate::roles::DeclaredRoles,
 }
 
 /// `ee.civ_builder.category(name)`

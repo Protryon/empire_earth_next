@@ -13,6 +13,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 use crate::ids::{PlayerHandle, UnitHandle};
+use ee_data::unit_roles::Role;
 use std::ffi::{c_int, CStr};
 
 use super::*;
@@ -147,7 +148,6 @@ const RESOURCE_GOLD: i32 = 5;
 const TYPE_TOWN_CENTER_L: i32 = ee_data::known::unit::B_TOWN_CENTER;
 const TYPE_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
 const TYPE_CITIZEN_2: i32 = ee_data::known::unit::FEMALE_CITIZEN;
-const CAT_PLANET_SPACESHIP: u64 = 0x22;
 const FAMILY_MINES: u64 = 0x16;
 const MOVE_AIR: u8 = 1;
 const MOVE_SEA: u8 = 4;
@@ -389,7 +389,13 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let rate: f32 = f.mConversionRate;
     set_bool(l, c"converts", f.mHasCalamityPowers || rate != 0.0);
     set_bool(l, c"is_transport", transport);
-    set_bool(l, c"planet_spaceship", (f.mCategory as u64) == CAT_PLANET_SPACESHIP);
+    set_bool(l, c"planet_spaceship", f.has_role(Role::TravelsBetweenPlanets));
+    l.create_table(0, 4);
+    for role in Role::ALL.iter().filter(|role| f.has_role(**role)) {
+        l.push_boolean(true);
+        l.set_field(-2, role.c_name());
+    }
+    l.set_field(-2, c"roles");
     set_bool(l, c"mine", (f.mFamily as u64) == FAMILY_MINES);
     set_int(l, c"influence", f.mInfluence as i32);
     set_int(l, c"epoch", f.mEpoch as i32);

@@ -12,6 +12,7 @@
 //!   things          what a script does to them, by OpenEE64's rules
 //!   upgrade_line    the technologies, effects and buttons of a line of upgrades
 //!   rules           the rules documents, as scripts change them
+//!   roles           a unit's roles
 //!   civilizations   the traits, tags and civilizations that scripts declare
 //!   script          the Lua state over `things`
 //!   handlers        the handlers of a game's events, in states of its own
@@ -32,6 +33,7 @@ mod kinds;
 pub mod manifest;
 pub mod media;
 mod ops;
+mod roles;
 mod rules;
 mod script;
 pub mod strings;
@@ -46,6 +48,7 @@ use database::Database;
 pub use database::Source;
 use ee_data::mod_events::{EventSet, Property};
 use ee_data::traits::CivilizationMods;
+use ee_data::unit_roles::SetRoles;
 pub use emit::Texts;
 pub use game::{Change, Game, GameKind, PlayerFacts, PlayerNumber, Resource, TechnologyFacts};
 pub use handlers::{Handlers, Scripts};
@@ -59,7 +62,7 @@ use things::Things;
 /// What mods may rely on: the names of `ee`, of the kinds and their fields, of rows, strings, rules and events. The
 /// second number goes up when something is added, the first when something is taken away or means another thing
 /// (`eedata.py modnames` keeps the names of the data; docs/MODS.md "The API's version").
-pub const API_VERSION: &str = "1.0";
+pub const API_VERSION: &str = "1.1";
 /// The state of OpenEE64's own API that this one follows: its `develop` branch.
 pub const API_FOLLOWS: &str = "OpenEE64 3bbb546d, 2026-12-18";
 
@@ -101,6 +104,8 @@ pub struct Loaded {
     pub strings: Vec<ModString>,
     /// What the mods say of civilizations.
     pub civilizations: CivilizationMods,
+    /// The roles they gave to unit types.
+    pub roles: SetRoles,
     /// The scripts, for the games to come: None when no mod has a handler, a command or a property.
     pub scripts: Option<Scripts>,
     /// What the mods keep in a game, in the order that a [`Game`] knows them by.
@@ -171,6 +176,9 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             let (after, result) = script::run(session);
             session = after;
             let result = result.and_then(|_| check(&session.things.db, &m)).and_then(|()| {
+                if m.cosmetic && session.things.declared.roles != before.2.roles {
+                    return Err("it is a cosmetic mod and sets a unit's roles".to_string());
+                }
                 let mut said = Vec::new();
                 let folders: Vec<_> = std::iter::once(&m.directory).chain(&session.layers[at]).cloned().collect();
                 let computers = computers::read(&m.folder, &folders, m.cosmetic, &ai_scripts, &mut said)?;
@@ -223,6 +231,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         }
     }
     let given = strings.given();
+    let roles = declared.roles.by_type.clone();
     let mut events = EventSet::default();
     handlers.iter().for_each(|h| events.insert(h.event));
     let scripts = (!events.is_empty() || !commands.is_empty() || !properties.is_empty()).then(|| Scripts {
@@ -237,7 +246,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         events,
         commands,
     });
-    Ok(Loaded { texts, strings: given, civilizations, scripts, properties, running, found, left_out, log })
+    Ok(Loaded { texts, strings: given, civilizations, roles, scripts, properties, running, found, left_out, log })
 }
 
 /// The properties' order: the same on every machine, whatever order the scripts declare them in.

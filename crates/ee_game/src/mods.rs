@@ -13,6 +13,7 @@ use ee_base::plat_core::config;
 use ee_base::util::strings;
 use ee_data::mod_events::Property;
 use ee_data::traits::CivilizationMods;
+use ee_data::unit_roles::SetRoles;
 use ee_mods::manifest::{self, Mod};
 
 pub(crate) mod running;
@@ -28,8 +29,10 @@ pub struct ActiveMods {
     pub simulation: Vec<String>,
     /// What they say of civilizations.
     pub civilizations: CivilizationMods,
-    /// Sums those mods, the tables and civilizations they changed and every mod's models (the simulation reads a model's size and tag
-    /// points): every player of a game needs the same.
+    /// The roles they gave to unit types.
+    pub(crate) roles: Arc<SetRoles>,
+    /// Sums those mods, what they changed of the tables, civilizations and roles and every mod's models (the
+    /// simulation reads a model's size and tag points): every player of a game needs the same.
     pub checksum: u32,
     /// The folders with the mods' media, laid out as `Data`, in the order the mods ran: a later one's files win.
     media: Vec<PathBuf>,
@@ -197,11 +200,12 @@ impl ActiveMods {
         let computers: Vec<_> = loaded.running.iter().filter_map(|m| m.computers.clone()).collect();
         scripts.extend(computers.iter().flat_map(ee_mods::Computers::identity));
         Self {
-            checksum: checksum(&simulation, &texts, &loaded.civilizations, &models, &scripts),
+            checksum: checksum(&simulation, &texts, &loaded.civilizations, &loaded.roles, &models, &scripts),
             pictures: pictures.collect(),
             computers,
             media: media.iter().map(|m| m.folder.clone()).collect(),
             civilizations: loaded.civilizations,
+            roles: loaded.roles.into(),
             properties: loaded.properties.into(),
             scripts: loaded.scripts,
             texts,
@@ -242,13 +246,13 @@ impl ActiveMods {
     }
 }
 
-/// FNV-1a over the mods, the tables, the civilizations, the models, the scripts with handlers and those of computer
-/// players; 0 without any, so
-/// that a game without mods is what it was.
+/// FNV-1a over the mods, the tables, the civilizations, the roles, the models, the scripts with handlers and those of
+/// computer players; 0 without any, so that a game without mods is what it was.
 fn checksum(
     simulation: &[String],
     texts: &BTreeMap<String, Vec<u8>>,
     civilizations: &CivilizationMods,
+    roles: &SetRoles,
     models: &[(&String, &u64)],
     scripts: &[u8],
 ) -> u32 {
@@ -267,6 +271,9 @@ fn checksum(
     if !civilizations.is_empty() {
         add(format!("{civilizations:?}").as_bytes());
     }
+    if !roles.is_empty() {
+        add(format!("{roles:?}").as_bytes());
+    }
     for (name, model) in models {
         add(name.as_bytes());
         add(&model.to_le_bytes());
@@ -284,24 +291,28 @@ fn checksum(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_data::unit_roles::Role;
 
     #[test]
     fn the_checksum_tells_mods_versions_and_tables_apart() {
         let texts = |text: &str| BTreeMap::from([("dbobjects".to_string(), text.as_bytes().to_vec())]);
         let none = CivilizationMods::default();
         let names = |name: &str| vec![name.to_string()];
-        assert_eq!(checksum(&[], &BTreeMap::new(), &none, &[], b""), 0);
+        let unset = SetRoles::new();
+        let farm = SetRoles::from([(5, [Role::Farm].into_iter().collect())]);
+        assert_eq!(checksum(&[], &BTreeMap::new(), &none, &unset, &[], b""), 0);
         let tagged = CivilizationMods { tags: vec![("japan".into(), "asian".into())], ..Default::default() };
-        let one = checksum(&names("a 1"), &texts("x"), &none, &[], b"");
-        assert_eq!(one, checksum(&names("a 1"), &texts("x"), &none, &[], b""));
+        let one = checksum(&names("a 1"), &texts("x"), &none, &unset, &[], b"");
+        assert_eq!(one, checksum(&names("a 1"), &texts("x"), &none, &unset, &[], b""));
         let others = [
-            checksum(&names("a 1"), &texts("x"), &tagged, &[], b""),
-            checksum(&names("a 2"), &texts("x"), &none, &[], b""),
-            checksum(&names("a 1"), &texts("y"), &none, &[], b""),
-            checksum(&names("a 1"), &BTreeMap::new(), &none, &[], b""),
-            checksum(&[], &texts("x"), &none, &[], b""),
-            checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &1)], b""),
-            checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &2)], b""),
+            checksum(&names("a 1"), &texts("x"), &tagged, &unset, &[], b""),
+            checksum(&names("a 2"), &texts("x"), &none, &unset, &[], b""),
+            checksum(&names("a 1"), &texts("y"), &none, &unset, &[], b""),
+            checksum(&names("a 1"), &BTreeMap::new(), &none, &unset, &[], b""),
+            checksum(&names("a 1"), &texts("x"), &none, &farm, &[], b""),
+            checksum(&[], &texts("x"), &none, &unset, &[], b""),
+            checksum(&names("a 1"), &texts("x"), &none, &unset, &[(&"models/a.cem".to_string(), &1)], b""),
+            checksum(&names("a 1"), &texts("x"), &none, &unset, &[(&"models/a.cem".to_string(), &2)], b""),
         ];
         assert!(others.iter().all(|&other| other != one && other != 0));
     }

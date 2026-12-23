@@ -553,7 +553,8 @@ pub(crate) fn hot_key_units(
                     r.selected = selected.contains(&c.key());
                     // the aircraft's fields (of the complex unit)
                     let cc = c.class();
-                    r.c_category = cc.map_or(0, |k| k.category() as u32);
+                    r.c_airplane =
+                        cc.is_some_and(|k| k.unit_class().fields.has_role(ee_data::unit_roles::Role::Airplane));
                     r.c_hit_points = c.hit_points() as i32;
                     r.c_commandable = c.commandable();
                     r.c_on_tile = c.tile_xy().0 != -10000;

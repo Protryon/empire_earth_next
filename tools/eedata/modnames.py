@@ -1,6 +1,6 @@
 """What mods may name in the game's data, frozen (tools/eedata/mod_names.txt): the words for the tables, the fields'
-names, the rows by their numbers, the strings' keys and numbers, the rules documents' keys, the events and what
-`ee` holds.
+names, the rows by their numbers, the strings' keys and numbers, the rules documents' keys, the events, a unit's roles
+and what `ee` holds.
 
 A mod is written once and must run with every later data/db. Part (d) of `eedata.py check` compares the game's data
 with the list and fails when something on it was removed, renamed or given another number. What is new is not a fault:
@@ -28,6 +28,7 @@ HEAD = ('# What mods may name in the game\'s data: written by eedata.py modnames
         '(modnames.py says how).\n')
 WIDTH = 120
 EVENT = r'SimEvent::\w+ => "(\w+)"'
+ROLE = r'\n    \w+ = "(\w+)";'
 
 
 def digest(text):
@@ -92,6 +93,7 @@ def collect(texts, spec):
     words = dict(source('ee_mods/src/kinds.rs', r'Kind \{ word: "(\w+)", table: "(\w+)" \}'))
     out = {('words', ''): [f'{word}={table}' for word, table in words.items()],
            ('events', ''): source('ee_data/src/mod_events.rs', EVENT),
+           ('roles', ''): source('ee_data/src/unit_roles.rs', ROLE),
            ('members', ''): members()}
     for name in [*sorted(set(words.values())), 'epochs']:
         if name != 'epochs':

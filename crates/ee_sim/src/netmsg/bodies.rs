@@ -598,10 +598,6 @@ fn is_granary(unit_type: u32) -> bool {
     unit_type == UNIT_TYPE_GRANARY_IMPROVED || unit_type == UNIT_TYPE_GRANARY
 }
 
-fn is_aircraft(category: u32) -> bool {
-    category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP
-}
-
 /// Run callbacks on the caller's private copy of the record and list.
 /// A final simulation-only edit must complete before leaving the message frame.
 #[must_use = "commit the accepted edit before leaving the message frame"]
@@ -1777,6 +1773,9 @@ pub trait Simulation {
     fn hp(&mut self, unit: Option<UnitHandle>) -> i32;
     fn unit_type(&mut self, unit: Option<UnitHandle>) -> u32;
     fn category(&mut self, unit: Option<UnitHandle>) -> u32;
+    fn is_airplane(&mut self, unit: Option<UnitHandle>) -> bool {
+        matches!(self.category(unit), CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP)
+    }
     fn max_hp(&mut self, unit: Option<UnitHandle>) -> i32;
     fn disband_source(&mut self, player: Option<PlayerHandle>, unit: Option<UnitHandle>) -> Option<DisbandSource>;
     fn packed(&mut self, unit: Option<UnitHandle>) -> bool;
@@ -1859,6 +1858,10 @@ impl Simulation for View<'_> {
             .get_by_handle(unit)
             .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.fields.mCategory))
             .unwrap_or_default()
+    }
+    fn is_airplane(&mut self, unit: Option<UnitHandle>) -> bool {
+        let class = self.0.units().get_by_handle(unit).and_then(|u| self.0.class(u.unit.mUnitClass?));
+        class.is_some_and(|c| c.fields.has_role(ee_data::unit_roles::Role::Airplane))
     }
     fn max_hp(&mut self, unit: Option<UnitHandle>) -> i32 {
         self.0

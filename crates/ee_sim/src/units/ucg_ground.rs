@@ -13,8 +13,9 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 #[cfg(test)]
 use ee_base::math::um::floor;
-
+#[cfg(test)]
 pub(super) const UNIT_TYPE_RADIO_MAN: u32 = ee_data::known::unit::INF10_RADIO_MAN as u32;
+
 const UNIT_TYPE_PARATROOPER_PLANE: u32 = ee_data::known::unit::A_PARATROOPER_PLANE as u32;
 const ACTION_FLY: u32 = 1006;
 #[cfg(test)]

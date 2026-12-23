@@ -658,7 +658,7 @@ pub trait Host {
         units: &mut std::vec::IntoIter<u32>,
         building_type: i64,
         sim_world: &crate::World,
-    ) -> Option<(u32, i64)>;
+    ) -> Option<(u32, bool)>;
     /// `unit->ClearGoalQueue(queue)`
     fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64, sim_world: &mut crate::World);
     /// `unit->ClearAllGoalQueues()`
@@ -1519,18 +1519,18 @@ pub mod game {
             units: &mut std::vec::IntoIter<u32>,
             building_type: i64,
             sim_world: &crate::World,
-        ) -> Option<(u32, i64)> {
+        ) -> Option<(u32, bool)> {
             if units.len() == 0 {
                 return None;
             }
             units.find_map(|unit| {
-                let category = sim_world.rally_member_category(unit, building_type)?;
-                if crate::units::rally::needs_rally_queue(building_type, category)
+                let airplane = sim_world.rally_member(unit, building_type)?;
+                if crate::units::rally::needs_rally_queue(building_type, airplane)
                     && sim_world.command_member(unit)?.goal_queue_count_in(sim_world) < 2
                 {
                     return None;
                 }
-                Some((unit, category))
+                Some((unit, airplane))
             })
         }
         fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64, sim_world: &mut crate::World) {
@@ -2685,7 +2685,7 @@ pub(crate) mod tests {
             units: &mut std::vec::IntoIter<u32>,
             building_type: i64,
             sim_world: &crate::World,
-        ) -> Option<(u32, i64)> {
+        ) -> Option<(u32, bool)> {
             units.find_map(|unit| {
                 let selected = self.command_unit(unit, None, sim_world);
                 if selected.unit_type != building_type {
@@ -2694,14 +2694,14 @@ pub(crate) mod tests {
                         return None;
                     }
                 }
-                let category = selected.record.map_or(-1, |u| u.category);
-                if crate::units::rally::needs_rally_queue(building_type, category) {
+                let airplane = selected.record.is_some_and(|u| u.is_airplane());
+                if crate::units::rally::needs_rally_queue(building_type, airplane) {
                     self.calls.push(Call::NumQueues(unit));
                     if self.num_queues.get(&unit).copied().unwrap_or(2) < 2 {
                         return None;
                     }
                 }
-                Some((unit, category))
+                Some((unit, airplane))
             })
         }
         fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64, _sim_world: &mut crate::World) {

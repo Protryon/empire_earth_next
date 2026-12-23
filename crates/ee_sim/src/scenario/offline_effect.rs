@@ -402,9 +402,9 @@ fn check_object(
             }
             if world.upgrade(crate::ids::StatsHandle::opt_u64(root.unit.mStats)).is_none()
                 || class.fields.mDomains & crate::unit_ids::EEUnitMovementFlag::kMovementAir as u8 != 0
-                || super::flies(i64::from(class.fields.mCategory))
+                || class.fields.has_role(ee_data::unit_roles::Role::Airplane)
                 || unit.air
-                || super::flies(i64::from(unit.category))
+                || unit.flies()
                 || unit.container.is_some()
                 || !unit.on_tile
                 || !crate::scenario::task::on_map_or_carried(&unit)

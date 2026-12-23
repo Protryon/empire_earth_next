@@ -139,6 +139,7 @@ fn cz_unit_fields(world: &crate::World, u: &crate::world::UnitView) -> EeUnitsCz
     if let Some(c) = class {
         o.category = c.category() as u32;
         o.unit_type = c.unit_type() as u32;
+        o.set_roles = c.unit_class().fields.mSetRoles;
         o.family = c.family() as u32;
         o.tile_size = c.tile_size() as i32;
         o.drop_site = u8::from(crate::units::rust_goal::class_drop_site(&c));

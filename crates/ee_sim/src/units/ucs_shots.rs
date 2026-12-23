@@ -250,7 +250,9 @@ pub(crate) trait ShotHost: PlacementHost {
 }
 
 const ACTION_ADVANCE: u32 = 10003;
+#[cfg(test)]
 const UNIT_TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
+#[cfg(test)]
 const UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT: u32 = ee_data::known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT as u32;
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
 /// the flight animation
@@ -272,7 +274,7 @@ fn initialize_flight_in(world: &mut crate::World, unit: u64, missile: bool) -> b
     !missile
         || !super::rec::unit_and_class_in(world, unit)
             .and_then(|(_, class)| class)
-            .is_some_and(|class| class.fields.mUnitType == UNIT_TYPE_CP_ICBM)
+            .is_some_and(|class| class.fields.has_role(ee_data::unit_roles::Role::PlayerMissile))
 }
 
 /// The flight's start: the flight animation, advancing
@@ -367,7 +369,7 @@ impl BombBlink {
         unit: &crate::world::Unit,
         class: &crate::world::UnitClass,
     ) -> Option<Self> {
-        if class.fields.mUnitType != UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT {
+        if !class.fields.has_role(ee_data::unit_roles::Role::TintsTarget) {
             return None;
         }
         let goal = world.goals().get(unit.complex.mGoalState?)?;

@@ -273,9 +273,9 @@ pub(super) fn observed_blink(step: &mut UnitSpell<'_>, sim_world: &mut crate::Wo
     assert!(phase.advance(sim_world, step, 1.).is_none());
 }
 
-fn resume_action(category: u32) -> crate::unit_ids::EEUnitActionID {
-    use crate::unit_ids::{EEUnitActionID as Action, EEUnitCategory as Category};
-    if category == Category::kUnitCategoryAirplane as u32 || category == Category::kUnitCategoryPlanetSpaceship as u32 {
+fn resume_action(class: Option<&crate::world::UnitClass>) -> crate::unit_ids::EEUnitActionID {
+    use crate::unit_ids::EEUnitActionID as Action;
+    if class.is_some_and(|class| class.fields.has_role(ee_data::unit_roles::Role::Airplane)) {
         Action::kActionCircle
     } else {
         Action::kActionIdle
@@ -307,9 +307,8 @@ pub(super) fn stop(step: &mut UnitSpell<'_>, complex: UnitHandle, sim_world: &mu
         owner,
         complex,
         |world, _, unit| {
-            let category =
-                unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |class| class.fields.mCategory);
-            (rec::complex_of(world, target), resume_action(category))
+            let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
+            (rec::complex_of(world, target), resume_action(class))
         },
         sim_world,
     );
@@ -441,8 +440,14 @@ mod tests {
 
     #[test]
     fn only_airplanes_and_planet_spaceships_resume_circling() {
-        assert_eq!(resume_action(Category::kUnitCategoryAirplane as u32), Action::kActionCircle);
-        assert_eq!(resume_action(Category::kUnitCategoryPlanetSpaceship as u32), Action::kActionCircle);
-        assert_eq!(resume_action(Category::kUnitCategoryGate as u32), Action::kActionIdle);
+        let action = |category: Category| {
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mCategory = category as u32;
+            resume_action(Some(&class))
+        };
+        assert_eq!(action(Category::kUnitCategoryAirplane), Action::kActionCircle);
+        assert_eq!(action(Category::kUnitCategoryPlanetSpaceship), Action::kActionCircle);
+        assert_eq!(action(Category::kUnitCategoryGate), Action::kActionIdle);
+        assert_eq!(resume_action(None), Action::kActionIdle);
     }
 }

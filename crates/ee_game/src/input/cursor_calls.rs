@@ -185,6 +185,10 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
     fn unit_type(&mut self, unit: u32, world: &World) -> i32 {
         unit_type(self.unit(unit, world))
     }
+    fn unit_stores_missiles(&mut self, unit: u32, world: &World) -> bool {
+        let class = self.unit(unit, world).and_then(|u| u.class());
+        class.is_some_and(|c| c.unit_class().fields.has_role(ee_data::unit_roles::Role::StoresMissiles))
+    }
     fn unit_is_air_base(&mut self, unit: u32, world: &World) -> bool {
         self.calls.cur_sel_air_base(self.read, unit, world)
     }

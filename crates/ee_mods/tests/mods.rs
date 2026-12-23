@@ -5,6 +5,7 @@ use ee_data::content::Content;
 use ee_data::generated::rules_gen::DOCUMENTS;
 use ee_data::rules::Rules;
 use ee_data::spec::table;
+use ee_data::unit_roles::Roles;
 use ee_mods::{load, strings, Loaded, Options, Source};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -558,6 +559,49 @@ fn two_mods_do_not_share_a_category() {
     assert!(why.len() == 2 && why[0].0 == "b" && why[0].1.contains("the mod a has it"), "{why:?}");
     assert!(why[1].1.contains("a cosmetic mod changes nothing of a game"), "{why:?}");
     assert_eq!(loaded.civilizations.categories.len(), 1);
+}
+
+#[test]
+fn roles_go_by_the_unit_type() {
+    let lua = r#"
+        local farm = unit "b  Farm"
+        assert(farm.roles[1] == "farm")
+        unit "b  Granary" { roles = { "shore_site", "food_drop_site" } }
+        local roles = unit("b  Granary").roles
+        assert(#roles == 2 and roles[1] == "shore_site" and roles[2] == "food_drop_site")
+        -- a copy of the unit's own type takes no roles that it has not
+        unit "Second Farm" { based_on = "b  Farm" }
+        assert(unit("Second Farm").roles[1] == "farm")
+        unit "Second Farm" { roles = farm.roles }
+        -- the block sets the unit type first
+        unit "Orchard" { based_on = "b  House", roles = { "farm" }, unit_type = 5000 }
+        assert(unit("b  House").roles[1] ~= "farm")
+        local function refused(why, call)
+            local ran, said = pcall(call)
+            assert(not ran and said:find(why, 1, true), said)
+        end
+        refused('there is no role "fram"', function() farm.roles = { "farm", "fram" } end)
+        refused("given whole", function() farm.roles = { a = "farm" } end)
+        refused("given whole", function() farm.roles = "farm" end)
+        refused("which has other roles", function() farm.roles = {} end)
+        refused("before its roles", function() unit("Orchard").unit_type = 5001 end)
+        refused("on another unit", function() unit("b  House").unit_type = 5000 end)
+        unit("Orchard").unit_type = 5000
+    "#;
+    let failed = "unit('b  House').roles = { 'farm' } error('no')";
+    let loaded = run(mods_folder(
+        "roles",
+        &[("one", "", lua), ("two", "", failed), ("three", "Kind=cosmetic", "unit('b  House').roles = { 'farm' }")],
+    ));
+    assert_eq!(loaded.running.len(), 1, "{:?}", loaded.log);
+    let why = |folder: &str| &loaded.left_out.iter().find(|(m, _)| m.folder == folder).unwrap().1;
+    assert!(why("three").contains("cosmetic mod and sets a unit's roles"), "{}", why("three"));
+    let names = |unit_type: i32| loaded.roles[&unit_type].iter().map(|r| r.name()).collect::<Vec<_>>();
+    let unit = ee_data::known::unit::B_FARM;
+    let farm: Vec<_> = Roles::given(unit, 2).iter().map(|r| r.name()).collect();
+    assert_eq!((names(unit), names(5000)), (farm, vec!["farm"]));
+    assert_eq!(names(ee_data::known::unit::B_GRANARY), ["shore_site", "food_drop_site"]);
+    assert_eq!(loaded.roles.len(), 3);
 }
 
 /// What names a row that a mod took out goes with it from the rules documents, and a table may be emptied and filled
