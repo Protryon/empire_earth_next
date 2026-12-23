@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+On one [Copper town under siege](CLASSIC_COPPER_TRAINING.md),
+limiting the Temple queue saved 725 gold in a single update.
+The town bought six Horsemen and reached Bronze. Ordering
+defenders earlier cut the number of observations with a threat
+and no soldiers from 18 to two across three affected rolls.
+One of those rolls lost more citizens. Both rules remain trials.
+
 On [eight stalled docks](CLASSIC_DOCK_LAUNCH.md), moving
 the first fishing boat briefly brought the second one out
 35 minutes sooner on average. Food gathered by minute 60
