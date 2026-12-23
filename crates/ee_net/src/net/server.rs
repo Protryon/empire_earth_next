@@ -1032,10 +1032,10 @@ impl<H: ServerHost> Server<H> {
         let message_type = self.host.msg_type(m);
         let request = matches!(message_type, MSG_CLIENT_CONNECTION_REQUEST | MSG_CLIENT_RECONNECTION_REQUEST);
         #[cfg(not(test))]
-        let seated = self.mm().is_registered(connection);
+        let takes_from_all = false;
         #[cfg(test)]
-        let seated = self.mm().is_registered(connection) || self.takes_from_all.load(SeqCst);
-        if !request && !seated {
+        let takes_from_all = self.takes_from_all.load(SeqCst);
+        if !request && !takes_from_all && !self.mm().is_registered(connection) {
             self.host.refuse_player_input(m);
             return;
         }
@@ -1079,7 +1079,7 @@ impl<H: ServerHost> Server<H> {
                 let _l = self.sct_lock.lock();
                 if self.reconnect_count.load(SeqCst) < self.wait_for_reconnects_time.load(SeqCst)
                     && self.game_state.load(SeqCst) == STATE_OPEN
-                    && !self.mm().is_registered(connection)
+                    && (takes_from_all || !self.mm().is_registered(connection))
                 {
                     self.mm().register_slot(self.msg_slot(m));
                     if self.host.msg_get(m, RECONNECTION_REQUEST_CT) < self.lowest_reconnect_ct.load(SeqCst) {
