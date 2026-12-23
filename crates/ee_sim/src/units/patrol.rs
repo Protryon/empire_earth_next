@@ -1030,21 +1030,21 @@ mod tests {
             if count == 1 {
                 assert!(step.is_none());
             } else {
-                assert_eq!(step, Some((Patrol { forward: false, ..p }, UnitHandle::from_u64(first).unwrap())));
+                assert_eq!(step, Some((Patrol { forward: false, ..p }, first)));
                 let before = world.units().get_by_handle(first).unwrap().reference_count;
                 world.goals_mut().enable_fixture_orders();
                 let copy = GoalSeed::CopyPatrol(p).insert_in(&mut world, true).unwrap();
                 assert_eq!(group_in(&world, copy), Some(group));
-                assert_eq!(order_point(&world, copy), UnitHandle::from_u64(first));
+                assert_eq!(order_point(&world, copy), Some(first));
                 assert!(world.goals().get(copy).unwrap().b1c);
                 assert_eq!(world.units().get_by_handle(first).unwrap().reference_count, before + 1);
                 // The release callback observes the old point with the new direction.
                 let (patrol, next) = step.unwrap();
                 assert!(matches!(world.goals().kind_state(goal),Some(GoalKind::Patrol(current)) if *current==patrol));
-                assert_eq!(patrol.target.object(), UnitHandle::from_u64(last));
+                assert_eq!(patrol.target.object(), Some(last));
                 world.goals_mut().get_mut(goal).unwrap().path_attempts = 7;
                 assert!(SelectPoint { goal, patrol, point: PatrolPoint::Next(next) }.prepare_in(&mut world));
-                assert_eq!(order_point(&world, goal), UnitHandle::from_u64(first));
+                assert_eq!(order_point(&world, goal), Some(first));
                 assert_eq!(world.units().get_by_handle(first).unwrap().reference_count, before + 2);
                 assert_eq!(world.goals().get(goal).unwrap().path_attempts, 0);
             }

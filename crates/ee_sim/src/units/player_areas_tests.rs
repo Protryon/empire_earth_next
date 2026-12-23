@@ -397,7 +397,7 @@ fn a_rejected_herd_is_deleted_without_listing() {
 fn patrol_points_die_before_retaining_the_group_and_deleting_the_town() {
     let sim_world = &mut crate::World::new();
     let mut w = World { towns: vec![10, 20], groups: vec![(20, 77)], points: vec![55], ..Default::default() };
-    assert_eq!(w.merge(10, 20, sim_world), 77);
+    assert_eq!(w.merge(10, 20, sim_world), Some(route(77)));
     assert_eq!(
         w.log,
         [
@@ -413,7 +413,7 @@ fn patrol_points_die_before_retaining_the_group_and_deleting_the_town() {
         ]
     );
     w.log.clear();
-    assert_eq!(w.merge(10, 20, sim_world), 0);
+    assert_eq!(w.merge(10, 20, sim_world), None);
     assert_eq!(w.log, ["merge 10 20", "unregister 20"]);
 }
 #[test]
@@ -425,12 +425,12 @@ fn patrol_goals_move_before_releasing_both_old_groups() {
             .to_vec(),
         ..Default::default()
     };
-    w.repatrol(10, &[61, 62], sim_world);
+    w.repatrol(10, &[route(61), route(62)], sim_world);
     assert!(w.log.is_empty());
     w.groups.push((10, 70));
     w.towns.push(10);
     w.refresh_towns(TownRefresh::Assigned, sim_world);
-    w.repatrol(10, &[61, 62], sim_world);
+    w.repatrol(10, &[route(61), route(62)], sim_world);
     assert_eq!(w.log, ["set 100 70", "set 102 70", "release 61", "release 62"]);
 }
 #[test]
@@ -513,7 +513,7 @@ fn registration_and_retirement_complete_before_their_next_callback() {
     assert_eq!(w.log, ["publish 20", "publish 10", "publish 40", "publish 30"]);
     assert_eq!(w.scans, 2);
     w.log.clear();
-    assert_eq!(w.merge(10, 20, sim_world), 77);
+    assert_eq!(w.merge(10, 20, sim_world), Some(route(77)));
     assert_eq!(w.scans, 3);
     assert_eq!(w.log, ["merge 10 20", "unregister 20", "erase Town 2", "retain 77", "delete 20"]);
 }
