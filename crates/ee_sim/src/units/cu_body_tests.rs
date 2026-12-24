@@ -281,7 +281,7 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     class.fields.unit_type = known::unit::B_FARM;
     world.unit_classes_mut().insert(id, class);
     let mut record = Box::new(crate::world::Unit::new(true));
-    record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let slot = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(slot, Box::default());
     record.rts.player = Some(slot);
@@ -572,7 +572,7 @@ fn completion_restores_sight_then_notifies_and_replants_each_live_granary_before
         class.fields.category = EEUnitCategory::kUnitCategoryBuilding19;
         world.unit_classes_mut().insert(class_id, class);
         let mut record = Box::new(crate::world::Unit::new(true));
-        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         record.rts.player = Some(slot);
         record.rts.unit_id = id;
         record.unit.unit_class = Some(class_id);
@@ -730,7 +730,7 @@ fn contacts_are_mutual_ordered_and_retained_once_per_layer() {
         unit.unit.hit_points = 5;
         unit.unit.unit_class = Some(class);
         unit.complex.is_collidable = 1;
-        unit.rts.object_kind.value = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = super::super::kinds::ObjectKind::ComplexUnit;
         unit.physical_model.location.m[0][3] = 1.5;
         unit.physical_model.location.m[1][3] = 1.5;
         let (id, h) = world.units_mut().insert(unit, true);
@@ -957,7 +957,7 @@ fn location_resets_search_before_even_a_rejected_command() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let mut actor = Box::new(crate::world::Unit::new(true));
-    actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let (id, unit) = world.units_mut().insert(actor, false);
     let mut step = UnitStep::for_tick(&mut world, unit);
     step.world.units_mut().get_mut(id).unwrap().complex.target_search_timer = 7;

@@ -644,7 +644,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
             || !seen.insert(saved)
             || unit.rts.unit_id != saved
             || crate::ids::SavedUnitId::new(saved).player() != Some(slot)
-            || unit.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
+            || !unit.rts.object_kind.is_complex()
             || unit.unit.complex_unit.and_then(|id| world.units().key_of(id)) != source.handle
             || !unit.rts.is_valid
             || unit.rts.is_queued_for_delete

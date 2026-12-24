@@ -2345,7 +2345,7 @@ mod tests {
         class.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
         world.unit_classes_mut().insert(ClassId::new(1), class);
         let mut building = Box::new(Unit::new(true));
-        building.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        building.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         building.rts.unit_id = 42;
         building.unit.hit_points = 100;
         building.unit.unit_class = Some(ClassId::new(1));

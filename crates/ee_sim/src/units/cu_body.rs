@@ -2317,7 +2317,7 @@ impl Completion {
 
     fn sight(step: &super::step::UnitStep<'_>, on: bool) -> Option<PartAction> {
         #[cfg(test)]
-        if step.world.units().get(step.key?)?.rts.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if step.world.units().get(step.key?)?.rts.object_kind != super::kinds::ObjectKind::ComplexUnit {
             return None;
         }
         Some(PartAction::Sight {
@@ -3237,8 +3237,7 @@ pub(super) fn find_contacts_in(world: &mut crate::World, unit: Option<UnitHandle
                 let Some(peer) = rec::unit_in(world, other) else { continue };
                 if peer.complex.is_collidable == 0
                     || peer.unit.hit_points <= 0
-                    || (peer.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT
-                        && peer.complex.is_foundation)
+                    || (peer.rts.object_kind.is_complex() && peer.complex.is_foundation)
                 {
                     continue;
                 }

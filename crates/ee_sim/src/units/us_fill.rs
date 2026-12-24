@@ -2,7 +2,6 @@
 //! membership flags share the same mutable borrow, including saved-ID synchronization.
 
 use crate::ids::{PlayerHandle, UnitHandle};
-use crate::units::kinds::EE_OBJECT_UNIT;
 use crate::units::players::EE_UNITS_PLAYER_COUNT;
 use crate::units::store::Listing;
 use crate::world::unit::Unit;
@@ -35,7 +34,7 @@ pub(super) fn listing(
     let unit = world.units().id_of_handle(object)?;
     let rts = &world.units().get(unit)?.rts;
     let (owner, player) = list.unwrap_or_else(|| {
-        let player = rts.player.filter(|_| rts.object_kind.value >= EE_OBJECT_UNIT);
+        let player = rts.player.filter(|_| rts.object_kind.is_unit());
         let player = player.and_then(|id| world.player_key(id));
         (world.player_by_handle(player).map_or(0, |p| p.rts.player_id), player)
     });
@@ -80,6 +79,7 @@ pub fn detach_player(world: &mut crate::World, player: PlayerHandle) -> Option<B
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::kinds::ObjectKind;
     use crate::world::player::Player;
 
     fn new_unit(w: &mut crate::World, complex: bool) -> (crate::ids::UnitId, UnitHandle) {
@@ -129,7 +129,7 @@ mod tests {
         let mut w = crate::World::new();
         let (id, unit) = new_unit(&mut w, false);
         let u = w.units_mut().get_mut(id).unwrap();
-        u.rts.object_kind.value = EE_OBJECT_UNIT;
+        u.rts.object_kind = ObjectKind::Unit;
         u.rts.unit_id = 42;
         u.unit.hit_points = 71;
         let saved = crate::ids::SavedUnitId::new(42);
@@ -156,7 +156,7 @@ mod tests {
         w.set_player(player, p);
         let (id, unit) = new_unit(&mut w, false);
         let u = w.units_mut().get_mut(id).unwrap();
-        u.rts.object_kind.value = EE_OBJECT_UNIT;
+        u.rts.object_kind = ObjectKind::Unit;
         u.rts.player = Some(player);
         u.rts.unit_id = 42;
         insert(&mut w, unit, None);
@@ -175,7 +175,7 @@ mod tests {
             Listing { unit: id, object: unit, owner: 5, player: Some(PlayerHandle::fixture(0x80)) }
         );
         // An object below EEUnit has no owner of its own.
-        w.units_mut().get_mut(id).unwrap().rts.object_kind.value = 0;
+        w.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::RtsUnit;
         assert_eq!(listing(&w, unit, None).unwrap().0.player, None);
     }
 

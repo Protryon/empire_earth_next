@@ -373,7 +373,7 @@ impl BombBlink {
         };
         let target = attack.target;
         let victim = world.units().get_by_handle(target)?;
-        if victim.rts.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if !victim.rts.object_kind.is_complex() {
             return None;
         }
         Some(Self { target, tinted: (unit.complex.flight_time as u32) % 1000 > 500 })

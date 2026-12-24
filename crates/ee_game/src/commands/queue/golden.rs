@@ -191,10 +191,17 @@ fn clearing_a_pending_editor_step_disconnects_its_reply_without_dispatch() {
     let actions = Actions::new();
     let waiting = Arc::new(());
     let (reply, result) = mpsc::channel();
-    actions.post_sim(Act::Step { words: vec!["form".into()], reply, waiting: Arc::downgrade(&waiting) });
+    let kept = Default::default();
+    actions.post_sim(Act::Step {
+        words: vec!["form".into()],
+        time: 2000,
+        kept,
+        reply,
+        waiting: Arc::downgrade(&waiting),
+    });
     let mut h = Record::default();
     actions.clear(&mut h, sim_world);
-    assert_eq!(result.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    assert_eq!(result.try_recv().unwrap_err(), mpsc::TryRecvError::Disconnected);
     assert!(h.0.is_empty());
 }
 

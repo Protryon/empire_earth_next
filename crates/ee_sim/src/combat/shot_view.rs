@@ -646,7 +646,7 @@ mod tests {
 
             {
                 let target = w.units_mut().get_mut(target_id).unwrap();
-                target.rts.object_kind.value = 2;
+                target.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                 target.rts.unit_id = 0x0100_0002;
                 target.rts.is_valid = true;
                 target.unit.hit_points = 25 + seed_offset;
@@ -656,14 +656,14 @@ mod tests {
             }
             {
                 let container = w.units_mut().get_mut(container_id).unwrap();
-                container.rts.object_kind.value = 2;
+                container.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                 container.rts.unit_id = 0x0100_0003;
                 container.rts.is_valid = true;
                 container.unit.complex_unit = Some(container_id);
             }
             {
                 let shot = w.units_mut().get_mut(shot_id).unwrap();
-                shot.rts.object_kind.value = 2;
+                shot.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                 shot.rts.unit_id = 0x0100_0001;
                 shot.rts.is_valid = true;
                 shot.rts.player = PlayerId::new(1);

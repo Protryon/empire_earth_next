@@ -539,7 +539,7 @@ mod tests {
         };
         let id = crate::units::rec::unit_id_in(&world, unit).unwrap();
         let row = world.units().get(id).unwrap();
-        assert_eq!(row.rts.object_kind.value, crate::units::kinds::EE_OBJECT_UNIT);
+        assert_eq!(row.rts.object_kind, crate::units::kinds::ObjectKind::Unit);
         assert_eq!(row.rts.unit_id, u32::MAX);
         assert!(row.rts.tile_node.is_none());
         assert_eq!(world.units().holders(id), Some(0));
@@ -728,7 +728,7 @@ mod tests {
                     if self.stand_in {
                         assert_eq!(plan, UnitPlan::ComplexStandIn);
                         u.rts.unit_id = 45;
-                        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                         u.complex.current_research = Some(TechnologyId::new(12));
                     } else {
                         assert!(matches!(plan, UnitPlan::Class(_)));

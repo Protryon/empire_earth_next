@@ -498,7 +498,7 @@ mod tests {
     use crate::ids::UnitHandle;
     use crate::ids::{ClassId, PlayerId, TilePos, UnitId};
     use crate::units::dm_body::{has_doppelganger, DmHost, Records};
-    use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    use crate::units::kinds::ObjectKind;
     use crate::world::game_hooks::WorldAccess;
     use crate::world::{Map, Player, Unit, UnitClass};
     use std::panic::Location;
@@ -552,7 +552,7 @@ mod tests {
         world.set_player(player_id, sim_player);
 
         let mut u = Box::new(Unit::new(true));
-        u.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = ObjectKind::ComplexUnit;
         u.rts.unit_id = 0x0100_0001;
         u.rts.is_valid = true;
         u.rts.player = Some(player_id);

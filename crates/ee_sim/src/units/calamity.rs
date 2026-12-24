@@ -676,10 +676,10 @@ mod tests {
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
         let mut source = Box::new(crate::world::Unit::new(true));
-        source.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        source.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (key, caster) = world.units_mut().insert(source, false);
         let mut target = Box::new(crate::world::Unit::new(false));
-        target.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        target.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         target.unit.hit_points = 0;
         let (_, target) = world.units_mut().insert(target, false);
         let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalCastCalamity, false, 0);
@@ -746,7 +746,7 @@ mod tests {
     fn dead_and_off_map_targets_do_not_need_a_live_caster_for_the_death_trigger() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(false));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         unit.unit.hit_points = 0;
         unit.rts.tile_x = 1;
         let (id, target) = world.units_mut().insert(unit, false);
@@ -1092,7 +1092,7 @@ mod tests {
         let mut world = crate::World::new();
         let [(source, _), (target, key)] = [0., 1000.].map(|x| {
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.physical_model.location.m[0][3] = x;
             let (key, handle) = world.units_mut().insert(u, false);
             world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);

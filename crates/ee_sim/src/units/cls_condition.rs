@@ -100,10 +100,7 @@ impl MapCheck {
                 u.physical_model.location.distance_to_point(point) > distance
             }),
             Self::BelowGround => {
-                let [x, y, z] = source
-                    .filter(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-                    .map(position)
-                    .unwrap_or_default();
+                let [x, y, z] = source.filter(|u| u.rts.object_kind.is_complex()).map(position).unwrap_or_default();
                 let map = MapSource::Order.select(world).expect("terrain map");
                 z < crate::terrain::ground::ground_point(&map.terrain, &Ge3DPoint::new(x, y, z)).z
             }
@@ -178,7 +175,7 @@ impl ActiveGoal {
         source: Option<&crate::world::Unit>,
         event: EEUnitTriggerID,
     ) -> Option<Self> {
-        let unit = source.filter(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT)?;
+        let unit = source.filter(|u| u.rts.object_kind.is_complex())?;
         let id = unit.complex.active_goal?;
         let link = crate::units::goal_obj::GoalLink::read(world, Some(id));
         Some(Self { goal: Goal::from_record(id, link.record), trigger: link.evaluate(unit, event) })
@@ -360,7 +357,7 @@ impl TriggerState {
                 ..Default::default()
             };
         }
-        if u.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if !u.rts.object_kind.is_complex() {
             return TriggerState::default();
         }
         let cx = &u.complex;

@@ -223,7 +223,7 @@ fn the_sight_moves_or_is_added_and_removed() {
     fields.fields.tile_size = 1;
     w.unit_classes_mut().insert(class, fields);
     let mut u = Box::new(Unit::new(true));
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.rts.player = Some(player);
     u.unit.unit_class = Some(class);
     u.unit.hit_points = 5;
@@ -269,7 +269,7 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
         world.unit_classes_mut().insert(class, UnitClass::new());
         let mut record = Box::new(Unit::new(true));
         record.rts.player = Some(player);
-        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         record.unit.unit_class = Some(class);
         record.unit.hit_points = 10;
         let (id, handle) = world.units_mut().insert(record, true);
@@ -692,7 +692,7 @@ fn a_high_shot_uses_the_last_timer_and_does_not_write_to_a_replacement() {
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.reload_time = 1250;
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.stats = Some(world.register_upgrade(stats));
     unit.complex.reload_timer = 1;
     let (key, handle) = world.units_mut().insert(unit, false);
@@ -1251,7 +1251,7 @@ fn installed_space_targets_follow_surface_regions_and_the_docks_assigned_planet(
         let class = ClassId::new(id);
         w.unit_classes_mut().insert(class, UnitClass::new());
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.rts.tile_x = 4;
         unit.rts.tile_y = y;
         unit.unit.unit_class = Some(class);

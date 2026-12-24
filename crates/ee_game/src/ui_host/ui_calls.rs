@@ -6,13 +6,13 @@ use crate::sim_world::ReleasedWorld;
 use crate::ui_host::game_cpp::Cpp;
 
 /// `EEUserInterface::PauseGraphics`: the graphics thread paused, waited for.
-pub(crate) fn pause_graphics<C: Cpp + ?Sized>(c: &mut C) {
-    c.gfx_post_pause();
-    c.gfx_wait_paused(true);
+pub(crate) fn pause_graphics<C: Cpp + ?Sized>(c: &mut C, owner: &crate::sim_world::WorldCell) {
+    c.gfx_post_pause(owner);
+    c.gfx_wait_paused(true, owner);
 }
 
-pub(crate) fn start_graphics<C: Cpp + ?Sized>(c: &mut C) {
-    c.gfx_post_resume();
+pub(crate) fn start_graphics<C: Cpp + ?Sized>(c: &mut C, owner: &crate::sim_world::WorldCell) {
+    c.gfx_post_resume(owner);
 }
 
 /// `EEUserInterface::ResizeGameScreen`: the game screen resized (unless the size is unchanged and not forced), the
@@ -46,11 +46,12 @@ pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_s
 pub(crate) fn update_interface<C: Cpp + ?Sized>(
     c: &mut C,
     process: impl FnOnce(&mut C, &mut ReleasedWorld<'_>),
+    owner: &crate::sim_world::WorldCell,
     world: &mut ReleasedWorld<'_>,
 ) {
     world.command(|sim_world| {
         c.keyboard_refresh();
-        c.mouse_refresh_and_update();
+        c.mouse_refresh_and_update(owner);
         if !c.lobby_shown() {
             c.manager_update_ui(sim_world);
         }

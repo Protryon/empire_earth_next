@@ -144,7 +144,7 @@ fn a_borrowed_log_resolves_saved_targets_and_keeps_empty_group_slots() {
     class.fields.unit_type = ClassId::new(44);
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(class_id);
     unit.rts.unit_id = 74;
     unit.rts.tile_x = 5;

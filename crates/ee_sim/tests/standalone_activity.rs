@@ -11,7 +11,7 @@ use ee_sim::{
     },
     ids::{ClassId, PlayerId, SavedUnitId},
     units::{
-        kinds::EE_OBJECT_COMPLEX_UNIT,
+        kinds::ObjectKind,
         player::{refs_of, with_ref},
         tick_driver::offline::{Roster, Seat, UnitArchive},
     },
@@ -56,7 +56,7 @@ fn registered_pair(mut world: World, first_class: ClassId) -> WorldStore {
         actor.rts.tile_x = 1;
         actor.rts.tile_y = 1;
         actor.rts.is_valid = true;
-        actor.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        actor.rts.object_kind = ObjectKind::ComplexUnit;
         actor.rts.unit_id = id;
         actor.unit.unit_class = Some(if id == A { first_class } else { CLASS });
         actor.unit.hit_points = 100;

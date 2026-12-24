@@ -298,7 +298,7 @@ mod tests {
         world.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.unit.unit_class = Some(id);
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (_, handle) = world.units_mut().insert(unit, false);
         assert_eq!(
             super::class_value(&world, Some(handle), true, |_, c| c.unit_class().fields.max_velocity),

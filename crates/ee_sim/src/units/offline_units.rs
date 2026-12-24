@@ -76,7 +76,7 @@ use placement::Placement;
 
 use crate::{
     ids::{ClassId, PlayerId, SavedUnitId, UnitId},
-    units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
+    units::kinds::ObjectKind,
     world::{
         unit::{pool_checkpoint::PoolCheckpoint, UnitLife, UnitsById},
         WorldView,
@@ -455,8 +455,8 @@ impl UnitArchive {
                 let other = world.units().get(key).ok_or("stale unit link")?;
                 ids.saved(world, other.key()).map_err(|_| "unregistered unit link")
             };
-            let idle = match (r.object_kind.value, u.is_complex_alloc(), u.unit.complex_unit) {
-                (EE_OBJECT_UNIT, false, None)
+            let idle = match (r.object_kind, u.is_complex_alloc(), u.unit.complex_unit) {
+                (ObjectKind::Unit, false, None)
                     if u.complex == Default::default()
                         && u.waypoints.is_none()
                         && u.goal_queue_count() == 0
@@ -464,7 +464,7 @@ impl UnitArchive {
                 {
                     None
                 }
-                (EE_OBJECT_COMPLEX_UNIT, true, Some(root)) if root == key => {
+                (ObjectKind::ComplexUnit, true, Some(root)) if root == key => {
                     let mut idle =
                         Idle::capture(world, u, u.complex.last_attacker.map(linked).transpose()?, complete_turn)?;
                     idle.status.ghost = ghost && !retired;

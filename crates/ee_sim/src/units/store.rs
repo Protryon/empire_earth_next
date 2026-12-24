@@ -14,7 +14,7 @@ use crate::ids::{ClassId, PlayerHandle, SavedUnitId, UnitHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
-use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+use crate::units::kinds::ObjectKind;
 use crate::world::unit::{Unit, Units};
 use std::collections::BTreeMap;
 
@@ -31,8 +31,8 @@ pub struct EeUnitRecord {
     pub owner: u32,
     /// the player object whose list holds it
     pub player: Option<PlayerHandle>,
-    /// `RTSUnit::mObjectKind` (ee_units' `EE_OBJECT_*`)
-    pub object_kind: u8,
+    /// the object's class
+    pub object_kind: crate::units::kinds::ObjectKind,
     /// whether `EEUnit::mComplexUnit` is the unit itself (`Init` sets it, `ResetEEUnit` clears it)
     pub complex: bool,
     /// `RTSUnit::mIsValid`
@@ -75,7 +75,7 @@ impl EeUnitRecord {
     }
 
     fn read(world: &crate::World, id: u32, listing: &Listing, unit: &Unit) -> Self {
-        let kind = unit.rts.object_kind.value;
+        let kind = unit.rts.object_kind;
         let mut r = Self {
             id,
             owner: listing.owner,
@@ -88,7 +88,7 @@ impl EeUnitRecord {
             goal_kind: None,
             ..Self::default()
         };
-        if kind >= EE_OBJECT_UNIT {
+        if kind >= ObjectKind::Unit {
             let p = &unit.unit;
             r.hit_points = p.hit_points.into();
             r.resource_amount = p.resource_amount.into();
@@ -104,7 +104,7 @@ impl EeUnitRecord {
                 r.set_roles = c.set_roles;
             }
         }
-        if kind == EE_OBJECT_COMPLEX_UNIT {
+        if kind == ObjectKind::ComplexUnit {
             let p = &unit.complex;
             r.built = p.is_built;
             r.commandable = p.is_commandable;
@@ -332,7 +332,7 @@ impl crate::World {
         self.unit_store
             .all()
             .filter_map(|l| units.get(l.unit))
-            .filter(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT && on_map(units, u))
+            .filter(|u| u.rts.object_kind.is_complex() && on_map(units, u))
             .map(|u| super::cu_life::tile_physics_parts(self, u.key()))
             .fold([0; 2], |sum, part| std::array::from_fn(|i| u32::wrapping_add(sum[i], part[i])))
     }
@@ -372,7 +372,7 @@ pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> UnitHandle {
     let goal = r.goal_kind.map(|kind| crate::units::goal_obj::goal_new_in(world, kind, false, 0));
     let u = world.units_mut().get_mut(unit).unwrap();
     u.rts.unit_id = r.id;
-    u.rts.object_kind.value = r.object_kind;
+    u.rts.object_kind = r.object_kind;
     u.rts.is_valid = r.valid;
     u.rts.tile_x = r.tile_x as i32;
     u.rts.tile_y = r.tile_y as i32;
@@ -405,7 +405,7 @@ mod tests {
             id,
             owner: 2,
             player: Some(PlayerHandle::fixture(22)),
-            object_kind: EE_OBJECT_COMPLEX_UNIT,
+            object_kind: ObjectKind::ComplexUnit,
             ..Default::default()
         }
     }
@@ -486,13 +486,13 @@ mod tests {
         w.units_mut().get_mut(unit).unwrap().unit.hit_points = 39;
         assert_eq!(w.unit_record(7), Some(EeUnitRecord { hit_points: 39, ..staged }));
         // A plain unit has none of the complex unit's state, and an object below EEUnit has no class either.
-        w.units_mut().get_mut(unit).unwrap().rts.object_kind.value = EE_OBJECT_UNIT;
+        w.units_mut().get_mut(unit).unwrap().rts.object_kind = ObjectKind::Unit;
         let plain = w.unit_record(7).unwrap();
         assert_eq!(
             (plain.built, plain.goal_kind, plain.command, plain.unit_type),
             (false, None, EEUnitActionID::kActionInvalid, Some(ClassId::new(42)))
         );
-        w.units_mut().get_mut(unit).unwrap().rts.object_kind.value = EE_OBJECT_UNIT - 1;
+        w.units_mut().get_mut(unit).unwrap().rts.object_kind = ObjectKind::RtsUnit;
         let object = w.unit_record(7).unwrap();
         assert_eq!((object.hit_points, object.unit_type, object.category), (0, None, None));
         // The entry of a unit that is gone finds nothing.

@@ -529,7 +529,7 @@ fn the_shots_plain_reads_come_from_the_unit_store() {
 fn shot_entries_freeze_only_the_initial_state_before_physics() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.rts.tile_x = OFF_MAP;
     unit.unit.hit_points = 91;
     let (id, handle) = world.units_mut().insert(unit, false);

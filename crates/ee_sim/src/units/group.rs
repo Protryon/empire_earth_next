@@ -17,7 +17,6 @@ use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::ag::CommandMarker;
 use crate::units::host::{EeGoalSpec, Formation, GroupGoal, GroupRef, GroupStart, Host, OrderMember, EE_UNIT_ID_NONE};
-use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use ee_data::known;
 
 use crate::units::store::{EeUnitRecord, UnitView};
@@ -208,7 +207,7 @@ pub fn keeps_ground_attacker(unit: Option<&EeUnitRecord>) -> bool {
 /// player whose index is the id's top byte (`RTSPlayer::GetUnit`: its buckets), so the unit is found when its record
 /// is in that player's list; then it must be a complex unit.
 pub fn world_complex_unit(host: &mut impl Host, id: SavedUnitId, sim_world: &crate::World) -> Option<u32> {
-    world_unit(host, id, sim_world).filter(|unit| unit.object_kind == EE_OBJECT_COMPLEX_UNIT).map(|_| id.raw())
+    world_unit(host, id, sim_world).filter(|unit| unit.object_kind.is_complex()).map(|_| id.raw())
 }
 
 /// A unit's class's type (`mUnitClass->mUnitType`): the store's, else (a selected unit already out of its list)
@@ -628,7 +627,7 @@ pub fn dropoff_resource(
     let mut ids = Vec::new();
     host.group_ids(selection, &mut ids, sim_world);
     let dropoff_id = dropoff.raw();
-    let dropoff = world_unit(host, dropoff, sim_world).filter(|u| u.object_kind == EE_OBJECT_COMPLEX_UNIT);
+    let dropoff = world_unit(host, dropoff, sim_world).filter(|u| u.object_kind.is_complex());
     let Some(dropoff) = dropoff else { return };
     if ids.is_empty() {
         return;
@@ -771,6 +770,7 @@ mod tests {
     use super::*;
     use crate::ids::UnitHandle;
     use crate::units::host::tests::{Call, MockHost};
+    use crate::units::kinds::ObjectKind;
     use std::collections::BTreeMap;
 
     fn unit(id: u32, domains: Domains) -> EeUnitRecord {
@@ -794,11 +794,11 @@ mod tests {
         w.unit_classes_mut().insert(cid, dock);
         let mut building = Box::new(crate::world::Unit::new(true));
         building.rts.unit_id = 9;
-        building.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        building.rts.object_kind = ObjectKind::ComplexUnit;
         let (complex, handle) = w.units_mut().insert(building, false);
         let mut part = Box::new(crate::world::Unit::new(true));
         part.unit.complex_unit = Some(complex);
-        part.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        part.rts.object_kind = ObjectKind::ComplexUnit;
         part.unit.unit_class = Some(cid);
         part.rts.unit_id = 7;
         let (key, member) = w.units_mut().insert(part, false);
@@ -829,7 +829,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.unit.unit_class = Some(class);
         unit.rts.unit_id = 7;
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
         assert_eq!(world.command_unit(7, None).unit_type, Some(ClassId::new(42)));
@@ -979,7 +979,7 @@ mod tests {
         EeUnitRecord {
             id,
             owner: id >> 24,
-            object_kind: EE_OBJECT_COMPLEX_UNIT,
+            object_kind: ObjectKind::ComplexUnit,
             valid: true,
             hit_points: 10,
             unit_type: Some(unit_type),
@@ -1134,7 +1134,7 @@ mod tests {
             (
                 0x0200_0003,
                 Some(EeUnitRecord {
-                    object_kind: crate::units::kinds::EE_OBJECT_UNIT,
+                    object_kind: crate::units::kinds::ObjectKind::Unit,
                     ..complex(0x0200_0003, ClassId::new(5))
                 }),
             ),
@@ -1589,7 +1589,7 @@ mod tests {
             (
                 dropoff,
                 EeUnitRecord {
-                    object_kind: crate::units::kinds::EE_OBJECT_UNIT,
+                    object_kind: crate::units::kinds::ObjectKind::Unit,
                     ..complex(dropoff, ClassId::new(0x50))
                 },
             ),

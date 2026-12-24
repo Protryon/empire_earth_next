@@ -9,7 +9,7 @@ use ee_sim::{
     units::{
         cu_body::{game::Game, start_production},
         cu_cargo::{queue_research, remove_research},
-        kinds::EE_OBJECT_COMPLEX_UNIT,
+        kinds::ObjectKind,
         tick_driver::offline::{Roster, Seat, UnitArchive},
     },
     world::{game_hooks::WorldStore, Unit, UnitClass},
@@ -57,7 +57,7 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     let id = SavedUnitId::from_parts(slot, 7);
     let (mut source, nodes) = definitions(&Roster { seats: vec![Seat::human(slot)], teams: vec![] });
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.rts.player = Some(slot);
     unit.rts.unit_id = id.raw();
     unit.rts.is_valid = true;
@@ -252,7 +252,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, UnitHandle) {
     owner.saved.resource_caps[3] = 20;
     owner.rts.next_unique_id = 8;
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.rts.player = Some(slot);
     unit.rts.unit_id = id.raw();
     unit.rts.is_valid = true;

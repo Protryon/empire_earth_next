@@ -618,7 +618,7 @@ fn only_an_unassigned_human_fishing_boat_gets_an_initial_search() {
         world.unit_classes_mut().insert(class, record);
         let mut boat = Box::new(Unit::new(true));
         boat.rts.player = Some(player_id);
-        boat.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        boat.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         boat.unit.unit_class = Some(class);
         boat.push_owned_goal_queue(Box::default());
         world.units_mut().insert(boat, false)
@@ -846,12 +846,12 @@ fn airport_attack_faces_the_live_container_and_ground_search_uses_updated_tiles(
     airport.fields.tile_size = 4;
     let class = world.unit_classes_mut().insert(ClassId::new(1), airport);
     let mut ship = Box::new(Unit::new(true));
-    ship.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    ship.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     ship.physical_model.location.m[0][3] = 9.;
     let (container, _) = world.units_mut().insert(ship, true);
     let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let u = world.units_mut().get_mut(id).unwrap();
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.unit.complex_unit = Some(id);
     u.complex.container = Some(container);
     u.physical_model.location.m[0][3] = 2.;

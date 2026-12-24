@@ -168,7 +168,7 @@ fn note_words_read_the_live_path_then_observe_removal() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.unit_id = 17;
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let mut path = Box::<crate::units::waypoints::EeUnitsWaypoints>::default();
     path.push_back(crate::units::waypoints::EeUnitsWaypoint {
         location: [2.0, 3.0, 4.0],

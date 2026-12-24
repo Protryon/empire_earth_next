@@ -15,7 +15,6 @@
 use crate::ids::PlayerHandle;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
-use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::store::UnitView;
 use ee_data::known;
 
@@ -25,7 +24,7 @@ pub fn select_pick(view: &mut impl UnitView, player: Option<PlayerHandle>, ids: 
     let mut added: Vec<u32> = Vec::new();
     for &id in ids {
         let Some(unit) = view.unit(id) else { continue };
-        if unit.player != player || unit.object_kind != EE_OBJECT_COMPLEX_UNIT || !unit.complex {
+        if unit.player != player || !unit.object_kind.is_complex() || !unit.complex {
             continue;
         }
         if !added.contains(&id) && unit.built && unit.unit_type != Some(known::unit::PATHPOINT) {
@@ -42,6 +41,7 @@ mod tests {
     use super::*;
     use crate::ids::ClassId;
     use crate::unit_ids::Domains;
+    use crate::units::kinds::ObjectKind;
     use crate::units::store::EeUnitRecord;
     use std::collections::BTreeMap;
 
@@ -52,7 +52,7 @@ mod tests {
             id,
             owner: id >> 24,
             player: P,
-            object_kind: EE_OBJECT_COMPLEX_UNIT,
+            object_kind: ObjectKind::ComplexUnit,
             complex: true,
             valid: true,
             built: true,
@@ -116,7 +116,7 @@ mod tests {
         let mut none = unit(0x0100_0007);
         none.complex = false;
         let mut simple = unit(0x0100_0008);
-        simple.object_kind = crate::units::kinds::EE_OBJECT_UNIT;
+        simple.object_kind = crate::units::kinds::ObjectKind::Unit;
         let units = [none, simple];
         assert!(pick(&units, &[0x0100_0007, 0x0100_0008]).is_empty());
     }

@@ -48,11 +48,7 @@ pub(super) fn unit(group: GroupId, index: u32, world: &World) -> EeGfxGoalUnit {
         air_traffic_type: class.air_traffic_type,
         on_tile,
         held: unit.complex.container.is_some(),
-        queue_count: if unit.rts.object_kind.value == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-            unit.goal_queue_count() as u32
-        } else {
-            0
-        },
+        queue_count: if unit.rts.object_kind.is_complex() { unit.goal_queue_count() as u32 } else { 0 },
     }
 }
 

@@ -1,19 +1,14 @@
 //! `effect_additive.rs`'s tests: the additive pass's virtuals over a mock host and the logging rasterizer.
 
 use super::*;
-use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
-use crate::gfx::effect_file_mock::NoFile;
-use crate::gfx::effect_record::{own, own_mut};
-use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::effect_state::EffectBase;
-use crate::gfx::effect_state::SaveVersion;
-use crate::gfx::effect_state::Stop;
+use crate::gfx::effect_op::EffectStart;
+use crate::gfx::effect_record::{of, own, own_mut};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectBase, Stop};
 use crate::gfx::raster::LogRaster;
-use ee_base::fs::Error;
-use ee_base::fs::Result;
-use ee_base::math::types::{Ge3DPoint, GeVector};
+use ee_base::fs::{Error, Result};
+use ee_base::math::types::Ge3DPoint;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 #[derive(Default)]
 struct Host {
@@ -21,17 +16,7 @@ struct Host {
     queue_stop: Option<Stop>,
 }
 
-impl Effect3DHost for Host {
-    fn unit_position(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
-    }
-    fn model_height(&mut self) -> f32 {
-        0.0
-    }
-    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
-        self.calls.push("move".into());
-    }
-    fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
+impl EffectHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.queue_stop.map_or(Ok(()), Err)
     }
@@ -42,25 +27,12 @@ impl Effect3DHost for Host {
         self.calls.push("media".into());
         Err(Error::NotFound)
     }
-    fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn beam_start(&mut self) -> Ge3DPoint {
-        Ge3DPoint::default()
+    fn move_to(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
+        self.calls.push("move".into());
     }
-    fn beam_unit(&mut self) -> EeGfxBeamUnit {
-        EeGfxBeamUnit::default()
-    }
-    fn beam_hidden(&mut self) -> bool {
-        false
-    }
-    fn place_linked(&mut self, _point: &Ge3DPoint) {}
-    fn unit_model_media(&mut self) -> Result<()> {
-        self.calls.push("unit media".into());
-        Err(Error::NotOpen)
-    }
-    fn unit_scale(&mut self) -> f32 {
-        self.calls.push("scale".into());
-        2.0
-    }
+}
+
+impl PlaceHost for Host {
     fn unit_location(&mut self) -> GeTransformation {
         self.calls.push("location".into());
         let mut t = identity();
@@ -68,6 +40,17 @@ impl Effect3DHost for Host {
         t.m[1][3] = 6.0;
         t.m[2][3] = 7.0;
         t
+    }
+}
+
+impl AdditiveHost for Host {
+    fn unit_model_media(&mut self) -> Result<()> {
+        self.calls.push("unit media".into());
+        Err(Error::NotOpen)
+    }
+    fn unit_scale(&mut self) -> f32 {
+        self.calls.push("scale".into());
+        2.0
     }
     fn unit_model_radius(&mut self) -> f32 {
         self.calls.push("radius".into());
@@ -83,9 +66,9 @@ fn facts() -> EeGfxGraphicFacts {
     EeGfxGraphicFacts { has_object: true, alpha_ref: 0.5, has_unit: true, unit_hit_points: 10, ..Default::default() }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
-    let mut x = LogRaster { fog: true, fog_value: 0.25, ..Default::default() };
-    let result = x.drawn(false, |l| effect3d(op, r, g, h, l));
+fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+    let x = LogRaster { fog: true, fog_value: 0.25, ..Default::default() };
+    let result = additive(op, of!(r, Additive), g, h);
     (result, x)
 }
 
@@ -98,15 +81,15 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 #[test]
 fn the_pass_follows_its_unit_and_queues_its_frame() {
     let mut h = Host::default();
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ADDITIVE_PASS);
-    assert_eq!(run(EeGfxEffect3DOp::Create(None), &mut r, &facts(), &mut h).0, Ok(()));
+    let mut r = EeGfxEffectRecord::new(GraphicKind::ADDITIVE_PASS);
+    assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(*own!(r, Additive), EeGfxEffectPass::default());
     // the set-up's result is the unit model's media's, the graphic's ignored
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotOpen)));
+    assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotOpen)));
     assert_eq!(h.calls, ["media", "unit media", "scale", "location", "move", "radius"]);
     assert_eq!((own!(r, Additive).scale, r.base.bounding_radius, r.base.transformation.m[1][3]), (2.0, 3.0, 6.0));
     h.calls.clear();
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(h.calls, ["frame", "queue Units"]);
     assert_eq!((own!(r, Additive).frame, own!(r, Additive).model_index, own!(r, Additive).draw_scale), (9, 2, 2.0));
     assert_eq!(own!(r, Additive).draw_transformation, r.base.transformation);
@@ -114,26 +97,26 @@ fn the_pass_follows_its_unit_and_queues_its_frame() {
     h.calls.clear();
     h.queue_stop = Some(Stop::Unseen);
     own_mut!(r, Additive).scale = 8.0;
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Err(Stop::Unseen));
+    assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h).0, Err(Stop::Unseen));
     assert_eq!((h.calls.len(), own!(r, Additive).draw_scale), (0, 2.0));
     // a step follows the unit; a dead unit ends it untouched
     h.calls.clear();
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(h.calls, ["scale", "location", "move", "radius"]);
     h.calls.clear();
     let dead = EeGfxGraphicFacts { unit_hit_points: 0, ..facts() };
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &dead, &mut h).0, Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &dead, &mut h).0, Err(Stop::Ended));
     assert!(h.calls.is_empty());
     // the repair after a load takes the unit's model and scale
     own_mut!(r, Additive).scale = 0.0;
-    assert_eq!(run(EeGfxEffect3DOp::Repair, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotOpen)));
+    assert_eq!(run(EffectOp::Repair, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotOpen)));
     assert_eq!(h.calls, ["unit media", "scale"]);
     assert_eq!(own!(r, Additive).scale, 2.0);
 }
 
 #[test]
 fn the_draw_redraws_the_unit_model_additively() {
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ADDITIVE_PASS);
+    let mut r = EeGfxEffectRecord::new(GraphicKind::ADDITIVE_PASS);
     own_mut!(r, Additive).draw_transformation.m[0][3] = 4.0;
     own_mut!(r, Additive).frame = 6;
     own_mut!(r, Additive).model_index = 3;
@@ -165,38 +148,11 @@ fn the_draw_redraws_the_unit_model_additively() {
 #[test]
 fn save_is_the_base_and_load_the_base_then_the_media() {
     let mut h = Host::default();
-    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ADDITIVE_PASS);
-    assert_eq!(
-        effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut NoFile, SaveVersion::default(), &mut h),
-        Ok(())
-    );
-    assert_eq!(
-        effect3d_file(
-            EeGfxEffect3DOp::Save,
-            Err(Error::AlreadyOpen),
-            &mut r,
-            &mut NoFile,
-            SaveVersion::default(),
-            &mut h
-        ),
-        Err(Error::AlreadyOpen)
-    );
+    assert_eq!(additive_file(false, Ok(()), &mut h), Ok(()));
+    assert_eq!(additive_file(false, Err(Error::AlreadyOpen), &mut h), Err(Error::AlreadyOpen));
     assert!(h.calls.is_empty());
-    assert_eq!(
-        effect3d_file(
-            EeGfxEffect3DOp::Load,
-            Err(Error::AlreadyOpen),
-            &mut r,
-            &mut NoFile,
-            SaveVersion::default(),
-            &mut h
-        ),
-        Err(Error::AlreadyOpen)
-    );
+    assert_eq!(additive_file(true, Err(Error::AlreadyOpen), &mut h), Err(Error::AlreadyOpen));
     assert!(h.calls.is_empty());
-    assert_eq!(
-        effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut r, &mut NoFile, SaveVersion::default(), &mut h),
-        Err(Error::NotFound)
-    );
+    assert_eq!(additive_file(true, Ok(()), &mut h), Err(Error::NotFound));
     assert_eq!(h.calls, ["media"]);
 }

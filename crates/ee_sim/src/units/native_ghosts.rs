@@ -200,7 +200,7 @@ mod tests {
         assert!(world.units().is_empty());
         let mut live = Box::new(Unit::new(true));
         live.rts.unit_id = attacker.raw();
-        live.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        live.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (key, handle) = world.units_mut().insert(live, false);
         world.units_mut().register_saved_id(attacker, key);
         assert_eq!(native_target(&mut world, attacker, true), Ok(handle));

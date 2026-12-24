@@ -1032,7 +1032,7 @@ impl SightPulse {
         };
         let change = target.and_then(|target| {
             let u = units.get_by_handle(target)?;
-            (u.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT).then_some(SightChange {
+            u.rts.object_kind.is_complex().then_some(SightChange {
                 unit: target,
                 tile: [u.rts.tile_x as u32, u.rts.tile_y as u32],
                 on,
@@ -2964,8 +2964,8 @@ mod borrowed_player_tests {
         let mut world = crate::World::new();
         let (first_id, first) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let (last_id, last) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        world.units_mut().get_mut(first_id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
-        world.units_mut().get_mut(last_id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().get_mut(first_id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+        world.units_mut().get_mut(last_id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         world.units_mut().get_mut(first_id).unwrap().rts.next = Some(last_id);
         world.units_mut().get_mut(last_id).unwrap().unit.complex_unit = Some(last_id);
         let mut pl = Box::new(Player::new());
@@ -3059,7 +3059,7 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
     let mut header = crate::world::view_tests::FakeWorld::default();
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.unit_id = 0x01000007;
-    unit.rts.object_kind.value = super::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = super::kinds::ObjectKind::ComplexUnit;
     let (id, source) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
     let mut player = Box::new(crate::world::Player::new());
@@ -3100,7 +3100,7 @@ fn sight_pulse_rereads_the_part_and_tile_after_each_callback() {
     let mut world = crate::World::new();
     let [(id, source), (second, other)] = [4, 8].map(|x| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.object_kind.value = super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = super::kinds::ObjectKind::ComplexUnit;
         u.rts.tile_x = x;
         u.rts.tile_y = 1;
         world.units_mut().insert(u, false)

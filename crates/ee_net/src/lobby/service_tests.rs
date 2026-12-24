@@ -14,10 +14,12 @@ fn staging(revision: u64) -> Staging {
     .unwrap()
 }
 
-/// A service in a game (LAN mode, or signed in on an Internet lobby). Its lobby takes connections and never answers,
-/// so only the test's own answers arrive.
+/// A service in a game (LAN mode, or signed in on an Internet lobby). Its own requests really run, but what comes of
+/// them (a refusal at once, as nobody joined the lobby) goes to `_unread`: only the test's answers arrive.
 struct Fixture {
     service: LobbyService,
+    answers: mpsc::UnboundedSender<Done>,
+    _unread: mpsc::UnboundedReceiver<Done>,
     _lobby: std::net::TcpListener,
     _runtime: NetRuntime,
 }
@@ -39,14 +41,16 @@ impl Fixture {
         if !lan {
             live.lan = None;
         }
+        let (own, unread) = mpsc::unbounded_channel();
+        let answers = std::mem::replace(&mut live.sender, own);
         service.state.enter_game(staging(1));
-        Self { service, _lobby: lobby, _runtime: runtime }
+        Self { service, answers, _unread: unread, _lobby: lobby, _runtime: runtime }
     }
 
     /// `action`'s answer arrives and is applied -> the notices it makes.
     fn answer(&mut self, action: ActionKind, result: Result<Outcome, LobbyProblem>) -> Vec<LobbyNotice> {
-        let live = self.service.live.as_ref().unwrap();
-        live.sender.send(Done { session: Some(live.session), action, result }).unwrap();
+        let session = self.service.live.as_ref().unwrap().session;
+        self.answers.send(Done { session: Some(session), action, result }).unwrap();
         self.service.poll();
         self.service.take_notices()
     }

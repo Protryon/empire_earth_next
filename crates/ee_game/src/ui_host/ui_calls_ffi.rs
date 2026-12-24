@@ -12,16 +12,16 @@ pub fn ui_resize_game_screen(width: u32, height: u32, force: bool, flag: bool, s
     ui_calls::resize_game_screen(&mut Ffi, width, height, force, flag, sim_world);
 }
 
-/// `EEUserInterface::PauseGraphics`.
-pub fn ui_pause_graphics() {
-    ui_calls::pause_graphics(&mut Ffi);
-}
-
 /// `EEUserInterface::UpdateInterface`.
 pub fn ui_update_interface(
     owner: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     world: &mut crate::sim_world::ReleasedWorld<'_>,
 ) {
-    ui_calls::update_interface(&mut Ffi, |_, world| crate::commands::runtime::process(owner, session, world), world);
+    ui_calls::update_interface(
+        &mut Ffi,
+        |_, world| crate::commands::runtime::process(owner, session, world),
+        owner,
+        world,
+    );
 }

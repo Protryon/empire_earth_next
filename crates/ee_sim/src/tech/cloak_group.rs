@@ -6,7 +6,6 @@ use crate::{
     ids::AreaEffectHandle,
     units::{
         goals::{CombatOrder, PendingCombatOrder},
-        kinds::EE_OBJECT_COMPLEX_UNIT,
         rust_goal::{EeUnitsGoalHost, GoalHost, OpHost},
         step::UnitStep,
     },
@@ -160,7 +159,7 @@ fn group(world: &World, caster: UnitHandle, candidates: &[UnitHandle], range: f3
 fn prepare(step: UnitStep<'_>, cost: i32) -> Option<[i32; 2]> {
     let key = step.key?;
     let unit = step.world.units().get(key)?;
-    if unit.rts.object_kind.value != EE_OBJECT_COMPLEX_UNIT
+    if !unit.rts.object_kind.is_complex()
         || unit.unit.hit_points <= 0
         || unit
             .complex
@@ -178,10 +177,11 @@ fn prepare(step: UnitStep<'_>, cost: i32) -> Option<[i32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::units::kinds::ObjectKind;
     use crate::world::graphic_effects::GraphicEffectId;
     fn capitol(world: &mut World, [x, y]: [i32; 2]) -> UnitHandle {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.unit.hit_points = 1;
         unit.rts.tile_x = x;
         unit.rts.tile_y = y;

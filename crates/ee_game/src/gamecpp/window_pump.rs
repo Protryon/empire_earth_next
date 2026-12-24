@@ -55,7 +55,7 @@ fn pump_one(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world
                 return false;
             };
             if crate::iced_ui::drive_lobby(Some(&event), sim_world, world_cell) {
-                crate::ui_runtime::ui_thread_ffi::window_event(&world_cell.ui.window, &event);
+                crate::ui_runtime::ui_thread_ffi::window_event(world_cell, &event);
             }
             return true;
         }
@@ -76,7 +76,7 @@ fn pump_one(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world
     if consumed {
         return true;
     }
-    crate::ui_runtime::ui_thread_ffi::window_event(&world_cell.ui.window, &event);
+    crate::ui_runtime::ui_thread_ffi::window_event(world_cell, &event);
     true
 }
 

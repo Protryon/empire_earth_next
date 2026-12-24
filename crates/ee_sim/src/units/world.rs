@@ -920,13 +920,13 @@ mod gathering_tests {
                 world.units_mut().add_holder(old);
             }
             let mut worker = Box::new(Unit::new(true));
-            worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            worker.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             worker.complex.last_resource = Some(old);
             worker.complex.work_timer = 45;
             worker.unit.resource_amount = 3;
             let (id, unit) = world.units_mut().insert(worker, true);
             let mut target = Box::new(Unit::new(false));
-            target.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            target.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
             target.unit.resource_type = ResourceType::STONE;
             let (new, resource) = world.units_mut().insert(target, false);
             let pause = GatherStep::Credit.advance(UnitStep::for_tick(&mut world, unit), Some(resource));
@@ -959,14 +959,14 @@ mod gathering_tests {
         let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather, false, 0);
         world.goals_mut().get_mut(goal).unwrap().path_attempts = 4;
         let mut worker = Box::new(crate::world::Unit::new(true));
-        worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         worker.complex.active_goal = Some(goal);
         worker.complex.velocity = 2.5;
         worker.complex.current_physics_action = 17;
         worker.complex.work_timer = 5;
         let (id, unit) = world.units_mut().insert(worker, true);
         let mut target = Box::new(crate::world::Unit::new(false));
-        target.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        target.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         target.unit.resource_type = ResourceType::STONE;
         let (_, resource) = world.units_mut().insert(target, false);
         UnitStep::for_tick(&mut world, unit).gather_timer(Some(resource), GatherCycle::Repeat);

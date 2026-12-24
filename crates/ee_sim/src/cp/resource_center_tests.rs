@@ -149,7 +149,7 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     let mut insert = |id| {
         let mut u = Box::new(Unit::new(true));
         u.rts.unit_id = id;
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (key, handle) = world.units_mut().insert(u, false);
         let bucket = &mut owner.buckets[id as usize & 0x7f];
         bucket.first = Some(handle);

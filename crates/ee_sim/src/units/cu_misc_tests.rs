@@ -147,7 +147,7 @@ fn the_water_state_by_level_or_kind() {
     let id = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.rts.tile = Some(crate::ids::TilePos::new(0, 0));
     unit.unit.unit_class = Some(id);
     let (key, handle) = world.units_mut().insert(unit, true);
@@ -376,7 +376,7 @@ fn releasing_a_resource_counts_down_before_search_and_rejects_recycled_links() {
     resource.rts.is_valid = true;
     let (id, target) = world.units_mut().insert(resource, false);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.complex.gathered_resource = Some(id);
     let (worker, handle) = world.units_mut().insert(unit, true);
     for (command, search) in [(None, None), (wait, None), (idle, Some(target))] {
@@ -637,7 +637,7 @@ fn reactivation_retains_the_airport_once_and_preserves_cloak_tint() {
         let mut piece = Box::new(Unit::new(true));
         piece.unit.unit_class = Some(class_id);
         piece.rts.player = Some(owner);
-        piece.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        piece.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         piece.complex.is_disabled = true;
         piece.complex.disabled_reason = Some(known::calamity::TELEPORT);
         piece.complex.is_tinted = true;
