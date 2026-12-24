@@ -20,6 +20,7 @@ use ee_net_tcp::plugin::ProtocolError;
 use crate::net::handles::NetError;
 use crate::net::lagloss::LagLoss;
 use crate::net::qhost::*;
+use crate::net::server;
 use parking_lot::ReentrantMutex;
 
 /// `ESVERIFY_AT`'s unit for this file (QHost::verify)
@@ -134,6 +135,8 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     fn set_connection_state(&self, state: ConnectionState);
     fn handle_message(&self, m: &Self::Msg);
     fn handle_user_input(&self, m: &mut Self::Msg);
+    /// Notes an input that is too large for any answer to a tick, and so never sent
+    fn refuse_user_input(&self, m: &Self::Msg);
     fn handle_connection_lost(&self);
     fn handle_start_game(&self, offset: u32) -> u32;
     fn handle_stop_game(&self);
@@ -682,7 +685,8 @@ impl<H: ClientHost> Client<H> {
         self.host.msg_new(MSG_COMMUNICATIONS_TICK_RESPONSE, &[processed, tick, average])
     }
 
-    /// `ProcessCommunicationsTickMessage`: a new tick handled and answered with the queued inputs (the answer kept);
+    /// `ProcessCommunicationsTickMessage`: a new tick handled and answered with the queued inputs, as many as the server
+    /// can read in one packet (the others wait for the next tick; the answer kept);
     /// an old tick answered again (the kept answer when it was that tick's); nothing before the connection's reply.
     fn process_communications_tick_message(&self, m: &H::Msg) {
         let tick = self.host.msg_get(m, TICK_CT) as u32;
@@ -700,16 +704,30 @@ impl<H: ClientHost> Client<H> {
                 self.comms.set(BaseField::LastTickReceived, tick);
                 self.host.handle_message(m);
                 response = self.new_tick_response(tick);
+                let mut refused = Vec::new();
                 {
                     let _g = self.outgoing_lock.lock();
                     if !self.host.is_playback_recording_session() {
+                        let empty = self.host.msg_export_size(&response);
+                        let mut size = empty;
                         while let Some(input) = self.with_outgoing(|q| q.front().cloned()) {
-                            if !self.host.msg_add_input(&mut response, &input) {
+                            let input_size = self.host.msg_export_size(&input);
+                            let fits = |size: u32| size.saturating_add(input_size) <= server::PACKET_SIZE as u32;
+                            if !fits(empty) {
+                                // too large for any answer: it would keep back every input after it for good
+                                refused.extend(self.with_outgoing(|q| q.pop_front()));
+                                continue;
+                            }
+                            if !fits(size) || !self.host.msg_add_input(&mut response, &input) {
                                 break;
                             }
+                            size += input_size;
                             self.with_outgoing(|q| q.pop_front());
                         }
                     }
+                }
+                for input in refused {
+                    self.host.refuse_user_input(&input);
                 }
                 self.host.msg_set_slot(&mut response, true, self.my_send_to_slot.load(SeqCst));
                 let before = lock(&self.last_tick_response).replace(response.clone());

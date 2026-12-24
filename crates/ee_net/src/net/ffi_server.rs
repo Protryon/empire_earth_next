@@ -589,7 +589,7 @@ impl<M: Message> ServerHandle<M> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::net::client::{ConnectionState, CONNECTION_ACCEPTED, MSG_CLIENT_CONNECTION_REQUEST_RESPONSE};
     use crate::net::ffi::tests::io;
@@ -921,7 +921,7 @@ mod tests {
         runtime: crate::runtime::NetRuntime,
     }
 
-    fn sockets(runtime: &crate::runtime::NetRuntime, port: u16) -> Arc<Plugin> {
+    pub(crate) fn sockets(runtime: &crate::runtime::NetRuntime, port: u16) -> Arc<Plugin> {
         let offset = i32::from(port) - 33334;
         let sockets = crate::net::tokio_host::TokioHost::with_port_offset(runtime.net_handle(), offset);
         Arc::new(plugin::Tcp::new(Box::new(sockets)))
@@ -1183,6 +1183,7 @@ mod tests {
             self.taken.lock().unwrap().push(m.clone());
         }
         fn handle_user_input(&self, _: &mut Arc<Letter>) {}
+        fn refuse_user_input(&self, _: &Arc<Letter>) {}
         fn handle_connection_lost(&self) {}
         fn handle_start_game(&self, _: u32) -> u32 {
             0

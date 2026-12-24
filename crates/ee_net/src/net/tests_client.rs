@@ -184,8 +184,9 @@ impl QHost for Replay {
             h.join().unwrap();
         }
     }
+    /// The original did not ask: its answers took every input.
     fn msg_export_size(&self, _m: &Held) -> u32 {
-        self.fail("the client exports through its own op".into())
+        0
     }
     fn msg_from_bytes(&self, data: &[u8]) -> Option<Held> {
         let answer = self.op(format!("16 {}", hex(&data[..4])));
@@ -313,6 +314,9 @@ impl ClientHost for Replay {
     }
     fn handle_user_input(&self, m: &mut Held) {
         self.num(format!("c36 {m}"));
+    }
+    fn refuse_user_input(&self, m: &Held) {
+        self.fail(format!("{m} was refused"));
     }
     fn handle_connection_lost(&self) {
         self.num("c37".into());

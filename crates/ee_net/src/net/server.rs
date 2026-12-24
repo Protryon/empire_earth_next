@@ -89,8 +89,8 @@ const CHECKSUM_RESPONSE_CHECKSUM: u32 = 1;
 /// the reconnection request's tick
 const RECONNECTION_REQUEST_CT: u32 = 0;
 
-/// A received packet's buffer (`unsigned char theBuffer[0x200]`)
-const PACKET_SIZE: usize = 0x200;
+/// A received packet's buffer (`unsigned char theBuffer[0x200]`): a client sends no larger one
+pub(super) const PACKET_SIZE: usize = 0x200;
 /// A tick's packet: its inputs stop before their export reaches it (with 0x1c bytes of header)
 const TICK_PACKET: u32 = 0x240;
 

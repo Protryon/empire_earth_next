@@ -48,6 +48,8 @@ pub trait ClientServices<M>: Send + Sync {
     fn handle_message(&self, m: &M);
     /// `HandleUserInput(m)`
     fn handle_user_input(&self, m: &mut M);
+    /// Notes an input in the game log that is too large to be sent
+    fn refuse_user_input(&self, m: &M);
     /// `HandleConnectionLost()`
     fn handle_connection_lost(&self);
     /// `HandleStartGame(offset)`
@@ -180,6 +182,9 @@ impl<M: Message> ClientHost for ClFfiHost<M> {
     fn handle_user_input(&self, m: &mut M) {
         self.services.handle_user_input(m)
     }
+    fn refuse_user_input(&self, m: &M) {
+        self.services.refuse_user_input(m)
+    }
     fn handle_connection_lost(&self) {
         self.services.handle_connection_lost()
     }
@@ -303,6 +308,8 @@ impl<M: Message> ClientHandle<M> {
 mod tests {
     use super::*;
     use crate::net::ffi::tests::io;
+    use crate::net::ffi_comms::EeNetCommsField;
+    use crate::net::ffi_server::tests::sockets;
     use crate::net::protocol::tests::unused_plugin;
     use std::sync::Mutex;
 
@@ -320,6 +327,7 @@ mod tests {
         State(ConnectionState),
         Message(usize),
         UserInput(usize),
+        Refused(usize),
         Lost,
         Start(u32),
         Stop,
@@ -376,6 +384,9 @@ mod tests {
         }
         fn handle_user_input(&self, m: &mut usize) {
             self.push(Call::UserInput(*m));
+        }
+        fn refuse_user_input(&self, m: &usize) {
+            self.push(Call::Refused(*m));
         }
         fn handle_connection_lost(&self) {
             self.push(Call::Lost);
@@ -442,6 +453,7 @@ mod tests {
         h.set_connection_state(ConnectionState::Failed);
         h.handle_message(&6);
         h.handle_user_input(&mut 8);
+        h.refuse_user_input(&9);
         h.handle_connection_lost();
         assert_eq!(h.handle_start_game(0x10), 0x11);
         h.handle_stop_game();
@@ -466,6 +478,7 @@ mod tests {
                 State(ConnectionState::Failed),
                 Message(6),
                 UserInput(8),
+                Refused(9),
                 Lost,
                 Start(0x10),
                 Stop,
@@ -483,5 +496,124 @@ mod tests {
         assert_eq!(h.process_local_user_input(5, 1), Ok(()));
         assert_eq!(h.msg_export_bytes(&5), [5, 5, 5]);
         assert!(log.0.lock().unwrap().is_empty());
+    }
+
+    /// A joining player's game whose messages are their own bytes: a key, the kind, two slots, then an answer's tick and
+    /// the inputs in it, or an input's number and its length in tens.
+    #[derive(Default)]
+    struct Bytes {
+        /// The numbers of the inputs that were left out.
+        refused: Mutex<Vec<u8>>,
+    }
+
+    impl ClientServices<Vec<u8>> for Arc<Bytes> {
+        fn msg_type(&self, m: &Vec<u8>) -> u8 {
+            m[1]
+        }
+        fn msg_flag(&self, _: &Vec<u8>, _: MsgFlag) -> bool {
+            true
+        }
+        fn msg_set_slot(&self, _: &mut Vec<u8>, _: bool, _: u8) {}
+        fn msg_get(&self, m: &Vec<u8>, _: u32) -> usize {
+            m[4].into()
+        }
+        fn msg_add_input(&self, response: &mut Vec<u8>, input: &Vec<u8>) -> bool {
+            response.extend(input);
+            true
+        }
+        fn is_playback_recording_session(&self) -> bool {
+            false
+        }
+        fn connect_timeout(&self) -> u32 {
+            0
+        }
+        fn ignore_connection_timeout(&self) -> bool {
+            true
+        }
+        fn set_connection_state(&self, _: ConnectionState) {}
+        fn handle_message(&self, _: &Vec<u8>) {}
+        fn handle_user_input(&self, _: &mut Vec<u8>) {}
+        fn refuse_user_input(&self, m: &Vec<u8>) {
+            self.refused.lock().unwrap().push(m[4]);
+        }
+        fn handle_connection_lost(&self) {}
+        fn handle_start_game(&self, _: u32) -> u32 {
+            0
+        }
+        fn handle_stop_game(&self) {}
+        fn handle_connection_timeout_warning(&self, _: u32) {}
+    }
+
+    /// What waits for the next tick goes with the answers to it and to those after it, as much as the server reads of
+    /// one packet each time. An input that is longer than that alone is left out. All of them went into one answer: the
+    /// server could not read it, asked for it again, and got the same one.
+    #[test]
+    fn waiting_inputs_go_in_answers_that_the_server_can_read() {
+        use crate::net::client::{MSG_COMMUNICATIONS_TICK, MSG_COMMUNICATIONS_TICK_RESPONSE};
+        use crate::net::server::{self, MSG_CLIENT_CONNECTION_REQUEST};
+        const INPUT: u8 = 0x4d;
+        const TOO_LONG: u8 = 4;
+        let runtime = crate::runtime::NetRuntime::new().unwrap();
+        let port = std::net::UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
+        let host = sockets(&runtime, port);
+        host.get_status(); // (the cipher's key)
+        let server = host.publish(&Arc::new(ee_base::ts::Event::new(false)), 0).unwrap();
+        // the next packet, as the server's thread reads it
+        let receive = || {
+            let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            loop {
+                let mut buffer = [0; server::PACKET_SIZE];
+                if let Ok((size, client)) = host.receive_from(&server, &mut buffer) {
+                    return (buffer[..size].to_vec(), client);
+                }
+                assert!(std::time::Instant::now() < patience, "no packet came");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+
+        let messages = MessageIo {
+            export: |m: &Vec<u8>| m.clone(),
+            export_size: |m| m.len() as u32,
+            import: Box::new(|bytes| Some(bytes.to_vec())),
+            make_fixed: |kind, values| vec![0, kind, 0xff, 0xff, values[1] as u8],
+            wait_id: |_| None,
+            player_input: |_, _| None,
+        };
+        let plugin = sockets(&runtime, port);
+        plugin.get_status();
+        let comms = Arc::new(Comms::new(0));
+        let game = Arc::new(Bytes::default());
+        let client = ClientHandle::new(plugin, Box::new(game.clone()), messages, comms.clone());
+        assert_eq!(client.start_threads(), Ok(()));
+        assert_eq!(client.connect(b"127.0.0.1"), Ok(()));
+        assert_eq!(client.process_user_input(vec![0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff], 0xff, false), Ok(()));
+        let (request, number) = receive();
+        assert_eq!(request[1], MSG_CLIENT_CONNECTION_REQUEST);
+        // the server took the player in: the next tick is the first
+        comms.set(EeNetCommsField::LastTickReceived, u32::MAX);
+        for number in 1..=8 {
+            let tens = if number == TOO_LONG { 60 } else { 12 };
+            let mut input = vec![0; usize::from(tens) * 10];
+            input[..6].copy_from_slice(&[0, INPUT, 0xff, 0xff, number, tens]);
+            assert_eq!(client.process_user_input(input, 0xff, true), Ok(()));
+        }
+
+        let mut came = Vec::new();
+        for tick in 0..3 {
+            host.send_to(&server, number, &mut [0, MSG_COMMUNICATIONS_TICK, 0xff, 0xff, tick]).unwrap();
+            let (answer, _) = receive();
+            assert_eq!((answer[1], answer[4]), (MSG_COMMUNICATIONS_TICK_RESPONSE, tick));
+            let (mut inputs, mut numbers) = (&answer[5..], Vec::new());
+            while !inputs.is_empty() {
+                numbers.push(inputs[4]);
+                inputs = inputs.get(usize::from(inputs[5]) * 10..).expect("a whole input");
+            }
+            came.push(numbers);
+        }
+        assert_eq!(came, [vec![1, 2, 3, 5], vec![6, 7, 8], vec![]]);
+        assert_eq!(*game.refused.lock().unwrap(), [TOO_LONG]);
+        assert_eq!(client.stop_threads(), Ok(()));
+        client.free();
+        assert_eq!(host.close_server(&server), Ok(()));
     }
 }

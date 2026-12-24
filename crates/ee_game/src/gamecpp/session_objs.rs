@@ -922,6 +922,9 @@ impl ee_net::net::ffi_client::ClientServices<NetMessage> for GameClient {
             self.1.command_until(&self.2, edit);
         })
     }
+    fn refuse_user_input(&self, m: &NetMessage) {
+        self.1.shared().log.refused(nemsg::originating_slot(m), nemsg::message_type(m));
+    }
     fn handle_connection_lost(&self) {
         self.1.command_until(&self.2, |world| {
             logic::connection_lost(&mut Frame::new(self.0, false).session(), world);
