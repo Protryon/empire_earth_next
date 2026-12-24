@@ -12,12 +12,10 @@ pub enum EeNetCommsField {
     CtsProcessed = 2,
     /// mAveragePhysicsUpdateTime
     AveragePhysicsUpdateTime = 3,
-    /// mAverageTimeBetweenPhysicsTicks
-    AverageTimeBetweenPhysicsTicks = 4,
     /// mNumHumanPlayers (a byte)
-    NumHumanPlayers = 5,
+    NumHumanPlayers = 4,
     /// mIsGamePaused
-    IsGamePaused = 6,
+    IsGamePaused = 5,
     /// mIsMultiplayerSession
-    IsMultiplayerSession = 7,
+    IsMultiplayerSession = 6,
 }

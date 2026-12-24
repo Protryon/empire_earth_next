@@ -15,9 +15,10 @@
 //! members (the game's `EEServer` overrides them), the base class's fields and the published name, all reached
 //! through the host.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::SeqCst};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 
 use ee_net_tcp::plugin::ProtocolError;
@@ -30,7 +31,7 @@ use crate::net::tune::{f32_to_u32, Field as TuField, Tune, TuneEvent, TuneHost};
 use parking_lot::ReentrantMutex;
 
 /// The lock outlives a server lookup, including removal during a callback.
-pub type TickGuard = parking_lot::ArcReentrantMutexGuard<parking_lot::RawMutex, parking_lot::RawThreadId, ()>;
+pub type TickGuard = parking_lot::ArcReentrantMutexGuard<parking_lot::RawMutex, parking_lot::RawThreadId, Ticking>;
 
 pub use crate::net::comms::Comms;
 pub use crate::net::ffi_comms::EeNetCommsField as BaseField;
@@ -254,7 +255,7 @@ impl<H: ServerHost> ManagerCalls for Back<H> {
     }
     fn start_send_to_all_and_wait(&self, number: u32, kind: u8, timeout: u32, retries: u32) {
         let s = self.s();
-        *s.awaited.lock().unwrap_or_else(|e| e.into_inner()) = Awaited { number, kind, timeout, retries };
+        s.set_awaited(Some(Awaited { number, kind, timeout, retries }));
         s.host.event_set(&s.events.wait_for_response);
     }
     fn time(&self) -> u32 {
@@ -273,7 +274,7 @@ impl<H: ServerHost> TuneHost for Back<H> {
             TuField::SendInterval => s.send_interval.load(SeqCst),
             TuField::SendIntervalIncrement => s.send_interval_increment,
             TuField::MaxSendInterval => s.max_send_interval,
-            TuField::PTsPerSecond => s.pts_per_second.load(SeqCst) as u32,
+            TuField::PTsPerSecond => s.sct_lock.lock().pts_per_second.get().into(),
             TuField::MaxPTsPerSecond => s.max_pts_per_second,
             TuField::MinPTsPerSecond => s.min_pts_per_second,
             TuField::CostFactor => s.cost_factor.to_bits(),
@@ -288,7 +289,7 @@ impl<H: ServerHost> TuneHost for Back<H> {
         let s = self.s();
         match f {
             TuField::SendInterval => s.send_interval.store(value, SeqCst),
-            TuField::PTsPerSecond => s.pts_per_second.store(value as u8, SeqCst),
+            TuField::PTsPerSecond => s.sct_lock.lock().pts_per_second.set(value as u8),
             TuField::PTsPerCt => s.pts_per_ct.store(value as u8, SeqCst),
             _ => {}
         }
@@ -422,6 +423,8 @@ pub struct ServerArgs {
 struct Checks {
     responses: BTreeMap<u32, Vec<(u32, u8)>>,
     oos_slots: Vec<u8>,
+    /// The checksums of a tick differed; the next tick removes the players of `oos_slots`.
+    is_oos: bool,
 }
 
 impl Checks {
@@ -441,12 +444,31 @@ struct S2aw<M> {
 
 /// The send-to-all-and-wait whose answers the main thread waits for: its message's number and type, how long it waits
 /// before it sends it again, and how often
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Awaited {
     number: u32,
     kind: u8,
     timeout: u32,
     retries: u32,
+}
+
+/// What only a tick reads and writes: it holds the tick's lock.
+pub struct Ticking {
+    last_ping_time: Cell<u32>,
+    pts_per_second: Cell<u8>,
+}
+
+/// After a new host took over: how many clients it waits for, and how many have come back.
+#[derive(Clone, Copy, Default)]
+struct Reconnects {
+    expected: u32,
+    came: u32,
+}
+
+impl Reconnects {
+    fn are_missing(&self) -> bool {
+        self.came < self.expected
+    }
 }
 
 /// A wait of as many milliseconds as a send interval (without an end while no ticks are sent)
@@ -483,16 +505,15 @@ pub struct Server<H: ServerHost> {
     pub comms: Arc<Comms>,
     mm: OnceLock<MsgMgr<Back<H>>>,
     tune: OnceLock<Tune<Back<H>>>,
-    /// mChecksumResponses and mOOSSlots under mChecksumResponsesLock
     checks: Mutex<Checks>,
-    is_oos: AtomicBool,
     inputs_lock: ReentrantMutex<()>,
     inputs: Mutex<PlayerInputs<H::Msg>>,
     s2aw_lock: ReentrantMutex<()>,
     s2aw: Mutex<Vec<S2aw<H::Msg>>>,
-    /// Set by a tick before it signals the main thread.
-    awaited: Mutex<Awaited>,
-    sct_lock: Arc<ReentrantMutex<()>>,
+    /// Set by a tick before it signals the main thread, which ends it: until then no other such message goes out.
+    awaited: Mutex<Option<Awaited>>,
+    /// One tick at a time.
+    sct_lock: Arc<ReentrantMutex<Ticking>>,
     send_to_slot: Mutex<BTreeMap<u8, u8>>,
     main_thread: ThreadSlot<H::Thread>,
     send_thread: ThreadSlot<H::Thread>,
@@ -507,19 +528,15 @@ pub struct Server<H: ServerHost> {
     default_send_interval: u32,
     /// `u32::MAX` before the first tick ([`Self::last_ct_message_id`])
     last_ct_message_id: AtomicU32,
-    last_ping_time: AtomicU32,
     max_pts_per_second: u32,
     min_pts_per_second: u32,
-    wait_for_reconnects_time: AtomicU32,
     max_send_interval: u32,
     send_interval_increment: u32,
-    reconnect_count: AtomicU32,
+    reconnects: Mutex<Reconnects>,
     pts_per_ct: AtomicU8,
-    pts_per_second: AtomicU8,
     max_players: u8,
     number_of_players: AtomicU8,
     ping: AtomicBool,
-    processing_s2aw: AtomicBool,
     /// The original's record is older than the rule that only a seated client sends: its clients have no seats.
     #[cfg(test)]
     pub(crate) takes_from_all: AtomicBool,
@@ -537,13 +554,18 @@ impl<H: ServerHost> Server<H> {
             mm: OnceLock::new(),
             tune: OnceLock::new(),
             checks: Mutex::new(Checks::default()),
-            is_oos: AtomicBool::new(false),
             inputs_lock: ReentrantMutex::new(()),
             inputs: Mutex::default(),
             s2aw_lock: ReentrantMutex::new(()),
             s2aw: Mutex::new(Vec::new()),
-            awaited: Mutex::default(),
-            sct_lock: Arc::default(),
+            awaited: Mutex::new(None),
+            sct_lock: Arc::new(ReentrantMutex::new(Ticking {
+                last_ping_time: Cell::new(0),
+                // (1000 / interval * PTs, in unsigned long, kept as a byte; an interval of 0 crashed the original)
+                pts_per_second: Cell::new(
+                    1000u32.checked_div(a.default_send_interval).unwrap_or(0).wrapping_mul(a.pts_per_ct as u32) as u8,
+                ),
+            })),
             send_to_slot: Mutex::new(BTreeMap::new()),
             main_thread: ThreadSlot::new(),
             send_thread: ThreadSlot::new(),
@@ -556,22 +578,15 @@ impl<H: ServerHost> Server<H> {
             send_interval: AtomicU32::new(NO_TICKS),
             default_send_interval: a.default_send_interval,
             last_ct_message_id: AtomicU32::new(u32::MAX),
-            last_ping_time: AtomicU32::new(0),
             max_pts_per_second: a.max_pts_per_second,
             min_pts_per_second: a.min_pts_per_second,
-            wait_for_reconnects_time: AtomicU32::new(0),
             max_send_interval: a.max_send_interval,
             send_interval_increment: a.send_interval_increment,
-            reconnect_count: AtomicU32::new(0),
+            reconnects: Mutex::default(),
             pts_per_ct: AtomicU8::new(a.pts_per_ct),
-            // (1000 / interval * PTs, in unsigned long, kept as a byte; an interval of 0 crashed the original)
-            pts_per_second: AtomicU8::new(
-                1000u32.checked_div(a.default_send_interval).unwrap_or(0).wrapping_mul(a.pts_per_ct as u32) as u8,
-            ),
             max_players: a.max_players,
             number_of_players: AtomicU8::new(0),
             ping: AtomicBool::new(false),
-            processing_s2aw: AtomicBool::new(false),
             #[cfg(test)]
             takes_from_all: AtomicBool::new(false),
         });
@@ -632,13 +647,19 @@ impl<H: ServerHost> Server<H> {
     fn last_ct_message_id(&self) -> Option<u32> {
         Some(self.last_ct_message_id.load(SeqCst)).filter(|&number| number != u32::MAX)
     }
-    fn awaited(&self) -> Awaited {
+    fn awaited(&self) -> Option<Awaited> {
         *self.awaited.lock().unwrap_or_else(|e| e.into_inner())
     }
-    fn checks(&self) -> std::sync::MutexGuard<'_, Checks> {
+    fn set_awaited(&self, awaited: Option<Awaited>) {
+        *self.awaited.lock().unwrap_or_else(|e| e.into_inner()) = awaited;
+    }
+    fn reconnects(&self) -> MutexGuard<'_, Reconnects> {
+        self.reconnects.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn checks(&self) -> MutexGuard<'_, Checks> {
         self.checks.lock().unwrap_or_else(|e| e.into_inner())
     }
-    fn slots(&self) -> std::sync::MutexGuard<'_, BTreeMap<u8, u8>> {
+    fn slots(&self) -> MutexGuard<'_, BTreeMap<u8, u8>> {
         self.send_to_slot.lock().unwrap_or_else(|e| e.into_inner())
     }
     /// A message from the server's slot (the original's `new X; SetOriginatingSlot(server); ...`)
@@ -658,13 +679,13 @@ impl<H: ServerHost> Server<H> {
             SvGet::LastCtMessageId => self.last_ct_message_id.load(SeqCst),
             SvGet::MaxPlayers => self.max_players as u32,
             SvGet::NumberOfPlayers => self.number_of_players.load(SeqCst) as u32,
-            SvGet::ProcessingSendToAllAndWait => self.processing_s2aw.load(SeqCst) as u32,
+            SvGet::ProcessingSendToAllAndWait => self.awaited().is_some().into(),
             SvGet::PTsPerCt => self.pts_per_ct.load(SeqCst) as u32,
             SvGet::SendInterval => self.send_interval.load(SeqCst),
-            SvGet::IsOos => self.is_oos.load(SeqCst) as u32,
-            SvGet::PTsPerSecond => self.pts_per_second.load(SeqCst) as u32,
-            SvGet::ReconnectCount => self.reconnect_count.load(SeqCst),
-            SvGet::WaitForReconnectsTime => self.wait_for_reconnects_time.load(SeqCst),
+            SvGet::IsOos => self.is_oos().into(),
+            SvGet::PTsPerSecond => self.sct_lock.lock().pts_per_second.get().into(),
+            SvGet::ReconnectCount => self.reconnects().came,
+            SvGet::WaitForReconnectsTime => self.reconnects().expected,
             SvGet::Ping => self.ping.load(SeqCst) as u32,
         }
     }
@@ -709,8 +730,8 @@ impl<H: ServerHost> Server<H> {
             SvEvent::ForceNextCt => &self.events.send_force_ct,
         });
     }
-    pub fn start_waiting_for_reconnects(&self, time: u32) {
-        self.wait_for_reconnects_time.store(time, SeqCst);
+    pub fn start_waiting_for_reconnects(&self, clients: u32) {
+        self.reconnects().expected = clients;
         self.host.event_set(&self.events.wait_for_reconnects);
     }
     /// Local connection requests enter the same world callback as remote
@@ -753,7 +774,7 @@ impl<H: ServerHost> Server<H> {
     }
 
     pub fn is_oos(&self) -> bool {
-        self.is_oos.load(SeqCst)
+        self.checks().is_oos
     }
 
     /// LogChecksumResponse: collects a tick's checksums; once as many have come as there are humans, a tick whose
@@ -808,7 +829,7 @@ impl<H: ServerHost> Server<H> {
                     c.oos_slots.sort_by_key(|&s| s != SLOT_SERVER);
                 }
             }
-            self.is_oos.store(true, SeqCst);
+            c.is_oos = true;
         }
         c.responses.retain(|&t, _| t >= tick);
     }
@@ -951,7 +972,7 @@ impl<H: ServerHost> Server<H> {
             MSG_PAUSE_GAME_RESPONSE | MSG_UNPAUSE_GAME_RESPONSE => self.mm().log_response(&m),
             MSG_CLIENT_RECONNECTION_REQUEST => {
                 let _l = self.sct_lock.lock();
-                if self.reconnect_count.load(SeqCst) < self.wait_for_reconnects_time.load(SeqCst)
+                if self.reconnects().are_missing()
                     && self.game_state.load(SeqCst) == STATE_OPEN
                     && (takes_from_all || !self.mm().is_registered(connection))
                 {
@@ -967,9 +988,13 @@ impl<H: ServerHost> Server<H> {
                     if !self.mm().is_registered(slot) {
                         return;
                     }
-                    let count = self.reconnect_count.fetch_add(1, SeqCst).wrapping_add(1);
-                    if count == self.wait_for_reconnects_time.load(SeqCst) {
-                        self.comms.set(BaseField::NumHumanPlayers, (count as u8).wrapping_add(1) as u32);
+                    let Reconnects { came, expected } = {
+                        let mut reconnects = self.reconnects();
+                        reconnects.came = reconnects.came.wrapping_add(1);
+                        *reconnects
+                    };
+                    if came == expected {
+                        self.comms.set(BaseField::NumHumanPlayers, (came as u8).wrapping_add(1) as u32);
                         self.host.event_set(&self.events.resume_migrated);
                     }
                 }
@@ -1021,40 +1046,32 @@ impl<H: ServerHost> Server<H> {
     /// instead while the tuning holds the game); the first queued send-to-all-and-wait goes out first and holds the
     /// physics until its answers come; out of sync, the out-of-sync players are removed after the tick
     pub fn send_communications_tick(&self, generate_checksum: bool, tune: bool) {
-        let _t = self.sct_lock.lock();
+        let ticking = self.sct_lock.lock();
         let _s = self.s2aw_lock.lock();
         if !self.is_oos() && tune && !self.tune().tune_server() {
             let m = self.new_server_message(MSG_SERVER_IS_ALIVE, &[]);
             self.mm().send(&m, false);
             return;
         }
-        if !self.processing_s2aw.load(SeqCst) {
+        if self.awaited().is_none() {
             // (it stays in the queue until it is sent)
             let next = self.with_s2aw(|q| q.first().map(|r| (r.m.clone(), r.timeout, r.retries)));
             if let Some((mut m, timeout, retries)) = next {
                 self.host.msg_set_s2aw_id(&mut m, self.current_ct.load(SeqCst));
                 self.mm().send_to_all_and_wait(&m, timeout, retries);
                 drop(self.with_s2aw(|q| q.remove(0)));
-                self.processing_s2aw.store(true, SeqCst);
             }
         }
         let pts: u8;
         if self.game_state.load(SeqCst) != STATE_RUNNING {
-            pts = if self.game_state.load(SeqCst) == STATE_PAUSED || self.processing_s2aw.load(SeqCst) {
-                0
-            } else {
-                0xff
-            };
-            if self.ping.load(SeqCst) && self.host.real_time().wrapping_sub(self.last_ping_time.load(SeqCst)) > 3000 {
+            pts = if self.game_state.load(SeqCst) == STATE_PAUSED || self.awaited().is_some() { 0 } else { 0xff };
+            if self.ping.load(SeqCst) && self.host.real_time().wrapping_sub(ticking.last_ping_time.get()) > 3000 {
                 let now = self.host.real_time();
-                self.last_ping_time.store(now, SeqCst);
+                ticking.last_ping_time.set(now);
                 let m = self.host.msg_new(MSG_PLAYER_CONNECTION_CHECK, &[now]);
                 self.process_local_user_input(m, SLOT_NONE);
             }
-        } else if !self.is_oos()
-            && !self.processing_s2aw.load(SeqCst)
-            && (!self.host.server_slot28() || !self.multiplayer())
-        {
+        } else if !self.is_oos() && self.awaited().is_none() && (!self.host.server_slot28() || !self.multiplayer()) {
             let now = self.current_physics_tick.load(SeqCst);
             pts = match self.host.test_physics_tick_hold(now) {
                 Some(hold) => self.pts_per_ct.load(SeqCst).min(hold.saturating_sub(now).min(0xff) as u8),
@@ -1066,12 +1083,12 @@ impl<H: ServerHost> Server<H> {
         }
         let checksum = ((generate_checksum && pts > 0) || self.is_oos()) && self.multiplayer();
         // the tick, its PTs, the PTs a second, the checksum flag, the world dump (out of sync)
-        let rate = self.pts_per_second.load(SeqCst) as u32;
+        let rate = ticking.pts_per_second.get().into();
         let values = [self.current_ct.load(SeqCst), pts as u32, rate, checksum as u32, self.is_oos() as u32];
         let mut tick = self.host.msg_new(MSG_COMMUNICATIONS_TICK, &values);
         let empty = self.host.msg_export_size(&tick);
         let mut size = empty;
-        if !self.processing_s2aw.load(SeqCst) {
+        if self.awaited().is_none() {
             let _i = self.inputs_lock.lock();
             let restored = self.with_inputs(|q| q.resume(pts));
             if !restored.is_empty() && !self.multiplayer() {
@@ -1122,17 +1139,18 @@ impl<H: ServerHost> Server<H> {
             self.remove_player_from_game_in_progress(slot, true, true, false);
             i += 1;
         }
-        self.is_oos.store(false, SeqCst);
-        self.checks().oos_slots.clear();
+        let mut checks = self.checks();
+        checks.is_oos = false;
+        checks.oos_slots.clear();
     }
 
     /// SimCommunicationsTick (TEST ONLY, platform/PlatSim.h): the headless simulation's next tick, sent by its physics
     /// thread: the configured maximum rate and the default interval's PTs per tick, never tuned
     pub fn sim_communications_tick(&self) {
         {
-            let _t = self.sct_lock.lock();
+            let ticking = self.sct_lock.lock();
             let rate = self.max_pts_per_second as u8;
-            self.pts_per_second.store(rate, SeqCst);
+            ticking.pts_per_second.set(rate);
             let pts = f32_to_u32(rate as f32 / (1000.0f32 / self.default_send_interval as f32));
             self.pts_per_ct.store(if pts < 0xff { pts as u8 } else { 0xfe }, SeqCst);
         }
@@ -1287,7 +1305,7 @@ impl<H: ServerHost> Server<H> {
                         self.host.event_set(&self.events.change_send_interval);
                     }
                     timeout = wait_ms(saved_send_interval);
-                    deadline = self.host.real_time().wrapping_add(self.awaited().timeout);
+                    deadline = self.host.real_time().wrapping_add(self.awaited().map_or(0, |a| a.timeout));
                     retries = 0;
                     wait_state = 1;
                 }
@@ -1299,7 +1317,7 @@ impl<H: ServerHost> Server<H> {
                 }
                 WaitAny::Set(7) => {
                     self.host.event_clear(&self.events.resume_migrated);
-                    self.wait_for_reconnects_time.store(0, SeqCst);
+                    self.reconnects().expected = 0;
                     let now = self.host.real_time();
                     if now < deadline && deadline.wrapping_sub(now) > 3500 {
                         deadline = now.wrapping_add(3000);
@@ -1315,12 +1333,11 @@ impl<H: ServerHost> Server<H> {
                 _ => {}
             }
             if timed_out {
-                match wait_state {
-                    1 => {
-                        let number = self.awaited().number;
+                match (wait_state, self.awaited()) {
+                    (1, Some(Awaited { number, kind, timeout: patience, retries: most })) => {
                         if self.mm().outstanding(number) == 0 {
                             let _l = self.s2aw_lock.lock();
-                            match self.awaited().kind {
+                            match kind {
                                 MSG_PAUSE_GAME if self.game_state.load(SeqCst) != STATE_PAUSED => {
                                     self.host.event_set(&self.events.pause_game);
                                 }
@@ -1329,25 +1346,25 @@ impl<H: ServerHost> Server<H> {
                                 }
                                 _ => {}
                             }
-                            self.processing_s2aw.store(false, SeqCst);
+                            self.set_awaited(None);
                             self.send_interval.store(saved_send_interval, SeqCst);
                             self.host.event_set(&self.events.change_send_interval);
                             timeout = None;
                             wait_state = 0;
                         } else if self.host.real_time() > deadline {
                             retries = retries.wrapping_add(1);
-                            if retries >= self.awaited().retries {
+                            if retries >= most {
                                 self.boot_all_laggers(number);
                                 self.send_interval.store(self.default_send_interval, SeqCst);
                                 self.host.event_set(&self.events.change_send_interval);
                                 timeout = None;
                             } else {
                                 self.mm().resend(number);
-                                deadline = self.host.real_time().wrapping_add(self.awaited().timeout);
+                                deadline = self.host.real_time().wrapping_add(patience);
                             }
                         }
                     }
-                    2 if self.host.real_time() > deadline => self.host.handle_reconnect_wait_timed_out(),
+                    (2, _) if self.host.real_time() > deadline => self.host.handle_reconnect_wait_timed_out(),
                     _ => {}
                 }
                 timed_out = false;

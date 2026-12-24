@@ -711,7 +711,6 @@ mod tests {
             saved.mCurrentTick = u32::MAX;
             saved.mAutoSaveClock = 100;
             saved.mAveragePhysicsUpdateTime = 21;
-            saved.mAverageTimeBetweenPhysicsTicks = 31;
         });
         world.mark_game_started(&other.shared);
         let before = world.saved_physics();
@@ -719,7 +718,7 @@ mod tests {
         assert_eq!(before.mAutoSaveClock, 100);
         world.mark_game_started(&session);
         let advance = world.admit_live_batch(3);
-        assert_eq!((advance.average_update_ms, advance.average_gap_ms), (21, 31));
+        assert_eq!(advance.average_update_ms, 21);
         let saved = world.saved_physics();
         assert_eq!((saved.mCurrentTick, saved.mTicksToProcess), (2, 3));
         assert_eq!(saved.mAutoSaveClock, 0);

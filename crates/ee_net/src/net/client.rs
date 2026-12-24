@@ -222,6 +222,25 @@ impl Throttle {
     }
 }
 
+/// The connect request: sent again until the server answers or the tries are used up.
+struct Connecting<M> {
+    request: Option<M>,
+    tries: u32,
+    most: u32,
+}
+
+impl<M: Clone> Connecting<M> {
+    /// The request went without an answer: whether it is sent again, and the request. After the last try all is as
+    /// before the first.
+    fn next_try(&mut self) -> (bool, Option<M>) {
+        self.tries = self.tries.wrapping_add(1);
+        if self.tries < self.most {
+            return (true, self.request.clone());
+        }
+        (false, std::mem::replace(self, Self { request: None, tries: 0, most: 1 }).request)
+    }
+}
+
 pub struct Client<H: ClientHost> {
     pub host: H,
     /// the base class's fields (NESynchronousCommunications, shared with the C++ base)
@@ -233,7 +252,7 @@ pub struct Client<H: ClientHost> {
     last_tick_response: Mutex<Option<H::Msg>>,
     /// Held only to read or replace it.
     connection: Mutex<Option<H::Connection>>,
-    start_connect_message: Mutex<Option<H::Msg>>,
+    connecting: Mutex<Connecting<H::Msg>>,
     main_thread: ThreadSlot<H::Thread>,
     receive_thread: ThreadSlot<H::Thread>,
     events: Events<H::Event>,
@@ -241,8 +260,6 @@ pub struct Client<H: ClientHost> {
     current_communications_tick: AtomicU32,
     throttle: Mutex<Throttle>,
     last_s2aw_tick: AtomicU32,
-    max_num_connection_trys: AtomicU32,
-    num_connection_trys: AtomicU32,
     my_send_to_slot: AtomicU8,
 }
 
@@ -258,7 +275,7 @@ impl<H: ClientHost> Client<H> {
             outgoing: Mutex::new(VecDeque::new()),
             last_tick_response: Mutex::new(None),
             connection: Mutex::new(None),
-            start_connect_message: Mutex::new(None),
+            connecting: Mutex::new(Connecting { request: None, tries: 0, most: 1 }),
             main_thread: ThreadSlot::new(),
             receive_thread: ThreadSlot::new(),
             events,
@@ -266,8 +283,6 @@ impl<H: ClientHost> Client<H> {
             current_communications_tick: AtomicU32::new(0),
             throttle: Mutex::default(),
             last_s2aw_tick: AtomicU32::new(0),
-            max_num_connection_trys: AtomicU32::new(1),
-            num_connection_trys: AtomicU32::new(0),
             my_send_to_slot: AtomicU8::new(SLOT_NONE),
         });
         c.host.event_set(&c.events.receive_can_go);
@@ -316,10 +331,10 @@ impl<H: ClientHost> Client<H> {
         self.my_send_to_slot.store(slot, SeqCst)
     }
     pub fn num_connection_trys(&self) -> u32 {
-        self.num_connection_trys.load(SeqCst)
+        lock(&self.connecting).tries
     }
     pub fn set_max_num_connection_trys(&self, max: u32) {
-        self.max_num_connection_trys.store(max, SeqCst)
+        lock(&self.connecting).most = max;
     }
 
     /// `ClearIncomingMessages`: every received message not yet handed over dropped.
@@ -334,7 +349,8 @@ impl<H: ClientHost> Client<H> {
     pub fn send_start_connect_message(&self, m: H::Msg) {
         self.host.event_set(&self.events.main_start_connect);
         self.host.set_connection_state(ConnectionState::Connecting);
-        *lock(&self.start_connect_message) = Some(m);
+        let before = lock(&self.connecting).request.replace(m);
+        drop(before);
     }
 
     /// `SendExitMessage` and `StopThreads`: the receive thread, then the main thread, told to exit and waited for.
@@ -453,19 +469,15 @@ impl<H: ClientHost> Client<H> {
                     timeout = None;
                 }
                 WaitAny::TimedOut => {
-                    let trys = self.num_connection_trys.load(SeqCst).wrapping_add(1);
-                    self.num_connection_trys.store(trys, SeqCst);
-                    if trys < self.max_num_connection_trys.load(SeqCst) {
+                    let (again, request) = lock(&self.connecting).next_try();
+                    if again {
                         timeout = Some(Duration::from_secs(5));
-                        let m = lock(&self.start_connect_message).clone();
-                        if let Some(m) = m {
+                        if let Some(m) = request {
                             self.local_user_input(m, SLOT_NONE);
                         }
                     } else {
-                        self.max_num_connection_trys.store(1, SeqCst);
-                        self.num_connection_trys.store(0, SeqCst);
                         timeout = None;
-                        drop(lock(&self.start_connect_message).take());
+                        drop(request);
                         self.host.set_connection_state(ConnectionState::Failed);
                     }
                 }
