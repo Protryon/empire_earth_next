@@ -5,9 +5,7 @@ use crate::tech::{
     calamity_bomb::{self as bomb, Disable},
     calamity_bomb_fx, calamity_disease as disease,
     calamity_orders::{Observation, OrderPhase, PreparedOrder},
-    calamity_teleport as teleport,
-    calamity_update::kind,
-    calamity_warp as warp,
+    calamity_teleport as teleport, calamity_warp as warp,
 };
 
 enum UnitOrder {
@@ -21,13 +19,15 @@ enum UnitOrder {
 }
 
 impl UnitOrder {
-    fn select(class: i32, elapsed: f32) -> Option<Self> {
+    fn select(class: Calamity, elapsed: f32) -> Option<Self> {
         match class {
-            kind::LINE_OF_SIGHT | kind::CLOAKING | kind::DROP_OBJECT => Some(Self::Timed),
-            kind::MORALE => Some(Self::Morale),
-            kind::TELEPORT => Some(Self::Teleport),
-            kind::LOGIC_BOMB => Some(Self::Bomb),
-            kind::TIME_WARP => Some(Self::Warp),
+            Calamity::kCalamityLineOfSight | Calamity::kCalamityCloaking | Calamity::kCalamityDropObject => {
+                Some(Self::Timed)
+            }
+            Calamity::kCalamityMorale => Some(Self::Morale),
+            Calamity::kCalamityTeleport => Some(Self::Teleport),
+            Calamity::kCalamityLogicBomb => Some(Self::Bomb),
+            Calamity::kCalamityTimeWarp => Some(Self::Warp),
             id if INFECTIONS.contains(&id) => Some(Self::Infection),
             id => OrderPhase::select(id, cc::Phase::Update { elapsed }).map(Self::Special),
         }
@@ -37,7 +37,7 @@ impl UnitOrder {
     fn audible(&self, class: &ClassSnapshot, age: f32) -> bool {
         let [primary, secondary] = class.sounds;
         match self {
-            Self::Timed => class.kind != kind::LINE_OF_SIGHT && primary.is_some(),
+            Self::Timed => class.kind != Some(Calamity::kCalamityLineOfSight) && primary.is_some(),
             Self::Morale => age < class.morale_delay as f32 || secondary.is_some(),
             Self::Teleport => primary.is_some() || secondary.is_some(),
             Self::Infection | Self::Bomb => primary.is_some(),
@@ -96,7 +96,7 @@ enum Event {
 
 struct Update<'a> {
     step: UnitSpell<'a>,
-    kind: i32,
+    kind: Calamity,
     before: f32,
     capture: bool,
     expired: bool,
@@ -105,7 +105,7 @@ struct Update<'a> {
 
 pub(super) struct Completed {
     pub(super) handle: CastHandle,
-    pub(super) kind: i32,
+    pub(super) kind: Calamity,
     pub(super) before: f32,
     pub(super) capture: bool,
     pub(super) fields: EeCalamityFields,
@@ -216,7 +216,7 @@ impl<'a> Update<'a> {
             false
         };
         let audible = order.audible(&class, fields.mTimeAlive);
-        let mut step = if infection || kind == kind::TIME_WARP && !audible {
+        let mut step = if infection || kind == Calamity::kCalamityTimeWarp && !audible {
             db.unit_spell_in(world, owner, &class, slot)
         } else {
             UnitSpell {
@@ -341,8 +341,8 @@ impl<'a> Update<'a> {
             Event::Sound => {
                 let handle = step.handle;
                 match self.kind {
-                    kind::TIME_WARP => OrderMedia::UpdateWarpSounds { handle }.emit(owner, sim_world),
-                    kind::TELEPORT => {
+                    Calamity::kCalamityTimeWarp => OrderMedia::UpdateWarpSounds { handle }.emit(owner, sim_world),
+                    Calamity::kCalamityTeleport => {
                         if step.class.sounds[0].is_some() {
                             OrderMedia::UpdateSound { handle, secondary: false }.emit(owner, sim_world);
                         }
@@ -354,8 +354,8 @@ impl<'a> Update<'a> {
                         self.phase = Phase::Disease(disease::Disease::begin(step, elapsed, sim_world));
                     }
                     _ => {
-                        let secondary =
-                            self.kind == kind::MORALE && step.fields.mTimeAlive >= step.class.morale_delay as f32;
+                        let secondary = self.kind == Calamity::kCalamityMorale
+                            && step.fields.mTimeAlive >= step.class.morale_delay as f32;
                         OrderMedia::UpdateSound { handle, secondary }.emit(owner, sim_world);
                     }
                 }
@@ -456,7 +456,7 @@ impl CalamityTick {
         match self.sweep(owner, sim_world)? {
             Next::Unit(completed) => Some(completed),
             Next::Outside(snapshot) => {
-                panic!("unexpected outside order {}", snapshot.1)
+                panic!("unexpected outside order {:?}", snapshot.1)
             }
         }
     }

@@ -9,6 +9,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::tech::calamity_class::kind_number;
 use crate::units::host::LoadTraits;
 
 const NONE: u32 = u32::MAX;
@@ -398,7 +399,8 @@ pub fn calamity_of<H: UhHost + ?Sized>(
     technology: i32,
     sim_world: &crate::World,
 ) -> (Option<crate::ids::CalamityClassHandle>, i32, bool) {
-    h.technology_calamity(player, technology, sim_world).map_or((None, 0, false), |c| (c.handle, c.kind, c.cast_by_all))
+    h.technology_calamity(player, technology, sim_world)
+        .map_or((None, 0, false), |c| (c.handle, kind_number(c.kind), c.cast_by_all))
 }
 
 /// Delivered goods use the live RTS registry, while the amount carried by

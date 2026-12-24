@@ -1,11 +1,10 @@
 //! Area spells snapshot the units in range, then revisit them in reverse
 //! order. Infecting a unit can change the next unit's owner or immunity.
 
-use super::{
-    area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY, area_records::Search, calamity_class::ClassSnapshot,
-    calamity_record::UnitSpell, calamity_update::kind,
-};
+use super::{area_records::Search, calamity_class::ClassSnapshot, calamity_record::UnitSpell};
+use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::UnitHandle;
+use crate::tech_consts::EEAreaEffectKind;
 use crate::units::{cu_world, player_units::Roster, rec::MapSource, UnitMembership};
 use crate::world::graphic_effects::GraphicEffectId;
 use crate::World;
@@ -23,10 +22,10 @@ pub(super) fn tiles(world: &World, step: &UnitSpell<'_>) -> Vec<[i32; 2]> {
     crate::units::uu_tiles::tiles_in_radius(floor(at.x), floor(at.y), radius, true, &mut tiles);
     let Some(map) = MapSource::Order.select(world) else { return Vec::new() };
     tiles.retain(|&[x, y]| map.tile(i64::from(x as u32), i64::from(y as u32)).is_some());
-    if step.class.kind != kind::LEPROSY && step.class.cast.blocked_by_immunity {
+    if step.class.kind != Some(Calamity::kCalamityLeprosy) && step.class.cast.blocked_by_immunity {
         let search = world.area_effects.search_in(
             world,
-            Search::Effect(EE_AREA_EFFECT_CALAMITY_IMMUNITY),
+            Search::Effect(EEAreaEffectKind::kAreaEffectCalamityImmunity),
             step.fields.mPlayerNumber,
             None,
         );
@@ -53,7 +52,7 @@ fn next(
             continue;
         }
         let Some(row) = world.units().get_by_handle(unit) else { continue };
-        if class.kind == kind::LEPROSY {
+        if class.kind == Some(Calamity::kCalamityLeprosy) {
             if class.cast.blocked_by_immunity {
                 match cu_world::immunity_graphic_in(world, row) {
                     Some(None) => continue,
@@ -64,7 +63,7 @@ fn next(
             return Some(Action::Infect(unit));
         }
         // Mind control includes friendly units only when a caster exists.
-        if caster.is_some() && class.kind == kind::AE_MIND_CONTROL {
+        if caster.is_some() && class.kind == Some(Calamity::kCalamityAEMindControl) {
             return Some(Action::Infect(unit));
         }
         let from = caster.map_or(Roster::Slot(0), |_| Roster::OwnerOf(caster)).resolve_key(world);
@@ -165,7 +164,7 @@ mod tests {
         header.rts.mMap = Some(world.install_map(map));
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let owner = TestOwner(std::sync::Mutex::new(world));
-        let class = ClassSnapshot { kind: kind::LEPROSY, radius_tiles: 1, ..Default::default() };
+        let class = ClassSnapshot { kind: Some(Calamity::kCalamityLeprosy), radius_tiles: 1, ..Default::default() };
         let mut links = CalamityHead::empty().links;
         links.mTargetLocation = ee_base::math::types::Ge3DPoint::new(0.75, 0.5, 0.);
         let step = UnitSpell::fixture(&owner, &class, links);
@@ -183,7 +182,11 @@ mod tests {
         row.unit.mHitPoints = 0;
         row.rts.mPlayer = PlayerId::new(2);
         let owner = TestOwner::default();
-        let class = ClassSnapshot { kind: kind::AREA_EFFECT, functor: Some(Default::default()), ..Default::default() };
+        let class = ClassSnapshot {
+            kind: Some(Calamity::kCalamityAreaEffect),
+            functor: Some(Default::default()),
+            ..Default::default()
+        };
         let mut links = CalamityHead::empty().links;
         links.mCasterUnit = Some(caster);
         let mut step = UnitSpell::fixture(&owner, &class, links);
@@ -205,8 +208,8 @@ mod tests {
     #[test]
     fn reverse_walk_reads_the_next_targets_live_owner_after_conversion() {
         let (mut world, [caster, first, second, ally]) = fixture();
-        for kind in [kind::AREA_EFFECT, kind::AE_EXTRA_DAMAGE] {
-            let class = ClassSnapshot { kind, ..Default::default() };
+        for kind in [Calamity::kCalamityAreaEffect, Calamity::kCalamityAEExtraDamage] {
+            let class = ClassSnapshot { kind: Some(kind), ..Default::default() };
             let mut targets = vec![first, second, ally];
             let first_unit = world.units_mut().get_by_handle_mut(first).unwrap();
             first_unit.rts.mPlayer = PlayerId::new(2);
@@ -220,7 +223,7 @@ mod tests {
     fn mind_control_includes_allies_but_without_a_caster_uses_the_published_nature_slot() {
         let mut header = FakeWorld::default();
         let (mut world, [caster, enemy, _, ally]) = fixture();
-        let mut class = ClassSnapshot { kind: kind::AE_MIND_CONTROL, ..Default::default() };
+        let mut class = ClassSnapshot { kind: Some(Calamity::kCalamityAEMindControl), ..Default::default() };
         assert_eq!(next(&world, &class, Some(caster), &mut vec![ally]), Some(Action::Infect(ally)));
         header.rts.mNumPlayers = 3;
         header.rts.mPlayers[0] = Some(world.player(PlayerId::new(0).unwrap()).unwrap().handle());
@@ -235,7 +238,11 @@ mod tests {
         let (mut world, [caster, unit, _, _]) = fixture();
         let records = &world.shared.areas;
         let template = records.make_template(
-            &EeAreaEffectData { mID: 1, mKind: EE_AREA_EFFECT_CALAMITY_IMMUNITY, ..Default::default() },
+            &EeAreaEffectData {
+                mID: 1,
+                mKind: EEAreaEffectKind::kAreaEffectCalamityImmunity as i32,
+                ..Default::default()
+            },
             None,
         );
         let template = template.unwrap();
@@ -245,7 +252,7 @@ mod tests {
             fields: EeAreaEffectFields::default(),
         });
         world.units_mut().get_by_handle_mut(unit).unwrap().complex.mAffectingAreaEffects.items.push(effect);
-        let mut class = ClassSnapshot { kind: kind::LEPROSY, ..Default::default() };
+        let mut class = ClassSnapshot { kind: Some(Calamity::kCalamityLeprosy), ..Default::default() };
         class.cast.blocked_by_immunity = true;
         assert_eq!(next(&world, &class, Some(caster), &mut vec![unit]), None);
         let graphic = GraphicEffectId::from_handle(91).unwrap();

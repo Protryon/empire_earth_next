@@ -41,6 +41,7 @@ use crate::mods::textures::UnitTextures;
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_data::mod_events::ViewEvent;
 use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
+use ee_sim::tech_consts::EEAreaEffectKind;
 
 /// `gMouse->mPosition`.
 #[cfg(not(test))]
@@ -79,9 +80,13 @@ const RO_TYPE_ORBITAL_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATI
 /// How far above the ground space turrets and orbital stations are drawn.
 const SPACE_TURRET_HEIGHT: f32 = 0.7;
 const SPACE_STATION_HEIGHT: f32 = 1.5;
-/// `kAreaEffectMorale`, `kAreaEffectMoraleFromBuildings`, `kAreaEffectMoraleFromMilitaryHeroes`.
+/// The area effects that raise morale.
 #[cfg_attr(test, allow(dead_code))]
-const RO_AE_MORALE: [i64; 3] = [2, 5, 6];
+const RO_AE_MORALE: [EEAreaEffectKind; 3] = [
+    EEAreaEffectKind::kAreaEffectMorale,
+    EEAreaEffectKind::kAreaEffectMoraleFromBuildings,
+    EEAreaEffectKind::kAreaEffectMoraleFromMilitaryHeroes,
+];
 /// The render pools' sizes (`EERenderLists::mRenderUnits`, `mRenderShadows`).
 const RO_UNIT_POOL: u32 = 0x200;
 const RO_OBJECT_POOL: u32 = 0x600;
@@ -712,7 +717,11 @@ impl FillHost for GameFill<'_> {
         let records = &self.world.area_effects;
         list.items().iter().find_map(|&effect| {
             let snapshot = records.snapshot(effect);
-            RO_AE_MORALE.contains(&i64::from(snapshot.template.mKind)).then(|| snapshot.strength_in(self.world))
+            snapshot
+                .template
+                .mKind
+                .is_some_and(|kind| RO_AE_MORALE.contains(&kind))
+                .then(|| snapshot.strength_in(self.world))
         })
     }
     fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> Option<GraphicObjectHandle> {

@@ -5,6 +5,7 @@ use super::calamity_cast::*;
 use super::calamity_class::{self as cc, ClassKey, ClassSnapshot};
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{CalamityClassHandle, UnitHandle};
+use crate::tech_consts::EEAreaEffectKind;
 use crate::units::rec;
 use crate::world::{Map, Unit, WorldView};
 use crate::World;
@@ -21,46 +22,24 @@ fn unit_type(w: &World, u: &Unit) -> u32 {
     u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |c| c.fields.mUnitType)
 }
 
-fn target_flags(w: &World, caster: Option<&Unit>, target: &Unit, set: u32) -> u32 {
-    let cx = target.unit.mComplexUnit.and_then(|id| w.units().get(id));
+fn target_facts(w: &World, caster: Option<&Unit>, target: &Unit, set: u32) -> TargetFacts {
+    let cx = target.unit.mComplexUnit.and_then(|id| w.units().get(id)).map(|unit| &unit.complex);
     let ty = unit_type(w, target);
-    let mut flags = 0;
-    if target.rts.mTileNode.is_some() {
-        flags |= EE_CALAMITY_TARGET_ON_MAP;
+    let player = |unit: &Unit| unit.rts.mPlayer.and_then(|id| w.player(id));
+    TargetFacts {
+        on_map: target.rts.mTileNode.is_some(),
+        is_caster: caster.is_some_and(|unit| std::ptr::eq(unit, target)),
+        same_player: caster.is_some_and(|unit| unit.rts.mPlayer == target.rts.mPlayer),
+        enemy: caster
+            .and_then(player)
+            .zip(player(target))
+            .is_some_and(|(from, to)| from.saved.mEnemies[to.raw_id() as usize] != 0),
+        in_set: crate::app::unit_sets::contains_in(w, set as usize, ty),
+        foundation: cx.is_some_and(|cx| cx.mIsFoundation),
+        built: cx.is_some_and(|cx| cx.mIsBuilt),
+        disabled: cx.is_some_and(|cx| cx.mIsDisabled),
+        volcano: ty == ee_data::known::unit::VOLCANO as u32,
     }
-    if let Some(unit) = caster {
-        if std::ptr::eq(unit, target) {
-            flags |= EE_CALAMITY_TARGET_IS_CASTER;
-        }
-        if unit.rts.mPlayer == target.rts.mPlayer {
-            flags |= EE_CALAMITY_TARGET_SAME_PLAYER;
-        }
-        if let (Some(from), Some(to)) =
-            (unit.rts.mPlayer.and_then(|id| w.player(id)), target.rts.mPlayer.and_then(|id| w.player(id)))
-        {
-            if from.saved.mEnemies[to.raw_id() as usize] != 0 {
-                flags |= EE_CALAMITY_TARGET_ENEMY;
-            }
-        }
-    }
-    if crate::app::unit_sets::contains_in(w, set as usize, ty) {
-        flags |= EE_CALAMITY_TARGET_IN_SET;
-    }
-    if let Some(cx) = cx {
-        if cx.complex.mIsFoundation {
-            flags |= EE_CALAMITY_TARGET_FOUNDATION;
-        }
-        if cx.complex.mIsBuilt {
-            flags |= EE_CALAMITY_TARGET_BUILT;
-        }
-        if cx.complex.mIsDisabled {
-            flags |= EE_CALAMITY_TARGET_DISABLED;
-        }
-    }
-    if ty == 0x16e {
-        flags |= EE_CALAMITY_TARGET_VOLCANO;
-    }
-    flags
 }
 
 #[must_use]
@@ -78,7 +57,7 @@ pub struct Cast<'a> {
     hit_points: i32,
     power: i32,
     target_found: bool,
-    flags: u32,
+    target: TargetFacts,
     sphere: f32,
     tile_size: i32,
     ids: [u32; 2],
@@ -110,7 +89,12 @@ impl<'a> Cast<'a> {
             world: w,
             immunity: if class.cast.blocked_by_immunity {
                 let source = if caster.is_none() { 0 } else { player_index as u32 };
-                w.area_effects.search_in(w, super::area_records::Search::Immunity(3), source, None)
+                w.area_effects.search_in(
+                    w,
+                    super::area_records::Search::Immunity(EEAreaEffectKind::kAreaEffectCalamityImmunity),
+                    source,
+                    None,
+                )
             } else {
                 Default::default()
             },
@@ -132,7 +116,7 @@ impl<'a> Cast<'a> {
                 .and_then(|id| w.units().get(id))
                 .map_or(0, |cx| cx.complex.mPower),
             target_found: resolved.is_some(),
-            flags: resolved.map_or(0, |t| target_flags(w, unit, t, class.unit_set)),
+            target: resolved.map_or(TargetFacts::default(), |t| target_facts(w, unit, t, class.unit_set)),
             sphere: placed.map_or(0.0, |c| c.fields.mInnerCollisionSphere),
             tile_size: placed.map_or(0, |c| c.fields.mTileSize),
             ids,
@@ -142,8 +126,8 @@ impl<'a> Cast<'a> {
 
     pub(crate) fn valid_target(&mut self) -> bool {
         // Fire and plague use the contagion functor's unit set.
-        if cc::targets_by_functor(self.class.kind) {
-            return self.flags & EE_CALAMITY_TARGET_IN_SET != 0;
+        if self.class.kind.is_some_and(cc::targets_by_functor) {
+            return self.target.in_set;
         }
         let cast = self.class.cast;
         valid_target(self, &cast)
@@ -185,7 +169,7 @@ impl CastQueries for Cast<'_> {
             Op::TargetLookup => out.ok = self.target_found,
             Op::ValidLocation => out.ok = self.location(x, y),
             Op::ValidTarget => out.ok = self.valid_target(),
-            Op::TargetView => out.flags = self.flags,
+            Op::TargetView => out.target = self.target,
             Op::AreaOnMap => out.ok = self.world.map().is_some_and(|m| area_on_map(m, x, y, c.value as u32)),
             Op::ValidTile => out.ok = self.world.map().is_some_and(|m| m.terrain.is_valid_tile(x, y)),
             Op::SpaceMap => out.ok = self.world.map().is_some_and(|m| m.terrain.is_space_map()),
@@ -264,7 +248,7 @@ impl<'a> Cast<'a> {
         let result = can_cast_at(&mut self, &args);
         let recording = &self.world.shared.recording;
         if outermost && recording.active() {
-            let r = CastRecord::Direct.bytes(self.class.kind, self.ids, at, &args, result);
+            let r = CastRecord::Direct.bytes(cc::kind_number(self.class.kind), self.ids, at, &args, result);
             recording.commit(super::capture_rec::tag(b"CCAS"), &r.0);
         }
         self.world.shared.environment.calamities.cast_depth.fetch_sub(1, Ordering::Relaxed);
@@ -343,7 +327,7 @@ impl Probe {
         // Cast::check emits the direct record first, including for nature.
         let ids = self.units.map(|u| rec::unit_in(world, u).map_or(u32::MAX, |u| u.rts.mUnitID));
         let args = EeCalamityCast { x: coords[0], y: coords[1], check: self.check, ..class.cast };
-        let r = CastRecord::Sweep.bytes(class.kind, ids, &at, &args, result);
+        let r = CastRecord::Sweep.bytes(cc::kind_number(class.kind), ids, &at, &args, result);
         recording.commit(super::capture_rec::tag(b"CCAS"), &r.0);
     }
 }
@@ -399,7 +383,7 @@ pub fn capture_sweep(world: &World) {
         .collect();
     for row in 0..db.class_count() {
         let Some(class) = db.class(ClassKey::Index(row)).filter(|c| c.handle.is_some()) else { continue };
-        let global = cc::target_kind(class.kind) == cc::EE_CALAMITY_TARGET_GLOBAL;
+        let global = class.kind.map(cc::target_kind) == Some(cc::TargetKind::Global);
         for (player, other) in players.iter().zip(players.iter().cycle().skip(1)) {
             if let (Some(own), Some(other)) = (player, other) {
                 probes(size, *own, *other, global, |probe| probe.run(world, &class, recording));
@@ -415,14 +399,14 @@ pub struct CastSweep {
     rows: std::iter::StepBy<std::ops::Range<u32>>,
     count: Option<usize>,
     class: u32,
-    kind: u32,
+    kind: Option<cc::TargetKind>,
     slots: std::ops::Range<usize>,
 }
 
 impl CastSweep {
     pub fn new(sweep_index: i32) -> Self {
         let first = (sweep_index % 8) as u32;
-        Self { rows: (first..64).step_by(8), count: None, class: 0, kind: cc::EE_CALAMITY_TARGET_NONE, slots: 0..0 }
+        Self { rows: (first..64).step_by(8), count: None, class: 0, kind: None, slots: 0..0 }
     }
 
     fn next(&mut self, world: &World) -> Option<super::calamity_record::CastOrder> {
@@ -437,10 +421,10 @@ impl CastSweep {
                     continue;
                 };
                 let target = match self.kind {
-                    cc::EE_CALAMITY_TARGET_UNIT => CastTarget::Unit(target.rts.mUnitID),
-                    cc::EE_CALAMITY_TARGET_LOCATION => CastTarget::Location(target.rts.mTileX, target.rts.mTileY),
-                    cc::EE_CALAMITY_TARGET_GLOBAL => CastTarget::Global,
-                    _ => continue,
+                    Some(cc::TargetKind::Unit) => CastTarget::Unit(target.rts.mUnitID),
+                    Some(cc::TargetKind::Location) => CastTarget::Location(target.rts.mTileX, target.rts.mTileY),
+                    Some(cc::TargetKind::Global) => CastTarget::Global,
+                    None => continue,
                 };
                 return Some(CastOrder { class: self.class, caster: caster.rts.mUnitID, player: player.id(), target });
             }
@@ -449,7 +433,7 @@ impl CastSweep {
                 continue;
             };
             self.class = row;
-            self.kind = cc::target_kind(class.kind);
+            self.kind = class.kind.map(cc::target_kind);
             self.slots = 2..n;
         }
     }
@@ -465,7 +449,7 @@ impl CastSweep {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tech::calamity_update::kind;
+    use crate::game_ids::EECalamityEnum as Calamity;
 
     #[test]
     fn sweep_keeps_linked_caster_and_target_distinct_and_repeats_checks_in_place() {
@@ -492,7 +476,7 @@ mod tests {
     fn sweep_writes_direct_then_sweep_with_the_same_signed_tile_and_missing_ids() {
         use crate::app::capture::{record_bytes, tests::recorded_on};
         let mut world = World::new();
-        let fields = cc::EeCalamityClassFields { mClassEnum: kind::CLOAKING, ..Default::default() };
+        let fields = cc::EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityCloaking), ..Default::default() };
         let class = ClassSnapshot::read(Some(CalamityClassHandle::fixture(8)), &fields);
         let db = &world.shared.environment.calamities;
         world.calamity_classes.replace_classes(vec![Some(class)]);
@@ -502,7 +486,7 @@ mod tests {
         let expected = [0, 1].map(|record| {
             let words = [
                 record,
-                kind::CLOAKING as u32,
+                Calamity::kCalamityCloaking as u32,
                 u32::MAX,
                 4.5f32.to_bits(),
                 (-1.5f32).to_bits(),
@@ -541,7 +525,7 @@ mod tests {
             world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);
         }
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
-        let fields = cc::EeCalamityClassFields { mClassEnum: kind::CLOAKING, ..Default::default() };
+        let fields = cc::EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityCloaking), ..Default::default() };
         let class = ClassSnapshot::read(Some(CalamityClassHandle::fixture(8)), &fields);
         let env = world.shared.environment.clone();
         let db = &env.calamities;
@@ -556,7 +540,7 @@ mod tests {
 
         // Without a map neither volcano can resolve its location. A refusal
         // for the first player must still let the next player attempt a cast.
-        let fields = cc::EeCalamityClassFields { mClassEnum: kind::VOLCANO, ..Default::default() };
+        let fields = cc::EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityVolcano), ..Default::default() };
         world
             .calamity_classes
             .replace_classes(vec![None, Some(ClassSnapshot::read(Some(CalamityClassHandle::fixture(8)), &fields))]);
@@ -593,7 +577,7 @@ mod tests {
         t.complex.mIsBuilt = true;
         t.complex.mIsDisabled = true;
         let fields = cc::EeCalamityClassFields {
-            mClassEnum: kind::HURRICANE,
+            mClassEnum: Some(Calamity::kCalamityHurricane),
             mArea: 7,
             mOverWater: true,
             mIsBlockedByImmunity: true,
@@ -612,7 +596,7 @@ mod tests {
         let args = EeCalamityCast { x: 10, y: 21, check: true, ..class.cast };
         let expected = [
             0u32,
-            kind::HURRICANE as u32,
+            Calamity::kCalamityHurricane as u32,
             43,
             10.5f32.to_bits(),
             21.125f32.to_bits(),
@@ -624,13 +608,10 @@ mod tests {
             2,
         ];
         assert_eq!(
-            CastRecord::Direct.bytes(host.class.kind, host.ids, &[10.5, 21.125, -0.0], &args, 2).0,
+            CastRecord::Direct.bytes(cc::kind_number(host.class.kind), host.ids, &[10.5, 21.125, -0.0], &args, 2).0,
             expected.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>()
         );
-        assert_eq!(
-            host.flags & (EE_CALAMITY_TARGET_IS_CASTER | EE_CALAMITY_TARGET_BUILT | EE_CALAMITY_TARGET_DISABLED),
-            EE_CALAMITY_TARGET_IS_CASTER | EE_CALAMITY_TARGET_BUILT | EE_CALAMITY_TARGET_DISABLED
-        );
+        assert!(host.target.is_caster && host.target.built && host.target.disabled);
         assert_eq!(class.cast.mode, EeCalamityCastMode::Location);
         assert!(class.cast.over_water && class.cast.blocked_by_immunity);
         assert_eq!((class.cast.area, class.cast.cost), (7, 49));

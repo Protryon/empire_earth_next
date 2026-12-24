@@ -9,6 +9,7 @@
 
 use crate::tech::effects;
 use crate::tech::tree::{self, EeTechChecksumEntry, EeTechEpochCounter, EeTechNode, EeTechTreeState, PrerequisiteView};
+use crate::tech_tree_ids::EETechKind;
 use std::collections::BTreeMap;
 
 pub const TAG_NODE_RESEARCH: u32 = u32::from_le_bytes(*b"TNRS");
@@ -99,7 +100,7 @@ fn node(r: &mut Reader) -> Result<CapturedNode, String> {
     Ok(CapturedNode {
         node: EeTechNode {
             id,
-            kind,
+            kind: EETechKind::from_id(kind as u32),
             epoch,
             obsolete_epoch,
             research_delay,
@@ -221,8 +222,8 @@ pub fn replay(data: &[u8]) -> Result<Replay, String> {
                     out.check(
                         "TNRS",
                         index,
-                        want.result == result && (!want.research || after.node.researched),
-                        || format!("node {} result {} (game {result})", before.node.id, want.result),
+                        want.result as i32 == result && (!want.research || after.node.researched),
+                        || format!("node {} result {} (game {result})", before.node.id, want.result as i32),
                     );
                     // without research no event ran: the delay counts down from the one before
                     if let Some(delay) = delay {
@@ -240,8 +241,8 @@ pub fn replay(data: &[u8]) -> Result<Replay, String> {
                         out.check(
                             "TNRS",
                             index,
-                            want.result == result && (!want.research || after.node.researched),
-                            || format!("epoch {id} result {} (game {result})", want.result),
+                            want.result as i32 == result && (!want.research || after.node.researched),
+                            || format!("epoch {id} result {} (game {result})", want.result as i32),
                         );
                     }
                 }

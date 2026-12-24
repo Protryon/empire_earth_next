@@ -12,7 +12,8 @@
 use ee_sim::app::capture::AreaTick;
 
 use ee_sim::ids::{AreaEffectHandle, UnitHandle};
-use ee_sim::tech::area_effect::{self as ae, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS};
+use ee_sim::tech::area_effect::{self as ae, kind_number, AreaModify};
+use ee_sim::tech_consts::EEAreaEffectKind;
 use ee_sim::world::WorldView;
 use ee_sim::World;
 
@@ -51,7 +52,7 @@ fn reference(r: &mut Record, effect: AreaEffectHandle, world: &World) {
     let index = owner.and_then(|owner| owner.complex.mAreaEffects.items.iter().rposition(|&own| own == effect));
     r.u32(owner.map_or(0xffff_ffff, |owner| owner.rts.mUnitID));
     r.i32(index.map_or(-1, |i| i as i64));
-    r.i32(snapshot.template.mKind as i64);
+    r.i32(kind_number(snapshot.template.mKind).into());
 }
 
 /// An own effect's state.
@@ -64,7 +65,7 @@ fn own(r: &mut Record, effect: AreaEffectHandle, w: &World) {
             as u32
     });
     let tf = snapshot.template;
-    r.i32(tf.mKind as i64);
+    r.i32(kind_number(tf.mKind).into());
     r.i32(tf.mID as i64);
     r.i32(e.mPlayer as i64);
     let (x, y) = (e.mLocation.x, e.mLocation.y);
@@ -78,12 +79,12 @@ fn own(r: &mut Record, effect: AreaEffectHandle, w: &World) {
     r.f32(ae::radius(&mut host, &tf));
     r.f32(ae::scale(&mut host));
     r.u32(ee_sim::tech::area_effect::is_immunity(&e) as u32);
-    for kind in 1..=3 {
-        let out = ae::modify(&mut host, &e, &tf, kind, 1000);
+    for what in [AreaModify::Damage, AreaModify::Gather, AreaModify::Cloak] {
+        let out = ae::modify(&mut host, &e, &tf, what, 1000);
         r.u32(out.is_some() as u32);
         r.i32(out.unwrap_or(-12345) as i64);
     }
-    let morale = e.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
+    let morale = e.mKind == Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings);
     let (dirty, max, count): (bool, i32, i32) = if morale { (e.mDirty, e.mMax, e.mCount) } else { (false, 0, 0) };
     r.u32(morale as u32 | (dirty as u32) << 1);
     r.i32(max as i64);
@@ -99,7 +100,7 @@ fn templates(commit: &mut impl FnMut(u32, &[u8]), world: &World) {
         r.u32(i as u32);
         r.u32(u32::from(slot.is_some()));
         if let Some((f, indices, media)) = slot {
-            for v in [f.mKind, f.mID, f.mShape, f.mMode] {
+            for v in [kind_number(f.mKind), f.mID, f.mShape, f.mMode] {
                 r.i32(v as i64);
             }
             r.f32(f.mRadius);
@@ -170,7 +171,7 @@ pub(crate) fn tick(elapsed: f32, mode: AreaTick, commit: &mut impl FnMut(u32, &[
     for (&handle, saved) in world.active_area_effects.items().iter().zip(&state.active) {
         r.u32(saved.mOwner);
         r.i32(i64::from(saved.mIndex));
-        r.i32(i64::from(world.area_effects.affecting_template(handle).0));
+        r.i32(kind_number(world.area_effects.affecting_template(handle).0).into());
     }
     let mut file = ee_base::fs::field_io::FileFieldIo(ee_base::fs::MemoryBuffer::new(256, true, 1));
     state.save_to(&mut file);
@@ -219,7 +220,13 @@ mod tests {
     #[test]
     fn active_capture_and_save_use_the_same_duplicate_references() {
         let mut w = World::new();
-        let template = fixture::template(&w, EeAreaEffectTemplateFields { mKind: 3, ..Default::default() });
+        let template = fixture::template(
+            &w,
+            EeAreaEffectTemplateFields {
+                mKind: Some(EEAreaEffectKind::kAreaEffectCalamityImmunity),
+                ..Default::default()
+            },
+        );
         let mut u = Box::new(ee_sim::world::Unit::new(true));
         u.rts.mUnitID = 77;
         let (key, unit) = w.units_mut().insert(u, false);
@@ -256,7 +263,13 @@ mod tests {
             unit.complex.mIsCloaked = true;
             w.units_mut().insert(unit, false)
         });
-        let template = fixture::template(&w, EeAreaEffectTemplateFields { mKind: 3, ..Default::default() });
+        let template = fixture::template(
+            &w,
+            EeAreaEffectTemplateFields {
+                mKind: Some(EEAreaEffectKind::kAreaEffectCalamityImmunity),
+                ..Default::default()
+            },
+        );
         let owned = EeAreaEffectFields { mUnit: UnitHandle::from_u64(units[1].1), ..Default::default() };
         let effect = fixture::effect(&mut w, template, owned);
         for (key, _) in units {
@@ -301,13 +314,13 @@ mod tests {
         let template = fixture::template(
             &w,
             EeAreaEffectTemplateFields {
-                mKind: ae::EE_AREA_EFFECT_MORALE,
+                mKind: Some(EEAreaEffectKind::kAreaEffectMorale),
                 mRadius: 2.,
                 mLevel: 3,
                 ..Default::default()
             },
         );
-        let effect = fixture::effect(&mut w, template, ae::init(ae::EE_AREA_EFFECT_MORALE, 4, 0));
+        let effect = fixture::effect(&mut w, template, ae::init(EEAreaEffectKind::kAreaEffectMorale, 4, 0));
         let mut record = Record::default();
         own(&mut record, effect, &w);
         let (words, trailing) = record.0.as_chunks::<4>();

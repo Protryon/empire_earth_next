@@ -6,10 +6,7 @@ use crate::app::capture_record::Record;
 use crate::ids::UnitHandle;
 use std::sync::Arc;
 
-use crate::combat::geometry::{
-    tile_line, weapon_height, EeCombatWeaponIn, EE_COMBAT_WEAPON_KIND_BARE, EE_COMBAT_WEAPON_KIND_BOX,
-    EE_COMBAT_WEAPON_KIND_POINT, EE_COMBAT_WEAPON_KIND_TURRET,
-};
+use crate::combat::geometry::{tile_line, weapon_height, EeCombatWeaponIn, WeaponPointKind};
 use crate::combat::walks::{line_blocked, EeCombatLineIn, EeCombatTargetTop, LineHost};
 use crate::units::rec::unit_in;
 use crate::units::uc_create::TagChain;
@@ -142,7 +139,7 @@ fn start_height<H: LfHost + ?Sized>(
         i.list_present = i32::from(part.count.is_some());
         i.scale = scale;
         if part.has_turrets {
-            i.kind = EE_COMBAT_WEAPON_KIND_TURRET;
+            i.kind = WeaponPointKind::Turret;
             if let Some(turret) = part.turret {
                 i.turret = 1;
                 i.yaw = h.read_line(
@@ -151,18 +148,18 @@ fn start_height<H: LfHost + ?Sized>(
                 );
             }
         } else if part.count.is_some() && part.chain.is_some() {
-            i.kind = EE_COMBAT_WEAPON_KIND_POINT;
+            i.kind = WeaponPointKind::TagPoint;
         } else {
-            i.kind = EE_COMBAT_WEAPON_KIND_BOX;
+            i.kind = WeaponPointKind::BoxCorner;
             i.top = h.box_top(&model, slot, frame);
         }
-        if let Some(data) = part.chain.filter(|_| i.kind != EE_COMBAT_WEAPON_KIND_BOX) {
+        if let Some(data) = part.chain.filter(|_| i.kind != WeaponPointKind::BoxCorner) {
             i.point = data.point;
             chain = data.transforms;
             i.chain = chain.len() as i32;
         }
     } else {
-        i.kind = EE_COMBAT_WEAPON_KIND_BARE;
+        i.kind = WeaponPointKind::Bare;
     }
     let height = weapon_height(&i, &chain);
     if let Some(mut r) = recording.record(TAG_CBWP) {
@@ -178,7 +175,7 @@ fn start_height<H: LfHost + ?Sized>(
 
 /// `theRecord.Bytes(&in, sizeof(in))` of an `EeCombatWeaponIn` (its fields in order: no padding).
 fn weapon_in_bytes(r: &mut Record, i: &EeCombatWeaponIn) {
-    r.i32(i.kind);
+    r.i32(i.kind as i32);
     r.i32(i.list_present);
     i.location.iter().for_each(|&v| r.f32(v));
     r.f32(i.scale);

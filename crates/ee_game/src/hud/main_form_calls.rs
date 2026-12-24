@@ -17,6 +17,7 @@ use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::{self, FormKey};
 use crate::ui_runtime::{ui_objects, world_stack};
 use ee_audio::sound::managerobj::{current as sound_manager, SampleId};
+use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
 /// One call on the form: its record (the form, the picked unit, the held text, the dialog message) and the shims.
@@ -613,10 +614,10 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_calamity_load(self.rec, calamity.into(), world);
         self.c.mf_has_calamity(self.rec)
     }
-    fn set_calamity(&mut self, technology: i64, world: &mut World) -> i32 {
+    fn set_calamity(&mut self, technology: i64, world: &mut World) -> Option<TargetKind> {
         self.c.mf_calamity_set(self.rec, technology as i32);
         self.c.mf_calamity_set_caster(self.rec, world);
-        self.c.mf_calamity_target_kind(self.rec, world) as i32
+        self.c.mf_calamity_target_kind(self.rec, world)
     }
     fn cast_calamity(&mut self, world: &mut World) {
         self.c.mf_calamity_cast(self.rec, world);

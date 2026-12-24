@@ -608,7 +608,7 @@ fn dump_calamities(world: &ee_sim::World) -> String {
         let line = format!(
             "CAL {i} class={} sum={} target={},{},{} tile={},{} int={},{} ids={},{} units={},{} player={} \
              bools={}{}{}{}{} floats={},{},{} epi={} alive={} discrete={} elapsed={}\n",
-            class.map_or(-1, |row| row.kind),
+            class.map_or(-1, |row| ee_sim::tech::calamity_class::kind_number(row.kind)),
             x8(i64::from(sum as u32)),
             hexf(target.x as f64),
             hexf(target.y as f64),
