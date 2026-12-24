@@ -2,7 +2,7 @@
 //! positions and classes directly.
 
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
-#![allow(non_snake_case, clippy::unnecessary_cast)]
+#![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
@@ -37,7 +37,7 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: impl UnitHandleKey) -> Option
 
 /// Resolves a unit's complex unit `(handle, UnitId)` from its [`crate::ids::UnitId`] against `w`.
 pub(crate) fn complex_of_id_in(w: &crate::World, id: crate::ids::UnitId) -> Option<(UnitHandle, crate::ids::UnitId)> {
-    let cid = w.units().get(id)?.unit.mComplexUnit?;
+    let cid = w.units().get(id)?.unit.complex_unit?;
     let ch = w.units().key_of(cid)?;
     Some((ch, cid))
 }
@@ -173,7 +173,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         options: Option<&crate::app::options_fields::EeAppOptionsFields>,
     ) -> AttackPlan {
         let (time, options) = if self.offline.is_some() {
-            (self.world.saved_physics().mGameTime as u32, *options.expect("validated AI attack timing"))
+            (self.world.saved_physics().game_time as u32, *options.expect("validated AI attack timing"))
         } else {
             // The game retains the original clock view, but samples the
             // currently published options even during roster replacement.
@@ -185,7 +185,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         AttackPlan {
             player,
             time,
-            epochs: options.mEpochEnd - options.mEpochStart + 1,
+            epochs: options.epoch_end - options.epoch_start + 1,
             deathmatch: crate::cp::player_game::is_deathmatch(&options),
             interval: owner.computer().expect("computer player").fields.attack_interval(),
         }
@@ -251,7 +251,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         let departure = crate::units::player_diplomacy::Departure::Finished {
             won: state == 1,
             local: view.current_player_index() == slot as i64,
-            scenario: view.game_options().get().mIsScenarioGame,
+            scenario: view.game_options().get().is_scenario_game,
             time: view.game_time() as u32,
         };
         if !departure.record(self.world, handle, slot as u32) {
@@ -314,7 +314,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     /// Read its duration only when the local line is actually delivered.
     pub(super) fn chat_log(self, id: crate::ids::ScenarioElementId, text: &[u8]) {
         let effect = self.world.scenario().element(id).and_then(|e| e.as_effect()).expect("live effect");
-        let duration_ms = effect.mFields.mDuration.wrapping_mul(1000);
+        let duration_ms = effect.fields.duration.wrapping_mul(1000);
         crate::world::outputs::MediaRequest::scenario_log(text, duration_ms).queue(self.world);
     }
 
@@ -355,7 +355,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         if !matches!(request, AreaRequest::Placement) {
             let records = self.snapshot();
             let lists = records.current_lists();
-            let area = &lists.area(index as usize)?.mFields;
+            let area = &lists.area(index as usize)?.fields;
             if let AreaRequest::Task(source) = request {
                 lists.object(source as usize)?;
             }
@@ -510,7 +510,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
 
     pub(super) fn visibility(&mut self, player: i32, enabled: bool, local: bool) {
         if let Some(p) = self.player(player.into()) {
-            p.rts.mSeesAll = enabled;
+            p.rts.sees_all = enabled;
         } else if self.offline.is_some() {
             return;
         }
@@ -524,9 +524,9 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         use crate::world::outputs::{MediaRequest, ScenarioNotice};
         if let Some(player) = self.player(slot.into()) {
             let civ = &mut player.civilization;
-            civ.mAvailablePoints = civ.mAvailablePoints.wrapping_add(amount);
-            civ.mMaxPoints = civ.mMaxPoints.wrapping_add(amount);
-            civ.mNoPointsAdded = false;
+            civ.available_points = civ.available_points.wrapping_add(amount);
+            civ.max_points = civ.max_points.wrapping_add(amount);
+            civ.no_points_added = false;
         }
         MediaRequest::scenario_notice(ScenarioNotice::BlinkCivilization).queue(self.world);
     }
@@ -565,7 +565,7 @@ pub(super) fn graphic_kind(
     table: &crate::world::graphic_effects::GraphicEffects,
     graphic: GraphicEffectId,
 ) -> GraphicKind {
-    let kind = table.active_fields(graphic).map_or(0, |f| f.mKind);
+    let kind = table.active_fields(graphic).map_or(0, |f| f.kind);
     GraphicKind::from_id(kind)
 }
 
@@ -582,7 +582,7 @@ impl super::media_effects::FlareTarget {
             Self::Object(index) => {
                 let object = records.current_lists().object(index as usize).expect("live object");
                 // Stop at the first existing unit even if its tile is absent.
-                let handle = object.mUnits.items.iter().find_map(|&id| {
+                let handle = object.units.items.iter().find_map(|&id| {
                     let handle = records.saved(id).handle;
                     UnitView::from_world_handle(world, handle).map(|_| handle)
                 })?;
@@ -616,24 +616,24 @@ fn favorite_eligible(
     fields: &crate::world::unit_class_fields::EeUnitsUnitClassFields,
 ) -> bool {
     use crate::scenario::effect_types::Favorite;
-    let moves = fields.mMaxVelocity > 0.;
-    if fields.mIsProjectile || !moves {
+    let moves = fields.max_velocity > 0.;
+    if fields.is_projectile || !moves {
         return false;
     }
-    let air = fields.mDomains.has(Domains::AIR);
-    let sea = fields.mDomains.has(Domains::SEA);
+    let air = fields.domains.has(Domains::AIR);
+    let sea = fields.domains.has(Domains::SEA);
     match slot {
-        Favorite::Air => air && !fields.mIsLandBuildingClass && fields.mAttack > 0,
+        Favorite::Air => air && !fields.is_land_building_class && fields.attack > 0,
         Favorite::Land => {
-            !sea && !fields.mIsLandBuildingClass
+            !sea && !fields.is_land_building_class
                 && !fields.has_role(ee_data::unit_roles::Role::NotLandFavorite)
-                && (!air || crate::units::cls_dispatch::flies_over(fields.mCategory, fields.mDomains))
+                && (!air || crate::units::cls_dispatch::flies_over(fields.category, fields.domains))
         }
-        Favorite::Sea => sea && fields.mAttack > 0,
+        Favorite::Sea => sea && fields.attack > 0,
     }
 }
 
-/// `gWorld.GetPlayerIndex(player)`: the last world slot below `mNumPlayers` holding it, -1 for none.
+/// `gWorld.GetPlayerIndex(player)`: the last world slot below `num_players` holding it, -1 for none.
 fn player_index(w: &WorldView, player: Option<PlayerHandle>) -> i32 {
     let mut result = -1;
     for i in 0..w.num_players() as usize {
@@ -660,10 +660,10 @@ pub(super) fn effect_unit_in(
         complex_handle: complex.map(|c| c.key()),
         turns: u
             .unit_fields()
-            .mComplexUnit
+            .complex_unit
             .and_then(|id| world.units().get(id))
             .is_some_and(|unit| crate::units::pm_flight::rates_in(world, unit).angular.max > 0.),
-        hit_points: u.unit_fields().mHitPoints,
+        hit_points: u.unit_fields().hit_points,
         damaged: u.stats().is_some_and(|s| u.hit_points() < s.max_hit_points()),
         tile: (x as i32, y as i32),
         on_tile: u.tile_in(world).is_some(),
@@ -675,9 +675,9 @@ pub(super) fn effect_unit_in(
         unit_type: class.map_or(0, |k| k.unit_type() as i32),
         category: class.map(|k| k.category()),
         command: complex.map_or(0, |c| c.command_type()),
-        disabled: complex.is_some_and(|c| c.complex_fields().mIsDisabled),
-        commandable: complex.is_some_and(|c| c.complex_fields().mIsCommandable),
-        deletable: class.is_some_and(|k| k.unit_class().fields.mIsDeletable),
+        disabled: complex.is_some_and(|c| c.complex_fields().is_disabled),
+        commandable: complex.is_some_and(|c| c.complex_fields().is_commandable),
+        deletable: class.is_some_and(|k| k.unit_class().fields.is_deletable),
         wall: class.is_some_and(|k| k.wall()),
         has_goal: complex.is_some_and(|c| c.goal_id().is_some()),
         tree: class.is_some_and(|k| k.tree()),
@@ -688,9 +688,9 @@ pub(super) fn effect_unit_in(
         land_building: class.is_some_and(|k| k.land_building()),
         transport: class.is_some_and(|k| k.unit_class().fields.is_transport()),
         drop_site: class.is_some_and(|k| k.unit_class().fields.is_drop_site()),
-        garrison: class.map_or(0, |k| k.unit_class().fields.mGarrisonCapacity),
+        garrison: class.map_or(0, |k| k.unit_class().fields.garrison_capacity),
         cargo: complex.map_or(0, |c| c.cargo_len()),
-        set_roles: class.and_then(|k| k.unit_class().fields.mSetRoles),
+        set_roles: class.and_then(|k| k.unit_class().fields.set_roles),
     })
 }
 
@@ -706,31 +706,31 @@ pub(super) fn change_state(world: &crate::World, handle: impl UnitHandleKey) -> 
         complex_handle: c.map(|unit| unit.key()),
         animation: c.map_or_else(Animation::default, |unit| Animation {
             complex: Some(unit.key()),
-            animation: i64::from(unit.complex_fields().mAnimation),
+            animation: i64::from(unit.complex_fields().animation),
             frame: unit.model_frame_in(world) as i64,
         }),
         owner: u.player_id().and_then(|id| world.player_key(id)),
-        population: c.map_or(0, |unit| unit.complex_fields().mGarrisonPopulation as i64),
+        population: c.map_or(0, |unit| unit.complex_fields().garrison_population as i64),
         hp: u.hit_points() as i32,
         max_hp: u.stats().map_or(0, |s| s.max_hit_points() as i32),
         resource: u.class_in(world).is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryResource),
-        carry: s.map_or(0, |v| v.mCarryAmount as i32),
+        carry: s.map_or(0, |v| v.carry_amount as i32),
         amount: u.resource_amount() as i32,
         gathering: c.is_some_and(|u| u.command_type() == kActionGatherResource as u32),
         resource_type: c.map_or(0, |u| u.resource_type() as u32),
-        max_flight: s.map_or(0, |v| v.mFlightTime as i32),
-        flight: c.map_or(0, |u| u.complex_fields().mFlightTime as i32),
-        capacity: k.map_or(0, |k| k.mGarrisonCapacity as i32),
-        garrison: c.map_or(0, |u| u.complex_fields().mGarrisonCount as i32),
-        max_ammo: k.map_or(0, |k| k.mAmmunition as u32),
-        ammo: c.map_or(0, |u| u.complex_fields().mAmmunition as u32),
-        class_scale: k.map_or(0., |k| k.mScale),
+        max_flight: s.map_or(0, |v| v.flight_time as i32),
+        flight: c.map_or(0, |u| u.complex_fields().flight_time as i32),
+        capacity: k.map_or(0, |k| k.garrison_capacity as i32),
+        garrison: c.map_or(0, |u| u.complex_fields().garrison_count as i32),
+        max_ammo: k.map_or(0, |k| k.ammunition as u32),
+        ammo: c.map_or(0, |u| u.complex_fields().ammunition as u32),
+        class_scale: k.map_or(0., |k| k.scale),
         scale: c.map_or(0., |u| u.model_scale()),
-        reload: (s.map_or(0, |v| v.mReloadTime as i32), c.map_or(0, |u| u.complex_fields().mReloadTimer as i32)),
-        power: (s.map_or(0, |v| v.mPower as i32), c.map_or(0, |u| u.complex_fields().mPower as i32)),
-        rotting: (k.map_or(0, |k| k.mRottingTime as i32), c.map_or(0, |u| u.complex_fields().mRottingAwayTime as i32)),
+        reload: (s.map_or(0, |v| v.reload_time as i32), c.map_or(0, |u| u.complex_fields().reload_timer as i32)),
+        power: (s.map_or(0, |v| v.power as i32), c.map_or(0, |u| u.complex_fields().power as i32)),
+        rotting: (k.map_or(0, |k| k.rotting_time as i32), c.map_or(0, |u| u.complex_fields().rotting_away_time as i32)),
         variables: std::array::from_fn(|i| {
-            c.and_then(|u| u.complex_fields().mUnitVariables.get(i).copied()).unwrap_or_default()
+            c.and_then(|u| u.complex_fields().unit_variables.get(i).copied()).unwrap_or_default()
         }),
     })
 }
@@ -754,38 +754,38 @@ impl UnitEdit {
     pub(super) fn apply(self, world: &mut crate::World, handle: impl UnitHandleKey) -> Option<i64> {
         let id = unit_id_in(world, handle);
         let units = world.units_mut();
-        let complex = |id| units.get(id)?.unit.mComplexUnit;
+        let complex = |id| units.get(id)?.unit.complex_unit;
         match self {
             // The host consumed these operations even when no target existed.
             Self::ResourceAmount(amount) => {
                 if let Some(u) = id.and_then(|id| units.get_mut(id)) {
-                    u.unit.mResourceAmount = amount;
+                    u.unit.resource_amount = amount;
                 }
             }
             Self::ResourceType(kind) => {
                 if let Some(u) = id.and_then(|id| units.get_mut(id)) {
-                    u.unit.mResourceType = kind;
+                    u.unit.resource_type = kind;
                 }
             }
             Self::FlightTime(time) => {
                 if let Some(u) = id.and_then(complex).and_then(|cid| units.get_mut(cid)) {
-                    u.complex.mFlightTime = time;
+                    u.complex.flight_time = time;
                 }
             }
             Self::Variable(index, value) => {
                 if let Some(slot) = id
                     .and_then(complex)
                     .and_then(|cid| units.get_mut(cid))
-                    .and_then(|u| u.complex.mUnitVariables.get_mut(index))
+                    .and_then(|u| u.complex.unit_variables.get_mut(index))
                 {
                     *slot = value;
                 }
             }
             Self::Scale(scale) => units.get_mut(complex(id?)?)?.physical_model.scale = scale,
-            Self::Ammunition(n) => units.get_mut(complex(id?)?)?.complex.mAmmunition = n,
-            Self::ReloadTimer(t) => units.get_mut(complex(id?)?)?.complex.mReloadTimer = t,
-            Self::Power(n) => units.get_mut(complex(id?)?)?.complex.mPower = n,
-            Self::Rotting(t) => units.get_mut(complex(id?)?)?.complex.mRottingAwayTime = t,
+            Self::Ammunition(n) => units.get_mut(complex(id?)?)?.complex.ammunition = n,
+            Self::ReloadTimer(t) => units.get_mut(complex(id?)?)?.complex.reload_timer = t,
+            Self::Power(n) => units.get_mut(complex(id?)?)?.complex.power = n,
+            Self::Rotting(t) => units.get_mut(complex(id?)?)?.complex.rotting_away_time = t,
         }
         Some(0)
     }
@@ -824,7 +824,7 @@ impl super::objeval::Members for ObjectMembers<'_, '_, '_> {
         super::store::ScenarioLists::current(self.edit.world)
             .object_by_id(self.id)
             .expect("live object")
-            .mUnits
+            .units
             .items
             .clone()
     }
@@ -909,18 +909,18 @@ pub(super) fn matching_parent_units(
 
 pub(super) fn map_size(map: crate::world::MapView<'_>) -> (i32, i32) {
     let r = &map.as_map().rts;
-    (r.mL195610 as i32, r.mL195614 as i32)
+    (r.l195610 as i32, r.l195614 as i32)
 }
 
 pub(super) fn unit_tile(world: &crate::World, handle: impl UnitHandleKey) -> (i32, i32) {
-    world.units().get_by_handle(handle).map(|u| (u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or_default()
+    world.units().get_by_handle(handle).map(|u| (u.rts.tile_x as i32, u.rts.tile_y as i32)).unwrap_or_default()
 }
 
 pub(super) fn line_of_sight(world: &crate::World, handle: impl UnitHandleKey) -> f32 {
     let Some(c) = UnitView::from_world_handle(world, handle).and_then(|u| u.complex_unit_in(world)) else {
         return 0.;
     };
-    c.stats().map_or(0., |s| s.upgrade().fields.mLineOfSight + c.sight())
+    c.stats().map_or(0., |s| s.upgrade().fields.line_of_sight + c.sight())
 }
 
 pub(super) fn placement_source(
@@ -950,7 +950,7 @@ pub(super) fn placement_source(
 
 /// The unit of a saved ID in the players of a retained view.
 pub(super) fn published_manager(view: Option<WorldView<'_>>) -> Option<crate::ids::ScenarioManagerId> {
-    view?.fields().get().mScenarioManager
+    view?.fields().get().scenario_manager
 }
 
 /// A snapshot source for the published scenario. The retained view selects
@@ -971,7 +971,7 @@ impl<'a> ScenarioRecords<'a> {
         PlayerChoice::read(kind, view.map_or(0, |view| view.num_players() as u32), |slot, human| {
             view.and_then(|view| view.player(slot as usize)).is_some_and(|p| {
                 if human {
-                    p.player().objects.mHumanPlayer.is_some()
+                    p.player().objects.human_player.is_some()
                 } else {
                     p.has_computer_player()
                 }
@@ -1022,12 +1022,12 @@ impl<'a> ScenarioRecords<'a> {
     ) -> super::objeval::Selection {
         use super::objeval::Selection;
         let Some(object) = self.current_lists().object_by_id(object) else { return Selection::default() };
-        let fields = object.mFields;
+        let fields = object.fields;
         let candidate = member.and_then(|check| {
-            let id = *object.mUnits.items.get(check.index)?;
+            let id = *object.units.items.get(check.index)?;
             self.member_candidate(&fields, check, id)
         });
-        Selection { fields, count: object.mUnits.items.len(), candidate }
+        Selection { fields, count: object.units.items.len(), candidate }
     }
 
     fn member_candidate(
@@ -1039,7 +1039,7 @@ impl<'a> ScenarioRecords<'a> {
         use super::objeval::{attribute_matches, state_matches, Candidate};
         let saved = self.saved(id);
         let unit = object_unit(self.world, saved.handle).filter(|&u| check.eligible(u))?;
-        let command = if fields.mHasStateCheck != 0 && unit.complex {
+        let command = if fields.has_state_check != 0 && unit.complex {
             let handle =
                 self.view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(self.world, v, id));
             UnitView::from_world_handle(self.world, handle)
@@ -1049,8 +1049,8 @@ impl<'a> ScenarioRecords<'a> {
             0
         };
         let passed = state_matches(fields, unit, command)
-            && (fields.mHasAttributeCheck == 0
-                || attribute_matches(fields, saved.attribute(fields.mAttribute, fields.mIsAttributePercent)));
+            && (fields.has_attribute_check == 0
+                || attribute_matches(fields, saved.attribute(fields.attribute, fields.is_attribute_percent)));
         Some(Candidate { id: id as i32, passed })
     }
 
@@ -1126,7 +1126,7 @@ impl<'a> ScenarioRecords<'a> {
 
     pub(super) fn placement_sources(&self, object: usize, mode: u32) -> Vec<super::placement::PlacementSource> {
         let lists = self.lists();
-        let units = &lists.object(object).expect("live object").mUnits.items;
+        let units = &lists.object(object).expect("live object").units.items;
         units.iter().map(|&id| placement_source(self.world, self.view, id, mode)).collect()
     }
 
@@ -1156,7 +1156,7 @@ impl<'a> ScenarioRecords<'a> {
     /// the container that will receive a replacement.
     pub(super) fn load_target(&self, source: ScenarioUnit) -> (Option<UnitHandle>, Option<(u8, crate::ids::GoalId)>) {
         let Some((handle, unit)) = self.complex(source) else { return (None, None) };
-        let goal = unit.complex.mGoalState.and_then(|id| self.world.goals().get(id).map(|goal| (goal.kind, id)));
+        let goal = unit.complex.goal_state.and_then(|id| self.world.goals().get(id).map(|goal| (goal.kind, id)));
         (Some(handle), goal)
     }
 
@@ -1177,7 +1177,7 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     pub(super) fn member_id(&self, handle: impl UnitHandleKey) -> u32 {
-        self.world.units().get_by_handle(handle).map_or(u32::MAX, |u| u.rts.mUnitID)
+        self.world.units().get_by_handle(handle).map_or(u32::MAX, |u| u.rts.unit_id)
     }
 
     /// Saved ids follow the currently published player's bucket, which can
@@ -1252,7 +1252,7 @@ impl ScenarioEdit<'_, '_> {
         match change {
             Change::Population { bonus, pending_player, amount } => {
                 if let Some(p) = self.attribute_player(slot) {
-                    p.fields.mShareBonus = bonus;
+                    p.fields.share_bonus = bonus;
                 }
                 let (store, manager) = self.current().expect("live manager");
                 super::read_compose::pending_population(store, manager, source, pending_player, amount);
@@ -1265,27 +1265,27 @@ impl ScenarioEdit<'_, '_> {
             Change::Tribute { index, series: stat, delta, value } => {
                 series(handle, stat).raise_in(self.world, delta);
                 if let Some(p) = self.attribute_player(slot) {
-                    p.saved.mTributes[index] = value;
+                    p.saved.tributes[index] = value;
                 }
             }
             Change::Resource(index, value) => {
                 if let Some(p) = self.attribute_player(slot) {
-                    p.saved.mResourceCaps[index] = value;
+                    p.saved.resource_caps[index] = value;
                 }
             }
             Change::Variable(index, value) => {
                 if let Some(p) = self.attribute_player(slot) {
-                    p.saved.mScenarioVariables[index] = value;
+                    p.saved.scenario_variables[index] = value;
                 }
             }
             Change::MiningLimit(value) => {
                 if let Some(p) = self.attribute_player(slot) {
-                    p.fields.mMiningLimit = value;
+                    p.fields.mining_limit = value;
                 }
             }
             Change::Difficulty(value) => {
                 if let Some(cp) = self.attribute_player(slot).and_then(|p| p.computer.as_deref_mut()) {
-                    cp.fields.mDifficulty = value;
+                    cp.fields.difficulty = value;
                 }
             }
         }
@@ -1344,7 +1344,7 @@ impl ScenarioEdit<'_, '_> {
         super::store::ScenarioLists::new(self.world.scenario(), self.effect_manager())
             .object(object as usize)
             .expect("live object")
-            .mUnits
+            .units
             .items
             .clone()
     }
@@ -1391,7 +1391,7 @@ impl ScenarioEdit<'_, '_> {
             RenameResult::{Complete, EmptySelection},
             RenameTarget,
         };
-        let name = self.world.scenario().element(effect).and_then(|e| e.as_effect()).map(|e| e.mNewName.clone());
+        let name = self.world.scenario().element(effect).and_then(|e| e.as_effect()).map(|e| e.new_name.clone());
         match target {
             RenameTarget::Members(object) => {
                 let ids = self.member_ids(object);
@@ -1410,8 +1410,8 @@ impl ScenarioEdit<'_, '_> {
                     let Some((_, unit)) = key.resolve(self.world) else {
                         continue;
                     };
-                    if unit.unit.mHitPoints > 0 {
-                        let stats = unit.unit.mStats;
+                    if unit.unit.hit_points > 0 {
+                        let stats = unit.unit.stats;
                         if let Some(upgrade) = self.world.upgrade_mut(stats) {
                             upgrade.name_mut().assign(&name);
                         }
@@ -1434,7 +1434,7 @@ impl ScenarioEdit<'_, '_> {
                 let stats = self
                     .world
                     .player_by_handle(player.key())
-                    .and_then(|p| p.objects.upgrades.get(kind.fields.mUnitType as usize).copied());
+                    .and_then(|p| p.objects.upgrades.get(kind.fields.unit_type as usize).copied());
                 if let Some(upgrade) = stats.and_then(|stats| self.world.upgrade_mut(stats)) {
                     upgrade.name_mut().assign(&name);
                 }
@@ -1574,13 +1574,13 @@ impl ScenarioRecords<'_> {
         use ScenarioRead::*;
         Some(match op {
             AreaOffMap(index) => {
-                i64::from(self.current_lists().area(index as usize).is_some_and(|area| area.mFields.is_off_map()))
+                i64::from(self.current_lists().area(index as usize).is_some_and(|area| area.fields.is_off_map()))
             }
             ObjectUnitCount(index) => {
-                self.current_lists().object(index as usize).expect("live object").mUnits.items.len() as i64
+                self.current_lists().object(index as usize).expect("live object").units.items.len() as i64
             }
             ObjectUnitAt(index, i) => {
-                i64::from(self.current_lists().object(index as usize).expect("live object").mUnits.items[i as usize])
+                i64::from(self.current_lists().object(index as usize).expect("live object").units.items[i as usize])
             }
             #[cfg(not(test))]
             BlockTakes(class, x, y, span) => {
@@ -1602,7 +1602,7 @@ impl ScenarioRecords<'_> {
             )),
             ObjectExists(index) => i64::from(self.lists().object(index as u32 as usize).is_some()),
             ObjectSelectedByCheck(index) => {
-                self.lists().object(index as u32 as usize).map_or(0, |o| i64::from(o.mFields.mSelectedByCheck))
+                self.lists().object(index as u32 as usize).map_or(0, |o| i64::from(o.fields.selected_by_check))
             }
             PlayerComputer(i) if self.offline.is_some() => {
                 i64::from(roster_player(self.world, None, i).is_some_and(|p| p.player().is_computer()))
@@ -1680,18 +1680,18 @@ fn player_field<'a>(op: ScenarioRead, slot: impl Fn(i32) -> Option<PlayerView<'a
     match op {
         ScenarioRead::PlayerExists(a) => fl(slot(a).is_some()),
         ScenarioRead::Enemy(a, b) => Some(slot(a)?.enemy(at(b, 17)?) as i64),
-        ScenarioRead::Resource(a, b) => Some(slot(a)?.player().saved.mResourceCaps[at(b, 7)?] as i64),
+        ScenarioRead::Resource(a, b) => Some(slot(a)?.player().saved.resource_caps[at(b, 7)?] as i64),
         ScenarioRead::Statistic(a, b) => {
             Some(slot(a).map_or(0, |p| p.player().stats_store.last(b as u32 as usize) as i64))
         }
-        ScenarioRead::UnitCount(a) => Some(slot(a)?.player().rts.mUnitCount as i64),
-        ScenarioRead::Variable(a, b) => Some(slot(a)?.player().saved.mScenarioVariables[at(b, 10)?] as i64),
-        ScenarioRead::Tribute(a, b) => Some(slot(a)?.player().saved.mTributes[at(b, 10)?] as i64),
-        ScenarioRead::MiningLimit(a) => Some(slot(a)?.player().fields.mMiningLimit as i64),
-        ScenarioRead::PlayerId(a) => Some(slot(a)?.player().rts.mPlayerID as i64),
+        ScenarioRead::UnitCount(a) => Some(slot(a)?.player().rts.unit_count as i64),
+        ScenarioRead::Variable(a, b) => Some(slot(a)?.player().saved.scenario_variables[at(b, 10)?] as i64),
+        ScenarioRead::Tribute(a, b) => Some(slot(a)?.player().saved.tributes[at(b, 10)?] as i64),
+        ScenarioRead::MiningLimit(a) => Some(slot(a)?.player().fields.mining_limit as i64),
+        ScenarioRead::PlayerId(a) => Some(slot(a)?.player().rts.player_id as i64),
         ScenarioRead::PlayerComputer(a) => fl(slot(a).is_some_and(|p| p.has_computer_player())),
         ScenarioRead::ComputerDifficulty(a) => {
-            Some(slot(a).and_then(|p| p.player().computer.as_deref()).map_or(-1, |cp| cp.fields.mDifficulty as i64))
+            Some(slot(a).and_then(|p| p.player().computer.as_deref()).map_or(-1, |cp| cp.fields.difficulty as i64))
         }
         _ => None,
     }
@@ -1724,8 +1724,8 @@ impl ScenarioRecords<'_> {
                 .map(|slot| roster_player(self.world, None, slot).map(|p| p.key()))
                 .collect::<Vec<_>>()
         };
-        let selected = (fields.mSelectedByCheck != 0).then(|| observers(fields.mSelectedByPlayer));
-        let visible = (fields.mVisibleByCheck != 0).then(|| observers(fields.mVisibleByPlayer));
+        let selected = (fields.selected_by_check != 0).then(|| observers(fields.selected_by_player));
+        let visible = (fields.visible_by_check != 0).then(|| observers(fields.visible_by_player));
         let lists = self.current_lists();
         let mut index = 0;
         ids.retain(|&id| {
@@ -1737,25 +1737,25 @@ impl ScenarioRecords<'_> {
             let saved = self.saved(id);
             if selected
                 .as_ref()
-                .is_some_and(|players| players.iter().any(|&p| saved.selected_by(p) != (fields.mSelectedByCheck == 1)))
+                .is_some_and(|players| players.iter().any(|&p| saved.selected_by(p) != (fields.selected_by_check == 1)))
             {
                 return false;
             }
             if visible.as_ref().is_some_and(|players| {
                 players.iter().any(|&p| {
                     crate::combat::leaves::preview_visibility(self.world, saved.handle, p)
-                        != (fields.mVisibleByCheck == 1)
+                        != (fields.visible_by_check == 1)
                 })
             }) {
                 return false;
             }
-            if fields.mInAreaCheck != 0 {
-                let hit = geography.query(&lists, fields.mArea, super::area::AreaPoint::Unit(id as i32));
-                if !hit.is_some_and(|(_, inside, _)| inside == (fields.mInAreaCheck == 1)) {
+            if fields.in_area_check != 0 {
+                let hit = geography.query(&lists, fields.area, super::area::AreaPoint::Unit(id as i32));
+                if !hit.is_some_and(|(_, inside, _)| inside == (fields.in_area_check == 1)) {
                     return false;
                 }
             }
-            fields.mNearCheck == 0 || lists.object(fields.mNearObject as usize).is_some()
+            fields.near_check == 0 || lists.object(fields.near_object as usize).is_some()
         });
     }
 
@@ -1776,22 +1776,22 @@ impl ScenarioRecords<'_> {
         let mut include_dead = false;
         let mut source = loop {
             let object = lists.object(index as usize)?;
-            let fields = &object.mFields;
-            if fields.mIsSelectOnMap || (!fields.mIsDynamic && !object.mUnits.items.is_empty()) {
-                break Some(object.mUnits.items.clone());
+            let fields = &object.fields;
+            if fields.is_select_on_map || (!fields.is_dynamic && !object.units.items.is_empty()) {
+                break Some(object.units.items.clone());
             }
             include_dead |= super::objeval::includes_dead(fields);
             chain.push((fields, include_dead));
-            if fields.mParent == 0 {
+            if fields.parent == 0 {
                 break None;
             }
-            index = fields.mParent;
+            index = fields.parent;
         };
         let mut uncertain = false;
         let mut guaranteed_nonempty = false;
         let mut limit = usize::MAX;
         for (fields, include_dead) in chain.into_iter().rev() {
-            let owners = PlayerChoice::installed_slots(self.world, (fields.mOwner as i32).into());
+            let owners = PlayerChoice::installed_slots(self.world, (fields.owner as i32).into());
             let mut ids = match source {
                 Some(parent) => matching_parent_units(self.world, None, fields, &parent, &owners, sim_world),
                 None => matching_player_units(
@@ -1804,11 +1804,11 @@ impl ScenarioRecords<'_> {
                 ),
             };
             self.filter_candidates(fields, include_dead, &mut ids, geography);
-            if ids.len().min(limit) < fields.mMinCount as usize || fields.mMaxCount == 0 {
+            if ids.len().min(limit) < fields.min_count as usize || fields.max_count == 0 {
                 ids.clear();
             }
-            limit = limit.min(fields.mMaxCount as usize).min(ids.len());
-            uncertain |= fields.mNearCheck != 0;
+            limit = limit.min(fields.max_count as usize).min(ids.len());
+            uncertain |= fields.near_check != 0;
             guaranteed_nonempty = !uncertain && !ids.is_empty();
             uncertain |= ids.len() > limit;
             source = Some(ids);
@@ -1827,12 +1827,12 @@ impl ScenarioRecords<'_> {
         use super::object::{ClassPick, EeScenarioObjectFilter};
         let published = self.lists();
         for _ in 0..=published.list(super::lists::ScenarioElementKind::Objects).len() {
-            let fields = &current.object(index as usize).expect("live object").mFields;
+            let fields = &current.object(index as usize).expect("live object").fields;
             let filter = EeScenarioObjectFilter::from(fields);
             let Some(parent) = published.object(filter.parent as usize).filter(|_| filter.parent != 0) else {
                 return ClassPick::filtered(&mut self.catalog(), filter, sim_world);
             };
-            if parent.mFields.mIsSelectOnMap {
+            if parent.fields.is_select_on_map {
                 return ClassPick::Fixed(self.first_unit_type(parent));
             }
             index = filter.parent;
@@ -2022,7 +2022,7 @@ impl<'w> ScenarioContext<'w> {
     }
     pub fn time_of_day(self, world: &crate::World) -> f32 {
         self.offline.map_or_else(
-            || self.view(world).map_or(0., |view| view.fields().get().mTimeOfDay),
+            || self.view(world).map_or(0., |view| view.fields().get().time_of_day),
             |input| input.time_of_day,
         )
     }
@@ -2059,9 +2059,9 @@ fn capture_clock(
     let Some(w) = scene.view(world) else { return CaptureClock::default() };
     let fields = *w.fields().get();
     CaptureClock {
-        time: fields.mTimeOfDay,
+        time: fields.time_of_day,
         speed: w.game_speed(),
-        running: w.physics().is_some_and(|r| r.mTimeOfDayRuns),
+        running: w.physics().is_some_and(|r| r.time_of_day_runs),
         cinematic: w.in_cinematic(),
         weather,
     }
@@ -2093,28 +2093,28 @@ pub(super) fn capture_player(world: &crate::World, player: Option<PlayerHandle>,
         world.player_by_handle(cp).and_then(|c| c.computer.as_deref()).map_or((Some([0; 3]), 0), |c| {
             let f = &c.fields;
             (
-                Some([f.mFavoriteLandType as u32, f.mFavoriteSeaType as u32, f.mFavoriteAirType as u32]),
-                f.mDifficulty as i32,
+                Some([f.favorite_land_type as u32, f.favorite_sea_type as u32, f.favorite_air_type as u32]),
+                f.difficulty as i32,
             )
         })
     } else {
         (None, -1)
     };
     CapturePlayer {
-        result: d.saved.mGameResult as u32,
+        result: d.saved.game_result as u32,
         sees_all: p.sees_all(),
         observer: p.observer(),
         enemies: (0..players).map(|i| p.enemy(i) as i32).collect(),
         patrols: p.patrols().len() as u32,
-        available: d.civilization.mAvailablePoints as u32,
-        maximum: d.civilization.mMaxPoints as u32,
+        available: d.civilization.available_points as u32,
+        maximum: d.civilization.max_points as u32,
         favorites,
         difficulty,
-        resources: d.saved.mResourceCaps,
-        share: d.fields.mShareBonus as i32,
-        variables: d.saved.mScenarioVariables,
-        tributes: d.saved.mTributes,
-        mining: d.fields.mMiningLimit as i32,
+        resources: d.saved.resource_caps,
+        share: d.fields.share_bonus as i32,
+        variables: d.saved.scenario_variables,
+        tributes: d.saved.tributes,
+        mining: d.fields.mining_limit as i32,
     }
 }
 
@@ -2173,11 +2173,11 @@ pub(super) fn capture_unit(w: &crate::World, unit: impl UnitHandleKey) -> Captur
     let Some(u) = UnitView::from_world_handle(w, unit) else {
         return CaptureUnit { player: -1, ..Default::default() };
     };
-    let complex = u.unit_fields().mComplexUnit.and_then(|id| {
+    let complex = u.unit_fields().complex_unit.and_then(|id| {
         let c = UnitView::from_world_id(w, id).filter(UnitView::is_complex)?;
         let data = w.units().get(id)?;
         let f = c.complex_fields();
-        let flags = [f.mIsDisabled, f.mIsCommandable, f.mIsDeletable, f.mIsLocked, f.mIsDetachedFromAI]
+        let flags = [f.is_disabled, f.is_commandable, f.is_deletable, f.is_locked, f.is_detached_from_ai]
             .into_iter()
             .enumerate()
             .fold(0, |bits, (i, value)| bits | ((value as u32) << i));
@@ -2198,21 +2198,21 @@ pub(super) fn capture_unit(w: &crate::World, unit: impl UnitHandleKey) -> Captur
                 .container_id()
                 .and_then(|id| UnitView::from_world_id(w, id))
                 .map_or(-1, |unit| unit.id() as i32),
-            flight: f.mFlightTime as u32,
-            ammunition: f.mAmmunition as u32,
+            flight: f.flight_time as u32,
+            ammunition: f.ammunition as u32,
             cargo: c.cargo_len() as u32,
-            garrison: f.mGarrisonCount as u32,
+            garrison: f.garrison_count as u32,
             scale: data.physical_model.scale,
-            reload: f.mReloadTimer as i32,
-            power: f.mPower as i32,
-            rotting: f.mRottingAwayTime as i32,
-            built: f.mIsBuilt,
-            paused: f.mIsAnimationPaused,
-            variables: f.mUnitVariables.clone(),
+            reload: f.reload_timer as i32,
+            power: f.power as i32,
+            rotting: f.rotting_away_time as i32,
+            built: f.is_built,
+            paused: f.is_animation_paused,
+            variables: f.unit_variables.clone(),
         })
     });
     let (x, y) = u.tile_xy();
-    let stats = u.unit_fields().mStats;
+    let stats = u.unit_fields().stats;
     CaptureUnit {
         name: w.upgrade(stats).map(|upgrade| upgrade.name().bytes_vec()).unwrap_or_default(),
         player: u.player_in(w).map_or(-1, |p| p.id() as i32),

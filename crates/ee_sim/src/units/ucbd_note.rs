@@ -25,11 +25,11 @@ pub trait NoteWorld {
     fn path(&self, unit: Option<UnitHandle>) -> Vec<[f32; 5]>;
     /// `mPhysicalModel.GetLocation()`'s x, y, z
     fn location(&self, unit: Option<UnitHandle>) -> [f32; 3];
-    /// `mGoalState`: its kind and, a location (or heal) goal's, its point
+    /// `goal_state`: its kind and, a location (or heal) goal's, its point
     fn goal(&self, unit: Option<UnitHandle>) -> Option<(u8, Option<[f32; 3]>)>;
-    /// the unit's `mHomeBase` (0: none)
+    /// the unit's `home_base` (0: none)
     fn home_base(&self, unit: Option<UnitHandle>) -> Option<UnitHandle>;
-    /// the unit's `mResourceAmount` and `mResourceType`
+    /// the unit's `resource_amount` and `resource_type`
     fn resource(&self, unit: Option<UnitHandle>) -> (i32, u32);
 }
 
@@ -37,10 +37,10 @@ pub trait NoteWorld {
 /// discards this view before executing the body and borrows again afterwards.
 impl NoteWorld for crate::World {
     fn unit_id(&self, unit: Option<UnitHandle>) -> u32 {
-        self.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)
+        self.units().get_by_handle(unit).map_or(0, |u| u.rts.unit_id)
     }
     fn class_type(&self, class: Option<UnitClassHandle>) -> u32 {
-        self.unit_classes().by_handle(class).map_or(0, |c| c.fields.mUnitType)
+        self.unit_classes().by_handle(class).map_or(0, |c| c.fields.unit_type)
     }
     fn path(&self, unit: Option<UnitHandle>) -> Vec<[f32; 5]> {
         let Some(list) = self.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()) else {
@@ -63,7 +63,7 @@ impl NoteWorld for crate::World {
         Some((kind, point))
     }
     fn home_base(&self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
-        self.units().key_of_opt(self.units().get_by_handle(unit)?.complex.mHomeBase)
+        self.units().key_of_opt(self.units().get_by_handle(unit)?.complex.home_base)
     }
     fn resource(&self, unit: Option<UnitHandle>) -> (i32, u32) {
         crate::world::UnitView::from_world_handle(self, unit)
@@ -181,7 +181,7 @@ impl Note {
         let base = n.home_base(unit);
         self.u(n, base)
     }
-    /// `I(mResourceAmount).I((long)mResourceType)`
+    /// `I(resource_amount).I((long)resource_type)`
     pub fn resource<N: NoteWorld + ?Sized>(&mut self, n: &N, unit: Option<UnitHandle>) -> &mut Self {
         if self.call.is_none() {
             return self;

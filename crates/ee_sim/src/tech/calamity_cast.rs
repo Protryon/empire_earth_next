@@ -118,7 +118,7 @@ pub struct EeCalamityCast {
     pub y: u32,
     /// `GetCost()`.
     pub cost: i32,
-    /// The area effects' and the leprosy's radius in tiles (unsigned), the hurricane's `mArea`.
+    /// The area effects' and the leprosy's radius in tiles (unsigned), the hurricane's `area`.
     pub radius: u32,
     pub area: i32,
     /// `kTerrainSpace` (the meteor storm's tiles).
@@ -126,7 +126,7 @@ pub struct EeCalamityCast {
     pub check: bool,
     pub has_caster: bool,
     pub blocked_by_immunity: bool,
-    /// The hurricane only over water (`mOverWater`).
+    /// The hurricane only over water (`over_water`).
     pub over_water: bool,
 }
 

@@ -24,7 +24,7 @@ pub const ROOM_PLAYERS: usize = 8;
 /// A game player of a saved game's options (`EEGameOptionsPlayer`, the eight lobby seats).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SavedPlayer {
-    /// `mType`: 0 a computer, 1 a human, 2 an observer, 3 open, 4 closed.
+    /// `kind`: 0 a computer, 1 a human, 2 an observer, 3 open, 4 closed.
     pub kind: u32,
     pub name: String,
     pub team: u32,

@@ -498,7 +498,7 @@ mod tests {
         assert_ne!(mods.checksum, 0, "a player without the mod's model is refused");
 
         let mut fields = ee_data::tables::graphic_object_default();
-        fields.mMediaIndex = 1;
+        fields.media_index = 1;
         let names = [&br"models\bear"[..], br"models\wolf"];
         let heights = |folders: &[&std::path::Path]| {
             let path = search_path(folders);

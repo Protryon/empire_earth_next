@@ -62,7 +62,7 @@ impl CheatHost for Host<'_> {
         // the camera to the unit's tile
         if let Some(u) = super::map::unit_by_id(id, sim_world) {
             let r = super::records::with_unit(u, |rec| rec.rts, sim_world);
-            camera_to(self.1.expect("cheat session"), r.mTileX as f32, r.mTileY as f32, sim_world);
+            camera_to(self.1.expect("cheat session"), r.tile_x as f32, r.tile_y as f32, sim_world);
         }
     }
 }
@@ -159,15 +159,15 @@ impl CheatSweepHost for SweepHost<'_> {
             cheat.code,
             cheat.player as u32,
             cheat.parameter,
-            sim_world.world_record.mCheatsEnabled,
-            sim_world.rts_record.mNumPlayers,
+            sim_world.world_record.cheats_enabled,
+            sim_world.rts_record.num_players,
         ) {
             apply(self.1, plan, self.0, sim_world);
         }
     }
 
     fn set_enabled(&mut self, on: bool, sim_world: &mut ee_sim::World) -> bool {
-        std::mem::replace(&mut sim_world.world_record.mCheatsEnabled, on)
+        std::mem::replace(&mut sim_world.world_record.cheats_enabled, on)
     }
 
     fn camera(&mut self, _: &ee_sim::World) -> [f32; 3] {

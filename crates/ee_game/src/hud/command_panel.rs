@@ -155,7 +155,7 @@ pub fn command_test(command: Command) -> ButtonTest {
     }
 }
 
-/// Whether a technology button is a calamity's (`mKind` 5 with a calamity): its cost then decides the test.
+/// Whether a technology button is a calamity's (`kind` 5 with a calamity): its cost then decides the test.
 pub fn tech_is_calamity(kind: i32, calamity: u32) -> bool {
     kind == 5 && calamity != 0
 }

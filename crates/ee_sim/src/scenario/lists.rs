@@ -279,7 +279,7 @@ pub fn remap<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, map: &[(u3
                     let e = l.at(ScenarioElementKind::Conditions, i);
                     l.with_condition(e, &mut |c| {
                         remap_id(
-                            if list == ScenarioElementKind::Triggers { &mut c.mTrigger } else { &mut c.mObjectIndex },
+                            if list == ScenarioElementKind::Triggers { &mut c.trigger } else { &mut c.object_index },
                             map,
                         );
                     });
@@ -294,10 +294,10 @@ pub fn remap<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, map: &[(u3
                         let e = l.at(ScenarioElementKind::Objects, i);
                         l.with_object(e, &mut |o| {
                             if list == ScenarioElementKind::Areas {
-                                remap_id(&mut o.mArea, map);
+                                remap_id(&mut o.area, map);
                             } else {
-                                remap_id(&mut o.mParent, map);
-                                remap_id(&mut o.mNearObject, map);
+                                remap_id(&mut o.parent, map);
+                                remap_id(&mut o.near_object, map);
                             }
                         });
                     }
@@ -307,22 +307,22 @@ pub fn remap<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, map: &[(u3
                     let e = l.at(effects, i);
                     l.with_effect(e, &mut |f| match list {
                         ScenarioElementKind::Areas => {
-                            for id in [&mut f.mTaskArea, &mut f.mTargetArea, &mut f.mPlaceArea, &mut f.mLocationArea] {
+                            for id in [&mut f.task_area, &mut f.target_area, &mut f.place_area, &mut f.location_area] {
                                 remap_id(id, map);
                             }
                         }
                         ScenarioElementKind::Objects => {
                             for id in [
-                                &mut f.mObject,
-                                &mut f.mLocationObject,
-                                &mut f.mTaskObject,
-                                &mut f.mPlaceObject,
-                                &mut f.mTargetObject,
+                                &mut f.object,
+                                &mut f.location_object,
+                                &mut f.task_object,
+                                &mut f.place_object,
+                                &mut f.target_object,
                             ] {
                                 remap_id(id, map);
                             }
                         }
-                        _ => remap_id(&mut f.mTrigger, map),
+                        _ => remap_id(&mut f.trigger, map),
                     });
                     if list == ScenarioElementKind::Objects {
                         l.with_effect_objects(e, &mut |objs| {
@@ -390,14 +390,14 @@ pub fn sort<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind) {
     }
 }
 
-/// The counter of the list's ids (`mNextTriggerID` ...).
+/// The counter of the list's ids (`next_trigger_id` ...).
 fn next_id(m: &mut EeScenarioManagerFields, list: ScenarioElementKind) -> &mut u32 {
     match list {
-        ScenarioElementKind::Triggers => &mut m.mNextTriggerID,
-        ScenarioElementKind::Conditions => &mut m.mNextConditionID,
-        ScenarioElementKind::Effects => &mut m.mNextEffectID,
-        ScenarioElementKind::Objects => &mut m.mNextObjectID,
-        _ => &mut m.mNextAreaID,
+        ScenarioElementKind::Triggers => &mut m.next_trigger_id,
+        ScenarioElementKind::Conditions => &mut m.next_condition_id,
+        ScenarioElementKind::Effects => &mut m.next_effect_id,
+        ScenarioElementKind::Objects => &mut m.next_object_id,
+        _ => &mut m.next_area_id,
     }
 }
 
@@ -447,8 +447,8 @@ pub fn new<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind) -> Element {
             l.set_id(ScenarioElementKind::Conditions, c, id);
             let n = l.count(list);
             l.with_condition(c, &mut |f| {
-                f.mType = ConditionKind::Object.code();
-                f.mObjectIndex = (n - 1) as u32;
+                f.kind = ConditionKind::Object.code();
+                f.object_index = (n - 1) as u32;
             });
             return o;
         }
@@ -516,7 +516,7 @@ pub fn move_entry<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, index
         for k in 1..end {
             let c = l.at(ScenarioElementKind::Conditions, k);
             let mut matched = false;
-            l.with_condition(c, &mut |f| matched = f.is(ConditionKind::Object) && f.mObjectIndex == index);
+            l.with_condition(c, &mut |f| matched = f.is(ConditionKind::Object) && f.object_index == index);
             if !matched {
                 continue;
             }
@@ -554,7 +554,7 @@ pub fn delete<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, index: u3
         for k in 1..l.count(ScenarioElementKind::Conditions) {
             let c = l.at(ScenarioElementKind::Conditions, k);
             let mut matched = false;
-            l.with_condition(c, &mut |f| matched = f.is(ConditionKind::Object) && f.mObjectIndex == index);
+            l.with_condition(c, &mut |f| matched = f.is(ConditionKind::Object) && f.object_index == index);
             if matched {
                 delete(l, ScenarioElementKind::Conditions, k as u32);
                 break;
@@ -612,8 +612,8 @@ pub fn duplicate<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, index:
             l.set_name(ScenarioElementKind::Conditions, c, &cat(&[&object_name, b" ", &exists]));
             let n = l.count(list);
             l.with_condition(c, &mut |f| {
-                f.mType = ConditionKind::Object.code();
-                f.mObjectIndex = (n - 1) as u32;
+                f.kind = ConditionKind::Object.code();
+                f.object_index = (n - 1) as u32;
             });
             let id = bump(l, ScenarioElementKind::Conditions);
             l.set_id(ScenarioElementKind::Conditions, c, id);
@@ -623,7 +623,7 @@ pub fn duplicate<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, index:
     e
 }
 
-/// `Find*ByID` (conditions, effects, objects by `mL64`): the first matching element, if any.
+/// `Find*ByID` (conditions, effects, objects by `l64`): the first matching element, if any.
 pub fn find<L: Lists + ?Sized>(l: &mut L, list: ScenarioElementKind, id: i32) -> Element {
     for i in 0..l.count(list) {
         let e = l.at(list, i);
@@ -643,8 +643,8 @@ pub(super) fn set_object_name(
     name: &[u8],
 ) {
     let o = store.element_mut(object).and_then(|e| e.as_object_mut()).expect("live object");
-    o.mName.assign_bytes(name);
-    let label = cat(&[o.mName.bytes(), b" Exists"]);
+    o.name.assign_bytes(name);
+    let label = cat(&[o.name.bytes(), b" Exists"]);
     let Some(manager) = manager.and_then(|id| store.manager(id)) else { return };
     let index = manager
         .lists
@@ -655,8 +655,8 @@ pub(super) fn set_object_name(
     let conditions = manager.lists.list(ScenarioElementKind::Conditions).clone();
     for id in conditions.into_iter().skip(1) {
         let Some(c) = store.element_mut(id).and_then(|e| e.as_condition_mut()) else { continue };
-        if c.mFields.is(ConditionKind::Object) && c.mFields.mObjectIndex == index {
-            c.mName.assign_bytes(&label);
+        if c.fields.is(ConditionKind::Object) && c.fields.object_index == index {
+            c.name.assign_bytes(&label);
         }
     }
 }
@@ -687,10 +687,10 @@ pub(super) fn set_parent(
                 value = 0;
                 break;
             };
-            next = o.mFields.mParent;
+            next = o.fields.parent;
         }
     }
-    store.element_mut(object).and_then(|e| e.as_object_mut()).expect("live object").mFields.mParent = value;
+    store.element_mut(object).and_then(|e| e.as_object_mut()).expect("live object").fields.parent = value;
 }
 
 /// `GetObjectIndex`: the element's place in the list, -1 when it is not there.
@@ -718,7 +718,7 @@ pub fn names_in(
         NameList::UserAreas => (ScenarioElementKind::Areas, 2),
     };
     let Some(owner) = store.manager(manager) else { return Vec::new() };
-    let debug = owner.fields.mShowDebugIDs;
+    let debug = owner.fields.show_debug_ids;
     let count = owner.lists.list(list).len();
     let mut out = Vec::with_capacity(count.saturating_sub(from));
     for i in from..count {
@@ -728,12 +728,12 @@ pub fn names_in(
         let id = lists.list(list)[i];
         if list == ScenarioElementKind::Conditions {
             if let Some(c) =
-                store.element(id).and_then(|e| e.as_condition()).filter(|c| c.mFields.is(ConditionKind::Object))
+                store.element(id).and_then(|e| e.as_condition()).filter(|c| c.fields.is(ConditionKind::Object))
             {
                 if which == NameList::UserConditions {
                     continue;
                 }
-                if let Some(&object) = lists.list(ScenarioElementKind::Objects).get(c.mFields.mObjectIndex as usize) {
+                if let Some(&object) = lists.list(ScenarioElementKind::Objects).get(c.fields.object_index as usize) {
                     let name = store.element(object).map_or(&[][..], |o| o.name().bytes());
                     let label = cat(&[b"<", name, b" Exists>"]);
                     store.element_mut(id).unwrap().name_mut().assign_bytes(&label);
@@ -829,26 +829,26 @@ impl Lists for LiveLists<'_> {
         if let Some(c) =
             self.store.element_mut(element.expect("live scenario element")).and_then(|e| e.as_condition_mut())
         {
-            f(&mut c.mFields);
+            f(&mut c.fields);
         }
     }
     fn with_effect(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioEffectFields)) {
         if let Some(e) = self.store.element_mut(element.expect("live scenario element")).and_then(|e| e.as_effect_mut())
         {
-            f(&mut e.mFields);
+            f(&mut e.fields);
         }
     }
     fn with_object(&mut self, element: Element, f: &mut dyn FnMut(&mut EeScenarioObjectFields)) {
         if let Some(o) = self.store.element_mut(element.expect("live scenario element")).and_then(|e| e.as_object_mut())
         {
-            f(&mut o.mFields);
+            f(&mut o.fields);
         }
     }
     fn with_effect_objects(&mut self, element: Element, f: &mut dyn FnMut(&mut [u32])) {
         use crate::world::unit_arrays::VecMember;
         if let Some(e) = self.store.element_mut(element.expect("live scenario element")).and_then(|e| e.as_effect_mut())
         {
-            f(e.mObjects.as_mut_slice());
+            f(e.objects.as_mut_slice());
         }
     }
     fn edit_references(&mut self, effects: bool, edit: &mut dyn FnMut(&mut u32)) {
@@ -919,13 +919,13 @@ fn reset_lists(
             let e = store.element_mut(id).unwrap();
             e.name_mut().assign_bytes(&text);
             match kind {
-                Conditions => e.as_condition_mut().unwrap().mFields.mType = ConditionKind::AlwaysTrue.code(),
-                Effects => e.as_effect_mut().unwrap().mFields.mType = EffectKind::None.code(),
+                Conditions => e.as_condition_mut().unwrap().fields.kind = ConditionKind::AlwaysTrue.code(),
+                Effects => e.as_effect_mut().unwrap().fields.kind = EffectKind::None.code(),
                 Areas => {
                     let anchor = if name == ListText::OffMap { -10000 } else { -1 };
                     let area = e.as_area_mut().unwrap();
-                    area.mFields.set_anchor(anchor, anchor);
-                    area.mTiles.items.clear();
+                    area.fields.set_anchor(anchor, anchor);
+                    area.tiles.items.clear();
                 }
                 _ => unreachable!("manager built-in"),
             }
@@ -977,19 +977,19 @@ mod tests {
         }
         fn populate(&self, store: &mut super::super::store::ScenarioStore) -> crate::ids::ScenarioManagerId {
             let manager = store.new_manager();
-            store.manager_mut(manager).unwrap().fields.mShowDebugIDs = self.manager.mShowDebugIDs;
+            store.manager_mut(manager).unwrap().fields.show_debug_ids = self.manager.show_debug_ids;
             for kind in ScenarioElementKind::EDITABLE {
                 for &source in &self.lists[kind as usize] {
                     let id = store.new_element(kind);
                     let element = store.element_mut(id).unwrap();
                     if let Some(condition) = element.as_condition_mut() {
-                        condition.mFields = self.conditions[source];
+                        condition.fields = self.conditions[source];
                     }
                     if let Some(object) = element.as_object_mut() {
-                        object.mFields = self.objects[source];
+                        object.fields = self.objects[source];
                     }
                     if let Some(effect) = element.as_effect_mut() {
-                        effect.mFields = self.effects[source];
+                        effect.fields = self.effects[source];
                     }
                     *element.id_mut() = self.ids[source];
                     element.name_mut().assign_bytes(&self.names[source]);
@@ -1119,8 +1119,8 @@ mod tests {
         sort(&mut lists, E);
         assert_eq!(index_of(&mut lists, E, original), 2);
         let view = super::super::store::ScenarioLists::new(lists.store, Some(manager));
-        assert_eq!(view.trigger_effect(0, 0).unwrap().mEffectIndex, 2);
-        assert_eq!(view.trigger_effect(0, 1).unwrap().mEffectIndex, 1);
+        assert_eq!(view.trigger_effect(0, 0).unwrap().effect_index, 2);
+        assert_eq!(view.trigger_effect(0, 1).unwrap().effect_index, 1);
         let copy = duplicate(&mut lists, E, 2).unwrap();
         assert_ne!(Some(copy), original);
         assert!(delete(&mut lists, E, 2));
@@ -1128,8 +1128,8 @@ mod tests {
         assert_eq!(lists.at(E, 2), Some(copy));
         assert_eq!(index_of(&mut lists, E, original), -1);
         let view = super::super::store::ScenarioLists::new(lists.store, Some(manager));
-        assert_eq!(view.trigger_effect(0, 0).unwrap().mEffectIndex, 0);
-        assert_eq!(view.trigger_effect(0, 1).unwrap().mEffectIndex, 1);
+        assert_eq!(view.trigger_effect(0, 0).unwrap().effect_index, 0);
+        assert_eq!(view.trigger_effect(0, 1).unwrap().effect_index, 1);
     }
 
     #[test]
@@ -1171,7 +1171,7 @@ mod tests {
         let mid = m.populate(&mut store);
         let manager = store.manager_mut(mid).unwrap();
         manager.timed.add(1, 50, false);
-        manager.fields.mTime = 36.;
+        manager.fields.time = 36.;
         let old = manager.lists.list(T)[0];
         let pending = store.new_element(ScenarioElementKind::Pending);
         store.manager_mut(mid).unwrap().lists.list_mut(ScenarioElementKind::Pending).push(pending);
@@ -1180,7 +1180,7 @@ mod tests {
         assert!(store.element(pending).is_some());
         let manager = store.manager(mid).unwrap();
         assert!(manager.timed.entries.is_empty());
-        assert_eq!(manager.fields.mTime, 0.);
+        assert_eq!(manager.fields.time, 0.);
         let lists = &manager.lists;
         assert!(lists.list(T).is_empty());
         assert!(lists.list(ScenarioElementKind::Pending).is_empty());
@@ -1193,12 +1193,12 @@ mod tests {
         let anchors = lists
             .list(A)
             .iter()
-            .map(|&id| store.element(id).unwrap().as_area().unwrap().mFields.mAnchor)
-            .map(|a| (a.mX, a.mY))
+            .map(|&id| store.element(id).unwrap().as_area().unwrap().fields.anchor)
+            .map(|a| (a.x, a.y))
             .collect::<Vec<_>>();
         assert_eq!(anchors, [(-10000, -10000), (-1, -1)]);
         assert_eq!(
-            store.element(lists.list(C)[0]).unwrap().as_condition().unwrap().mFields.mType,
+            store.element(lists.list(C)[0]).unwrap().as_condition().unwrap().fields.kind,
             ConditionKind::AlwaysTrue.code()
         );
     }
@@ -1206,17 +1206,17 @@ mod tests {
     #[test]
     fn new_names_ids_and_the_object_condition() {
         let mut m = base();
-        m.manager.mNextAreaID = 4;
+        m.manager.next_area_id = 4;
         new(&mut m, A);
         assert_eq!(m.list_names(A)[2], "<Area4>");
         let a = un(m.at(A, 2));
         assert_eq!(m.ids[a], 5);
-        assert_eq!(m.manager.mNextAreaID, 5);
+        assert_eq!(m.manager.next_area_id, 5);
         new(&mut m, O);
-        assert_eq!(m.manager.mNextObjectID, 1);
+        assert_eq!(m.manager.next_object_id, 1);
         assert_eq!(m.list_names(C), ["Always True", "<1:None Exists>"]);
         let c = m.at(C, 1);
-        assert_eq!((m.conditions[un(c)].mType, m.conditions[un(c)].mObjectIndex), (1, 1));
+        assert_eq!((m.conditions[un(c)].kind, m.conditions[un(c)].object_index), (1, 1));
         // a user condition goes before the object conditions; the triggers' entries follow
         let t = m.add(T, "<Trigger0>");
         m.entries[t][0] = vec![0, 1];
@@ -1230,7 +1230,7 @@ mod tests {
         let mut m = Mock::default();
         new(&mut m, O);
         assert_eq!(m.count(C), 0);
-        assert_eq!(m.manager.mNextObjectID, 1);
+        assert_eq!(m.manager.next_object_id, 1);
     }
 
     #[test]
@@ -1240,7 +1240,7 @@ mod tests {
         let e2 = m.add(E, "<a>");
         let t = m.add(T, "t");
         m.entries[t][1] = vec![0, 1, 2];
-        m.effects[e1].mTrigger = 0;
+        m.effects[e1].trigger = 0;
         m.timed.add(1, 5, false);
         sort(&mut m, E);
         assert_eq!(m.list_names(E), ["Do Nothing", "<a>", "<b>"]);
@@ -1251,10 +1251,10 @@ mod tests {
         m.add(A, "<Area2>");
         m.add(A, "<Area1_Copy>");
         m.add(A, "<Area1>");
-        m.effects[e1].mTaskArea = 4;
+        m.effects[e1].task_area = 4;
         sort(&mut m, A);
         assert_eq!(m.list_names(A)[2..], ["<Area1>", "<Area1_Copy>", "<Area2>"]);
-        assert_eq!(m.effects[e1].mTaskArea, 2);
+        assert_eq!(m.effects[e1].task_area, 2);
     }
 
     #[test]
@@ -1271,8 +1271,8 @@ mod tests {
         sort(&mut m, O);
         assert_eq!(m.list_names(O), ["None", "a", "z"]);
         assert_eq!(m.list_names(C), ["Always True", "a Exists", "z Exists"]);
-        assert_eq!(m.conditions[c2].mObjectIndex, 1);
-        assert_eq!(m.conditions[c1].mObjectIndex, 2);
+        assert_eq!(m.conditions[c2].object_index, 1);
+        assert_eq!(m.conditions[c1].object_index, 2);
     }
 
     #[test]
@@ -1290,10 +1290,10 @@ mod tests {
         new(&mut m, O);
         let c1 = un(m.at(C, 1));
         move_entry(&mut m, O, 1, false);
-        assert_eq!(m.conditions[c1].mObjectIndex, 2);
+        assert_eq!(m.conditions[c1].object_index, 2);
         assert_eq!(un(m.at(C, 2)), c1);
         move_entry(&mut m, O, 2, true);
-        assert_eq!(m.conditions[c1].mObjectIndex, 1);
+        assert_eq!(m.conditions[c1].object_index, 1);
         assert_eq!(un(m.at(C, 1)), c1);
         // a condition never moves down onto an object condition
         new(&mut m, C);
@@ -1309,14 +1309,14 @@ mod tests {
         new(&mut m, O);
         new(&mut m, O);
         let e = m.add(E, "e");
-        m.effects[e].mObject = 2;
+        m.effects[e].object = 2;
         m.effect_objects[e] = vec![1, 2];
         m.timed.add(1, 5, false);
         assert!(!delete(&mut m, O, 0));
         assert!(delete(&mut m, O, 1));
         assert_eq!(m.count(O), 2);
         assert_eq!(m.count(C), 2);
-        assert_eq!(m.effects[e].mObject, 1);
+        assert_eq!(m.effects[e].object, 1);
         assert_eq!(m.effect_objects[e], vec![0, 1]);
         assert_eq!(m.destroyed.len(), 2);
         assert!(delete(&mut m, E, 1));
@@ -1363,7 +1363,7 @@ mod tests {
         let mid = m.populate(&mut store);
         let result = names_in(&mut store, mid, NameList::UserConditions);
         assert_eq!(result, vec![b"<Condition1>".to_vec()]);
-        store.manager_mut(mid).unwrap().fields.mShowDebugIDs = true;
+        store.manager_mut(mid).unwrap().fields.show_debug_ids = true;
         let result = names_in(&mut store, mid, NameList::Conditions);
         let out: Vec<String> = result.iter().map(|s| String::from_utf8(s.clone()).unwrap()).collect();
         assert_eq!(out, ["[102]Always True", "[2]<Condition1>", "[1]<None Exists>"]);
@@ -1401,7 +1401,7 @@ mod tests {
         let (a, b, c) = (objects[1], objects[2], objects[3]);
         for (id, parent, expected) in [(a, 2, 2), (b, 3, 3), (c, 1, 0), (c, 0, 0), (a, 3, 3), (a, 1, 0), (a, 77, 77)] {
             set_parent(&mut store, Some(mid), id, parent);
-            assert_eq!(store.element(id).unwrap().as_object().unwrap().mFields.mParent, expected);
+            assert_eq!(store.element(id).unwrap().as_object().unwrap().fields.parent, expected);
         }
         set_object_name(&mut store, Some(mid), b, b"bee");
         let list = store.manager(mid).unwrap().lists.list(C);

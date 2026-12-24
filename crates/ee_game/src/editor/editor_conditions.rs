@@ -155,16 +155,16 @@ impl ConditionTypes {
     ) {
         match slot {
             DetailEvent::Store => {
-                c.fields.mPlayer = self.model.edit().trigger_draft.condition_players.player(0);
+                c.fields.player = self.model.edit().trigger_draft.condition_players.player(0);
                 // the original indexes its list with an unset selection when there is none: kept then
                 if let Some(s) = self.model.edit().trigger_draft.choices[0].selected {
                     if let Some(t) = self.techs.get(s as usize) {
-                        c.fields.mTechnology = t as i32;
+                        c.fields.technology = t as i32;
                     }
                 }
             }
             DetailEvent::Load => {
-                let (p, t) = (c.fields.mPlayer, c.fields.mTechnology);
+                let (p, t) = (c.fields.player, c.fields.technology);
                 self.model.edit().trigger_draft.condition_players.set_player(0, p);
                 let line = self.techs.position(t as i32).unwrap_or(0);
                 self.model.edit().trigger_draft.choices[0].select(line);
@@ -187,29 +187,29 @@ impl ConditionTypes {
     ) {
         match slot {
             DetailEvent::Store => {
-                c.fields.mPlayer = self.model.edit().trigger_draft.condition_players.player(0);
+                c.fields.player = self.model.edit().trigger_draft.condition_players.player(0);
                 if let Some(s) = self.model.edit().trigger_draft.choices[0].selected {
-                    c.fields.mAttribute = s as u32;
+                    c.fields.attribute = s as u32;
                 }
                 if let Some(s) = self.model.edit().trigger_draft.choices[1].selected {
-                    c.fields.mOperator = s as u32;
+                    c.fields.operator = s as u32;
                 }
-                c.fields.mAmount = self.model.edit().trigger_draft.number(0);
-                c.fields.mOtherPlayer = self.model.edit().trigger_draft.condition_players.player(1);
+                c.fields.amount = self.model.edit().trigger_draft.number(0);
+                c.fields.other_player = self.model.edit().trigger_draft.condition_players.player(1);
                 if let Some(s) = self.model.edit().trigger_draft.choices[2].selected {
-                    c.fields.mOtherAttribute = s as u32;
+                    c.fields.other_attribute = s as u32;
                 }
-                c.fields.mUsesPlayerAttribute = self.model.edit().trigger_draft.compare_player_attribute;
+                c.fields.uses_player_attribute = self.model.edit().trigger_draft.compare_player_attribute;
             }
             DetailEvent::Load => {
                 let e = c.fields;
-                self.model.edit().trigger_draft.condition_players.set_player(0, e.mPlayer);
-                self.model.edit().trigger_draft.choices[0].select(e.mAttribute as usize);
-                self.model.edit().trigger_draft.choices[1].select(e.mOperator as usize);
-                self.model.edit().trigger_draft.set_number(0, &e.mAmount.to_string());
-                self.model.edit().trigger_draft.condition_players.set_player(1, e.mOtherPlayer);
-                self.model.edit().trigger_draft.choices[2].select(e.mOtherAttribute as usize);
-                self.model.edit().trigger_draft.set_comparison(e.mUsesPlayerAttribute);
+                self.model.edit().trigger_draft.condition_players.set_player(0, e.player);
+                self.model.edit().trigger_draft.choices[0].select(e.attribute as usize);
+                self.model.edit().trigger_draft.choices[1].select(e.operator as usize);
+                self.model.edit().trigger_draft.set_number(0, &e.amount.to_string());
+                self.model.edit().trigger_draft.condition_players.set_player(1, e.other_player);
+                self.model.edit().trigger_draft.choices[2].select(e.other_attribute as usize);
+                self.model.edit().trigger_draft.set_comparison(e.uses_player_attribute);
             }
             DetailEvent::Show => {
                 let first = ConditionChoice::new(attribute_names(c, sim_world), [167, 646, 292, 664]);
@@ -292,17 +292,17 @@ fn diplomacy<H: DetailHost + ?Sized>(
 ) {
     match slot {
         DetailEvent::Store => {
-            c.fields.mPlayer = model.edit().trigger_draft.condition_players.player(0);
-            c.fields.mOtherPlayer = model.edit().trigger_draft.condition_players.player(1);
+            c.fields.player = model.edit().trigger_draft.condition_players.player(0);
+            c.fields.other_player = model.edit().trigger_draft.condition_players.player(1);
             if let Some(s) = model.edit().trigger_draft.choices[0].selected {
-                c.fields.mDiplomacy = s as u32;
+                c.fields.diplomacy = s as u32;
             }
         }
         DetailEvent::Load => {
             let e = c.fields;
-            model.edit().trigger_draft.condition_players.set_player(0, e.mPlayer);
-            model.edit().trigger_draft.condition_players.set_player(1, e.mOtherPlayer);
-            model.edit().trigger_draft.choices[0].select(e.mDiplomacy as usize);
+            model.edit().trigger_draft.condition_players.set_player(0, e.player);
+            model.edit().trigger_draft.condition_players.set_player(1, e.other_player);
+            model.edit().trigger_draft.choices[0].select(e.diplomacy as usize);
         }
         DetailEvent::Show => {
             let choice = ConditionChoice::new(
@@ -325,32 +325,32 @@ fn game<H: DetailHost + ?Sized>(
     match slot {
         DetailEvent::Store => {
             let [difficulty, elapsed, hour] = model.edit().trigger_draft.condition_checks;
-            c.fields.mUsesDifficulty = difficulty;
+            c.fields.uses_difficulty = difficulty;
             if let Some(s) = model.edit().trigger_draft.choices[0].selected {
-                c.fields.mDifficulty = s as u32;
+                c.fields.difficulty = s as u32;
             }
-            c.fields.mUsesElapsedTime = elapsed;
+            c.fields.uses_elapsed_time = elapsed;
             {
                 let model = model.edit();
-                c.fields.mMinTime = model.trigger_draft.number(0);
-                c.fields.mMaxTime = model.trigger_draft.number(1);
+                c.fields.min_time = model.trigger_draft.number(0);
+                c.fields.max_time = model.trigger_draft.number(1);
             }
             // a typed minimum above the maximum raises the maximum
-            if c.fields.mMinTime > c.fields.mMaxTime {
-                c.fields.mMaxTime = c.fields.mMinTime;
+            if c.fields.min_time > c.fields.max_time {
+                c.fields.max_time = c.fields.min_time;
             }
-            c.fields.mUsesHour = hour;
-            c.fields.mHour = model.edit().trigger_draft.hour.value() as u32;
+            c.fields.uses_hour = hour;
+            c.fields.hour = model.edit().trigger_draft.hour.value() as u32;
         }
         DetailEvent::Load => {
             let e = c.fields;
-            model.edit().trigger_draft.choices[0].select(e.mDifficulty as usize);
+            model.edit().trigger_draft.choices[0].select(e.difficulty as usize);
             {
                 let mut model = model.edit();
-                model.trigger_draft.condition_checks = [e.mUsesDifficulty, e.mUsesElapsedTime, e.mUsesHour];
-                model.trigger_draft.hour.set(e.mHour as i32);
-                model.trigger_draft.set_number(0, &e.mMinTime.to_string());
-                model.trigger_draft.set_number(1, &e.mMaxTime.to_string());
+                model.trigger_draft.condition_checks = [e.uses_difficulty, e.uses_elapsed_time, e.uses_hour];
+                model.trigger_draft.hour.set(e.hour as i32);
+                model.trigger_draft.set_number(0, &e.min_time.to_string());
+                model.trigger_draft.set_number(1, &e.max_time.to_string());
             }
             model.edit().trigger_draft.show_game_fields();
         }
@@ -377,16 +377,16 @@ fn trigger_attribute<H: DetailHost + ?Sized>(
     match slot {
         DetailEvent::Store => {
             if let Some(s) = model.edit().trigger_draft.condition_trigger.selected {
-                c.fields.mTrigger = s as u32;
+                c.fields.trigger = s as u32;
             }
             let [on, fired, _] = model.edit().trigger_draft.condition_checks;
-            c.fields.mIsTriggerOn = on;
-            c.fields.mHasTriggerFired = fired;
+            c.fields.is_trigger_on = on;
+            c.fields.has_trigger_fired = fired;
         }
         DetailEvent::Load => {
             let e = c.fields;
-            model.edit().trigger_draft.condition_trigger.select(e.mTrigger as usize);
-            model.edit().trigger_draft.condition_checks[..2].copy_from_slice(&[e.mIsTriggerOn, e.mHasTriggerFired]);
+            model.edit().trigger_draft.condition_trigger.select(e.trigger as usize);
+            model.edit().trigger_draft.condition_checks[..2].copy_from_slice(&[e.is_trigger_on, e.has_trigger_fired]);
         }
         DetailEvent::Show => {
             let names = c.names(NameList::Triggers, sim_world);
@@ -460,7 +460,7 @@ mod tests {
     fn condition_trigger_preserves_source_bytes_and_ignores_missing_rows() {
         let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
-        let mut f = EeScenarioConditionFields { mTrigger: 1, ..Default::default() };
+        let mut f = EeScenarioConditionFields { trigger: 1, ..Default::default() };
         types.model.edit().trigger_draft.condition_trigger.names = vec![b"<First>".to_vec(), vec![0xe9]].into();
         run(ConditionKind::TriggerAttribute, DetailEvent::Load, &mut f, &types, sim_world);
         {
@@ -472,7 +472,7 @@ mod tests {
             target.select(0);
         }
         run(ConditionKind::TriggerAttribute, DetailEvent::Store, &mut f, &types, sim_world);
-        assert_eq!(f.mTrigger, 0);
+        assert_eq!(f.trigger, 0);
     }
 
     #[test]
@@ -480,9 +480,9 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields {
-            mUsesDifficulty: true,
-            mUsesHour: true,
-            mHasTriggerFired: true,
+            uses_difficulty: true,
+            uses_hour: true,
+            has_trigger_fired: true,
             ..Default::default()
         };
         run(ConditionKind::GameAttribute, DetailEvent::Load, &mut f, &types, sim_world);
@@ -491,16 +491,16 @@ mod tests {
         assert!(!captions.items[1].visible && !captions.items[2].visible && captions.items[3].visible);
         run(ConditionKind::TriggerAttribute, DetailEvent::Load, &mut f, &types, sim_world);
         assert_eq!(types.model.edit().trigger_draft.condition_checks, [false, true, true]);
-        f.mHasTriggerFired = false;
+        f.has_trigger_fired = false;
         run(ConditionKind::TriggerAttribute, DetailEvent::Store, &mut f, &types, sim_world);
-        assert!(!f.mIsTriggerOn && f.mHasTriggerFired);
+        assert!(!f.is_trigger_on && f.has_trigger_fired);
     }
 
     #[test]
     fn game_hour_drag_and_page_preserve_thumb_and_clamp_edges() {
         let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
-        let mut f = EeScenarioConditionFields { mHour: 14, ..Default::default() };
+        let mut f = EeScenarioConditionFields { hour: 14, ..Default::default() };
         run(ConditionKind::GameAttribute, DetailEvent::Load, &mut f, &types, sim_world);
         {
             let mut m = types.model.edit();
@@ -521,7 +521,7 @@ mod tests {
             assert_eq!(hour.value(), 23);
         }
         run(ConditionKind::GameAttribute, DetailEvent::Store, &mut f, &types, sim_world);
-        assert_eq!(f.mHour, 23);
+        assert_eq!(f.hour, 23);
     }
 
     #[test]
@@ -534,8 +534,8 @@ mod tests {
         types.model.edit().trigger_draft.choices[0].selected = Some(2);
         types.model.edit().trigger_draft.condition_numbers = ["7".into(), "3".into()];
         run(ConditionKind::GameAttribute, DetailEvent::Store, &mut f, &types, sim_world);
-        assert!(f.mUsesDifficulty && f.mUsesElapsedTime && f.mUsesHour);
-        assert_eq!((f.mDifficulty, f.mMinTime, f.mMaxTime, f.mHour), (2, 7, 7, 9));
+        assert!(f.uses_difficulty && f.uses_elapsed_time && f.uses_hour);
+        assert_eq!((f.difficulty, f.min_time, f.max_time, f.hour), (2, 7, 7, 9));
     }
 
     #[test]
@@ -553,9 +553,9 @@ mod tests {
         types.model.edit().trigger_draft.condition_players.count = Some(2);
         types.model.edit().trigger_draft.condition_players.set_player(0, 3);
         run(ConditionKind::PlayerTechnology, DetailEvent::Store, &mut f, &types, sim_world);
-        assert_eq!((f.mPlayer, f.mTechnology), (3, 102));
+        assert_eq!((f.player, f.technology), (3, 102));
         // a technology not in the list loads as the first line
-        f.mTechnology = 5;
+        f.technology = 5;
         run(ConditionKind::PlayerTechnology, DetailEvent::Load, &mut f, &types, sim_world);
         assert_eq!(types.model.edit().trigger_draft.choices[0].selected, Some(0));
     }
@@ -586,7 +586,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
         types.model.edit().trigger_draft.condition_players.count = Some(2);
-        let mut f = EeScenarioConditionFields { mPlayer: 2, mOtherPlayer: 8, ..Default::default() };
+        let mut f = EeScenarioConditionFields { player: 2, other_player: 8, ..Default::default() };
         run(ConditionKind::PlayerDiplomacy, DetailEvent::Load, &mut f, &types, sim_world);
         {
             let mut m = types.model.edit();
@@ -597,22 +597,22 @@ mod tests {
             players.select(1, 7);
         }
         run(ConditionKind::PlayerDiplomacy, DetailEvent::Store, &mut f, &types, sim_world);
-        assert_eq!((f.mPlayer, f.mOtherPlayer), (7, 4));
+        assert_eq!((f.player, f.other_player), (7, 4));
     }
 
     #[test]
     fn player_attribute_load_and_store_follow_the_comparison_mode() {
         let sim_world = &mut ee_sim::World::new();
         let types = ConditionTypes::default();
-        let mut f = EeScenarioConditionFields { mUsesPlayerAttribute: true, ..Default::default() };
+        let mut f = EeScenarioConditionFields { uses_player_attribute: true, ..Default::default() };
         for compare in [true, false] {
-            f.mUsesPlayerAttribute = compare;
+            f.uses_player_attribute = compare;
             run(ConditionKind::PlayerAttribute, DetailEvent::Load, &mut f, &types, sim_world);
             assert_eq!(types.model.edit().trigger_draft.compare_player_attribute, compare);
             assert_eq!(types.model.edit().trigger_draft.choices[2].visible, compare);
-            f.mUsesPlayerAttribute = !compare;
+            f.uses_player_attribute = !compare;
             run(ConditionKind::PlayerAttribute, DetailEvent::Store, &mut f, &types, sim_world);
-            assert_eq!(f.mUsesPlayerAttribute, compare);
+            assert_eq!(f.uses_player_attribute, compare);
         }
     }
 
@@ -622,13 +622,13 @@ mod tests {
         let types = ConditionTypes::default();
         types.model.edit().trigger_draft.condition_players.count = Some(2);
         let mut attribute = EeScenarioConditionFields {
-            mPlayer: 7,
-            mOtherPlayer: 8,
-            mAttribute: 23,
-            mOperator: 3,
-            mAmount: 150,
-            mOtherAttribute: 40,
-            mUsesPlayerAttribute: true,
+            player: 7,
+            other_player: 8,
+            attribute: 23,
+            operator: 3,
+            amount: 150,
+            other_attribute: 40,
+            uses_player_attribute: true,
             ..Default::default()
         };
         run(ConditionKind::PlayerAttribute, DetailEvent::Show, &mut attribute, &types, sim_world);
@@ -646,12 +646,12 @@ mod tests {
             draft.set_number(0, "1234567");
         }
         run(ConditionKind::PlayerAttribute, DetailEvent::Store, &mut attribute, &types, sim_world);
-        assert_eq!((attribute.mAttribute, attribute.mOperator, attribute.mAmount), (15, 4, 123456));
-        assert!(!attribute.mUsesPlayerAttribute);
-        assert_eq!(attribute.mOtherAttribute, 40);
+        assert_eq!((attribute.attribute, attribute.operator, attribute.amount), (15, 4, 123456));
+        assert!(!attribute.uses_player_attribute);
+        assert_eq!(attribute.other_attribute, 40);
         run(ConditionKind::PlayerAttribute, DetailEvent::Hide, &mut attribute, &types, sim_world);
         let mut diplomacy =
-            EeScenarioConditionFields { mPlayer: 2, mOtherPlayer: 7, mDiplomacy: 1, ..Default::default() };
+            EeScenarioConditionFields { player: 2, other_player: 7, diplomacy: 1, ..Default::default() };
         run(ConditionKind::PlayerDiplomacy, DetailEvent::Show, &mut diplomacy, &types, sim_world);
         run(ConditionKind::PlayerDiplomacy, DetailEvent::Load, &mut diplomacy, &types, sim_world);
         {
@@ -664,7 +664,7 @@ mod tests {
             draft.choices[0].select(100);
         }
         run(ConditionKind::PlayerDiplomacy, DetailEvent::Store, &mut diplomacy, &types, sim_world);
-        assert_eq!((diplomacy.mPlayer, diplomacy.mOtherPlayer, diplomacy.mDiplomacy), (2, 7, 0));
+        assert_eq!((diplomacy.player, diplomacy.other_player, diplomacy.diplomacy), (2, 7, 0));
         run(ConditionKind::PlayerDiplomacy, DetailEvent::Hide, &mut diplomacy, &types, sim_world);
         run(ConditionKind::PlayerAttribute, DetailEvent::Show, &mut attribute, &types, sim_world);
         run(ConditionKind::PlayerAttribute, DetailEvent::Load, &mut attribute, &types, sim_world);

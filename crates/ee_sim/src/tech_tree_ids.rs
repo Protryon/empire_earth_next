@@ -179,13 +179,13 @@ pub enum EETechEffectKind {
 pub enum EETechPrerequisiteFlag {
     /// SetPrerequisite: an id 0..14 (an epoch root) (provisional name)
     kPrerequisiteEpoch = 1,
-    /// SetPrerequisite / Load: mData->mPrerequisite1 (provisional name)
+    /// SetPrerequisite / Load: data->mPrerequisite1 (provisional name)
     kPrerequisitePrerequisite1 = 2,
-    /// SetPrerequisite / Load: mData->mPrerequisite2 (provisional name)
+    /// SetPrerequisite / Load: data->mPrerequisite2 (provisional name)
     kPrerequisitePrerequisite2 = 4,
-    /// SetPrerequisite / Load: mData->mPrerequisite3 (provisional name)
+    /// SetPrerequisite / Load: data->mPrerequisite3 (provisional name)
     kPrerequisitePrerequisite3 = 8,
-    /// SetPrerequisite / Load: mData->mPrerequisite4 (provisional name)
+    /// SetPrerequisite / Load: data->mPrerequisite4 (provisional name)
     kPrerequisitePrerequisite4 = 0x10,
     /// every bit: SetPrerequisite makes the node available (provisional name) [= kPrerequisiteEpoch | kPrerequisitePrerequisite1 | kPrerequisitePrerequisite2 | kPrerequisitePrerequisite3 | kPrerequisitePrerequisite4]
     kPrerequisiteAll = 0x1f,

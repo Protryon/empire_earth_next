@@ -146,8 +146,8 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     let player = world.name_player(&mut owner);
     let mut insert = |id| {
         let mut u = Box::new(Unit::new(true));
-        u.rts.mUnitID = id;
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.unit_id = id;
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (key, handle) = world.units_mut().insert(u, false);
         let bucket = &mut owner.buckets[id as usize & 0x7f];
         bucket.first = Some(handle);
@@ -160,7 +160,7 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     let (main, handle) = insert(building);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(building, handle)], false);
     let f = &mut owner.computer_mut().unwrap().fields;
-    f.mLists = Some(Box::default());
+    f.lists = Some(Box::default());
     f.lists_mut().centers.extend([
         CpCenter { units: vec![resource, 999, resource], main: building, active: true },
         CpCenter { units: vec![], main: 999, active: true },
@@ -168,8 +168,8 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     ]);
     world.set_player(crate::ids::PlayerId::new(0).unwrap(), Box::new(Player::new()));
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), owner);
-    record.rts.mNumPlayers = 2;
-    record.rts.mPlayers[1] = Some(world.player_by_handle(player).unwrap().handle());
+    record.rts.num_players = 2;
+    record.rts.players[1] = Some(world.player_by_handle(player).unwrap().handle());
     crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&record).fixture_records());
     assert_eq!(restore_all(&mut world, player, (1, 1)), 3);
     let centers = &world.player_by_handle(player).unwrap().computer().unwrap().fields.lists().centers;

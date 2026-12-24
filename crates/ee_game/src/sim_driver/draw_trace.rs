@@ -98,10 +98,10 @@ mod tests {
         let mut other = ee_sim::World::new();
         world.trace_draws(Some(open(path.clone(), 600)));
         world.publish_clock();
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 600, ..Default::default() });
+        world.install_legacy_physics(EeUnitsPhysicsSaved { game_time: 600, ..Default::default() });
         world.draw();
         assert!(!path.exists());
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 601, ..Default::default() });
+        world.install_legacy_physics(EeUnitsPhysicsSaved { game_time: 601, ..Default::default() });
         other.draw();
         assert!(!path.exists());
         world.draw();

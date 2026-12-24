@@ -18,19 +18,19 @@ fn complex(world: &World, id: u32) -> Option<UnitId> {
         world.player(SavedUnitId::new(id).player()?)?.handle()
     };
     let part = crate::units::player_units::player_unit_in(world, player, id)?;
-    let key = part.unit.mComplexUnit?;
+    let key = part.unit.complex_unit?;
     world.units().get(key).map(|_| key)
 }
 
 fn generated(world: &World, id: u32) -> Option<&[AreaEffectHandle]> {
     let unit = world.units().get(complex(world, id)?)?;
-    Some(unit.complex.mAreaEffects.items())
+    Some(unit.complex.area_effects.items())
 }
 
 fn retain_refs(world: &mut World, refs: &[EeAreaEffectSavedRef], lost: &mut u64) -> Vec<AreaEffectHandle> {
     let mut items = Vec::with_capacity(refs.len());
     for r in refs {
-        let effect = usize::try_from(r.mIndex).ok().and_then(|index| generated(world, r.mOwner)?.get(index));
+        let effect = usize::try_from(r.index).ok().and_then(|index| generated(world, r.owner)?.get(index));
         if let Some(&effect) = effect {
             world.area_effects.effects.retain(effect);
             items.push(effect);
@@ -68,7 +68,7 @@ impl AreaRestore {
                 continue;
             };
             let (areas, units) = world.effects_and_units();
-            let items = units.get(key).unwrap().complex.mAreaEffects.items();
+            let items = units.get(key).unwrap().complex.area_effects.items();
             if items.len() != saved.own.len() {
                 self.lost += 1;
                 continue;
@@ -76,11 +76,11 @@ impl AreaRestore {
             for (&effect, own) in items.iter().zip(&saved.own) {
                 areas.effects.update(effect, |record| {
                     let f = &mut record.fields;
-                    f.mLocation.x = own.mX;
-                    f.mLocation.y = own.mY;
-                    if f.mKind == Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings) && own.mIsMorale {
-                        f.mDirty = own.mDirty;
-                        f.mCount = own.mCount;
+                    f.location.x = own.x;
+                    f.location.y = own.y;
+                    if f.kind == Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings) && own.is_morale {
+                        f.dirty = own.dirty;
+                        f.count = own.count;
                     }
                 });
             }
@@ -116,14 +116,14 @@ impl AreaRestore {
                 Phase::Replace(index, key) => {
                     self.phase = Phase::Affecting(index + 1);
                     let Some(unit) = world.units_mut().get_mut(key) else { continue };
-                    unit.complex.mAffectingAreaEffects.clear();
+                    unit.complex.affecting_area_effects.clear();
                     let items = retain_refs(world, &self.state.units[index].affecting, &mut self.lost);
                     world
                         .units_mut()
                         .get_mut(key)
                         .expect("validated effect owner")
                         .complex
-                        .mAffectingAreaEffects
+                        .affecting_area_effects
                         .items = items;
                 }
                 Phase::Active => {

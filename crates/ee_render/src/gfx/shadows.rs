@@ -31,11 +31,11 @@ const SHADOW_FADE: f32 = 0.1;
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxShadow {
     pub texture: EeGfxTexture,
-    /// `mLocation`
+    /// `location`
     pub location: Ge3DPoint,
-    /// `mScale` (drawn when positive)
+    /// `scale` (drawn when positive)
     pub scale: f32,
-    /// `mOpacity`
+    /// `opacity`
     pub opacity: f32,
 }
 
@@ -43,23 +43,23 @@ pub struct EeGfxShadow {
 /// scale).
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxUnitShadow {
-    /// `mTransformation`
+    /// `transformation`
     pub transformation: GeTransformation,
     /// `mSource->mShadowModel` (null: the shared quad)
     pub model: EeGfxModel,
     /// `mSource->mShadowTexture`
     pub texture: EeGfxTexture,
-    /// `mCategory`
+    /// `category`
     pub category: EEUnitCategory,
-    /// `mShadowScale` (drawn when positive)
+    /// `shadow_scale` (drawn when positive)
     pub shadow_scale: f32,
     /// `mGroundZ`
     pub ground_z: f32,
-    /// `mScale`
+    /// `scale`
     pub scale: f32,
     /// `gUnitClassTable[mUnitClassIndex]->GetScale()`
     pub class_scale: f32,
-    /// `mOpacity`
+    /// `opacity`
     pub opacity: f32,
 }
 

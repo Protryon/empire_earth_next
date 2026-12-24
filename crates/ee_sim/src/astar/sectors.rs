@@ -14,7 +14,7 @@ pub struct EeSectorSizes {
     pub region_size: i32,
 }
 
-/// A sector's tile rectangle and its grid position (`EEAIPathSector::mBounds`, `mCenter`).
+/// A sector's tile rectangle and its grid position (`EEAIPathSector::mBounds`, `center`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeSectorRect {
     pub top: i32,

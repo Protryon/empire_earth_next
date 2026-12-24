@@ -39,7 +39,7 @@ impl Rules {
         // Native population setup passes the total to the signed limit API.
         // Catalog indices depend on the supplied game data. In particular
         // the start epoch can be the random-epoch sentinel past the end.
-        if self.options.is_some_and(|o| o.mUnitLimit > i32::MAX as u32)
+        if self.options.is_some_and(|o| o.unit_limit > i32::MAX as u32)
             || self.population.is_some_and(|p| p.player_limit < 0)
         {
             return Err("invalid match population limit");
@@ -57,7 +57,7 @@ impl Rules {
         let mut flags = if self.population.is_some() { POPULATION } else { 0 };
         if let Some(options) = self.options {
             flags |= OPTIONS;
-            if options.mLockDifficulty {
+            if options.lock_difficulty {
                 flags |= LOCK_DIFFICULTY;
             }
         } else if self.variant != 0 {
@@ -66,32 +66,32 @@ impl Rules {
         let mut out = vec![flags];
         if let Some(o) = self.options {
             for value in [
-                o.mGameSpeed,
-                o.mLoadType,
-                o.mMapSize,
-                o.mEpochStart as u32,
-                o.mEpochEnd as u32,
-                o.mVariant,
-                o.mResources,
-                o.mUnitLimit,
-                o.mWondersForVictory,
-                o.mDifficulty,
-                o.mCampaignChecksum,
+                o.game_speed,
+                o.load_type,
+                o.map_size,
+                o.epoch_start as u32,
+                o.epoch_end as u32,
+                o.variant,
+                o.resources,
+                o.unit_limit,
+                o.wonders_for_victory,
+                o.difficulty,
+                o.campaign_checksum,
             ] {
                 out.extend(value.to_le_bytes());
             }
             out.extend(
                 [
-                    o.mVictory,
-                    o.mLockTeams,
-                    o.mLockSpeed,
-                    o.mRevealMap,
-                    o.mCheatCodes,
-                    o.mRecordGames,
-                    o.mAllowCustomCivs,
-                    o.mB407,
-                    o.mIsMultiplayer,
-                    o.mIsScenarioGame,
+                    o.victory,
+                    o.lock_teams,
+                    o.lock_speed,
+                    o.reveal_map,
+                    o.cheat_codes,
+                    o.record_games,
+                    o.allow_custom_civs,
+                    o.b407,
+                    o.is_multiplayer,
+                    o.is_scenario_game,
                 ]
                 .map(u8::from),
             );
@@ -119,28 +119,28 @@ impl Rules {
         }
         let options = if flags & OPTIONS != 0 {
             Some(EeAppOptionsFields {
-                mGameSpeed: input.number()?,
-                mLoadType: input.number()?,
-                mMapSize: input.number()?,
-                mEpochStart: input.number()? as i32,
-                mEpochEnd: input.number()? as i32,
-                mVariant: input.number()?,
-                mResources: input.number()?,
-                mUnitLimit: input.number()?,
-                mWondersForVictory: input.number()?,
-                mDifficulty: input.number()?,
-                mCampaignChecksum: input.number()?,
-                mVictory: input.flag()?,
-                mLockTeams: input.flag()?,
-                mLockSpeed: input.flag()?,
-                mLockDifficulty: flags & LOCK_DIFFICULTY != 0,
-                mRevealMap: input.flag()?,
-                mCheatCodes: input.flag()?,
-                mRecordGames: input.flag()?,
-                mAllowCustomCivs: input.flag()?,
-                mB407: input.flag()?,
-                mIsMultiplayer: input.flag()?,
-                mIsScenarioGame: input.flag()?,
+                game_speed: input.number()?,
+                load_type: input.number()?,
+                map_size: input.number()?,
+                epoch_start: input.number()? as i32,
+                epoch_end: input.number()? as i32,
+                variant: input.number()?,
+                resources: input.number()?,
+                unit_limit: input.number()?,
+                wonders_for_victory: input.number()?,
+                difficulty: input.number()?,
+                campaign_checksum: input.number()?,
+                victory: input.flag()?,
+                lock_teams: input.flag()?,
+                lock_speed: input.flag()?,
+                lock_difficulty: flags & LOCK_DIFFICULTY != 0,
+                reveal_map: input.flag()?,
+                cheat_codes: input.flag()?,
+                record_games: input.flag()?,
+                allow_custom_civs: input.flag()?,
+                b407: input.flag()?,
+                is_multiplayer: input.flag()?,
+                is_scenario_game: input.flag()?,
             })
         } else {
             None
@@ -152,7 +152,7 @@ impl Rules {
             }
             id
         } else {
-            options.map_or(0, |o| o.mVariant)
+            options.map_or(0, |o| o.variant)
         };
         let population = if flags & POPULATION != 0 {
             Some(PopulationRules {

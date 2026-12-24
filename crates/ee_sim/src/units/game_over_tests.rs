@@ -22,13 +22,13 @@ fn game() -> World {
     data.rules.game_options.defeat_without_recovery = false;
     let index = ee_data::world_constants::EEWorldConstant::kWorldWonderVictoryTime as usize;
     data.world_entries.resize(index + 1, Default::default());
-    data.world_entries[index].mLongValue = 30;
+    data.world_entries[index].long_value = 30;
     world.install_data(data.into());
     for slot in 1..=2 {
         let mut p = Box::new(Player::new());
-        p.rts.mPlayerID = slot;
-        p.kind.mKind = if slot == 1 { EeUnitsPlayerKindTag::Human } else { EeUnitsPlayerKindTag::Computer };
-        p.saved.mEndOfGameCount = 3;
+        p.rts.player_id = slot;
+        p.kind.kind = if slot == 1 { EeUnitsPlayerKindTag::Human } else { EeUnitsPlayerKindTag::Computer };
+        p.saved.end_of_game_count = 3;
         world.set_player(PlayerId::from_index(slot as usize).unwrap(), p);
         teams_ffi::set_team_in(&mut world, slot as usize - 1, &[slot]);
     }
@@ -57,22 +57,22 @@ fn resignation_publishes_departure_before_result_and_ignores_an_observer() {
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld};
     let mut world = game();
     let mut header = FakeWorld::default();
-    header.rts.mNumPlayers = 3;
-    header.fields.mCurrentPlayer = 1;
-    header.options.mIsScenarioGame = true;
+    header.rts.num_players = 3;
+    header.fields.current_player = 1;
+    header.options.is_scenario_game = true;
     let player = seat(&mut world, 2);
-    player.rts.mSlot = 7;
+    player.rts.slot = 7;
     let sender = player.handle();
-    header.rts.mPlayers[2] = Some(sender);
+    header.rts.players[2] = Some(sender);
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let pending = AcceptedResignation { slot: 7 }.begin(&mut world).unwrap();
     assert_eq!(pending.departed, Some((2, sender)));
     assert_eq!(teams_ffi::all_in(&world), &[vec![1]]);
     let p = seat(&mut world, 2);
-    assert!(p.rts.mObserverMode && !p.rts.mSeesAll);
-    assert_eq!(p.saved.mGameResult, 0);
+    assert!(p.rts.observer_mode && !p.rts.sees_all);
+    assert_eq!(p.saved.game_result, 0);
     pending.finish_offline(&mut world);
-    assert_eq!(seat(&mut world, 2).saved.mGameResult, 2);
+    assert_eq!(seat(&mut world, 2).saved.game_result, 2);
     assert!(AcceptedResignation { slot: 7 }.begin(&mut world).is_none());
 }
 
@@ -80,17 +80,17 @@ fn resignation_publishes_departure_before_result_and_ignores_an_observer() {
 fn standalone_resignation_keeps_the_network_slot_and_respects_the_defeat_guard() {
     use crate::netmsg::bodies::AcceptedResignation;
     let mut world = game();
-    seat(&mut world, 1).rts.mSlot = 8;
+    seat(&mut world, 1).rts.slot = 8;
     let settings = VictoryInput { local: PlayerId::new(1), ..input() };
     world.defeat_guard.configure(true);
     AcceptedResignation { slot: 8 }.apply_offline(&mut world, settings);
-    assert_eq!(seat(&mut world, 1).saved.mGameResult, 0);
+    assert_eq!(seat(&mut world, 1).saved.game_result, 0);
     assert_eq!(teams_ffi::count_in(&world), 2);
     world.defeat_guard.configure(false);
     AcceptedResignation { slot: 8 }.apply_offline(&mut world, settings);
     let p = seat(&mut world, 1);
-    assert!(p.rts.mObserverMode && p.rts.mSeesAll);
-    assert_eq!((p.saved.mGameResult, p.rts.mSlot, p.statistics.mEndTime), (2, 8, 42_000));
+    assert!(p.rts.observer_mode && p.rts.sees_all);
+    assert_eq!((p.saved.game_result, p.rts.slot, p.statistics.end_time), (2, 8, 42_000));
     assert_eq!(teams_ffi::all_in(&world), &[vec![2]]);
 }
 
@@ -98,50 +98,50 @@ fn standalone_resignation_keeps_the_network_slot_and_respects_the_defeat_guard()
 fn defeat_precedes_chat_then_result_then_last_team_victory() {
     let mut a = game();
     let mut b = game();
-    seat(&mut a, 2).saved.mEndOfGameCount = 0;
+    seat(&mut a, 2).saved.end_of_game_count = 0;
     let mut check = VictoryCheck::new(VictoryInput { scenario: true, ..input() });
     assert!(matches!(check.advance(&mut a), VictoryEvent::Departed { slot: 2, .. }));
     assert_eq!(teams_ffi::all_in(&a), &[vec![1]]);
     let p = seat(&mut a, 2);
-    assert!(p.rts.mObserverMode && !p.rts.mSeesAll);
-    assert_eq!(p.statistics.mEndTime, 42_000);
+    assert!(p.rts.observer_mode && !p.rts.sees_all);
+    assert_eq!(p.statistics.end_time, 42_000);
     assert_eq!(finish(&mut VictoryCheck::new(input()), &mut b), (0, vec![]));
     assert_eq!(teams_ffi::count_in(&b), 2);
-    assert!(!seat(&mut b, 2).rts.mObserverMode);
+    assert!(!seat(&mut b, 2).rts.observer_mode);
     assert!(matches!(check.advance(&mut a), VictoryEvent::Announcement { slot: 2, .. }));
-    assert_eq!(seat(&mut a, 2).saved.mGameResult, 0);
+    assert_eq!(seat(&mut a, 2).saved.game_result, 0);
     assert!(matches!(check.advance(&mut a), VictoryEvent::Departed { slot: 1, .. }));
-    assert_eq!(seat(&mut a, 2).saved.mGameResult, 2);
-    assert!(seat(&mut a, 1).rts.mSeesAll);
+    assert_eq!(seat(&mut a, 2).saved.game_result, 2);
+    assert!(seat(&mut a, 1).rts.sees_all);
     assert!(matches!(check.advance(&mut a), VictoryEvent::Announcement { slot: 1, .. }));
     assert!(matches!(check.advance(&mut a), VictoryEvent::Complete(2)));
-    assert_eq!(seat(&mut a, 1).saved.mGameResult, 1);
+    assert_eq!(seat(&mut a, 1).saved.game_result, 1);
 }
 
 #[test]
 fn alone_and_victory_disabled_follow_different_paths() {
     let mut world = game();
-    seat(&mut world, 1).saved.mEndOfGameCount = 0;
+    seat(&mut world, 1).saved.end_of_game_count = 0;
     for settings in [VictoryInput { cinematic: true, ..input() }, VictoryInput { enabled: false, ..input() }] {
         assert_eq!(finish(&mut VictoryCheck::new(settings), &mut world), (0, vec![]));
     }
-    seat(&mut world, 1).kind.mKind = EeUnitsPlayerKindTag::Computer;
-    seat(&mut world, 1).saved.mEndOfGameCount = 1;
+    seat(&mut world, 1).kind.kind = EeUnitsPlayerKindTag::Computer;
+    seat(&mut world, 1).saved.end_of_game_count = 1;
     assert_eq!(finish(&mut VictoryCheck::new(input()), &mut world), (1, vec![1, 2]));
-    assert_eq!(seat(&mut world, 2).saved.mGameResult, 1);
+    assert_eq!(seat(&mut world, 2).saved.game_result, 1);
 }
 
 #[test]
 fn computer_match_uses_team_victory_and_allows_local_defeat() {
     let mut world = game();
-    seat(&mut world, 1).kind.mKind = EeUnitsPlayerKindTag::Computer;
+    seat(&mut world, 1).kind.kind = EeUnitsPlayerKindTag::Computer;
     world.defeat_guard.computer_match = true;
     let settings = VictoryInput { local: PlayerId::new(1), ..input() };
     assert_eq!(finish(&mut VictoryCheck::new(settings), &mut world), (0, vec![]));
-    seat(&mut world, 1).saved.mEndOfGameCount = 0;
+    seat(&mut world, 1).saved.end_of_game_count = 0;
     assert_eq!(finish(&mut VictoryCheck::new(settings), &mut world), (2, vec![1, 2]));
-    assert_eq!(seat(&mut world, 1).saved.mGameResult, 2);
-    assert_eq!(seat(&mut world, 2).saved.mGameResult, 1);
+    assert_eq!(seat(&mut world, 1).saved.game_result, 2);
+    assert_eq!(seat(&mut world, 2).saved.game_result, 1);
     world.defeat_guard.begin_report(&Default::default());
     assert!(!world.defeat_guard.computer_match);
 }
@@ -150,11 +150,11 @@ fn computer_match_uses_team_victory_and_allows_local_defeat() {
 fn local_defeat_guard_preserves_the_seat_and_the_result() {
     let mut world = game();
     world.defeat_guard.configure(true);
-    seat(&mut world, 1).saved.mEndOfGameCount = 0;
+    seat(&mut world, 1).saved.end_of_game_count = 0;
     let settings = VictoryInput { local: PlayerId::new(1), ..input() };
     assert_eq!(finish(&mut VictoryCheck::new(settings), &mut world), (0, vec![]));
     assert_eq!(world.defeat_guard.hits(), 2);
-    assert_eq!(seat(&mut world, 1).saved.mGameResult, 0);
+    assert_eq!(seat(&mut world, 1).saved.game_result, 0);
     assert_eq!(teams_ffi::count_in(&world), 2);
 }
 
@@ -162,16 +162,16 @@ fn local_defeat_guard_preserves_the_seat_and_the_result() {
 fn a_wonder_win_precedes_individual_defeats() {
     let mut world = game();
     let mut wonder = Box::new(Unit::new(true));
-    wonder.complex.mCloaked = 12_000;
+    wonder.complex.cloaked = 12_000;
     let (_, handle) = world.units_mut().insert(wonder, false);
     let winner = seat(&mut world, 2);
     winner.lists.get_or_insert_with(Default::default).wonders.push(handle);
-    winner.saved.mEndOfGameCount = 0;
+    winner.saved.end_of_game_count = 0;
     assert_eq!(wonder_countdowns(&world, 1, 41_999), [(1, 2, 1)]);
     let mut check = VictoryCheck::new(VictoryInput { wonders: 1, ..input() });
     assert_eq!(finish(&mut check, &mut world), (2, vec![2, 1]));
-    assert_eq!(seat(&mut world, 2).saved.mGameResult, 1);
-    assert_eq!(seat(&mut world, 1).saved.mGameResult, 2);
+    assert_eq!(seat(&mut world, 2).saved.game_result, 1);
+    assert_eq!(seat(&mut world, 1).saved.game_result, 2);
 }
 
 #[test]
@@ -179,27 +179,27 @@ fn recovery_requires_a_vital_non_fishing_unit_or_a_finished_training_site() {
     let mut world = game();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mUnitType = 0x23;
-    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
-    class.fields.mIsVital = true;
+    class.fields.unit_type = 0x23;
+    class.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
+    class.fields.is_vital = true;
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.unit.mHitPoints = 1;
-    unit.unit.mUnitClass = Some(class_id);
-    unit.complex.mIsBuilt = false;
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.hit_points = 1;
+    unit.unit.unit_class = Some(class_id);
+    unit.complex.is_built = false;
     let (id, handle) = world.units_mut().insert(unit, true);
-    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-    seat(&mut world, 1).objects.mFirstUnit = Some(handle);
+    world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
+    seat(&mut world, 1).objects.first_unit = Some(handle);
     let recover = |w: &World| can_recover(w, player(w, 1).unwrap());
     assert!(!recover(&world));
-    world.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true;
+    world.units_mut().get_mut(id).unwrap().complex.is_built = true;
     assert!(recover(&world));
-    world.unit_classes_mut().get_mut(class_id).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen;
+    world.unit_classes_mut().get_mut(class_id).unwrap().fields.category = EEUnitCategory::kUnitCategoryNavalCitizen;
     assert!(!recover(&world));
-    world.unit_classes_mut().get_mut(class_id).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
+    world.unit_classes_mut().get_mut(class_id).unwrap().fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
     assert!(recover(&world));
-    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    world.units_mut().get_mut(id).unwrap().unit.hit_points = 0;
     assert!(!recover(&world));
     let mut data = world.data.as_ref().clone();
     data.rules.game_options.defeat_without_recovery = true;
@@ -210,7 +210,7 @@ fn recovery_requires_a_vital_non_fishing_unit_or_a_finished_training_site() {
     assert_eq!(finish(&mut VictoryCheck::new(input()), &mut world), (2, vec![1, 2]));
     assert_eq!(teams_ffi::all_in(&world), &[Vec::<u32>::new()]);
     for slot in [1, 2] {
-        assert_eq!(seat(&mut world, slot).saved.mGameResult, LOST as u32);
+        assert_eq!(seat(&mut world, slot).saved.game_result, LOST as u32);
     }
 }
 
@@ -225,19 +225,19 @@ fn recovery_uses_the_citizen_price_without_spending_the_players_resources() {
     let epoch = tech.tree_fields(tree).epochs()[0];
     let node = tech.new_node(false);
     let data = tech.new_data();
-    tech.fields_mut(node).mTree = Some(tree);
-    tech.fields_mut(node).mData = Some(data);
+    tech.fields_mut(node).tree = Some(tree);
+    tech.fields_mut(node).data = Some(data);
     let row = tech.data_mut(data).unwrap();
-    row.fields.mID = crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
-    row.fields.mCosts = [0, 0, 0, 15, 0, 0, 0];
+    row.fields.id = crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    row.fields.costs = [0, 0, 0, 15, 0, 0, 0];
     tech.index_database_node(epoch, 0, node);
     let p = seat(&mut world, 1);
-    p.objects.mTechnologies = Some(tree);
-    p.saved.mResourceCaps[3] = 14;
+    p.objects.technologies = Some(tree);
+    p.saved.resource_caps[3] = 14;
     assert!(!can_train(&world, player(&world, 1).unwrap()));
-    seat(&mut world, 1).saved.mResourceCaps[3] = 15;
+    seat(&mut world, 1).saved.resource_caps[3] = 15;
     assert!(can_train(&world, player(&world, 1).unwrap()));
-    assert_eq!(seat(&mut world, 1).saved.mResourceCaps[3], 15);
+    assert_eq!(seat(&mut world, 1).saved.resource_caps[3], 15);
 }
 
 #[test]
@@ -260,23 +260,23 @@ fn a_new_scenario_result_starts_one_final_sweep_before_team_clear_and_pause() {
     let mut world = game();
     let manager = world.scenario_mut().new_manager();
     let before = BeforeScenario::read(&world, manager, false);
-    world.scenario_mut().manager_mut(manager).unwrap().fields.mGameResult = 1;
+    world.scenario_mut().manager_mut(manager).unwrap().fields.game_result = 1;
     // An observer retains its individual result, even on a team victory.
-    seat(&mut world, 2).saved.mGameResult = 2;
-    seat(&mut world, 2).rts.mObserverMode = true;
+    seat(&mut world, 2).saved.game_result = 2;
+    seat(&mut world, 2).rts.observer_mode = true;
     let mut check = before.after(manager, input());
     assert!(matches!(check.advance(&mut world), VictoryEvent::BeginEnd));
     assert!(matches!(check.advance(&mut world), VictoryEvent::Departed { slot: 1, .. }));
     assert!(matches!(check.advance(&mut world), VictoryEvent::Announcement { slot: 1, .. }));
     assert!(matches!(check.advance(&mut world), VictoryEvent::LocalResult));
-    assert_eq!(seat(&mut world, 1).saved.mGameResult, 1);
-    assert_eq!(seat(&mut world, 2).saved.mGameResult, 2);
+    assert_eq!(seat(&mut world, 1).saved.game_result, 1);
+    assert_eq!(seat(&mut world, 2).saved.game_result, 2);
     assert_eq!(teams_ffi::all_in(&world), &[vec![2]]);
     assert!(matches!(check.advance(&mut world), VictoryEvent::PauseServer));
     assert_eq!(teams_ffi::count_in(&world), 0);
-    assert!(!world.saved_physics().mGameOver);
+    assert!(!world.saved_physics().game_over);
     assert!(matches!(check.advance(&mut world), VictoryEvent::Complete(1)));
-    assert!(world.saved_physics().mGameOver);
+    assert!(world.saved_physics().game_over);
     let mut repeated = BeforeScenario::read(&world, manager, false).after(manager, input());
     assert!(matches!(repeated.advance(&mut world), VictoryEvent::Complete(1)));
 }
@@ -286,14 +286,14 @@ fn a_cinematic_hides_the_result_until_it_ends() {
     let mut world = game();
     let manager = world.scenario_mut().new_manager();
     let before = BeforeScenario::read(&world, manager, false);
-    world.scenario_mut().manager_mut(manager).unwrap().fields.mGameResult = 2;
+    world.scenario_mut().manager_mut(manager).unwrap().fields.game_result = 2;
     let mut hidden = before.after(manager, VictoryInput { cinematic: true, ..input() });
     assert_eq!(finish(&mut hidden, &mut world), (0, vec![]));
-    assert!(!world.saved_physics().mGameOver);
+    assert!(!world.saved_physics().game_over);
     let mut exposed = BeforeScenario::read(&world, manager, true).after(manager, input());
     assert_eq!(finish(&mut exposed, &mut world), (2, vec![1, 2]));
-    assert_eq!(seat(&mut world, 1).saved.mGameResult, 2);
-    assert!(world.saved_physics().mGameOver);
+    assert_eq!(seat(&mut world, 1).saved.game_result, 2);
+    assert!(world.saved_physics().game_over);
 }
 
 #[test]
@@ -303,7 +303,7 @@ fn a_replaced_manager_receives_the_result_after_the_last_winner_announcement() {
     let before = BeforeScenario::read(&world, old, false);
     world.scenario_mut().remove_manager(old);
     let manager = world.scenario_mut().new_manager();
-    seat(&mut world, 2).saved.mEndOfGameCount = 0;
+    seat(&mut world, 2).saved.end_of_game_count = 0;
     let mut check = before.after(manager, input());
     for slot in [2, 1] {
         assert!(matches!(check.advance(&mut world), VictoryEvent::Departed {slot: n, ..} if n == slot));
@@ -313,7 +313,7 @@ fn a_replaced_manager_receives_the_result_after_the_last_winner_announcement() {
     assert!(matches!(check.advance(&mut world), VictoryEvent::BeginEnd));
     assert_eq!(scenario_result(&world, manager), 2);
     assert_eq!(finish(&mut check, &mut world), (2, vec![]));
-    assert!(world.saved_physics().mGameOver);
+    assert!(world.saved_physics().game_over);
 }
 
 #[test]
@@ -323,30 +323,30 @@ fn a_forced_finish_bypasses_the_cinematic_and_leaves_the_scenario_result_alone()
     let mut check = VictoryCheck::forced(VictoryInput { cinematic: true, ..input() }, false);
     assert_eq!(finish(&mut check, &mut world), (2, vec![1, 2]));
     assert_eq!(scenario_result(&world, manager), 0);
-    assert!(world.saved_physics().mGameOver);
+    assert!(world.saved_physics().game_over);
 }
 
 #[test]
 fn migration_only_loses_active_dropped_seats_and_releases_the_slot_after_chat() {
     let mut world = game();
-    seat(&mut world, 1).rts.mObserverMode = true;
+    seat(&mut world, 1).rts.observer_mode = true;
     assert!(Migration { seat: 1, slot: u8::MAX }.begin(&mut world).is_none());
-    assert_eq!(seat(&mut world, 1).rts.mSlot, u8::MAX);
-    assert_eq!(seat(&mut world, 1).saved.mGameResult, 0);
+    assert_eq!(seat(&mut world, 1).rts.slot, u8::MAX);
+    assert_eq!(seat(&mut world, 1).saved.game_result, 0);
     assert!(Migration { seat: 2, slot: 7 }.begin(&mut world).is_none());
     let loss = Migration { seat: 2, slot: u8::MAX }.begin(&mut world).unwrap();
     let handle = seat(&mut world, 2).as_handle();
     assert!(input().departure(2, LOST).record(&mut world, PlayerHandle::from_u64(handle).unwrap(), 2));
     let posted = loss.advance(&mut world).unwrap();
     let p = seat(&mut world, 2);
-    assert_eq!((p.rts.mSlot, p.saved.mGameResult), (7, 0));
+    assert_eq!((p.rts.slot, p.saved.game_result), (7, 0));
     assert!(matches!(
         world.take_outputs().unwrap().as_slice(),
         [crate::world::outputs::Output::ResultAnnouncement { won: false, .. }]
     ));
     assert!(posted.advance(&mut world).is_none());
     let p = seat(&mut world, 2);
-    assert_eq!((p.rts.mSlot, p.saved.mGameResult), (u8::MAX, 2));
+    assert_eq!((p.rts.slot, p.saved.game_result), (u8::MAX, 2));
     assert!(world.take_outputs().is_none());
 }
 
@@ -354,12 +354,12 @@ fn migration_only_loses_active_dropped_seats_and_releases_the_slot_after_chat() 
 fn migrated_local_seat_releases_its_slot_even_when_defeat_is_suppressed() {
     let mut world = game();
     world.defeat_guard.configure(true);
-    seat(&mut world, 1).rts.mSlot = 9;
+    seat(&mut world, 1).rts.slot = 9;
     let settings = VictoryInput { local: PlayerId::new(1), ..input() };
     Migration { seat: 1, slot: u8::MAX }.replay(&mut world, settings);
     let p = seat(&mut world, 1);
-    assert_eq!((p.rts.mSlot, p.saved.mGameResult), (u8::MAX, 0));
-    assert!(!p.rts.mObserverMode);
+    assert_eq!((p.rts.slot, p.saved.game_result), (u8::MAX, 0));
+    assert!(!p.rts.observer_mode);
     assert_eq!(teams_ffi::count_in(&world), 2);
     assert_eq!(world.defeat_guard.hits(), 2);
 }

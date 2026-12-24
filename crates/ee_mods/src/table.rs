@@ -74,8 +74,8 @@ pub struct ModTable {
 
 /// A field's name for a script, made from the layout's by one rule: leading underscores and the member prefix `m` go,
 /// a word starts at a capital after a lower-case letter or a digit and at the last capital of a run that a lower-case
-/// letter follows, and the words are lower case, joined by underscores (`mIronCost` -> `iron_cost`, `mNameID` ->
-/// `name_id`, `mCost2` -> `cost2`).
+/// letter follows, and the words are lower case, joined by underscores (`mIronCost` -> `iron_cost`, `name_id` ->
+/// `name_id`, `cost2` -> `cost2`).
 pub fn script_name(layout: &str) -> String {
     let plain = layout.trim_start_matches('_').as_bytes();
     let member = plain.len() >= 2 && plain[0] == b'm' && (plain[1].is_ascii_uppercase() || plain[1].is_ascii_digit());

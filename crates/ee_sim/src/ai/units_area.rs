@@ -417,7 +417,7 @@ mod tests {
         fn installed(land: u16) -> crate::World {
             let mut world = crate::World::new();
             let mut map = Box::new(crate::world::Map::new(1.));
-            map.rts.mSize = 8;
+            map.rts.size = 8;
             map.reserve_tiles(2);
             map.reset_grid(64);
             for x in [2, 6] {
@@ -458,7 +458,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.));
         let handle = world.name_map(&mut map);
-        map.rts.mSize = 2;
+        map.rts.size = 2;
         map.reserve_tiles(2);
         map.reset_grid(4);
         let mut terrain = EeAStarCmRecord::new();
@@ -508,7 +508,7 @@ mod tests {
     fn overlapping_shore_sites_obey_fog_stable_ties_and_the_requested_limit() {
         let (mut world, cm) = fixture(2);
         let mut map = Box::new(crate::world::Map::new(1.));
-        map.rts.mSize = 2;
+        map.rts.size = 2;
         map.reserve_tiles(4);
         map.reset_grid(4);
         for (x, y, terrain) in [(0, 0, 0), (0, 1, 10), (1, 0, 1), (1, 1, 1)] {

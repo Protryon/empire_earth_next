@@ -116,14 +116,14 @@ fn check_power_research(linked: &world_save::NativeSetup, source: &World) {
     let rules = &source.data().rules;
     for (state, _) in &linked.pending().players {
         let player = state.staged.player.player;
-        let purchased = state.civilization.mPurchasedUpgrades.as_slice();
-        let researched = |id| linked.technology(player, id).unwrap().mIsResearched;
+        let purchased = state.civilization.purchased_upgrades.as_slice();
+        let researched = |id| linked.technology(player, id).unwrap().is_researched;
         for power in [kCivPowerCrusaders, kCivPowerBundeswehr, kCivPowerConquistadors] {
             let id = power as i32;
             if !civ::has_power(rules, purchased, id) {
                 continue;
             }
-            let tech = source.tech().civ_tables().power(id).unwrap().mTechnology;
+            let tech = source.tech().civ_tables().power(id).unwrap().technology;
             assert!(researched(tech), "missing power technology {tech} for {player:?}");
             let Some(rule) = civ::find_power_rule(rules, id - kCivPowerFlamingArrows as i32) else { continue };
             for effect in &rule.effects {
@@ -207,12 +207,12 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             for (base, record) in &staged.units {
                 assert!(player.upgrades.contains_key(&base.class));
                 let class = source.class(base.class).unwrap();
-                assert_eq!(class.fields.mUnitType as usize, base.class.index());
+                assert_eq!(class.fields.unit_type as usize, base.class.index());
                 assert!(base.hit_fraction.is_finite());
                 assert_eq!(base.complex, record.is_some());
                 if let Some(record) = record {
                     assert!(record.scale.is_finite());
-                    assert_eq!(record.fields.mFormationSlot, 1);
+                    assert_eq!(record.fields.formation_slot, 1);
                     if record.action != 0 && record.action != u32::MAX {
                         assert!(
                             script::class_action(source, class, record.action as i32).is_some(),
@@ -285,10 +285,10 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         assert_eq!(setup.map().unwrap().size(), i64::from(side));
         let scenario = setup.scenario_round().unwrap();
         assert_eq!(scenario.victory.enabled, header.victory_enabled);
-        assert_eq!(scenario.victory.scenario, directory.options.mIsScenarioGame);
+        assert_eq!(scenario.victory.scenario, directory.options.is_scenario_game);
         assert_eq!(scenario.victory.local, Some(seats.local));
         assert_eq!(scenario.victory.wonders, header.wonders_to_win);
-        assert_eq!(scenario.difficulty, directory.options.mDifficulty as i32);
+        assert_eq!(scenario.difficulty, directory.options.difficulty as i32);
         assert_eq!((scenario.time_of_day, scenario.speed), (header.time_of_day, header.speed));
         assert!(setup.map().unwrap().unit_regions_ref().is_some());
         assert_eq!(setup.transport_counters()[7], u32::from_le_bytes(chunks.physics.last_chunk().copied().unwrap()));
@@ -297,13 +297,13 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             .players
             .iter()
             .skip(1)
-            .filter(|(state, _)| !state.staged.observer || state.saved.mGameResult != 0)
+            .filter(|(state, _)| !state.staged.observer || state.saved.game_result != 0)
             .count() as u32;
         let rules = setup.population_rules();
         assert_eq!(rules.player_limit, header.population_limit.checked_div(active).unwrap_or_default() as i32);
         assert_eq!(rules.wonders_to_win, header.wonders_to_win);
-        assert_eq!(rules.lobby_difficulty, directory.options.mDifficulty);
-        assert_eq!(rules.deathmatch, directory.options.mResources == 4 && !directory.options.mIsScenarioGame);
+        assert_eq!(rules.lobby_difficulty, directory.options.difficulty);
+        assert_eq!(rules.deathmatch, directory.options.resources == 4 && !directory.options.is_scenario_game);
         if !header.teams.is_empty()
             && header.teams.iter().flatten().all(|&slot| (slot as usize) < setup.pending().seats.count)
         {
@@ -316,13 +316,13 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             let id = input.player;
             let player = setup.player(id).unwrap();
             assert_eq!(player.player_id(), Some(id));
-            assert_eq!(player.rts.mSlot, if id == setup.pending().seats.local { 0xfe } else { 0xff });
+            assert_eq!(player.rts.slot, if id == setup.pending().seats.local { 0xfe } else { 0xff });
             assert_eq!(player.is_computer(), controller.is_some());
             if let Some(ai) = controller {
                 let cp = player.computer().unwrap();
-                assert_eq!(cp.fields.mSeed, i32::from(id.raw() % 10));
-                assert_eq!(cp.fields.mNextAttackTime, ai.fields.mNextAttackTime);
-                assert_eq!(cp.fields.mNextExpansionTime, ai.fields.mNextExpansionTime);
+                assert_eq!(cp.fields.seed, i32::from(id.raw() % 10));
+                assert_eq!(cp.fields.next_attack_time, ai.fields.next_attack_time);
+                assert_eq!(cp.fields.next_expansion_time, ai.fields.next_expansion_time);
                 assert_eq!(cp.fields.lists().history, ai.fields.lists().history);
                 assert_eq!(cp.objects.placement.as_ref().unwrap().town_tile(), ai.town);
                 let centers = &cp.fields.lists().centers;
@@ -333,18 +333,18 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     assert!(live.units.iter().copied().eq(saved.units.iter().copied().filter(|id| seen.insert(*id))));
                 }
             }
-            assert_eq!(player.rts.mNextUniqueID, input.next_unique_id);
-            assert_eq!(player.rts.mUnitCount, input.unit_count);
+            assert_eq!(player.rts.next_unique_id, input.next_unique_id);
+            assert_eq!(player.rts.unit_count, input.unit_count);
             assert!(setup.owner_order(id).iter().copied().eq(roster.players[id.index()].iter().map(|unit| unit.raw())));
             for (base, complex) in &state.staged.units {
                 let unit = setup.unit(base.id).unwrap();
-                assert_eq!(unit.rts.mPlayer, Some(id));
-                assert_eq!(unit.unit.mUnitClass, Some(base.class));
-                assert_eq!(unit.rts.mUnitID, base.id.raw());
-                assert_eq!(unit.unit.mHitPoints as u32, base.hit_fraction.to_bits());
-                assert_eq!(unit.unit.mResourceAmount, base.resource_amount);
+                assert_eq!(unit.rts.player, Some(id));
+                assert_eq!(unit.unit.unit_class, Some(base.class));
+                assert_eq!(unit.rts.unit_id, base.id.raw());
+                assert_eq!(unit.unit.hit_points as u32, base.hit_fraction.to_bits());
+                assert_eq!(unit.unit.resource_amount, base.resource_amount);
                 assert_eq!(unit.is_complex_alloc(), complex.is_some());
-                assert!(unit.rts.mInUnitStore);
+                assert!(unit.rts.in_unit_store);
                 if let Some(cx) = complex {
                     assert_eq!(unit.pending_load_refs.as_ref(), Some(&cx.refs));
                     assert_eq!(unit.physical_model.frame, cx.frame);
@@ -357,8 +357,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                         action => Some(action),
                     };
                     assert_eq!(setup.action(base.id), expected);
-                    assert_eq!(unit.complex.mCamouflageTimer, cx.fields.mCamouflageTimer);
-                    assert_eq!(unit.complex.mU32C, cx.fields.mU32C);
+                    assert_eq!(unit.complex.camouflage_timer, cx.fields.camouflage_timer);
+                    assert_eq!(unit.complex.u32c, cx.fields.u32c);
                     assert_eq!(unit.goal_queue_count(), cx.queues.len());
                     for (index, saved) in cx.queues.iter().enumerate() {
                         let queue = unit.owned_goal_queue(index).unwrap();
@@ -368,22 +368,22 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                     }
                 }
             }
-            assert_eq!(player.names.mName.bytes(), input.name);
+            assert_eq!(player.names.name.bytes(), input.name);
             assert_eq!(player.stats_store.as_ref(), &state.statistics);
-            assert_eq!(player.saved.mScenarioVariables, input.variables);
+            assert_eq!(player.saved.scenario_variables, input.variables);
             assert_eq!(player.civilization, state.civilization);
-            assert_eq!(player.names.mCivilizationFile.bytes_vec(), state.civilization_file);
-            assert_eq!(player.saved.mCivilizationChosen, state.saved.mCivilizationChosen);
-            assert_eq!(player.saved.mCivilizationLocked, state.saved.mCivilizationLocked);
-            assert_eq!(player.saved.mCivUpgradesPurchased, state.saved.mCivUpgradesPurchased);
-            assert_eq!(player.fields.mQueued, state.queued);
-            assert!(player.objects.mSelectedGroup.is_some());
-            assert!(player.objects.mActiveGroup.is_some());
+            assert_eq!(player.names.civilization_file.bytes_vec(), state.civilization_file);
+            assert_eq!(player.saved.civilization_chosen, state.saved.civilization_chosen);
+            assert_eq!(player.saved.civilization_locked, state.saved.civilization_locked);
+            assert_eq!(player.saved.civ_upgrades_purchased, state.saved.civ_upgrades_purchased);
+            assert_eq!(player.fields.queued, state.queued);
+            assert!(player.objects.selected_group.is_some());
+            assert!(player.objects.active_group.is_some());
             let tree = setup.research(id).unwrap();
             let research = state.research.as_ref().unwrap();
-            assert_eq!(tree.mPlayerIndex, i32::from(id.raw()));
-            assert_eq!(tree.mCurrentEpoch, research.current);
-            assert_eq!(tree.mSaved.as_deref(), Some(&research.saved));
+            assert_eq!(tree.player_index, i32::from(id.raw()));
+            assert_eq!(tree.current_epoch, research.current);
+            assert_eq!(tree.saved.as_deref(), Some(&research.saved));
             for (&class, saved) in &input.upgrades {
                 let upgrade = setup.upgrade(id, class).unwrap();
                 assert_eq!(upgrade.class_id(), Some(class));
@@ -398,15 +398,15 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         check_power_research(&linked, source);
         let mut clock = World::new();
         clock.restore_native_clock(&chunks.physics, header.speed).unwrap();
-        let now = clock.saved_physics().mGameTime as u32;
+        let now = clock.saved_physics().game_time as u32;
         for (state, _) in &linked.pending().players {
             let id = state.staged.player.player;
             let research = state.research.as_ref().unwrap();
-            assert_eq!(linked.research(id).unwrap().mCurrentEpoch, research.current);
+            assert_eq!(linked.research(id).unwrap().current_epoch, research.current);
             for &(index, saved_sol) in &research.saved.sols {
                 let epoch = linked.epoch(id, index).unwrap();
-                assert!(epoch.mIsCountingSOL);
-                assert_eq!(epoch.mCurrentSOL, saved_sol);
+                assert!(epoch.is_counting_sol);
+                assert_eq!(epoch.current_sol, saved_sol);
             }
             assert_eq!(linked.player(id).unwrap().stats_store.as_ref(), &state.statistics);
         }
@@ -415,12 +415,12 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 let player = linked.player(state.staged.player.player).unwrap();
                 let objects = &player.computer().unwrap().objects;
                 assert_eq!(objects.has_strategy(), ai.engine.is_some() || ai.strategy.is_some());
-                assert_eq!(objects.mUnitsState.is_some(), ai.units.is_some());
+                assert_eq!(objects.units_state.is_some(), ai.units.is_some());
                 let fields = &player.computer().unwrap().fields;
-                assert_eq!(fields.mNextAttackTime, ai.fields.mNextAttackTime.wrapping_add(now));
-                assert_eq!(fields.mNextExpansionTime, ai.fields.mNextExpansionTime.wrapping_add(now));
-                assert!(fields.mRegroupPending);
-                assert_eq!(fields.mSeed, i32::from(state.staged.player.player.raw() % 10));
+                assert_eq!(fields.next_attack_time, ai.fields.next_attack_time.wrapping_add(now));
+                assert_eq!(fields.next_expansion_time, ai.fields.next_expansion_time.wrapping_add(now));
+                assert!(fields.regroup_pending);
+                assert_eq!(fields.seed, i32::from(state.staged.player.player.raw() % 10));
                 assert_eq!(fields.lists().centers.len(), ai.centers.len());
                 let sites = &objects.placement.as_ref().unwrap().rust;
                 for tiles in [&sites.water_sites, &sites.space_sites] {
@@ -438,7 +438,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             for (&group, saved) in patrols.iter().zip(&state.patrols) {
                 for &point in &saved.ids {
                     let unit = linked.unit(ee_sim::ids::SavedUnitId::new(point)).unwrap();
-                    assert_eq!(unit.complex.mPatrolGroup, Some(group));
+                    assert_eq!(unit.complex.patrol_group, Some(group));
                 }
             }
             let id = state.staged.player.player;
@@ -448,36 +448,36 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             for (base, complex) in &state.staged.units {
                 let Some(cx) = complex else { continue };
                 let unit = linked.unit(base.id).unwrap();
-                let behavior = unit.complex.mBehavior.unwrap();
+                let behavior = unit.complex.behavior.unwrap();
                 assert!(source.data().behavior(behavior.index()).is_some());
                 let primary = unit.owned_goal_queue(0).and_then(|q| q.goal(0)?);
-                assert_eq!(unit.complex.mGoalState, primary);
-                assert_eq!(unit.complex.mLastAttacker.is_some(), cx.refs.last_attacker != u32::MAX);
+                assert_eq!(unit.complex.goal_state, primary);
+                assert_eq!(unit.complex.last_attacker.is_some(), cx.refs.last_attacker != u32::MAX);
                 let saved = |key| linked.saved_id(key).unwrap().raw();
                 assert_eq!(
-                    unit.complex.mOwner.map(saved),
+                    unit.complex.owner.map(saved),
                     (!matches!(cx.refs.owner, 0 | u32::MAX)).then_some(cx.refs.owner)
                 );
-                assert_eq!(unit.complex.mMine.map(saved).unwrap_or(u32::MAX), cx.refs.mine);
+                assert_eq!(unit.complex.mine.map(saved).unwrap_or(u32::MAX), cx.refs.mine);
                 for (live, target) in [
-                    (unit.complex.mGatheredResource, cx.refs.gathered_resource),
-                    (unit.complex.mLastResource, cx.refs.last_resource),
+                    (unit.complex.gathered_resource, cx.refs.gathered_resource),
+                    (unit.complex.last_resource, cx.refs.last_resource),
                 ] {
                     let target = ee_sim::ids::SavedUnitId::new(target);
-                    let expected = linked.unit(target).filter(|r| target.raw() != 0 || r.unit.mResourceType != 0);
-                    assert_eq!(live.map(saved), expected.map(|r| r.rts.mUnitID));
+                    let expected = linked.unit(target).filter(|r| target.raw() != 0 || r.unit.resource_type != 0);
+                    assert_eq!(live.map(saved), expected.map(|r| r.rts.unit_id));
                 }
-                assert_eq!(unit.complex.mContainer.is_some(), cx.refs.container != u32::MAX);
-                assert_eq!(unit.complex.mHolder.is_some(), cx.refs.holder != u32::MAX);
-                assert_eq!(unit.complex.mCargo.len(), cx.refs.cargo.len());
-                assert_eq!(unit.complex.mHeldUnits.len(), cx.refs.held_units.len());
-                assert_eq!(unit.complex.mCitizenBuildQueue.len(), cx.refs.citizen_build_queue.len());
+                assert_eq!(unit.complex.container.is_some(), cx.refs.container != u32::MAX);
+                assert_eq!(unit.complex.holder.is_some(), cx.refs.holder != u32::MAX);
+                assert_eq!(unit.complex.cargo.len(), cx.refs.cargo.len());
+                assert_eq!(unit.complex.held_units.len(), cx.refs.held_units.len());
+                assert_eq!(unit.complex.citizen_build_queue.len(), cx.refs.citizen_build_queue.len());
                 assert!(unit
                     .complex
-                    .mCitizenBuildQueue
+                    .citizen_build_queue
                     .iter()
-                    .chain(&unit.complex.mHeldUnits)
-                    .chain(&unit.complex.mCargo)
+                    .chain(&unit.complex.held_units)
+                    .chain(&unit.complex.cargo)
                     .all(Option::is_some));
             }
         }
@@ -495,15 +495,12 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             let off_map = &player.lists.as_deref().unwrap().off_map;
             let mut entries = off_map.iter();
             for saved in &state.off_map {
-                let ImageLink::Saved(raw) = saved.mUnit else { continue };
+                let ImageLink::Saved(raw) = saved.unit else { continue };
                 if raw != u32::MAX {
                     let unit = linked.unit(ee_sim::ids::SavedUnitId::new(raw)).unwrap();
                     let entry = entries.next().unwrap();
-                    assert_eq!(entry.mUnit.live(), unit.key());
-                    assert_eq!(
-                        (entry.mTime, entry.mReason, entry.mLocation),
-                        (saved.mTime, saved.mReason, saved.mLocation)
-                    );
+                    assert_eq!(entry.unit.live(), unit.key());
+                    assert_eq!((entry.time, entry.reason, entry.location), (saved.time, saved.reason, saved.location));
                 }
             }
             assert!(entries.next().is_none());
@@ -518,24 +515,24 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             for (base, complex) in &state.staged.units {
                 let unit = finished.unit(base.id).unwrap();
                 let stats = &finished.upgrade(owner, base.class).unwrap().fields;
-                let maximum = stats.mMaxHitPoints;
+                let maximum = stats.max_hit_points;
                 let mut expected = unit.unit;
-                expected.mHitPoints = base.hit_fraction.to_bits() as i32;
+                expected.hit_points = base.hit_fraction.to_bits() as i32;
                 ee_sim::units::unit_load::finish_hit_points(&mut expected, maximum);
-                assert_eq!(unit.unit.mHitPoints, expected.mHitPoints, "unit {:?}", base.id);
+                assert_eq!(unit.unit.hit_points, expected.hit_points, "unit {:?}", base.id);
                 if let Some(cx) = complex {
                     let limits = ee_sim::units::unit_load::EeUnitsFinishLoadIn {
                         max_hit_points: maximum,
-                        flight_time: stats.mFlightTime,
-                        garrison_capacity: source.class(base.class).unwrap().fields.mGarrisonCapacity,
-                        power: stats.mPower,
+                        flight_time: stats.flight_time,
+                        garrison_capacity: source.class(base.class).unwrap().fields.garrison_capacity,
+                        power: stats.power,
                     };
                     let mut fields = cx.fields.clone();
                     ee_sim::units::unit_load::finish_fractions(&mut fields, &limits);
-                    assert_eq!(unit.complex.mLastHitPoints, fields.mLastHitPoints);
-                    assert_eq!(unit.complex.mFlightTime, fields.mFlightTime);
-                    assert_eq!(unit.complex.mGarrisonCount, fields.mGarrisonCount);
-                    assert_eq!(unit.complex.mPower, fields.mPower);
+                    assert_eq!(unit.complex.last_hit_points, fields.last_hit_points);
+                    assert_eq!(unit.complex.flight_time, fields.flight_time);
+                    assert_eq!(unit.complex.garrison_count, fields.garrison_count);
+                    assert_eq!(unit.complex.power, fields.power);
                 }
             }
         }
@@ -545,8 +542,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
                 let Some(cx) = complex else { continue };
                 let unit = restored.unit(base.id).unwrap();
                 assert_eq!(Some(unit.physical_model.frame), cx.live.running_frame());
-                assert_eq!(Some(unit.complex.mLastHitPoints), cx.live.running_last_hit_points());
-                assert_eq!(unit.complex.mTurretAngles, cx.fields.mTurretAngles);
+                assert_eq!(Some(unit.complex.last_hit_points), cx.live.running_last_hit_points());
+                assert_eq!(unit.complex.turret_angles, cx.fields.turret_angles);
             }
         }
         assert_eq!(restored.ai_schedule(), world_save::SavedSchedule::default());
@@ -567,13 +564,13 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             let Some(ai) = ai else { continue };
             let seat = state.staged.player.player;
             let fields = &repaired.player(seat).unwrap().computer().unwrap().fields;
-            assert!(fields.mIsStarted);
+            assert!(fields.is_started);
             assert_eq!(fields.lists().zones, roster.zones[seat.index()]);
             assert_eq!(fields.lists().history, ai.fields.lists().history);
-            assert_eq!(fields.mRegroupPending, ai.running.regroup_pending);
-            assert_eq!(fields.mNextPopulationTime, ai.running.next_population_time);
+            assert_eq!(fields.regroup_pending, ai.running.regroup_pending);
+            assert_eq!(fields.next_population_time, ai.running.next_population_time);
         }
-        assert_eq!(repaired.physics_tick(), clock.saved_physics().mCurrentTick);
+        assert_eq!(repaired.physics_tick(), clock.saved_physics().current_tick);
         assert_eq!(repaired.gameplay_seed(), clock.gameplay_seed());
         assert_eq!(
             repaired.apply_first_tick_repairs().err(),
@@ -586,7 +583,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         database.ai.install(&mut candidate, chunks.seed);
         let prepared = chunks.prepare(candidate, catalog, &database.tech, &database.engines, DISPLAY_WEATHER).unwrap();
         assert_eq!(prepared.save_checksum(chunks.seed, chunks.checksum.verbose).unwrap(), actual);
-        assert_eq!(prepared.physics_tick(), clock.saved_physics().mCurrentTick);
+        assert_eq!(prepared.physics_tick(), clock.saved_physics().current_tick);
         assert_eq!(prepared.gameplay_seed(), clock.gameplay_seed());
         assert_eq!(prepared.ai_schedule(), header.schedule);
         assert!(prepared.weather().is_some());
@@ -604,7 +601,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         };
         let bytes = native_reference::tape(path);
         let require_tape = count.is_none() || std::env::var_os("EE_SIM_NATIVE_REQUIRE_TAPE").is_some();
-        let pt = clock.saved_physics().mNumTicksDone;
+        let pt = clock.saved_physics().num_ticks_done;
         let mut tape = native_reference::open_tape(bytes.as_deref(), pt, require_tape)
             .unwrap_or_else(|error| panic!("{} at PT {pt}: {error}", path.display()));
         let trace =
@@ -740,7 +737,7 @@ fn terrain(file: &mut MemoryBuffer) -> Box<Map> {
     let players = file.read_u32().unwrap();
     let mut map = Box::new(Map::new(1.));
     map.configure_dimensions(width, height, players);
-    map.rts.mB195620 = true;
+    map.rts.b195620 = true;
     let side = width + height;
     let len = (side * side) as usize;
     map.reserve_tiles(len);
@@ -766,9 +763,9 @@ fn terrain(file: &mut MemoryBuffer) -> Box<Map> {
         }
     }
     map.terrain.load(&mut FileFieldIo(&mut *file), &[1; 256]).unwrap();
-    map.fields.mU195650 = file.read_u32().unwrap();
-    map.fields.mMapCharacteristics = file.read_u32().unwrap();
-    map.fields.mU19565C = file.read_u32().unwrap();
+    map.fields.u195650 = file.read_u32().unwrap();
+    map.fields.map_characteristics = file.read_u32().unwrap();
+    map.fields.u19565c = file.read_u32().unwrap();
     assert_eq!(file.position() as usize, file.contents().len());
     map
 }
@@ -825,8 +822,8 @@ fn native_terrain_checks_mesh_visibility_and_the_world_suffix() {
     assert_eq!(NativeTerrain::from_suffix(&grid.bytes, &suffix).err(), Some("trailing native world bytes"));
     let terrain = NativeTerrain::decode(&grid.bytes, &world).unwrap();
     let map = terrain.map();
-    assert_eq!(map.fields.mNextTile, 12);
-    assert_eq!(map.fields.mMapCharacteristics, 6);
+    assert_eq!(map.fields.next_tile, 12);
+    assert_eq!(map.fields.map_characteristics, 6);
     assert!(map.tile_by_grid_index(0).is_none());
     let last = map.tile_by_grid_index(14).unwrap();
     assert_eq!((last.height(), last.terrain_type()), (11., 5));
@@ -893,7 +890,7 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
     // Chunk 2 contains the initial match seed. The stream at save time
     // comes from the physics chunk, alongside the current tick and debt.
     let counters = source.restore_native_clock(&physics, speed).unwrap();
-    assert_eq!(counters[7], source.saved_physics().mCurrentTick);
+    assert_eq!(counters[7], source.saved_physics().current_tick);
     assert_eq!(source.gameplay_seed(), u32::from_le_bytes(physics[..4].try_into().unwrap()));
     let clock = source.checkpoint_clock().unwrap();
     target.restore_clock(&clock).unwrap();
@@ -934,7 +931,7 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
         if let Some(path) = live {
             assert!(path.len() > 1);
             resume_repairs(&source, &target, repairs, deadline);
-            let now = source.inspect(|world| world.saved_physics()).mGameTime as u32;
+            let now = source.inspect(|world| world.saved_physics()).game_time as u32;
             let before = source.inspect(|world| world.gameplay_seed());
             for (store, manager, sweep) in
                 [(&source, weather_key(1), &mut schedule), (&target, weather_key(2), &mut restored)]
@@ -1019,7 +1016,7 @@ fn a_gate_requires_a_static_pass_mask_while_the_search_is_pending() {
     // must resume and cannot be serialized as an already finished path.
     for permit in [false, true] {
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 6;
+        map.rts.size = 6;
         map.reserve_tiles(36);
         map.reset_grid(36);
         for i in 0..36 {

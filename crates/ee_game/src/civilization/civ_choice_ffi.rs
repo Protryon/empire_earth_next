@@ -12,7 +12,7 @@ use ee_sim::tech::civ_file::Civilization;
 impl CivChoiceGame for Host {
     fn civilizations(&mut self) -> (Vec<i32>, Vec<(i32, i32)>) {
         let tables = self.catalog_tables();
-        (tables.eras.clone(), tables.civilizations.iter().map(|e| (e.mEraNameID, e.mNameID)).collect())
+        (tables.eras.clone(), tables.civilizations.iter().map(|e| (e.era_name_id, e.name_id)).collect())
     }
 }
 
@@ -47,11 +47,11 @@ impl ChoiceCalls<Host> for Ffi {
     }
     fn civilization_name(&mut self, catalog: &Host, i: u32) -> Option<Vec<u8>> {
         let entry = catalog.catalog_tables().civilizations.get(i as usize)?;
-        Some(game_calls::string(entry.mNameID as u32))
+        Some(game_calls::string(entry.name_id as u32))
     }
     fn civilization_file(&mut self, catalog: &Host, i: u32) -> Option<Vec<u8>> {
         let entry = catalog.catalog_tables().civilizations.get(i as usize)?;
-        Some(entry.mFileName.iter().copied().take_while(|&c| c != 0).map(|c| c as u8).collect())
+        Some(entry.file_name.iter().copied().take_while(|&c| c != 0).map(|c| c as u8).collect())
     }
     fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<Civilization, u32> {
         let files = CivilizationFiles::from_world(sim_world);

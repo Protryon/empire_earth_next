@@ -43,7 +43,7 @@ pub struct EeTechNode {
     pub prerequisites: [i32; 4],
     pub prerequisite_flags: u8,
     pub researched: bool,
-    /// `mIsObsolete` (the flag; [`node_is_obsolete`] adds the obsolete epoch)
+    /// `is_obsolete` (the flag; [`node_is_obsolete`] adds the obsolete epoch)
     pub obsolete: bool,
     pub available: bool,
     pub editor_obsoleted: bool,
@@ -176,12 +176,12 @@ pub fn research_epoch(epoch: &EeTechNode, tree: &EeTechTreeState) -> EeTechResea
     }
 }
 
-/// An epoch's research counter (`EETechTreeEpoch`: `mCurrentSOL` toward `mRequiredSOL`).
+/// An epoch's research counter (`EETechTreeEpoch`: `current_sol` toward `required_sol`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeTechEpochCounter {
     pub required: i32,
     pub current: i32,
-    /// `mIsCountingSOL`: off between a saved game's load and its applied state
+    /// `is_counting_sol`: off between a saved game's load and its applied state
     pub counting: bool,
     pub available: bool,
     pub pad: [u8; 2],
@@ -466,15 +466,15 @@ pub fn sum_costs(view: &mut dyn SumCostsView, mut id: i32, unit_class: i32, cost
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeTechEpochStepKind {
-    /// `mEpochs[epoch].Unlock()`.
+    /// `epochs[epoch].Unlock()`.
     Unlock = 0,
-    /// `mEpochs[epoch].ResearchAll(false)`.
+    /// `epochs[epoch].ResearchAll(false)`.
     ResearchAll,
-    /// `mEpochs[epoch].ResearchSelf()`.
+    /// `epochs[epoch].ResearchSelf()`.
     ResearchSelf,
-    /// `mEpochs[epoch].ResearchKind(7, true)`.
+    /// `epochs[epoch].ResearchKind(7, true)`.
     ResearchKind7,
-    /// The epoch's name for the local player (`mEpochNameID`, the interface's refresh).
+    /// The epoch's name for the local player (`epoch_name_id`, the interface's refresh).
     ShowName,
 }
 
@@ -839,7 +839,7 @@ mod tests {
 pub enum EeTechUnlockAction {
     /// An obsolete node is left alone.
     Nothing = 0,
-    /// `MakeAvailable()`: the node comes with the epoch (`mAvailableWithEpoch`).
+    /// `MakeAvailable()`: the node comes with the epoch (`available_with_epoch`).
     MakeAvailable = 1,
     /// `SetPrerequisite(epoch)`: the epoch is one of its prerequisites.
     SetPrerequisite = 2,
@@ -857,7 +857,7 @@ pub fn unlock_action(node: &EeTechNode, tree: &EeTechTreeState, available_with_e
     }
 }
 
-/// `EETechTreeEpoch::ResearchAll`: whether a node is researched with its epoch (`mResearchedWithEpoch`, or every
+/// `EETechTreeEpoch::ResearchAll`: whether a node is researched with its epoch (`researched_with_epoch`, or every
 /// node when asked).
 pub fn research_all_takes(researched_with_epoch: bool, all_nodes: bool) -> bool {
     researched_with_epoch || all_nodes

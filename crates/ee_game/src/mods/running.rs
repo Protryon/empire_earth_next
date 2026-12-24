@@ -116,7 +116,7 @@ pub(crate) fn send_command(owner: &str, name: &str, values: Vec<CommandValue>, w
         return Err(format!("the mod {owner} has no command \"{name}\""));
     }
     let bytes = ModCommand { owner: owner.to_string(), name: name.to_string(), values }.encode()?;
-    if !world.world_record.mGameScreenActive {
+    if !world.world_record.game_screen_active {
         return Err("no game is in play".to_string());
     }
     let net = crate::gamecpp::net::global();
@@ -130,7 +130,7 @@ pub(crate) fn send_command(owner: &str, name: &str, values: Vec<CommandValue>, w
 
 /// Whether the scenario editor edits the world: a scenario that is tested from it is a game.
 pub(super) fn is_edited(world: &World) -> bool {
-    crate::ui_runtime::ui_objects::in_scenario_editor() && !world.world_record.mGameScreenActive
+    crate::ui_runtime::ui_objects::in_scenario_editor() && !world.world_record.game_screen_active
 }
 
 /// The game that has begun, once all of it is there. Not one that the scenario editor opens.
@@ -259,7 +259,7 @@ impl Game for Seen<'_> {
         self.read(|world| {
             let session = &world.shared;
             let options = crate::gamecpp::records::world_options_ptr(crate::gamecpp::records::world_handle(session));
-            if !crate::gamecpp::records::options(options).mIsScenarioGame {
+            if !crate::gamecpp::records::options(options).is_scenario_game {
                 GameKind::RandomMap
             } else if crate::gamecpp::wstr::len(options + crate::gamecpp::global_objects::OPT_CAMPAIGN_NAME) > 0 {
                 GameKind::Campaign
@@ -273,14 +273,14 @@ impl Game for Seen<'_> {
         self.player(player, |world, p| {
             let civilization = &p.civilization;
             let mods = &world.data().civilizations;
-            let premade = mods.premade_of(civilization.mPurchasedUpgrades.as_slice()).map(str::to_string);
-            let own = || String::from_utf8_lossy(&civilization.mName.bytes_vec()).into_owned();
+            let premade = mods.premade_of(civilization.purchased_upgrades.as_slice()).map(str::to_string);
+            let own = || String::from_utf8_lossy(&civilization.name.bytes_vec()).into_owned();
             let tree = ee_sim::tech::nodes::active_tree(world, p.handle());
             PlayerFacts {
                 civilization: premade.clone().unwrap_or_else(own),
                 premade,
                 computer: p.is_computer(),
-                epoch: tree.map_or(-1, |tree| world.tech().tree_fields(tree).mCurrentEpoch),
+                epoch: tree.map_or(-1, |tree| world.tech().tree_fields(tree).current_epoch),
             }
         })
     }
@@ -293,14 +293,14 @@ impl Game for Seen<'_> {
         self.player(player, |world, p| {
             let (_, node) = world.technology_node(p.handle(), technology)?;
             let fields = world.tech().fields(node);
-            let (researched, shown) = (fields.mIsResearched, !fields.mScenEditorObsoleted);
+            let (researched, shown) = (fields.is_researched, !fields.scen_editor_obsoleted);
             Some(TechnologyFacts { researched, shown, available: world.tech_available(node) })
         })?
     }
 
     fn resource(&self, player: PlayerNumber, resource: Resource) -> i64 {
         // (the stock's first two places are "none" and "any")
-        let stock = |_: &World, p: &Player| p.saved.mResourceCaps.get(resource as usize + 2).copied();
+        let stock = |_: &World, p: &Player| p.saved.resource_caps.get(resource as usize + 2).copied();
         self.player(player, stock).flatten().unwrap_or(0).into()
     }
 
@@ -339,7 +339,7 @@ impl Game for Seen<'_> {
         const MEDIA: [i64; 5] = [365, 366, 490, 634, 637];
         let media = self.read(|world| {
             let tree = ee_sim::tech::nodes::active_tree(world, watching(world)?.handle())?;
-            Some(i64::from(world.tech().tree_fields(tree).mMediaID))
+            Some(i64::from(world.tech().tree_fields(tree).media_id))
         })?;
         MEDIA.iter().position(|&m| m == media).map(|at| at as u32 + 1)
     }

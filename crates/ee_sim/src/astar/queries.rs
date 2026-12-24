@@ -56,7 +56,7 @@ pub fn adjacent_ids(flags: &[bool], width: usize, id: u16, with_self: bool) -> V
 pub struct EeContinentSize {
     pub present: bool,
     pub category: u8,
-    /// `mTiles.Size()` (a `long`)
+    /// `tiles.Size()` (a `long`)
     pub size: i32,
 }
 
@@ -68,7 +68,7 @@ pub fn largest_continent(continents: &[EeContinentSize], kind: i8) -> i32 {
         if !c.present {
             continue;
         }
-        // `mCategory == (char)inKind`: the byte widened unsigned, the char signed
+        // `category == (char)inKind`: the byte widened unsigned, the char signed
         let fits = kind == 0 || c.category as i32 == kind as i32;
         if best == -1 {
             if fits {

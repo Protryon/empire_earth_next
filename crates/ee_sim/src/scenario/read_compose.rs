@@ -15,12 +15,12 @@ fn find(lists: &ScenarioLists<'_>, kind: Kind, number: i32) -> Option<ScenarioEl
 }
 
 pub(super) fn first_unit_id(object: Option<&super::elements::EESMObject>) -> Option<u32> {
-    object?.mUnits.as_slice().first().copied()
+    object?.units.as_slice().first().copied()
 }
 
 fn token_object(lists: &ScenarioLists<'_>, number: i32, require_attribute: bool) -> Option<ScenarioElementId> {
     let id = find(lists, Kind::Objects, number)?;
-    if require_attribute && lists.object_by_id(id)?.mFields.mHasAttributeCheck == 0 {
+    if require_attribute && lists.object_by_id(id)?.fields.has_attribute_check == 0 {
         return None;
     }
     Some(id)
@@ -28,19 +28,19 @@ fn token_object(lists: &ScenarioLists<'_>, number: i32, require_attribute: bool)
 
 /// Evaluation can replace the object's units, so count only after it returns.
 fn token_count(lists: &ScenarioLists<'_>, id: ScenarioElementId) -> Option<usize> {
-    Some(lists.object_by_id(id)?.mUnits.len())
+    Some(lists.object_by_id(id)?.units.len())
 }
 
 fn token_value(lists: &ScenarioLists<'_>, number: i32) -> (u32, bool, u32) {
     let id = find(lists, Kind::Objects, number).expect("live object");
     let object = lists.object_by_id(id).expect("live object");
-    (object.mFields.mAttribute, object.mFields.mIsAttributePercent, object.mUnits.as_slice()[0])
+    (object.fields.attribute, object.fields.is_attribute_percent, object.units.as_slice()[0])
 }
 
 fn token_condition(lists: &ScenarioLists<'_>, number: i32) -> Option<(u32, u32)> {
     let id = find(lists, Kind::Conditions, number)?;
-    let condition = &lists.by_id(id)?.as_condition()?.mFields;
-    condition.is(ConditionKind::PlayerAttribute).then_some((condition.mPlayer, condition.mAttribute))
+    let condition = &lists.by_id(id)?.as_condition()?.fields;
+    condition.is(ConditionKind::PlayerAttribute).then_some((condition.player, condition.attribute))
 }
 
 #[cfg(not(test))]
@@ -90,10 +90,10 @@ pub(super) fn pending_population(
     if let Some((dst, src)) = source.and_then(|id| store.get2_mut(effect, id)) {
         dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
     }
-    let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
-    fields.mPlayer = player;
-    fields.mPlayerAttributeMode = 0;
-    fields.mPlayerAttributeAmount = amount;
+    let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().fields;
+    fields.player = player;
+    fields.player_attribute_mode = 0;
+    fields.player_attribute_amount = amount;
     store.add_pending_copy(manager, Some(effect));
     store.remove_element(effect);
 }
@@ -113,15 +113,15 @@ mod tests {
         assert!(token_object(&ScenarioLists::new(world.scenario(), Some(manager)), 42, true).is_none());
         assert_eq!(first_unit_id(None), None);
         assert_eq!(first_unit_id(world.scenario().element(id).unwrap().as_object()), None);
-        world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mFields.mHasAttributeCheck = 1;
+        world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().fields.has_attribute_check = 1;
         let object = token_object(&ScenarioLists::new(world.scenario(), Some(manager)), 42, true).unwrap();
         assert_eq!(object, id);
         {
             let o = world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap();
-            o.mFields.mAttribute = 12;
-            o.mFields.mIsAttributePercent = true;
-            o.mUnits.push(0x8000_0055);
-            o.mUnits.push(9);
+            o.fields.attribute = 12;
+            o.fields.is_attribute_percent = true;
+            o.units.push(0x8000_0055);
+            o.units.push(9);
         }
         assert_eq!(token_count(&ScenarioLists::new(world.scenario(), Some(manager)), object), Some(2));
         assert_eq!(token_value(&ScenarioLists::new(world.scenario(), Some(manager)), 42), (12, true, 0x8000_0055));
@@ -136,17 +136,17 @@ mod tests {
         let id = store.new_element(Kind::Conditions);
         store.manager_mut(manager).unwrap().lists.list_mut(Kind::Conditions).push(id);
         *store.element_mut(id).unwrap().id_mut() = 5;
-        let condition = &mut store.element_mut(id).unwrap().as_condition_mut().unwrap().mFields;
-        condition.mType = ConditionKind::PlayerAttribute.code();
-        condition.mPlayer = 4;
-        condition.mAttribute = 9;
+        let condition = &mut store.element_mut(id).unwrap().as_condition_mut().unwrap().fields;
+        condition.kind = ConditionKind::PlayerAttribute.code();
+        condition.player = 4;
+        condition.attribute = 9;
         let lists = super::super::store::ScenarioLists::new(&store, Some(manager));
         let (source, test) = lists.condition_test(0).unwrap();
         assert_eq!(source, id);
         assert!(lists.condition_test(5).is_none());
         assert_eq!(token_condition(&ScenarioLists::new(&store, Some(manager)), 5), Some((4, 9)));
         assert_eq!(token_condition(&ScenarioLists::new(&store, Some(manager)), 0), None);
-        store.element_mut(id).unwrap().as_condition_mut().unwrap().mFields.mType = 1;
+        store.element_mut(id).unwrap().as_condition_mut().unwrap().fields.kind = 1;
         assert_eq!(token_condition(&ScenarioLists::new(&store, Some(manager)), 5), None);
         assert_eq!((test.kind, test.player, test.attribute), (Some(ConditionKind::PlayerAttribute), 4, 9));
     }
@@ -157,18 +157,18 @@ mod tests {
         let manager = store.new_manager();
         let source = store.new_element(Kind::Effects);
         let effect = store.element_mut(source).unwrap().as_effect_mut().unwrap();
-        effect.mFields.mPlayerAttributeMode = 3;
-        effect.mObjects.push(49);
+        effect.fields.player_attribute_mode = 3;
+        effect.objects.push(49);
         pending_population(&mut store, manager, Some(source), 2, 150);
         let id = store.manager(manager).unwrap().lists.list(Kind::Pending)[0];
         assert_ne!(id, source);
-        assert_eq!(store.element(source).unwrap().as_effect().unwrap().mFields.mPlayerAttributeMode, 3);
+        assert_eq!(store.element(source).unwrap().as_effect().unwrap().fields.player_attribute_mode, 3);
         store.remove_element(source);
         let queued = store.element(id).unwrap().as_effect().unwrap();
-        assert_eq!(queued.mObjects.as_slice(), [49]);
-        let e = &queued.mFields;
-        assert_eq!((e.mPlayer, e.mPlayerAttributeMode, e.mPlayerAttributeAmount), (2, 0, 150));
-        store.manager_mut(manager).unwrap().fields.mB234 = true;
+        assert_eq!(queued.objects.as_slice(), [49]);
+        let e = &queued.fields;
+        assert_eq!((e.player, e.player_attribute_mode, e.player_attribute_amount), (2, 0, 150));
+        store.manager_mut(manager).unwrap().fields.b234 = true;
         pending_population(&mut store, manager, None, 3, 10);
         assert_eq!(store.manager(manager).unwrap().lists.list(Kind::Pending).as_slice(), [id]);
     }

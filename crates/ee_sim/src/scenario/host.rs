@@ -365,7 +365,7 @@ impl Host for EeScenarioHost<'_> {
         crate::scenario::entry::area_center(self.scene, index, sim_world)
     }
     fn goal_load_tile(&mut self, sim_world: &crate::World) -> [i32; 2] {
-        let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
+        let goal = self.ctx.run_state_mut().expect("effect run").goal;
         crate::units::load::load_unit_tile(self.scene.owner(), goal, sim_world)
     }
     fn camera_point(&mut self, start: bool, point: ee_base::math::types::Ge3DPoint) {
@@ -393,7 +393,7 @@ impl Host for EeScenarioHost<'_> {
             match target {
                 GraphicTarget::IconQueued => continue,
                 GraphicTarget::Point(point) => {
-                    self.ctx.run_state_mut().expect("effect run").mPoint = point;
+                    self.ctx.run_state_mut().expect("effect run").point = point;
                     self.graphic(ScenarioGraphic::Placed(graphic, point), sim_world);
                     break;
                 }

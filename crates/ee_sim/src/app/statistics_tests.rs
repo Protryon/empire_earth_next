@@ -195,23 +195,23 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
     let mut arena = crate::World::new();
     arena.restore_gameplay_seed(27);
     arena.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-        mGameTime: 10_000,
+        game_time: 10_000,
         ..arena.saved_physics()
     });
     let players = [0, 1, 2].map(|id| {
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.mPlayerID = id;
-        player.rts.mSlot = id as u8;
-        player.rts.mObserverMode = false;
-        player.saved.mGameResult = 0;
-        player.kind.mKind = if id == 1 { Human } else { Computer };
+        player.rts.player_id = id;
+        player.rts.slot = id as u8;
+        player.rts.observer_mode = false;
+        player.saved.game_result = 0;
+        player.kind.kind = if id == 1 { Human } else { Computer };
         if id == 1 {
             player.stats_store.set(7, 1000, 57, Recording::On);
             player.stats_store.set(0x18, 1000, 58, Recording::On);
-            player.saved.mResourceCaps[2] = 300;
-            player.statistics.mEndTime = 9_000;
+            player.saved.resource_caps[2] = 300;
+            player.statistics.end_time = 9_000;
         } else if id == 2 {
-            player.names.mName = crate::wide_text::WideText::from_bytes(b"Computer");
+            player.names.name = crate::wide_text::WideText::from_bytes(b"Computer");
             player.stats_store.set(7, 100, 57, Recording::On);
         }
         Some(arena.register_unplaced_player(player))
@@ -250,7 +250,7 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
     let live = arena.player_by_handle(players[2]).unwrap();
     assert_eq!(live.stats_store.last(0x18), 0);
     assert_eq!(live.stats_store.last(7), 557);
-    assert_eq!(live.saved.mResourceCaps[2], 284);
+    assert_eq!(live.saved.resource_caps[2], 284);
     assert_eq!(ai.tail.resources[2], 284);
     assert_eq!(arena.gameplay_seed(), reference.seed);
 }

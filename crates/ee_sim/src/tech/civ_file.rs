@@ -147,7 +147,7 @@ impl UpgradeRequest<'_> {
         let player = world.player_by_handle(requester).ok_or_else(refuse)?;
         let game = rules.game.unwrap_or_default();
         let unrestricted = rules.editor || game.scenario;
-        if rules.game.is_some() && !unrestricted && player.saved.mCivUpgradesPurchased {
+        if rules.game.is_some() && !unrestricted && player.saved.civ_upgrades_purchased {
             return Err(refuse());
         }
         let tables = world.tech().civ_tables();
@@ -163,13 +163,13 @@ impl UpgradeRequest<'_> {
             id
         };
         let allow_custom = crate::world::WorldView::from_world(world)
-            .map_or(rules.lobby_custom, |view| view.lobby_options().get().mAllowCustomCivs);
+            .map_or(rules.lobby_custom, |view| view.lobby_options().get().allow_custom_civs);
         let civ = &player.civilization;
         if !super::civilization::ee_tech_civ_can_afford_all(
             tables,
-            civ.mPurchasedUpgrades.as_slice(),
+            civ.purchased_upgrades.as_slice(),
             self.upgrades,
-            civ.mAvailablePoints,
+            civ.available_points,
             allow_custom,
         ) {
             return Err(refuse());

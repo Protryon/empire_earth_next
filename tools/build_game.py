@@ -83,6 +83,10 @@ def build_with_profile(args: argparse.Namespace) -> int | None:
         return None
     if profile is not None and not profile.is_file():
         raise SystemExit(f"build_game: no profile {profile}")
+    if not asked and not pgo.fits(profile):
+        print(f"build_game: built without the profile {pgo.describe(profile)}: the simulation's code has changed since "
+              "(--pgo records again)", flush=True)
+        return None
     try:
         clang, _ = pgo.tools()
     except pgo.Unavailable as why:
@@ -128,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
         "--pgo",
         action="store_true",
         help="Windows: record a new profile with training games, then build with it (tools/pgo.py; two builds and about "
-        "three minutes of games). Without this a release build uses the last recording, if there is one",
+        "three minutes of games). Without this a release build uses the last recording, if the simulation's code is still the same",
     )
     profile.add_argument("--no-pgo", action="store_true", help="Build without a profile")
     profile.add_argument("--pgo-profile", type=Path, metavar="FILE", help="Build with this profile")

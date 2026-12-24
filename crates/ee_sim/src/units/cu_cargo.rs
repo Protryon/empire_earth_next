@@ -87,8 +87,8 @@ impl crate::units::cu_records::RecordQuery for HeroLimit {
         }
         Some(
             crate::units::rec::unit_in(world, unit)
-                .and_then(|u| world.player(u.rts.mPlayer?))
-                .map_or(0, |p| p.fields.mHeroLimit),
+                .and_then(|u| world.player(u.rts.player?))
+                .map_or(0, |p| p.fields.hero_limit),
         )
     }
 
@@ -111,7 +111,7 @@ impl crate::units::cu_records::RecordQuery for HeroClass {
         u16::try_from(self.0)
             .ok()
             .and_then(|id| world.class(crate::ids::ClassId::new(id)))
-            .is_some_and(|class| class.fields.mAIKind == AiKind::HERO)
+            .is_some_and(|class| class.fields.ai_kind == AiKind::HERO)
     }
     #[cfg(test)]
     fn recorded(
@@ -141,10 +141,10 @@ impl crate::units::cu_records::RecordQuery for ResearchAdmission {
 
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Eligibility {
         let node = self.0;
-        if !world.tech().fields(node).mIsAllowed {
+        if !world.tech().fields(node).is_allowed {
             return Eligibility::Disallowed;
         }
-        let kind = world.tech().node_data(node).map_or(0, |d| d.fields.mUnitClass);
+        let kind = world.tech().node_data(node).map_or(0, |d| d.fields.unit_class);
         if kind > 0 && HeroClass(kind).resolve(world, unit) {
             return HeroLimit.resolve(world, unit).map_or(Eligibility::Allowed, Eligibility::CheckHeroes);
         }
@@ -173,12 +173,12 @@ impl crate::units::cu_records::RecordQuery for ResearchAdmission {
 /// be disabled after payment and announced to the UI.
 fn finish_paid_research(world: &mut crate::World, node: TechNodeId) -> bool {
     let data = world.tech().node_data(node).map(|d| &d.fields);
-    let index = data.map_or(0, |d| d.mUnitClass);
+    let index = data.map_or(0, |d| d.unit_class);
     let class = u16::try_from(index).ok().and_then(|id| world.class(crate::ids::ClassId::new(id)));
     if class.is_some() || data.is_some_and(|d| d.kind() == Some(EETechKind::kTechKindRepeatable)) {
         return false;
     }
-    world.tech_mut().fields_mut(node).mIsAllowed = false;
+    world.tech_mut().fields_mut(node).is_allowed = false;
     true
 }
 
@@ -229,14 +229,14 @@ impl HeroSlot {
         if !class.resolve(step.world, step.handle) {
             return;
         }
-        let Some(player) = step.key.and_then(|id| step.world.units().get(id)?.rts.mPlayer) else {
+        let Some(player) = step.key.and_then(|id| step.world.units().get(id)?.rts.player) else {
             return;
         };
         let Some(owner) = step.world.player_mut(player) else {
             return;
         };
-        if let Some(next) = self.next(owner.fields.mNumHeroesInProduction) {
-            owner.fields.mNumHeroesInProduction = next;
+        if let Some(next) = self.next(owner.fields.num_heroes_in_production) {
+            owner.fields.num_heroes_in_production = next;
         }
     }
 }
@@ -253,7 +253,7 @@ impl Refund {
     fn release_in(self, step: &mut UnitStep<'_>, node: Option<TechNodeId>) -> bool {
         let index = super::tech_cases::node_class(step.world, node);
         if self == Self::Cancel || index <= 0 {
-            step.world.tech_mut().fields_mut(node.expect("live node")).mIsAllowed = true;
+            step.world.tech_mut().fields_mut(node.expect("live node")).is_allowed = true;
         }
         if index > 0 {
             HeroSlot::Release.apply_in(step, HeroClass(index));
@@ -298,8 +298,8 @@ enum Tail {
 impl crate::units::cu_records::RecordQuery for QueueTail {
     type Value = Tail;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Tail {
-        match crate::units::rec::unit_in(world, unit).and_then(|u| u.complex.mBuildQueue.last()) {
-            Some(entry) => Tail::Technology(i64::from(entry.mTechnology)),
+        match crate::units::rec::unit_in(world, unit).and_then(|u| u.complex.build_queue.last()) {
+            Some(entry) => Tail::Technology(i64::from(entry.technology)),
             None => Tail::Empty((self.changed && !world.shared.shutting_down()).then(ProductionNotice::new)),
         }
     }
@@ -414,7 +414,7 @@ impl UnitStep<'_> {
     }
 
     fn production_orders(&mut self) -> Option<&mut Vec<crate::world::unit_fields::EeUnitsProductionEntry>> {
-        Some(&mut self.world.units_mut().get_mut(self.key?)?.complex.mBuildQueue)
+        Some(&mut self.world.units_mut().get_mut(self.key?)?.complex.build_queue)
     }
 
     /// The refund can replace the queue. Remove just this entry before
@@ -425,7 +425,7 @@ impl UnitStep<'_> {
             return None;
         }
         let order = queue.remove(0);
-        Some((i64::from(order.mTechnology), i64::from(order.mFlag)))
+        Some((i64::from(order.technology), i64::from(order.flag)))
     }
 
     /// Drain the unchanged prefix and its first match. The host must
@@ -435,16 +435,16 @@ impl UnitStep<'_> {
         let count = if keep_next {
             queue
                 .iter()
-                .position(|entry| super::uu_reads::is_same_research(entry.mTechnology, technology))
+                .position(|entry| super::uu_reads::is_same_research(entry.technology, technology))
                 .unwrap_or(queue.len())
         } else {
             queue.len()
         };
-        kept.extend(queue.drain(..count).map(|entry| (i64::from(entry.mTechnology), i64::from(entry.mFlag))));
+        kept.extend(queue.drain(..count).map(|entry| (i64::from(entry.technology), i64::from(entry.flag))));
         if queue.is_empty() {
             return None;
         }
-        Some(i64::from(queue.remove(0).mTechnology))
+        Some(i64::from(queue.remove(0).technology))
     }
 
     fn restore_orders(&mut self, kept: Vec<(i64, i64)>) {
@@ -456,11 +456,11 @@ impl UnitStep<'_> {
     pub(super) fn replace_orders(mut self, technology: i32, new: i32) {
         let Some(queue) = self.production_orders() else { return };
         for i in (0..queue.len()).rev() {
-            if queue[i].mTechnology == technology {
+            if queue[i].technology == technology {
                 if i64::from(new) == TECH_NONE {
                     queue.remove(i);
                 } else {
-                    queue[i].mTechnology = new;
+                    queue[i].technology = new;
                 }
             }
         }
@@ -512,7 +512,7 @@ impl CancellationQueue for UnitStep<'_> {
     fn cancel_current(&mut self, matching: Option<i32>) -> Option<Option<TechNodeId>> {
         if matching.is_some() {
             let class = super::rec::unit_and_class_in(self.world, self.handle)?.1?;
-            if !super::cls_dispatch::is_land_building(class.fields.mCategory) {
+            if !super::cls_dispatch::is_land_building(class.fields.category) {
                 return None;
             }
         }
@@ -738,7 +738,7 @@ impl ProductionQueue {
             };
             let (RefundTarget::Queued(node) | RefundTarget::Current(node)) = refund;
             if let (Self::Cancel(Cancellation::Matching { .. }), RefundTarget::Queued(_)) = (&*self, &refund) {
-                let id = node.and_then(|n| world.tech().node_data(n)).map(|d| d.fields.mID);
+                let id = node.and_then(|n| world.tech().node_data(n)).map(|d| d.fields.id);
                 told.extend(id.map(|id| (SimEvent::ResearchCancelled, id)));
             }
             super::cu_body::refund_order(world, unit, node, 1.);
@@ -1149,8 +1149,8 @@ pub(super) fn take_over_load(step: &mut UnitStep<'_>, other: Option<UnitHandle>)
     let (amount, population) = rec::unit_and_class_in(step.world, step.handle)
         .map(|(_, class)| {
             let (count, pop) = rec::unit_in(step.world, other)
-                .map_or((0, 0), |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation));
-            (count - class.map_or(0, |c| c.fields.mInitialGarrisonCount), pop)
+                .map_or((0, 0), |u| (u.complex.garrison_count, u.complex.garrison_population));
+            (count - class.map_or(0, |c| c.fields.initial_garrison_count), pop)
         })
         .unwrap_or_default();
     Admission::Adjust { amount, population }.update(step);
@@ -1292,7 +1292,7 @@ impl CargoLoss {
             return None;
         }
         let units = step.world.units();
-        let tail = *units.get_by_handle(step.handle)?.complex.mCargo.last()?;
+        let tail = *units.get_by_handle(step.handle)?.complex.cargo.last()?;
         Some(tail.and_then(|id| units.key_of(id)))
     }
 
@@ -1347,7 +1347,7 @@ impl crate::units::cu_records::RecordQuery for CargoIndex {
     type Value = Option<usize>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let units = world.units();
-        let slots = &units.get_by_handle(unit)?.complex.mCargo;
+        let slots = &units.get_by_handle(unit)?.complex.cargo;
         self.find(slots.len(), |i| units.key_of(slots[i]?))
     }
     #[cfg(test)]
@@ -1965,7 +1965,7 @@ fn identity() -> [[f32; 4]; 4] {
 }
 
 pub(super) fn transport_handle(cls: &crate::world::UnitClass) -> Option<UnitClassHandle> {
-    let kinds = crate::units::kinds::class_kinds_of(cls.fields.mCategory);
+    let kinds = crate::units::kinds::class_kinds_of(cls.fields.category);
     if kinds.is(crate::units::kinds::ClassKinds::TRANSPORT) {
         Some(cls.as_handle())
     } else {
@@ -2018,17 +2018,17 @@ impl crate::units::cu_records::RecordQuery for UnloadSlot {
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let units = world.units();
         let carrier = units.get_by_handle(unit)?;
-        let slots = &carrier.complex.mCargo;
+        let slots = &carrier.complex.cargo;
         let index = match self {
             Self::At(i) => i,
             Self::LastMatch(handle) => CargoIndex::Last(handle).find(slots.len(), |i| units.key_of(slots[i]?))?,
         };
         let cargo = slots.get(index)?.and_then(|id| units.key_of(id));
         let check =
-            carrier.unit.mUnitClass.and_then(|id| world.class(id)).filter(|class| class.fields.is_transport()).map(
+            carrier.unit.unit_class.and_then(|id| world.class(id)).filter(|class| class.fields.is_transport()).map(
                 |class| RoomCheck {
                     class: transport_handle(class),
-                    complex: units.get_by_handle(cargo).and_then(|u| units.key_of(u.unit.mComplexUnit?)),
+                    complex: units.get_by_handle(cargo).and_then(|u| units.key_of(u.unit.complex_unit?)),
                 },
             );
         Some(Passenger { index: index as i64, cargo, check })
@@ -2080,7 +2080,7 @@ impl super::cu_records::RecordQuery for UnloadFailure {
     type Value = Option<i32>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let (carrier, class) = super::rec::unit_and_class_in(world, unit)?;
-        if carrier.complex.mCargo.is_empty() {
+        if carrier.complex.cargo.is_empty() {
             return None;
         }
         if !self.transport {
@@ -2089,7 +2089,7 @@ impl super::cu_records::RecordQuery for UnloadFailure {
         Some(
             class
                 .filter(|c| transport_handle(c).is_some())
-                .map_or(0, |c| super::cls_dispatch::unload_message(c.fields.mCategory)),
+                .map_or(0, |c| super::cls_dispatch::unload_message(c.fields.category)),
         )
     }
     #[cfg(test)]
@@ -2142,11 +2142,11 @@ impl super::cu_records::RecordQuery for UnloadSearch {
         }
         let class = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c);
         let range = if self.transport {
-            class.map_or(0., |c| c.fields.mUnloadRange)
+            class.map_or(0., |c| c.fields.unload_range)
         } else {
             FloatField::Range.resolve(world, unit)
         };
-        let linked = self.at.is_none() && self.transport && class.is_some_and(|c| c.fields.mDomains.has(Domains::SEA));
+        let linked = self.at.is_none() && self.transport && class.is_some_and(|c| c.fields.domains.has(Domains::SEA));
         Some(self.placement(range, linked, |q| q.get(world, unit)))
     }
     #[cfg(test)]
@@ -2277,7 +2277,7 @@ impl Manifest {
                 unit.map(|unit| EventBatch::unit(world, unit, UnitAlert::Text(text)))
             }
             Self::NoPower([x, y]) => {
-                let player = world.player_key(super::rec::unit_in(world, unit)?.rts.mPlayer?)?;
+                let player = world.player_key(super::rec::unit_in(world, unit)?.rts.player?)?;
                 Some(EventBatch::message(player, (x, y), 0x274e))
             }
             _ => None,
@@ -2640,7 +2640,7 @@ struct BuildTarget;
 impl crate::units::cu_records::RecordQuery for BuildTarget {
     type Value = Option<Option<UnitHandle>>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
-        let id = crate::units::rec::unit_in(world, unit)?.complex.mGoalState?;
+        let id = crate::units::rec::unit_in(world, unit)?.complex.goal_state?;
         let goal = world.goals().get(id)?;
         if goal.kind != crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair as u8 {
             return None;

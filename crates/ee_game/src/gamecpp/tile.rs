@@ -48,7 +48,7 @@ fn image_unit_ids(_owner: &dyn GameWorld, tile: TileHandle, sim_world: &ee_sim::
             .into_iter()
             .map(|id| {
                 let image = DoppelgangerView::new(world, id).expect("live tile image");
-                image.unit().expect("live image unit").rts.mUnitID
+                image.unit().expect("live image unit").rts.unit_id
             })
             .collect()
     }
@@ -122,7 +122,7 @@ pub fn tile_set_terrain_type(
     super::global_objects::edit_map(
         m,
         |map| {
-            let tile_size = map.rts.mF1955F4;
+            let tile_size = map.rts.f1955f4;
             let terrain = &mut map.terrain;
             terrain.set_is_space(x as u32, y as u32, kind == EETerrainType::kTerrainSpace as i32);
 

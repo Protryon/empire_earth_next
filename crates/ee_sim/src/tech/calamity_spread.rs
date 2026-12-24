@@ -13,7 +13,7 @@ use ee_base::math::{types::Ge2DPoint, um::floor};
 /// Keep the tile walk separate from the unit search. It produces UUTL and
 /// continent queries even when only the units will receive the spell.
 pub(super) fn tiles(world: &World, step: &UnitSpell<'_>) -> Vec<[i32; 2]> {
-    let at = step.links.mTargetLocation;
+    let at = step.links.target_location;
     let radius = step.class.radius_tiles;
     let mut tiles = Vec::new();
     #[cfg(not(test))]
@@ -26,7 +26,7 @@ pub(super) fn tiles(world: &World, step: &UnitSpell<'_>) -> Vec<[i32; 2]> {
         let search = world.area_effects.search_in(
             world,
             Search::Effect(EEAreaEffectKind::kAreaEffectCalamityImmunity),
-            step.fields.mPlayerNumber,
+            step.fields.player_number,
             None,
         );
         tiles.retain(|&[x, y]| search.find_in(world, Ge2DPoint { x: x as f32, y: y as f32 }).is_none());
@@ -67,12 +67,12 @@ fn next(
             return Some(Action::Infect(unit));
         }
         let from = caster.map_or(Roster::Slot(0), |_| Roster::OwnerOf(caster)).resolve_key(world);
-        let Some(to) = row.rts.mPlayer.map(|id| world.player_key(id)) else { continue };
+        let Some(to) = row.rts.player.map(|id| world.player_key(id)) else { continue };
         if from == to {
             continue;
         }
         let Some((source, target)) = world.player_by_handle(from).zip(world.player_by_handle(to)) else { continue };
-        if source.saved.mEnemies[target.raw_id() as usize] != 0 {
+        if source.saved.enemies[target.raw_id() as usize] != 0 {
             return Some(Action::Infect(unit));
         }
     }
@@ -86,7 +86,7 @@ pub(super) enum Spread {
 
 fn admit(world: &mut World, step: &UnitSpell<'_>, units: &mut Vec<UnitHandle>) -> Option<Spread> {
     use crate::world::effects::{EffectPlace, EffectRequest};
-    while let Some(action) = next(world, &step.class, step.links.mCasterUnit, units) {
+    while let Some(action) = next(world, &step.class, step.links.caster_unit, units) {
         match action {
             Action::ShowImmunity { unit, graphic } => {
                 let place = EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 };
@@ -94,7 +94,7 @@ fn admit(world: &mut World, step: &UnitSpell<'_>, units: &mut Vec<UnitHandle>) -
                 return Some(Spread::Immunity);
             }
             Action::Infect(unit) => {
-                if let Some(active) = super::contagion_store::admit_target(world, step.fields.mIntPlaceHolder1, unit) {
+                if let Some(active) = super::contagion_store::admit_target(world, step.fields.int_place_holder1, unit) {
                     return Some(Spread::Infect { unit, active });
                 }
             }
@@ -113,7 +113,7 @@ pub(super) fn apply_in(
     #[cfg(not(test))]
     let units = candidates.get_or_insert_with(|| {
         drop(tiles(world, step));
-        let at = step.links.mTargetLocation;
+        let at = step.links.target_location;
         let radius = step.class.radius_tiles as f32;
         crate::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], radius)
     });
@@ -134,16 +134,16 @@ mod tests {
 
     fn fixture() -> (World, [UnitHandle; 4]) {
         let mut world = World::new();
-        ReplaceSets(&[DbUnitSet { mID: 1, ..Default::default() }]).apply_in(&mut world);
+        ReplaceSets(&[DbUnitSet { id: 1, ..Default::default() }]).apply_in(&mut world);
         for slot in 0..=2 {
             let mut player = Box::new(Player::new());
-            player.rts.mPlayerID = u32::from(slot);
-            player.saved.mEnemies[if slot == 0 { 1 } else { 2 }] = 1;
+            player.rts.player_id = u32::from(slot);
+            player.saved.enemies[if slot == 0 { 1 } else { 2 }] = 1;
             world.set_player(PlayerId::new(slot).unwrap(), player);
         }
         let handles = [1, 2, 2, 1].map(|slot| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mPlayer = PlayerId::new(slot);
+            unit.rts.player = PlayerId::new(slot);
             world.units_mut().insert(unit, false).1
         });
         (world, handles)
@@ -155,18 +155,18 @@ mod tests {
         let mut header = FakeWorld::default();
         let mut world = World::new();
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 2;
+        map.rts.size = 2;
         map.reserve_tiles(3);
         map.reset_grid(4);
         map.set_grid_slot(1, 0, Some(0));
         map.set_grid_slot(0, 1, Some(1));
         map.set_grid_slot(1, 1, Some(2));
-        header.rts.mMap = Some(world.install_map(map));
+        header.rts.map = Some(world.install_map(map));
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let owner = TestOwner(std::sync::Mutex::new(world));
         let class = ClassSnapshot { kind: Some(Calamity::kCalamityLeprosy), radius_tiles: 1, ..Default::default() };
         let mut links = CalamityHead::empty().links;
-        links.mTargetLocation = ee_base::math::types::Ge3DPoint::new(0.75, 0.5, 0.);
+        links.target_location = ee_base::math::types::Ge3DPoint::new(0.75, 0.5, 0.);
         let step = UnitSpell::fixture(&owner, &class, links);
         assert_eq!(step.owner.inspect(|world| tiles(world, &step)), [[0, 1], [1, 0], [1, 1]]);
     }
@@ -176,11 +176,11 @@ mod tests {
         use crate::world::{game_hooks::TestOwner, heads::CalamityHead};
         let (mut world, [caster, first, second, dead]) = fixture();
         for unit in [first, second] {
-            world.units_mut().get_by_handle_mut(unit).unwrap().unit.mHitPoints = 20;
+            world.units_mut().get_by_handle_mut(unit).unwrap().unit.hit_points = 20;
         }
         let row = world.units_mut().get_by_handle_mut(dead).unwrap();
-        row.unit.mHitPoints = 0;
-        row.rts.mPlayer = PlayerId::new(2);
+        row.unit.hit_points = 0;
+        row.rts.player = PlayerId::new(2);
         let owner = TestOwner::default();
         let class = ClassSnapshot {
             kind: Some(Calamity::kCalamityAreaEffect),
@@ -188,17 +188,17 @@ mod tests {
             ..Default::default()
         };
         let mut links = CalamityHead::empty().links;
-        links.mCasterUnit = Some(caster);
+        links.caster_unit = Some(caster);
         let mut step = UnitSpell::fixture(&owner, &class, links);
         let id = crate::tech::calamity_infection::install_empty(&mut world, &step);
-        step.fields.mIntPlaceHolder1 = id;
+        step.fields.int_place_holder1 = id;
         let mut units = Some(vec![first, second, second, dead]);
         let Some(Spread::Infect { unit, active }) = apply_in(&mut world, &step, &mut units) else {
             panic!("live enemy")
         };
         assert_eq!(unit, second);
         assert!(world.contagions.helper(id).unwrap().units.is_empty());
-        world.units_mut().get_by_handle_mut(first).unwrap().rts.mPlayer = PlayerId::new(1);
+        world.units_mut().get_by_handle_mut(first).unwrap().rts.player = PlayerId::new(1);
         active.finish(&mut world.contagions);
         assert!(apply_in(&mut world, &step, &mut units).is_none());
         assert!(units.unwrap().is_empty());
@@ -212,9 +212,9 @@ mod tests {
             let class = ClassSnapshot { kind: Some(kind), ..Default::default() };
             let mut targets = vec![first, second, ally];
             let first_unit = world.units_mut().get_by_handle_mut(first).unwrap();
-            first_unit.rts.mPlayer = PlayerId::new(2);
+            first_unit.rts.player = PlayerId::new(2);
             assert_eq!(next(&world, &class, Some(caster), &mut targets), Some(Action::Infect(second)));
-            world.units_mut().get_by_handle_mut(first).unwrap().rts.mPlayer = PlayerId::new(1);
+            world.units_mut().get_by_handle_mut(first).unwrap().rts.player = PlayerId::new(1);
             assert_eq!(next(&world, &class, Some(caster), &mut targets), None);
         }
     }
@@ -225,8 +225,8 @@ mod tests {
         let (mut world, [caster, enemy, _, ally]) = fixture();
         let mut class = ClassSnapshot { kind: Some(Calamity::kCalamityAEMindControl), ..Default::default() };
         assert_eq!(next(&world, &class, Some(caster), &mut vec![ally]), Some(Action::Infect(ally)));
-        header.rts.mNumPlayers = 3;
-        header.rts.mPlayers[0] = Some(world.player(PlayerId::new(0).unwrap()).unwrap().handle());
+        header.rts.num_players = 3;
+        header.rts.players[0] = Some(world.player(PlayerId::new(0).unwrap()).unwrap().handle());
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         assert_eq!(next(&world, &class, None, &mut vec![ally, enemy]), Some(Action::Infect(ally)));
         class.unit_set = 1;
@@ -239,8 +239,8 @@ mod tests {
         let records = &world.shared.areas;
         let template = records.make_template(
             &EeAreaEffectData {
-                mID: 1,
-                mKind: EEAreaEffectKind::kAreaEffectCalamityImmunity as i32,
+                id: 1,
+                kind: EEAreaEffectKind::kAreaEffectCalamityImmunity as i32,
                 ..Default::default()
             },
             None,
@@ -248,10 +248,10 @@ mod tests {
         let template = template.unwrap();
         let effect = world.area_effects.effects.insert(AreaEffectHead {
             template: Some(template.clone().into()),
-            count: EeAreaEffectCount { mReferenceCount: 1 },
+            count: EeAreaEffectCount { reference_count: 1 },
             fields: EeAreaEffectFields::default(),
         });
-        world.units_mut().get_by_handle_mut(unit).unwrap().complex.mAffectingAreaEffects.items.push(effect);
+        world.units_mut().get_by_handle_mut(unit).unwrap().complex.affecting_area_effects.items.push(effect);
         let mut class = ClassSnapshot { kind: Some(Calamity::kCalamityLeprosy), ..Default::default() };
         class.cast.blocked_by_immunity = true;
         assert_eq!(next(&world, &class, Some(caster), &mut vec![unit]), None);

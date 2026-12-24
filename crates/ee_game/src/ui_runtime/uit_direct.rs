@@ -25,7 +25,7 @@ pub(crate) fn portrait_unit_alive(unit: UnitHandle, sim_world: &ee_sim::World) -
     read_unit_in(
         UnitKey::of(unit),
         |w, u| {
-            Some(u.unit.mHitPoints > 0 && u.rts.mTileNode.is_some() && w.units().get(u.unit.mComplexUnit?).is_some())
+            Some(u.unit.hit_points > 0 && u.rts.tile_node.is_some() && w.units().get(u.unit.complex_unit?).is_some())
         },
         sim_world,
     )
@@ -67,7 +67,7 @@ pub(crate) fn mf_picked_clear(rec: &mut FormCallHead) {
 pub(crate) fn mf_caster_clear(rec: &mut FormCallHead) {
     rec.o.caster = None
 }
-/// The status box call's unit (`(int64_t)mUnit`).
+/// The status box call's unit (`(int64_t)unit`).
 pub(crate) fn status_box_unit(call: &BoxCallHead, sim_world: &ee_sim::World) -> Option<UnitHandle> {
     sim_world.units().key_of(call.o.unit?)
 }
@@ -99,7 +99,7 @@ fn node_data(node: TechNodeId, sim_world: &ee_sim::World) -> Option<ee_sim::tech
 
 /// Resolve the class in the same session and generation as the form's node.
 fn form_node_class(rec: &FormCallHead, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
-    let index = sim_world.tech().node_data(rec.o.node?)?.fields.mUnitClass;
+    let index = sim_world.tech().node_data(rec.o.node?)?.fields.unit_class;
     let id = ClassId::new(u16::try_from(index).ok()?);
     Some(sim_world.class(id)?.as_handle())
 }
@@ -108,49 +108,49 @@ pub(crate) fn mg_unit_complex(unit: UnitHandle, sim_world: &ee_sim::World) -> Op
     records::complex_unit(unit, sim_world)
 }
 pub(crate) fn mg_unit_alive(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
-    records::try_with_unit_in(unit, |u| u.unit.mHitPoints != 0, sim_world).unwrap_or(false)
+    records::try_with_unit_in(unit, |u| u.unit.hit_points != 0, sim_world).unwrap_or(false)
 }
 pub(crate) fn sh_unit_has_complex(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> bool {
     records::complex_unit(unit, sim_world).is_some()
 }
 pub(crate) fn mg_unit_id(unit: UnitHandle, sim_world: &ee_sim::World) -> u32 {
-    records::try_with_unit_in(unit, |u| u.rts.mUnitID, sim_world).unwrap_or(0)
+    records::try_with_unit_in(unit, |u| u.rts.unit_id, sim_world).unwrap_or(0)
 }
 pub(crate) fn mg_unit_class_type(unit: UnitHandle, sim_world: &ee_sim::World) -> u32 {
-    records::try_with_unit_class_in(unit, |c| c.fields.mUnitType as u32, sim_world).unwrap_or(0)
+    records::try_with_unit_class_in(unit, |c| c.fields.unit_type as u32, sim_world).unwrap_or(0)
 }
 /// `mUnitClass->mCommands[index]` (0 past the nine).
 pub(crate) fn mg_class_command(unit: UnitHandle, index: u32, sim_world: &ee_sim::World) -> u32 {
-    records::try_with_unit_class_in(unit, |c| c.fields.mCommands.get(index as usize).copied(), sim_world)
+    records::try_with_unit_class_in(unit, |c| c.fields.commands.get(index as usize).copied(), sim_world)
         .flatten()
         .map_or(0, |command| command as u32)
 }
 pub(crate) fn sh_unit_name_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> i64 {
-    records::try_with_unit_class_in(unit, |c| c.fields.mNameStringID as i64, sim_world).unwrap_or(0)
+    records::try_with_unit_class_in(unit, |c| c.fields.name_string_id as i64, sim_world).unwrap_or(0)
 }
 pub(crate) fn mf_picked_is_wall(rec: &FormCallHead, sim_world: &ee_sim::World) -> bool {
     rec.o
         .picked
         .and_then(|id| {
-            read_unit_in(UnitKey::Id(id), |w, u| Some(w.class(u.unit.mUnitClass?)?.fields.mIsWall), sim_world)
+            read_unit_in(UnitKey::Id(id), |w, u| Some(w.class(u.unit.unit_class?)?.fields.is_wall), sim_world)
         })
         .unwrap_or(false)
 }
 pub(crate) fn mf_picked_tile_x(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    rec.o.picked.and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.mTileX as i64), sim_world)).unwrap_or(0)
+    rec.o.picked.and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_x as i64), sim_world)).unwrap_or(0)
 }
 pub(crate) fn mf_picked_tile_y(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    rec.o.picked.and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.mTileY as i64), sim_world)).unwrap_or(0)
+    rec.o.picked.and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_y as i64), sim_world)).unwrap_or(0)
 }
 pub(crate) fn mg_complex_built(complex: UnitHandle, sim_world: &ee_sim::World) -> bool {
-    records::try_with_unit_in(complex, |u| u.complex.mIsBuilt, sim_world).unwrap_or(false)
+    records::try_with_unit_in(complex, |u| u.complex.is_built, sim_world).unwrap_or(false)
 }
 pub(crate) fn mg_complex_commandable(complex: UnitHandle, sim_world: &ee_sim::World) -> bool {
-    records::try_with_unit_in(complex, |u| u.complex.mIsCommandable, sim_world).unwrap_or(false)
+    records::try_with_unit_in(complex, |u| u.complex.is_commandable, sim_world).unwrap_or(false)
 }
-/// `(long)mPower`.
+/// `(long)power`.
 pub(crate) fn sbt_unit_power(unit: UnitHandle, sim_world: &ee_sim::World) -> i64 {
-    records::try_with_unit_in(unit, |u| u.complex.mPower as i64, sim_world).unwrap_or(0)
+    records::try_with_unit_in(unit, |u| u.complex.power as i64, sim_world).unwrap_or(0)
 }
 pub(crate) fn sb_gate_locked(call: &BoxCallHead, sim_world: &ee_sim::World) -> bool {
     call.o
@@ -158,7 +158,7 @@ pub(crate) fn sb_gate_locked(call: &BoxCallHead, sim_world: &ee_sim::World) -> b
         .and_then(|id| {
             read_unit_in(
                 UnitKey::Id(id),
-                |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsLocked),
+                |w, u| Some(w.units().get(u.unit.complex_unit?)?.complex.is_locked),
                 sim_world,
             )
         })
@@ -170,9 +170,9 @@ pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64, sim_world: &e
     read_unit_in(
         UnitKey::Id(id),
         |world, unit| {
-            let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
+            let stats = world.upgrade(unit.unit.stats?.raw() as u64)?;
             let class = world.class(stats.class_id()?)?;
-            class.fields.mArmor.get(usize::try_from(index).ok()?).copied().map(i64::from)
+            class.fields.armor.get(usize::try_from(index).ok()?).copied().map(i64::from)
         },
         sim_world,
     )
@@ -184,8 +184,8 @@ pub(crate) fn sb_stats_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim:
     read_unit_in(
         UnitKey::Id(id),
         |world, unit| {
-            let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
-            stats.fields.mArmor.get(usize::try_from(index).ok()?).copied()
+            let stats = world.upgrade(unit.unit.stats?.raw() as u64)?;
+            stats.fields.armor.get(usize::try_from(index).ok()?).copied()
         },
         sim_world,
     )
@@ -202,11 +202,11 @@ pub(crate) fn portrait_build_scale(
         UnitKey::of(unit),
         |w, _, owner| {
             let data = &w.tech().node_data(node)?.fields;
-            if !data.mMakesUnit {
+            if !data.makes_unit {
                 return None;
             }
-            let upgrade = *owner.player().objects.upgrades.get(data.mUnitClass as u32 as usize)?;
-            Some(w.upgrade(upgrade)?.fields.mBuildTimeScale)
+            let upgrade = *owner.player().objects.upgrades.get(data.unit_class as u32 as usize)?;
+            Some(w.upgrade(upgrade)?.fields.build_time_scale)
         },
         sim_world,
     )
@@ -214,7 +214,7 @@ pub(crate) fn portrait_build_scale(
 
 /// The icon of a unit's kind; None without a button in its player's upgrades.
 pub(crate) fn unit_stats_icon(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<i32> {
-    let button = read_unit_in(UnitKey::of(unit), |w, u| w.upgrade(u.unit.mStats)?.links.mButton, sim_world)?;
+    let button = read_unit_in(UnitKey::of(unit), |w, u| w.upgrade(u.unit.stats)?.links.button, sim_world)?;
     Some(mg_object_id(button.raw()) as i32)
 }
 
@@ -223,38 +223,38 @@ pub(crate) fn mf_node_calamity(rec: &FormCallHead, sim_world: &ee_sim::World) ->
     rec.o.node.map_or(0, |node| sbt_node_calamity(node, sim_world))
 }
 pub(crate) fn sbt_node_kind(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    node_data(node, sim_world).map_or(0, |d| d.mKind) as i64
+    node_data(node, sim_world).map_or(0, |d| d.kind) as i64
 }
 /// The class the node makes: none for 0 and below.
 pub(crate) fn sbt_node_class(node: TechNodeId, sim_world: &ee_sim::World) -> Option<ClassId> {
-    let class = node_data(node, sim_world)?.mUnitClass;
+    let class = node_data(node, sim_world)?.unit_class;
     u16::try_from(class).ok().filter(|&class| class > 0).map(ClassId::new)
 }
 pub(crate) fn sbt_node_makes_unit(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
-    node_data(node, sim_world).is_some_and(|d| d.mMakesUnit)
+    node_data(node, sim_world).is_some_and(|d| d.makes_unit)
 }
 pub(crate) fn sbt_node_calamity(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    node_data(node, sim_world).map_or(0, |d| d.mCalamity) as i64
+    node_data(node, sim_world).map_or(0, |d| d.calamity) as i64
 }
 pub(crate) fn sbt_node_name_id(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    node_data(node, sim_world).map_or(0, |d| d.mNameID) as i64
+    node_data(node, sim_world).map_or(0, |d| d.name_id) as i64
 }
 /// The place on the panel of the node's button (0 without one).
 pub(crate) fn mg_node_position(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    button_fields(ButtonHandle::opt_raw(tt::nf(node, sim_world).mButton)).map_or(0, |button| button.mPosition as i64)
+    button_fields(ButtonHandle::opt_raw(tt::nf(node, sim_world).button)).map_or(0, |button| button.position as i64)
 }
 /// The command number of the node's button (0 without one).
 pub(crate) fn mg_node_command(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    mg_object_id(ButtonHandle::opt_raw(tt::nf(node, sim_world).mButton))
+    mg_object_id(ButtonHandle::opt_raw(tt::nf(node, sim_world).button))
 }
 pub(crate) fn mg_node_allowed(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
-    tt::nf(node, sim_world).mIsAllowed
+    tt::nf(node, sim_world).is_allowed
 }
 
 pub(crate) fn mg_player_observer(player: impl PlayerKey, sim_world: &ee_sim::World) -> bool {
     crate::ui_runtime::ui_objects::ui().is_some_and(|_ui| {
         let w = &*sim_world;
-        w.player_by_handle(player).map(|p| p.rts.mObserverMode).unwrap_or(false)
+        w.player_by_handle(player).map(|p| p.rts.observer_mode).unwrap_or(false)
     })
 }
 fn can_rally(world: &ee_sim::World, unit: UnitHandle) -> bool {
@@ -263,17 +263,17 @@ fn can_rally(world: &ee_sim::World, unit: UnitHandle) -> bool {
     let Some(class) = world
         .units()
         .get_by_handle(unit)
-        .and_then(|part| world.units().get(part.unit.mComplexUnit?))
-        .and_then(|unit| world.class(unit.unit.mUnitClass?))
+        .and_then(|part| world.units().get(part.unit.complex_unit?))
+        .and_then(|unit| world.class(unit.unit.unit_class?))
     else {
         return false;
     };
     let f = &class.fields;
-    let is_land = ee_sim::units::cls_dispatch::is_land_building(f.mCategory);
-    (is_land && f.mCanSetRallyPoint)
-        || ((f.mCategory == kUnitCategoryNavalBuilding || f.mCategory == kUnitCategorySpaceBuilding)
-            && f.mAirTrafficType != 0)
-        || f.mUnitType == kUnitTypeCpMissileBase as u32
+    let is_land = ee_sim::units::cls_dispatch::is_land_building(f.category);
+    (is_land && f.can_set_rally_point)
+        || ((f.category == kUnitCategoryNavalBuilding || f.category == kUnitCategorySpaceBuilding)
+            && f.air_traffic_type != 0)
+        || f.unit_type == kUnitTypeCpMissileBase as u32
 }
 
 pub(crate) fn mg_rally_powers(
@@ -293,7 +293,7 @@ pub(crate) fn mg_rally_powers(
                     fanaticism: has(EECivPowerID::kCivPowerFanaticism)
                         && ee_sim::units::UnitMembership { unit: Some(unit), index: 0x2f }.resolve(world),
                     jit: has(EECivPowerID::kCivPowerJustInTimeManufacturing) && can_rally(world, unit),
-                    jit_on: p.fields.mJITManufacturing,
+                    jit_on: p.fields.jit_manufacturing,
                 }
             })
             .unwrap_or_default()
@@ -321,12 +321,12 @@ pub(crate) use crate::gamecpp::db_media::button_fields;
 use ee_sim::units::obj_fields::GhostKey;
 
 pub(crate) fn mg_object_id(object: usize) -> i64 {
-    button_fields(object).map_or(0, |r| r.mID as i64)
+    button_fields(object).map_or(0, |r| r.id as i64)
 }
 
-/// `(int64_t)mDuration` (an `unsigned long`).
+/// `(int64_t)duration` (an `unsigned long`).
 pub(crate) fn mf_info_duration(rec: &FormCallHead) -> i64 {
-    rec.o.message.as_ref().map_or(0, |m| i64::from(m.mFields.mDuration))
+    rec.o.message.as_ref().map_or(0, |m| i64::from(m.fields.duration))
 }
 
 use crate::hud::hud_direct::EeScreensCursorRead as CursorRead;
@@ -339,7 +339,7 @@ pub(crate) fn cur_flags(ctx: &CursorRead, sim_world: &ee_sim::World) -> UnitKind
 /// `CR(ctx)->mTarget->mComplexUnit->mIsDisabled`.
 pub(crate) fn cur_t_disabled(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
     let target = ctx.target_unit(sim_world);
-    read_unit_in(UnitKey::of(target), |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsDisabled), sim_world)
+    read_unit_in(UnitKey::of(target), |w, u| Some(w.units().get(u.unit.complex_unit?)?.complex.is_disabled), sim_world)
         .unwrap_or(false)
 }
 
@@ -349,7 +349,7 @@ pub(crate) fn ghost_can_place(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim
             let world = &*sim_world;
             GhostKey::Index(ghost as usize).snapshot_in(world)
         })
-        .is_some_and(|g| g.fields.mCanPlace)
+        .is_some_and(|g| g.fields.can_place)
 }
 pub(crate) fn ghost_tile_x(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> i64 {
     rec.owner
@@ -357,7 +357,7 @@ pub(crate) fn ghost_tile_x(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::W
             let world = &*sim_world;
             GhostKey::Index(ghost as usize).snapshot_in(world)
         })
-        .map_or(0, |g| i64::from(g.fields.mTileX))
+        .map_or(0, |g| i64::from(g.fields.tile_x))
 }
 pub(crate) fn ghost_tile_y(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> i64 {
     rec.owner
@@ -365,7 +365,7 @@ pub(crate) fn ghost_tile_y(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::W
             let world = &*sim_world;
             GhostKey::Index(ghost as usize).snapshot_in(world)
         })
-        .map_or(0, |g| i64::from(g.fields.mTileY))
+        .map_or(0, |g| i64::from(g.fields.tile_y))
 }
 pub(crate) fn ghost_is_farm(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> bool {
     rec.owner
@@ -391,9 +391,9 @@ macro_rules! world_query {
     };
 }
 
-/// `gWorld.mGameScreenActive = active` (the world's record).
+/// `gWorld.game_screen_active = active` (the world's record).
 fn set_game_screen_active(active: bool, sim_world: &mut ee_sim::World) {
-    sim_world.world_record.mGameScreenActive = active;
+    sim_world.world_record.game_screen_active = active;
 }
 
 pub(crate) fn ug_screen_active(active: bool, sim_world: &mut ee_sim::World) {
@@ -404,12 +404,12 @@ pub(crate) fn uim_screen_active(sim_world: &mut ee_sim::World) {
 }
 
 world_query! {
-    pub(crate) fn sbt_game_resources() -> i64 = 0, |w| i64::from(w.game_options().get().mResources);
-    pub(crate) fn ug_custom_civs() -> bool = false, |w| w.game_options().get().mAllowCustomCivs;
+    pub(crate) fn sbt_game_resources() -> i64 = 0, |w| i64::from(w.game_options().get().resources);
+    pub(crate) fn ug_custom_civs() -> bool = false, |w| w.game_options().get().allow_custom_civs;
     pub(crate) fn loading_saved_game() -> bool = false, |w| w.loading_saved_game();
     pub(crate) fn game_screen_active() -> bool = false, |w| w.game_screen_active();
     pub(crate) fn mf_user_paused() -> bool = false, |w| w.user_paused();
-    /// `(int32_t)gWorld.mNumberOfWondersToWin` (the statistics panel).
+    /// `(int32_t)gWorld.number_of_wonders_to_win` (the statistics panel).
     pub(crate) fn group_wonders_to_win() -> i32 = 0, |w| w.wonders_to_win() as i32;
 }
 
@@ -421,22 +421,22 @@ pub(crate) fn map_dimensions(sim_world: &ee_sim::World) -> crate::hud::mini_map:
         };
         let rts = &map.as_map().rts;
         crate::hud::mini_map::EeScreensMiniMapUpdate {
-            width: rts.mL195614,
-            height: rts.mL195610,
-            size: rts.mSize,
+            width: rts.l195614,
+            height: rts.l195610,
+            size: rts.size,
             ..Default::default()
         }
     }
 }
 
-/// The unit's `mPlayer`.
+/// The unit's `player`.
 pub(crate) fn mg_unit_player(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     records::owner_of(unit, sim_world)
 }
 /// `CR(ctx)->mTarget->mTileNode != NULL`.
 pub(crate) fn cur_t_on_tile(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
     let target = ctx.target_unit(sim_world);
-    records::try_with_unit_in(target, |u| u.rts.mTileNode.is_some(), sim_world).unwrap_or(false)
+    records::try_with_unit_in(target, |u| u.rts.tile_node.is_some(), sim_world).unwrap_or(false)
 }
 
 // ---- the call records' pointers (`R(rec)`, `CR(ctx)`, `UMCALL(call)`), the main group's mode, the form's, the
@@ -489,7 +489,7 @@ pub(crate) fn md_is_caster(rec: &FormCallHead, sim_world: &ee_sim::World) -> boo
     let Some(first) = rec.o.first else { return false };
     let caster = edit_action(call_form(rec), |o| &mut o.calamity, |calamity| calamity.caster_id);
     let Some(caster) = caster else { return false };
-    read_unit_in(UnitKey::Id(first), |_, u| Some(u.rts.mUnitID == caster as u32), sim_world).unwrap_or(false)
+    read_unit_in(UnitKey::Id(first), |_, u| Some(u.rts.unit_id == caster as u32), sim_world).unwrap_or(false)
 }
 
 // ---- the unit classes' members (`gUnitClassTable[i]`, a unit's or the call's unit's class: ee_sim's class views),
@@ -498,12 +498,12 @@ pub(crate) fn md_is_caster(rec: &FormCallHead, sim_world: &ee_sim::World) -> boo
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
 /// The unit's class's view over `f`.
-/// The unit's class turns (`mAngularAcceleration > 0`).
+/// The unit's class turns (`angular_acceleration > 0`).
 pub(crate) fn sh_unit_turns(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
-    records::try_with_unit_class_in(unit, |class| class.fields.mAngularAcceleration > 0.0, sim_world).unwrap_or(false)
+    records::try_with_unit_class_in(unit, |class| class.fields.angular_acceleration > 0.0, sim_world).unwrap_or(false)
 }
 pub(crate) fn mg_complex_airport(complex: UnitHandle, sim_world: &ee_sim::World) -> bool {
-    records::try_with_unit_class_in(complex, |c| c.fields.mUnitType == EEUnitTypeID::kUnitTypeAirport as u32, sim_world)
+    records::try_with_unit_class_in(complex, |c| c.fields.unit_type == EEUnitTypeID::kUnitTypeAirport as u32, sim_world)
         .unwrap_or(false)
 }
 /// The status box call's unit is a gate.
@@ -513,15 +513,14 @@ pub(crate) fn sb_is_gate_fill(call: &BoxCallHead, sim_world: &ee_sim::World) -> 
         .and_then(|id| {
             read_unit_in(
                 UnitKey::Id(id),
-                |w, u| Some(w.class(u.unit.mUnitClass?)?.fields.mCategory == EEUnitCategory::kUnitCategoryGate),
+                |w, u| Some(w.class(u.unit.unit_class?)?.fields.category == EEUnitCategory::kUnitCategoryGate),
                 sim_world,
             )
         })
         .unwrap_or(false)
 }
 pub(crate) fn sbt_class_naval_building(rec: &FormCallHead, class: ClassId, sim_world: &ee_sim::World) -> bool {
-    rec.class_at(class, |c| c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding, sim_world)
-        .unwrap_or(false)
+    rec.class_at(class, |c| c.fields.category == EEUnitCategory::kUnitCategoryNavalBuilding, sim_world).unwrap_or(false)
 }
 /// The unit's class's improvement factor of the call's button's attribute (None past the factors or without one).
 fn up_factor(
@@ -533,18 +532,18 @@ fn up_factor(
     read_unit_in(
         UnitKey::of(unit),
         |world, record| {
-            let class = world.class(record.unit.mUnitClass?)?;
-            let improvements = class.links.mImprovements?.fields(world.data())?;
-            improvements.mFactors.get(attribute).copied()
+            let class = world.class(record.unit.unit_class?)?;
+            let improvements = class.links.improvements?.fields(world.data())?;
+            improvements.factors.get(attribute).copied()
         },
         sim_world,
     )
 }
 pub(crate) fn improvement_step(unit: UnitHandle, attribute: i32, sim_world: &ee_sim::World) -> f32 {
-    up_factor(attribute, unit, sim_world).map_or(0.0, |f| f.mOffset)
+    up_factor(attribute, unit, sim_world).map_or(0.0, |f| f.offset)
 }
 pub(crate) fn improvement_cost_factor(unit: UnitHandle, attribute: i32, sim_world: &ee_sim::World) -> f32 {
-    up_factor(attribute, unit, sim_world).map_or(0.0, |f| f.mScale)
+    up_factor(attribute, unit, sim_world).map_or(0.0, |f| f.scale)
 }
 /// `gUnitClassTable[R(rec)->mNode->mData->mUnitClass] != NULL`.
 pub(crate) fn mf_node_class_exists(rec: &FormCallHead, sim_world: &ee_sim::World) -> bool {
@@ -664,7 +663,7 @@ pub(crate) fn mf_gate_direction(rec: &FormCallHead) -> i64 {
 pub(crate) fn mf_set_gate_direction(rec: &FormCallHead, value: i64) {
     form_gate(call_form(rec)).set(|g| g.direction = value as i32)
 }
-/// `(int64_t)mBuildWall.mState` (an unsigned 32-bit state).
+/// `(int64_t)mBuildWall.state` (an unsigned 32-bit state).
 pub(crate) fn mf_wall_state(rec: &FormCallHead) -> i64 {
     form_wall(call_form(rec)).get(|w| w.state as i64)
 }

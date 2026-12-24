@@ -66,7 +66,7 @@ impl ManagerSave for MockIo {
 }
 
 fn helper() -> EeContagionHelperFields {
-    EeContagionHelperFields { mHelperID: 4, mTimeSinceLastSpread: 250.5, mTimeSinceLastUpdate: 12.0 }
+    EeContagionHelperFields { helper_id: 4, time_since_last_spread: 250.5, time_since_last_update: 12.0 }
 }
 
 #[test]
@@ -89,10 +89,10 @@ fn an_old_helper_has_no_update_timer() {
     let ids = [5];
     helper_save(&mut io, &ids, &helper());
     let mut io = MockIo { words: io.words, ..MockIo::default() };
-    let mut back = EeContagionHelperFields { mTimeSinceLastUpdate: 7.0, ..Default::default() };
+    let mut back = EeContagionHelperFields { time_since_last_update: 7.0, ..Default::default() };
     let mut loaded = Vec::new();
     assert_eq!(helper_load(&mut io, &mut loaded, &mut back, 0, 0xe6), 0);
-    assert_eq!((back.mHelperID, back.mTimeSinceLastSpread, back.mTimeSinceLastUpdate), (4, 250.5, 7.0));
+    assert_eq!((back.helper_id, back.time_since_last_spread, back.time_since_last_update), (4, 250.5, 7.0));
     assert!(without_update_timer(0, 0xe6) && !without_update_timer(0, 0xe7) && !without_update_timer(1, 0));
 }
 

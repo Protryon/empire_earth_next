@@ -27,21 +27,21 @@ fn with_lobby<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R, sim_world: &ee_si
 }
 
 pub(crate) fn options_set_load_type(load_type: i32, sim_world: &ee_sim::World) {
-    with_lobby(|o| o.mLoadType = load_type as u32, sim_world)
+    with_lobby(|o| o.load_type = load_type as u32, sim_world)
 }
 pub(crate) fn options_set_multiplayer(multiplayer: bool, sim_world: &ee_sim::World) {
-    with_lobby(|o| o.mIsMultiplayer = multiplayer, sim_world)
+    with_lobby(|o| o.is_multiplayer = multiplayer, sim_world)
 }
 pub(crate) fn options_set_difficulty(level: i32, sim_world: &ee_sim::World) {
-    with_lobby(|o| o.mDifficulty = level as u32, sim_world)
+    with_lobby(|o| o.difficulty = level as u32, sim_world)
 }
-/// `gWorld.GetLobbyOptions().mIsMultiplayer = false`.
+/// `gWorld.GetLobbyOptions().is_multiplayer = false`.
 pub(crate) fn world_lobby_single(sim_world: &ee_sim::World) {
-    with_lobby(|o| o.mIsMultiplayer = false, sim_world)
+    with_lobby(|o| o.is_multiplayer = false, sim_world)
 }
-/// `gGameState.game_options.mIsMultiplayer = multiplayer`.
+/// `gGameState.game_options.is_multiplayer = multiplayer`.
 pub(crate) fn sc_game_state_multiplayer(multiplayer: bool) {
-    crate::gamecpp::records::edit_state_options(|r| r.mIsMultiplayer = multiplayer);
+    crate::gamecpp::records::edit_state_options(|r| r.is_multiplayer = multiplayer);
 }
 
 /// The options' values the lobby reads; the default without options.
@@ -50,24 +50,24 @@ pub(crate) fn read_options(o: usize) -> EeScreensLobbyOptionsRecord {
         return EeScreensLobbyOptionsRecord::default();
     }
     records::with_options(o, |o| EeScreensLobbyOptionsRecord {
-        load_type: o.mLoadType,
-        map_size: o.mMapSize,
-        resources: o.mResources,
-        epoch_start: o.mEpochStart,
-        epoch_end: o.mEpochEnd,
-        unit_limit: o.mUnitLimit,
-        wonders: o.mWondersForVictory,
-        variant: o.mVariant,
-        difficulty: o.mDifficulty,
-        speed: o.mGameSpeed,
-        multiplayer: o.mIsMultiplayer,
-        record_games: o.mRecordGames,
-        custom_civs: o.mAllowCustomCivs,
-        reveal_map: o.mRevealMap,
-        lock_teams: o.mLockTeams,
-        lock_speed: o.mLockSpeed,
-        cheat_codes: o.mCheatCodes,
-        victory: o.mVictory,
+        load_type: o.load_type,
+        map_size: o.map_size,
+        resources: o.resources,
+        epoch_start: o.epoch_start,
+        epoch_end: o.epoch_end,
+        unit_limit: o.unit_limit,
+        wonders: o.wonders_for_victory,
+        variant: o.variant,
+        difficulty: o.difficulty,
+        speed: o.game_speed,
+        multiplayer: o.is_multiplayer,
+        record_games: o.record_games,
+        custom_civs: o.allow_custom_civs,
+        reveal_map: o.reveal_map,
+        lock_teams: o.lock_teams,
+        lock_speed: o.lock_speed,
+        cheat_codes: o.cheat_codes,
+        victory: o.victory,
     })
 }
 
@@ -81,16 +81,16 @@ pub(crate) fn read_player(slot: usize) -> LobbyPlayer {
     let p = global_objects::options_player(slot);
     let r = EeScreensLobbyPlayerRecord {
         kind: p.kind(),
-        loaded_type: p.mLoadedType,
-        ping: p.mPing,
-        slot: p.mSlot,
-        color: p.mColor,
-        team: p.mTeam,
-        citizens: p.mStartingCitizens,
-        is_local: p.mIsLocal,
-        is_ready: p.mIsReady,
-        b36: p.mB36,
-        engine: p.mEngine,
+        loaded_type: p.loaded_type,
+        ping: p.ping,
+        slot: p.slot,
+        color: p.color,
+        team: p.team,
+        citizens: p.starting_citizens,
+        is_local: p.is_local,
+        is_ready: p.is_ready,
+        b36: p.b36,
+        engine: p.engine,
     };
     let mut name = Vec::new();
     crate::ui_host::str_direct::out_wide(EeScreensShimOut::of(&mut name), global_objects::opt_player_name(slot));
@@ -105,16 +105,16 @@ pub(crate) fn write_player(slot: usize, player: &LobbyPlayer) {
     let r = &player.r;
     records::edit_options_player(slot, |p| {
         p.set_kind(r.kind);
-        p.mLoadedType = r.loaded_type;
-        p.mPing = r.ping;
-        p.mSlot = r.slot;
-        p.mColor = r.color;
-        p.mTeam = r.team;
-        p.mStartingCitizens = r.citizens;
-        p.mIsLocal = r.is_local;
-        p.mIsReady = r.is_ready;
-        p.mB36 = r.b36;
-        p.mEngine = r.engine;
+        p.loaded_type = r.loaded_type;
+        p.ping = r.ping;
+        p.slot = r.slot;
+        p.color = r.color;
+        p.team = r.team;
+        p.starting_citizens = r.citizens;
+        p.is_local = r.is_local;
+        p.is_ready = r.is_ready;
+        p.b36 = r.b36;
+        p.engine = r.engine;
     });
     let name = global_objects::opt_player_name(slot);
     crate::ui_host::str_direct::assign_wide_text(name, EeScreensShimText::of(&player.name));
@@ -125,7 +125,7 @@ pub(crate) fn write_player(slot: usize, player: &LobbyPlayer) {
 pub(crate) fn gv_settings_zoom() -> bool {
     global_objects::with_settings(|s| s.zoom_enabled)
 }
-/// `zoom_style = gWorld.mCameraControl.mMode` (0 before the camera exists).
+/// `zoom_style = gWorld.mCameraControl.mode` (0 before the camera exists).
 pub(crate) fn sc_mg_zoom_style(owner: &crate::sim_world::WorldCell) {
     let mode = owner.camera.snapshot().map_or(0, |s| s.mode);
     global_objects::with_settings_mut(|s| s.zoom_style = mode);
@@ -152,7 +152,7 @@ pub(crate) fn mark_hidden_moved(sim_world: &ee_sim::World) {
     let units = sim_world.units();
     let next = |unit: &&ee_sim::world::unit::Unit| units.get_by_handle(unit.tile_node.as_ref()?.next);
     for unit in std::iter::successors(units.first_placed(), next) {
-        if let Some(complex) = unit.unit.mComplexUnit.and_then(|id| units.get(id)).filter(|c| c.complex.mCanBeHidden) {
+        if let Some(complex) = unit.unit.complex_unit.and_then(|id| units.get(id)).filter(|c| c.complex.can_be_hidden) {
             complex.hidden_flags.mark_moved();
         }
     }
@@ -181,9 +181,9 @@ fn only_the_units_on_the_map_that_can_hide_are_marked_moved() {
     // on the map: one that can hide, one that cannot, a simple unit; off it: one that can hide
     let units = [(true, true), (true, false), (false, true), (true, true)].map(|(complex, hides)| {
         let mut unit = Box::new(Unit::new(true));
-        unit.complex.mCanBeHidden = hides;
+        unit.complex.can_be_hidden = hides;
         let (id, handle) = world.units_mut().insert(unit, false);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = complex.then_some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = complex.then_some(id);
         (id, handle)
     });
     let mut after = ee_sim::world::unit::Before::Head;
@@ -200,9 +200,9 @@ fn only_the_units_on_the_map_that_can_hide_are_marked_moved() {
 fn a_lobby_slot_and_the_options_are_read_and_written_whole() {
     let o = global_objects::new_options();
     global_objects::edit_options(o, |fields| {
-        fields.mEpochStart = -2;
-        fields.mLoadType = u32::MAX;
-        fields.mIsMultiplayer = true;
+        fields.epoch_start = -2;
+        fields.load_type = u32::MAX;
+        fields.is_multiplayer = true;
     });
     let options = read_options(o);
     assert_eq!((options.epoch_start, options.load_type, options.multiplayer), (-2, u32::MAX, true));

@@ -41,7 +41,7 @@ pub(super) fn finish_start(step: &mut UnitSpell<'_>, launch: fx::Launch, sim_wor
                 let Some((_, effect)) = placed else {
                     return false;
                 };
-                step.links.mEffectHandle.mValue = effect;
+                step.links.effect_handle.value = effect;
                 step.commit(sim_world);
                 if step.class.sounds[0].is_some() {
                     sound.emit(owner, sim_world);
@@ -57,19 +57,19 @@ pub(super) fn finish_start(step: &mut UnitSpell<'_>, launch: fx::Launch, sim_wor
 }
 
 pub(super) fn ticking_helper(class: Calamity, fields: &EeCalamityFields) -> Option<i32> {
-    if class == Calamity::kCalamityAreaEffect && !fields.mBoolPlaceHolder1 {
+    if class == Calamity::kCalamityAreaEffect && !fields.bool_place_holder1 {
         return None;
     }
-    let id = fields.mIntPlaceHolder1;
+    let id = fields.int_place_holder1;
     (id != -1).then_some(id)
 }
 
 fn impact_due(fields: &EeCalamityFields, delay: u32) -> bool {
-    !fields.mBoolPlaceHolder1 && fields.mTimeAlive >= delay as f32
+    !fields.bool_place_holder1 && fields.time_alive >= delay as f32
 }
 
 fn spread_due(fields: &EeCalamityFields, time: i32) -> bool {
-    !fields.mBoolPlaceHolder2 && fields.mTimeAlive >= time as f32
+    !fields.bool_place_holder2 && fields.time_alive >= time as f32
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -106,7 +106,7 @@ fn due(step: &UnitSpell<'_>) -> Phase {
 }
 
 fn advance(step: &mut UnitSpell<'_>, time: f32, sim_world: &mut crate::World) -> Phase {
-    step.fields.mTimeAlive = time;
+    step.fields.time_alive = time;
     step.commit_in(sim_world);
     due(step)
 }
@@ -142,7 +142,7 @@ impl Disease {
             class.kind,
             Some(Calamity::kCalamityAreaEffect | Calamity::kCalamityAEExtraDamage | Calamity::kCalamityAEMindControl)
         ) && class.sounds[0].is_some();
-        let age = super::calamity::update_time_alive(step.fields.mTimeAlive, elapsed, class.lifetime);
+        let age = super::calamity::update_time_alive(step.fields.time_alive, elapsed, class.lifetime);
         let phase = match class.kind.and_then(|kind| ticking_helper(kind, &step.fields)) {
             Some(id) => Phase::Helper(id),
             None => {
@@ -181,7 +181,7 @@ impl Disease {
             }
         }
         if self.phase == Phase::Impact {
-            step.fields.mBoolPlaceHolder1 = true;
+            step.fields.bool_place_holder1 = true;
             step.commit_in(world);
             self.phase = due(step);
             if let Some((at, effect)) = fx::impact_in(world, step) {
@@ -194,7 +194,7 @@ impl Disease {
                 Some(Calamity::kCalamityAreaEffect) => Some(infection::install_empty(world, step)),
                 Some(Calamity::kCalamityLeprosy) => None,
                 _ => {
-                    step.fields.mBoolPlaceHolder2 = true;
+                    step.fields.bool_place_holder2 = true;
                     step.commit_in(world);
                     None
                 }
@@ -203,7 +203,7 @@ impl Disease {
                 return Event::Announce(created);
             }
             if let Some(id) = created {
-                step.fields.mIntPlaceHolder1 = id;
+                step.fields.int_place_holder1 = id;
                 step.commit_in(world);
             }
         }
@@ -231,7 +231,7 @@ impl Disease {
                     // The creation observation sees the old ID. The apply
                     // observation sees its replacement before the unit scan.
                     OrderObservation::CreateHelper(id).emit(owner, sim_world);
-                    step.fields.mIntPlaceHolder1 = id;
+                    step.fields.int_place_holder1 = id;
                     step.commit(sim_world);
                 }
                 OrderObservation::ApplyEffect.emit(owner, sim_world);
@@ -251,7 +251,7 @@ impl Disease {
         if self.phase == Phase::Targets
             && matches!(step.class.kind, Some(Calamity::kCalamityLeprosy | Calamity::kCalamityAreaEffect))
         {
-            step.fields.mBoolPlaceHolder1 = true;
+            step.fields.bool_place_holder1 = true;
             if step.class.kind == Some(Calamity::kCalamityLeprosy) {
                 step.commit(sim_world);
             }
@@ -274,8 +274,8 @@ impl Disease {
 
 #[cfg(not(test))]
 pub(super) fn stop(step: &mut UnitSpell<'_>, sim_world: &mut crate::World) {
-    let id = step.fields.mIntPlaceHolder1;
-    let effect = step.links.mEffectHandle.mValue;
+    let id = step.fields.int_place_holder1;
+    let effect = step.links.effect_handle.value;
     if matches!(
         step.class.kind,
         Some(Calamity::kCalamityAreaEffect | Calamity::kCalamityAEExtraDamage | Calamity::kCalamityAEMindControl)
@@ -313,15 +313,15 @@ mod tests {
             (&owner as &dyn crate::world::game_hooks::GameWorld).update(|world| advance(&mut step, 200., world)),
             Phase::Impact
         );
-        step.fields.mBoolPlaceHolder1 = true;
+        step.fields.bool_place_holder1 = true;
         assert_eq!(due(&step), Phase::Spread);
-        step.fields.mBoolPlaceHolder2 = true;
+        step.fields.bool_place_holder2 = true;
         assert_eq!(due(&step), Phase::Done);
     }
 
     #[test]
     fn only_basic_area_waits_for_impact_to_tick_its_helper() {
-        let mut fields = EeCalamityFields { mIntPlaceHolder1: 0, ..Default::default() };
+        let mut fields = EeCalamityFields { int_place_holder1: 0, ..Default::default() };
         assert_eq!(ticking_helper(Calamity::kCalamityAreaEffect, &fields), None);
         for class in [
             Calamity::kCalamityFire,
@@ -332,23 +332,23 @@ mod tests {
         ] {
             assert_eq!(ticking_helper(class, &fields), Some(0));
         }
-        fields.mBoolPlaceHolder1 = true;
+        fields.bool_place_holder1 = true;
         assert_eq!(ticking_helper(Calamity::kCalamityAreaEffect, &fields), Some(0));
-        fields.mIntPlaceHolder1 = -1;
+        fields.int_place_holder1 = -1;
         assert_eq!(ticking_helper(Calamity::kCalamityAreaEffect, &fields), None);
     }
 
     #[test]
     fn staged_area_timers_can_fire_together_or_in_reverse_order_once() {
-        let mut fields = EeCalamityFields { mTimeAlive: 600., ..Default::default() };
+        let mut fields = EeCalamityFields { time_alive: 600., ..Default::default() };
         assert!(impact_due(&fields, 600));
         assert!(spread_due(&fields, 600));
         assert!(!impact_due(&fields, 601));
-        fields.mBoolPlaceHolder2 = true;
-        fields.mTimeAlive += 1.;
+        fields.bool_place_holder2 = true;
+        fields.time_alive += 1.;
         assert!(impact_due(&fields, 601));
         assert!(!spread_due(&fields, 600));
-        fields.mBoolPlaceHolder1 = true;
+        fields.bool_place_holder1 = true;
         assert!(!impact_due(&fields, 601));
     }
 }

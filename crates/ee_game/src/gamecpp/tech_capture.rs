@@ -9,7 +9,7 @@ use ee_sim::tech::sweep::Sweep;
 fn class_technologies(table: &ee_sim::world::unit_class::UnitClassTable) -> Vec<Option<i32>> {
     let mut classes = vec![None; table.len()];
     for (id, class) in table.iter() {
-        classes[id.index()] = Some(class.fields.mTechnology as i32);
+        classes[id.index()] = Some(class.fields.technology as i32);
     }
     classes
 }
@@ -55,7 +55,7 @@ mod tests {
         let mut world = ee_sim::World::new();
         let id = ee_sim::ids::ClassId::new(2);
         let mut class = ee_sim::world::UnitClass::new();
-        class.fields.mTechnology = 42;
+        class.fields.technology = 42;
         world.unit_classes_mut().insert(id, class);
         let codes = class_technologies(world.unit_classes());
         drop(world);

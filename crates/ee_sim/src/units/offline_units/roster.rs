@@ -29,25 +29,25 @@ impl UnitArchive {
         let u = &entry.unit;
         let r = &u.rts;
         entry.saved_id.is_none()
-            && !r.mInUnitStore
-            && !r.mIsValid
-            && !r.mIsQueuedForDelete
-            && r.mPrevious.is_none()
-            && u.complex.mOwner.is_none()
-            && u.complex.mLauncherClass.is_none()
-            && u.complex.mCitizenBuildQueue.is_empty()
-            && u.complex.mPreviousPart.is_none()
-            && u.complex.mNextPart.is_none()
-            && r.mNext.is_none()
-            && r.mTile.is_none()
-            && r.mTileNode.is_none()
+            && !r.in_unit_store
+            && !r.is_valid
+            && !r.is_queued_for_delete
+            && r.previous.is_none()
+            && u.complex.owner.is_none()
+            && u.complex.launcher_class.is_none()
+            && u.complex.citizen_build_queue.is_empty()
+            && u.complex.previous_part.is_none()
+            && u.complex.next_part.is_none()
+            && r.next.is_none()
+            && r.tile.is_none()
+            && r.tile_node.is_none()
             && u.tile_node.is_none()
-            && !world.unit_store.contains(r.mUnitID)
-            && crate::units::ffi::UnitLookup::Held.resolve_in(world, r.mUnitID).is_none()
-            && r.mPlayer.and_then(|id| world.player(id)).is_none_or(|seat| {
-                seat.objects.mFirstUnit != u.key()
-                    && seat.objects.mLastUnit != u.key()
-                    && seat.buckets[SavedUnitId::new(r.mUnitID).sequence() as usize & 127].first != u.key()
+            && !world.unit_store.contains(r.unit_id)
+            && crate::units::ffi::UnitLookup::Held.resolve_in(world, r.unit_id).is_none()
+            && r.player.and_then(|id| world.player(id)).is_none_or(|seat| {
+                seat.objects.first_unit != u.key()
+                    && seat.objects.last_unit != u.key()
+                    && seat.buckets[SavedUnitId::new(r.unit_id).sequence() as usize & 127].first != u.key()
             })
     }
 
@@ -62,7 +62,7 @@ impl UnitArchive {
             }
             counts[row.binding.owner.index()] += 1;
         }
-        if world.players().any(|(id, seat)| counts[id.index()] != seat.rts.mUnitCount as usize) {
+        if world.players().any(|(id, seat)| counts[id.index()] != seat.rts.unit_count as usize) {
             return Err("incomplete unit roster");
         }
         Ok(())

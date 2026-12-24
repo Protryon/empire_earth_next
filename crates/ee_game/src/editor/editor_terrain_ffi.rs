@@ -39,16 +39,16 @@ fn terrain_entry(table: crate::gamecpp::db_media::TerrainIndex) -> (String, Stri
             .map(|b| String::from_utf8_lossy(&b).trim_end_matches('\0').to_owned())
     };
     let terrain = crate::gamecpp::records::terrain_record(table);
-    let Some(name) = resource(terrain.mNameID) else { return Default::default() };
-    let index = terrain.mTerrainType as usize;
+    let Some(name) = resource(terrain.name_id) else { return Default::default() };
+    let index = terrain.terrain_type as usize;
     let category =
-        crate::gamecpp::database::data().terrain_type(index).and_then(|t| resource(t.mNameID)).unwrap_or_default();
+        crate::gamecpp::database::data().terrain_type(index).and_then(|t| resource(t.name_id)).unwrap_or_default();
     (name, category)
 }
 
 fn colour_ramp(index: usize) -> Vec<[f32; 3]> {
     let Some(ty) = crate::gamecpp::database::data().terrain_type(index) else { return Vec::new() };
-    (ty.mFirstColor..=ty.mLastColor).map(|i| crate::gamecpp::db_media::terrain_color_at(i as u32)).collect()
+    (ty.first_color..=ty.last_color).map(|i| crate::gamecpp::db_media::terrain_color_at(i as u32)).collect()
 }
 
 pub(crate) fn active_tab() -> Option<Rc<TerrainTab>> {

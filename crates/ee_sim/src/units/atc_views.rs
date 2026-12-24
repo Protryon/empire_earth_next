@@ -13,24 +13,24 @@ fn projected_room(world: &crate::World, slot: &Slot) -> i32 {
         .airport
         .live()
         .and_then(|airport| world.units().get(airport))
-        .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT);
+        .filter(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT);
     slot.room(
-        airport.map_or(0, |a| a.complex.mCargoRoom),
-        |plane| airport.is_some_and(|a| a.complex.mCargo.contains(&Some(plane))),
+        airport.map_or(0, |a| a.complex.cargo_room),
+        |plane| airport.is_some_and(|a| a.complex.cargo.contains(&Some(plane))),
         |plane| plane_weight(world, plane),
     )
 }
 
 fn update_clearance(plane: &mut crate::world::Unit, requested: bool) -> bool {
     if requested {
-        if plane.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT || plane.unit.mHitPoints <= 0 {
+        if plane.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT || plane.unit.hit_points <= 0 {
             return false;
         }
-        if plane.complex.mIsClearanceGranted {
+        if plane.complex.is_clearance_granted {
             return true;
         }
     }
-    plane.complex.mIsClearanceGranted = requested;
+    plane.complex.is_clearance_granted = requested;
     requested
 }
 
@@ -41,14 +41,14 @@ pub(super) fn plane_weight(world: &crate::World, unit: UnitId) -> i32 {
     world
         .units()
         .get(unit)
-        .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-        .and_then(|u| world.class(u.unit.mUnitClass?))
-        .map_or(0, |c| c.fields.mWeight)
+        .filter(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        .and_then(|u| world.class(u.unit.unit_class?))
+        .map_or(0, |c| c.fields.weight)
 }
 impl PlaneRecords for Planes {
     fn capacity(&self, world: &crate::World, unit: UnitId) -> i32 {
         complex(world, unit)
-            .and_then(|u| u.class_in(world).map(|c| c.unit_class().fields.mTransportCapacity))
+            .and_then(|u| u.class_in(world).map(|c| c.unit_class().fields.transport_capacity))
             .unwrap_or_default()
     }
     fn tile(&self, world: &crate::World, unit: UnitId) -> (i64, i64) {
@@ -65,11 +65,11 @@ impl PlaneRecords for Planes {
     }
     fn traffic_type(&self, world: &crate::World, unit: UnitId) -> i64 {
         complex(world, unit)
-            .and_then(|u| u.class().map(|c| c.unit_class().fields.mAirTrafficType as i64))
+            .and_then(|u| u.class().map(|c| c.unit_class().fields.air_traffic_type as i64))
             .unwrap_or_default()
     }
     fn cruise_altitude(&self, world: &crate::World, unit: UnitId) -> f32 {
-        complex(world, unit).and_then(|u| u.class().map(|c| c.unit_class().fields.mCruiseAltitude)).unwrap_or_default()
+        complex(world, unit).and_then(|u| u.class().map(|c| c.unit_class().fields.cruise_altitude)).unwrap_or_default()
     }
     fn hit_points(&self, world: &crate::World, unit: UnitId) -> i32 {
         complex(world, unit).map(|u| u.hit_points() as i32).unwrap_or_default()
@@ -111,7 +111,7 @@ impl PlaneRecords for Planes {
             return units.id_of_handle(query.read_in(world, |_, h| h)?);
         }
         units.id_by_saved(id).filter(|&unit| {
-            units.get(unit).is_some_and(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+            units.get(unit).is_some_and(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
         })
     }
 }
@@ -166,13 +166,13 @@ mod tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(1);
         let mut fields = crate::world::UnitClass::new();
-        fields.fields.mAirTrafficType = 2;
-        fields.fields.mTransportCapacity = 9;
-        fields.fields.mCruiseAltitude = 25.;
+        fields.fields.air_traffic_type = 2;
+        fields.fields.transport_capacity = 9;
+        fields.fields.cruise_altitude = 25.;
         world.unit_classes_mut().insert(class, fields);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mUnitClass = Some(class);
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.unit_class = Some(class);
         let (plane, _) = world.units_mut().insert(unit, true);
         assert_eq!(Planes.traffic_type(&world, plane), 2);
         assert_eq!(Planes.capacity(&world, plane), 9);
@@ -186,34 +186,34 @@ mod tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(3);
         let mut plane_class = crate::world::UnitClass::new();
-        plane_class.fields.mWeight = 7;
+        plane_class.fields.weight = 7;
         world.unit_classes_mut().insert(class, plane_class);
         let mut insert = || {
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.unit.mUnitClass = Some(class);
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.unit_class = Some(class);
             world.units_mut().insert(unit, true).0
         };
         let (a, p) = (insert(), insert());
         let mut slot = Slot::new(a);
         let unit = world.units_mut().get_mut(a).unwrap();
-        unit.complex.mCargoRoom = 9;
+        unit.complex.cargo_room = 9;
         slot.landing.push_back(Item::new(p, 1));
         assert_eq!(Planes.weight(&world, p), 7);
         assert_eq!(Planes.slot_room(&world, &slot), 2);
-        world.units_mut().get_mut(a).unwrap().complex.mCargo.push(Some(p));
+        world.units_mut().get_mut(a).unwrap().complex.cargo.push(Some(p));
         assert_eq!(projected_room(&world, &slot), 9);
         slot.takeoff.push_back(Item::new(p, 0));
         assert_eq!(projected_room(&world, &slot), 16);
         let unit = world.units_mut().get_mut(p).unwrap();
-        unit.unit.mHitPoints = 1;
+        unit.unit.hit_points = 1;
         assert!(Planes.set_clearance(world.units_mut(), p, true));
         let unit = world.units_mut().get_mut(p).unwrap();
-        unit.unit.mHitPoints = 0;
+        unit.unit.hit_points = 0;
         assert!(!update_clearance(unit, true));
-        assert!(unit.complex.mIsClearanceGranted);
+        assert!(unit.complex.is_clearance_granted);
         assert!(!update_clearance(unit, false));
-        assert!(!unit.complex.mIsClearanceGranted);
+        assert!(!unit.complex.is_clearance_granted);
         world.units_mut().remove(p);
         assert_eq!(projected_room(&world, &slot), 9);
     }
@@ -223,7 +223,7 @@ mod tests {
         let mut world = crate::World::new();
         let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
         initialize_player(&mut world, player);
-        let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
+        let controls = world.player_by_handle(player).unwrap().objects.air_traffic;
         for (index, id) in controls.iter().enumerate() {
             assert!(!controls[..index].contains(id));
             assert_eq!(world.atcs().get(id.unwrap()).unwrap().slot_count(), 0);
@@ -247,7 +247,7 @@ mod tests {
         assert_eq!(with_atc(p, |a| a.slot_count()), Some(0));
         let player = crate::world::game_hooks::with_world_mut(|world| {
             let mut owner = Box::new(crate::world::Player::new());
-            owner.objects.mAirTraffic[0] = Some(p);
+            owner.objects.air_traffic[0] = Some(p);
             world.register_unplaced_player(owner)
         });
         (&Fixture as &dyn GameWorld).update(|world| add_airport_in(world, p, airport));
@@ -258,7 +258,7 @@ mod tests {
         }
         crate::world::game_hooks::with_world_mut(|world| {
             let owner = world.take_player_by_addr(player).unwrap();
-            assert_eq!(owner.objects.mAirTraffic[0], None);
+            assert_eq!(owner.objects.air_traffic[0], None);
         });
         assert_eq!(with_atc(p, |a| a.slot_count()), None);
         // the airport's reference was taken and given back

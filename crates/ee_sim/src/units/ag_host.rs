@@ -44,12 +44,12 @@ impl ag::AgRecords for crate::World {
         EeUnitsAgGroup {
             goal,
             goal_kind: if goal.is_none() { -1 } else { i32::from(crate::units::goal_obj::goal_kind_at_in(self, goal)) },
-            action: f.mAction as i32,
+            action: f.action as i32,
             count,
-            speed: f.mSpeed,
-            queued: f.mIsQueued as u8,
-            moves_together: f.mMovesTogether as u8,
-            special_attack: f.mIsSpecialAttack as u8,
+            speed: f.speed,
+            queued: f.is_queued as u8,
+            moves_together: f.moves_together as u8,
+            special_attack: f.is_special_attack as u8,
         }
     }
     fn group_unit(&self, g: crate::ids::GroupId, i: u32) -> Option<UnitHandle> {
@@ -64,7 +64,7 @@ impl ag::AgRecords for crate::World {
     fn can_take(&self, storage: UnitHandle, resource_type: u32) -> bool {
         const RESOURCE_ANY: u64 = 1;
         super::rec::unit_in(self, storage).is_some_and(|unit| {
-            let accepted = unit.unit.mResourceType as u64;
+            let accepted = unit.unit.resource_type as u64;
             accepted == RESOURCE_ANY || accepted == u64::from(resource_type)
         })
     }
@@ -85,7 +85,7 @@ impl ag::AgRecords for crate::World {
         attack_class(self, Some(u), class)
     }
     fn num_cargo(&self, u: UnitHandle) -> u32 {
-        super::rec::UnitKey::ComplexOf(Some(u)).resolve(self).map_or(0, |(_, cx)| cx.complex.mCargo.len() as u32)
+        super::rec::UnitKey::ComplexOf(Some(u)).resolve(self).map_or(0, |(_, cx)| cx.complex.cargo.len() as u32)
     }
     fn tile_units(&self, x: i32, y: i32) -> Vec<UnitHandle> {
         super::rec::MapSource::Active(None)
@@ -104,10 +104,10 @@ impl ag::AgRecords for crate::World {
         let Some((unit, class)) = super::rec::unit_and_class_in(self, u) else { return false };
         let calamity = crate::tech::calamity_class::ClassKey::Handle(calamity);
         let cost = self.calamity_classes.class(calamity).map_or(0, |c| c.cost);
-        unit.complex.mPower >= cost
+        unit.complex.power >= cost
             && class.is_some_and(|ty| {
                 node.and_then(|id| self.tech().node_data(id))
-                    .is_some_and(|d| d.contains_class(ty.fields.mUnitType as i32))
+                    .is_some_and(|d| d.contains_class(ty.fields.unit_type as i32))
             })
     }
     fn location_fields(&self, goal: Option<GoalId>) -> LocationFields {
@@ -648,43 +648,43 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
     if let Some(x) = u.complex_unit_in(world) {
         let c = x.complex_fields();
         o.goal_state = x.goal_id();
-        o.container = c.mContainer.and_then(|id| world.units().key_of(id));
+        o.container = c.container.and_then(|id| world.units().key_of(id));
         o.power = x.power() as i32;
         o.formation_slot = x.formation_slot() as u32;
-        o.velocity = c.mVelocity;
+        o.velocity = c.velocity;
         o.location = x.location();
         o.commandable = u8::from(x.commandable());
         o.is_built = u8::from(x.is_built());
-        o.detached = u8::from(c.mIsDetachedFromAI);
+        o.detached = u8::from(c.is_detached_from_ai);
     }
     if let Some(c) = class {
         let f = &c.unit_class().fields;
         o.category = c.category();
         o.unit_type = c.unit_type() as u32;
-        o.set_roles = f.mSetRoles;
+        o.set_roles = f.set_roles;
         o.ai_kind = c.ai_kind();
         o.family = c.family() as u32;
         o.tile_size = c.tile_size() as i32;
-        o.air_traffic_type = f.mAirTrafficType;
-        o.class_max_velocity = f.mMaxVelocity;
-        o.inner_sphere = f.mInnerCollisionSphere;
-        o.can_attack_ground = u8::from(f.mCanAttackGround);
-        o.paratrooper_bomber = u8::from(f.mIsParatrooperBomber);
-        o.can_patrol = u8::from(f.mCanPatrol);
-        o.has_special_attack = u8::from(f.mHasSpecialAttack);
+        o.air_traffic_type = f.air_traffic_type;
+        o.class_max_velocity = f.max_velocity;
+        o.inner_sphere = f.inner_collision_sphere;
+        o.can_attack_ground = u8::from(f.can_attack_ground);
+        o.paratrooper_bomber = u8::from(f.is_paratrooper_bomber);
+        o.can_patrol = u8::from(f.can_patrol);
+        o.has_special_attack = u8::from(f.has_special_attack);
         o.is_priest = u8::from(f.is_priest());
         o.is_crusader = u8::from(f.is_crusader());
         o.is_transport = u8::from(TRANSPORT_CATEGORIES.contains(&c.category()));
     }
     if let Some(s) = u.stats() {
         let f = &s.upgrade().fields;
-        o.max_velocity = f.mMaxVelocity;
-        o.acceleration = f.mAcceleration;
-        o.max_angular_velocity = f.mMaxAngularVelocity;
-        o.angular_acceleration = f.mAngularAcceleration;
-        o.range = f.mRange;
-        o.line_of_sight = f.mLineOfSight;
-        o.attack = f.mAttack;
+        o.max_velocity = f.max_velocity;
+        o.acceleration = f.acceleration;
+        o.max_angular_velocity = f.max_angular_velocity;
+        o.angular_acceleration = f.angular_acceleration;
+        o.range = f.range;
+        o.line_of_sight = f.line_of_sight;
+        o.attack = f.attack;
     }
     o
 }

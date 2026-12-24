@@ -488,7 +488,7 @@ pub(super) fn get_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized))
 
 /// Read the script of a class already resolved in this world.
 pub fn class_action(world: &crate::World, class: &crate::world::UnitClass, id: i32) -> Option<ActionHandle> {
-    find_action_in(&world.scripts, class.links.mAIScript?, id)
+    find_action_in(&world.scripts, class.links.ai_script?, id)
 }
 
 /// Register a leaf command with the same world that will execute the test unit.
@@ -570,7 +570,7 @@ pub(super) fn leaf_command<'w>(
     Some((name, handle))
 }
 
-/// The kind (`mType`) of a registered action (`None` for no or an unknown one), using a borrowed [`Scripts`].
+/// The kind (`kind`) of a registered action (`None` for no or an unknown one), using a borrowed [`Scripts`].
 pub(crate) fn action_kind_in(scripts: &Scripts, action: Option<ActionHandle>) -> Option<u32> {
     scripts.by_action.get(action?).map(|a| a.id as u32)
 }
@@ -798,7 +798,7 @@ mod tests {
         assert_eq!(class_action(&owner, &class, ACTION_IDLE), None);
         let name = b"world-owned action";
         let (key, script) = owner.scripts.get_or_publish(name, Some(prepare_script(name, &mut Files(vec![])))).unwrap();
-        class.links.mAIScript = Some(key);
+        class.links.ai_script = Some(key);
         let idle = script.actions[&ACTION_IDLE].handle();
         assert_eq!(class_action(&owner, &class, ACTION_IDLE), idle);
         assert_eq!(class_action(&crate::World::new(), &class, ACTION_IDLE), None);

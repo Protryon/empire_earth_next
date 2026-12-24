@@ -36,49 +36,49 @@ impl NativeHeader {
             let kind = file.number()?;
             file.text()?;
             *slot = EeAppOptionsPlayerFields {
-                mType: kind,
-                mLoadedType: kind as i32,
-                mPing: f32::from_bits(file.number()?),
-                mSlot: file.number()?,
-                mColor: file.number()?,
-                mTeam: file.number()?,
-                mStartingCitizens: file.number()?,
-                mIsLocal: file.flag()?,
-                mIsReady: file.flag()?,
-                mB36: file.flag()?,
-                mEngine: file.number()?,
-                mComputerDifficulty: None,
+                kind,
+                loaded_type: kind as i32,
+                ping: f32::from_bits(file.number()?),
+                slot: file.number()?,
+                color: file.number()?,
+                team: file.number()?,
+                starting_citizens: file.number()?,
+                is_local: file.flag()?,
+                is_ready: file.flag()?,
+                b36: file.flag()?,
+                engine: file.number()?,
+                computer_difficulty: None,
             };
         }
         let mut options = EeAppOptionsFields {
-            mGameSpeed: file.number()?,
-            mLoadType: file.number()?,
-            mVariant: file.number()?,
-            mMapSize: file.number()?,
-            mEpochStart: file.number()? as i32,
-            mEpochEnd: file.number()? as i32,
-            mResources: file.number()?,
-            mUnitLimit: file.number()?,
-            mWondersForVictory: file.number()?,
-            mDifficulty: file.number()?,
-            mVictory: file.flag()?,
-            mLockTeams: file.flag()?,
-            mLockSpeed: file.flag()?,
-            mRevealMap: file.flag()?,
-            mCheatCodes: file.flag()?,
-            mRecordGames: file.flag()?,
-            mAllowCustomCivs: file.flag()?,
-            mIsMultiplayer: file.flag()?,
-            mB407: true,
+            game_speed: file.number()?,
+            load_type: file.number()?,
+            variant: file.number()?,
+            map_size: file.number()?,
+            epoch_start: file.number()? as i32,
+            epoch_end: file.number()? as i32,
+            resources: file.number()?,
+            unit_limit: file.number()?,
+            wonders_for_victory: file.number()?,
+            difficulty: file.number()?,
+            victory: file.flag()?,
+            lock_teams: file.flag()?,
+            lock_speed: file.flag()?,
+            reveal_map: file.flag()?,
+            cheat_codes: file.flag()?,
+            record_games: file.flag()?,
+            allow_custom_civs: file.flag()?,
+            is_multiplayer: file.flag()?,
+            b407: true,
             ..Default::default()
         };
         file.text()?; // campaign
         file.text()?; // scenario
-        options.mCampaignChecksum = file.number()?;
-        options.mIsScenarioGame = file.flag()?;
+        options.campaign_checksum = file.number()?;
+        options.is_scenario_game = file.flag()?;
         file.text()?; // map name
         if save_versions::EESaveHasLockDifficulty(version.0, version.1) {
-            options.mLockDifficulty = file.flag()?;
+            options.lock_difficulty = file.flag()?;
         }
         let maximum = file.number()? as usize;
         if !(1..=PlayerId::MAX_SLOTS).contains(&maximum) {
@@ -149,17 +149,17 @@ mod tests {
         let header = NativeHeader::read(&mut input).unwrap();
         assert_eq!(input, b"chunks");
         assert_eq!(header.version, (0, 283));
-        assert_eq!(header.options.mUnitLimit, 1200);
-        assert_eq!(header.slots[15].mSlot, 15);
-        assert_eq!(header.slots[15].mEngine, 7);
+        assert_eq!(header.options.unit_limit, 1200);
+        assert_eq!(header.slots[15].slot, 15);
+        assert_eq!(header.slots[15].engine, 7);
         assert_eq!(header.checksum, 77);
-        assert!(!header.options.mLockDifficulty);
+        assert!(!header.options.lock_difficulty);
 
         data[version_start + 4..version_start + 8].copy_from_slice(&287u32.to_le_bytes());
         data.insert(after_map, 1);
         let mut input = data.as_slice();
         let header = NativeHeader::read(&mut input).unwrap();
-        assert!(header.options.mLockDifficulty);
+        assert!(header.options.lock_difficulty);
         assert_eq!(header.maximum, 4);
         assert_eq!(header.checksum, 77);
         assert_eq!(input, b"chunks");

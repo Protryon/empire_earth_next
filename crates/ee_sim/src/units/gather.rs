@@ -116,7 +116,7 @@ pub fn gather_units(
 /// Resource kind for the game log while walking the owning player's units.
 pub fn resource_type_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> u64 {
     let Some(GoalKind::Gather(gather)) = world.goals().kind_state(goal) else { return 0 };
-    world.units().get_by_handle(gather.handles().0).map_or(0, |resource| resource.unit.mResourceType as u64)
+    world.units().get_by_handle(gather.handles().0).map_or(0, |resource| resource.unit.resource_type as u64)
 }
 
 pub(super) fn state_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Gather {
@@ -240,7 +240,7 @@ pub(super) struct ResetPath(pub Option<GoalId>);
 impl crate::units::dop_records::RecordUpdate<UnitHandle> for ResetPath {
     type Output = ();
     fn apply(self, world: &mut crate::World, unit: UnitHandle) {
-        if let Some(active) = world.units().get_by_handle(unit).and_then(|u| u.complex.mActiveGoal) {
+        if let Some(active) = world.units().get_by_handle(unit).and_then(|u| u.complex.active_goal) {
             crate::units::goal_obj::update_attempts(world.goals_mut(), active, 0, None, false);
         }
         if let Some(goal) = self.0 {
@@ -298,12 +298,12 @@ impl GatherUnit {
         let (x, y) = u.tile_xy();
         Self {
             valid: u.valid(),
-            disabled: u.is_complex() && u.complex_fields().mIsDisabled,
+            disabled: u.is_complex() && u.complex_fields().is_disabled,
             unit_type: u.class_in(world).map_or(0, |c| c.unit_type() as i32),
             hit_points: u.hit_points() as i32,
             resource_type: u.resource_type() as i32,
             resource_amount: u.resource_amount() as i32,
-            carry_amount: u.stats().map_or(0, |s| s.upgrade().fields.mCarryAmount),
+            carry_amount: u.stats().map_or(0, |s| s.upgrade().fields.carry_amount),
             tile_x: x as i32,
             tile_y: y as i32,
         }
@@ -578,7 +578,7 @@ impl super::goal_obj::GoalMutation for NewGather {
         }
         if let Some(key) = origin {
             let u = world.units().get(key).expect("a retained gather target");
-            let point = world.map().and_then(|m| m.tile_location(u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
+            let point = world.map().and_then(|m| m.tile_location(u.rts.tile_x, u.rts.tile_y)).unwrap_or_default();
             Edit::InitialPoint(point).apply_in(world.goals_mut(), goal);
         }
     }
@@ -1394,15 +1394,15 @@ mod tests {
         let gather = Gather { resource: Held::Object(R), waiting: true, ..Gather::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Gather(gather));
         let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        world.units_mut().get_mut(key).unwrap().complex.mCurrentPhysicsAction = 6;
+        world.units_mut().get_mut(key).unwrap().complex.current_physics_action = 6;
         assert_eq!((Stop::ReadResource, goal, unit).prepare_in(&mut world), Some(R));
-        assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 0);
+        assert_eq!(world.units().get(key).unwrap().complex.current_physics_action, 0);
         assert_eq!(state_in(&world, goal), gather);
         let replacement = Gather { resource: Held::Object(R2), ..gather };
         world.goals_mut().set_kind_state(goal, GoalKind::Gather(replacement));
-        world.units_mut().get_mut(key).unwrap().complex.mCurrentPhysicsAction = 4;
+        world.units_mut().get_mut(key).unwrap().complex.current_physics_action = 4;
         (Stop::Resume, goal, unit).prepare_in(&mut world);
-        assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 0);
+        assert_eq!(world.units().get(key).unwrap().complex.current_physics_action, 0);
         assert_eq!(state_in(&world, goal), Gather { waiting: false, gathering: true, ..replacement });
     }
 
@@ -1460,7 +1460,7 @@ mod tests {
             });
         }
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.complex.mActiveGoal = Some(next);
+        u.complex.active_goal = Some(next);
         let (_, unit) = world.units_mut().insert(u, false);
         ResetPath(Some(gather)).apply(&mut world, unit);
         let original = world.goals().get(gather).unwrap();
@@ -1777,15 +1777,15 @@ mod tests {
         let mut w = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.));
         map.terrain.create_flat_mesh(8, 8);
-        map.rts.mSize = 16;
+        map.rts.size = 16;
         map.reserve_tiles(1);
         map.reset_grid(16 * 16);
         let (slot, _) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(8, 8, Some(slot));
         w.install_map(map);
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mTileX = 8;
-        u.rts.mTileY = 8;
+        u.rts.tile_x = 8;
+        u.rts.tile_y = 8;
         let (key, unit) = w.units_mut().insert(u, false);
         let before = w.units().holders(key).unwrap();
         for (resource, inc) in [(None, 1), (Some(unit), 3)] {
@@ -1937,14 +1937,14 @@ mod tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(3);
         let mut fields = crate::world::UnitClass::new();
-        fields.fields.mUnitType = known::unit::B_FARM as u32;
+        fields.fields.unit_type = known::unit::B_FARM as u32;
         world.unit_classes_mut().insert(class, fields);
         let mut farm = Box::new(crate::world::Unit::new(false));
-        farm.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        farm.unit.mUnitClass = Some(class);
+        farm.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        farm.unit.unit_class = Some(class);
         let (_, r) = world.units_mut().insert(farm, false);
         let mut worker = Box::new(crate::world::Unit::new(true));
-        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (_, unit) = world.units_mut().insert(worker, true);
         let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
         let arrival = Arrival { goal, center: [12., 0.] };
@@ -1959,7 +1959,7 @@ mod tests {
         assert!(host.gather_room(unit, Some(r), Some(arrival), &mut owner.0.lock().unwrap()));
         let mut world = owner.0.into_inner().unwrap();
         assert_eq!(world.units_mut().resource_users(r), 0);
-        assert!(world.units().get_by_handle(unit).unwrap().complex.mGatheredResource.is_none());
+        assert!(world.units().get_by_handle(unit).unwrap().complex.gathered_resource.is_none());
         Edit::WaitingArea([15., 0., 0.]).apply_in(world.goals_mut(), goal);
         assert!(!arrival.approach(&mut world, unit, Some(r)));
         assert!(state_in(&world, goal).waiting);
@@ -2112,21 +2112,21 @@ mod tests {
         use crate::world::{Map, Unit, UnitClass};
         let mut world = crate::World::new();
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 12;
+        map.rts.size = 12;
         map.reserve_tiles(1);
         map.reset_grid(144);
         let (slot, _) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(6, 6, Some(slot));
         let class = crate::ids::ClassId::new(1);
         let mut farm_class = UnitClass::new();
-        farm_class.fields.mUnitType = known::unit::B_FARM as _;
+        farm_class.fields.unit_type = known::unit::B_FARM as _;
         world.unit_classes_mut().insert(class, farm_class);
         let [(worker, _), (farm, handle)] = [None, Some(class)].map(|class| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            [unit.rts.mTileX, unit.rts.mTileY] = [6, 6];
-            unit.rts.mIsValid = true;
-            unit.unit.mUnitClass = class;
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            [unit.rts.tile_x, unit.rts.tile_y] = [6, 6];
+            unit.rts.is_valid = true;
+            unit.unit.unit_class = class;
             world.units_mut().insert(unit, true)
         });
         let m = &mut world.units_mut().get_mut(worker).unwrap().physical_model.location.m;
@@ -2142,10 +2142,10 @@ mod tests {
         assert_eq!(known(&world, gather), None, "it has yet to turn");
         world.units_mut().get_mut(worker).unwrap().turn([0.25, -0.25]);
         assert_eq!(known(&world, gather), Some(true));
-        world.units_mut().get_mut(worker).unwrap().rts.mTileX = 5;
+        world.units_mut().get_mut(worker).unwrap().rts.tile_x = 5;
         assert_eq!(known(&world, gather), Some(false), "off the farm");
-        world.units_mut().get_mut(worker).unwrap().rts.mTileX = 6;
-        world.units_mut().get_mut(farm).unwrap().rts.mIsValid = false;
+        world.units_mut().get_mut(worker).unwrap().rts.tile_x = 6;
+        world.units_mut().get_mut(farm).unwrap().rts.is_valid = false;
         assert_eq!(known(&world, gather), Some(false), "the farm is gone");
         assert_eq!(known(&world, Gather::empty()), Some(false));
     }

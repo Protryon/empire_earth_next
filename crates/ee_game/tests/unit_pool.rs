@@ -10,7 +10,7 @@ fn create_complex(cell: &sim_world::WorldCell, sim_world: &mut ee_sim::World) ->
     let unit = ee_sim::units::u12a_small::game::create_unit(cell, sim_world);
     {
         let record = sim_world.units().get_by_handle(unit).unwrap();
-        assert_eq!(record.rts.mObjectKind.mValue, EE_OBJECT_COMPLEX_UNIT);
+        assert_eq!(record.rts.object_kind.value, EE_OBJECT_COMPLEX_UNIT);
         assert!(record.waypoints.is_some());
     };
     unit
@@ -38,13 +38,13 @@ fn shutdown_releases_retained_pool_entries() {
         {
             let effect = sim_world.area_effects.effects.insert(AreaEffectHead {
                 template: Some(template.clone().into()),
-                count: EeAreaEffectCount { mReferenceCount: 2 },
-                fields: EeAreaEffectFields { mUnit: Some(owner), ..Default::default() },
+                count: EeAreaEffectCount { reference_count: 2 },
+                fields: EeAreaEffectFields { unit: Some(owner), ..Default::default() },
             });
             let units = sim_world.units_mut();
             let cx = &mut units.get_by_handle_mut(retained).unwrap().complex;
-            cx.mAffectingAreaEffects.items.push(effect);
-            cx.mAreaEffects.items.push(effect);
+            cx.affecting_area_effects.items.push(effect);
+            cx.area_effects.items.push(effect);
             units.clear_pooled_holders();
         };
         sim_calls::cu_release_pool(cell, sim_world);

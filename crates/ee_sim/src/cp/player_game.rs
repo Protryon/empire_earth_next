@@ -40,8 +40,7 @@ use super::player_world as pw;
 use std::sync::Arc;
 
 fn is_node_epoch(world: &crate::World, node: Option<TechNodeId>) -> bool {
-    node.and_then(|n| world.tech().node_data(n))
-        .is_some_and(|d| (0..world.tech().epoch_count()).contains(&d.fields.mID))
+    node.and_then(|n| world.tech().node_data(n)).is_some_and(|d| (0..world.tech().epoch_count()).contains(&d.fields.id))
 }
 
 /// Only the current call's context crosses a reentry point. A placement
@@ -236,8 +235,8 @@ impl Drop for Scope<'_> {
 }
 
 fn held_in(world: &crate::World, player: &crate::world::Player, uid: crate::ids::UnitId) -> bool {
-    let id = world.units().get(uid).map_or(0, |u| u.rts.mUnitID as i32);
-    let Some(key) = player.computer().and_then(|cp| cp.objects.mUnitsState) else { return false };
+    let id = world.units().get(uid).map_or(0, |u| u.rts.unit_id as i32);
+    let Some(key) = player.computer().and_then(|cp| cp.objects.units_state) else { return false };
     world.ai_units_states().get(key).is_some_and(|state| state.held.contains(&id))
 }
 
@@ -247,7 +246,7 @@ fn held_in(world: &crate::World, player: &crate::world::Player, uid: crate::ids:
 pub(crate) fn lobby_difficulty(world: &crate::World) -> u32 {
     WorldView::from_world(world).map_or_else(
         || world.population_rules.map_or(0, |rules| rules.lobby_difficulty),
-        |view| view.lobby_options().get().mDifficulty,
+        |view| view.lobby_options().get().difficulty,
     )
 }
 
@@ -281,11 +280,11 @@ pub(crate) fn construct_at_difficulty(
     let cheat = session.resolve_switches(data.clone(), warnings).cheat_on(player_id as u64, difficulty, AiCheats::COST);
     let mut computer = Box::new(crate::world::player::ComputerPlayer::new());
     super::init::init(&mut computer.fields, &data.cp_behaviors, level, player_id, cheat);
-    computer.fields.mLists = Some(Box::default());
+    computer.fields.lists = Some(Box::default());
     computer.objects.placement = Some(std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player)));
-    pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    pl.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
     pl.computer = Some(computer);
-    pl.objects.mComputerPlayer = Some(player);
+    pl.objects.computer_player = Some(player);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -294,8 +293,8 @@ pub(crate) fn construct_at_difficulty(
 pub fn set_citizen_percentage_in(world: &mut crate::World, player: PlayerHandle, value: f32) {
     let p = world.player_by_handle_mut(player).expect("registered player");
     let f = &mut p.computer_mut().expect("computer player").fields;
-    f.mCitizenPercentage = value;
-    f.mIsCitizenPercentageSet = true;
+    f.citizen_percentage = value;
+    f.is_citizen_percentage_set = true;
 }
 
 fn clock(w: &crate::World) -> u32 {
@@ -327,7 +326,7 @@ fn rival_has_wonders(world: &crate::World, player_id: u32, rules: Option<Populat
 
 fn population_weights(data: &ee_data::tables::SimulationData) -> [f32; 2] {
     use super::events as ev;
-    [ev::CP_BEHAVIOR_POP_OTHER, ev::CP_BEHAVIOR_POP_OWN].map(|i| data.cp_behavior(i as usize).mFloatValue)
+    [ev::CP_BEHAVIOR_POP_OTHER, ev::CP_BEHAVIOR_POP_OWN].map(|i| data.cp_behavior(i as usize).float_value)
 }
 
 /// An inactive computer can need the database weights on its first census.
@@ -338,9 +337,9 @@ pub(crate) fn can_recount(world: &crate::World, player: &crate::world::Player, r
     }
     let Some(computer) = player.computer() else { return false };
     let f = &computer.fields;
-    if f.mIgnoreOthers
-        || f.mActive
-        || f.mPopulationCap != 0
+    if f.ignore_others
+        || f.active
+        || f.population_cap != 0
         || rules.deathmatch
         || rival_has_wonders(world, player.raw_id(), Some(rules))
     {
@@ -415,10 +414,10 @@ impl PlayerMutation for RecountPopulation<'_> {
         );
         let result = if let Some(cap) = cap {
             let player = world.player_by_handle_mut(ctx.player).expect("registered player");
-            player.computer_mut().expect("computer player").fields.mPopulationCap = cap;
+            player.computer_mut().expect("computer player").fields.population_cap = cap;
             cap
         } else {
-            fields.mPopulationCap
+            fields.population_cap
         };
         if let Some(scope) = scope {
             scope.finish_event(world);
@@ -504,11 +503,11 @@ fn computer_limit(
 ) -> std::ops::ControlFlow<i32, EeCpPlaceCtx> {
     use std::ops::ControlFlow::{Break, Continue};
     let fields = &player.computer().expect("computer player").fields;
-    if fields.mIgnoreOthers {
+    if fields.ignore_others {
         return Break(population_base(world, player, rules));
     }
-    if fields.mPopulationCap != 0 || fields.mActive {
-        return Break(fields.mPopulationCap);
+    if fields.population_cap != 0 || fields.active {
+        return Break(fields.population_cap);
     }
     Continue(controller(world, player).expect("registered computer player"))
 }
@@ -570,7 +569,7 @@ pub struct AffordQuery {
 }
 
 pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, node: Option<TechNodeId>) -> bool {
-    if player.objects.mTechnologies.is_none() || !is_node_epoch(world, node) {
+    if player.objects.technologies.is_none() || !is_node_epoch(world, node) {
         return false;
     }
     let difficulty = rules_difficulty(world, player);
@@ -658,7 +657,7 @@ impl PlayerMutation for ArrivalNotice<'_> {
         match kind {
             UnitArrival::Placed(recording) => {
                 let p = world.player_by_handle(player.0).expect("registered player");
-                if p.computer().expect("computer player").fields.mActive {
+                if p.computer().expect("computer player").fields.active {
                     ops::unit_added(world, player.0, unit, recording);
                 }
             }
@@ -701,7 +700,7 @@ pub(crate) fn stage_current(
 ) -> Result<(), &'static str> {
     let mut snapshot =
         world.player_by_handle(player).and_then(|p| p.computer()).ok_or("missing native computer")?.fields.clone();
-    if fields.mLists.is_none() || !loaded.favorites_ok || !loaded.running {
+    if fields.lists.is_none() || !loaded.favorites_ok || !loaded.running {
         return Err("incomplete native computer block");
     }
     save::overlay_current(&mut snapshot, fields);
@@ -938,7 +937,7 @@ impl DamageTaken {
                 }
                 ops::DamageStep::Citizen => {
                     let p = world.player_by_handle_mut(me.0).expect("registered player");
-                    p.computer_mut().expect("computer player").fields.mCitizenDamaged = true;
+                    p.computer_mut().expect("computer player").fields.citizen_damaged = true;
                     if crate::ai::personality::trace_on(&self.ctx.session) {
                         crate::ai::next_game::trace_hit_in(world, me, self.attacker, self.unit);
                     }
@@ -1010,12 +1009,12 @@ impl Spending {
         (id < 64
             && crate::ai::personality::trace_on(session)
             && session.switches_for(world.data().clone()).experiment(u64::from(id), "spending"))
-        .then(|| Self { owner: super::Owner::Player(buyer.handle()), before: buyer.saved.mResourceCaps })
+        .then(|| Self { owner: super::Owner::Player(buyer.handle()), before: buyer.saved.resource_caps })
     }
 
     fn finish(self, world: &crate::World, kind: i32) {
         let buyer = self.owner.select_in(world).expect("payment owner");
-        let after = buyer.saved.mResourceCaps;
+        let after = buyer.saved.resource_caps;
         let cost = std::array::from_fn(|r| self.before[r + 2].wrapping_sub(after[r + 2]));
         crate::ai::trace_stats::trace_spend(world, buyer.raw_id(), kind, &cost);
     }
@@ -1085,13 +1084,13 @@ pub(crate) fn pay_in(
     let Some((payment, epoch)) = trace else { return };
     let facts = tech
         .and_then(|id| world.tech().node_data(id))
-        .map(|data| data.fields.mUnitClass)
+        .map(|data| data.fields.unit_class)
         .filter(|&made| made > 0)
         .and_then(|made| world.unit_classes().at(made as usize))
         .map(|class| {
             let f = &class.fields;
-            let military = f.mIsAttackUnit || f.mIsDefenseUnit;
-            (f.mCategory, crate::units::cls_dispatch::is_building(f.mCategory), military)
+            let military = f.is_attack_unit || f.is_defense_unit;
+            (f.category, crate::units::cls_dispatch::is_building(f.category), military)
         });
     payment.finish(world, ops::pay_kind(epoch, facts));
 }
@@ -1115,7 +1114,7 @@ impl IdleTransport {
                     PlayerView::from_player(owner).units_in(world).filter_map(|u| u.unit_id()).collect();
                 Some(Self::Load { goal, roster: roster.into_iter(), changed: false })
             }
-            ops::GOAL_UNLOAD_TRANSPORT if unit.complex_fields().mIsDetachedFromAI && unit.cargo_len() > 0 => {
+            ops::GOAL_UNLOAD_TRANSPORT if unit.complex_fields().is_detached_from_ai && unit.cargo_len() > 0 => {
                 Some(Self::RetryUnload(goal))
             }
             _ => None,
@@ -1227,7 +1226,7 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
         _ => return None,
     };
     let mut sorted = ops::base_tiles(world, slot as usize, base);
-    let tile = (u.rts_fields().mTileX, u.rts_fields().mTileY);
+    let tile = (u.rts_fields().tile_x, u.rts_fields().tile_y);
     // PlayerUnitsOfType records the unsorted ids, including an empty result.
     {
         let note = crate::units::uu_note::Note::begin(world, 40);
@@ -1376,7 +1375,7 @@ struct EpochWalk {
 impl EpochReached {
     pub(crate) fn begin(world: &mut crate::World, player: PlayerHandle, epoch: i32) -> Option<Self> {
         let selected = world.player_by_handle(player).filter(|p| p.is_computer())?;
-        let tree = selected.objects.mTechnologies;
+        let tree = selected.objects.technologies;
         let ctx = controller(world, selected).expect("registered computer player");
         let mut scope = pc::event_in(world, &ctx.session.recording, player, cpev::EPOCH_REACHED);
         if let Some(s) = &mut scope {
@@ -1393,9 +1392,9 @@ impl EpochReached {
             let loading = WorldView::from_world(world).map_or(world.native_restore, |v| v.loading_saved_game());
             let tech = world.tech_mut();
             if !loading {
-                let current = tech.tree_fields(tree).mCurrentEpoch;
+                let current = tech.tree_fields(tree).current_epoch;
                 if let Some(node) = tech.tree_get(tree, current) {
-                    tech.fields_mut(node).mCurrentSOL = 0;
+                    tech.fields_mut(node).current_sol = 0;
                 }
             }
             let id = tech.tree_get(tree, epoch)?;
@@ -1460,7 +1459,7 @@ fn trace_start(
     let id = ctx.player_id as u64;
     let (difficulty, cheating, cost100, aggression, extra) = {
         let f = &player.computer().expect("computer player").fields;
-        (f.mDifficulty, i32::from(f.mIsCheating), f.scale_cost(100), f.mComputerAggression as i32, f.mExtraResources)
+        (f.difficulty, i32::from(f.is_cheating), f.scale_cost(100), f.computer_aggression as i32, f.extra_resources)
     };
     let settings = ctx.session.switches_for(world.data().clone());
     let cheats = settings.cheats(id, rules_difficulty(world, player));
@@ -1503,10 +1502,10 @@ impl ScheduledPlayer {
     pub(crate) fn active_in(world: &crate::World, player: PlayerHandle) -> Option<Self> {
         let p = world.player_by_handle(player).expect("registered player");
         let fields = &p.computer().expect("computer player").fields;
-        fields.mActive.then(|| Self {
+        fields.active.then(|| Self {
             ctx: controller(world, p).expect("computer player"),
-            starting: !fields.mIsStarted,
-            observer: p.rts.mObserverMode,
+            starting: !fields.is_started,
+            observer: p.rts.observer_mode,
         })
     }
 }
@@ -1740,7 +1739,7 @@ impl PlayerMutation for RestoreRoster {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         let p = world.player_by_handle_mut(self.player).expect("registered player");
-        p.computer_mut().expect("computer player").fields.mSeed = self.seed as _;
+        p.computer_mut().expect("computer player").fields.seed = self.seed as _;
         let p = world.player_by_handle(self.player).expect("registered player");
         let stranded = PlayerView::from_player(p)
             .units_in(world)
@@ -1760,7 +1759,7 @@ impl PlayerMutation for RestoreRoster {
                     terrain,
                     c.map_or(0, |c| c.unit_type()) as u32,
                     c.map_or(Domains::NONE, |c| c.domains()),
-                    c.is_some_and(|c| c.unit_class().fields.mIsProjectile),
+                    c.is_some_and(|c| c.unit_class().fields.is_projectile),
                     || pw::can_move_on(world, &u, ops::TERRAIN_CLIFF as i32),
                 )
                 .then(|| u.key())
@@ -2056,15 +2055,15 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
             && u16::try_from(class)
                 .ok()
                 .and_then(|id| w.class(crate::ids::ClassId::new(id)))
-                .is_some_and(|c| c.fields.mAIKind == crate::unit_ids::AiKind::HERO)
+                .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO)
     };
     let makes_hero = |tech: i64| {
         owner
             .objects
-            .mTechnologies
+            .technologies
             .and_then(|tree| w.tech().tree_get(tree, tech as i32))
             .and_then(|id| w.tech().node_data(id))
-            .is_some_and(|d| hero(i64::from(d.fields.mUnitClass)))
+            .is_some_and(|d| hero(i64::from(d.fields.unit_class)))
     };
     // The total is additive. Count each matching class once per live unit
     // while walking the list, and query only the buildings' actual queues.

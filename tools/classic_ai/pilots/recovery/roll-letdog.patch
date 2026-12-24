@@ -1,0 +1,10 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -537,6 +537,7 @@
+     local hurts = {}
+     local verify = (check or g.can_hurt) and ai.can_hurt
+     local function valid(u, c)
++        if u.type == "domestic_wolf" then return true end
+         local targets = hurts[u.type]
+         if not targets then
+             targets = {}

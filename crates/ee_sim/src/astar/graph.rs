@@ -6,7 +6,7 @@
 //! nearest-node removals).
 //!
 //! The goal stays the caller's: every question the C++ machine asked its goal `G` and its objects `M` is a
-//! [`GraphHost`] call in the same order and number. The machine's own members (`mTile`, `mRevs`, `mNumRuns`,
+//! [`GraphHost`] call in the same order and number. The machine's own members (`tile`, `mRevs`, `mNumRuns`,
 //! `mSteps`, `mSector`, `mFound`) stay the C++ machine's, read and written through the host every time and never
 //! cached across a call into the goal.
 //!
@@ -41,7 +41,7 @@ pub struct GraphNode {
     pub parent: i32,
     pub next: i32,
     pub prev: i32,
-    /// the object's index (`mIndex`: its id; the flag and node arrays' index)
+    /// the object's index (`index`: its id; the flag and node arrays' index)
     pub index: i32,
     pub cost: u32,
     pub path_cost: i32,
@@ -51,7 +51,7 @@ pub struct GraphNode {
 }
 
 /// A node as the goals see one (`IsGoalNode`, `GetStepCost`, `SearchDone`): its tile, costs, index and object. The
-/// C++ goals read `mObject`, `mIndex` and `mTile` of the nodes the machine hands them, never the links.
+/// C++ goals read `object`, `index` and `tile` of the nodes the machine hands them, never the links.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GraphNodeView {
     pub x: i32,
@@ -120,7 +120,7 @@ pub struct GraphStorage {
     pub flags: Option<Vec<u8>>,
     /// `mNodes`: one node per index (`NIL`: none)
     pub node_map: Option<Vec<i32>>,
-    /// `mCount`: the index count
+    /// `count`: the index count
     pub count: i32,
     pub bucket_count: i32,
     /// `mOldCount`: the count the arrays were sized for

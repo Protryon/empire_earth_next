@@ -40,11 +40,11 @@ fn class_flag(unit: Option<UnitView<'_>>, flag: fn(&ClassView<'_>) -> bool) -> b
 }
 
 fn attacks(unit: Option<UnitView<'_>>) -> bool {
-    unit.and_then(|u| u.stats()).is_some_and(|s| s.upgrade().fields.mAttack > 0.0)
+    unit.and_then(|u| u.stats()).is_some_and(|s| s.upgrade().fields.attack > 0.0)
 }
 
 fn kinds(unit: Option<UnitView<'_>>) -> UnitKinds {
-    unit.and_then(|u| u.class()).map(|c| c.unit_class().fields.mKindFlags).unwrap_or_default()
+    unit.and_then(|u| u.class()).map(|c| c.unit_class().fields.kind_flags).unwrap_or_default()
 }
 
 fn unit_type(unit: Option<UnitView<'_>>) -> i32 {
@@ -56,7 +56,7 @@ fn position(unit: Option<UnitView<'_>>) -> Ge3DPoint {
 }
 
 fn min_range(unit: Option<UnitView<'_>>) -> f32 {
-    unit.and_then(|u| u.class()).map_or(0.0, |c| c.unit_class().fields.mMinRange)
+    unit.and_then(|u| u.class()).map_or(0.0, |c| c.unit_class().fields.min_range)
 }
 
 fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
@@ -100,7 +100,7 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
         self.calls.cur_can_heal(self.read, world)
     }
     fn first_is_medic(&mut self, world: &World) -> bool {
-        class_flag(self.first_view(world), |c| c.unit_class().fields.mIsMedic)
+        class_flag(self.first_view(world), |c| c.unit_class().fields.is_medic)
     }
 
     fn target_kind(&mut self, world: &World) -> UnitKinds {
@@ -140,7 +140,7 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
         unit_type(self.target(world))
     }
     fn target_is_tower(&mut self, world: &World) -> bool {
-        class_flag(self.target(world), |c| c.unit_class().fields.mIsTower)
+        class_flag(self.target(world), |c| c.unit_class().fields.is_tower)
     }
     fn target_category(&mut self, world: &World) -> Option<EEUnitCategory> {
         self.target(world).and_then(|u| u.class()).map(|c| c.category())

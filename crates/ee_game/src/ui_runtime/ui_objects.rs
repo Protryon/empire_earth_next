@@ -500,15 +500,15 @@ mod tests {
         let first = EeScreensUserInterfaceFields::default();
         let next = EeScreensUserInterfaceFields::default();
         let mut original = EESMDialogMessage::new();
-        original.mText.assign_bytes(b"first");
-        original.mSound.assign_bytes(b"voice.wav");
-        original.mFields.mUnitType = 8;
-        original.mFields.mDuration = 4200;
+        original.text.assign_bytes(b"first");
+        original.sound.assign_bytes(b"voice.wav");
+        original.fields.unit_type = 8;
+        original.fields.duration = 4200;
         let worker = Arc::<crate::physics::EePhysicsObject>::default();
         let physics = crate::physics::Physics::from_worker(worker.clone());
         let dialog = QueuedDialog { message: Arc::new(original.clone_of()), worker: physics.downgrade() };
         UiSignal::Dialog { key: 1, dialog }.post_to(&first);
-        original.mText.assign_bytes(b"changed");
+        original.text.assign_bytes(b"changed");
         let abandoned = Arc::new(original);
         let pending = Arc::downgrade(&abandoned);
         UiSignal::Dialog { key: 2, dialog: QueuedDialog { message: abandoned, worker: Default::default() } }
@@ -519,10 +519,10 @@ mod tests {
         drop(physics);
         drop(worker);
         assert!(dialog.worker.upgrade().is_none());
-        assert_eq!(dialog.message.mText.bytes(), b"first");
-        assert_eq!(dialog.message.mSound.bytes(), b"voice.wav");
-        assert_eq!((dialog.message.mFields.mUnitType, dialog.message.mFields.mDuration), (8, 4200));
-        assert_eq!(pending.upgrade().unwrap().mText.bytes(), b"changed");
+        assert_eq!(dialog.message.text.bytes(), b"first");
+        assert_eq!(dialog.message.sound.bytes(), b"voice.wav");
+        assert_eq!((dialog.message.fields.unit_type, dialog.message.fields.duration), (8, 4200));
+        assert_eq!(pending.upgrade().unwrap().text.bytes(), b"changed");
         drop(next);
         assert!(pending.upgrade().is_none());
     }

@@ -43,30 +43,30 @@ impl TriggerPageHost for Host {
         let Some(trigger) = store.element(trigger).and_then(|element| element.as_trigger()) else {
             return StoredTrigger::default();
         };
-        let fields = &trigger.mFields;
+        let fields = &trigger.fields;
         let condition = |id| {
             store.cond_entry(id).map_or_else(Default::default, |entry| ConditionClause {
-                negated: entry.mIsNot,
-                condition: entry.mValue,
-                operator: entry.mOperator,
+                negated: entry.is_not,
+                condition: entry.value,
+                operator: entry.operator,
             })
         };
         let effect = |id| {
             store.eff_entry(id).map_or_else(Default::default, |entry| EffectClause {
-                delay: entry.mDelay as i32,
-                effect: entry.mEffectIndex,
-                operator: entry.mOperator,
+                delay: entry.delay as i32,
+                effect: entry.effect_index,
+                operator: entry.operator,
             })
         };
         StoredTrigger {
             settings: TriggerSettings {
-                on: fields.mIsOn,
-                duration: fields.mConditionDuration,
-                looping: fields.mIsLooping,
-                cinematic: fields.mIsInCinematic,
+                on: fields.is_on,
+                duration: fields.condition_duration,
+                looping: fields.is_looping,
+                cinematic: fields.is_in_cinematic,
             },
-            conditions: trigger.mConditions.items.iter().map(|&id| condition(id)).collect(),
-            effects: trigger.mEffects.items.iter().map(|&id| effect(id)).collect(),
+            conditions: trigger.conditions.items.iter().map(|&id| condition(id)).collect(),
+            effects: trigger.effects.items.iter().map(|&id| effect(id)).collect(),
         }
     }
     fn show_texts(&mut self, trigger: ScenarioElementId, sim_world: &mut ee_sim::World) {
@@ -171,7 +171,7 @@ pub(crate) fn jump_to_entry(page: TriggerSubScreen, selection: u32, sim_world: &
         lists
             .element(ScenarioElementKind::Conditions, index)
             .and_then(|element| element.as_condition())
-            .is_some_and(|condition| condition.mFields.is(ConditionKind::Object))
+            .is_some_and(|condition| condition.fields.is(ConditionKind::Object))
     });
     let selection = (selection != u32::MAX).then_some(selection);
     let target = trigger_jump(page, selection, first_object.map(|index| index as u32));

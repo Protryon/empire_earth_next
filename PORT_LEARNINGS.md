@@ -49183,3 +49183,20 @@ what: run the script on an old and a new image, each with the `data/` and `tools
   (meant), and the save version is 302 since efa6f2a589. The reference still has the old values.
 
 A single run says little about a race. Thirty rounds of the same few steps in one script gave a rate for each image.
+
+## A square without ground under every rally flag (2026-12-24)
+
+- **Seen:** the tile under a building's rally flag looked as if its ground were not drawn. The ground was there: an
+  opaque plate of one colour (179, 197, 230) lay on it.
+- **Cause:** the ring that turns on the ground around the flag is a part of the flag's model with its own material, and
+  its texture is transparent but for the ring. dd3be00db0 (2026-12-22) moved the lookup of such parts from an effect's
+  creation to its drawing. The simulation's hosts got the new answer (`orbital_model`), the host of the drawing passes
+  (`DrawQueuedHost`) did not. The trait answered "no model" for it, so the part got no texture and did not turn.
+- **The same fault** left the rings of the priest tower's swirl without their texture (by its row and model; not
+  photographed) and stopped the parts of the hurricane, the anti-matter storm and the plague's animals.
+- **A default in a trait hides the host that forgot to answer.** `orbital_model` has none any more. The other answers
+  that a drawing pass needs have one only in the tests.
+- **The effects' own tests passed all the time:** their host also said "no model". The new tests draw through the
+  real `DrawQueuedHost`.
+- **In a scripted click test** the first click after a picture gets lost when the picture's pointer was parked over an
+  open panel. Click twice, or place the pointer again, before you call it a fault of the game.

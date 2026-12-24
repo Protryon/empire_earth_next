@@ -118,7 +118,7 @@ pub(crate) fn airplane_clip_step(
 pub(crate) fn heli_remove_bob(c: &mut Ctx, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     let mut t = c.h.location(u.obj, sim_world);
     let mut p = position(&t);
-    let bob = (um_sin(rd!(sim_world, c, u, mF220)) + 1.0) * 0.5;
+    let bob = (um_sin(rd!(sim_world, c, u, f220)) + 1.0) * 0.5;
     p.z = c.h.class(u.obj, sim_world).bob_height * bob + p.z;
     set_position(&mut t, p);
     c.h.set_transformation(u.obj, &t, sim_world);
@@ -131,7 +131,7 @@ pub(crate) fn heli_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut
     let mut t = c.h.location(u.obj, sim_world);
     let mut l = position(&t);
     let step = c.t.tick_seconds;
-    let (height, o) = read_cx(c, u, |cx| (cx.mHeight, cx.mOrientation), sim_world);
+    let (height, o) = read_cx(c, u, |cx| (cx.height, cx.orientation), sim_world);
     ypr(&mut t, o.yaw, o.pitch, o.roll);
     let mut target;
     let distance;
@@ -154,7 +154,7 @@ pub(crate) fn heli_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut
         climb = 0.0;
     }
     let (turn, yaw_rate, yaw) = turn_toward(c, k, u, l, target, false, sim_world);
-    let current = rd!(sim_world, c, u, mOrientation).pitch;
+    let current = rd!(sim_world, c, u, orientation).pitch;
     let (pitch_rate, pitch) = approach_pitch(c, k, u, current, climb, sim_world);
     c.set_heading(u, yaw_rate, pitch_rate, yaw, pitch, sim_world);
     ypr(&mut t, yaw, pitch, 0.0);
@@ -182,13 +182,13 @@ pub(crate) fn heli_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut
     let speed = sample.speed;
     let brake = sample.linear.accel;
     let step = c.t.tick_seconds;
-    let (height, o) = read_cx(c, u, |cx| (cx.mHeight, cx.mOrientation), sim_world);
+    let (height, o) = read_cx(c, u, |cx| (cx.height, cx.orientation), sim_world);
     ypr(&mut t, o.yaw, o.pitch, o.roll);
     let (mut target, _) = step1_target(c, u, true, true, sim_world);
     target.z = height;
     let distance = l.distance_to(target);
     let (_, yaw_rate, yaw) = turn_toward(c, k, u, l, target, false, sim_world);
-    let current = rd!(sim_world, c, u, mOrientation).pitch;
+    let current = rd!(sim_world, c, u, orientation).pitch;
     let (pitch_rate, pitch) = approach_pitch(c, k, u, current, 0.0, sim_world);
     c.set_heading(u, yaw_rate, pitch_rate, yaw, pitch, sim_world);
     ypr(&mut t, yaw, pitch, 0.0);
@@ -331,7 +331,7 @@ pub(crate) fn heli_collide(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit, sim_world: &
 pub(crate) fn heli_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     remove_bob(c, k, u, sim_world);
     let mut t = c.h.location(u.obj, sim_world);
-    let (speed, yaw_rate) = read_cx(c, u, |cx| (cx.mVelocity, cx.mAngularVelocity.yaw), sim_world);
+    let (speed, yaw_rate) = read_cx(c, u, |cx| (cx.velocity, cx.angular_velocity.yaw), sim_world);
     if speed == 0.0 && yaw_rate == 0.0 {
         let yaw = heading(&t);
         ypr(&mut t, yaw, 0.0, 0.0);
@@ -342,7 +342,7 @@ pub(crate) fn heli_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut
         let mut speed = sample.speed;
         let step = c.t.tick_seconds;
         let (yaw_rate, yaw) = spin_down(c, u, sim_world);
-        let current = rd!(sim_world, c, u, mOrientation).pitch;
+        let current = rd!(sim_world, c, u, orientation).pitch;
         let (pitch_rate, pitch) = approach_pitch(c, k, u, current, 0.0, sim_world);
         c.set_angular(u, yaw_rate, pitch_rate, 0.0, sim_world);
         ypr(&mut t, yaw, pitch, 0.0);
@@ -376,7 +376,7 @@ pub(crate) fn heli_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut
     }
     remove_bob(c, k, u, sim_world);
     let mut t = c.h.location(u.obj, sim_world);
-    let o = rd!(sim_world, c, u, mOrientation);
+    let o = rd!(sim_world, c, u, orientation);
     ypr(&mut t, o.yaw, o.pitch, o.roll);
     let (pitch_rate, pitch) = approach_pitch(c, k, u, o.pitch, 0.0, sim_world);
     let current = heading(&t);
@@ -391,23 +391,23 @@ pub(crate) fn heli_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut
 
 // ---- EEPMAirplane, EEPMAirAnimal
 
-/// The carrier aircraft's size by height (`mAirTrafficType` 2 or 4; the air animal's 2 alone, with no floor at 0):
+/// The carrier aircraft's size by height (`air_traffic_type` 2 or 4; the air animal's 2 alone, with no floor at 0):
 /// full at cruise altitude, shrinking to half below it.
 impl crate::units::step::UnitStep<'_> {
     pub(super) fn carrier_pose(self, animal: bool) -> GeTransformation {
         let Some(id) = self.key else { return GeTransformation::default() };
         let Some(unit) = self.world.units().get(id) else { return GeTransformation::default() };
         let pose = unit.physical_model.location;
-        let Some(class) = unit.unit.mUnitClass.and_then(|id| self.world.class(id)) else { return pose };
-        let traffic = class.fields.mAirTrafficType;
+        let Some(class) = unit.unit.unit_class.and_then(|id| self.world.class(id)) else { return pose };
+        let traffic = class.fields.air_traffic_type;
         if traffic != 2 && (animal || traffic != 4) {
             return pose;
         }
         let z = pose.z();
-        let altitude = class.fields.mCruiseAltitude;
+        let altitude = class.fields.cruise_altitude;
         let scale = crate::world::UnitView::from_world_handle(self.world, self.handle)
             .and_then(|u| u.stats())
-            .map_or(0., |s| s.upgrade().fields.mScale);
+            .map_or(0., |s| s.upgrade().fields.scale);
         let adjusted = if z >= altitude {
             scale
         } else if animal || z >= 0. {
@@ -507,14 +507,14 @@ fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool, sim_world: &m
     let AircraftStart { command, pose: mut t, .. } = c.h.aircraft_start(u.obj, true, sim_world);
     let step = c.t.tick_seconds;
     let mut l = position(&t);
-    let o = rd!(sim_world, c, u, mOrientation);
+    let o = rd!(sim_world, c, u, orientation);
     ypr(&mut t, o.yaw, o.pitch, o.roll);
     c.h.set_location(u.obj, &t, sim_world);
     let mut target;
     let distance;
     if let Some(next) = c.h.waypoint_leg(u.obj, sim_world).map(|leg| leg.target) {
         target = next;
-        target.z = rd!(sim_world, c, u, mHeight);
+        target.z = rd!(sim_world, c, u, height);
         let d = l.distance_to(target);
         if d < 0.05 {
             distance = 0.0;
@@ -525,7 +525,7 @@ fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool, sim_world: &m
     } else {
         let mv = t.apply_vector(fwd(1.0));
         target = add(l, mv);
-        target.z = rd!(sim_world, c, u, mHeight);
+        target.z = rd!(sim_world, c, u, height);
         distance = l.distance_to(target);
     }
     let (turn, yaw_rate, yaw) = turn_toward(c, k, u, l, target, false, sim_world);
@@ -534,9 +534,9 @@ fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool, sim_world: &m
         c,
         u,
         |cx| {
-            let roll = if animal { 0.0 } else { cx.mRoll };
-            cx.mAngularVelocity = GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. };
-            cx.mOrientation = GeOrientation { yaw, pitch, roll };
+            let roll = if animal { 0.0 } else { cx.roll };
+            cx.angular_velocity = GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. };
+            cx.orientation = GeOrientation { yaw, pitch, roll };
         },
         sim_world,
     );
@@ -554,7 +554,7 @@ fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool, sim_world: &m
     set_position(&mut t, l);
     let bank = compute_pitch(c, k, u, pitch, sim_world);
     let roll_offset = compute_roll(c, k, u, yaw_rate, sim_world);
-    let roll = if animal { roll_offset } else { rd!(sim_world, c, u, mRoll) + roll_offset };
+    let roll = if animal { roll_offset } else { rd!(sim_world, c, u, roll) + roll_offset };
     ypr(&mut t, yaw, bank, roll);
     c.h.update_tile(u.obj, &t, sim_world);
     c.set_has_arrived(u, distance, sim_world);
@@ -578,7 +578,7 @@ pub(crate) fn airplane_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: 
     let mut target = Ge3DPoint::default();
     if attack.unit.is_some() {
         target = attack.point;
-        target.z = rd!(sim_world, c, u, mHeight);
+        target.z = rd!(sim_world, c, u, height);
     } else {
         let mut mv = t.apply_vector(fwd(5.0));
         mv.z = 0.0;
@@ -597,7 +597,7 @@ pub(crate) fn airplane_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: 
     l = add(l, mv);
     set_position(&mut t, l);
     let bank = compute_pitch(c, k, u, pitch, sim_world);
-    let roll = rd!(sim_world, c, u, mRoll) + compute_roll(c, k, u, yaw_rate, sim_world);
+    let roll = rd!(sim_world, c, u, roll) + compute_roll(c, k, u, yaw_rate, sim_world);
     ypr(&mut t, yaw, bank, roll);
     c.h.update_tile(u.obj, &t, sim_world);
 }
@@ -627,7 +627,7 @@ pub(crate) fn airplane_speed_mode(
             || command == ACTION_CONTINUE_TO_BRAKE)
     {
         speed_mode_with(c, u, false, distance, turn, sim_world);
-        return if rd!(sim_world, c, u, mVelocity) > limit { MotionMode::Brake } else { MotionMode::Accelerate };
+        return if rd!(sim_world, c, u, velocity) > limit { MotionMode::Brake } else { MotionMode::Accelerate };
     }
     if command == ACTION_TAXI && !carried {
         return speed_mode_with(c, u, false, distance, turn, sim_world);
@@ -659,7 +659,7 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit, sim_world:
     let r = forward(&t);
     let heading = um_arctan2(-r.x, r.y);
     let pitch = um_arccos(-r.z) - HALF_PI;
-    let mut roll = rd!(sim_world, c, u, mF220);
+    let mut roll = rd!(sim_world, c, u, f220);
     if airborne || landing {
         pitch_rate = pitch_rate - accel * step;
         if pitch_rate < -max_rate {
@@ -686,8 +686,8 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit, sim_world:
         roll = roll_rate * step + roll;
         c.set_angular(u, yaw_rate, pitch_rate, roll_rate, sim_world);
         ypr(&mut t, heading, new_pitch, roll);
-        if rd!(sim_world, c, u, mF220) != roll {
-            wr!(sim_world, c, u, mF220, roll);
+        if rd!(sim_world, c, u, f220) != roll {
+            wr!(sim_world, c, u, f220, roll);
         }
         speed = brake * step + speed;
         if stats.max_velocity < speed {
@@ -747,7 +747,7 @@ pub(crate) fn airplane_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: 
     }
     c.set_angular(u, yaw_rate, 0.0, 0.0, sim_world);
     let new_heading = yaw_rate * step + current;
-    let mut turn = rotation(new_heading, 0.0, rd!(sim_world, c, u, mRoll));
+    let mut turn = rotation(new_heading, 0.0, rd!(sim_world, c, u, roll));
     let sample = c.h.motion(u.obj, sim_world);
     let speed = if sample.speed > 0.0 {
         let mut s = sample.speed - sample.linear.accel * step;
@@ -771,7 +771,7 @@ pub(crate) fn airplane_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: 
     set_position(&mut turn, l);
     let bank = compute_pitch(c, k, u, 0.0, sim_world);
     let roll_offset = compute_roll(c, k, u, yaw_rate, sim_world);
-    ypr(&mut turn, new_heading, bank, rd!(sim_world, c, u, mRoll) + roll_offset);
+    ypr(&mut turn, new_heading, bank, rd!(sim_world, c, u, roll) + roll_offset);
     c.h.update_tile(u.obj, &turn, sim_world);
 }
 
@@ -781,8 +781,8 @@ impl crate::units::step::UnitStep<'_> {
     pub(super) fn orient_on_deck(&mut self, orientation: GeOrientation) -> Option<crate::ids::UnitClassHandle> {
         self.world.unit_diagnostics.physics.deck_walk();
         let unit = self.key.and_then(|id| self.world.units_mut().get_mut(id))?;
-        unit.complex.mOrientation = orientation;
-        let class = unit.unit.mUnitClass;
+        unit.complex.orientation = orientation;
+        let class = unit.unit.unit_class;
         class.and_then(|id| self.world.class(id)).map(|c| c.as_handle())
     }
 }

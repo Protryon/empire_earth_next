@@ -211,7 +211,7 @@ impl EeCombatUnitRegions {
     }
 }
 
-/// A unit's id for the saved order (the unit's `mUnitID` in `w`; `u32::MAX` without a record).
+/// A unit's id for the saved order (the unit's `unit_id` in `w`; `u32::MAX` without a record).
 fn unit_id_in(w: &crate::World, unit: Option<UnitHandle>) -> u32 {
     crate::combat::store::unit_of_in(w, unit).map_or(u32::MAX, |r| r.id)
 }

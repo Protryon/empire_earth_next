@@ -190,7 +190,7 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
             (reference.step_with_commands(true, commands), other, actual)
         };
         assert_ne!(other.seed, expected.seed, "tick {tick}, unrelated RNG stream");
-        assert_eq!(expected.clock.mNumTicksDone, tick);
+        assert_eq!(expected.clock.num_ticks_done, tick);
         compare(tick, &expected, &actual);
         let sampled = delayed.step_with_commands(true, commands);
         compare(tick, &expected, &sampled);

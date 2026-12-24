@@ -4,7 +4,9 @@
 -- buildings that count toward the epoch's SOL). require("classic_lua.research").
 --
 -- Memory (memory.rs): ids[epoch + 1] = {tech ids}, candidates, the next random research time, the epoch seen,
--- pending (the epoch queued and not started: EECPPendingEpoch).
+-- pending (the epoch queued and not started: EECPPendingEpoch), next_mining and mining_request (the next check
+-- for a mining upgrade and the techs that need a second price check before dispatch).
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local C = T.C
@@ -65,6 +67,9 @@ end
 -- into the needs (an epoch's too unless the epochs cheat makes it free)
 function M.research(view, memory, id)
     local rs = M.state(memory)
+    -- An age change can put a pending mining order back on the ordinary
+    -- research list. Keep that list's shuffle intact and reject a repeat here.
+    if rs.mining_request and rs.mining_request[id] then return end
     local t = tech(view, id)
     if is_epoch(memory, id) then
         local e = ai.epoch(id)
@@ -139,6 +144,12 @@ local function order(view, id, uid, epoch)
     return code == "ok"
 end
 
+-- Keep some wood for buildings and food for new workers. A building order can spend the surplus
+-- between choosing a mining upgrade and finding a free producer for it.
+local function mining_surplus(stock, cost)
+    return stock ~= nil and stock.food >= (cost.food or 0) + 150 and stock.wood >= (cost.wood or 0) + 100
+end
+
 local function try_research(view, memory, id)
     local t
     local epoch = is_epoch(memory, id)
@@ -156,6 +167,9 @@ local function try_research(view, memory, id)
             or (t.kind == 9 and not ai.tech_allowed(id)) then
             return false
         end
+        -- Earlier commands may already have spent some of the opening balance.
+        local mining = M.state(memory).mining_request
+        if mining and mining[id] and not mining_surplus(ai.stock(), t.cost) then return false end
     end
     local U_ = U()
     for _, p in ipairs(t.producers or {}) do
@@ -199,6 +213,52 @@ local function build_candidates(view, memory)
             rs.candidates[#rs.candidates + 1] = t.id
         end
     end
+end
+
+-- Mining upgrades cost food and wood. A shortage of gold can disable the research manager
+-- precisely when a town would benefit most from faster miners. Leave the epoch budget intact.
+local MINING = {
+    metal_working_tech = "gold", hardened_chisel_tech = "iron",
+    amalgamation_tech = "gold", shaft_mining_tech = "iron",
+    steam_engine_tech = "gold", mining_explosives_tech = "iron",
+    hydraulic_mining_tech = "gold", oxygen_furnace_tech = "iron",
+    atom_manipulation_tech = "gold", core_mining_tech = "iron",
+}
+
+local function queued(rs, t)
+    for _, id in ipairs(rs.ids[t.epoch + 1]) do
+        if id == t.id then return true end
+    end
+    return false
+end
+
+local function choose_mining(view, memory, rs)
+    local U_ = U()
+    local lists = R.state(memory).lists
+    local by_id = U_.tree(view).byId
+    local best, workers = nil, 0
+    for k, id in ipairs(rs.candidates) do
+        local t = by_id[id]
+        local resource = t and MINING[t.name]
+        local n = resource and #lists[resource] or 0
+        if n >= 8 and n > workers and not t.researched and t.producible and not queued(rs, t)
+            and mining_surplus(view.stock, t.cost)
+            and U_.can_afford(view, memory, t.cost, 1, nil) then
+            for _, p in ipairs(t.producers) do
+                if U_.count(p) > 0 then
+                    best, workers = k, n
+                    break
+                end
+            end
+        end
+    end
+    if not best then return false end
+    local id = table.remove(rs.candidates, best)
+    M.research(view, memory, id)
+    rs.mining_request = rs.mining_request or {}
+    rs.mining_request[id] = true
+    print(string.format("classic_lua mining.request id=%d workers=%d", id, workers))
+    return true
 end
 
 -- ChooseResearch: a producible citizen upgrade, else a random wanted tech whose producer stands; started when its
@@ -356,6 +416,7 @@ function M.update(view, memory)
         local list = rs.ids[e]
         for k = 1, #list do
             if try_research(view, memory, list[k]) then
+                if rs.mining_request then rs.mining_request[list[k]] = nil end
                 table.remove(list, k)
                 done = true
                 break
@@ -363,6 +424,11 @@ function M.update(view, memory)
         end
     end
     update_pending(memory, rs)
+    if view.era >= ERA.bronze and view.time >= (rs.next_mining or 0) and U().hire_for_jobs(memory) then
+        -- Check once per technology refresh. Leave five minutes between mining requests.
+        local selected = choose_mining(view, memory, rs)
+        rs.next_mining = view.time + (selected and 300000 or 30000)
+    end
     if view.time > rs.next_time then
         choose_research(view, memory)
         local f = T.b(memory, "research_frequency") * T.research_frequency_modifier_k(memory) // 1000

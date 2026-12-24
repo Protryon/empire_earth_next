@@ -53,7 +53,7 @@ fn sorted_rows(mut rows: Vec<(Terrain, i32)>, mut lookup: impl FnMut(i32) -> Opt
 pub(crate) fn terrain(index: usize) -> Option<Terrain> {
     let terrain = crate::gamecpp::db_media::terrain_slot(index)?;
     let t = crate::gamecpp::records::terrain_record(terrain);
-    (t.mID >= 0).then_some(Terrain { table: terrain, id: t.mID, colour_type: t.mColorType })
+    (t.id >= 0).then_some(Terrain { table: terrain, id: t.id, colour_type: t.color_type })
 }
 
 #[cfg(not(test))]
@@ -62,14 +62,14 @@ pub(crate) fn load() -> Tables {
         .terrain_types
         .iter()
         .enumerate()
-        .filter(|(_, c)| c.mIsInEditor)
-        .map(|(index, c)| Colour { index, id: c.mID })
+        .filter(|(_, c)| c.is_in_editor)
+        .map(|(index, c)| Colour { index, id: c.id })
         .collect();
     let rows = (0..crate::gamecpp::db_media::terrains_len() as usize)
         .filter_map(terrain)
         .filter_map(|row| {
             let t = crate::gamecpp::records::terrain_record(row.table);
-            t.mIsInEditor.then_some((row, t.mNameID))
+            t.is_in_editor.then_some((row, t.name_id))
         })
         .collect();
     let terrains = sorted_rows(rows, |id| {

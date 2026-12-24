@@ -16,19 +16,19 @@ const UNCHANGED: u8 = 2;
 const NAME: u8 = 4;
 
 fn check_catalog(world: &World, civ: &EeGameCivFields) -> Result<(), &'static str> {
-    if !civ.mPurchasedUpgrades.known_in(world) || !civ.mDeferredUpgrades.known_in(world) {
+    if !civ.purchased_upgrades.known_in(world) || !civ.deferred_upgrades.known_in(world) {
         return Err("unknown civilization upgrade");
     }
     Ok(())
 }
 
 fn check_lists(civ: &EeGameCivFields) -> Result<(), &'static str> {
-    for list in [&civ.mPurchasedUpgrades, &civ.mDeferredUpgrades] {
-        if list.mCount != list.as_slice().len() || list.as_slice().iter().any(|u| u & LEVEL_MASK == 0) {
+    for list in [&civ.purchased_upgrades, &civ.deferred_upgrades] {
+        if list.count != list.as_slice().len() || list.as_slice().iter().any(|u| u & LEVEL_MASK == 0) {
             return Err("invalid civilization upgrades");
         }
     }
-    if civ.mDeferredUpgrades.as_slice().iter().any(|u| u & LEVEL_MASK != EE_TECH_CIV_DEFERRED_INDEX) {
+    if civ.deferred_upgrades.as_slice().iter().any(|u| u & LEVEL_MASK != EE_TECH_CIV_DEFERRED_INDEX) {
         return Err("invalid deferred civilization upgrade");
     }
     Ok(())
@@ -44,7 +44,7 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
         }
         check_lists(civ)?;
         check_catalog(world, civ)?;
-        if !civ.mReplacedUnits.is_empty() {
+        if !civ.replaced_units.is_empty() {
             return Err("units replaced by a mod are not in a portable match");
         }
         if seats == 0 {
@@ -52,21 +52,21 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
             out.extend(0u32.to_le_bytes());
         }
         seats |= 1 << id.index();
-        let mut flags = if civ.mNoPointsAdded { NO_POINTS_ADDED } else { 0 };
-        if civ.mUnchanged {
+        let mut flags = if civ.no_points_added { NO_POINTS_ADDED } else { 0 };
+        if civ.unchanged {
             flags |= UNCHANGED;
         }
-        if !civ.mName.is_null() {
+        if !civ.name.is_null() {
             flags |= NAME;
         }
         out.push(flags);
-        out.extend(civ.mAvailablePoints.to_le_bytes());
-        out.extend(civ.mMaxPoints.to_le_bytes());
+        out.extend(civ.available_points.to_le_bytes());
+        out.extend(civ.max_points.to_le_bytes());
         if flags & NAME != 0 {
-            put_bytes(&mut out, civ.mName.bytes())?;
+            put_bytes(&mut out, civ.name.bytes())?;
         }
-        for list in [&civ.mPurchasedUpgrades, &civ.mDeferredUpgrades] {
-            let count = u32::try_from(list.mCount).map_err(|_| "too many civilization upgrades")?;
+        for list in [&civ.purchased_upgrades, &civ.deferred_upgrades] {
+            let count = u32::try_from(list.count).map_err(|_| "too many civilization upgrades")?;
             out.extend(count.to_le_bytes());
             for value in list.as_slice() {
                 out.extend(value.to_le_bytes());
@@ -100,10 +100,10 @@ fn decode(bytes: &[u8]) -> Result<Vec<(PlayerId, EeGameCivFields)>, &'static str
             return Err("invalid civilization flags");
         }
         let mut civ = EeGameCivFields {
-            mNoPointsAdded: flags & NO_POINTS_ADDED != 0,
-            mUnchanged: flags & UNCHANGED != 0,
-            mAvailablePoints: u32::from_le_bytes(input.read()?),
-            mMaxPoints: u32::from_le_bytes(input.read()?),
+            no_points_added: flags & NO_POINTS_ADDED != 0,
+            unchanged: flags & UNCHANGED != 0,
+            available_points: u32::from_le_bytes(input.read()?),
+            max_points: u32::from_le_bytes(input.read()?),
             ..Default::default()
         };
         if flags & NAME != 0 {
@@ -111,9 +111,9 @@ fn decode(bytes: &[u8]) -> Result<Vec<(PlayerId, EeGameCivFields)>, &'static str
             if name.contains(&0) {
                 return Err("invalid civilization name");
             }
-            civ.mName = WideText::from_bytes(name);
+            civ.name = WideText::from_bytes(name);
         }
-        for list in [&mut civ.mPurchasedUpgrades, &mut civ.mDeferredUpgrades] {
+        for list in [&mut civ.purchased_upgrades, &mut civ.deferred_upgrades] {
             let count = u32::from_le_bytes(input.read()?) as usize;
             if count > input.0.len() / 4 {
                 return Err("invalid civilization upgrade count");

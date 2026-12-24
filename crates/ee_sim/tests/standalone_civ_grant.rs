@@ -12,8 +12,8 @@ fn approved_choices_complete_even_without_a_class_database_or_file_capture() {
     assert!(session.update(|sim_world| choice.accept(&session, slot, rules, sim_world).is_none()));
     session.update(|world| {
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = 2;
-        player.civilization.mAvailablePoints = 8;
+        player.rts.player_id = 2;
+        player.civilization.available_points = 8;
         world.set_player(slot, player);
     });
     let purchase = session.update(|sim_world| choice.accept(&session, slot, rules, sim_world).unwrap());
@@ -22,12 +22,12 @@ fn approved_choices_complete_even_without_a_class_database_or_file_capture() {
     assert!(session.update(|sim_world| choice.accept(&session, slot, rules, sim_world).is_none()));
     session.inspect(|world| {
         let p = world.player(slot).unwrap();
-        assert!(p.saved.mCivUpgradesPurchased);
-        assert!(!p.saved.mCivilizationLocked && !p.saved.mCivilizationChosen);
-        assert_eq!(p.civilization.mName.bytes_vec(), b"Local");
+        assert!(p.saved.civ_upgrades_purchased);
+        assert!(!p.saved.civilization_locked && !p.saved.civilization_chosen);
+        assert_eq!(p.civilization.name.bytes_vec(), b"Local");
         // An unavailable effect does not reject a committed item or skip its successor.
-        assert_eq!(p.civilization.mPurchasedUpgrades.as_slice(), &[1, 2]);
-        assert_eq!(p.civilization.mAvailablePoints, 8);
+        assert_eq!(p.civilization.purchased_upgrades.as_slice(), &[1, 2]);
+        assert_eq!(p.civilization.available_points, 8);
     });
 }
 
@@ -38,9 +38,9 @@ fn server_validates_without_spending_and_finishes_denial_after_chat() {
     let seat = PlayerId::new(2).unwrap();
     let player = session.update(|world| {
         let mut player = Box::new(Player::new());
-        player.names.mName = ee_sim::wide_text::WideText::from_bytes(b"remote");
-        player.rts.mPlayerID = 2;
-        player.civilization.mAvailablePoints = 8;
+        player.names.name = ee_sim::wide_text::WideText::from_bytes(b"remote");
+        player.rts.player_id = 2;
+        player.civilization.available_points = 8;
         world.set_player(seat, player);
         world.player_key(seat)
     });
@@ -59,8 +59,8 @@ fn server_validates_without_spending_and_finishes_denial_after_chat() {
     assert_eq!(validate().ok(), Some(0));
     session.inspect(|world| {
         let civ = &world.player(seat).unwrap().civilization;
-        assert_eq!(civ.mAvailablePoints, 8);
-        assert!(civ.mPurchasedUpgrades.as_slice().is_empty());
+        assert_eq!(civ.available_points, 8);
+        assert!(civ.purchased_upgrades.as_slice().is_empty());
     });
     session.update(|sim_world| {
         choice
@@ -71,7 +71,7 @@ fn server_validates_without_spending_and_finishes_denial_after_chat() {
     let refusal = validate().unwrap_err();
     assert_eq!(session.inspect(|world| world.gameplay_seed()), 123);
     // Reentrant delivery can rename a player and draw from the stream.
-    session.update(|world| world.player_mut(seat).unwrap().names.mName.assign_bytes(b"renamed"));
+    session.update(|world| world.player_mut(seat).unwrap().names.name.assign_bytes(b"renamed"));
     session.update(|world| world.draw_int(1, 5));
     assert_eq!(refusal.requester, b"remote");
     assert_eq!(refusal.local, b"remote");

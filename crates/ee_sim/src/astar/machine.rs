@@ -3,7 +3,7 @@
 //! every question the C++ machine asked its goal `G` is a `Host` call, in the same order and number, so a goal's
 //! side effects (flood counts, bounds, collected tiles) happen exactly as before.
 //!
-//! The machine's own members (`mTile`, `mRevs`, `mNumRuns`, `mSteps`, `mCheckCorners`, `mFound`) stay the C++
+//! The machine's own members (`tile`, `mRevs`, `mNumRuns`, `mSteps`, `mCheckCorners`, `mFound`) stay the C++
 //! machine's: a goal writes `mCheckCorners` from inside `AcceptTile`, the path manager reads `mFound` and `mSteps`.
 //! The machine reads and writes them through `Host` every time, never caching one across a call into the goal.
 

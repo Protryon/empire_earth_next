@@ -29,7 +29,7 @@ pub trait View {
 /// `EEAIAStarContinentGoal`'s fill state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarContinentFill {
-    /// `mKind` (`EEAIContinentCategory`; 0 until the first tile picks it)
+    /// `kind` (`EEAIContinentCategory`; 0 until the first tile picks it)
     pub kind: u8,
     /// `mTileCount`
     pub tile_count: i32,
@@ -106,7 +106,7 @@ pub fn hill_accept<V: View + ?Sized>(fill: &mut EeAStarHillFill, view: &mut V, x
 /// `EEAIAStarChokePointGoal`'s fill state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarChokeFill {
-    /// `mWidth`, `mHeight` (the map's size: `Attach`)
+    /// `mWidth`, `height` (the map's size: `Attach`)
     pub width: i32,
     pub height: i32,
     /// `mTileCount`

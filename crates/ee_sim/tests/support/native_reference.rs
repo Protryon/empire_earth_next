@@ -148,7 +148,7 @@ fn expected(
     count: Option<usize>,
     recorded: bool,
 ) -> Result<Vec<Expected>, &'static str> {
-    if saved.mTicksToProcess != 0 || saved.mNumTicksDone != saved.mCurrentTick {
+    if saved.ticks_to_process != 0 || saved.num_ticks_done != saved.current_tick {
         return Err("save has outstanding physics ticks");
     }
     let mut rows = text.lines().filter(|line| !line.trim().is_empty()).enumerate().map(|(i, line)| {
@@ -159,10 +159,10 @@ fn expected(
         }
     });
     let mut at = rows
-        .find(|row| row.as_ref().is_none_or(|r| r.pt >= saved.mNumTicksDone))
+        .find(|row| row.as_ref().is_none_or(|r| r.pt >= saved.num_ticks_done))
         .flatten()
         .ok_or("missing or malformed saved CT")?;
-    if (at.pt, at.tick, at.ms) != (saved.mNumTicksDone, saved.mCurrentTick, saved.mGameTime) {
+    if (at.pt, at.tick, at.ms) != (saved.num_ticks_done, saved.current_tick, saved.game_time) {
         return Err("continued trace does not match save time");
     }
     let count = count.unwrap_or_else(|| rows.clone().count());
@@ -224,10 +224,10 @@ mod tests {
 
     fn clock() -> EeUnitsPhysicsSaved {
         EeUnitsPhysicsSaved {
-            mNumTicksDone: 16002,
-            mCurrentTick: 16002,
-            mGameTime: 1000125,
-            mTicksPerGameSecond: 16.,
+            num_ticks_done: 16002,
+            current_tick: 16002,
+            game_time: 1000125,
+            ticks_per_game_second: 16.,
             ..Default::default()
         }
     }

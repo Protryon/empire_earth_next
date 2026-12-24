@@ -89,8 +89,8 @@ impl FlightResume {
                     .key
                     .and_then(|id| step.world.units().get(id))
                     .map(|u| {
-                        let p = u.complex.mProjectileStart;
-                        ([p.x, p.y, p.z], u.complex.mOrientation.yaw)
+                        let p = u.complex.projectile_start;
+                        ([p.x, p.y, p.z], u.complex.orientation.yaw)
                     })
                     .unwrap_or_default();
                 FlightRecord::launch(arc, start, yaw)
@@ -180,8 +180,8 @@ impl crate::units::step::UnitStep<'_> {
         };
         if let Some(u) = self.key.and_then(|id| world.units().get(id)) {
             input.location = std::array::from_fn(|i| u.physical_model.location.m[i / 4][i % 4]);
-            input.speed = u.complex.mVelocity;
-            input.gravity = u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0., |c| c.fields.mAcceleration);
+            input.speed = u.complex.velocity;
+            input.gravity = u.unit.unit_class.and_then(|id| world.class(id)).map_or(0., |c| c.fields.acceleration);
         }
         with_ground(input, |[x, y, z]| {
             let map = crate::units::rec::MapSource::Order.select(world).expect("terrain map");
@@ -192,20 +192,20 @@ impl crate::units::step::UnitStep<'_> {
     pub(super) fn begin_flight(&mut self) -> i32 {
         let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return 0 };
         let m = &u.physical_model.location.m;
-        u.complex.mInitialContactLocation = ee_base::math::types::Ge3DPoint::new(m[0][3], m[1][3], m[2][3]);
-        u.complex.mFlightTime
+        u.complex.initial_contact_location = ee_base::math::types::Ge3DPoint::new(m[0][3], m[1][3], m[2][3]);
+        u.complex.flight_time
     }
 
     pub(super) fn launch_arc(&mut self) -> EeCombatArcIn {
         let time = self.begin_flight();
         let world = &*self.world;
         let Some(u) = self.key.and_then(|id| world.units().get(id)) else { return EeCombatArcIn::default() };
-        let class = u.unit.mUnitClass.and_then(|class| world.class(class));
+        let class = u.unit.unit_class.and_then(|class| world.class(class));
         let meteor = class.is_some_and(|c| c.fields.has_role(ee_data::unit_roles::Role::FliesStraight));
         let mut input = EeCombatArcIn {
             flight_time_ms: time,
-            gravity: class.map_or(0., |c| c.fields.mAcceleration),
-            pitch: u.complex.mOrientation.pitch,
+            gravity: class.map_or(0., |c| c.fields.acceleration),
+            pitch: u.complex.orientation.pitch,
             meteor: meteor.into(),
             ..Default::default()
         };
@@ -213,11 +213,11 @@ impl crate::units::step::UnitStep<'_> {
             input.max_velocity = rates_in(world, u).linear.max;
         }
         let launch_speed = |launcher: bool| {
-            let cid = if launcher { u.complex.mLauncherClass } else { u.unit.mUnitClass }?;
-            let ty = world.class(cid)?.fields.mUnitType as usize;
-            let owner = world.player(u.rts.mPlayer?)?;
+            let cid = if launcher { u.complex.launcher_class } else { u.unit.unit_class }?;
+            let ty = world.class(cid)?.fields.unit_type as usize;
+            let owner = world.player(u.rts.player?)?;
             let upgrade = *owner.objects.upgrades.get(ty)?;
-            Some(world.upgrade(upgrade)?.fields.mLaunchSpeed)
+            Some(world.upgrade(upgrade)?.fields.launch_speed)
         };
         launch_speeds(&mut input, |launcher| launch_speed(launcher).unwrap_or(0.));
         input
@@ -229,12 +229,12 @@ impl crate::units::step::UnitStep<'_> {
         let Some(key) = self.key else { return advance(input, target) };
         let unit = self.world.units().get(key).expect("resolved missile");
         input.location = std::array::from_fn(|i| unit.physical_model.location.m[i / 4][i % 4]);
-        input.speed = unit.complex.mVelocity;
-        let bc = if let Some(stats) = unit.unit.mStats.and_then(|s| self.world.upgrade(s)) {
-            input.max_speed = stats.fields.mMaxVelocity;
-            input.accel = stats.fields.mAcceleration;
-            input.max_angular = stats.fields.mMaxAngularVelocity;
-            stats.fields.mBC
+        input.speed = unit.complex.velocity;
+        let bc = if let Some(stats) = unit.unit.stats.and_then(|s| self.world.upgrade(s)) {
+            input.max_speed = stats.fields.max_velocity;
+            input.accel = stats.fields.acceleration;
+            input.max_angular = stats.fields.max_angular_velocity;
+            stats.fields.bc
         } else {
             0.
         };
@@ -250,7 +250,7 @@ pub(super) fn trample_min(world: &crate::World) -> f32 {
     world
         .data
         .world_entry(ee_data::world_constants::EEWorldConstant::kWorldTrampleMinDistanceSquared as u32)
-        .map_or(0.5, |entry| entry.mFloatValue)
+        .map_or(0.5, |entry| entry.float_value)
 }
 
 /// Use one source for both axes, preserving the precomputed inverses.
@@ -262,26 +262,26 @@ pub(crate) struct MotionRates {
 
 impl MotionRates {
     fn from_stats(group: Option<&EeUnitsActiveGroupFields>, stats: &EeUnitsUnitClassUpgradeFields) -> Self {
-        if let Some(g) = group.filter(|g| g.mMovesTogether) {
+        if let Some(g) = group.filter(|g| g.moves_together) {
             Self {
-                linear: Rates { max: g.mSpeed, accel: g.mAcceleration, inverse_accel: g.mInverseAcceleration },
+                linear: Rates { max: g.speed, accel: g.acceleration, inverse_accel: g.inverse_acceleration },
                 angular: Rates {
-                    max: g.mTurnSpeed,
-                    accel: g.mTurnAcceleration,
-                    inverse_accel: g.mInverseTurnAcceleration,
+                    max: g.turn_speed,
+                    accel: g.turn_acceleration,
+                    inverse_accel: g.inverse_turn_acceleration,
                 },
             }
         } else {
             Self {
                 linear: Rates {
-                    max: stats.mMaxVelocity,
-                    accel: stats.mAcceleration,
-                    inverse_accel: stats.mInverseAcceleration,
+                    max: stats.max_velocity,
+                    accel: stats.acceleration,
+                    inverse_accel: stats.inverse_acceleration,
                 },
                 angular: Rates {
-                    max: stats.mMaxAngularVelocity,
-                    accel: stats.mAngularAcceleration,
-                    inverse_accel: stats.mInverseAngularAcceleration,
+                    max: stats.max_angular_velocity,
+                    accel: stats.angular_acceleration,
+                    inverse_accel: stats.inverse_angular_acceleration,
                 },
             }
         }
@@ -290,8 +290,8 @@ impl MotionRates {
 
 /// Group membership can change between decisions. Resolve it once per decision.
 pub(crate) fn rates_in(w: &crate::World, u: &crate::world::Unit) -> MotionRates {
-    let Some(stats) = u.unit.mStats.and_then(|id| w.upgrade(id)) else { return MotionRates::default() };
-    let group = u.complex.mActiveGroup.and_then(|id| w.groups().get(id)).map(|g| &g.fields);
+    let Some(stats) = u.unit.stats.and_then(|id| w.upgrade(id)) else { return MotionRates::default() };
+    let group = u.complex.active_group.and_then(|id| w.groups().get(id)).map(|g| &g.fields);
     MotionRates::from_stats(group, &stats.fields)
 }
 
@@ -307,10 +307,10 @@ pub(super) fn turn_input_in(
         accel,
         max,
         inverse_accel,
-        rate: u.complex.mAngularVelocity.yaw,
+        rate: u.complex.angular_velocity.yaw,
         use_facing: u8::from(facing),
-        broadside: u8::from(class.is_some_and(|c| c.fields.mFiresBroadside)),
-        facing_offset: class.map_or(0., |c| c.fields.mFacingOffset),
+        broadside: u8::from(class.is_some_and(|c| c.fields.fires_broadside)),
+        facing_offset: class.map_or(0., |c| c.fields.facing_offset),
         ..Default::default()
     }
 }
@@ -326,12 +326,12 @@ pub(super) fn speed_input_in(
     let waypoints = path.map_or(0, |p| p.len() as i32);
     let path_length = path.filter(|_| waypoints >= 2).and_then(|p| p.path_start()).map_or(0., |(_, len)| len);
     crate::units::physics::EeUnitsSpeedIn {
-        speed: u.complex.mVelocity,
+        speed: u.complex.velocity,
         max_speed,
         accel,
         inverse_accel,
-        yaw_rate: u.complex.mAngularVelocity.yaw,
-        slope_penalty: cls.filter(|_| !helicopter).map_or(0., |c| c.fields.mSlopeSpeedPenalty),
+        yaw_rate: u.complex.angular_velocity.yaw,
+        slope_penalty: cls.filter(|_| !helicopter).map_or(0., |c| c.fields.slope_speed_penalty),
         waypoints,
         path_length,
         ..Default::default()
@@ -549,13 +549,13 @@ mod tests {
         let mut world = crate::World::new();
         world.set_standalone_rate(10, 1.);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.fields.mAcceleration = 20.;
-        stats.fields.mMaxVelocity = 50.;
-        stats.fields.mMaxAngularVelocity = 1.;
+        stats.fields.acceleration = 20.;
+        stats.fields.max_velocity = 50.;
+        stats.fields.max_angular_velocity = 1.;
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.mStats = Some(world.register_upgrade(stats));
-        unit.complex.mFlightTime = 3;
-        unit.complex.mVelocity = 1.;
+        unit.unit.stats = Some(world.register_upgrade(stats));
+        unit.complex.flight_time = 3;
+        unit.complex.velocity = 1.;
         let matrix = identity_at(0., 0., 10.);
         unit.physical_model.location.m = std::array::from_fn(|r| std::array::from_fn(|c| matrix[4 * r + c]));
         let (key, handle) = world.units_mut().insert(unit, true);
@@ -563,25 +563,25 @@ mod tests {
         let boost = StepStart::prepare(UnitStep::new(&mut world, handle, true), Kind::Missile, 0);
         let StepStart::Flight(record) = boost else { panic!("boost queried a target") };
         let unit = world.units().get(key).unwrap();
-        assert_eq!(unit.complex.mInitialContactLocation.z, 10.);
-        assert_eq!(unit.complex.mVelocity, record.output.speed);
+        assert_eq!(unit.complex.initial_contact_location.z, 10.);
+        assert_eq!(unit.complex.velocity, record.output.speed);
         assert_eq!(record.input.max_angular, 0.);
         assert_eq!(record.output.speed, 3.);
         record.publish(&mut host, handle, sim_world);
         assert_eq!(host.log, ["CBMA", "tile"]);
 
-        world.units_mut().get_mut(key).unwrap().complex.mFlightTime = 0;
+        world.units_mut().get_mut(key).unwrap().complex.flight_time = 0;
         let home = StepStart::prepare(UnitStep::new(&mut world, handle, true), Kind::Missile, 0);
         let StepStart::Query(query) = home else { panic!("missing target query") };
         let resume = query.resolve(&mut host, handle, sim_world);
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.physical_model.location.m[2][3] = 9.;
-        unit.complex.mVelocity = 4.;
+        unit.complex.velocity = 4.;
         let record = resume.finish(UnitStep::new(&mut world, handle, true));
         assert_eq!((record.input.target, record.input.speed, record.input.location[11]), (host.target, 4., 9.));
         let unit = world.units().get(key).unwrap();
-        assert_eq!(unit.complex.mInitialContactLocation.z, 10.);
-        assert_eq!(unit.complex.mVelocity, record.output.speed);
+        assert_eq!(unit.complex.initial_contact_location.z, 10.);
+        assert_eq!(unit.complex.velocity, record.output.speed);
         record.publish(&mut host, handle, sim_world);
         assert_eq!(host.log, ["CBMA", "tile", "drop", "CBMH", "tile"]);
     }
@@ -596,7 +596,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.physical_model.location.m[0][3] = 5.;
-        unit.complex.mFlightTime = 350;
+        unit.complex.flight_time = 350;
         let (key, handle) = world.units_mut().insert(unit, true);
         let start = StepStart::prepare(UnitStep::new(&mut world, handle, true), Kind::Projectile, 0);
         let StepStart::Query(query) = start else { panic!("arc capture skipped") };
@@ -604,11 +604,11 @@ mod tests {
         let resume = query.resolve(&mut host, handle, sim_world);
         assert_eq!(host.log, ["CBPA"]);
         let unit = world.units_mut().get_mut(key).unwrap();
-        unit.complex.mProjectileStart = ee_base::math::types::Ge3DPoint::new(1., 4., 2.);
-        unit.complex.mOrientation.yaw = 0.25;
+        unit.complex.projectile_start = ee_base::math::types::Ge3DPoint::new(1., 4., 2.);
+        unit.complex.orientation.yaw = 0.25;
         unit.physical_model.location.m[0][3] = 8.;
         let shot = resume.finish(UnitStep::new(&mut world, handle, true));
-        assert_eq!(world.units().get(key).unwrap().complex.mInitialContactLocation.x, 5.);
+        assert_eq!(world.units().get(key).unwrap().complex.initial_contact_location.x, 5.);
         assert_eq!((shot.input.start, shot.input.yaw), ([1., 4., 2.], 0.25));
         let expected = shot.output.matrix;
         shot.publish(&mut host, handle, sim_world);
@@ -625,15 +625,15 @@ mod tests {
         let mut u = Box::new(crate::world::Unit::new(true));
         let class = crate::ids::ClassId::new(3);
         let mut record = crate::world::UnitClass::new();
-        record.fields.mAcceleration = 2.5;
-        record.fields.mUnitType = 0x325;
+        record.fields.acceleration = 2.5;
+        record.fields.unit_type = 0x325;
         world.unit_classes_mut().insert(class, record);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.fields.mMaxVelocity = 12.;
-        u.unit.mStats = Some(world.register_upgrade(stats));
-        u.unit.mUnitClass = Some(class);
-        u.complex.mFlightTime = -7;
-        u.complex.mOrientation.pitch = -0.75;
+        stats.fields.max_velocity = 12.;
+        u.unit.stats = Some(world.register_upgrade(stats));
+        u.unit.unit_class = Some(class);
+        u.complex.flight_time = -7;
+        u.complex.orientation.pitch = -0.75;
         u.physical_model.location.m[2][3] = 4.;
         let (id, handle) = world.units_mut().insert(u, true);
         let arc = UnitStep::new(&mut world, handle, false).launch_arc();
@@ -641,7 +641,7 @@ mod tests {
             (arc.meteor, arc.max_velocity, arc.gravity, arc.pitch, arc.flight_time_ms),
             (1, 12., 2.5, -0.75, -7)
         );
-        assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.z, 4.);
+        assert_eq!(world.units().get(id).unwrap().complex.initial_contact_location.z, 4.);
     }
 
     #[test]
@@ -649,19 +649,19 @@ mod tests {
         use crate::units::step::UnitStep;
         let mut world = crate::World::new();
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.fields.mAcceleration = 8.;
-        stats.fields.mMaxVelocity = 7.;
-        stats.fields.mMaxAngularVelocity = 3.;
-        stats.fields.mBC = 5.;
+        stats.fields.acceleration = 8.;
+        stats.fields.max_velocity = 7.;
+        stats.fields.max_angular_velocity = 3.;
+        stats.fields.bc = 5.;
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.mStats = Some(world.register_upgrade(stats));
-        unit.complex.mVelocity = 1.;
+        unit.unit.stats = Some(world.register_upgrade(stats));
+        unit.complex.velocity = 1.;
         unit.physical_model.location.m[0][3] = 12.;
         let (id, handle) = world.units_mut().insert(unit, true);
         let (input, out) = UnitStep::new(&mut world, handle, false).move_missile(0.25, None);
         assert_eq!([input.speed, input.location[3], input.max_angular, out.speed], [1., 12., 0., 3.]);
         let u = world.units().get(id).unwrap();
-        assert_eq!([u.complex.mVelocity, u.complex.mF21C], [3., 5.]);
+        assert_eq!([u.complex.velocity, u.complex.f21c], [3., 5.]);
         world.units_mut().remove(id);
         let (input, _) = UnitStep::new(&mut world, handle, false).move_missile(0.25, None);
         assert_eq!([input.step, input.speed], [0.25, 0.]);
@@ -677,24 +677,24 @@ mod tests {
         let mut world = crate::World::new();
         let mut unit = crate::world::Unit::new(true);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.fields.mMaxVelocity = 7.;
-        stats.fields.mAcceleration = 8.;
-        stats.fields.mInverseAcceleration = 9.;
-        stats.fields.mAngularAcceleration = 1.;
-        stats.fields.mMaxAngularVelocity = 2.;
-        stats.fields.mInverseAngularAcceleration = 3.;
+        stats.fields.max_velocity = 7.;
+        stats.fields.acceleration = 8.;
+        stats.fields.inverse_acceleration = 9.;
+        stats.fields.angular_acceleration = 1.;
+        stats.fields.max_angular_velocity = 2.;
+        stats.fields.inverse_angular_acceleration = 3.;
         let h = world.register_upgrade(stats);
-        unit.unit.mStats = Some(h);
+        unit.unit.stats = Some(h);
         let mut group = crate::world::Group::default();
-        group.fields.mMovesTogether = true;
-        group.fields.mSpeed = 10.;
-        group.fields.mAcceleration = 11.;
-        group.fields.mInverseAcceleration = 12.;
-        group.fields.mTurnAcceleration = 4.;
-        group.fields.mTurnSpeed = 5.;
-        group.fields.mInverseTurnAcceleration = 6.;
+        group.fields.moves_together = true;
+        group.fields.speed = 10.;
+        group.fields.acceleration = 11.;
+        group.fields.inverse_acceleration = 12.;
+        group.fields.turn_acceleration = 4.;
+        group.fields.turn_speed = 5.;
+        group.fields.inverse_turn_acceleration = 6.;
         let gid = world.groups_mut().alloc(group);
-        unit.complex.mActiveGroup = Some(gid);
+        unit.complex.active_group = Some(gid);
         let turn = turn_input_in(&world, &unit, None, false);
         assert_eq!([turn.accel, turn.max, turn.inverse_accel], [4., 5., 6.]);
         let speed = speed_input_in(&world, &unit, None, false);
@@ -711,21 +711,21 @@ mod tests {
     #[test]
     fn the_rates_are_the_groups_only_when_it_moves_together() {
         let stats = EeUnitsUnitClassUpgradeFields {
-            mMaxVelocity: 1.0,
-            mAcceleration: 2.0,
-            mInverseAcceleration: 3.0,
-            mAngularAcceleration: 4.0,
-            mMaxAngularVelocity: 5.0,
-            mInverseAngularAcceleration: 6.0,
+            max_velocity: 1.0,
+            acceleration: 2.0,
+            inverse_acceleration: 3.0,
+            angular_acceleration: 4.0,
+            max_angular_velocity: 5.0,
+            inverse_angular_acceleration: 6.0,
             ..Default::default()
         };
         let mut group = EeUnitsActiveGroupFields {
-            mSpeed: 11.0,
-            mAcceleration: 12.0,
-            mInverseAcceleration: 13.0,
-            mTurnAcceleration: 14.0,
-            mTurnSpeed: 15.0,
-            mInverseTurnAcceleration: 16.0,
+            speed: 11.0,
+            acceleration: 12.0,
+            inverse_acceleration: 13.0,
+            turn_acceleration: 14.0,
+            turn_speed: 15.0,
+            inverse_turn_acceleration: 16.0,
             ..Default::default()
         };
         let solo = MotionRates {
@@ -734,7 +734,7 @@ mod tests {
         };
         assert_eq!(MotionRates::from_stats(None, &stats), solo);
         assert_eq!(MotionRates::from_stats(Some(&group), &stats), solo);
-        group.mMovesTogether = true;
+        group.moves_together = true;
         assert_eq!(
             MotionRates::from_stats(Some(&group), &stats),
             MotionRates {

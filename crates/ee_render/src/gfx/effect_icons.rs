@@ -49,7 +49,7 @@ pub struct EeGfxEffectMarching {
     pub lists: Option<Box<EeGfxMarchingLists>>,
     /// `mAreaEffectType` (saved)
     pub area_type: i32,
-    /// `mLocation`: the unit's position for the draw
+    /// `location`: the unit's position for the draw
     pub location: Ge3DPoint,
     /// `mAngularOffset`, `mRotationSpeed` (radians per second) (saved)
     pub angle: f32,

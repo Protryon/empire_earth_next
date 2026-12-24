@@ -341,7 +341,7 @@ fn a_long_line_is_cut_to_what_a_message_carries() {
 fn playtest_note_is_flushed_locally_and_never_sent_as_chat_or_cheat() {
     use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
     let mut world = ee_sim::World::new();
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 12345, ..Default::default() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { game_time: 12345, ..Default::default() });
     let path = std::env::temp_dir().join(format!("ee-local-note-{}.log", std::process::id()));
     crate::game_log::start(&world.shared.log, std::fs::File::create_new(&path).unwrap());
     let mut host =

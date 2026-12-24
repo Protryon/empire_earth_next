@@ -49,7 +49,7 @@ fn install(
     // entry has no reference. Duplicate entries hold independent references.
     let mut repaired = Vec::with_capacity(records.len());
     for mut record in records.iter().rev().copied() {
-        let raw = match record.mUnit {
+        let raw = match record.unit {
             ImageLink::Saved(raw) => raw,
             ImageLink::None => 0,
             ImageLink::Live(_) => return Err("invalid native off-map ID"),
@@ -64,10 +64,10 @@ fn install(
             .player_key(owner)
             .and_then(|owner| player_unit_in(world, owner, raw))
             .ok_or("missing native off-map member")?;
-        if member.rts.mPlayer != Some(owner) || world.units().key_of(key) != member.key() {
+        if member.rts.player != Some(owner) || world.units().key_of(key) != member.key() {
             return Err("inconsistent native off-map member");
         }
-        record.mUnit = ImageLink::to(member.key());
+        record.unit = ImageLink::to(member.key());
         repaired.push((key, record));
     }
 
@@ -161,8 +161,8 @@ mod tests {
         let [owner, local, other] = [1, 2, 3].map(|index| PlayerId::new(index).unwrap());
         let seats = [owner, local, other].map(|id| {
             let mut player = Box::new(Player::new());
-            player.rts.mPlayerID = u32::from(id.raw());
-            player.saved.mSharedLOS = id != other;
+            player.rts.player_id = u32::from(id.raw());
+            player.saved.shared_los = id != other;
             player.lists = Some(Box::default());
             world.set_player(id, player);
             world.player_key(id).unwrap()
@@ -181,12 +181,12 @@ mod tests {
 
         let class = ClassId::new(1);
         let mut row = UnitClass::new();
-        row.fields.mTileSize = 1;
+        row.fields.tile_size = 1;
         world.unit_classes_mut().insert(class, row);
         let mut source = Box::new(Unit::new(false));
         let saved = SavedUnitId::from_parts(owner, 9);
-        source.rts.mUnitID = saved.raw();
-        source.unit.mUnitClass = Some(class);
+        source.rts.unit_id = saved.raw();
+        source.unit.unit_class = Some(class);
         let (key, _) = world.units_mut().insert(source, false);
         world.units_mut().register_saved_id(saved, key);
         let [seen, unseen] = [local, other]
@@ -211,20 +211,19 @@ mod tests {
         let mut world = World::new();
         let seat = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = 1;
+        player.rts.player_id = 1;
         player.events.events = Some(Box::default());
         player.lists = Some(Box::default());
         let saved = SavedUnitId::from_parts(seat, 7);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mUnitID = saved.raw();
-        unit.rts.mPlayer = Some(seat);
+        unit.rts.unit_id = saved.raw();
+        unit.rts.player = Some(seat);
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(saved, key);
         player.buckets[7].first = Some(handle);
         player.buckets[7].count = 1;
         world.set_player(seat, player);
-        let record =
-            |id, time| EeUnitsOffMapInfo { mUnit: ImageLink::Saved(id), mTime: time, mReason: 3, mLocation: [4, 5] };
+        let record = |id, time| EeUnitsOffMapInfo { unit: ImageLink::Saved(id), time, reason: 3, location: [4, 5] };
         let a = record(saved.raw(), 10);
         let b = record(saved.raw(), 20);
         assert!(install(&mut world, seat, &[], &[record(saved.raw() + 1, 0), a]).is_err());
@@ -232,7 +231,7 @@ mod tests {
         install(&mut world, seat, &[], &[a, record(u32::MAX, 0), b]).unwrap();
         let entries = &world.player(seat).unwrap().lists.as_ref().unwrap().off_map;
         let resolved = ImageLink::to(Some(handle));
-        assert_eq!(entries, &[EeUnitsOffMapInfo { mUnit: resolved, ..a }, EeUnitsOffMapInfo { mUnit: resolved, ..b }]);
+        assert_eq!(entries, &[EeUnitsOffMapInfo { unit: resolved, ..a }, EeUnitsOffMapInfo { unit: resolved, ..b }]);
         assert_eq!(world.units().holders(key), Some(3));
     }
 }

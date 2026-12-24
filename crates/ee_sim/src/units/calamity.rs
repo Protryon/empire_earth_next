@@ -27,7 +27,7 @@ const ACTION_FACE_ENEMY_UNIT: i64 = 2012;
 /// range alone (0x17); the two calamities cast at the caster (0x77c, 0x1b6c)
 const SET_RANGE_PLUS_WEAPON: i64 = 0x91;
 const CALAMITY_WEAPON_RANGE: i64 = 0x17;
-/// a tile off the map (`mTileX` of a removed unit)
+/// a tile off the map (`tile_x` of a removed unit)
 const TILE_NONE: i64 = -10000;
 
 /// One cast's state.
@@ -187,7 +187,7 @@ pub trait CalamityHost: GoalHost {
     fn evaluate_cast(&mut self, goal: GoalId, unit: UnitHandle, trigger: CastTrigger, sim_world: &crate::World)
         -> bool;
     fn unit_height(&mut self, unit: UnitHandle, sim_world: &crate::World) -> f32;
-    /// the unit's `mComplexUnit`
+    /// the unit's `complex_unit`
     fn complex_unit(&mut self, unit: UnitHandle, sim_world: &crate::World) -> Option<UnitHandle>;
 }
 
@@ -345,7 +345,7 @@ impl Cast {
             && c.cloaked()
             && theirs.handle() != mine.handle()
             && mine.enemy(theirs.id() as usize) != 0
-            && v.class_in(world).is_some_and(|k| k.unit_class().fields.mCloakRadius == 0)
+            && v.class_in(world).is_some_and(|k| k.unit_class().fields.cloak_radius == 0)
     }
 }
 
@@ -671,16 +671,16 @@ mod tests {
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
         let mut source = Box::new(crate::world::Unit::new(true));
-        source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        source.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (key, caster) = world.units_mut().insert(source, false);
         let mut target = Box::new(crate::world::Unit::new(false));
-        target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        target.unit.mHitPoints = 0;
+        target.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        target.unit.hit_points = 0;
         let (_, target) = world.units_mut().insert(target, false);
         let goal = world.goals_mut().alloc(GOAL_CAST_CALAMITY, false, 0);
         let cast = Cast::new(Some(caster), Some(target), [2, 3], 5);
         world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(cast);
-        world.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(goal);
+        world.units_mut().get_mut(key).unwrap().complex.active_goal = Some(goal);
         let event = EEUnitTriggerID::kTriggerEnemyUnitDestroyed;
         let active = ActiveGoal::read(&world, world.units().get(key), event).unwrap();
         let GoalTrigger::Call(call) = active.trigger else { panic!("a cast samples its target") };
@@ -743,15 +743,15 @@ mod tests {
     fn dead_and_off_map_targets_do_not_need_a_live_caster_for_the_death_trigger() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(false));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        unit.unit.mHitPoints = 0;
-        unit.rts.mTileX = 1;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        unit.unit.hit_points = 0;
+        unit.rts.tile_x = 1;
         let (id, target) = world.units_mut().insert(unit, false);
         let order = Cast::new(None, Some(target), [1, 2], 3);
         assert!(order.enemy_gone(&world, UnitHandle::fixture(999), true));
         let unit = world.units_mut().get_mut(id).unwrap();
-        unit.unit.mHitPoints = 10;
-        unit.rts.mTileX = TILE_NONE as _;
+        unit.unit.hit_points = 10;
+        unit.rts.tile_x = TILE_NONE as _;
         assert!(order.enemy_gone(&world, UnitHandle::fixture(999), true));
         assert!(!EMPTY.enemy_gone(&world, UnitHandle::fixture(999), true));
     }
@@ -764,7 +764,7 @@ mod tests {
         let idle = |world: &crate::World| Query::IdleOffMap.get(world, unit);
         assert_eq!(idle(&world), 0);
         let goal = world.goals_mut().alloc(GOAL_CAST_CALAMITY, true, 0);
-        world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
+        world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
         assert_eq!(idle(&world), 1);
         world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(Cast { technology: 0x77c, ..EMPTY });
         assert_eq!(idle(&world), 0);
@@ -780,9 +780,9 @@ mod tests {
         command: i64,
         file: Vec<i64>,
         reads: Vec<i64>,
-        /// the class handle the technology resolves to (0: none), its mCalamity, GetCalamity()
+        /// the class handle the technology resolves to (0: none), its calamity, GetCalamity()
         class: (u64, i64, i64),
-        /// GetTargetKind, GetCost, mRange
+        /// GetTargetKind, GetCost, range
         info: (Option<TargetKind>, i32, i32),
         volcano_unit: Option<i32>,
         made: bool,
@@ -1089,10 +1089,10 @@ mod tests {
         let mut world = crate::World::new();
         let [(source, _), (target, key)] = [0., 1000.].map(|x| {
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             u.physical_model.location.m[0][3] = x;
             let (key, handle) = world.units_mut().insert(u, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             (handle, key)
         });
         let cast = Cast { source: Held::Object(source), target: Held::Object(target), ..EMPTY };

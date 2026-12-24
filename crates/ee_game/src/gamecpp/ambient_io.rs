@@ -137,7 +137,7 @@ impl AmbientHost for AmbientIoHost<'_> {
             if let Some(sound) = s.sound {
                 loaded = true;
                 let _ = crate::preload_media::sound_load_media(sound);
-                looping = Some(crate::preload_media::sound_fields(sound).mLooping);
+                looping = Some(crate::preload_media::sound_fields(sound).looping);
             }
         }
         (loaded, looping)
@@ -196,10 +196,10 @@ pub(crate) fn load_records(file: &mut GameFile) -> i32 {
 
 /// What the analyzer counts of a visible unit's class: citizens, farms, goats, eagles.
 pub fn count_class(c: &mut EeAppAmbientCounts, k: &EeUnitsUnitClassFields) {
-    if k.mCategory == EEUnitCategory::kUnitCategoryLandCitizen {
+    if k.category == EEUnitCategory::kUnitCategoryLandCitizen {
         c.num_citizens += 1;
     }
-    match k.mUnitType {
+    match k.unit_type {
         TYPE_FARM => c.num_farms += 1,
         TYPE_RES_GOAT => c.num_goats += 1,
         TYPE_RES_EAGLE => c.num_eagles += 1,
@@ -210,7 +210,7 @@ pub fn count_class(c: &mut EeAppAmbientCounts, k: &EeUnitsUnitClassFields) {
 /// An attacker the ambient sounds hear: a man or horse of the stone to the industrial epoch attacking a unit.
 pub fn is_attacker(goal_kind: Option<EEUnitGoalKind>, k: &EeUnitsUnitClassFields, era: Option<Era>) -> bool {
     goal_kind == Some(EEUnitGoalKind::kGoalAttackUnit)
-        && (k.mIsHuman || k.mIsHorse)
+        && (k.is_human || k.is_horse)
         && era.is_some_and(|era| (Era::Stone..=Era::Industrial).contains(&era))
 }
 
@@ -220,18 +220,18 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
     let u = u.key();
     let k = super::records::try_with_unit_class_in(u, |c| c.fields, sim_world).expect("live unit class");
     count_class(c, &k);
-    let goal = crate::gamecpp::records::with_unit(u, |rec| rec.complex.mGoalState, sim_world);
+    let goal = crate::gamecpp::records::with_unit(u, |rec| rec.complex.goal_state, sim_world);
     let goal_kind = goal.and_then(|goal| EEUnitGoalKind::from_id(crate::gamecpp::goal_kind(goal, sim_world) as u32));
-    if is_attacker(goal_kind, &k, sim_world.tech().era(k.mEpoch)) {
+    if is_attacker(goal_kind, &k, sim_world.tech().era(k.epoch)) {
         c.num_attackers += 1;
     }
-    if k.mFamily != EEUnitFamily::kUnitFamilyBomber as u32 || k.mIsParatrooperBomber {
+    if k.family != EEUnitFamily::kUnitFamilyBomber as u32 || k.is_paratrooper_bomber {
         return;
     }
     let local = crate::gamecpp::map::local(sim_world);
     let owner = crate::gamecpp::records::owner_of(u, sim_world);
     let id = super::records::player_id(owner, sim_world) as usize;
-    let enemies = super::records::player_saved(local, sim_world).mEnemies;
+    let enemies = super::records::player_saved(local, sim_world).enemies;
     if owner == local || enemies[id] == 0 {
         return;
     }
@@ -243,7 +243,7 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
     if super::records::read_unit_in(
         super::records::UnitKey::of(u),
         |world, unit| {
-            let point = ee_sim::astar::hull::EeHullPoint::new(unit.rts.mTileX, unit.rts.mTileY);
+            let point = ee_sim::astar::hull::EeHullPoint::new(unit.rts.tile_x, unit.rts.tile_y);
             Some(ee_sim::units::player_lists::town_contains_in(world, local?, point))
         },
         sim_world,
@@ -259,11 +259,11 @@ pub(super) fn count_tree(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
     super::records::read_unit_in(
         super::records::UnitKey::of(u),
         |world, unit| {
-            let class = world.class(unit.unit.mUnitClass?)?;
-            if class.fields.mResourceType == EEResourceType::kResourceWood as i32 {
+            let class = world.class(unit.unit.unit_class?)?;
+            if class.fields.resource_type == EEResourceType::kResourceWood as i32 {
                 c.num_trees += 1;
                 if c.forest_type == 0 {
-                    let point = ee_sim::astar::continent_grid::TilePoint { x: unit.rts.mTileX, y: unit.rts.mTileY };
+                    let point = ee_sim::astar::continent_grid::TilePoint { x: unit.rts.tile_x, y: unit.rts.tile_y };
                     if let Some(forest) = ee_sim::astar::cm_queries::forest_at_in(world, point) {
                         c.forest_type = ee_sim::astar::cm_io::forest_resource_kind_in(world, forest);
                     }
@@ -336,7 +336,7 @@ impl AmbientSounds {
     /// One update from what the frame counted.
     pub(super) fn update(&mut self, counts: &EeAppAmbientCounts, sim_world: &ee_sim::World) {
         let terrain = super::map::terrain_in(sim_world);
-        let time_of_day = sim_world.world_record.mTimeOfDay;
+        let time_of_day = sim_world.world_record.time_of_day;
         ambient::update(&mut self.fields, counts, &mut AmbientIoHost(&mut self.playing, Some(terrain), time_of_day));
     }
 }
@@ -430,16 +430,16 @@ mod tests {
     fn the_counted_classes_and_attackers() {
         let mut c = EeAppAmbientCounts::default();
         let mut k = EeUnitsUnitClassFields {
-            mCategory: EEUnitCategory::kUnitCategoryLandCitizen,
-            mUnitType: TYPE_FARM,
+            category: EEUnitCategory::kUnitCategoryLandCitizen,
+            unit_type: TYPE_FARM,
             ..Default::default()
         };
         count_class(&mut c, &k);
         assert_eq!((c.num_citizens, c.num_farms, c.num_goats), (1, 1, 0));
-        k.mUnitType = TYPE_RES_EAGLE;
+        k.unit_type = TYPE_RES_EAGLE;
         count_class(&mut c, &k);
         assert_eq!((c.num_citizens, c.num_eagles), (2, 1));
-        k.mIsHuman = true;
+        k.is_human = true;
         assert!(is_attacker(Some(EEUnitGoalKind::kGoalAttackUnit), &k, Some(Era::Industrial)));
         assert!(!is_attacker(None, &k, Some(Era::Industrial)));
         assert!(!is_attacker(Some(EEUnitGoalKind::kGoalAttackUnit), &k, Some(Era::AtomicWw1)));

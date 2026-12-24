@@ -164,9 +164,9 @@ impl store::TechStore {
             self.remove_node(epoch);
         }
         let t = self.tree_fields_mut(tree);
-        t.mStartEpoch = 0;
-        t.mIsLoaded = false;
-        t.mEndEpoch = count.wrapping_sub(1);
+        t.start_epoch = 0;
+        t.is_loaded = false;
+        t.end_epoch = count.wrapping_sub(1);
     }
 
     /// Allocate before the first file operation on the block, like Epoch::Load.
@@ -175,18 +175,18 @@ impl store::TechStore {
         let epoch = self.tree_fields(tree).epochs()[index];
         let data = self.new_data();
         let fields = self.fields_mut(epoch);
-        fields.mData = Some(data);
-        fields.mTree = Some(tree);
+        fields.data = Some(data);
+        fields.tree = Some(tree);
         epoch
     }
 
     pub fn prepare_node(&mut self, epoch: TechNodeId) -> TechNodeId {
         let node = self.new_node(false);
         let data = self.new_data();
-        let tree = self.fields(epoch).mTree;
+        let tree = self.fields(epoch).tree;
         let fields = self.fields_mut(node);
-        fields.mData = Some(data);
-        fields.mTree = tree;
+        fields.data = Some(data);
+        fields.tree = tree;
         node
     }
 
@@ -195,33 +195,33 @@ impl store::TechStore {
         let (n, d) = self.node_and_data_mut(epoch).expect("allocated epoch data");
         d.classes.classes = classes;
         fill_from_record(n, &mut d.fields, &record, true);
-        n.mButton = button;
-        self.epochs.set_title(record.mID, record.mTitleID);
+        n.button = button;
+        self.epochs.set_title(record.id, record.title_id);
     }
 
     pub fn load_database_node(&mut self, node: TechNodeId, entry: DatabaseEntry) {
         let DatabaseEntry { record, classes, button } = entry;
-        let initial_epoch = self.epochs.epoch_of(record.mID);
+        let initial_epoch = self.epochs.epoch_of(record.id);
         let (n, d) = self.node_and_data_mut(node).expect("allocated node data");
         d.classes.classes = classes;
         fill_from_record(n, &mut d.fields, &record, false);
-        let factors = [record.mFactor1, record.mFactor2, record.mFactor3, record.mFactor4];
+        let factors = [record.factor1, record.factor2, record.factor3, record.factor4];
         let costs = &mut d.classes.costs;
         for (k, &class) in d.classes.classes.iter().enumerate() {
             if !costs.iter().any(|&(key, _)| key == class as i32) {
-                let table = class_costs(&d.fields.mCosts, class_cost_factor(k as u32, &factors));
+                let table = class_costs(&d.fields.costs, class_cost_factor(k as u32, &factors));
                 costs.push((class as i32, table));
             }
         }
-        n.mEpoch = initial_epoch;
-        n.mButton = button;
+        n.epoch = initial_epoch;
+        n.button = button;
     }
 
     /// The containing file block determines the epoch. Like std::map::insert,
     /// a repeated id leaves the first node in the epoch's ordered list.
     pub fn index_database_node(&mut self, epoch: TechNodeId, epoch_id: i32, node: TechNodeId) {
-        let id = self.node_data(node).expect("loaded node").fields.mID;
-        self.fields_mut(node).mEpoch = epoch_id;
+        let id = self.node_data(node).expect("loaded node").fields.id;
+        self.fields_mut(node).epoch = epoch_id;
         self.register_node_epoch(id, epoch_id);
         self.lists_mut(epoch).expect("epoch lists").nodes.entry(id).or_insert(node);
     }
@@ -274,7 +274,7 @@ mod tests {
         s.load_database_epoch(
             epoch,
             DatabaseEntry {
-                record: EeTechTreeRecord { mID: 3, mTitleID: 40003, ..Default::default() },
+                record: EeTechTreeRecord { id: 3, title_id: 40003, ..Default::default() },
                 classes: vec![],
                 button: None,
             },
@@ -285,7 +285,7 @@ mod tests {
             s.load_database_node(
                 node,
                 DatabaseEntry {
-                    record: EeTechTreeRecord { mID: 1074, mCost3: 15, mFactor1: 0.5, ..Default::default() },
+                    record: EeTechTreeRecord { id: 1074, cost3: 15, factor1: 0.5, ..Default::default() },
                     classes: vec![40, 41, 40],
                     button: None,
                 },
@@ -300,10 +300,10 @@ mod tests {
         s.grow_epochs(tree, 6);
         assert_eq!(s.tree_fields(tree).epochs().len(), 6);
         s.finish_database(tree, 4);
-        assert_eq!((s.tree_fields(tree).mEndEpoch, s.tree_fields(tree).epochs().len()), (3, 4));
+        assert_eq!((s.tree_fields(tree).end_epoch, s.tree_fields(tree).epochs().len()), (3, 4));
         assert_eq!(s.epochs.title_id(3), 40003);
         assert_eq!(s.tree_get(tree, 1074), Some(first));
-        assert_eq!(s.fields(first).mEpoch, 3);
+        assert_eq!(s.fields(first).epoch, 3);
         let costs = &s.node_data(first).unwrap().classes.costs;
         assert_eq!(costs.len(), 2);
         assert_eq!((costs[0].0, costs[0].1[3]), (40, 15));

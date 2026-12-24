@@ -63,7 +63,7 @@ pub enum Dot {
 impl EeAppMiniMapItem {
     /// Snapshot all dot inputs, including the neutral palette, from the same world.
     pub fn read(world: &crate::World, unit: &crate::world::Unit, dot: Dot) -> Option<Self> {
-        Self::from_class(world, unit, world.class(unit.unit.mUnitClass?)?, dot)
+        Self::from_class(world, unit, world.class(unit.unit.unit_class?)?, dot)
     }
 
     fn from_class(
@@ -73,44 +73,44 @@ impl EeAppMiniMapItem {
         dot: Dot,
     ) -> Option<Self> {
         let class = &class.fields;
-        let complex = unit.unit.mComplexUnit.and_then(|id| world.units().get(id));
+        let complex = unit.unit.complex_unit.and_then(|id| world.units().get(id));
         let mut item = EeAppMiniMapItem {
-            shown: class.mMiniMapColor != MM_NO_COLOR,
-            tile_size: class.mTileSize,
+            shown: class.mini_map_color != MM_NO_COLOR,
+            tile_size: class.tile_size,
             ..Default::default()
         };
         let resource = match dot {
             Dot::Building(wall) => {
-                item.wall = wall.unwrap_or(class.mUnitType == MM_TYPE_AIRPORT);
+                item.wall = wall.unwrap_or(class.unit_type == MM_TYPE_AIRPORT);
                 if item.wall {
-                    item.facing = complex?.complex.mFacing as i32;
+                    item.facing = complex?.complex.facing as i32;
                 }
-                class.mResourceType
+                class.resource_type
             }
             Dot::Unit => {
                 item.unit = true;
-                item.x = unit.rts.mTileX;
-                item.y = unit.rts.mTileY;
-                if item.shown && complex.is_some_and(|c| c.complex.mIsFoundation) {
+                item.x = unit.rts.tile_x;
+                item.y = unit.rts.tile_y;
+                if item.shown && complex.is_some_and(|c| c.complex.is_foundation) {
                     let current = crate::world::WorldView::from_world(world)
                         .and_then(|w| w.current_player())
                         .map_or(0, |p| p.handle());
-                    item.shown = unit.rts.mPlayer.is_some_and(|id| world.player_handle(id) == current);
+                    item.shown = unit.rts.player.is_some_and(|id| world.player_handle(id) == current);
                 }
-                unit.unit.mResourceType as i32
+                unit.unit.resource_type as i32
             }
         };
         if item.shown {
-            let id = unit.rts.mPlayer?;
+            let id = unit.rts.player?;
             // A loading map can refer to a staged owner before its slot is installed.
             let player = world.player(id).or_else(|| world.player_by_handle(world.player_key(id)))?;
-            item.player = player.rts.mPlayerID as u16;
-            item.flag = i32::from(hides_units(class.mCategory, class.mUnitType, resource));
+            item.player = player.rts.player_id as u16;
+            item.flag = i32::from(hides_units(class.category, class.unit_type, resource));
             item.color = if item.player == 0 {
-                let [r, g, b] = world.data.minimap_color(class.mMiniMapColor as u32 as usize, item.unit);
+                let [r, g, b] = world.data.minimap_color(class.mini_map_color as u32 as usize, item.unit);
                 ee_data::pixel::pack_float(A4R4G4B4, r, g, b, 1.0) as u16
             } else {
-                pack_a4r4g4b4(if item.unit { player.objects.mColor } else { player.objects.mShadeColor })
+                pack_a4r4g4b4(if item.unit { player.objects.color } else { player.objects.shade_color })
             };
         }
         Some(item)
@@ -125,7 +125,7 @@ mod resource_tests {
         let mut world = crate::World::new();
         let neutral = crate::ids::PlayerId::new(0).unwrap();
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.mPlayerID = 0;
+        player.rts.player_id = 0;
         world.set_player(neutral, player);
 
         let mut data = ee_data::tables::SimulationData::default();
@@ -134,13 +134,13 @@ mod resource_tests {
         }));
         world.install_data(std::sync::Arc::new(data));
         let mut unit = crate::world::Unit::new(false);
-        unit.rts.mPlayer = Some(neutral);
+        unit.rts.player = Some(neutral);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mMiniMapColor = 0;
+        class.fields.mini_map_color = 0;
         let dot = |kind| EeAppMiniMapItem::from_class(&world, &unit, &class, kind).unwrap().color;
         assert_eq!(dot(Dot::Unit), 0xff00);
         assert_eq!(dot(Dot::Building(Some(false))), 0xf0f0);
-        class.fields.mMiniMapColor = -1;
+        class.fields.mini_map_color = -1;
         let missing = EeAppMiniMapItem::from_class(&world, &unit, &class, Dot::Unit).unwrap();
         assert_eq!(missing.color, 0xffff);
     }
@@ -399,7 +399,7 @@ pub mod live {
             |world, unit, class| {
                 let at = match change {
                     Building::AddAt(source) => {
-                        world.units().get_by_handle(source).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
+                        world.units().get_by_handle(source).map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y])
                     }
                     Building::RemoveAt(at) => at,
                 };

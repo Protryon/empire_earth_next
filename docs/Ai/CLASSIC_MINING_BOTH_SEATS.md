@@ -7,10 +7,11 @@ lead after replacing lost units rose by 3,886 per game and
 troops to towers. Wins came sooner in some games. We saw
 no additional wins after extending the six disputed results.
 
-Carry the rule forward with the [live balance check](CLASSIC_RESEARCH_PAYMENT.md).
 One of 309 special purchases here spent part of the wood
-reserve. Measure that correction [separately](CLASSIC_ROLL_PROTOCOL.md#live-balance-check-for-earlier-mining)
-before changing the default.
+reserve. The [live balance check](CLASSIC_RESEARCH_PAYMENT.md)
+corrected it. The [new default](CLASSIC_MINING_LIVE.md)
+gained 10.1% in metal on 16 more maps and kept the reserve
+on all 312 special purchases.
 
 ## What changed
 

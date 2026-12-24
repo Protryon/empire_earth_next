@@ -514,16 +514,16 @@ fn the_shots_plain_reads_come_from_the_unit_store() {
 fn shot_entries_freeze_only_the_initial_state_before_physics() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.rts.mTileX = OFF_MAP;
-    unit.unit.mHitPoints = 91;
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.tile_x = OFF_MAP;
+    unit.unit.hit_points = 91;
     let (id, handle) = world.units_mut().insert(unit, false);
     let query = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let action = ShotAction::read(&query.resolve(&world), true);
     let tick = ShotTick::read(&world, world.units().get(id).unwrap());
     let unit = world.units_mut().get_mut(id).unwrap();
-    unit.rts.mTileX = 32;
-    unit.unit.mHitPoints = 0;
+    unit.rts.tile_x = 32;
+    unit.unit.hit_points = 0;
     assert_eq!((action.start.flight.health, action.before), (91, 0));
     assert_eq!((tick.tile_x, tick.before), (OFF_MAP, 0));
     let live = ShotAction::read(&query.resolve(&world), false);

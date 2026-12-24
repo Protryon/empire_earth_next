@@ -56,7 +56,7 @@ impl FlightOrder {
         retained: Option<Option<GoalId>>,
     ) -> Self {
         let aircraft = crate::units::rec::unit_and_class_in(world, unit);
-        let goal = retained.unwrap_or_else(|| aircraft?.0.complex.mGoalState);
+        let goal = retained.unwrap_or_else(|| aircraft?.0.complex.goal_state);
         let record = world.goals().get(goal);
         let kind = record.map_or(0, |g| g.kind);
         let state = world.goals().kind_state(goal);
@@ -83,13 +83,13 @@ impl FlightOrder {
             let m = &u.physical_model.location.m;
             [m[0][3], m[1][3], m[2][3]]
         });
-        let tile = |u: &crate::world::Unit| [u.rts.mTileX, u.rts.mTileY];
+        let tile = |u: &crate::world::Unit| [u.rts.tile_x, u.rts.tile_y];
         let target_tile = destination.map_or([0, 0], |(u, _)| tile(u));
         let aircraft_tile = aircraft.map_or([0, 0], |(u, _)| tile(u));
         let targets_enemies = aircraft
-            .and_then(|(u, _)| crate::world::unit_fields::behavior_fields(world, u.complex.mBehavior))
-            .is_some_and(|b| b.mCanTargetEnemies);
-        let cruise = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
+            .and_then(|(u, _)| crate::world::unit_fields::behavior_fields(world, u.complex.behavior))
+            .is_some_and(|b| b.can_target_enemies);
+        let cruise = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.cruise_altitude);
         Self {
             origin,
             target_tile,
@@ -101,7 +101,7 @@ impl FlightOrder {
             flag: record.is_some_and(|g| g.b1c),
             target,
             point,
-            projectile: aircraft.and_then(|(_, class)| class).is_some_and(|c| c.links.mProjectileClass.is_some()),
+            projectile: aircraft.and_then(|(_, class)| class).is_some_and(|c| c.links.projectile_class.is_some()),
         }
     }
 }
@@ -142,15 +142,15 @@ impl Airfield {
     }
 
     fn read(world: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Self {
-        let traffic_type = class.map_or(0, |c| c.fields.mAirTrafficType);
+        let traffic_type = class.map_or(0, |c| c.fields.air_traffic_type);
         let control = crate::world::UnitView::from_world_handle(world, u.key())
             .and_then(|view| view.player_in(world))
             .and_then(|player| {
                 let index = usize::try_from(i64::from(traffic_type) - 1).ok()?;
-                player.player().objects.mAirTraffic.get(index).copied().flatten()
+                player.player().objects.air_traffic.get(index).copied().flatten()
             });
-        let home = world.units().key_of_opt(u.complex.mHomeBase);
-        let facing = world.units().get_by_handle(home).map_or(0, |b| b.complex.mFacing);
+        let home = world.units().key_of_opt(u.complex.home_base);
+        let facing = world.units().get_by_handle(home).map_or(0, |b| b.complex.facing);
         Self { transform: u.physical_model.location, control, home, facing, traffic_type }
     }
 }
@@ -165,12 +165,12 @@ pub struct FlightTarget {
 
 impl FlightTarget {
     fn read(world: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Self {
-        if let Some(complex) = u.unit.mComplexUnit.and_then(|id| world.units().get(id)) {
+        if let Some(complex) = u.unit.complex_unit.and_then(|id| world.units().get(id)) {
             let m = &complex.physical_model.location.m;
-            return Self { point: [m[0][3], m[1][3], m[2][3]], velocity: complex.complex.mVelocity };
+            return Self { point: [m[0][3], m[1][3], m[2][3]], velocity: complex.complex.velocity };
         }
-        let offset = class.map_or(0, |c| c.fields.mTileSize) as f32 * 0.5;
-        Self { point: [offset + u.rts.mTileX as f32, offset + u.rts.mTileY as f32, 0.], velocity: 0. }
+        let offset = class.map_or(0, |c| c.fields.tile_size) as f32 * 0.5;
+        Self { point: [offset + u.rts.tile_x as f32, offset + u.rts.tile_y as f32, 0.], velocity: 0. }
     }
     fn moving(&self) -> bool {
         self.velocity.abs() > 0.0001
@@ -191,15 +191,15 @@ pub struct BombLaunch {
 impl BombLaunch {
     pub(super) fn read(world: &crate::World, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> Self {
         let aircraft = super::rec::unit_in(world, unit);
-        let goal = aircraft.and_then(|u| u.complex.mGoalState).and_then(|id| world.goals().get(id));
-        let projectile = world.unit_classes().by_handle(class).and_then(|c| world.class(c.links.mProjectileClass?));
-        let stats = aircraft.and_then(|u| world.upgrade(u.unit.mStats));
+        let goal = aircraft.and_then(|u| u.complex.goal_state).and_then(|id| world.goals().get(id));
+        let projectile = world.unit_classes().by_handle(class).and_then(|c| world.class(c.links.projectile_class?));
+        let stats = aircraft.and_then(|u| world.upgrade(u.unit.stats));
         Self {
             transform: aircraft.map_or(GeTransformation::IDENTITY, |u| u.physical_model.location),
             offset: [0., 0., 0.5],
-            gravity: projectile.map_or(0., |c| c.fields.mAcceleration),
-            speed: stats.map_or(0., |s| s.fields.mLaunchSpeed),
-            scale: stats.map_or(0., |s| s.fields.mScale),
+            gravity: projectile.map_or(0., |c| c.fields.acceleration),
+            speed: stats.map_or(0., |s| s.fields.launch_speed),
+            scale: stats.map_or(0., |s| s.fields.scale),
             attack: goal.is_some_and(|g| g.kind == K::kGoalAttackUnit as u8),
         }
     }
@@ -804,9 +804,9 @@ impl CarrierLoad {
         let player = if player == -1 { target.owner().map_or(0, crate::world::Player::raw_id) as i32 } else { player };
         let kind = crate::units::tech_cases::carrier_fighter(target.world, player).unwrap_or(CARRIER_DEFAULT_CLASS);
         let class = target.world.unit_classes().handle_at(kind);
-        let cargo = target.unit().map_or(0, |u| u.complex.mCargo.len() as i32);
+        let cargo = target.unit().map_or(0, |u| u.complex.cargo.len() as i32);
         let capacity =
-            target.unit().and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mTransportCapacity);
+            target.unit().and_then(|u| world.class(u.unit.unit_class?)).map_or(0, |c| c.fields.transport_capacity);
         Self { player, class, cargo, capacity }
     }
 }
@@ -860,7 +860,7 @@ impl DeparturePlan {
 
     #[cfg(not(test))]
     fn read(world: &crate::World, plane: &crate::world::Unit) -> Option<Self> {
-        if crate::units::script::registered_command(world, plane.complex.mCommand)
+        if crate::units::script::registered_command(world, plane.complex.command)
             != Some(crate::units::script::DEPARTURE)
         {
             return None;
@@ -1018,11 +1018,11 @@ pub fn helicopter_path<H: UcaRust + ?Sized>(
 pub(super) fn set_opacity(units: &mut crate::world::unit::Units, unit: Option<UnitHandle>, value: f32) {
     let mut next = units.id_of_handle(unit);
     while let Some(part) = next.and_then(|id| units.get_mut(id)) {
-        if part.complex.mOpacity == value {
+        if part.complex.opacity == value {
             break;
         }
-        part.complex.mOpacity = value;
-        next = part.complex.mNextPart;
+        part.complex.opacity = value;
+        next = part.complex.next_part;
     }
 }
 
@@ -1040,7 +1040,7 @@ pub(crate) mod game {
             crate::units::rec::with_unit_class_in(
                 self.records.owner,
                 carrier,
-                |_, class| class.fields.mTransportCapacity,
+                |_, class| class.fields.transport_capacity,
                 sim_world,
             )
             .unwrap_or_default()

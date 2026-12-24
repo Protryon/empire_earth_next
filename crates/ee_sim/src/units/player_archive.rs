@@ -137,7 +137,7 @@ impl PlayerRecords for PlayerFile<'_, &mut crate::World, &mut EeUnitsQueued> {
     }
     fn clear_tech(&mut self) {
         if let Some(pl) = self.owner.player_by_handle_mut(self.player) {
-            pl.objects.mTechnologies = None;
+            pl.objects.technologies = None;
         }
     }
     fn create_tech(&mut self) -> Self::Tree {
@@ -273,7 +273,7 @@ impl PlayerRecords for PlayerFile<'_, &mut crate::World, &mut EeUnitsQueued> {
             .off_map
             .iter()
             .map(|&r| {
-                let id = r.mUnit.live().map_or(u32::MAX, |unit| unit_id_in(w, unit) as u32);
+                let id = r.unit.live().map_or(u32::MAX, |unit| unit_id_in(w, unit) as u32);
                 (r, id)
             })
             .collect();

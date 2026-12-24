@@ -90,7 +90,7 @@ impl GroupOrder {
         self.goal.as_ref().map(|(b, _)| b.id)
     }
     pub fn valid(&self, members: &[SavedUnitId], finished: bool) -> bool {
-        if self.fields.mIsFinished != finished || finished && self.goal.is_some() {
+        if self.fields.is_finished != finished || finished && self.goal.is_some() {
             return false;
         }
         if !self.destinations.is_empty() {
@@ -147,11 +147,11 @@ impl GroupOrder {
 
     pub fn write(&self, f: &mut MemoryBuffer, extended: bool) -> ee_base::fs::Result<()> {
         let a = self.fields;
-        f.write_i32(a.mAction)?;
+        f.write_i32(a.action)?;
         for value in a.values() {
             f.write_f32(value)?;
         }
-        for flag in [a.mIsFinished, a.mIsQueued, a.mMovesTogether, a.mIsSpecialAttack] {
+        for flag in [a.is_finished, a.is_queued, a.moves_together, a.is_special_attack] {
             f.write_u8(u8::from(flag))?;
         }
         // The former presence byte remains zero or one for existing saves.
@@ -228,11 +228,11 @@ impl GroupOrder {
             *v = f.read_f32()?;
         }
         let mut fields = EeUnitsActiveGroupFields {
-            mAction: action,
-            mIsFinished: flag(f)?,
-            mIsQueued: flag(f)?,
-            mMovesTogether: flag(f)?,
-            mIsSpecialAttack: flag(f)?,
+            action,
+            is_finished: flag(f)?,
+            is_queued: flag(f)?,
+            moves_together: flag(f)?,
+            is_special_attack: flag(f)?,
             ..Default::default()
         };
         fields.set_values(&values);

@@ -145,10 +145,10 @@ mod imp {
                 0
             }
             AppCmd::WSetEffectManager(mgr) => {
-                let old = sim_world.world_record.mEffectManager as P;
+                let old = sim_world.world_record.effect_manager as P;
                 crate::sim_world::WorldScope::outputs(sim_world)
                     .apply(|scope| crate::gamecpp::fx_world::free_slot(scope.token(), old, sim_world));
-                sim_world.world_record.mEffectManager = mgr;
+                sim_world.world_record.effect_manager = mgr;
                 // the state transfers its unique, live manager slot here
                 if let Some(active) = crate::gamecpp::fx_world::manager_in(mgr) {
                     active.activate();
@@ -156,7 +156,7 @@ mod imp {
                 0
             }
             AppCmd::WCreateMiniMap(minimap) => {
-                let map = sim_world.rts_record.mMap;
+                let map = sim_world.rts_record.map;
                 if crate::rts::minimap::watched(sim_world) {
                     crate::rts::minimap::install(minimap, sim_world);
                 }

@@ -95,7 +95,7 @@ impl LiveNext {
     /// can read the rest of the world while it edits the strategy.
     pub(super) fn for_player(world: &mut crate::World, me: super::CpHandle) -> (u32, &Self, &crate::World) {
         let player = world.player_by_handle_mut(me.0).expect("registered player");
-        let id = player.rts.mPlayerID as u32;
+        let id = player.rts.player_id as u32;
         Self::ensure_in(&mut player.computer_mut().expect("computer player").objects);
         let world = &*world;
         (id, Self::existing_in(world, me).expect("strategy made above"), world)

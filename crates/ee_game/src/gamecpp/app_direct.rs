@@ -96,7 +96,7 @@ pub(crate) fn dump_models(owner: &crate::sim_world::WorldCell, file: &mut ee_bas
 pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
     super::database::data()
         .starting_resources(level)
-        .and_then(|row| row.mAmounts.get(index).copied())
+        .and_then(|row| row.amounts.get(index).copied())
         .map_or(0, i64::from)
 }
 

@@ -17,7 +17,7 @@ impl Price {
         node: TechNodeId,
         unit_class: i32,
     ) -> Self {
-        let default = &world.tech().node_data(node).expect("a loaded tech node's data").fields.mCosts;
+        let default = &world.tech().node_data(node).expect("a loaded tech node's data").fields.costs;
         let cost = crate::tech::pricing::PreparedCost::in_world(world, node, unit_class);
         Self {
             paid: std::array::from_fn(|i| cost.resource(world, i as i32 + 2, 1.0)),
@@ -38,5 +38,5 @@ pub(in crate::ai) fn player_node_in(
     player: &crate::world::PlayerView<'_>,
     tech: i32,
 ) -> Option<TechNodeId> {
-    world.tech().tree_get(player.player().objects.mTechnologies?, tech)
+    world.tech().tree_get(player.player().objects.technologies?, tech)
 }

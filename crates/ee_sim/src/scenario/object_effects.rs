@@ -16,7 +16,7 @@ pub enum ObjectUse {
 impl ObjectUse {
     fn needs_scan(self, fields: &EeScenarioObjectFields, empty: impl FnOnce() -> bool) -> bool {
         match self {
-            Self::Members => !fields.mIsSelectOnMap && (fields.mIsDynamic || empty()),
+            Self::Members => !fields.is_select_on_map && (fields.is_dynamic || empty()),
             Self::Class => super::effect::selects(fields),
             Self::Units | Self::Task(_) => true,
         }
@@ -52,8 +52,8 @@ impl ObjectEffects for super::host::EeScenarioHost<'_> {
                 if let ObjectUse::Task(target) = purpose {
                     lists.object(target as usize)?;
                 }
-                fields = Some(object.mFields);
-                if !purpose.needs_scan(&object.mFields, || object.mUnits.items.is_empty()) {
+                fields = Some(object.fields);
+                if !purpose.needs_scan(&object.fields, || object.units.items.is_empty()) {
                     return None;
                 }
                 Some((super::objeval::Start::at(&lists, index, seed)?, ()))
@@ -118,8 +118,8 @@ fn object_start_keeps_the_selected_generation_and_unsigned_index() {
     let id = store.new_element(Objects);
     store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(id);
     let object = store.element_mut(id).unwrap().as_object_mut().unwrap();
-    object.mFields.mOwner = 7;
-    object.mUnits.items.push(44);
+    object.fields.owner = 7;
+    object.units.items.push(44);
     let lists = ScenarioLists::new(&store, Some(manager));
     assert!(Start::at(&lists, u32::MAX, None).is_none());
     assert!(Start::at(&lists, 0, None).unwrap().before.is_none());
@@ -127,7 +127,7 @@ fn object_start_keeps_the_selected_generation_and_unsigned_index() {
     store.remove_element(id);
     assert_ne!(store.new_element(Objects), id);
     assert_eq!(start.id, id);
-    assert_eq!(start.fields.mOwner, 7);
+    assert_eq!(start.fields.owner, 7);
     let before = start.before.unwrap();
-    assert_eq!((before.mCount, before.mSeed), (1, 43));
+    assert_eq!((before.count, before.seed), (1, 43));
 }

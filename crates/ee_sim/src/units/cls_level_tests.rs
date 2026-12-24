@@ -6,7 +6,7 @@ use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, UnitClas
 fn installed(unit_type: u64, size: i32) -> (World, Option<UnitClassHandle>, Option<MapHandle>) {
     let mut world = World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 32;
+    map.rts.size = 32;
     map.terrain.create_flat_mesh(16, 16);
     map.reserve_tiles(25);
     map.reset_grid(32 * 32);
@@ -19,9 +19,9 @@ fn installed(unit_type: u64, size: i32) -> (World, Option<UnitClassHandle>, Opti
     }
     let mesh = world.install_map(map);
     let mut class = UnitClass::new();
-    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
-    class.fields.mUnitType = unit_type as u32;
-    class.fields.mTileSize = size;
+    class.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
+    class.fields.unit_type = unit_type as u32;
+    class.fields.tile_size = size;
     let class = world.unit_classes_mut().insert(ClassId::new(1), class);
     world.shared.camera.set_following(true);
     (world, Some(class), Some(mesh))
@@ -30,7 +30,7 @@ fn installed(unit_type: u64, size: i32) -> (World, Option<UnitClassHandle>, Opti
 fn fixture(unit_type: u64, size: i32) -> (Box<FakeWorld>, World, Option<UnitClassHandle>, Option<MapHandle>) {
     let (mut world, class, mesh) = installed(unit_type, size);
     let mut header = Box::new(FakeWorld::default());
-    header.rts.mMap = mesh;
+    header.rts.map = mesh;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     (header, world, class, mesh)
 }
@@ -101,7 +101,7 @@ fn small_buildings_and_space_heights() {
     level_ground(&mut world, class, mesh, 16, 16, &mut z);
     assert_eq!(z, 0.5);
     let (_header, mut world, class, mesh) = fixture(T_SPACE_TURRET, 1);
-    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryAmbient;
+    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.category = EEUnitCategory::kUnitCategoryAmbient;
     z = 1.;
     level_ground(&mut world, class, mesh, 16, 16, &mut z);
     assert_eq!(z, 1.7);
@@ -199,14 +199,14 @@ fn runway_uses_the_airport_footprint_then_builds_with_the_dispatch_spacing() {
     let sim_world = &mut crate::World::new();
     let (_header, mut world, class, _) = fixture(0x42, 2);
     let mut airport = UnitClass::new();
-    airport.fields.mTileSize = 1;
+    airport.fields.tile_size = 1;
     world.unit_classes_mut().insert(ClassId::new(2), airport);
     let runway = world.unit_classes_mut().insert(ClassId::new(T_AIRPORT_RUNWAY as u16), UnitClass::new());
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.mUnitClass = Some(ClassId::new(2));
-    unit.complex.mFacing = 1;
-    unit.rts.mTileX = 16;
-    unit.rts.mTileY = 17;
+    unit.unit.unit_class = Some(ClassId::new(2));
+    unit.complex.facing = 1;
+    unit.rts.tile_x = 16;
+    unit.rts.tile_y = 17;
     let (_, unit) = world.units_mut().insert(unit, true);
     world.map_mut().unwrap().tile_mut(16, 17).unwrap().set_height(0.75);
     let plan = prepare_runways(&mut world, class, Some(unit));
@@ -239,9 +239,9 @@ fn editor_levelling_uses_the_placed_units_own_class_and_tile() {
     let (_header, mut world, _, mesh) = fixture(T_GRANARY, 1);
     world.map_mut().unwrap().terrain.set_z(16, 16, 3.);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mTileX = 16;
-    unit.rts.mTileY = 16;
-    unit.unit.mUnitClass = Some(ClassId::new(1));
+    unit.rts.tile_x = 16;
+    unit.rts.tile_y = 16;
+    unit.unit.unit_class = Some(ClassId::new(1));
     let (id, handle) = world.units_mut().insert(unit, false);
     let mut z = 9.;
     LevelSite::Placed(Some(handle)).level(&mut world, mesh, &mut z);
@@ -257,11 +257,11 @@ fn editor_levelling_uses_the_placed_units_own_class_and_tile() {
 fn a_preview_levels_the_asked_tile_by_the_class_of_the_complex_unit() {
     let (_header, mut world, _, mesh) = fixture(0x40, 2);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    (unit.rts.mTileX, unit.rts.mTileY) = (-10000, -10000);
-    unit.unit.mUnitClass = Some(ClassId::new(1));
+    (unit.rts.tile_x, unit.rts.tile_y) = (-10000, -10000);
+    unit.unit.unit_class = Some(ClassId::new(1));
     let (complex, _) = world.units_mut().insert(unit, false);
     let mut part = Box::new(crate::world::Unit::new(false));
-    part.unit.mComplexUnit = Some(complex);
+    part.unit.complex_unit = Some(complex);
     let (_, part) = world.units_mut().insert(part, false);
     world.unit_ids.register(7, part);
     world.map_mut().unwrap().terrain.set_z(17, 17, 0.25);
@@ -287,9 +287,9 @@ fn runway_links_retain_neighbors_once_even_when_rebuilt() {
     assert_eq!(world.units().holders(id), Some(before + 2));
     for (part, previous) in chain.links() {
         let u = world.units().get_by_handle(part).unwrap();
-        assert_eq!(u.complex.mPreviousPart, world.units().id_of_handle(previous));
-        assert_eq!(u.complex.mFacing, 3);
-        assert_eq!(world.units().get_by_handle(previous).unwrap().complex.mNextPart, world.units().id_of_handle(part));
+        assert_eq!(u.complex.previous_part, world.units().id_of_handle(previous));
+        assert_eq!(u.complex.facing, 3);
+        assert_eq!(world.units().get_by_handle(previous).unwrap().complex.next_part, world.units().id_of_handle(part));
     }
     assert!(chain.construction().advance(&mut world).is_none());
     assert_eq!(world.units().holders(id), Some(before + 2));
@@ -302,13 +302,13 @@ fn runway_faces_parts_only_after_resuming_a_final_release() {
         std::array::from_fn(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true).1);
     let chain = RunwayChain { airport: Some(airport), parts: [Some(a), Some(b), Some(c)], heading: 3 };
     let old_id = world.units().id_of_handle(old);
-    world.units_mut().get_by_handle_mut(b).unwrap().complex.mPreviousPart = old_id;
+    world.units_mut().get_by_handle_mut(b).unwrap().complex.previous_part = old_id;
     let mut construction = chain.construction();
     assert_eq!(construction.advance(&mut world).unwrap().unit, Some(old));
     let c_unit = world.units().get_by_handle(c).unwrap();
-    assert_eq!(c_unit.complex.mPreviousPart, world.units().id_of_handle(b));
-    assert_ne!(c_unit.complex.mFacing, 3);
+    assert_eq!(c_unit.complex.previous_part, world.units().id_of_handle(b));
+    assert_ne!(c_unit.complex.facing, 3);
     assert!(construction.advance(&mut world).is_none());
-    assert_eq!(world.units().get_by_handle(c).unwrap().complex.mFacing, 3);
+    assert_eq!(world.units().get_by_handle(c).unwrap().complex.facing, 3);
     assert_eq!(world.units().holders(world.units().id_of_handle(c).unwrap()), Some(2));
 }

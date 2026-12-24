@@ -46,9 +46,9 @@ pub const EE_APP_CAMERA_HAS_MAP: u32 = 16;
 
 /// A unit's state bits ([`CameraHost::unit_state`]).
 pub const EE_APP_CAMERA_EXISTS: u32 = 1;
-/// `mHitPoints > 0`
+/// `hit_points > 0`
 pub const EE_APP_CAMERA_ALIVE: u32 = 2;
-/// `mTileX != -10000 && GetTileY() != -10000`
+/// `tile_x != -10000 && GetTileY() != -10000`
 pub const EE_APP_CAMERA_ON_MAP: u32 = 4;
 
 /// What [`update`] leaves the C++ to do: nothing, the view (perspective), or the view with the orthographic
@@ -87,9 +87,9 @@ pub trait CameraHost {
     fn clear_keys(&mut self);
     /// `EE_APP_CAMERA_FREE | FAR_REAR | CINEMATIC | ORTHOGRAPHIC | HAS_MAP`
     fn flags(&mut self, sim_world: &ee_sim::World) -> u32;
-    /// `gWorld.mTransformation` (the pitch of mode 2)
+    /// `gWorld.transformation` (the pitch of mode 2)
     fn world_transformation(&mut self, sim_world: &ee_sim::World) -> GeTransformation;
-    /// `gWorld.mCameraYaw`
+    /// `gWorld.camera_yaw`
     fn world_camera_yaw(&mut self, sim_world: &ee_sim::World) -> f32;
     /// the terrain mesh (ee_gfx camera.rs's `Ground`)
     fn valid_tile(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool;
@@ -415,7 +415,7 @@ fn usable<H: CameraHost + ?Sized>(h: &mut H, id: u32, sim_world: &ee_sim::World)
     id != EE_APP_CAMERA_NO_UNIT && h.unit_state(id, sim_world) & all == all
 }
 
-/// Whether a container (or the unit itself) is on the map (`mTileX != -10000 && GetTileY() != -10000`).
+/// Whether a container (or the unit itself) is on the map (`tile_x != -10000 && GetTileY() != -10000`).
 fn on_map<H: CameraHost + ?Sized>(h: &mut H, id: u32, sim_world: &ee_sim::World) -> bool {
     let all = EE_APP_CAMERA_EXISTS | EE_APP_CAMERA_ON_MAP;
     id != EE_APP_CAMERA_NO_UNIT && h.unit_state(id, sim_world) & all == all

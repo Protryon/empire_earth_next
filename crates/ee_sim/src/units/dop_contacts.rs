@@ -33,17 +33,17 @@ fn contact_restore_begins_with_the_first_present_list_and_preserves_loaded_ids()
     use crate::world::game_hooks::LoadQueue;
     let mut world = crate::World::new();
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    world.units_mut().get_mut(key).unwrap().rts.mUnitID = 73;
+    world.units_mut().get_mut(key).unwrap().rts.unit_id = 73;
     UnitStep::for_tick(&mut world, unit).stage_live_state(Default::default());
     assert!(world.dop_contacts_loaded.is_empty());
     for (id, contacts) in [(74, vec![]), (75, vec![4, 3])] {
-        world.units_mut().get_mut(key).unwrap().rts.mUnitID = id;
+        world.units_mut().get_mut(key).unwrap().rts.unit_id = id;
         let mut state = super::dop_load::EeUnitsLiveState::default();
         state.contacts = Some(contacts);
         UnitStep::for_tick(&mut world, unit).stage_live_state(state);
     }
     assert_eq!(world.dop_contacts_loaded, [(unit, 74, vec![]), (unit, 75, vec![4, 3])]);
-    world.units_mut().get_mut(key).unwrap().rts.mUnitID = 76;
+    world.units_mut().get_mut(key).unwrap().rts.unit_id = 76;
     let mut seen = Vec::new();
     LoadQueue::run_with(&mut world, |_, task| match task {
         WorldFixup::ReleaseContacts => seen.push(None),

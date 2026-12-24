@@ -28,9 +28,9 @@ pub enum LaunchKind {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatLaunchIn {
     pub kind: LaunchKind,
-    /// the shooter's `mIsSpecialAttack` (shot)
+    /// the shooter's `is_special_attack` (shot)
     pub special: i32,
-    /// the launcher class's `mHasSpecialAttack` (shot)
+    /// the launcher class's `has_special_attack` (shot)
     pub has_special: i32,
     /// the shooter is a Sp15 capital ship or the Yamato (shot)
     pub capital: i32,
@@ -38,7 +38,7 @@ pub struct EeCombatLaunchIn {
     pub legionnaire: i32,
     /// the animation's tag points (0 without a list) (shot, attach)
     pub point_count: i32,
-    /// `mWeaponTagPoint` (shot, attach)
+    /// `weapon_tag_point` (shot, attach)
     pub weapon_index: i32,
     /// the launcher class is a building: the shot faces the target (shot)
     pub building: i32,

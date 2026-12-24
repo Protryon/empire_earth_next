@@ -179,7 +179,7 @@ pub trait UnloadHost: GoalHost {
     /// the transport class's `CanUnloadNear(unit, its cargo 0, &unload, &first, &destination)` (each tile in and out)
     fn can_unload_near(&mut self, carrier: Carrier, tiles: &mut [Tile; 3], sim_world: &mut crate::World) -> bool;
     fn same_player(&mut self, unit: UnitHandle, other: UnitHandle, sim_world: &crate::World) -> bool;
-    /// `mHitPoints`; `StartAction(a)` alone (no `ActionChanged`)
+    /// `hit_points`; `StartAction(a)` alone (no `ActionChanged`)
     fn hit_points(&mut self, unit: UnitHandle, sim_world: &crate::World) -> i32;
     fn start_action_only(&mut self, unit: UnitHandle, action: i64, sim_world: &mut crate::World);
     /// the airplane class's `FireShot(unit)`, the transport class's `UnloadAt(unit, x, y)`

@@ -321,7 +321,7 @@ pub fn two_longs(text: &str) -> Option<(i32, i32)> {
 pub fn unit_ref(word: &str, sim_world: &mut ee_sim::World) -> u32 {
     let Some(rest) = word.strip_prefix('@') else { return strtoul_0(word) as u32 };
     let Some((tx, ty)) = two_longs(rest) else { return 0xffff_ffff };
-    if sim_world.rts_record.mMap.is_none() {
+    if sim_world.rts_record.map.is_none() {
         return 0xffff_ffff;
     }
     let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
@@ -351,7 +351,7 @@ fn put_ghosts(
         let Some((id, class, multiple)) = (|world: &mut ee_sim::World| {
             let id = ghosts::at_in(world, i)?;
             let fields = &mut world.ghost_mut(id)?.fields;
-            (fields.mTileX, fields.mTileY) = (tx, ty);
+            (fields.tile_x, fields.tile_y) = (tx, ty);
             let class = GhostKey::Id(id).snapshot_in(world)?.class;
             Some((id, class, ghosts::count_in(world) != 1))
         })(sim_world) else {
@@ -363,7 +363,7 @@ fn put_ghosts(
             ({
                 let world = &mut *sim_world;
                 if let Some(ghost) = world.ghost_mut(id) {
-                    (ghost.fields.mTileX, ghost.fields.mTileY) = (slot[0], slot[1]);
+                    (ghost.fields.tile_x, ghost.fields.tile_y) = (slot[0], slot[1]);
                 }
             });
             slot
@@ -400,7 +400,7 @@ fn put_ghosts(
             ({
                 let world = &mut *sim_world;
                 if let Some(ghost) = world.ghost_mut(id) {
-                    ghost.fields.mCanPlace = false;
+                    ghost.fields.can_place = false;
                 }
             });
         }
@@ -421,9 +421,9 @@ fn ghost_text(sim_world: &ee_sim::World) -> String {
             s += &format!(
                 " {}@{},{}{}",
                 g.class.kind as i32,
-                g.fields.mTileX,
-                g.fields.mTileY,
-                if g.fields.mCanPlace { "+" } else { "-" }
+                g.fields.tile_x,
+                g.fields.tile_y,
+                if g.fields.can_place { "+" } else { "-" }
             );
         }
         s
@@ -685,8 +685,8 @@ fn with_command(
                         "  unit {} type={} player={i} tile={},{}",
                         gc::unit_id(u, sim_world) as u32,
                         super::dump::unit_type_raw(u, sim_world) as i32,
-                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileX, sim_world) as i64) as i32,
-                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileY, sim_world) as i64) as i32
+                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_x, sim_world) as i64) as i32,
+                        (crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_y, sim_world) as i64) as i32
                     ));
                     next = crate::gamecpp::records::next_unit(u, sim_world);
                 }
@@ -730,8 +730,8 @@ fn with_command(
                     let w = &mut *sim_world;
                     if let Some(ghost) = id.and_then(|id| w.ghost_mut(id)) {
                         ghost.transformation = t;
-                        (ghost.fields.mTileX, ghost.fields.mTileY) = (l(1) as i32, l(2) as i32);
-                        ghost.fields.mCanPlace = true;
+                        (ghost.fields.tile_x, ghost.fields.tile_y) = (l(1) as i32, l(2) as i32);
+                        ghost.fields.can_place = true;
                     }
                 });
             }

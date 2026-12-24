@@ -82,18 +82,18 @@ pub struct EeAStarFlood {
     kind: EeAStarFloodKind,
     /// `EEAIAStarMachineBase::mType`
     machine_type: i32,
-    /// the machine's map's `mSize`
+    /// the machine's map's `size`
     map_size: i32,
     st: Storage,
     m: MachineState,
     start: (i32, i32),
     goal: (i32, i32),
     state: EeAStarFloodState,
-    /// the storage's id grid (`mTiles60[].mID`, `mPathAreaIDs`, `mSubSectorIDs`, `mChokePointIDs`), `height * x + y`
+    /// the storage's id grid (`mTiles60[].id`, `mPathAreaIDs`, `mSubSectorIDs`, `mChokePointIDs`), `height * x + y`
     ids: Vec<u32>,
     /// the continent tiles' kinds, the hill tiles' continents
     extra: Vec<u16>,
-    /// `mTiles`: the last collected fill
+    /// `tiles`: the last collected fill
     tiles: Vec<TilePoint>,
     /// `EEAIAStarChokePointGoal::mAreaSerials`
     serials: Vec<u32>,
@@ -481,7 +481,7 @@ struct ChainGoal {
     start: Obj,
     /// `mKinds`: may the chain cross a continent of the category
     kinds: [bool; 5],
-    /// `mCount`
+    /// `count`
     count: i32,
 }
 

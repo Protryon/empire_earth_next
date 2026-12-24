@@ -1,0 +1,33 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -504,7 +504,7 @@
+
+ -- gives each member a target among the candidates: a unit keeps its aim while it is still a candidate; melee units
+ -- never take a ship or boat. Returns the members fighting, and whether a land target exists
+-local function fight(g, recs, cands)
++local function fight(g, recs, cands, check)
+     -- A target running into cover can still have a live attack order.
+     -- Only cancel the raid's own pursuit, using the soldier's current id.
+     local protected = cands.protected
+@@ -607,6 +607,12 @@
+             keep = best
+         end
+         if keep ~= nil then
++            if check and not ai.can_hurt(u.type, keep.u.type) then
++                print(string.format("classic_lua attack.immune id=%d class=%s at=%d,%d target=%d enemy=%s"
++                    .. " kind=%s task=%s role=%s aim=%d send=%d",
++                    u.id, u.type, u.x, u.y, keep.u.id, keep.u.type, keep.kind, g.task, g.role or "-",
++                    aim or -1, (aim ~= keep.u.id or u.action ~= "attack") and 1 or 0))
++            end
+             taken[keep.u.id] = (taken[keep.u.id] or 0) + 15
+             fire[keep.u.id] = (fire[keep.u.id] or 0) + (u.attack or 0)
+             if g.aims[u.id] ~= keep.u.id or u.action ~= "attack" then
+@@ -968,7 +974,7 @@
+         radius = g.radius
+     end
+     local cands = candidates(g, cx, cy, radius)
+-    local fighting, land = fight(g, recs, cands)
++    local fighting, land = fight(g, recs, cands, full_post and not g.sea)
+     if fighting > 0 then
+         set_state(g, "fighting")
+         local others = false

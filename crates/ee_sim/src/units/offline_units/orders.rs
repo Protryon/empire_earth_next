@@ -40,7 +40,7 @@ impl Orders {
             return Err("inconsistent goal queue count");
         }
         let points = unit.waypoints.as_ref().map(|route| (0..route.len()).map(|i| route[i]).collect());
-        let orders = Self { points, timers, path_done: unit.complex.mIsPathDone, arrived: unit.complex.mHasArrived };
+        let orders = Self { points, timers, path_done: unit.complex.is_path_done, arrived: unit.complex.has_arrived };
         orders.validate().map_err(|_| "invalid waypoint path")?;
         Ok(orders)
     }

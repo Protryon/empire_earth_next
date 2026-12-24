@@ -64,8 +64,8 @@ impl PlayerChunk {
     pub(super) fn of_world(owner: &'static crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Self {
         let players = (0..17).filter_map(|i| crate::gamecpp::records::player_in(sim_world, i)).collect();
         let fields = EePPlayerHelperFields {
-            local_player_index: sim_world.world_record.mCurrentPlayer as u32,
-            max_players: sim_world.world_record.mMaxPlayers as u32,
+            local_player_index: sim_world.world_record.current_player as u32,
+            max_players: sim_world.world_record.max_players as u32,
             is_for_loading: false,
             loaded: false,
         };
@@ -212,7 +212,7 @@ fn load_player(
             }
             if ai != b"none" && crate::cp_engine::entry_by_id(&ai).is_none() {
                 // SAFETY: the loaded player's record
-                let id = super::records::player_rts(player, sim_world).mPlayerID;
+                let id = super::records::player_rts(player, sim_world).player_id;
                 crate::ai_host::engine_log(&sim_world.shared.log,&format!(
                     "the saved game's player {id} plays the AI '{}', which Data/ai/ais.json does not list: the game cannot be loaded",
                     String::from_utf8_lossy(&ai)
@@ -243,7 +243,7 @@ fn load_player(
         ({
             let world = &mut *sim_world;
             if let Some(cp) = world.player_by_handle_mut(cp.player_handle()).and_then(|p| p.computer_mut()) {
-                cp.objects.mOwnDifficulty = own;
+                cp.objects.own_difficulty = own;
             }
         });
     }
@@ -317,7 +317,7 @@ pub(super) fn save_players(
             world
                 .player_by_handle(cp.player_handle())
                 .and_then(|p| p.computer())
-                .and_then(|cp| cp.objects.mOwnDifficulty)
+                .and_then(|cp| cp.objects.own_difficulty)
         };
         file.write_u8(own.unwrap_or(PP_NO_DIFFICULTY))?;
     }
@@ -326,8 +326,8 @@ pub(super) fn save_players(
 
 /// GetPlayerType: 0 human, 1 computer, 3 both (asserts when neither).
 fn player_type(pl: PlayerHandle, sim_world: &ee_sim::World) -> i32 {
-    let computer = super::records::with_player(pl, |p| p.objects.mComputerPlayer, sim_world).is_some();
-    let human = super::records::with_player(pl, |p| p.objects.mHumanPlayer, sim_world).is_some();
+    let computer = super::records::with_player(pl, |p| p.objects.computer_player, sim_world).is_some();
+    let human = super::records::with_player(pl, |p| p.objects.human_player, sim_world).is_some();
     verify(computer || human, 274, c"a[0] != 0");
     if computer && human {
         return 3;
@@ -704,10 +704,8 @@ pub fn pch_save(major: u32, minor: u32, file: &mut GameFile, sim_world: &ee_sim:
 fn save_active_calamities(list: &[CastHandle], file: &mut GameFile, sim_world: &ee_sim::World) {
     let _ = file.write_i32(list.len() as i32);
     for &calamity in list {
-        let found = sim_world
-            .calamity_classes
-            .class_index(super::records::calamity(calamity, sim_world).links.mClass)
-            .is_some();
+        let found =
+            sim_world.calamity_classes.class_index(super::records::calamity(calamity, sim_world).links.class).is_some();
         verify(
             found,
             349,
@@ -724,7 +722,7 @@ fn save_active_calamities(list: &[CastHandle], file: &mut GameFile, sim_world: &
 pub(crate) fn calamity_owner(
     sim_world: &ee_sim::World,
 ) -> Option<std::sync::Arc<ee_sim::world::environment::Environment>> {
-    let helper = sim_world.world_record.mCalamityHelper?;
+    let helper = sim_world.world_record.calamity_helper?;
     sim_world.calamity_helpers.get(helper).expect("live calamity helper").owner.clone()
 }
 
@@ -772,7 +770,7 @@ mod tests {
                 ..Default::default()
             };
             let mut head = Box::new(ee_sim::world::heads::CalamityHead::empty());
-            head.links.mClass = class.handle;
+            head.links.class = class.handle;
             world.active_casts.activate_order(head, &class).0
         };
         let live_handle = activate(&mut first);
@@ -781,13 +779,13 @@ mod tests {
         for (world, owner) in [(&mut first, true), (&mut second, false)] {
             assert!(calamity_owner(world).is_none());
             let owner = owner.then(|| world.shared.environment.clone());
-            world.world_record.mCalamityHelper = Some(world.calamity_helpers.insert(CalamityHelper::new(owner)));
+            world.world_record.calamity_helper = Some(world.calamity_helpers.insert(CalamityHelper::new(owner)));
         }
         assert!(calamity_owner(&second).is_none());
         let in_flight = calamity_owner(&first).unwrap();
         let retired = Arc::downgrade(&in_flight);
-        drop(first.calamity_helpers.remove(first.world_record.mCalamityHelper.unwrap()));
-        let pending = second.world_record.mCalamityHelper.unwrap();
+        drop(first.calamity_helpers.remove(first.world_record.calamity_helper.unwrap()));
+        let pending = second.world_record.calamity_helper.unwrap();
         live(pending, &mut second).owner = Some(second.shared.environment.clone());
         assert!(!Arc::ptr_eq(&in_flight, &calamity_owner(&second).unwrap()));
         assert_eq!(first.active_casts.active_handles(), [live_handle]);
@@ -920,20 +918,20 @@ mod tests {
         let world = &crate::sim_world::WorldCell::isolated();
         let caller = std::panic::Location::caller();
         let fields =
-            EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityHurricane), mID: 0, ..Default::default() };
+            EeCalamityClassFields { class_enum: Some(Calamity::kCalamityHurricane), id: 0, ..Default::default() };
         let snapshot =
             world.update(caller, |world| crate::gamecpp::calamity_objects::install_test_class(fields, world));
         let class = snapshot.handle;
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mUnitID = u32::MAX;
+        unit.rts.unit_id = u32::MAX;
         let (key, target) = world.update(caller, |world| world.units_mut().insert(unit, false));
         let mut storm = Box::new(CalamityHead::empty());
-        storm.links.mClass = snapshot.handle;
-        storm.links.mTargetUnit = Some(target);
-        storm.fields.mHasTargetUnit = true;
+        storm.links.class = snapshot.handle;
+        storm.links.target_unit = Some(target);
+        storm.fields.has_target_unit = true;
         let (handle, _) = world.update(caller, |world| world.active_casts.activate_order(storm, &snapshot));
         // The roster assigns an ID after the pending storm is bound.
-        world.update(caller, |world| world.units_mut().get_mut(key).unwrap().rts.mUnitID = 0x0100_0037);
+        world.update(caller, |world| world.units_mut().get_mut(key).unwrap().rts.unit_id = 0x0100_0037);
         let checksum = world.update(caller, |world| world.active_casts.sync_checksum());
         let mut memory = crate::gamecpp::persistent::MemFile::new(512, 1);
         let file = memory.file();
@@ -941,7 +939,7 @@ mod tests {
         assert_eq!(handles, [handle]);
         world.command(|sim_world| save_active_calamities(&handles, file, sim_world));
         world.inspect(caller, |world| {
-            assert_eq!(world.active_casts.head(handle).fields.mTargetUnitID, u32::MAX);
+            assert_eq!(world.active_casts.head(handle).fields.target_unit_id, u32::MAX);
             assert_eq!(world.active_casts.sync_checksum(), checksum);
         });
 
@@ -957,8 +955,8 @@ mod tests {
             )),
             0
         );
-        assert!(decoded.fields.mHasTargetUnit);
-        assert_eq!(decoded.fields.mTargetUnitID, 0x0100_0037);
+        assert!(decoded.fields.has_target_unit);
+        assert_eq!(decoded.fields.target_unit_id, 0x0100_0037);
     }
 
     #[test]
@@ -967,7 +965,7 @@ mod tests {
         let owner = crate::sim_world::WorldCell::isolated();
         let missing = ee_sim::world::heads::CalamityHead::empty();
         let mut missing_with_caster = ee_sim::world::heads::CalamityHead::empty();
-        missing_with_caster.fields.mOriginatingUnitID = 123;
+        missing_with_caster.fields.originating_unit_id = 123;
         let db = &sim_world.calamity_classes;
         let staged = vec![db.stage_restore(missing, (0, 30)), db.stage_restore(missing_with_caster, (0, 30))];
         let mut loaded = CalamityHelper::new(None);
@@ -986,10 +984,10 @@ mod tests {
         let owner = crate::sim_world::WorldCell::isolated();
         owner.command(|sim_world| {
             let fields =
-                EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityPlague), mID: 0, ..Default::default() };
+                EeCalamityClassFields { class_enum: Some(Calamity::kCalamityPlague), id: 0, ..Default::default() };
             let class = crate::gamecpp::calamity_objects::install_test_class(fields, sim_world);
             let mut plague = ee_sim::world::heads::CalamityHead::empty();
-            plague.links.mClass = class.handle;
+            plague.links.class = class.handle;
             let mut memory = crate::gamecpp::persistent::MemFile::new(512, 1);
             let file = memory.file();
             assert_eq!(file.write_i32(1), Ok(()));
@@ -1018,8 +1016,8 @@ mod tests {
         let [first, second] = owner.update(std::panic::Location::caller(), |world| {
             [1, 2].map(|id| {
                 let mut player = Box::new(ee_sim::world::Player::new());
-                player.rts.mPlayerID = id;
-                player.saved.mSharedLOS = true;
+                player.rts.player_id = id;
+                player.saved.shared_los = true;
                 player.lists = Some(Box::default());
                 world.register_unplaced_player(player)
             })

@@ -62,7 +62,7 @@ pub struct EeAppAmbientFields {
 }
 
 impl Default for EeAppAmbientFields {
-    /// The constructor (0x124ee2): disabled, unpaused, updating every 10 frames (`mState` untouched there: 0 here).
+    /// The constructor (0x124ee2): disabled, unpaused, updating every 10 frames (`state` untouched there: 0 here).
     fn default() -> Self {
         EeAppAmbientFields {
             state: 0,

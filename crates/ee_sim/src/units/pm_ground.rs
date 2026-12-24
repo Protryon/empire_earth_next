@@ -227,7 +227,7 @@ fn tile_clip_step(
             if let StepTile::Open(ai_value) = tile {
                 result = true;
                 if shore == Shore::Water && ai_value != 0 {
-                    let water = rd!(sim_world, c, u, mWaterState);
+                    let water = rd!(sim_world, c, u, water_state);
                     result = if ai_value < 0 { water == 0 } else { water != 3 };
                 }
                 if result {
@@ -315,7 +315,7 @@ pub(super) fn terrain_clip(
     }
     if kind.is_submerged() {
         io.z = c.h.location(u.obj, sim_world).z();
-        if rd!(sim_world, c, u, mCurrentPhysicsAction) == 0 {
+        if rd!(sim_world, c, u, current_physics_action) == 0 {
             c.h.adjust_dive_depth(u.obj, io, sim_world);
         }
     }
@@ -448,7 +448,7 @@ pub(crate) fn naval_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mu
 fn sink(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, submarine: bool, sim_world: &mut crate::World) {
     let mut t = c.h.location(u.obj, sim_world);
     let l = position(&t);
-    let mut rate = rd!(sim_world, c, u, mAngularVelocity);
+    let mut rate = rd!(sim_world, c, u, angular_velocity);
     let class = c.h.class(u.obj, sim_world);
     let step = c.t.tick_seconds;
     let r = forward(&t);
@@ -483,7 +483,7 @@ fn sink(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, submarine: bool, sim_world: &mut
         }
     }
     ypr(&mut t, yaw, pitch, roll);
-    write_cx(c, u, |cx| cx.mAngularVelocity = rate, sim_world);
+    write_cx(c, u, |cx| cx.angular_velocity = rate, sim_world);
     let sink = um_abs(pitch);
     let p = Ge3DPoint { x: l.x, y: l.y, z: l.z - (sink * 0.318_309_87) * class.max_velocity * step };
     set_position(&mut t, p);
@@ -517,7 +517,7 @@ fn ship_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::Wor
     let (yaw_rate, yaw) = spin_down_at(c, u, &t, sim_world);
     c.set_angular(u, yaw_rate, 0.0, 0.0, sim_world);
     let spaceship = k == Kind::Spaceship;
-    let mut new = rotation(yaw, 0.0, if spaceship { rd!(sim_world, c, u, mRoll) } else { 0.0 });
+    let mut new = rotation(yaw, 0.0, if spaceship { rd!(sim_world, c, u, roll) } else { 0.0 });
     let sample = c.h.motion(u.obj, sim_world);
     let mut speed = sample.speed - sample.linear.accel * step;
     if speed < 0.0 {
@@ -539,7 +539,7 @@ fn ship_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::Wor
         let moved = clip_step(c, k, u, mv, &mut l, sim_world);
         set_position(&mut new, l);
         if !moved {
-            ypr(&mut new, yaw, 0.0, if spaceship { rd!(sim_world, c, u, mRoll) } else { 0.0 });
+            ypr(&mut new, yaw, 0.0, if spaceship { rd!(sim_world, c, u, roll) } else { 0.0 });
         }
         c.h.set_transformation(u.obj, &new, sim_world);
     }
@@ -570,7 +570,7 @@ fn ship_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::Wor
     let current = heading(&t);
     let (_, yaw_rate, yaw) = turn_toward_angle(c, u, current, goal_yaw, false, sim_world);
     c.set_angular(u, yaw_rate, 0.0, 0.0, sim_world);
-    let roll = if k == Kind::Spaceship { rd!(sim_world, c, u, mRoll) } else { 0.0 };
+    let roll = if k == Kind::Spaceship { rd!(sim_world, c, u, roll) } else { 0.0 };
     ypr(&mut t, yaw, 0.0, roll);
     if k == Kind::Naval {
         t.m[2][3] = 0.0;
@@ -733,7 +733,7 @@ pub(crate) fn sea_animal_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world
     let step = c.t.tick_seconds;
     let mut l = position(&t);
     let old_z = l.z;
-    let o = rd!(sim_world, c, u, mOrientation);
+    let o = rd!(sim_world, c, u, orientation);
     ypr(&mut t, o.yaw, o.pitch, o.roll);
     c.h.set_location(u.obj, &t, sim_world);
     let mut target;
@@ -749,7 +749,7 @@ pub(crate) fn sea_animal_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world
     } else {
         let mv = t.apply_vector(fwd(1.0));
         target = add(l, mv);
-        target.z = rd!(sim_world, c, u, mHeight);
+        target.z = rd!(sim_world, c, u, height);
         distance = l.distance_to(target);
     }
     let (turn, yaw_rate, yaw) = turn_toward(c, k, u, l, target, false, sim_world);
@@ -782,7 +782,7 @@ pub(crate) fn circling_turn(
     let step = c.t.tick_seconds;
     let stats = c.h.stats(u.obj, sim_world);
     let (accel, max) = (stats.angular_acceleration, stats.max_angular_velocity);
-    let (state, rate) = read_cx(c, u, |cx| (cx.mCurrentPhysicsOrder, cx.mAngularVelocity.yaw), sim_world);
+    let (state, rate) = read_cx(c, u, |cx| (cx.current_physics_order, cx.angular_velocity.yaw), sim_world);
     if state == 5 {
         return turn_toward_base(c, u, from, to, facing, sim_world);
     }
@@ -913,7 +913,7 @@ pub(crate) fn sea_animal_speed_mode(
     } else if slope > 1.0 {
         slope = 1.0;
     }
-    if rd!(sim_world, c, u, mVelocity) > (1.0 - slope * penalty) * max_speed {
+    if rd!(sim_world, c, u, velocity) > (1.0 - slope * penalty) * max_speed {
         result = MotionMode::Brake;
     }
     result
@@ -934,7 +934,7 @@ pub(crate) fn spaceship_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world:
     let distance;
     if let Some(next) = c.h.waypoint_leg(u.obj, sim_world).map(|leg| leg.target) {
         target = next;
-        target.z = rd!(sim_world, c, u, mHeight);
+        target.z = rd!(sim_world, c, u, height);
         distance = flat_distance(target, l);
     } else {
         if !planet {
@@ -942,7 +942,7 @@ pub(crate) fn spaceship_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world:
         }
         let mv = t.apply_vector(fwd(1.0));
         target = add(l, mv);
-        target.z = rd!(sim_world, c, u, mHeight);
+        target.z = rd!(sim_world, c, u, height);
         distance = l.distance_to(target);
     }
     let (turn, yaw_rate, yaw) = turn_toward(c, k, u, l, target, false, sim_world);
@@ -953,7 +953,7 @@ pub(crate) fn spaceship_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world:
         pitch = p;
     }
     c.set_angular(u, yaw_rate, pitch_rate, 0.0, sim_world);
-    ypr(&mut t, yaw, pitch, rd!(sim_world, c, u, mRoll));
+    ypr(&mut t, yaw, pitch, rd!(sim_world, c, u, roll));
     let speed = accelerate(c, k, u, distance, turn, sim_world);
     set_velocity(c, u, speed, sim_world);
     let mv = t.apply_vector(fwd(speed * step));
@@ -961,7 +961,7 @@ pub(crate) fn spaceship_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world:
     let moved = clip_step(c, k, u, mv, &mut l, sim_world);
     set_position(&mut t, l);
     if !moved {
-        ypr(&mut t, yaw, pitch, rd!(sim_world, c, u, mRoll));
+        ypr(&mut t, yaw, pitch, rd!(sim_world, c, u, roll));
     }
     c.set_has_arrived(u, distance, sim_world);
     c.h.set_transformation(u.obj, &t, sim_world);
@@ -981,13 +981,13 @@ pub(crate) fn spaceship_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world:
     target.z = t.z();
     let class = c.h.class(u.obj, sim_world);
     if (class.unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || class.unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO)
-        && rb!(sim_world, c, u, mIsSpecialAttack)
+        && rb!(sim_world, c, u, is_special_attack)
     {
         air = false;
     }
     let (yaw_rate, yaw) = braking_turn(c, k, u, l, target, air, sim_world);
     c.set_angular(u, yaw_rate, 0.0, 0.0, sim_world);
-    ypr(&mut t, yaw, 0.0, rd!(sim_world, c, u, mRoll));
+    ypr(&mut t, yaw, 0.0, rd!(sim_world, c, u, roll));
     let mut new = speed - step * brake;
     if new < 0.0 {
         new = 0.0;
@@ -998,7 +998,7 @@ pub(crate) fn spaceship_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world:
     let moved = clip_step(c, k, u, mv, &mut l, sim_world);
     set_position(&mut t, l);
     if !moved {
-        ypr(&mut t, yaw, 0.0, rd!(sim_world, c, u, mRoll));
+        ypr(&mut t, yaw, 0.0, rd!(sim_world, c, u, roll));
     }
     c.h.set_transformation(u.obj, &t, sim_world);
 }
@@ -1007,7 +1007,7 @@ pub(crate) fn spaceship_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world:
 pub(crate) fn spaceship_remove_bob(c: &mut Ctx, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     let mut t = c.h.location(u.obj, sim_world);
     let yaw = heading(&t);
-    ypr(&mut t, yaw, 0.0, rd!(sim_world, c, u, mRoll));
+    ypr(&mut t, yaw, 0.0, rd!(sim_world, c, u, roll));
     c.h.set_transformation(u.obj, &t, sim_world);
 }
 
@@ -1065,12 +1065,12 @@ impl Collapse {
 
     fn read(world: &mut crate::World, unit: UnitHandle, tick: EeUnitsPmTick, pending: Vec<UnitHandle>) -> Self {
         let row = world.units().get_by_handle(unit);
-        let class = row.and_then(|u| world.class(u.unit.mUnitClass?));
+        let class = row.and_then(|u| world.class(u.unit.unit_class?));
         Self {
             unit,
             original: row.map(|u| u.physical_model.location).unwrap_or_default(),
-            unit_type: class.map_or(0, |c| c.fields.mUnitType),
-            gate: class.is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryGate),
+            unit_type: class.map_or(0, |c| c.fields.unit_type),
+            gate: class.is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryGate),
             jitter: crate::world::game_hooks::GameplayPair::begin(world),
             tick,
             pending,
@@ -1117,10 +1117,10 @@ impl crate::units::step::UnitStep<'_> {
         let units = self.world.units();
         let u = units.get(self.key?)?;
         let live = |id: Option<crate::ids::UnitId>| id.and_then(|id| units.key_of(id));
-        if live(u.complex.mPreviousPart).is_some() || live(u.complex.mNextPart).is_none() {
+        if live(u.complex.previous_part).is_some() || live(u.complex.next_part).is_none() {
             return None;
         }
         let last = crate::units::uu_cases::linked_tail_in(self.world, u);
-        Some([live(last.complex.mPreviousPart), last.key()])
+        Some([live(last.complex.previous_part), last.key()])
     }
 }

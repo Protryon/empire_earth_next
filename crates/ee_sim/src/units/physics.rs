@@ -62,13 +62,13 @@ pub struct EeUnitsTurnIn {
     pub accel: f32,
     pub max: f32,
     pub inverse_accel: f32,
-    /// `mAngularVelocity.mYaw`
+    /// `angular_velocity.mYaw`
     pub rate: f32,
     /// the heading and the bearing to turn to
     pub current: f32,
     pub target: f32,
     /// `inFlag`: aim the class's facing offset (`GetFacingOffset()`), either side for a broadside ship
-    /// (`mFiresBroadside`); both 0 without the flag
+    /// (`fires_broadside`); both 0 without the flag
     pub use_facing: u8,
     pub broadside: u8,
     pub facing_offset: f32,
@@ -270,9 +270,9 @@ pub struct EeUnitsSpeedIn {
     pub max_speed: f32,
     pub accel: f32,
     pub inverse_accel: f32,
-    /// `mAngularVelocity.GetYaw()`
+    /// `angular_velocity.GetYaw()`
     pub yaw_rate: f32,
-    /// the class's `mSlopeSpeedPenalty` (the helicopter's has none)
+    /// the class's `slope_speed_penalty` (the helicopter's has none)
     pub slope_penalty: f32,
     /// `mWaypoints.size()`
     pub waypoints: i32,
@@ -369,7 +369,7 @@ pub struct EeUnitsPitchIn {
     pub max: f32,
     /// the base model's `GetInverseAngularAcceleration()` (the naval model divides by `accel`)
     pub inverse_accel: f32,
-    /// `mAngularVelocity.mPitch`
+    /// `angular_velocity.pitch`
     pub rate: f32,
     /// 1: `EEPMNaval`'s (and `EEPMSpaceship`'s) mode, 0: the base model's
     pub naval: u8,

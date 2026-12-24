@@ -19,10 +19,10 @@ pub fn frame_maps(parts: &[GraphicFramePart<'_>]) -> (Vec<Vec<(u32, i32)>>, Vec<
 /// Gameplay attachment points share tag arrays exactly like the renderer.
 fn graphic_frames(f: &EeDataGraphicObjectFields, names: [&[u8]; PARTS]) -> (Vec<Vec<(u32, i32)>>, Vec<i32>) {
     let parts = std::array::from_fn::<_, PARTS, _>(|i| GraphicFramePart {
-        frame_count: f.mFrameCounts[i],
-        shares: f.mSharesFrames[i],
-        start: f.mStartFrames[i],
-        last: f.mLastFrames[i],
+        frame_count: f.frame_counts[i],
+        shares: f.shares_frames[i],
+        start: f.start_frames[i],
+        last: f.last_frames[i],
         model: Some(names[i]),
     });
     frame_maps(&parts)
@@ -55,7 +55,7 @@ pub fn row_models(
             return None;
         }
         let first = parts.iter().position(|&part| part == name)?;
-        let shares = fields.mFrameCounts[first] > 4 && fields.mSharesFrames[first];
+        let shares = fields.frame_counts[first] > 4 && fields.shares_frames[first];
         let frames = if shares { frames[slots[first] as usize].clone() } else { Vec::new() };
         Some(ModelKey { name: name.to_vec(), frames })
     });

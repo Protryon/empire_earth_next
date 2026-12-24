@@ -251,7 +251,7 @@ impl GroupHost for Panel {
         let Some(record) = world.units().get_by_handle(unit.0) else { return };
         for control in main_group::RESEARCH_BUTTONS {
             let Some(technology) = hud_model::research_technology(control) else { continue };
-            let making = ee_sim::units::uu_reads::is_same_research(record.complex.mCurrentResearch, technology);
+            let making = ee_sim::units::uu_reads::is_same_research(record.complex.current_research, technology);
             let queued = hud_model::queued(control);
             let args = [
                 world.script_unit(unit.0),

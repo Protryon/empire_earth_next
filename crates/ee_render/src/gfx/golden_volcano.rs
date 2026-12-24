@@ -6,7 +6,7 @@
 //! and `GetVertexColor` (a salted colour by tile and corner). From an LCG seeded 1 it drew 150 volcanoes (whole or
 //! quarter-tile places, a random size and centre height), built each and printed an FNV-1a 64 of the whole log and
 //! one of the Rust-built part (`vmesh`, the lines kept here: the model's final vertices and triangles, `mPoints`,
-//! `mHeights` and the centre's z). This test draws the same stream, builds with `volcano.rs` and compares.
+//! `heights` and the centre's z). This test draws the same stream, builds with `volcano.rs` and compares.
 
 use ee_base::math::types::Ge3DPoint;
 

@@ -149,9 +149,9 @@ impl CitizenHost for Citizen {
         assert_eq!(self.worked.replace(goal), None);
         let world = self.records.as_mut().unwrap();
         let worker = world.units_mut().get_by_handle_mut(unit).unwrap();
-        assert_eq!(worker.complex.mWorkTimer, 0);
-        worker.complex.mWorkTimer = 300;
-        worker.complex.mCloaked = 250;
+        assert_eq!(worker.complex.work_timer, 0);
+        worker.complex.work_timer = 300;
+        worker.complex.cloaked = 250;
     }
 }
 
@@ -206,17 +206,17 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         let mut world = Box::new(crate::World::new());
         let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather as u8, true, 0);
         let mut worker = Box::new(crate::world::Unit::new(true));
-        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        worker.complex.mCommand = Some(crate::units::script::fixture_command(&mut world, command));
-        worker.complex.mWorkTimer = 50;
-        worker.complex.mGoalState = Some(goal);
-        worker.complex.mCurrentResearch = 400;
-        worker.complex.mProductionTime = 10;
+        worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.complex.command = Some(crate::units::script::fixture_command(&mut world, command));
+        worker.complex.work_timer = 50;
+        worker.complex.goal_state = Some(goal);
+        worker.complex.current_research = 400;
+        worker.complex.production_time = 10;
         let (id, unit) = world.units_mut().insert(worker, true);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-            mTickTimeMs: tick,
-            mGameTime: 0,
+            tick_time_ms: tick,
+            game_time: 0,
             ..world.saved_physics()
         });
         world.publish_clock();
@@ -224,7 +224,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         let index = crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as usize;
         let mut rows: Vec<Option<EffectRow>> = (0..=index).map(|_| None).collect();
         rows[index] = Some(EffectRow {
-            fields: ee_data::tables::EeDataGraphicEffectFields { mIntParam1: 500, mParam1: 1., ..Default::default() },
+            fields: ee_data::tables::EeDataGraphicEffectFields { int_param1: 500, param1: 1., ..Default::default() },
             object: None,
             linked: [0; 3],
         });
@@ -233,14 +233,14 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         update_citizen(&mut h, unit.into(), CitizenStage::Start, sim_world);
         let world = h.records.as_ref().unwrap();
         let fields = &world.units().get(id).unwrap().complex;
-        assert_eq!(fields.mWorkTimer, expected);
-        assert_eq!(fields.mProductionTime, 0);
+        assert_eq!(fields.work_timer, expected);
+        assert_eq!(fields.production_time, 0);
         assert_eq!(h.worked, (command != ACTION_IDLE).then_some(goal));
         if command == ACTION_IDLE {
             assert_eq!(world.fanaticism_colors.time, u32::MAX);
         } else {
             assert_eq!(world.fanaticism_colors.time, 0);
-            assert_eq!(fields.mColor.red, 0.5);
+            assert_eq!(fields.color.red, 0.5);
         }
     }
 }
@@ -464,14 +464,14 @@ fn conversion_uses_the_enemy_gameplay_id_and_rejects_a_retired_attack_goal() {
     let mine = PlayerId::new(1).unwrap();
     let theirs = PlayerId::new(2).unwrap();
     let mut player = Box::new(Player::new());
-    player.saved.mEnemies.fill(0);
-    player.saved.mEnemies[5] = 1;
+    player.saved.enemies.fill(0);
+    player.saved.enemies[5] = 1;
     world.set_player(mine, player);
     let mut enemy = Box::new(Player::new());
-    enemy.rts.mPlayerID = 5;
+    enemy.rts.player_id = 5;
     world.set_player(theirs, enemy);
     let mut other = Box::new(Unit::new(true));
-    other.rts.mPlayer = Some(theirs);
+    other.rts.player = Some(theirs);
     let (_, target) = world.units_mut().insert(other, true);
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, true, 0);
     world.goals_mut().get_mut(goal).unwrap().state =
@@ -480,9 +480,9 @@ fn conversion_uses_the_enemy_gameplay_id_and_rejects_a_retired_attack_goal() {
             ..Default::default()
         });
     let mut priest = Box::new(Unit::new(true));
-    priest.rts.mPlayer = Some(mine);
-    priest.complex.mGoalState = Some(goal);
-    priest.complex.mConversionEffect.mValue = 77;
+    priest.rts.player = Some(mine);
+    priest.complex.goal_state = Some(goal);
+    priest.complex.conversion_effect.value = 77;
     let (_, unit) = world.units_mut().insert(priest, true);
     let query = crate::units::unit_queries::UnitQueries { unit, class: None };
     let read = |world: &World| {
@@ -492,9 +492,9 @@ fn conversion_uses_the_enemy_gameplay_id_and_rejects_a_retired_attack_goal() {
         })
     };
     assert_eq!(read(&world), Some((Some(target), 77)));
-    world.player_mut(mine).unwrap().saved.mEnemies[5] = 0;
+    world.player_mut(mine).unwrap().saved.enemies[5] = 0;
     assert_eq!(read(&world), None);
-    world.player_mut(mine).unwrap().saved.mEnemies[5] = 1;
+    world.player_mut(mine).unwrap().saved.enemies[5] = 1;
     world.goals_mut().remove(goal);
     assert_eq!(read(&world), None);
 }
@@ -525,22 +525,22 @@ fn conversion_uses_the_dispatch_class_and_the_owning_world_clock_across_wrap() {
 
     let mut world = World::new();
     let mut dispatch = UnitClass::new();
-    dispatch.fields.mMinConversionTime = 5;
+    dispatch.fields.min_conversion_time = 5;
     let class = world.unit_classes_mut().insert(ClassId::new(1), dispatch);
     let mut priest = Box::new(Unit::new(true));
-    priest.complex.mWorkTimer = 731;
-    priest.complex.mConversionStartTime = u32::MAX - 2;
+    priest.complex.work_timer = 731;
+    priest.complex.conversion_start_time = u32::MAX - 2;
     let (id, unit) = world.units_mut().insert(priest, false);
     let query = UnitQueries { unit, class: Some(class) };
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-        mGameTime: 1,
-        mTickSeconds: 0.25,
+        game_time: 1,
+        tick_seconds: 0.25,
         ..world.saved_physics()
     });
     world.publish_clock();
     assert!(ConversionStep::prepare(query.resolve(&world), None).is_none());
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
-        mGameTime: 2,
+        game_time: 2,
         ..world.saved_physics()
     });
     let step = ConversionStep::prepare(query.resolve(&world), None).unwrap();
@@ -657,12 +657,12 @@ fn missing_ammo_skips_the_damage_table() {
 fn temple_world() -> (crate::World, Option<UnitClassHandle>, UnitHandle) {
     let mut world = crate::World::new();
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    u.complex.mConversionEffect.mValue = u32::MAX;
+    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.complex.conversion_effect.value = u32::MAX;
     let (id, unit) = world.units_mut().insert(u, true);
-    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
     let mut temple = crate::world::UnitClass::new();
-    temple.fields.mCategory = EEUnitCategory::kUnitCategoryBuildingPriest;
+    temple.fields.category = EEUnitCategory::kUnitCategoryBuildingPriest;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), temple);
     (world, Some(class), unit)
 }
@@ -676,7 +676,7 @@ fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
     let mut rows: Vec<Option<EffectRow>> = (0..=indicator.max(0xda)).map(|_| None).collect();
     for index in [indicator, 0xd9, 0xda] {
         rows[index as usize] = Some(EffectRow {
-            fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() },
+            fields: ee_data::tables::EeDataGraphicEffectFields { kind: 4, ..Default::default() },
             object: None,
             linked: [0; 3],
         });
@@ -687,14 +687,14 @@ fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
     let priest = UnitQueries { unit: Some(unit), class };
     // Keep the outputs queued, as a standalone caller would.
     assert!(setup.advance(&mut world, priest).is_continue());
-    assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mConversionEffect.mValue, u32::MAX);
+    assert_eq!(world.units().get_by_handle(unit).unwrap().complex.conversion_effect.value, u32::MAX);
     assert!(setup.advance(&mut world, priest).is_continue());
-    assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mCloaked, 0);
+    assert_eq!(world.units().get_by_handle(unit).unwrap().complex.cloaked, 0);
     assert!(setup.advance(&mut world, priest).is_continue());
-    assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mGrowTime, 0);
+    assert_eq!(world.units().get_by_handle(unit).unwrap().complex.grow_time, 0);
     assert!(matches!(setup.advance(&mut world, priest), std::ops::ControlFlow::Break(Some(_))));
     let fields = &world.units().get_by_handle(unit).unwrap().complex;
-    let (swirl, smoke) = (fields.mCloaked, fields.mGrowTime);
+    let (swirl, smoke) = (fields.cloaked, fields.grow_time);
     assert_ne!(swirl, 0);
     assert_ne!(smoke, 0);
     assert_ne!(swirl, smoke);
@@ -707,7 +707,7 @@ fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
         [Output::DestroyEffect(EffectHandle(swirl)), Output::DestroyEffect(EffectHandle(smoke))]
     );
     let fields = &world.units().get_by_handle(unit).unwrap().complex;
-    assert_eq!((fields.mCloaked, fields.mGrowTime), (0, 0));
+    assert_eq!((fields.cloaked, fields.grow_time), (0, 0));
 }
 
 #[test]
@@ -720,19 +720,19 @@ fn temple_handles_preserve_the_signed_swirl_sentinel() {
     finish_conversion(&mut world, UnitQueries { unit: Some(unit), class }, None, sim_world);
     assert_eq!(world.take_outputs().unwrap(), [Output::DestroyEffect(EffectHandle(u32::MAX))]);
     let fields = &world.units().get_by_handle(unit).unwrap().complex;
-    assert_eq!((fields.mCloaked, fields.mGrowTime), (u32::MAX, 0));
+    assert_eq!((fields.cloaked, fields.grow_time), (u32::MAX, 0));
 }
 
 #[test]
 fn the_timers_step_and_note_while_capturing() {
     let mut w = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mUnitID = 42;
-    unit.complex.mReloadTimer = 250;
-    unit.complex.mTargetSearchTimer = 0;
-    unit.complex.mRottingAwayTime = 250;
-    unit.complex.mHealSearchTimer = 1.5;
-    unit.unit.mResourceAmount = 3;
+    unit.rts.unit_id = 42;
+    unit.complex.reload_timer = 250;
+    unit.complex.target_search_timer = 0;
+    unit.complex.rotting_away_time = 250;
+    unit.complex.heal_search_timer = 1.5;
+    unit.unit.resource_amount = 3;
     let (id, handle) = w.units_mut().insert(unit, false);
     let mut expected = crate::units::notes::Notes::default();
     TimerStep::Combat(100).apply_in(&mut w, Some(handle), true).unwrap();
@@ -740,34 +740,34 @@ fn the_timers_step_and_note_while_capturing() {
     expected.step(2, 42, &[0, 100, 0, 0]);
     assert_eq!(TimerStep::Rotting(100).apply_in(&mut w, Some(handle), true), Some(150));
     expected.step(5, 42, &[250, 100, 150]);
-    w.units_mut().get_mut(id).unwrap().complex.mRottingAwayTime = 3950;
+    w.units_mut().get_mut(id).unwrap().complex.rotting_away_time = 3950;
     TimerStep::ResourcesRotting(100).apply_in(&mut w, Some(handle), true).unwrap();
     expected.step(6, 42, &[3950, 3, 100, 50, 2]);
     TimerStep::HealSearch(500.0).apply_in(&mut w, Some(handle), true).unwrap();
     expected.step(3, 42, &[1.5f32.to_bits(), 500.0f32.to_bits(), 1, 1.0f32.to_bits()]);
     assert_eq!(w.unit_notes().commit(2), expected.commit(2));
     let unit = w.units().get(id).unwrap();
-    assert_eq!(unit.complex.mReloadTimer, 150);
-    assert_eq!(unit.complex.mTargetSearchTimer, 0);
-    assert_eq!(unit.complex.mRottingAwayTime, 50);
-    assert_eq!(unit.unit.mResourceAmount, 2);
-    assert_eq!(unit.complex.mHealSearchTimer, 1.0);
+    assert_eq!(unit.complex.reload_timer, 150);
+    assert_eq!(unit.complex.target_search_timer, 0);
+    assert_eq!(unit.complex.rotting_away_time, 50);
+    assert_eq!(unit.unit.resource_amount, 2);
+    assert_eq!(unit.complex.heal_search_timer, 1.0);
 }
 
 #[test]
 fn combat_timers_count_down_and_capture_in_order() {
     let mut w = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mUnitID = 21;
-    unit.complex.mReloadTimer = 25;
-    unit.complex.mTargetSearchTimer = 180;
+    unit.rts.unit_id = 21;
+    unit.complex.reload_timer = 25;
+    unit.complex.target_search_timer = 180;
     let (id, handle) = w.units_mut().insert(unit, false);
     TimerStep::Combat(0).apply_in(&mut w, Some(handle), false).unwrap();
     assert_eq!(w.unit_notes().commit(7), crate::units::notes::Notes::default().commit(7));
     assert_eq!(TimerStep::Combat(50).apply_in(&mut w, None, true), None);
     TimerStep::Combat(50).apply_in(&mut w, Some(handle), true).unwrap();
     let unit = w.units().get(id).unwrap();
-    assert_eq!((unit.complex.mReloadTimer, unit.complex.mTargetSearchTimer), (0, 130));
+    assert_eq!((unit.complex.reload_timer, unit.complex.target_search_timer), (0, 130));
     let mut expected = crate::units::notes::Notes::default();
     expected.step(1, 21, &[25, 50, 1, 0]);
     expected.step(2, 21, &[180, 50, 1, 130]);
@@ -790,15 +790,15 @@ fn queued_goal_kinds_follow_the_first_queue_without_mutating_it() {
     assert_eq!(queued_kind(&world, &unit, 0), 1);
     assert_eq!(queued_kind(&world, &unit, 3), 0);
     use crate::units::step::UnitStep;
-    unit.unit.mHitPoints = 0;
-    unit.unit.mResourceAmount = 9;
+    unit.unit.hit_points = 0;
+    unit.unit.resource_amount = 9;
     let (id, handle) = world.units_mut().insert(Box::new(unit), true);
     assert_eq!(UnitStep::new(&mut world, handle, false).prepare_research(), None);
-    assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 9);
-    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 5;
+    assert_eq!(world.units().get(id).unwrap().unit.resource_amount, 9);
+    world.units_mut().get_mut(id).unwrap().unit.hit_points = 5;
     assert_eq!(UnitStep::new(&mut world, handle, false).prepare_research(), Some(true));
     let unit = world.units().get(id).unwrap();
-    assert_eq!(unit.unit.mResourceAmount, 0);
+    assert_eq!(unit.unit.resource_amount, 0);
     assert_eq!(unit.owned_goal_queue(0).unwrap().goals, [Some(a), None, Some(b)]);
 }
 
@@ -808,10 +808,10 @@ fn spending_faith_keeps_the_low_word_of_signed_subtraction() {
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     for (power, cost) in [(20, 5), (0, 1), (i32::MIN, 1), (i32::MAX, -1)] {
         UnitEdit::Power(power).apply_in(&mut world, handle).unwrap();
-        world.units_mut().get_mut(id).unwrap().complex.mConversionStartTime = 99;
+        world.units_mut().get_mut(id).unwrap().complex.conversion_start_time = 99;
         spend_conversion_faith(&mut world, Some(handle), cost);
-        assert_eq!(world.units().get(id).unwrap().complex.mConversionStartTime, 0);
-        assert_eq!(world.units().get(id).unwrap().complex.mPower, (i64::from(power) - i64::from(cost)) as i32);
+        assert_eq!(world.units().get(id).unwrap().complex.conversion_start_time, 0);
+        assert_eq!(world.units().get(id).unwrap().complex.power, (i64::from(power) - i64::from(cost)) as i32);
     }
 }
 
@@ -820,13 +820,13 @@ fn due_citizen_clears_the_timer_even_if_its_node_is_missing() {
     let mut world = crate::World::new();
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let c = &mut world.units_mut().get_mut(key).unwrap().complex;
-    c.mCurrentResearch = 400;
-    c.mProductionTime = 2;
+    c.current_research = 400;
+    c.production_time = 2;
     assert_eq!(take_due_research(&mut world, unit.into()), None);
-    assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 2);
-    world.units_mut().get_mut(key).unwrap().complex.mProductionTime = 1;
+    assert_eq!(world.units().get(key).unwrap().complex.production_time, 2);
+    world.units_mut().get_mut(key).unwrap().complex.production_time = 1;
     assert_eq!(take_due_research(&mut world, unit.into()), None);
-    assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 0);
+    assert_eq!(world.units().get(key).unwrap().complex.production_time, 0);
 }
 
 #[test]
@@ -838,21 +838,21 @@ fn conversion_claim_rechecks_disable_reason_before_queuing_indicator_release() {
     world.set_player(slot, Box::new(crate::world::Player::new()));
     let (id, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let victim = world.units_mut().get_mut(id).unwrap();
-    victim.rts.mPlayer = Some(slot);
-    victim.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
-    victim.unit.mComplexUnit = Some(id);
-    victim.complex.mIsDisabled = true;
-    victim.complex.mDisabledReason = 1;
+    victim.rts.player = Some(slot);
+    victim.rts.tile_node = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
+    victim.unit.complex_unit = Some(id);
+    victim.complex.is_disabled = true;
+    victim.complex.disabled_reason = 1;
     assert_eq!(claim_target(&mut world, Some(priest), Some(target)), None);
     assert!(!world.has_outputs());
-    world.units_mut().get_mut(id).unwrap().complex.mDisabledReason = 0x1c;
+    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0x1c;
     let owner = world.player_handle(slot);
     assert_eq!(
         claim_target(&mut world, Some(priest), Some(target)),
         Some((crate::ids::PlayerHandle::from_u64(owner), true))
     );
     assert_eq!(world.take_outputs().unwrap(), [Output::DestroyEffect(EffectHandle(19))]);
-    assert_eq!(world.units().get_by_handle(priest).unwrap().complex.mConversionEffect.mValue, 19);
+    assert_eq!(world.units().get_by_handle(priest).unwrap().complex.conversion_effect.value, 19);
 }
 
 #[test]
@@ -860,13 +860,13 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
     let (mut world, _, priest) = temple_world();
     let owner = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(owner, Box::new(crate::world::Player::new()));
-    world.player_mut(owner).unwrap().rts.mSeesAll = true;
+    world.player_mut(owner).unwrap().rts.sees_all = true;
     let id = world.units().id_of_handle(priest).unwrap();
-    world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(owner);
+    world.units_mut().get_mut(id).unwrap().rts.player = Some(owner);
     let (other, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let record = world.units_mut().get_mut(other).unwrap();
-    record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    record.unit.mComplexUnit = Some(other);
+    record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    record.unit.complex_unit = Some(other);
     let query = crate::units::unit_queries::UnitQueries { unit: priest, class: None };
     let mut area = ConversionArea {
         converted: Some(unit),
@@ -879,9 +879,9 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
         area.next_visible(world, player.as_ref())
     };
     assert_eq!(next(&mut area, &world), Some((Some(unit), Some(unit))));
-    world.units_mut().get_mut(other).unwrap().unit.mComplexUnit = Some(id);
+    world.units_mut().get_mut(other).unwrap().unit.complex_unit = Some(id);
     assert_eq!(next(&mut area, &world), Some((Some(unit), Some(priest))));
-    world.player_mut(owner).unwrap().rts.mSeesAll = false;
+    world.player_mut(owner).unwrap().rts.sees_all = false;
     assert_eq!(next(&mut area, &world), None);
     assert!(area.near.is_empty());
     assert_eq!(area.stats, Some(StatsHandle::from_raw(5)));
@@ -904,8 +904,8 @@ fn tower_cleanup_rereads_smoke_after_the_swirl_destroy_callback() {
                     panic!("expected one destruction")
                 };
                 let fields = &self.world.units().get_by_handle(self.unit).unwrap().complex;
-                assert_eq!(fields.mConversionEffect.mValue, if *handle == 19 { 19 } else { u32::MAX });
-                self.seen.push((*handle, fields.mCloaked, fields.mGrowTime));
+                assert_eq!(fields.conversion_effect.value, if *handle == 19 { 19 } else { u32::MAX });
+                self.seen.push((*handle, fields.cloaked, fields.grow_time));
                 if *handle == 7 {
                     UnitEdit::GrowTime(11).apply_in(&mut self.world, self.unit);
                 }
@@ -925,5 +925,5 @@ fn tower_cleanup_rereads_smoke_after_the_swirl_destroy_callback() {
     );
     assert_eq!(sink.seen, [(19, 7, 8), (7, 7, 8), (11, 0, 11)]);
     let fields = &sink.world.units().get_by_handle(unit).unwrap().complex;
-    assert_eq!((fields.mCloaked, fields.mGrowTime), (0, 0));
+    assert_eq!((fields.cloaked, fields.grow_time), (0, 0));
 }

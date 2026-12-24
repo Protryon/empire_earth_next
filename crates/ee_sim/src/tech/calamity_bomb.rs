@@ -20,7 +20,7 @@ pub(super) fn protected(world: &crate::World, target: Option<UnitHandle>) -> boo
 }
 
 pub(super) fn dead(world: &crate::World, target: Option<UnitHandle>) -> bool {
-    UnitKey::ComplexOf(target).resolve(world).is_some_and(|(_, unit)| unit.unit.mHitPoints <= 0)
+    UnitKey::ComplexOf(target).resolve(world).is_some_and(|(_, unit)| unit.unit.hit_points <= 0)
 }
 
 /// Only the initial disable requires a living unit. Even if the flag was
@@ -46,7 +46,7 @@ impl Disable {
         let (head, pending) = match self {
             Disable::Begin => {
                 let (key, complex) = UnitKey::ComplexOf(target).resolve(world)?;
-                if complex.unit.mHitPoints <= 0 {
+                if complex.unit.hit_points <= 0 {
                     return None;
                 }
                 let head = Head { key, unit: complex.key()? };
@@ -59,11 +59,11 @@ impl Disable {
             Disable::Resume(head, pending) => (head, Some(pending)),
             Disable::Open(head) => {
                 // The gate action can relink both moving sections.
-                world.units_mut().get_mut(head.key)?.complex.mOpenFraction = 1.;
+                world.units_mut().get_mut(head.key)?.complex.open_fraction = 1.;
                 let [carrier, _, _, _, last] = crate::units::uc_rest::gate_parts(world, Some(head.unit));
                 for handle in [carrier, last] {
                     if let Some(part) = rec::unit_mut_in(world, handle) {
-                        part.complex.mOpenFraction = 1.;
+                        part.complex.open_fraction = 1.;
                     }
                 }
                 return None;
@@ -76,9 +76,9 @@ impl Disable {
         let part = rec::unit_in(world, target)?;
         let gate = part
             .unit
-            .mUnitClass
+            .unit_class
             .and_then(|id| world.class(id))
-            .is_some_and(|class| class.fields.mCategory == EEUnitCategory::kUnitCategoryGate);
+            .is_some_and(|class| class.fields.category == EEUnitCategory::kUnitCategoryGate);
         Some(Callback::Action(head, gate))
     }
 }
@@ -128,12 +128,12 @@ impl Restore {
     pub(super) fn advance(self, world: &mut crate::World, target: UnitHandle) -> Option<RestorePause> {
         let pending = match self {
             Restore::Enable => {
-                let key = rec::unit_in(world, target)?.unit.mComplexUnit?;
+                let key = rec::unit_in(world, target)?.unit.complex_unit?;
                 world.units().get(key)?;
                 UnitStep::retained(world, key).enable(0);
                 let part = rec::unit_in(world, target)?;
                 let class = rec::unit_class_handle_in(world, target);
-                let unit = part.unit.mComplexUnit.and_then(|id| world.units().key_of(id));
+                let unit = part.unit.complex_unit.and_then(|id| world.units().key_of(id));
                 return Some(RestorePause::Action(class, unit));
             }
             Restore::Wonder => wonders::Pending::restored(world, target)?,
@@ -197,26 +197,26 @@ mod tests {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(3);
         let mut gate = UnitClass::new();
-        gate.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
+        gate.fields.category = EEUnitCategory::kUnitCategoryGate;
         world.unit_classes_mut().insert(id, gate);
         let pieces = [(); 5].map(|_| world.units_mut().insert(Box::new(Unit::new(true)), false).0);
         for (a, b) in pieces.into_iter().zip(pieces.into_iter().skip(1)) {
-            world.units_mut().get_mut(a).unwrap().complex.mNextPart = Some(b);
-            world.units_mut().get_mut(b).unwrap().complex.mPreviousPart = Some(a);
+            world.units_mut().get_mut(a).unwrap().complex.next_part = Some(b);
+            world.units_mut().get_mut(b).unwrap().complex.previous_part = Some(a);
         }
         let head = pieces[0];
-        world.units_mut().get_mut(head).unwrap().unit.mHitPoints = 1;
+        world.units_mut().get_mut(head).unwrap().unit.hit_points = 1;
         let mut part = Box::new(Unit::new(false));
-        part.unit.mUnitClass = Some(id);
-        part.unit.mComplexUnit = Some(head);
+        part.unit.unit_class = Some(id);
+        part.unit.complex_unit = Some(head);
         let (_, target) = world.units_mut().insert(part, false);
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         assert!(!owner.inspect(|w| dead(w, Some(target))));
         owner.update(|sim_world| disable(owner, target.raw_u64(), sim_world));
         assert!(owner.inspect(|world| protected(world, Some(target))));
-        let fractions = owner.inspect(|w| pieces.map(|id| w.units().get(id).unwrap().complex.mOpenFraction));
+        let fractions = owner.inspect(|w| pieces.map(|id| w.units().get(id).unwrap().complex.open_fraction));
         assert_eq!(fractions, [1., 0., 0., 1., 1.]);
-        owner.update(|w| w.units_mut().get_mut(head).unwrap().unit.mHitPoints = 0);
+        owner.update(|w| w.units_mut().get_mut(head).unwrap().unit.hit_points = 0);
         assert!(owner.inspect(|w| dead(w, Some(target))));
         owner.update(|sim_world| {
             restore(owner, target, EffectEnd::Visual(0).retire(None), &Default::default(), sim_world)
@@ -235,36 +235,36 @@ mod tests {
         let epoch = world.tech_mut().new_node(true);
         let data = world.tech_mut().new_data();
         let fields = &mut world.tech_mut().data_mut(data).unwrap().fields;
-        fields.mID = 0;
-        fields.mKind = EETechKind::kTechKindWonder as i32;
-        world.tech_mut().fields_mut(epoch).mData = Some(data);
+        fields.id = 0;
+        fields.kind = EETechKind::kTechKindWonder as i32;
+        world.tech_mut().fields_mut(epoch).data = Some(data);
         world.tech_mut().tree_fields_mut(tree).epochs_mut().push(epoch);
         let seat = crate::ids::PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = 1;
-        player.objects.mTechnologies = Some(tree);
+        player.rts.player_id = 1;
+        player.objects.technologies = Some(tree);
         player.lists = Some(Box::default());
         world.set_player(seat, player);
         let class = crate::ids::ClassId::new(7);
         let mut definition = UnitClass::new();
-        definition.fields.mTechnology = 0;
-        definition.fields.mUnitType = 77;
-        definition.fields.mWonderBonus = 1;
+        definition.fields.technology = 0;
+        definition.fields.unit_type = 77;
+        definition.fields.wonder_bonus = 1;
         world.unit_classes_mut().insert(class, definition);
         let [(original, _), (replacement, handle)] = [(); 2].map(|_| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mPlayer = Some(seat);
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.unit.mUnitClass = Some(class);
-            unit.unit.mHitPoints = 10;
+            unit.rts.player = Some(seat);
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.unit_class = Some(class);
+            unit.unit.hit_points = 10;
             let (id, handle) = world.units_mut().insert(unit, false);
-            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
             (id, handle)
         });
         let mut part = Box::new(Unit::new(false));
-        part.unit.mComplexUnit = Some(original);
-        part.unit.mUnitClass = Some(class);
-        part.rts.mPlayer = Some(seat);
+        part.unit.complex_unit = Some(original);
+        part.unit.unit_class = Some(class);
+        part.rts.player = Some(seat);
         let (part, target) = world.units_mut().insert(part, false);
 
         // The fixture changes the target link at the action dispatch boundary.
@@ -280,7 +280,7 @@ mod tests {
                 edit(&mut world);
             }
             fn observe_phase(&self, world: &mut crate::World) {
-                world.units_mut().get_mut(self.part).unwrap().unit.mComplexUnit = Some(self.replacement);
+                world.units_mut().get_mut(self.part).unwrap().unit.complex_unit = Some(self.replacement);
             }
         }
         let owner = Relink { world: std::sync::Mutex::new(world), part, replacement };
@@ -293,8 +293,8 @@ mod tests {
             assert_eq!(world.units().holders(replacement), Some(2));
             let player = world.player(seat).unwrap();
             assert_eq!(player.lists.as_ref().unwrap().wonders, [handle]);
-            assert!(player.fields.mAreaConversion);
-            assert_eq!(player.fields.mWonderState.counts[&77], 1);
+            assert!(player.fields.area_conversion);
+            assert_eq!(player.fields.wonder_state.counts[&77], 1);
         }
         (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| disable(&owner, target.raw_u64(), sim_world));
@@ -303,8 +303,8 @@ mod tests {
         assert_eq!(world.units().holders(replacement), Some(1));
         let player = world.player(seat).unwrap();
         assert!(player.lists.as_ref().unwrap().wonders.is_empty());
-        assert!(!player.fields.mAreaConversion);
-        assert!(player.fields.mWonderState.counts.is_empty());
+        assert!(!player.fields.area_conversion);
+        assert!(player.fields.wonder_state.counts.is_empty());
     }
 
     #[test]
@@ -343,7 +343,7 @@ mod tests {
                     {
                         assert!(!world.has_outputs());
                         if let Some((_, _, _, links)) = world.active_casts.order(0) {
-                            assert_eq!(links.mEffectHandle.mValue, 74);
+                            assert_eq!(links.effect_handle.value, 74);
                         }
                     }
                 };
@@ -370,8 +370,8 @@ mod tests {
                 ..Default::default()
             };
             let mut head = Box::new(CalamityHead::empty());
-            head.links.mClass = Some(CalamityClassHandle::fixture(4));
-            head.links.mEffectHandle.mValue = 74;
+            head.links.class = Some(CalamityClassHandle::fixture(4));
+            head.links.effect_handle.value = 74;
             let (handle, slot) = world.active_casts.activate_order(head, &class);
             (slot as usize, handle)
         });
@@ -380,7 +380,7 @@ mod tests {
                 restore(&owner, target, EffectEnd::Visual(74).retire(Some(cast)), capture, sim_world)
             })
         });
-        assert_eq!(owner.store.inspect(|w| w.active_casts.order(0).unwrap().3.mEffectHandle.mValue), 0);
+        assert_eq!(owner.store.inspect(|w| w.active_casts.order(0).unwrap().3.effect_handle.value), 0);
         assert_eq!(
             owner.events.into_inner().unwrap(),
             [
@@ -402,13 +402,13 @@ mod tests {
         {
             owner.update(|w| {
                 let u = w.units_mut().get_mut(id).unwrap();
-                u.unit.mComplexUnit = Some(id);
-                u.complex.mIsDisabled = disabled;
-                u.complex.mDisabledReason = reason;
+                u.unit.complex_unit = Some(id);
+                u.complex.is_disabled = disabled;
+                u.complex.disabled_reason = reason;
             });
             assert_eq!(owner.inspect(|world| protected(world, Some(target))), expected);
         }
-        owner.update(|w| w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = None);
+        owner.update(|w| w.units_mut().get_mut(id).unwrap().unit.complex_unit = None);
         assert!(!owner.inspect(|world| protected(world, Some(target))));
         assert!(!owner.inspect(|w| dead(w, Some(target))));
     }

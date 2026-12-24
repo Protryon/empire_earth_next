@@ -42,7 +42,7 @@ pub(crate) fn closest_town_tile(
     continent: Option<u16>,
 ) -> Option<TilePoint> {
     let record = world.towns().get(town);
-    if continent.is_some_and(|c| record.map_or(0, |r| r.town.mContinent) != c) {
+    if continent.is_some_and(|c| record.map_or(0, |r| r.town.continent) != c) {
         return None;
     }
     Some(record.map_or(point, |r| r.area.tiles.set.closest_point(point)))

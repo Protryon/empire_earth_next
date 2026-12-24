@@ -50,15 +50,15 @@ impl ResearchProperties {
     fn from_node(world: &crate::World, node: crate::ids::TechNodeId) -> Self {
         // A registered node still counts as found before its data is attached.
         let Some(data) = world.tech().node_data(node) else { return Self::default() };
-        let class = data.fields.mUnitClass;
+        let class = data.fields.unit_class;
         let hero = class > 0
             && world
                 .unit_classes()
                 .at(class as usize)
-                .is_some_and(|c| c.fields.mAIKind == crate::unit_ids::AiKind::HERO);
+                .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO);
         let power = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
-        let bundeswehr = world.tech().civ.power(power).is_some_and(|p| data.fields.mPrerequisite1 == p.mTechnology);
-        Self { kind: data.fields.mKind, hero, bundeswehr, makes_unit: data.fields.mMakesUnit, epoch: false }
+        let bundeswehr = world.tech().civ.power(power).is_some_and(|p| data.fields.prerequisite1 == p.technology);
+        Self { kind: data.fields.kind, hero, bundeswehr, makes_unit: data.fields.makes_unit, epoch: false }
     }
 }
 
@@ -181,14 +181,14 @@ impl super::unit_queries::Target<'_> {
         let unit = self.unit()?;
         let handle = self.handle;
         let town = super::cu_world::NearestTown(capture).resolve(self.world, handle)?;
-        let patrol = self.world.towns().get(town)?.town.mPatrolGroup?;
+        let patrol = self.world.towns().get(town)?.town.patrol_group?;
         let units = self.world.units();
         let point = self
             .world
             .patrol_groups()
             .get(patrol)
-            .and_then(|route| route.closest(units, [unit.rts.mTileX, unit.rts.mTileY]));
-        Some(point.map_or(u32::MAX, |point| units.get_by_handle(point).map_or(0, |u| u.rts.mUnitID)))
+            .and_then(|route| route.closest(units, [unit.rts.tile_x, unit.rts.tile_y]));
+        Some(point.map_or(u32::MAX, |point| units.get_by_handle(point).map_or(0, |u| u.rts.unit_id)))
     }
 }
 
@@ -253,8 +253,8 @@ impl Target<'_> {
     }
 
     pub(super) fn attackable(&self, damage_index: i32) -> bool {
-        self.unit().and_then(|u| self.world.class(u.unit.mUnitClass?)).is_some_and(|c| {
-            !c.fields.mIsFlare && self.world.unit_classes().damage_factor(c.fields.mFamily as i32, damage_index) > 0.
+        self.unit().and_then(|u| self.world.class(u.unit.unit_class?)).is_some_and(|c| {
+            !c.fields.is_flare && self.world.unit_classes().damage_factor(c.fields.family as i32, damage_index) > 0.
         })
     }
 
@@ -278,15 +278,15 @@ impl Target<'_> {
         };
         if self.handle.is_some() {
             let actor = self.unit();
-            let by = actor.and_then(|u| world.units().key_of(u.unit.mComplexUnit?));
-            let source = actor.map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+            let by = actor.and_then(|u| world.units().key_of(u.unit.complex_unit?));
+            let source = actor.map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y));
             for &handle in tile.map_or(&[][..], crate::world::Tile::units) {
                 let Some((other, Some(class))) = super::rec::unit_and_class_in(world, handle) else { continue };
-                let size = class.fields.mTileSize;
+                let size = class.fields.tile_size;
                 if size <= 1 || super::unit_calls::unit_is_passable_by(world, other, Some(class), by) {
                     continue;
                 }
-                let target = (other.rts.mTileX, other.rts.mTileY);
+                let target = (other.rts.tile_x, other.rts.tile_y);
                 let (_, fx, fy) = super::eu_body::nearest_footprint_tile(source, target, size as i32);
                 if let Some(footprint) = tile_at(fx as i32, fy as i32) {
                     px = fx as f32 + 0.5;
@@ -302,18 +302,18 @@ impl Target<'_> {
 
     pub(super) fn load_traits(&self) -> LoadTraits {
         let Some(unit) = self.unit() else { return LoadTraits::default() };
-        let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
+        let class = unit.unit.unit_class.and_then(|id| self.world.class(id));
         LoadTraits {
-            can_garrison: class.is_some_and(|class| class.fields.mCanGarrison),
+            can_garrison: class.is_some_and(|class| class.fields.can_garrison),
             transport: class.is_some_and(|class| class.fields.is_transport()),
-            moves: self.world.upgrade(unit.unit.mStats).is_some_and(|s| s.fields.mMaxVelocity > 0.),
+            moves: self.world.upgrade(unit.unit.stats).is_some_and(|s| s.fields.max_velocity > 0.),
         }
     }
 
     /// Garrison orders use the queued state. Transports use the active goal.
     pub(super) fn load_goal(&self, kind: u8) -> Option<GoalId> {
         let unit = self.unit()?;
-        let goal = if kind == GOAL_LOAD_GARRISON { unit.complex.mGoalState } else { unit.complex.mActiveGoal };
+        let goal = if kind == GOAL_LOAD_GARRISON { unit.complex.goal_state } else { unit.complex.active_goal };
         goal.filter(|&id| self.world.goals().get(id).is_some_and(|goal| goal.kind == kind))
     }
 }
@@ -345,12 +345,12 @@ pub(super) fn sort_farms(world: &crate::World, farms: &mut [u32], x: i64, y: i64
             .unit()
             .map(|u| {
                 (
-                    u.rts.mUnitID,
+                    u.rts.unit_id,
                     FarmKey {
-                        built: u.complex.mIsBuilt,
-                        paid: u.complex.mIsPaidFor,
-                        tile_x: u.rts.mTileX,
-                        tile_y: u.rts.mTileY,
+                        built: u.complex.is_built,
+                        paid: u.complex.is_paid_for,
+                        tile_x: u.rts.tile_x,
+                        tile_y: u.rts.tile_y,
                     },
                 )
             })
@@ -370,7 +370,7 @@ pub(super) fn units_in(world: &crate::World, units: &[u32]) -> Vec<Option<UnitHa
 }
 
 pub(super) fn ids_of(world: &crate::World, units: &[Option<UnitHandle>]) -> Vec<u32> {
-    units.iter().map(|&h| world.units().get_by_handle(h).map_or(0, |u| u.rts.mUnitID)).collect()
+    units.iter().map(|&h| world.units().get_by_handle(h).map_or(0, |u| u.rts.unit_id)).collect()
 }
 
 /// A gather goal points at a resource part. Farm orders need the complex owner's saved unit ID.
@@ -378,17 +378,17 @@ pub(super) fn farm_id(world: &crate::World, resource: Option<UnitHandle>) -> u32
     let Some(part) = world.units().get_by_handle(resource) else { return NONE };
     if part
         .unit
-        .mUnitClass
+        .unit_class
         .and_then(|class| world.class(class))
-        .is_none_or(|class| class.fields.mUnitType != UNIT_TYPE_FARM)
+        .is_none_or(|class| class.fields.unit_type != UNIT_TYPE_FARM)
     {
         return NONE;
     }
-    let Some(owner) = part.unit.mComplexUnit.and_then(|id| world.units().get(id)) else { return NONE };
+    let Some(owner) = part.unit.complex_unit.and_then(|id| world.units().get(id)) else { return NONE };
     if super::rec::standalone_orders(world) && !super::uu::installed_farm(world, owner.key()) {
         return NONE;
     }
-    owner.rts.mUnitID
+    owner.rts.unit_id
 }
 
 /// `ee_units_host_calamity_of`: the technology's calamity class (EEMCastCalamity), its enum and cast-by-all flag.
@@ -414,7 +414,7 @@ pub(super) fn accepts_delivery(
     if check_load.is_some_and(|id| world.unit_record(id).is_none_or(|record| record.resource_amount <= 0)) {
         return false;
     }
-    let resource = |unit| world.units().get_by_handle(unit).map_or(0, |u| u.unit.mResourceType);
+    let resource = |unit| world.units().get_by_handle(unit).map_or(0, |u| u.unit.resource_type);
     let have = resource(site);
     have == 1 || have == resource(carrier)
 }
@@ -423,7 +423,7 @@ pub(super) fn target_class(class: crate::world::ClassView<'_>) -> crate::combat:
     crate::combat::leaves::EeCombatTargetableIn {
         category: class.category(),
         unit_type: class.unit_type() as u32,
-        can_be_attacked: i32::from(!class.unit_class().fields.mIsFlare),
+        can_be_attacked: i32::from(!class.unit_class().fields.is_flare),
         ..Default::default()
     }
 }
@@ -438,7 +438,7 @@ pub(crate) fn targetable_input(
     input.attacker = i32::from(attacker.is_some());
     if let Some(unit) = crate::world::UnitView::from_world_handle(world, attacker) {
         let ac = unit.class_in(world).expect("an attacker has a class");
-        input.ammo_type = ac.unit_class().fields.mAmmoType;
+        input.ammo_type = ac.unit_class().fields.ammo_type;
         input.land_building = i32::from(crate::units::cls_dispatch::is_land_building(ac.category()));
         input.computer = i32::from(unit.player_in(world).is_some_and(|p| p.has_computer_player()));
         if input.ammo_type == leaves::AMMO_ANTI_AIR && input.can_be_attacked != 0 {
@@ -448,7 +448,7 @@ pub(crate) fn targetable_input(
     input
 }
 
-/// `EEComplexUnit::CanAttackClass(class)`: its stats' attack is positive, the class can be attacked (`!mIsFlare`) and
+/// `EEComplexUnit::CanAttackClass(class)`: its stats' attack is positive, the class can be attacked (`!is_flare`) and
 /// the damage table's entry of the class's family against the unit's ammo is positive (units round 20: was C++,
 /// EEMessage.cpp, through EEGroup.cpp's hosts).
 pub(crate) fn attack_class(world: &crate::World, unit: Option<UnitHandle>, class: Option<UnitClassHandle>) -> bool {
@@ -465,9 +465,9 @@ pub fn can_attack_class_in(
     target: &crate::world::UnitClass,
 ) -> bool {
     let (Some(stats), Some(uclass)) = (u.stats(), u.class_in(world)) else { return false };
-    stats.upgrade().fields.mAttack > 0.0
-        && !target.fields.mIsFlare
-        && world.unit_classes().damage_factor(target.fields.mFamily as i32, uclass.unit_class().fields.mAmmoType) > 0.0
+    stats.upgrade().fields.attack > 0.0
+        && !target.fields.is_flare
+        && world.unit_classes().damage_factor(target.fields.family as i32, uclass.unit_class().fields.ammo_type) > 0.0
 }
 
 /// The ghost belongs to the live registry entry. The target class follows
@@ -481,7 +481,7 @@ pub(super) fn rally_targetable(world: &crate::World, id: u32, live: Option<UnitH
         return false;
     };
     unit.unit
-        .mUnitClass
+        .unit_class
         .and_then(|c| crate::world::ClassView::from_world(world, c))
         .is_some_and(|class| crate::combat::leaves::targetable(&targetable_input(world, None, class)))
 }
@@ -489,8 +489,8 @@ pub(super) fn rally_targetable(world: &crate::World, id: u32, live: Option<UnitH
 /// Look up the unit, tile and images in one World, ignoring any retired image IDs.
 pub(super) fn unit_ghost_seen(w: &crate::World, unit: Option<UnitHandle>) -> bool {
     let Some(unit) = w.units().get_by_handle(unit) else { return false };
-    let Some(tile) = unit.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)) else { return false };
-    tile.doppelgangers().iter().any(|&id| w.doppelganger(id).is_some_and(|d| d.base.mUnit.live() == unit.key()))
+    let Some(tile) = unit.rts.tile.and_then(|pos| w.map()?.tile_at_pos(pos)) else { return false };
+    tile.doppelgangers().iter().any(|&id| w.doppelganger(id).is_some_and(|d| d.base.unit.live() == unit.key()))
 }
 
 /// `ee_units_host_garrison_rally_load` (EEMSetRallyGoal's garrison): a new load goal the garrison takes when it is
@@ -615,8 +615,8 @@ pub(crate) mod game {
                 self.0,
                 |target| {
                     let part = target.unit()?;
-                    part.rts.mTileNode?;
-                    target.world.units().key_of_opt(part.unit.mComplexUnit)
+                    part.rts.tile_node?;
+                    target.world.units().key_of_opt(part.unit.complex_unit)
                 },
                 sim_world,
             )

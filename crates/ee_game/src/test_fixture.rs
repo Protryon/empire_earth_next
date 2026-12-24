@@ -153,7 +153,7 @@ pub fn fixture_direct(
         Op::PatrolAction => rec::read_unit_in(
             rec::UnitKey::of(UnitHandle::from_u64(c.h)),
             |world, unit| {
-                let class = world.class(unit.unit.mUnitClass?)?;
+                let class = world.class(unit.unit.unit_class?)?;
                 Some(i64::from(
                     ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT).is_some(),
                 ))
@@ -163,10 +163,10 @@ pub fn fixture_direct(
         .unwrap_or(0),
         Op::FxShiftModifier => K_MODIFIER_SHIFT,
         Op::FxMapSize => {
-            if sim_world.rts_record.mMap.is_none() {
+            if sim_world.rts_record.map.is_none() {
                 0
             } else {
-                rec::world_map_rts(sim_world).mSize as i64
+                rec::world_map_rts(sim_world).size as i64
             }
         }
         Op::FxActiveGroup => (|world: &ee_sim::World| {
@@ -293,7 +293,7 @@ pub fn fixture_direct(
             } else {
                 crate::gamecpp::records::with_unit(
                     UnitHandle::from_u64(c.h),
-                    |rec| rec.complex.mCitizenBuildQueue.len(),
+                    |rec| rec.complex.citizen_build_queue.len(),
                     sim_world,
                 ) as i64
             }
@@ -305,7 +305,7 @@ pub fn fixture_direct(
             let index = i[0] as usize;
             rec::with_unit(
                 UnitHandle::from_u64(c.h),
-                |u| u.complex.mCitizenBuildQueue.get(index).copied().flatten(),
+                |u| u.complex.citizen_build_queue.get(index).copied().flatten(),
                 sim_world,
             )
             .map_or(0, |id| UnitHandle::opt_raw(sim_world.units().key_of(id)) as i64)
@@ -325,7 +325,7 @@ pub(super) fn ally(
 ) {
     let Some(other) = PlayerHandle::from_raw(other) else { return };
     let Some(refs) = ee_sim::units::player::refs_of(owner, PlayerHandle::from_u64(player as u64)) else { return };
-    let has_map = sim_world.rts_record.mMap.is_some();
+    let has_map = sim_world.rts_record.map.is_some();
     ee_sim::units::player_diplomacy::set_stance(
         owner,
         &refs,
@@ -342,7 +342,7 @@ pub(super) fn class_step(
     unit: UnitHandle,
     sim_world: &mut ee_sim::World,
 ) {
-    let kind = gc::records::with_class(class, |rec| rec.links.mPhysicsModel, sim_world);
+    let kind = gc::records::with_class(class, |rec| rec.links.physics_model, sim_world);
     if let Some((kind, unit)) = kind.zip(sim_world.units().id_of_handle(unit)) {
         sys::ee_units_pm_step0(owner, kind, unit, sim_world);
     }
@@ -380,9 +380,9 @@ pub fn sed_direct(
             gc::global_objects::with_world_options(&sim_world.shared, |options| {
                 options.player_mut(id).map_or(0, |slot| {
                     if op == O::OptionsPlayerColor {
-                        slot.mColor as i64
+                        slot.color as i64
                     } else {
-                        i64::from(slot.mB36)
+                        i64::from(slot.b36)
                     }
                 })
             })
@@ -391,14 +391,14 @@ pub fn sed_direct(
             if p == 0 || a[0] < 0 || (a[0] as usize) >= 7 {
                 0
             } else {
-                rec::player_saved(p, sim_world).mResourceCaps[a[0] as usize] as i64
+                rec::player_saved(p, sim_world).resource_caps[a[0] as usize] as i64
             }
         }
         O::PlayerEnemy => {
             if p == 0 || a[0] < 0 || (a[0] as usize) >= 17 {
                 0
             } else {
-                rec::player_saved(p, sim_world).mEnemies[a[0] as usize] as i32 as i64
+                rec::player_saved(p, sim_world).enemies[a[0] as usize] as i32 as i64
             }
         }
         O::TerrainColorType => {

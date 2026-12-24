@@ -18,15 +18,15 @@ macro_rules! fields {
         seg_h!($visit, $($args)*);
         seg_i!($visit, $($args)*);
         $visit!($($args)*;
-            mNextAttackTime, mNextExpansionTime, mLastDamagedTime, mIsEnableTimeSet, mRegroupPending,
-            mEpochCatchUpEasy, mEpochCatchUpHard, mEpochCatchUpDeathmatch, mTowerSpacing,
-            mDMAttackFrequencyModifierEasy, mDMAttackFrequencyModifierMedium, mDMAttackFrequencyModifierHard,
-            mDMInitialAttackModifierEasy, mDMInitialAttackModifierMedium, mDMInitialAttackModifierHard,
-            mLCC4, mLCC8, mLCCC, mLCD0, mLCD4, mSeed, mLD48, mLD4C, mLD50, mLD54,
-            mEpochCatchUpMin, mEpochCatchUpMax, mAntiAirMax, mTowerMax, mExtraResources,
-            mTownCenterUpgradeTimer, mUnitsPerAntiAirBuilding, mUnitsPerTower, mCapitolUpgradeTimer,
-            mIslandExpansionTimerEasy, mIslandExpansionTimerMedium, mIslandExpansionTimerHard, mLF24,
-            mReplaceOnLoad,
+            next_attack_time, next_expansion_time, last_damaged_time, is_enable_time_set, regroup_pending,
+            epoch_catch_up_easy, epoch_catch_up_hard, epoch_catch_up_deathmatch, tower_spacing,
+            dm_attack_frequency_modifier_easy, dm_attack_frequency_modifier_medium, dm_attack_frequency_modifier_hard,
+            dm_initial_attack_modifier_easy, dm_initial_attack_modifier_medium, dm_initial_attack_modifier_hard,
+            lcc4, lcc8, lccc, lcd0, lcd4, seed, ld48, ld4c, ld50, ld54,
+            epoch_catch_up_min, epoch_catch_up_max, anti_air_max, tower_max, extra_resources,
+            town_center_upgrade_timer, units_per_anti_air_building, units_per_tower, capitol_upgrade_timer,
+            island_expansion_timer_easy, island_expansion_timer_medium, island_expansion_timer_hard, lf24,
+            replace_on_load,
         );
     };
 }
@@ -54,16 +54,16 @@ impl SaveIo for Bytes {
 }
 
 pub(crate) fn encode(live: &EeCpFields) -> Result<Vec<u8>, &'static str> {
-    if live.mLists.as_ref().is_some_and(|l| !l.kill.is_empty()) {
+    if live.lists.as_ref().is_some_and(|l| !l.kill.is_empty()) {
         return Err("pending AI unit removals");
     }
     // Three roster fields also occur in the native stream. Reserve their
     // positions as zero, so there is only one source of each value.
     let mut snapshot = EeCpFields::default();
     fields!(copy, snapshot, live);
-    snapshot.mDifficulty = 0;
-    snapshot.mIsStarted = false;
-    snapshot.mActive = false;
+    snapshot.difficulty = 0;
+    snapshot.is_started = false;
+    snapshot.active = false;
     let mut bytes = Bytes::default();
     let file = &mut SaveFile::new(&mut bytes);
     let mut status = OK;
@@ -71,7 +71,7 @@ pub(crate) fn encode(live: &EeCpFields) -> Result<Vec<u8>, &'static str> {
     if status != OK {
         return Err("invalid AI controller fields");
     }
-    let history = live.mLists.as_deref().map_or(&[][..], |l| l.history.as_slice());
+    let history = live.lists.as_deref().map_or(&[][..], |l| l.history.as_slice());
     if history.is_empty() && bytes.0.iter().all(|&v| v == 0) {
         return Ok(Vec::new());
     }
@@ -86,7 +86,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Box<EeCpFields>, &'static str> {
     let mut input = NativeFields(bytes);
     let file = &mut SaveFile::new(&mut input);
     let mut status = OK;
-    let mut snapshot = Box::new(EeCpFields { mLists: Some(Default::default()), ..Default::default() });
+    let mut snapshot = Box::new(EeCpFields { lists: Some(Default::default()), ..Default::default() });
     fields!(load_fields, file, status, snapshot);
     if status != OK {
         return Err("invalid AI controller fields");
@@ -102,8 +102,8 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Box<EeCpFields>, &'static str> {
 }
 
 pub(crate) fn apply(live: &mut EeCpFields, saved: &EeCpFields) {
-    let (difficulty, started, active) = (live.mDifficulty, live.mIsStarted, live.mActive);
+    let (difficulty, started, active) = (live.difficulty, live.is_started, live.active);
     fields!(copy, live, saved);
-    (live.mDifficulty, live.mIsStarted, live.mActive) = (difficulty, started, active);
+    (live.difficulty, live.is_started, live.active) = (difficulty, started, active);
     live.lists_mut().history.clone_from(&saved.lists().history);
 }

@@ -12,7 +12,7 @@ use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, 
 
 /// `ResetEEComplexUnit`'s heading of no initial contact (0x446db4).
 pub const EE_UNITS_NO_HEADING: f32 = -10000.0;
-/// `ResetEEComplexUnit`'s `mAIState`.
+/// `ResetEEComplexUnit`'s `ai_state`.
 const RESET_AI_STATE: i32 = 300_000;
 /// `kTechNone` (ee/EETechTreeTechID.h).
 const EE_TECH_NONE: i32 = 100_000;
@@ -21,7 +21,7 @@ const EE_TECH_NONE: i32 = 100_000;
 /// computed it: the class's for a unit with a class, the stats' for one with a class and a player).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsComplexResetIn {
-    /// `mF220`: a random heading (`gPhysics->mRandom.Generate() * 6.2831855f`, drawn by the C++) or 6.2831855f
+    /// `f220`: a random heading (`gPhysics->mRandom.Generate() * 6.2831855f`, drawn by the C++) or 6.2831855f
     pub heading: f32,
     /// `GetStats()->mReloadTime`, or 0
     pub reload_time: i32,
@@ -35,55 +35,55 @@ pub struct EeUnitsComplexResetIn {
     pub paid_for: bool,
 }
 
-/// `ResetEEComplexUnit`'s record members: every one but `mU356`, `mDisabledReason` and `mU35E`, which it leaves, and
+/// `ResetEEComplexUnit`'s record members: every one but `u356`, `disabled_reason` and `u35e`, which it leaves, and
 /// the members that joined the record in units round 17 (the points, orientations, color and patrol group: the
-/// reset's own statements set them, in the original's order, or leave them, as `mInitialContactLocation`), the
+/// reset's own statements set them, in the original's order, or leave them, as `initial_contact_location`), the
 /// area-effect lists (their own statements clear them) and the containers that joined it in units round 18 (Rust-owned
 /// arrays: the reset's own statements clear and size them, before this; zeroing them here lost the unit variables'
 /// three slots and leaked every array).
 pub fn reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
     *cx = EeUnitsComplexUnitFields {
-        mU356: cx.mU356,
-        mDisabledReason: cx.mDisabledReason,
-        mU35E: cx.mU35E,
-        mU0DC: cx.mU0DC,
-        mProjectileStart: cx.mProjectileStart,
-        mInitialContactLocation: cx.mInitialContactLocation,
-        mLastMapPosition: cx.mLastMapPosition,
-        mAngularVelocity: cx.mAngularVelocity,
-        mOrientation: cx.mOrientation,
-        mColor: cx.mColor,
-        mPatrolGroup: cx.mPatrolGroup,
-        mCargo: std::mem::take(&mut cx.mCargo),
-        mBuildQueue: std::mem::take(&mut cx.mBuildQueue),
-        mHeldUnits: std::mem::take(&mut cx.mHeldUnits),
-        mUnitVariables: std::mem::take(&mut cx.mUnitVariables),
-        mBoundedPathTiles: std::mem::take(&mut cx.mBoundedPathTiles),
-        mCitizenBuildQueue: std::mem::take(&mut cx.mCitizenBuildQueue),
-        mIgnoredTargets: std::mem::take(&mut cx.mIgnoredTargets),
-        mAreaEffects: std::mem::take(&mut cx.mAreaEffects),
-        mAffectingAreaEffects: std::mem::take(&mut cx.mAffectingAreaEffects),
-        mInitialContactHeading: EE_UNITS_NO_HEADING,
-        mIsCollidable: 1,
-        mF220: input.heading,
-        mNextTriggerTime: u32::MAX,
-        mExitingUnitID: -1,
-        mReloadTimer: input.reload_time,
-        mPowerRegenTimer: input.power_regeneration,
-        mIsCommandable: true,
-        mIsPathDone: true,
-        mIsBuilt: true,
-        mAnimation: 7,
-        mIsCloakable: input.cloakable,
-        mFormationSlot: 1,
-        mGarrisonCount: input.garrison_count,
-        mIsDeletable: true,
-        mIsPaidFor: input.paid_for,
-        mCurrentResearch: EE_TECH_NONE,
-        mCurrentPhysicsAction: 6,
-        mCurrentPhysicsOrder: 5,
-        mAIState: RESET_AI_STATE,
-        mGrowth: 1.0,
+        u356: cx.u356,
+        disabled_reason: cx.disabled_reason,
+        u35e: cx.u35e,
+        u0dc: cx.u0dc,
+        projectile_start: cx.projectile_start,
+        initial_contact_location: cx.initial_contact_location,
+        last_map_position: cx.last_map_position,
+        angular_velocity: cx.angular_velocity,
+        orientation: cx.orientation,
+        color: cx.color,
+        patrol_group: cx.patrol_group,
+        cargo: std::mem::take(&mut cx.cargo),
+        build_queue: std::mem::take(&mut cx.build_queue),
+        held_units: std::mem::take(&mut cx.held_units),
+        unit_variables: std::mem::take(&mut cx.unit_variables),
+        bounded_path_tiles: std::mem::take(&mut cx.bounded_path_tiles),
+        citizen_build_queue: std::mem::take(&mut cx.citizen_build_queue),
+        ignored_targets: std::mem::take(&mut cx.ignored_targets),
+        area_effects: std::mem::take(&mut cx.area_effects),
+        affecting_area_effects: std::mem::take(&mut cx.affecting_area_effects),
+        initial_contact_heading: EE_UNITS_NO_HEADING,
+        is_collidable: 1,
+        f220: input.heading,
+        next_trigger_time: u32::MAX,
+        exiting_unit_id: -1,
+        reload_timer: input.reload_time,
+        power_regen_timer: input.power_regeneration,
+        is_commandable: true,
+        is_path_done: true,
+        is_built: true,
+        animation: 7,
+        is_cloakable: input.cloakable,
+        formation_slot: 1,
+        garrison_count: input.garrison_count,
+        is_deletable: true,
+        is_paid_for: input.paid_for,
+        current_research: EE_TECH_NONE,
+        current_physics_action: 6,
+        current_physics_order: 5,
+        ai_state: RESET_AI_STATE,
+        growth: 1.0,
         ..EeUnitsComplexUnitFields::default()
     };
 }
@@ -119,87 +119,87 @@ fn scaled(maximum: i32, fraction: f32) -> i32 {
 /// time and reload timer scaled to this unit's maxima, the flags, and the camouflage timers (the cloakable flag only
 /// when `copy_cloakable`), in the original's order.
 pub fn copy_first(cx: &mut EeUnitsComplexUnitFields, other: &EeUnitsComplexUnitFields, input: &EeUnitsComplexCopyIn) {
-    cx.mVelocity = other.mVelocity;
-    cx.mF220 = other.mF220;
-    cx.mF21C = other.mF21C;
-    cx.mOpacity = other.mOpacity;
-    cx.mFacing = other.mFacing;
-    cx.mCrewHitPoints = other.mCrewHitPoints;
-    cx.mRottingAwayTime = other.mRottingAwayTime;
-    cx.mTargetSearchTimer = other.mTargetSearchTimer;
-    cx.mWorkTimer = other.mWorkTimer;
-    cx.mRegenerationTimer = other.mRegenerationTimer;
-    cx.mHealSearchTimer = other.mHealSearchTimer;
-    cx.mWakeTimer = other.mWakeTimer;
-    cx.mTrailEffectTimer = other.mTrailEffectTimer;
-    cx.mGateDirection = other.mGateDirection;
-    cx.mOpenFraction = other.mOpenFraction;
-    cx.mExperience = other.mExperience;
-    cx.mNumAttackers = other.mNumAttackers;
-    let f = fraction(other.mLastHitPoints, input.other_max_hit_points);
-    cx.mLastHitPoints = scaled(input.max_hit_points, f);
+    cx.velocity = other.velocity;
+    cx.f220 = other.f220;
+    cx.f21c = other.f21c;
+    cx.opacity = other.opacity;
+    cx.facing = other.facing;
+    cx.crew_hit_points = other.crew_hit_points;
+    cx.rotting_away_time = other.rotting_away_time;
+    cx.target_search_timer = other.target_search_timer;
+    cx.work_timer = other.work_timer;
+    cx.regeneration_timer = other.regeneration_timer;
+    cx.heal_search_timer = other.heal_search_timer;
+    cx.wake_timer = other.wake_timer;
+    cx.trail_effect_timer = other.trail_effect_timer;
+    cx.gate_direction = other.gate_direction;
+    cx.open_fraction = other.open_fraction;
+    cx.experience = other.experience;
+    cx.num_attackers = other.num_attackers;
+    let f = fraction(other.last_hit_points, input.other_max_hit_points);
+    cx.last_hit_points = scaled(input.max_hit_points, f);
     #[allow(clippy::cast_precision_loss)]
     let maximum = input.other_power as f32;
     let f = if maximum > 0.0 {
         #[allow(clippy::cast_precision_loss)]
-        let power = other.mPower as f32;
+        let power = other.power as f32;
         power / maximum
     } else {
         0.0
     };
-    cx.mPower = scaled(input.power, f);
-    cx.mPowerRegenTimer = other.mPowerRegenTimer;
-    let f = fraction(other.mFlightTime, input.other_flight_time);
-    cx.mFlightTime = scaled(input.flight_time, f);
-    let f = fraction(other.mReloadTimer, input.other_reload_time);
-    cx.mReloadTimer = scaled(input.reload_time, f);
-    cx.mAmmunition = other.mAmmunition;
-    cx.mWeaponTagPoint = 0;
-    cx.mIsCommandable = other.mIsCommandable;
-    cx.mIsClearanceGranted = other.mIsClearanceGranted;
-    cx.mIsBuilt = other.mIsBuilt;
-    cx.mIsCloaked = other.mIsCloaked;
-    cx.mConversionStartTime = other.mConversionStartTime;
-    cx.mCloaked = other.mCloaked;
-    cx.mLaunchYaw = other.mLaunchYaw;
-    cx.mIsTinted = other.mIsTinted;
-    cx.mIsLocked = other.mIsLocked;
-    cx.mIsPacked = other.mIsPacked;
-    cx.mIsSpecialAttack = other.mIsSpecialAttack;
+    cx.power = scaled(input.power, f);
+    cx.power_regen_timer = other.power_regen_timer;
+    let f = fraction(other.flight_time, input.other_flight_time);
+    cx.flight_time = scaled(input.flight_time, f);
+    let f = fraction(other.reload_timer, input.other_reload_time);
+    cx.reload_timer = scaled(input.reload_time, f);
+    cx.ammunition = other.ammunition;
+    cx.weapon_tag_point = 0;
+    cx.is_commandable = other.is_commandable;
+    cx.is_clearance_granted = other.is_clearance_granted;
+    cx.is_built = other.is_built;
+    cx.is_cloaked = other.is_cloaked;
+    cx.conversion_start_time = other.conversion_start_time;
+    cx.cloaked = other.cloaked;
+    cx.launch_yaw = other.launch_yaw;
+    cx.is_tinted = other.is_tinted;
+    cx.is_locked = other.is_locked;
+    cx.is_packed = other.is_packed;
+    cx.is_special_attack = other.is_special_attack;
     if input.copy_cloakable {
-        cx.mIsCloakable = other.mIsCloakable;
+        cx.is_cloakable = other.is_cloakable;
     }
-    cx.mCamouflageTimer = other.mCamouflageTimer;
-    cx.mU32C = other.mU32C;
+    cx.camouflage_timer = other.camouflage_timer;
+    cx.u32c = other.u32c;
 }
 
 /// `CopyFrom`'s second block (after `UpdateCamouflage`): the path requests, flags, physics action and order, growth
 /// and calamities; the area effect counts start again.
 pub fn copy_second(cx: &mut EeUnitsComplexUnitFields, other: &EeUnitsComplexUnitFields) {
-    cx.mIsFiringHigh = false;
-    cx.mNumPathRequests = other.mNumPathRequests;
-    cx.mIsDisabled = other.mIsDisabled;
-    cx.mIsDeletable = other.mIsDeletable;
-    cx.mIsPaidFor = other.mIsPaidFor;
-    cx.mCurrentPhysicsAction = other.mCurrentPhysicsAction;
-    cx.mCurrentPhysicsOrder = other.mCurrentPhysicsOrder;
-    cx.mGrowth = other.mGrowth;
-    cx.mB34F = other.mB34F;
-    cx.mIsRegrowing = other.mIsRegrowing;
-    cx.mCalamityFlags = other.mCalamityFlags;
-    cx.mNumAreaEffects = 0;
-    cx.mU2FC = 0;
+    cx.is_firing_high = false;
+    cx.num_path_requests = other.num_path_requests;
+    cx.is_disabled = other.is_disabled;
+    cx.is_deletable = other.is_deletable;
+    cx.is_paid_for = other.is_paid_for;
+    cx.current_physics_action = other.current_physics_action;
+    cx.current_physics_order = other.current_physics_order;
+    cx.growth = other.growth;
+    cx.b34f = other.b34f;
+    cx.is_regrowing = other.is_regrowing;
+    cx.calamity_flags = other.calamity_flags;
+    cx.num_area_effects = 0;
+    cx.u2fc = 0;
 }
 
 /// `CopyFrom`'s last block (after the goals): the planet, production time and the AI's state.
 pub fn copy_third(cx: &mut EeUnitsComplexUnitFields, other: &EeUnitsComplexUnitFields) {
-    cx.mPlanetID = other.mPlanetID;
-    cx.mProductionTime = other.mProductionTime;
-    cx.mAIState = other.mAIState;
-    cx.mL334 = other.mL334;
-    cx.mL338 = other.mL338;
-    cx.mNumBuilders = other.mNumBuilders;
-    cx.mIsDetachedFromAI = other.mIsDetachedFromAI;
+    cx.planet_id = other.planet_id;
+    cx.production_time = other.production_time;
+    cx.ai_state = other.ai_state;
+    cx.l334 = other.l334;
+    cx.l338 = other.l338;
+    cx.num_builders = other.num_builders;
+    cx.is_detached_from_ai = other.is_detached_from_ai;
 }
 
 /// The values of `OutOfSynchDump` that are not in the records.
@@ -208,7 +208,7 @@ pub struct EeUnitsComplexDumpIn {
     pub player_id: u32,
     pub tile_x: i32,
     pub tile_y: i32,
-    /// `mAngularVelocity`'s yaw, pitch and roll
+    /// `angular_velocity`'s yaw, pitch and roll
     pub angular_velocity: [f32; 3],
     pub build_queue: usize,
     pub citizen_build_queue: usize,
@@ -242,76 +242,76 @@ pub fn dump(
     let b = |field: &bool| u8::from(*field);
     if part == 0 {
         s.push('\n');
-        let _ = writeln!(s, "{P}**************  Unit ID: {:08x}  *************", rts.mUnitID);
-        let _ = writeln!(s, "{P}Times Updated:      {}", cx.mTimesUpdated);
+        let _ = writeln!(s, "{P}**************  Unit ID: {:08x}  *************", rts.unit_id);
+        let _ = writeln!(s, "{P}Times Updated:      {}", cx.times_updated);
         let _ = writeln!(s, "{P}Owner:              {:2}", d.player_id);
-        let _ = writeln!(s, "{P}Object Type:        {:4}", class.mUnitType);
+        let _ = writeln!(s, "{P}Object Type:        {:4}", class.unit_type);
         let _ = writeln!(s, "{P}Tile (x):           {:4}", d.tile_x);
         let _ = writeln!(s, "{P}Tile (y):           {:4}", d.tile_y);
-        let _ = writeln!(s, "{P}Hit Points:         {:6}", unit.mHitPoints);
+        let _ = writeln!(s, "{P}Hit Points:         {:6}", unit.hit_points);
         return s;
     }
     let lines: [(&str, String); 22] = [
-        ("CurrentPhysicsAction: ", format!("{:2}", cx.mCurrentPhysicsAction)),
-        ("CurrentPhysicsOrder:  ", format!("{:2}", cx.mCurrentPhysicsOrder)),
-        ("Queued for delete:  ", format!("{:2}", b(&rts.mIsQueuedForDelete))),
-        ("Ammunition:         ", format!("{:6}", cx.mAmmunition)),
-        ("Animation:          ", format!("{:6}", cx.mAnimation)),
+        ("CurrentPhysicsAction: ", format!("{:2}", cx.current_physics_action)),
+        ("CurrentPhysicsOrder:  ", format!("{:2}", cx.current_physics_order)),
+        ("Queued for delete:  ", format!("{:2}", b(&rts.is_queued_for_delete))),
+        ("Ammunition:         ", format!("{:6}", cx.ammunition)),
+        ("Animation:          ", format!("{:6}", cx.animation)),
         ("Yaw Velocity:       ", f6(d.angular_velocity[0])),
         ("Pitch Velocity:     ", f6(d.angular_velocity[1])),
         ("Roll Velocity:      ", f6(d.angular_velocity[2])),
         ("Blg Queue Count:    ", format!("{:6}", d.build_queue)),
         ("Cit Build Que Size: ", format!("{:6}", d.citizen_build_queue)),
-        ("Clearance granted:  ", format!("{:2}", b(&cx.mIsClearanceGranted))),
-        ("Coll Resolut Cnt:   ", f6(cx.mCollisionResolutionCount)),
-        ("Collision State:    ", format!("{:6}", cx.mCollisionState)),
+        ("Clearance granted:  ", format!("{:2}", b(&cx.is_clearance_granted))),
+        ("Coll Resolut Cnt:   ", f6(cx.collision_resolution_count)),
+        ("Collision State:    ", format!("{:6}", cx.collision_state)),
         ("Collision Tile (x): ", format!("{:6}", d.collision_tile[0])),
         ("Collision Tile (y): ", format!("{:6}", d.collision_tile[1])),
-        ("Crew Hit Points:    ", format!("{:6}", cx.mCrewHitPoints)),
+        ("Crew Hit Points:    ", format!("{:6}", cx.crew_hit_points)),
         ("Current Frame:      ", format!("{:6}", d.frame)),
-        ("Flight Time:        ", format!("{:6}", cx.mFlightTime)),
+        ("Flight Time:        ", format!("{:6}", cx.flight_time)),
         ("ProjectileStart X:  ", f6(d.projectile_start[0])),
         ("ProjectileStart Y:  ", f6(d.projectile_start[1])),
         ("ProjectileStart Z:  ", f6(d.projectile_start[2])),
-        ("Rotting Away Time:  ", format!("{:6}", cx.mRottingAwayTime)),
+        ("Rotting Away Time:  ", format!("{:6}", cx.rotting_away_time)),
     ];
     for (label, value) in &lines {
         let _ = writeln!(s, "{P}{label}{value}");
     }
     let lines: [(&str, String); 36] = [
-        ("Velocity:           ", f6(cx.mVelocity)),
-        ("Affected by Grav:   ", format!("{:2}", b(&class.mIsAffectedByGravity))),
-        ("Ammunition:         ", format!("{:6}", class.mAmmunition)),
-        ("Ammo Type:          ", format!("{:6}", class.mAmmoType)),
-        ("Base Accel:         ", f6(class.mAcceleration)),
-        ("Ang Accel:\t\t\t", f6(stats.mAngularAcceleration)),
-        ("Base Area Effect:   ", f6(class.mAreaEffect)),
-        ("Base Attack         ", format!("{:6}", class.mAttack)),
-        ("Base Build On Elev: ", format!("{:2}", b(&class.mBuildsOnElevation))),
-        ("Base Convert Blg:   ", format!("{:2}", b(&class.mConvertsBuildings))),
-        ("Base Conver Priest: ", format!("{:2}", b(&class.mConvertsPriests))),
-        ("Base Carry Ammt:    ", format!("{:6}", class.mCarryAmount)),
-        ("Base Flight Time:   ", format!("{:6}", class.mFlightTime)),
-        ("Base Healing Pts:   ", format!("{:6}", class.mHealingPoints)),
-        ("Base Hit Points:    ", format!("{:6}", class.mHitPoints)),
-        ("LOS:\t\t\t\t", f6(stats.mLineOfSight)),
-        ("Max Ang Vel:\t\t", f6(stats.mMaxAngularVelocity)),
-        ("Base Max Obj Carry: ", format!("{:6}", class.mMaxObjectCarry)),
-        ("Max Vel:\t\t\t", f6(stats.mMaxVelocity)),
-        ("Base Range:         ", f6(class.mRange)),
-        ("Base Reload Time:   ", format!("{:6}", class.mReloadTime)),
-        ("Base Repair Rate:   ", format!("{:6}", class.mRepairRate)),
-        ("Base Turret MaxAV:  ", f6(class.mTurretMaxAngularVelocity)),
-        ("Base Work Rate:     ", format!("{:6}", class.mWorkRate)),
-        ("Fire While Moving:  ", format!("{:2}", b(&class.mFiresWhileMoving))),
-        ("Combat Reaction:    ", format!("{:6}", class.mCombatReaction)),
-        ("Cnvert % per sec:   ", f6(stats.mConversionRate)),
-        ("Cruise Altitude:    ", f6(cx.mHeight)),
-        ("Inner Coll Sphere:  ", f6(class.mInnerCollisionSphere)),
-        ("Min Range:          ", f6(class.mMinRange)),
-        ("Missle Delay Time:  ", format!("{:6}", class.mMissileDelayTime)),
-        ("Outer Coll Sphere:  ", f6(class.mOuterCollisionSphere)),
-        ("Shoots High:        ", format!("{:2}", b(&class.mShootsHigh))),
+        ("Velocity:           ", f6(cx.velocity)),
+        ("Affected by Grav:   ", format!("{:2}", b(&class.is_affected_by_gravity))),
+        ("Ammunition:         ", format!("{:6}", class.ammunition)),
+        ("Ammo Type:          ", format!("{:6}", class.ammo_type)),
+        ("Base Accel:         ", f6(class.acceleration)),
+        ("Ang Accel:\t\t\t", f6(stats.angular_acceleration)),
+        ("Base Area Effect:   ", f6(class.area_effect)),
+        ("Base Attack         ", format!("{:6}", class.attack)),
+        ("Base Build On Elev: ", format!("{:2}", b(&class.builds_on_elevation))),
+        ("Base Convert Blg:   ", format!("{:2}", b(&class.converts_buildings))),
+        ("Base Conver Priest: ", format!("{:2}", b(&class.converts_priests))),
+        ("Base Carry Ammt:    ", format!("{:6}", class.carry_amount)),
+        ("Base Flight Time:   ", format!("{:6}", class.flight_time)),
+        ("Base Healing Pts:   ", format!("{:6}", class.healing_points)),
+        ("Base Hit Points:    ", format!("{:6}", class.hit_points)),
+        ("LOS:\t\t\t\t", f6(stats.line_of_sight)),
+        ("Max Ang Vel:\t\t", f6(stats.max_angular_velocity)),
+        ("Base Max Obj Carry: ", format!("{:6}", class.max_object_carry)),
+        ("Max Vel:\t\t\t", f6(stats.max_velocity)),
+        ("Base Range:         ", f6(class.range)),
+        ("Base Reload Time:   ", format!("{:6}", class.reload_time)),
+        ("Base Repair Rate:   ", format!("{:6}", class.repair_rate)),
+        ("Base Turret MaxAV:  ", f6(class.turret_max_angular_velocity)),
+        ("Base Work Rate:     ", format!("{:6}", class.work_rate)),
+        ("Fire While Moving:  ", format!("{:2}", b(&class.fires_while_moving))),
+        ("Combat Reaction:    ", format!("{:6}", class.combat_reaction)),
+        ("Cnvert % per sec:   ", f6(stats.conversion_rate)),
+        ("Cruise Altitude:    ", f6(cx.height)),
+        ("Inner Coll Sphere:  ", f6(class.inner_collision_sphere)),
+        ("Min Range:          ", f6(class.min_range)),
+        ("Missle Delay Time:  ", format!("{:6}", class.missile_delay_time)),
+        ("Outer Coll Sphere:  ", f6(class.outer_collision_sphere)),
+        ("Shoots High:        ", format!("{:2}", b(&class.shoots_high))),
         ("Model Location (x): ", f6(d.location[0][3])),
         ("Model Location (y): ", f6(d.location[1][3])),
         ("Model Location (z): ", f6(d.location[2][3])),
@@ -324,8 +324,8 @@ pub fn dump(
             let _ = writeln!(s, "{P}Trans ({r},{c}):        {}", f6(*value));
         }
     }
-    let _ = writeln!(s, "{P}Is Cloaked?:\t\t{:2}", b(&cx.mIsCloaked));
-    let _ = writeln!(s, "OUT OF SYNCH DUMP:\tPlanet ID:          {:6}", cx.mPlanetID);
+    let _ = writeln!(s, "{P}Is Cloaked?:\t\t{:2}", b(&cx.is_cloaked));
+    let _ = writeln!(s, "OUT OF SYNCH DUMP:\tPlanet ID:          {:6}", cx.planet_id);
     s
 }
 

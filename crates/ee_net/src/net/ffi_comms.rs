@@ -6,11 +6,11 @@
 pub enum EeNetCommsField {
     /// last_tick_received (a `long`: -2 before the connection, -1 "none"; its 32 bits)
     LastTickReceived = 0,
-    /// mPlayerNumber
+    /// player_number
     PlayerNumber = 1,
     /// mNumberOfCTsProcessedInPhysics
     CtsProcessed = 2,
-    /// mAveragePhysicsUpdateTime
+    /// average_physics_update_time
     AveragePhysicsUpdateTime = 3,
     /// mNumHumanPlayers (a byte)
     NumHumanPlayers = 4,

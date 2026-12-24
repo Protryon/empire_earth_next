@@ -351,7 +351,7 @@ impl World {
 
     /// A unit as the scripts have it: its saved id, nil for none and for one that has no id yet.
     pub fn script_unit(&self, unit: impl UnitHandleKey) -> ScriptValue {
-        let id = self.units().get_by_handle(unit).map(|u| u.rts.mUnitID).filter(|&id| id != u32::MAX);
+        let id = self.units().get_by_handle(unit).map(|u| u.rts.unit_id).filter(|&id| id != u32::MAX);
         id.map_or(ScriptValue::Nil, whole)
     }
 
@@ -382,7 +382,7 @@ impl World {
         let chosen = given.map_or(&[][..], |g| &g.layers);
         let tree = crate::tech::nodes::active_tree(self, player.handle());
         let Some(tree) = tree else { return Vec::new() };
-        layers_of(self.tech().tree_fields(tree).mCurrentEpoch, chosen, &traits, everyone)
+        layers_of(self.tech().tree_fields(tree).current_epoch, chosen, &traits, everyone)
     }
 
     /// Whether any player may have a texture layer of its own.
@@ -395,7 +395,7 @@ impl World {
     pub fn technology_node(&self, player: impl crate::ids::PlayerKey, id: i32) -> Option<(TechTreeId, TechNodeId)> {
         let tree = crate::tech::nodes::active_tree(self, player)?;
         let node = self.tech().tree_get(tree, id).filter(|_| !self.tech().is_epoch_id(id))?;
-        (self.tech().node_data(node)?.fields.mID == id).then_some((tree, node))
+        (self.tech().node_data(node)?.fields.id == id).then_some((tree, node))
     }
 
     /// The unit is about to leave its player's counts: the mods hear of it and what they keep of it goes. Not while

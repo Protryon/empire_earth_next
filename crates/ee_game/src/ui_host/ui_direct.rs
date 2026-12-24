@@ -13,8 +13,8 @@ const SPLASH_LOAD_LABEL: u32 = 3;
 /// `ShowEpochName` (0x2769da): the local player's epoch name in the main game form's title label.
 pub(crate) fn show_epoch_name(sim_world: &ee_sim::World) {
     let id = ee_sim::world::WorldView::from_world(sim_world).and_then(|world| {
-        let tree = world.current_player()?.player().objects.mTechnologies?;
-        Some(i64::from(sim_world.tech().tree_fields(tree).mEpochNameID))
+        let tree = world.current_player()?.player().objects.technologies?;
+        Some(i64::from(sim_world.tech().tree_fields(tree).epoch_name_id))
     });
     if let Some(id) = id {
         crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_TITLE, resource_string(id).unwrap_or(b""));

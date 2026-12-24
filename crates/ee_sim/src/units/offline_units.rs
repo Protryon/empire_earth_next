@@ -228,7 +228,7 @@ fn requires_complex_class(
     idle: Option<&Idle>,
     class: &crate::world::unit_class_fields::EeUnitsUnitClassFields,
 ) -> bool {
-    class.mUnitType != crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
+    class.unit_type != crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
         && idle.is_some_and(|cx| cx.ambient.is_none())
 }
 
@@ -371,11 +371,11 @@ impl UnitArchive {
             }
             let u = &entry.unit;
             let r = &u.rts;
-            let id = SavedUnitId::new(r.mUnitID);
-            if player.is_some_and(|slot| r.mPlayer != Some(slot) && id.player() != Some(slot)) {
+            let id = SavedUnitId::new(r.unit_id);
+            if player.is_some_and(|slot| r.player != Some(slot) && id.player() != Some(slot)) {
                 continue;
             }
-            let owner = r.mPlayer.ok_or("unowned unit")?;
+            let owner = r.player.ok_or("unowned unit")?;
             let seat = world.player(owner).ok_or("missing unit owner")?;
             if id.player() != Some(owner)
                 || seat.raw_id() != u32::from(owner.raw())
@@ -389,16 +389,16 @@ impl UnitArchive {
             let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
             // A retained native ghost has only the lookup registration.
             // Its detached tile node is allocated, never in the x chain.
-            let ghost = !r.mIsValid && !r.mInUnitStore && live == unit;
-            let retired = ghost && r.mIsQueuedForDelete;
+            let ghost = !r.is_valid && !r.in_unit_store && live == unit;
+            let retired = ghost && r.is_queued_for_delete;
             if retired {
                 let detached_node = if u.is_complex_alloc() {
-                    u.tile_node == Some(Default::default()) && r.mTileNode == Some(key)
+                    u.tile_node == Some(Default::default()) && r.tile_node == Some(key)
                 } else {
-                    u.tile_node.is_none() && r.mTileNode.is_none()
+                    u.tile_node.is_none() && r.tile_node.is_none()
                 };
                 if !detached_node
-                    || r.mTile.is_none()
+                    || r.tile.is_none()
                     || seat.lists.as_deref().is_some_and(|lists| unit.is_some_and(|unit| lists.killed.contains(&unit)))
                 {
                     return Err("invalid retired unit");
@@ -406,23 +406,23 @@ impl UnitArchive {
             } else if ghost {
                 if !u.is_complex_alloc()
                     || u.tile_node != Some(Default::default())
-                    || r.mTileNode != Some(key)
-                    || r.mTile.is_some()
+                    || r.tile_node != Some(key)
+                    || r.tile.is_some()
                 {
                     return Err("invalid retained ghost node");
                 }
             } else if u.tile_node.is_some() {
-                if r.mTileNode != Some(key) {
+                if r.tile_node != Some(key) {
                     return Err("inconsistent unit node");
                 }
                 placed.insert(id);
-            } else if r.mTileNode.is_some() {
+            } else if r.tile_node.is_some() {
                 return Err("unattached unit node");
-            } else if r.mTile.is_some() {
+            } else if r.tile.is_some() {
                 tile_only.push(id);
             }
-            if let Some(pos) = r.mTile {
-                if i32::from(pos.x) != r.mTileX || i32::from(pos.y) != r.mTileY {
+            if let Some(pos) = r.tile {
+                if i32::from(pos.x) != r.tile_x || i32::from(pos.y) != r.tile_y {
                     return Err("inconsistent unit tile");
                 }
             }
@@ -433,28 +433,28 @@ impl UnitArchive {
             if entry.pooled && player.is_some()
                 || entry.holders < holders
                 || u.reference_count != entry.holders
-                || (r.mIsQueuedForDelete && !retired)
-                || r.mIsEditorSelected
+                || (r.is_queued_for_delete && !retired)
+                || r.is_editor_selected
                 || u.pending_load_refs.is_some()
             {
                 return Err("unsupported unit state");
             }
-            if player.is_some() && (u.complex.mPreviousPart.is_some() || u.complex.mNextPart.is_some()) {
+            if player.is_some() && (u.complex.previous_part.is_some() || u.complex.next_part.is_some()) {
                 return Err("parts require a full unit archive");
             }
             launches.capture(world, ids, id, u)?;
             held.capture(world, ids, id, &u.complex)?;
-            citizens.capture(world, ids, id, &u.complex.mCitizenBuildQueue)?;
+            citizens.capture(world, ids, id, &u.complex.citizen_build_queue)?;
             parts.capture(world, ids, id, key, &u.complex)?;
             contacts.capture(world, ids, id, u.contacts())?;
-            if entry.holders > holders || u.complex.mNumAttackers != 0 {
-                extra.insert(id, (entry.holders - holders, u.complex.mNumAttackers));
+            if entry.holders > holders || u.complex.num_attackers != 0 {
+                extra.insert(id, (entry.holders - holders, u.complex.num_attackers));
             }
             let linked = |key: UnitId| {
                 let other = world.units().get(key).ok_or("stale unit link")?;
                 ids.saved(world, other.key()).map_err(|_| "unregistered unit link")
             };
-            let idle = match (r.mObjectKind.mValue, u.is_complex_alloc(), u.unit.mComplexUnit) {
+            let idle = match (r.object_kind.value, u.is_complex_alloc(), u.unit.complex_unit) {
                 (EE_OBJECT_UNIT, false, None)
                     if u.complex == Default::default()
                         && u.waypoints.is_none()
@@ -465,7 +465,7 @@ impl UnitArchive {
                 }
                 (EE_OBJECT_COMPLEX_UNIT, true, Some(root)) if root == key => {
                     let mut idle =
-                        Idle::capture(world, u, u.complex.mLastAttacker.map(linked).transpose()?, complete_turn)?;
+                        Idle::capture(world, u, u.complex.last_attacker.map(linked).transpose()?, complete_turn)?;
                     idle.status.ghost = ghost && !retired;
                     if u.hidden_flags.get()
                         != idle.worker.as_deref().map_or_else(Default::default, worker::Worker::hidden_flags)
@@ -477,39 +477,39 @@ impl UnitArchive {
                 _ => return Err("unsupported unit allocation or links"),
             };
             let model = &u.physical_model;
-            let class = match u.unit.mUnitClass {
+            let class = match u.unit.unit_class {
                 Some(id) => {
                     let data = &world.class(id).ok_or("missing unit class")?.fields;
-                    if requires_complex_class(idle.as_ref(), data) && data.mIsComplex == 0 {
+                    if requires_complex_class(idle.as_ref(), data) && data.is_complex == 0 {
                         return Err("wrong class for complex unit");
                     }
-                    let max_hp = if let Some(stats) = u.unit.mStats {
+                    let max_hp = if let Some(stats) = u.unit.stats {
                         let upgrade = world.upgrade(stats).ok_or("unknown unit stats")?;
-                        if upgrade.links.mUnitClass != Some(id) {
+                        if upgrade.links.unit_class != Some(id) {
                             return Err("wrong unit stats class");
                         }
-                        Some(upgrade.fields.mMaxHitPoints)
+                        Some(upgrade.fields.max_hit_points)
                     } else {
                         None
                     };
-                    Some(Class { id, kind: data.mUnitType, category: data.mCategory, max_hp })
+                    Some(Class { id, kind: data.unit_type, category: data.category, max_hp })
                 }
-                None if u.unit.mStats.is_none() => None,
+                None if u.unit.stats.is_none() => None,
                 None => return Err("unit stats without a class"),
             };
-            if live != u.key().filter(|_| r.mInUnitStore || ghost)
-                || world.unit_store.object_of(id.raw()) != r.mInUnitStore.then(|| u.key()).flatten()
+            if live != u.key().filter(|_| r.in_unit_store || ghost)
+                || world.unit_store.object_of(id.raw()) != r.in_unit_store.then(|| u.key()).flatten()
             {
                 return Err("inconsistent live unit registration");
             }
             let binding = Binding {
-                stored: r.mInUnitStore,
+                stored: r.in_unit_store,
                 owner,
                 class,
-                previous: r.mPrevious.map(linked).transpose()?,
-                next: r.mNext.map(linked).transpose()?,
-                first: seat.objects.mFirstUnit == unit,
-                last: seat.objects.mLastUnit == unit,
+                previous: r.previous.map(linked).transpose()?,
+                next: r.next.map(linked).transpose()?,
+                first: seat.objects.first_unit == unit,
+                last: seat.objects.last_unit == unit,
                 registered: entry.saved_id.is_some(),
                 indexed: crate::units::player_units::player_unit_in(world, seat.handle(), id.raw())
                     .and_then(|found| found.key())
@@ -521,18 +521,18 @@ impl UnitArchive {
                     model: models.capture(world, model)?,
                     idle,
                     resources: Resources {
-                        current: u.complex.mGatheredResource.map(linked).transpose()?,
-                        last: u.complex.mLastResource.map(linked).transpose()?,
+                        current: u.complex.gathered_resource.map(linked).transpose()?,
+                        last: u.complex.last_resource.map(linked).transpose()?,
                     },
                     binding,
-                    tile: [r.mTileX, r.mTileY],
-                    valid: r.mIsValid,
-                    node_freed: r.mIsNodeFreed,
+                    tile: [r.tile_x, r.tile_y],
+                    valid: r.is_valid,
+                    node_freed: r.is_node_freed,
                     dying: entry.life == UnitLife::Dying,
                     retired,
-                    hit_points: u.unit.mHitPoints,
-                    resource: u.unit.mResourceType,
-                    amount: u.unit.mResourceAmount,
+                    hit_points: u.unit.hit_points,
+                    resource: u.unit.resource_type,
+                    amount: u.unit.resource_amount,
                     location: model.location,
                     scale: model.scale,
                     frame: model.frame,
@@ -844,8 +844,8 @@ impl UnitArchive {
             let key = ids.resolve(id).map_err(|_| "missing restored walker")?;
             let current = &world.units().get(key).ok_or("missing restored walker")?.complex;
             let saved = self.rows[&id].idle.as_ref().ok_or("missing saved walker")?;
-            if current.mIsPathDone != saved.orders.path_done
-                || saved.worker.as_ref().is_none_or(|w| w.path_requests != current.mNumPathRequests)
+            if current.is_path_done != saved.orders.path_done
+                || saved.worker.as_ref().is_none_or(|w| w.path_requests != current.num_path_requests)
             {
                 return Err("restored tile search counter mismatch");
             }
@@ -928,7 +928,7 @@ impl UnitArchive {
             self.pool.restore(world.units_mut());
         }
         for node in locks {
-            world.tech_mut().fields_mut(node).mIsAllowed = false;
+            world.tech_mut().fields_mut(node).is_allowed = false;
         }
         self.publish_units(world);
         if self.activity != current.activity {
@@ -953,7 +953,7 @@ impl UnitArchive {
             if prior.is_none_or(|old| old.rows[&id].last_attacker().is_none()) {
                 world.units_mut().add_holder(attacker).expect("retained attacker");
             }
-            world.units_mut().get_mut(victim).unwrap().complex.mLastAttacker = Some(attacker);
+            world.units_mut().get_mut(victim).unwrap().complex.last_attacker = Some(attacker);
         }
     }
 }
@@ -971,26 +971,26 @@ impl Row {
     }
 
     fn apply(&self, u: &mut crate::world::Unit, command: Option<crate::ids::ActionHandle>) {
-        [u.rts.mTileX, u.rts.mTileY] = self.tile;
-        u.rts.mIsValid = self.valid;
-        u.rts.mIsNodeFreed = self.node_freed;
-        u.rts.mIsQueuedForDelete = self.retired;
+        [u.rts.tile_x, u.rts.tile_y] = self.tile;
+        u.rts.is_valid = self.valid;
+        u.rts.is_node_freed = self.node_freed;
+        u.rts.is_queued_for_delete = self.retired;
         if self.retired {
-            u.rts.mTile = Some(crate::ids::TilePos::new(self.tile[0] as u16, self.tile[1] as u16));
+            u.rts.tile = Some(crate::ids::TilePos::new(self.tile[0] as u16, self.tile[1] as u16));
         }
-        u.unit.mHitPoints = self.hit_points;
-        u.unit.mResourceType = self.resource;
-        u.unit.mResourceAmount = self.amount;
+        u.unit.hit_points = self.hit_points;
+        u.unit.resource_type = self.resource;
+        u.unit.resource_amount = self.amount;
         u.physical_model.location = self.location;
         u.physical_model.scale = self.scale;
         u.physical_model.frame = self.frame;
         if let Some(idle) = &self.idle {
             u.hidden_flags.set(idle.worker.as_deref().map_or_else(Default::default, worker::Worker::hidden_flags));
-            let patrol = u.complex.mPatrolGroup;
-            let group = u.complex.mActiveGroup;
+            let patrol = u.complex.patrol_group;
+            let group = u.complex.active_group;
             u.complex = idle.fields(command);
-            u.complex.mActiveGroup = group;
-            u.complex.mPatrolGroup = patrol;
+            u.complex.active_group = group;
+            u.complex.patrol_group = patrol;
             idle.orders.apply(u);
         }
     }

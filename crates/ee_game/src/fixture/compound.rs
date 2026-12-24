@@ -230,7 +230,7 @@ pub(super) fn run(
                     UnitKey::of(UnitHandle::from_u64(c.h)),
                     |world, unit| {
                         let route = world.patrol_groups().get(ee_sim::ids::PatrolGroupId::from_raw(route)?)?;
-                        route.closest(world.units(), [unit.rts.mTileX, unit.rts.mTileY])
+                        route.closest(world.units(), [unit.rts.tile_x, unit.rts.tile_y])
                     },
                     sim_world,
                 )
@@ -255,13 +255,13 @@ pub(super) fn run(
         Op::FxMousePresent => i64::from(crate::rts::mouse::present()),
         Op::FxCommsPresent => i64::from(gc::net::present()),
         Op::FxUnitPatrolGroup => {
-            crate::gamecpp::records::with_unit(UnitHandle::from_u64(c.h), |rec| rec.complex.mPatrolGroup, sim_world)
+            crate::gamecpp::records::with_unit(UnitHandle::from_u64(c.h), |rec| rec.complex.patrol_group, sim_world)
                 .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64
         }
         Op::FxTownPatrolGroup => sim_world
             .towns()
             .get(c.h)
-            .and_then(|obj| obj.town.mPatrolGroup)
+            .and_then(|obj| obj.town.patrol_group)
             .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64,
         Op::FxCommsValue => {
             use ee_net::net::ffi_comms::EeNetCommsField as N;

@@ -73,7 +73,7 @@ impl DetailHost for LiveDetails<'_> {
     }
     fn unit_name(&mut self, unit: i32, world: &ee_sim::World) -> u32 {
         crate::gamecpp::records::with_class_at_in(world, unit as usize, |class| {
-            class.unit_class().fields.mNameStringID as u32
+            class.unit_class().fields.name_string_id as u32
         })
         .unwrap_or(0)
     }
@@ -84,7 +84,7 @@ impl DetailHost for LiveDetails<'_> {
             .filter_map(|index| {
                 let handle = ee_gamecpp_calamity_class_of(classes, index)?;
                 let class = &world.calamity_class_records.get(handle)?.fields;
-                Some((class.mID as u32, class.mNameID as u32))
+                Some((class.id as u32, class.name_id as u32))
             })
             .collect()
     }

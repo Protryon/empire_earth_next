@@ -5,9 +5,9 @@ use crate::unit_ids::EEUnitCategory;
 use crate::units::player_units::EeUnitsPlayerUnit;
 use crate::world::{ClassView, UnitView, WorldView};
 
-/// `GetPopulationCost()`: every class kind's body is `mWeight`
+/// `GetPopulationCost()`: every class kind's body is `weight`
 fn population(c: &ClassView<'_>) -> i32 {
-    c.unit_class().fields.mWeight
+    c.unit_class().fields.weight
 }
 
 /// `IsLandBuilding()`: the class body table's answer for its category (1 or 3)
@@ -31,8 +31,8 @@ pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPl
         r.population = population(&c);
         r.category = Some(c.category());
         r.ai_kind = c.ai_kind();
-        r.wonder_bonus = c.unit_class().fields.mWonderBonus;
-        r.wonder_unit_set = c.unit_class().fields.mWonderUnitSet;
+        r.wonder_bonus = c.unit_class().fields.wonder_bonus;
+        r.wonder_unit_set = c.unit_class().fields.wonder_unit_set;
         r.land_building = land_building(&c);
         r.vital = c.vital();
         r.inactive = c.inactive();
@@ -63,7 +63,7 @@ impl PlayerQuery for TotalPopulation {
     type Output = i32;
     fn read(self, w: &crate::World, p: Option<crate::ids::PlayerHandle>) -> i32 {
         let player = w.player_by_handle(p).expect("player_units: player handle not in World");
-        let mut total = player.saved.mPopulationCount;
+        let mut total = player.saved.population_count;
         let view = crate::world::PlayerView::from_player(player);
         // Pending placements count only after the player occupies its slot.
         if self.pending && w.players().any(|(_, installed)| installed.key() == p) {
@@ -78,8 +78,8 @@ impl PlayerQuery for TotalPopulation {
                 let Some(container) = u.complex_unit_in(w).and_then(|c| c.container_id()) else { continue };
                 if w.units()
                     .get(container)
-                    .and_then(|unit| w.class(unit.unit.mUnitClass?))
-                    .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryFortress)
+                    .and_then(|unit| w.class(unit.unit.unit_class?))
+                    .is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryFortress)
                 {
                     total = total.wrapping_add(u.class_in(w).map_or(0, |c| population(&c)));
                 }

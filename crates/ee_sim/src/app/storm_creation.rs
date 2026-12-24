@@ -59,7 +59,7 @@ struct RoutePlan {
 
 impl RoutePlan {
     fn read(world: &crate::World, route: StormRoute) -> Self {
-        let size = crate::astar::world_view::storm_map(world).expect("storm map").rts.mSize;
+        let size = crate::astar::world_view::storm_map(world).expect("storm map").rts.size;
         Self { route, map_size: Some(size) }
     }
 }
@@ -107,7 +107,7 @@ impl Choice {
                         .and_then(|id| world.player(id))
                         .filter(|player| player.lists.is_some())
                         .map(crate::world::Player::handle),
-                    None => published().rts().get().mPlayers[slot],
+                    None => published().rts().get().players[slot],
                 };
                 if let Some(towns) = player.and_then(|player| StormTowns::read(world, player)) {
                     return Draw::Town(towns);
@@ -270,7 +270,7 @@ impl StormRoute {
                     Continue(next) => Choice::Sample(next),
                     Break(None) => Choice::Fallback,
                     Break(Some(p)) => {
-                        let position = [p.mX, p.mY];
+                        let position = [p.x, p.y];
                         if let Some(goal) = goal {
                             let route = Self { start: position, goal };
                             if matches!(request, Request::Endpoints) {
@@ -406,7 +406,7 @@ fn footprint_bounds_follow_the_last_draw_and_share_an_empty_origin_read() {
         let mut world = crate::World::new();
         world.set_standalone_rate(3, 1.);
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 12;
+        map.rts.size = 12;
         world.install_map(map);
         let mut terrain = EeAStarCmRecord::new();
         let table = EeAStarCmTable::Continents;
@@ -424,7 +424,7 @@ fn footprint_bounds_follow_the_last_draw_and_share_an_empty_origin_read() {
         }
         world.restore_gameplay_seed(27);
         world.observe_draws(move |_, world: &mut crate::World| {
-            world.map_mut().unwrap().rts.mSize += 1;
+            world.map_mut().unwrap().rts.size += 1;
         });
         let cell = Arc::new(Probe { owner: TestOwner(std::sync::Mutex::new(world)), reads: Default::default() });
 
@@ -503,7 +503,7 @@ fn storm_origins_use_local_water_or_snow_fallback_and_keep_the_draw_order() {
         view_tests::FakeWorld,
     };
     let mut header = FakeWorld::default();
-    header.rts.mNumPlayers = 3;
+    header.rts.num_players = 3;
     let mut world = crate::World::new();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     for (id, category, x, y) in [(1u16, 1, 3, 7), (2, 2, 8, 5)] {
@@ -569,7 +569,7 @@ fn standalone_routes_use_installed_towns_and_borrowed_continents_without_registr
     }
     let slot = PlayerId::new(1).unwrap();
     let mut human = Box::<Player>::default();
-    human.rts.mPlayerID = 1;
+    human.rts.player_id = 1;
     let owner_handle = world.name_player(&mut human);
     let (_, town) = world.towns_mut().alloc_town(owner_handle);
     world.towns_mut().get_mut(town).unwrap().area.tiles.set.create(&[TilePoint { x: 4, y: 6 }]);

@@ -1,5 +1,5 @@
 //! The rows of dbobjects, dbtechtree, dbcalamity and dbareaeffect that the code itself names: each by its id in the
-//! data, with the number the game knows it by. A technology's number is its `mID`, any other row's its place; neither
+//! data, with the number the game knows it by. A technology's number is its `id`, any other row's its place; neither
 //! moves when a mod adds rows.
 //!
 //! This is the only place that ties the two together. Code names a row as `known::unit::B_DOCK`, never as a number,
@@ -208,7 +208,7 @@ known! {
 }
 
 known! {
-    /// The technologies, by their `mID`. The epochs are not here: their numbers move.
+    /// The technologies, by their `id`. The epochs are not here: their numbers move.
     tech:
     ZZZVOLCANO = 1017, "zzzvolcano";
     ZZZHURRICANE = 1022, "zzzhurricane";
