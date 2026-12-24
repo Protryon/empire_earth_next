@@ -1,13 +1,10 @@
 //! The post-game summary's history, match reports, saved page and exit navigation. The iced screen owns its controls
-//! and builds graphs from the recorded statistics. The original form events are compiled only for the replay of the
-//! original's recording.
+//! and builds graphs from the recorded statistics. The original's recording is compared with the screen's
+//! (`iced_ui/post_game_recording_tests.rs`).
 
 use crate::iced_ui::ScreenId;
 use ee_base::util::graph::{Graph, GraphPoint, GraphSeries};
 use ee_sim::units::player_stats::EeUnitsStatPoint;
-
-#[cfg(test)]
-mod legacy;
 
 /// A page of the summary.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -92,9 +89,6 @@ impl PostGameEvent {
         })
     }
 }
-
-#[cfg(test)]
-pub(crate) use legacy::numbers::*;
 
 /// Archived match metadata and starting resource levels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -426,31 +420,8 @@ pub(crate) fn dispatch(h: &mut impl PostGameHost, event: PostGameEvent, sim_worl
 }
 
 #[cfg(test)]
-mod golden;
-
-#[cfg(test)]
 mod tests {
     use super::*;
-    use legacy::{format_x, format_y, truncate};
-
-    /// The line graph's axis texts against the real C++ (`build/sc11/lg_driver.cpp` over the unmodified
-    /// `EEUIPGSLineGraph.cpp`: 3,000 drawn floats, the conversions' edges, NaN and infinities, the physics' game time;
-    /// `golden_pgs_axes.txt`). The driver relinked over the new unit prints the same, and on seeds 2-4 at 30,000.
-    #[test]
-    fn golden_axes() {
-        let text = String::from_utf8(include_bytes!("golden_pgs_axes.txt").to_vec()).unwrap().replace("\r\n", "\n");
-        let mut n = 0;
-        for line in text.lines() {
-            let q: Vec<&str> = line.split('\'').collect();
-            let head: Vec<&str> = q[0].split_whitespace().collect();
-            let value = f32::from_bits(u32::from_str_radix(head[0], 16).unwrap());
-            let time: u32 = head[1].parse().unwrap();
-            assert_eq!(String::from_utf8(format_y(value)).unwrap(), q[1], "{line}");
-            assert_eq!(String::from_utf8(format_x(value, time)).unwrap(), q[3], "{line}");
-            n += 1;
-        }
-        assert_eq!(n, 3000);
-    }
 
     #[test]
     fn events_and_messages() {
@@ -484,6 +455,5 @@ mod tests {
         assert_eq!(&m[..8], &[0xe9, 3, 0, 0, 1, 0, 0, 0]);
         assert_eq!(game_message(&GameReport::default()).len(), 20);
         assert_eq!(atoi(b" 6667x"), 6667);
-        assert_eq!(truncate(f32::NAN), i32::MIN);
     }
 }

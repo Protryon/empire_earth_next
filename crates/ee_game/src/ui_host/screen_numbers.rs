@@ -122,12 +122,6 @@ pub const EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD: u32 = 0x206; // the scenario load
 pub const EE_SCREENS_GAME_GO_BRIEFING: u32 = 0x207; // EEDisplayScenarioIntro
 pub const EE_SCREENS_GAME_GO_EXIT: u32 = 0x209; // EEExitGame
 
-// menu/post_game.rs
-pub const EE_SCREENS_GAME_PGS_PAGE: u32 = 0x2d1;
-/// Record `i`'s name; the history's campaign name.
-pub const EE_SCREENS_TEXT_PGS_NAME: u32 = 0x88;
-pub const EE_SCREENS_TEXT_PGS_CAMPAIGN: u32 = 0x89;
-
 // civilization/civ_choice.rs
 /// `gWorld.PauseGame()` in the screens' call traces (`ui_host/screen_replay.rs`).
 pub const EE_SCREENS_GAME_PDCS_PAUSE: u32 = 0x2c0;

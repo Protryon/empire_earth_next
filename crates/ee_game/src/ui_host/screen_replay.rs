@@ -1,7 +1,6 @@
 //! Decode historical operation numbers only for the recording host.
 use super::*;
 use crate::hud::main_game::*;
-use crate::menu::post_game::*;
 use crate::ui_host::game_cpp::Fake;
 use crate::ui_host::screen_numbers::*;
 use crate::ui_runtime::world_form::FormKey;
@@ -150,14 +149,6 @@ pub(crate) fn call(
             mg_set_formation(c, a as i32, sim_world);
             0
         }
-        EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP => {
-            pgs_campaign_setup(c);
-            0
-        }
-        EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR => {
-            pgs_campaign_clear(c);
-            0
-        }
         EE_SCREENS_GAME_PDCS_REQUEST => {
             pdcs_request(c, &Default::default(), sim_world, world_cell);
             0
@@ -199,18 +190,6 @@ pub(crate) fn call(
         }
         EE_SCREENS_GAME_MG_ZOOM_STYLE => {
             mg_zoom_style(c, world_cell);
-            0
-        }
-        EE_SCREENS_GAME_PGS_SET_PAGE => {
-            pgs_set_page(c, a as i32);
-            0
-        }
-        EE_SCREENS_GAME_PGS_SCI_DELETE => {
-            c.intro_forget_scenario();
-            0
-        }
-        EE_SCREENS_GAME_PGS_SAVE => {
-            pgs_save(c);
             0
         }
         EE_SCREENS_GAME_PDCS_PAUSE => {
@@ -400,9 +379,6 @@ mod tests {
             EE_SCREENS_GAME_MG_SET_HIDDEN_MODE,
             EE_SCREENS_GAME_MG_SET_CAMERA_MODE,
             EE_SCREENS_GAME_MG_ZOOM_STYLE,
-            EE_SCREENS_GAME_PGS_SET_PAGE,
-            EE_SCREENS_GAME_PGS_SCI_DELETE,
-            EE_SCREENS_GAME_PGS_SAVE,
             EE_SCREENS_GAME_PDCS_PAUSE,
             EE_SCREENS_GAME_SINGLE,
             EE_SCREENS_GAME_LE_SEND_OPTION,
