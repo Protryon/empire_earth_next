@@ -77,14 +77,25 @@ def losses(lines, seat, end, *, completed=False):
     return {k: scores[k] for k in fields}
 
 
-def report(root, games, *, completed=False):
+def breakdown(lines, row, *, completed=False, both=False):
+    """Reconcile each player's losses at the same sample, keeping attribution separate."""
+    seat, stop = int(row["seat"]), int(row["sample_ms"])
+    if both and iter(lines) is lines:
+        lines = list(lines)
+    out = {}
+    for i, prefix in enumerate(("", "enemy_") if both else ("",)):
+        counts = losses(lines, 3-seat if i else seat, stop, completed=completed)
+        if int(row[prefix+"lost_buildings"]) != counts["removed"]:
+            raise ValueError(f"incomplete building loss breakdown on {row['seed']} for {row['policy']} p{seat}")
+        out.update({prefix+k: v for k, v in counts.items()})
+    return out
+
+
+def report(root, games, *, completed=False, both=False):
     for row in games:
         info = {key: row[key] for key in ("seed", "seat", "policy", "offset", "sample_ms")}
         path = root/f"rng{row['policy']}{int(row['offset']):02d}"/row["seed"]/"game.log"
-        out = losses(panel.audit.LOG.path_lines(path), int(row["seat"]), int(row["sample_ms"]), completed=completed)
-        if int(row["lost_buildings"]) != out["removed"]:
-            raise ValueError(f"incomplete loss breakdown in {path}")
-        yield info | out
+        yield info | breakdown(panel.audit.LOG.path_lines(path), row, completed=completed, both=both)
 
 
 if __name__ == "__main__":
@@ -93,5 +104,7 @@ if __name__ == "__main__":
     p.add_argument("games", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("--completed", action="store_true", help="split finished non-barriers by type of building")
+    p.add_argument("--both", action="store_true", help="include the opponent at the same sample")
     args = p.parse_args()
-    panel.write(args.output, list(report(args.root, panel.stats.read([args.games]), completed=args.completed)))
+    games = panel.stats.read([args.games])
+    panel.write(args.output, list(report(args.root, games, completed=args.completed, both=args.both)))

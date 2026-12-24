@@ -1223,7 +1223,8 @@ def check_joiner_orders(out, summary):
 
 
 def check_refusals(out):
-    """The game's own programs send nothing that the host drops (`players_send` in ee_sim's netmsg/session.rs)."""
+    """The game's own programs send nothing that the host drops (`players_send` in ee_sim's netmsg/session.rs), and no
+    order for what another player has (`claim` in its netmsg/named.rs)."""
     dropped = [f'{path.relative_to(out).as_posix()}: {line}' for path in sorted(out.rglob('game-*.log'))
                for line in path.read_text(errors='replace').splitlines()
                if line.startswith('EE-GAME ') and ' p0 refused ' in line]

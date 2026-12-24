@@ -1,0 +1,5 @@
+seed,seat,policy,offset,sample_ms,at_ms,group,count,old,x,y,age_ms,roster,target_wait_ms,tracking_ms,closest_taken2,closest_dealt2,hits_taken_near,hits_dealt_near,patch,kind,paid_before,follow_ms,paid_five,paid_ten
+1554,2,home,0,7200014,3584397,11,7,"59,34",50,43,47953,1,,143010,17,61,0,0,254,iron,180,600000,150,75
+1554,2,hint,0,7200014,3584397,11,7,"59,34",50,43,47953,1,0,91935,20,1,0,13,254,iron,180,600000,15,150
+1559,2,home,5,5670020,4714415,25,5,"80,61",85,65,8151,1,,308826,170,18,0,0,169,gold,75,600000,0,0
+1559,2,hint,5,5670020,4714415,25,5,"80,61",85,65,8151,1,0,108756,202,149,0,0,169,gold,75,600000,0,0

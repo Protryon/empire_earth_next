@@ -12,6 +12,7 @@ use super::*;
 use crate::hud::hud_views::with_test_world;
 use crate::lobby::lobby_form::{EeScreensLobbyPlayerRecord, LobbyPlayer};
 use crate::ui_host::game_cpp::Fake;
+use ee_sim::app::options_fields::PlayerKind;
 
 /// A group's record as the driver printed it (only the group's fields are filled, the rest are 0), in its C layout.
 #[repr(C)]
@@ -221,7 +222,12 @@ impl Sample {
         let mut f = Fake::default();
         if let Some((kind, local, name)) = self.slots.get(&index) {
             f.answer("options_player", &[1]);
-            let r = EeScreensLobbyPlayerRecord { kind: *kind, is_local: *local, ..Default::default() };
+            let r = EeScreensLobbyPlayerRecord {
+                // (the driver filled some kinds with random numbers; the original read the low byte)
+                kind: PlayerKind::from_number(u32::from(*kind as u8)),
+                is_local: *local,
+                ..Default::default()
+            };
             f.players.push_back(LobbyPlayer { r, name: name.clone() });
         }
         f
@@ -287,7 +293,7 @@ impl Sample {
                 // the driver's answer: the kind's low byte, the local flag above it
                 let slot = loading_slot(&mut self.slot(a), a, world);
                 let kind = self.slots.get(&a).map_or(0, |slot| slot.0 as u8);
-                assert_eq!(slot.kind, kind.into());
+                assert_eq!(slot.kind, PlayerKind::from_number(kind.into()));
                 u32::from(kind) | u32::from(slot.local) << 8
             }
             _ => return None,
@@ -335,7 +341,7 @@ impl Sample {
             0x52 => intro_text(&mut intro(2, "gt_intro_history"), IntroPage::History),
             0x53 => campaign_name(&mut campaign(2, "gt_campaign_name")),
             0x57 => campaign_description(&mut campaign(3, "gt_campaign_form_description")),
-            0x60 => map_type(&mut self.nth((6, a), 0, "gt_map_type"), a, world),
+            0x60 => map_type(&mut self.nth((6, a), 0, "gt_map_type"), LobbySource::from_number(a), world),
             0x69 => missing_files(&mut settings(17, "gt_lobby_missing")),
             0x79 => current_player_name(&mut self.nth((3, CURRENT), 0, "gt_player_name_of"), world),
             0x7b => player_name(&mut self.nth((3, a), 0, "gt_player_name_of"), a, world),

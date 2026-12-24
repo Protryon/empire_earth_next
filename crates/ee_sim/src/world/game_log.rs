@@ -179,8 +179,8 @@ impl GameLog {
         self.time.store(time, Ordering::SeqCst);
     }
 
-    /// The connection `slot` sent a message that the host does not take. A game has one line for each type: a player
-    /// who sends many of them must not fill the file.
+    /// The connection `slot` sent a message that the host does not take, or an order for what another player has. A game
+    /// has one line for each type: a player who sends many of them must not fill the file.
     pub fn refused(&self, slot: u8, message_type: u8) {
         if self.is_open() && !self.refused[usize::from(message_type)].swap(true, Ordering::SeqCst) {
             let time = self.time.load(Ordering::SeqCst);

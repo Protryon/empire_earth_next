@@ -1,0 +1,78 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -155,4 +155,11 @@
+         if t == nil or not t.available
+             or (t.kind == 9 and not ai.tech_allowed(id)) then
++            return false
++        end
++        -- A building can consume the apparent surplus between selection and
++        -- dispatch. Defer this mining request and keep scanning other orders.
++        local mining = M.state(memory).mining_request
++        if mining and mining[id] and (view.stock.wood < (t.cost.wood or 0) + 100
++            or view.stock.food < (t.cost.food or 0) + 150) then
+             return false
+         end
+@@ -204,4 +211,41 @@
+ -- ChooseResearch: a producible citizen upgrade, else a random wanted tech whose producer stands; started when its
+ -- cost is below the stock
++-- Metal Working and Hardened Chisel, then their successors. Prefer the
++-- larger active mining crew. Recheck the budget as stock changes.
++local metal = {
++    [4091]="gold", [4092]="iron", [6050]="gold", [6093]="iron",
++    [9000]="gold", [9030]="iron", [12059]="gold", [12058]="iron", [14028]="gold", [14029]="iron"
++}
++
++local function mining_research(view, memory, rs)
++    if view.epoch < 3 then return false end
++    local lists = R.state(memory).lists
++    local best, workers = nil, 7
++    for k, id in ipairs(rs.candidates) do
++        local resource = metal[id]
++        if resource and #lists[resource] > workers then
++            local t = tech(view, id)
++            if t and not t.researched and t.producible
++                and view.stock.wood >= (t.cost.wood or 0) + 100
++                and view.stock.food >= (t.cost.food or 0) + 150
++                and U().can_afford(view, memory, t.cost, 1, nil) then
++                for _, p in ipairs(t.producers) do
++                    if U().count(p) > 0 then
++                        best, workers = k, #lists[resource]
++                        break
++                    end
++                end
++            end
++        end
++    end
++    if not best then return false end
++    local id = table.remove(rs.candidates, best)
++    M.research(view, memory, id)
++    rs.mining_request = rs.mining_request or {}
++    rs.mining_request[id] = true
++    print(string.format("classic_lua trial.metals id=%d workers=%d", id, workers))
++    return true
++end
++
+ local function choose_research(view, memory)
+     local rs = M.state(memory)
+@@ -357,4 +401,5 @@
+         for k = 1, #list do
+             if try_research(view, memory, list[k]) then
++                if rs.mining_request then rs.mining_request[list[k]] = nil end
+                 table.remove(list, k)
+                 done = true
+@@ -364,4 +409,15 @@
+     end
+     update_pending(memory, rs)
++    -- Mining upgrades cost food and wood. Test that budget even if the
++    -- normal research manager is waiting for gold.
++    if view.epoch >= 3 and view.time >= (rs.next_mining or 0) then
++        -- Keep ordinary purchases on the existing timer. Recheck an unfilled
++        -- mining need at most once per tree refresh, then wait five minutes.
++        if mining_research(view, memory, rs) then
++            rs.next_mining = view.time + 300000
++        else
++            rs.next_mining = view.time + 30000
++        end
++    end
+     if view.time > rs.next_time then
+         choose_research(view, memory)

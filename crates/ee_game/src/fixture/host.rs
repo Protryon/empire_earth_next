@@ -81,9 +81,7 @@ pub enum EeFixtureOp {
     FxShiftModifier,
     FxViewSide = 69,
     /// the messages Post sends (a new EEMRecord each)
-    FxNewCenterCamera,
     FxCenterCameraAt,
-    FxActionDereference,
     FxCommsPresent = 76,
     FxCommsValue,
     FxMapSize,
