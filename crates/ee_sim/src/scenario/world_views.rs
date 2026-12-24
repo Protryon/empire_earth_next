@@ -1161,8 +1161,12 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn group_worker(&self, group: crate::ids::GroupId, flags: u32) -> Option<UnitHandle> {
-        crate::units::group_obj::find_unit_with_flags(self.world, group, flags)
+    pub(super) fn group_worker(
+        &self,
+        group: crate::ids::GroupId,
+        kinds: crate::unit_ids::UnitKinds,
+    ) -> Option<UnitHandle> {
+        crate::units::group_obj::first_of_kinds(self.world, group, kinds)
     }
 
     pub(super) fn group_slot(&self, group: Option<crate::ids::GroupId>, index: u32) -> super::group_orders::GroupSlot {

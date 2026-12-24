@@ -105,7 +105,7 @@ impl CursorHost for Host<'_> {
     fn can_gather(&mut self, kind: UnitKinds, _: &ee_sim::World) -> bool {
         // the group's FindUnitWithFlags: the first selected unit with one of the flags
         let k = self.w.units.iter().position(|u| u.0.kind.has_any(kind)).expect("a unit with the flags");
-        self.tr(format!("gather {} {k}", kind.0));
+        self.tr(format!("gather {} {k}", kind.bits()));
         (if kind == UnitKinds::CITIZEN { self.w.gather[0] } else { self.w.gather[1] }) != 0
     }
     fn may_gather(&mut self, _: &ee_sim::World) -> bool {
@@ -262,12 +262,12 @@ fn parse(line: &str) -> World {
     w.seen = b(t.n());
     w.targetable = b(t.n());
     w.heal = b(t.n());
-    w.flags = UnitKinds(hex(t.n()));
+    w.flags = UnitKinds::from_bits(hex(t.n()));
     w.first = int(t.n());
     w.gather = [int(t.n()) as u32, int(t.n()) as u32];
     w.medic = b(t.n());
     assert_eq!(t.n(), "T");
-    w.t_kind = UnitKinds(hex(t.n()));
+    w.t_kind = UnitKinds::from_bits(hex(t.n()));
     w.t_disabled = b(t.n());
     w.t_owner = int(t.n());
     w.t_hp = int(t.n());
@@ -283,7 +283,7 @@ fn parse(line: &str) -> World {
     let n = int(t.n());
     while let Some(tag) = t.0.next() {
         let u = Unit {
-            kind: UnitKinds(hex(t.n())),
+            kind: UnitKinds::from_bits(hex(t.n())),
             attack: b(t.n()),
             built: b(t.n()),
             on_map: b(t.n()),
@@ -346,19 +346,19 @@ fn golden_reaches_every_kind() {
 
 #[test]
 fn can_enter_unit_pairs() {
-    assert!(can_enter_unit(UnitKinds(0x400), UnitKinds(0x80)));
-    assert!(can_enter_unit(UnitKinds(0x800), UnitKinds(0x100)));
-    assert!(can_enter_unit(UnitKinds(0x1000), UnitKinds(0x200)));
-    assert!(can_enter_unit(UnitKinds(0x20000), UnitKinds(0x10000)));
-    assert!(can_enter_unit(UnitKinds(0x2000), UnitKinds(0x4000)));
-    assert!(!can_enter_unit(UnitKinds(0x400), UnitKinds(0x100)));
-    assert!(!can_enter_unit(UnitKinds(0), UnitKinds(0x4000 | 0x80)));
-    assert!(!can_enter_unit(UnitKinds(0x3fc00), UnitKinds(0)));
+    assert!(can_enter_unit(UnitKinds::from_bits(0x400), UnitKinds::from_bits(0x80)));
+    assert!(can_enter_unit(UnitKinds::from_bits(0x800), UnitKinds::from_bits(0x100)));
+    assert!(can_enter_unit(UnitKinds::from_bits(0x1000), UnitKinds::from_bits(0x200)));
+    assert!(can_enter_unit(UnitKinds::from_bits(0x20000), UnitKinds::from_bits(0x10000)));
+    assert!(can_enter_unit(UnitKinds::from_bits(0x2000), UnitKinds::from_bits(0x4000)));
+    assert!(!can_enter_unit(UnitKinds::from_bits(0x400), UnitKinds::from_bits(0x100)));
+    assert!(!can_enter_unit(UnitKinds::from_bits(0), UnitKinds::from_bits(0x4000 | 0x80)));
+    assert!(!can_enter_unit(UnitKinds::from_bits(0x3fc00), UnitKinds::from_bits(0)));
 }
 
 fn soldier_world() -> World {
     let unit = Unit {
-        kind: UnitKinds(2),
+        kind: UnitKinds::from_bits(2),
         attack: true,
         on_map: true,
         complex: true,
@@ -371,9 +371,9 @@ fn soldier_world() -> World {
         in_view: true,
         pick: true,
         targetable: true,
-        flags: UnitKinds(2),
+        flags: UnitKinds::from_bits(2),
         first: 1,
-        t_kind: UnitKinds(2),
+        t_kind: UnitKinds::from_bits(2),
         t_owner: 1,
         t_hp: 10,
         t_max_hp: 10,
@@ -394,7 +394,7 @@ fn military_over_an_enemy_by_range() {
     assert_eq!(run(&w, sim_world).0, 3);
     // unseen (allowed dead) with long range: 7
     w.aim = [3.0, 0.0, 0.0];
-    w.flags = UnitKinds(0x8002);
+    w.flags = UnitKinds::from_bits(0x8002);
     w.seen = false;
     assert_eq!(run(&w, sim_world).0, 7);
     w.seen = true;

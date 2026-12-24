@@ -2,12 +2,12 @@
 //! Test builds compile it too, over the recording fake.
 
 use ee_base::math::types::Ge3DPoint;
-use ee_sim::unit_ids::EEUnitCategory;
+use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::world::{ClassView, PlayerView, UnitView};
 use ee_sim::World;
 
 use crate::hud::hud_direct::EeScreensCursorRead;
-use crate::input::cursor::{Conversion, CursorHost, FirstUnit, TargetOwner, UnitKinds};
+use crate::input::cursor::{Conversion, CursorHost, FirstUnit, TargetOwner};
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimF32Out as F32Out};
 
 /// The cursor's host over a selection snapshot: plain reads of the world here, the questions with more behind them
@@ -44,7 +44,7 @@ fn attacks(unit: Option<UnitView<'_>>) -> bool {
 }
 
 fn kinds(unit: Option<UnitView<'_>>) -> UnitKinds {
-    unit.and_then(|u| u.class()).map(|c| UnitKinds(c.unit_class().fields.mKindFlags as u32)).unwrap_or_default()
+    unit.and_then(|u| u.class()).map(|c| c.unit_class().fields.mKindFlags).unwrap_or_default()
 }
 
 fn unit_type(unit: Option<UnitView<'_>>) -> i32 {
@@ -75,7 +75,7 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
         }
     }
     fn flags(&mut self, world: &World) -> UnitKinds {
-        UnitKinds(self.calls.cur_flags(self.read, world) as u32)
+        self.calls.cur_flags(self.read, world)
     }
     fn in_view(&mut self) -> bool {
         self.calls.cur_in_view()
@@ -91,7 +91,7 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
         self.calls.cur_seen(self.read, world)
     }
     fn can_gather(&mut self, kind: UnitKinds, world: &World) -> bool {
-        self.calls.cur_can_gather(self.read, kind.0, world)
+        self.calls.cur_can_gather(self.read, kind, world)
     }
     fn may_gather(&mut self, world: &World) -> bool {
         crate::mods::presentation::gathers(world, self.read.target_unit(world))
@@ -287,12 +287,12 @@ mod tests {
         let mut fake = Fake::default();
         fake.answer("cur_convert", &[1]).answer("cur_shielded", &[1]);
         with_fake(&mut fake, |h, world| {
-            h.can_gather(UnitKinds(8), world);
+            h.can_gather(UnitKinds::RESOURCE, world);
             assert_eq!(h.unit_convert(2, true, world), Conversion { converts: true, shielded: true });
         });
         assert_eq!(
             fake.calls(),
-            "cur_can_gather(cursor, 8)\ncur_set_shielded(true)\ncur_convert(cursor, 2)\ncur_shielded()"
+            "cur_can_gather(cursor, UnitKinds(8))\ncur_set_shielded(true)\ncur_convert(cursor, 2)\ncur_shielded()"
         );
     }
 
@@ -301,7 +301,7 @@ mod tests {
         let mut fake = Fake::default();
         fake.answer("cur_flags", &[6]).answer("cur_sel_priest", &[1]);
         with_fake(&mut fake, |h, world| {
-            assert_eq!(h.flags(world), UnitKinds(6));
+            assert_eq!(h.flags(world), UnitKinds::MILITARY | UnitKinds::PRIEST);
             h.release(world);
             assert!(h.unit_is_priest(4, world));
             assert!(!h.cargo_can_attack(4, 2, world));
@@ -317,7 +317,7 @@ mod tests {
         let mut fake = Fake::default();
         with_fake(&mut fake, |h, world| {
             assert_eq!(h.first(world), FirstUnit::None);
-            assert_eq!(h.target_kind(world), UnitKinds(0));
+            assert_eq!(h.target_kind(world), UnitKinds::NONE);
             assert_eq!(h.target_hit_points(world), 0);
             assert!(!h.target_attacks(world));
             assert_eq!(h.unit_count(world), 0);

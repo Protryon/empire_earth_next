@@ -620,49 +620,72 @@ impl core::ops::BitOrAssign for Domains {
     }
 }
 
-/// EEUnitClass::mKindFlags (+0x1e0): the class's kind for selection and commands; the EEUnitClass ctor 0x62f317 sets one kind by mCategory (setrilo unit_class.cpp layer_) and ORs the mCanEnter* bits; EEGroup::mKindFlags ORs its units' (UpdateKindFlags); EEUIFMainGame::UpdateCursorKind picks the command by them
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EEUnitKindFlag {
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category LandCitizen; EEGroup::FindUnitWithFlags(1) finds the gatherer/repairer (provisional name)
-    kUnitKindCitizen = 1,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): Airplane, Naval, Land, Helicopter, SubmergedNaval, LandMilitaryHero, Spaceship..., towers (provisional name)
-    kUnitKindMilitary = 2,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): LandPriest, NavalPriest, HelicopterPriest (not unit type 0xd8) (provisional name)
-    kUnitKindPriest = 4,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category Resource (provisional name)
-    kUnitKindResource = 8,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): Building, Building19, NavalBuilding, MiningBuilding, Gate, SpaceBuilding (not towers) (provisional name)
-    kUnitKindBuilding = 0x10,
-    /// kUnitKindPriest | kUnitKindBuilding: EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category BuildingPriest (provisional name)
-    kUnitKindBuildingPriest = 0x14,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category Ambient with unit type 0xdf (kUnitTypePathPoint, dbobjects 'PathPoint')
-    kUnitKindPathPoint = 0x20,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category NavalCitizen (provisional name)
-    kUnitKindNavalCitizen = 0x40,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category HelicopterTransport (RTTI EEUCHelicopterTransport); EECanEnterUnit pairs it with kUnitKindCanEnterAirTransports
-    kUnitKindHelicopterTransport = 0x80,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category LandTransport (RTTI EEUCLandTransport)
-    kUnitKindLandTransport = 0x100,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category NavalTransport (RTTI EEUCNavalTransport)
-    kUnitKindNavalTransport = 0x200,
-    /// EEUnitClass.cpp:516: set when mCanEnterAirTransports
-    kUnitKindCanEnterAirTransports = 0x400,
-    /// EEUnitClass.cpp:518: set when mCanEnterLandTransports
-    kUnitKindCanEnterLandTransports = 0x800,
-    /// EEUnitClass.cpp:520: set when mCanEnterSeaTransports
-    kUnitKindCanEnterSeaTransports = 0x1000,
-    /// EEUnitClass.cpp:522: set when mCanEnterFortresses (provisional name)
-    kUnitKindCanEnterFortresses = 0x2000,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category Fortress (RTTI EEUCFortress)
-    kUnitKindFortress = 0x4000,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): added to kUnitKindMilitary when mRange > mLineOfSight; Fn265D7A tests it (provisional name)
-    kUnitKindLongRange = 0x8000,
-    /// kUnitKindLongRange | kUnitKindMilitary (EEUnitClass.cpp:480) (provisional name)
-    kUnitKindLongRangeMilitary = 0x8002,
-    /// EEUnitClass ctor 0x62f317 switch (mCategory) (EEUnitClass.cpp:442): category SpaceTransport (RTTI EEUCSpaceTransport)
-    kUnitKindSpaceTransport = 0x10000,
-    /// EEUnitClass.cpp:524: set when mCanEnterSpaceTransports (provisional name)
-    kUnitKindCanEnterSpaceTransports = 0x20000,
+/// What a unit's class is for the player: `mKindFlags`, one kind by its category and what may carry it. A group holds
+/// its units' together; the pointer, the right click's order and the group's buttons are chosen by them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UnitKinds(u32);
+
+impl UnitKinds {
+    pub const NONE: Self = Self(0);
+    /// It gathers and repairs on land.
+    pub const CITIZEN: Self = Self(1);
+    /// Whatever fights, the towers and the airports with them.
+    pub const MILITARY: Self = Self(2);
+    /// Not the prophet: he fights.
+    pub const PRIEST: Self = Self(4);
+    pub const RESOURCE: Self = Self(8);
+    pub const BUILDING: Self = Self(0x10);
+    /// The flag of a path.
+    pub const PATH_POINT: Self = Self(0x20);
+    pub const NAVAL_CITIZEN: Self = Self(0x40);
+    pub const HELICOPTER_TRANSPORT: Self = Self(0x80);
+    pub const LAND_TRANSPORT: Self = Self(0x100);
+    pub const NAVAL_TRANSPORT: Self = Self(0x200);
+    pub const CAN_ENTER_AIR_TRANSPORTS: Self = Self(0x400);
+    pub const CAN_ENTER_LAND_TRANSPORTS: Self = Self(0x800);
+    pub const CAN_ENTER_SEA_TRANSPORTS: Self = Self(0x1000);
+    pub const CAN_ENTER_FORTRESSES: Self = Self(0x2000);
+    pub const FORTRESS: Self = Self(0x4000);
+    /// It shoots farther than it sees.
+    pub const LONG_RANGE: Self = Self(0x8000);
+    pub const SPACE_TRANSPORT: Self = Self(0x10000);
+    pub const CAN_ENTER_SPACE_TRANSPORTS: Self = Self(0x20000);
+
+    /// Whether one of `kinds` is here.
+    pub const fn has_any(self, kinds: Self) -> bool {
+        self.0 & kinds.0 != 0
+    }
+
+    /// Whether every one of `kinds` is here.
+    pub const fn has_all(self, kinds: Self) -> bool {
+        self.0 & kinds.0 == kinds.0
+    }
+
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The number a saved game or a recording holds.
+    pub const fn bits(self) -> u32 {
+        self.0
+    }
+
+    pub const fn from_bits(bits: u32) -> Self {
+        Self(bits)
+    }
+}
+
+impl core::ops::BitOr for UnitKinds {
+    type Output = Self;
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl core::ops::BitOrAssign for UnitKinds {
+    fn bitor_assign(&mut self, other: Self) {
+        *self = *self | other;
+    }
 }
 
 /// The media EEUnitClassUpgrade::LoadMedia 0x63bcc3 loads, one bit each (inArg); EETechTree::GetUnitClassMediaMask 0x5cc710 starts from all of them and clears the bits of media from epochs before the start epoch
@@ -1565,7 +1588,7 @@ pub enum EEUnitGoalKind {
 
 #[cfg(test)]
 mod tests {
-    use super::{Domains, EEUnitCategory};
+    use super::{Domains, EEUnitCategory, UnitKinds};
 
     /// The db tables, the saved scenarios' units, the checksums and the recordings hold them.
     #[test]
@@ -1578,6 +1601,37 @@ mod tests {
         }
         assert_eq!([0x23, 64, u32::MAX].map(EEUnitCategory::from_id), [None; 3]);
         assert_eq!(EEUnitCategory::default(), kUnitCategoryAmbient);
+    }
+
+    /// The saved groups and selections and the recordings hold them.
+    #[test]
+    fn the_unit_kinds_keep_their_bits() {
+        use UnitKinds as K;
+        let all = [
+            K::CITIZEN,
+            K::MILITARY,
+            K::PRIEST,
+            K::RESOURCE,
+            K::BUILDING,
+            K::PATH_POINT,
+            K::NAVAL_CITIZEN,
+            K::HELICOPTER_TRANSPORT,
+            K::LAND_TRANSPORT,
+            K::NAVAL_TRANSPORT,
+            K::CAN_ENTER_AIR_TRANSPORTS,
+            K::CAN_ENTER_LAND_TRANSPORTS,
+            K::CAN_ENTER_SEA_TRANSPORTS,
+            K::CAN_ENTER_FORTRESSES,
+            K::FORTRESS,
+            K::LONG_RANGE,
+            K::SPACE_TRANSPORT,
+            K::CAN_ENTER_SPACE_TRANSPORTS,
+        ];
+        assert!(all.iter().enumerate().all(|(bit, kind)| kind.bits() == 1 << bit));
+        assert_eq!(K::from_bits(0x8002), K::LONG_RANGE | K::MILITARY);
+        assert!(K::from_bits(0x8002).has_any(K::MILITARY | K::PRIEST));
+        assert!(!K::from_bits(0x8002).has_all(K::MILITARY | K::PRIEST));
+        assert!(K::NONE.is_empty() && !K::CITIZEN.is_empty());
     }
 
     /// The recordings, the path hash and the triggers' unit lists hold them.

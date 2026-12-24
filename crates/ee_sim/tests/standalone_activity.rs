@@ -311,7 +311,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
     assert!(bytes.starts_with(b"EEU9"));
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut wrong = empty();
-    wrong.unit_classes_mut().get_mut(CLASS).unwrap().fields.mKindFlags = 0x55;
+    wrong.unit_classes_mut().get_mut(CLASS).unwrap().fields.mKindFlags = ee_sim::unit_ids::UnitKinds::from_bits(0x55);
     assert_eq!(archive.install(&mut wrong), Err("changed selection flags"));
     assert_eq!(wrong.player(slot()).unwrap().rts.mUnitCount, 0);
     let mut dest = empty();

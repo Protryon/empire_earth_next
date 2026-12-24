@@ -10,7 +10,7 @@ use ee_net::msgid::NESlot;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
+use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::World;
 
 use core::num::NonZeroUsize;
@@ -234,8 +234,8 @@ impl<T: Numbered> OrderHost for T {
     fn group_size(&mut self, _: &World) -> usize {
         self.ask(GROUP, 0, &[G_COUNT]) as usize
     }
-    fn group_kinds(&mut self, _: &World) -> u32 {
-        self.ask(GROUP, 0, &[1]) as u32
+    fn group_kinds(&mut self, _: &World) -> UnitKinds {
+        UnitKinds::from_bits(self.ask(GROUP, 0, &[1]) as u32)
     }
     fn group_count_of(&mut self, category: EEUnitCategory, _: &World) -> usize {
         self.ask(GROUP, 0, &[2, category as i64]) as usize
@@ -249,8 +249,8 @@ impl<T: Numbered> OrderHost for T {
     fn group_first_of(&mut self, category: EEUnitCategory, _: &World) -> Option<UnitHandle> {
         self.found_unit(GROUP, 0, &[5, category as i64])
     }
-    fn group_first_with(&mut self, kind: EEUnitKindFlag, _: &World) -> Option<UnitHandle> {
-        self.found_unit(GROUP, 0, &[6, kind as i64])
+    fn group_first_with(&mut self, kind: UnitKinds, _: &World) -> Option<UnitHandle> {
+        self.found_unit(GROUP, 0, &[6, kind.bits().into()])
     }
     fn group_contains(&mut self, unit: Option<UnitHandle>, _: &World) -> bool {
         self.ask(GROUP, UnitHandle::opt_raw(unit), &[7]) != 0

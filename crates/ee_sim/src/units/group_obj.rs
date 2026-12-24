@@ -8,7 +8,7 @@
 
 use crate::astar::request;
 use crate::formations::units::{self as formations, FormationSource};
-use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::unit_ids::{Domains, EEUnitCategory, UnitKinds};
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 
 use crate::units::msvc_sort;
@@ -93,8 +93,8 @@ pub fn selected_formation_type(world: &World) -> i32 {
 }
 
 /// Returns `mKindFlags` of group `g` (`None` for a missing group).
-pub fn kind_flags_of(world: &World, g: GroupId) -> i32 {
-    world.groups().get(g).map_or(0, |gr| gr.kind_flags)
+pub fn kind_flags_of(world: &World, g: GroupId) -> UnitKinds {
+    world.groups().get(g).map_or(UnitKinds::NONE, |gr| gr.kind_flags)
 }
 
 /// Returns the active group's owned goal handle (`None` for a missing group).
@@ -205,7 +205,7 @@ pub struct GroupUnit {
     pub active_group: Option<GroupId>,
     pub class: Option<UnitClassHandle>,
     pub unit_type: i64,
-    pub kind_flags: i64,
+    pub kind_flags: UnitKinds,
     pub category: Option<EEUnitCategory>,
     pub land_building: bool,
     pub domains: Domains,
@@ -624,7 +624,7 @@ impl super::step::UnitStep<'_> {
         self.world.groups_mut().get_mut(group).expect("live group handle").units.extend(self.handle);
         self.retain();
         let gr = self.world.groups_mut().get_mut(group).expect("live group handle");
-        gr.kind_flags |= unit.kind_flags as i32;
+        gr.kind_flags |= unit.kind_flags;
         *gr.type_counts.entry(unit.unit_type).or_insert(0) += 1;
         gr.needs_sort |= matches!(mode, Append::Selection { sort: true });
         if matches!(mode, Append::Active) {
@@ -1218,7 +1218,7 @@ impl PlayerMutation for ClearMembers {
         if let Some(&next) = gr.units.first() {
             return Some(next);
         }
-        gr.kind_flags = 0;
+        gr.kind_flags = UnitKinds::NONE;
         gr.type_counts.clear();
         if self.selection {
             gr.needs_sort = false;
@@ -1357,11 +1357,11 @@ impl RemoveMember {
         true
     }
 
-    pub(super) fn remaining_flags(&self, world: &World, records: &impl GroupRecords) -> i32 {
+    pub(super) fn remaining_flags(&self, world: &World, records: &impl GroupRecords) -> UnitKinds {
         group_in(world, self.group)
             .units
             .iter()
-            .fold(0, |flags, &unit| flags | records.snapshot(unit).kind_flags as i32)
+            .fold(UnitKinds::NONE, |flags, &unit| flags | records.snapshot(unit).kind_flags)
     }
 
     pub(super) fn previous(&self, records: &impl GroupRecords) -> Option<GroupId> {
@@ -1371,7 +1371,7 @@ impl RemoveMember {
             None
         }
     }
-    pub(super) fn publish_flags(&self, world: &mut World, flags: i32) {
+    pub(super) fn publish_flags(&self, world: &mut World, flags: UnitKinds) {
         live_group(world, self.group).kind_flags = flags;
     }
 
@@ -1926,7 +1926,7 @@ impl PlayerMutation for GroupSetup<'_> {
                 formations::replace_group_in(world, group, source);
                 let gr = world.groups_mut().get_mut(group).unwrap();
                 gr.type_counts = s.type_counts.iter().map(|&(k, v)| (k as i64, v as i64)).collect();
-                gr.kind_flags = s.kind_flags as i32;
+                gr.kind_flags = s.kind_flags;
                 gr.fields.mAction = s.action;
                 for &(id, p) in &s.destinations {
                     gr.destinations.insert(id, p);
@@ -1999,13 +1999,13 @@ pub fn find_unit_of_category(world: &World, g: GroupId, category: EEUnitCategory
     members(world, g).iter().copied().find(|&unit| member_category(world, unit) == Some(category))
 }
 
-/// `FindUnitWithFlags(flags)`: the first unit whose class has one of the kind flags (none unless the group has one).
-pub fn find_unit_with_flags(world: &World, g: GroupId, flags: u32) -> Option<UnitHandle> {
+/// The first unit whose class is one of `kinds` (none unless the group's own kinds have one).
+pub fn first_of_kinds(world: &World, g: GroupId, kinds: UnitKinds) -> Option<UnitHandle> {
     let group = group_in(world, g);
-    if group.kind_flags as u32 & flags == 0 {
+    if !group.kind_flags.has_any(kinds) {
         return None;
     }
-    group.units.iter().copied().find(|&u| (world.snapshot(u).kind_flags as i32 as u32 & flags) != 0)
+    group.units.iter().copied().find(|&u| world.snapshot(u).kind_flags.has_any(kinds))
 }
 
 /// `CountUnitsOfKind(category)`.
@@ -3650,7 +3650,7 @@ pub struct SavedGroup {
     pub formation_kind: u32,
     pub formation: FormationState,
     pub type_counts: Vec<(i32, i32)>,
-    pub kind_flags: i32,
+    pub kind_flags: UnitKinds,
     pub action: i32,
     pub destinations: Vec<(u32, [f32; 3])>,
     pub u48: Vec<[f32; 3]>,
@@ -3667,7 +3667,7 @@ impl Default for SavedGroup {
             formation_kind: KEEP_FORMATION,
             formation: FormationState { b5c: true, ..Default::default() },
             type_counts: Vec::new(),
-            kind_flags: 0,
+            kind_flags: UnitKinds::NONE,
             action: 0,
             destinations: Vec::new(),
             u48: Vec::new(),
@@ -3710,7 +3710,7 @@ struct ActiveSave {
     formation_kind: u32,
     formation: Option<FormationState>,
     counts: Vec<(i64, i64)>,
-    kind_flags: i32,
+    kind_flags: UnitKinds,
     fields: EeUnitsActiveGroupFields,
     u48: Vec<[f32; 3]>,
     u58: Vec<[f32; 3]>,
@@ -3779,7 +3779,7 @@ impl ActiveSave {
             file.write_long(v as i32);
         }
         let f = self.fields;
-        file.write_long(self.kind_flags);
+        file.write_long(self.kind_flags.bits() as i32);
         file.write_long(f.mAction);
         let destinations = self.destinations;
         file.write_ulong(destinations.len() as u32);
@@ -3865,7 +3865,9 @@ pub fn load_active<F: SaveIo + SavedPaths + ?Sized>(file: &mut F, g: &mut SavedG
         i += 1;
     }
     if result == OK {
-        result = file.read_long(&mut g.kind_flags);
+        let mut kinds = 0;
+        result = file.read_long(&mut kinds);
+        g.kind_flags = UnitKinds::from_bits(kinds as u32);
     }
     if result == OK {
         result = file.read_long(&mut g.action);

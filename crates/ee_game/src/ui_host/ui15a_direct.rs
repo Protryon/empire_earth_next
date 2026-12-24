@@ -20,6 +20,7 @@ use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::until_nul;
 use ee_sim::ids::UnitHandle;
+use ee_sim::unit_ids::UnitKinds;
 use ee_sim::units::player_civ::EeGameCivFields;
 
 use crate::commands::game_actions::ActionKind;
@@ -803,7 +804,7 @@ pub(crate) fn cur_t_place(
     *aim.0 = [p.x, p.y, p.z];
 }
 
-pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn cur_can_gather(ctx: &CursorRead, kinds: UnitKinds, sim_world: &ee_sim::World) -> bool {
     let Some(group) = ctx.group else {
         return false;
     };
@@ -812,7 +813,7 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
         r::UnitKey::of(target),
         |world, unit| {
             let tile = (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY));
-            let worker = ee_sim::units::group_obj::find_unit_with_flags(world, group, flags);
+            let worker = ee_sim::units::group_obj::first_of_kinds(world, group, kinds);
             Some(ee_sim::units::eu_body::gather_class_in(world, (worker, target), tile, (false, false)).is_some())
         },
         sim_world,

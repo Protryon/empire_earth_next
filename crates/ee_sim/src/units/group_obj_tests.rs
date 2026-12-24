@@ -13,7 +13,7 @@ use crate::astar::{
 };
 use crate::ids::GroupId;
 use crate::ids::{GoalId, HerdHandle, PathRequestId, PlayerHandle, PlayerKey, TownHandle, UnitHandle, UnitHandleKey};
-use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::unit_ids::{Domains, EEUnitCategory, UnitKinds};
 use crate::units::player_body::RepairRecords;
 use crate::units::player_lists::{EeUnitsPlayerLists, HeldUnits, ListOp};
 use crate::units::save_prim::{Primitive, SaveIo};
@@ -123,7 +123,7 @@ impl World {
     fn path_refs(&self, path: PathRequestId) -> u32 {
         self.inspect(|world, _| request::get_in(world, path).map_or(0, request::PathRequest::references))
     }
-    fn unit(&mut self, handle: u64, id: u32, unit_type: i64, kind_flags: i64) -> u64 {
+    fn unit(&mut self, handle: u64, id: u32, unit_type: i64, kinds: u32) -> u64 {
         self.units.insert(
             handle,
             GroupUnit {
@@ -138,7 +138,7 @@ impl World {
                 complex: UnitHandle::from_u64(handle),
                 class: crate::ids::UnitClassHandle::from_u64(0x100 + unit_type as u64),
                 unit_type,
-                kind_flags,
+                kind_flags: UnitKinds::from_bits(kinds),
                 category: Some(EEUnitCategory::kUnitCategoryResource),
                 stats: Some(crate::ids::StatsHandle::fixture(0x200 + unit_type as usize)),
                 max_hit_points: 10,
@@ -628,7 +628,7 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
         w.arena.clone().edit(|sim_world| add(&mut w, g, UnitHandle::from_u64(c).unwrap(), sim_world));
         // only the first add posts (the group's first unit)
         assert_eq!(w.log, vec!["post saved 4"]);
-        assert_eq!(w.inspect(|world, _| kind_flags_of(world, g)), 0b111);
+        assert_eq!(w.inspect(|world, _| kind_flags_of(world, g)), UnitKinds::from_bits(0b111));
         assert_eq!(w.inspect(|world, _| type_counts(world, g)), vec![(7, 2), (9, 1)]);
         assert_eq!((w.refs(a), w.refs(b), w.refs(c)), (1, 1, 1));
         // a dead unit is not taken
@@ -638,11 +638,15 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
         assert_eq!(w.inspect(|world, _| len(world, g)), 3);
         // removing the last of a type recomputes the flags; the first unit's removal posts first
         w.arena.clone().edit(|sim_world| remove_unit(&mut w, g, UnitHandle::from_u64(c).unwrap(), sim_world));
-        assert_eq!(w.inspect(|world, _| kind_flags_of(world, g)), 0b011);
+        assert_eq!(w.inspect(|world, _| kind_flags_of(world, g)), UnitKinds::from_bits(0b011));
         assert_eq!(w.inspect(|world, _| type_counts(world, g)), vec![(7, 2)]);
         w.arena.clone().edit(|sim_world| remove_unit(&mut w, g, UnitHandle::from_u64(a).unwrap(), sim_world));
         assert_eq!(w.log.last().unwrap(), "post saved 4");
-        assert_eq!(w.inspect(|world, _| kind_flags_of(world, g)), 0b011, "a type still counted keeps the flags");
+        assert_eq!(
+            w.inspect(|world, _| kind_flags_of(world, g)),
+            UnitKinds::from_bits(0b011),
+            "a type still counted keeps the flags"
+        );
         assert_eq!(w.inspect(|world, _| units(world, g)), UnitHandle::known([b]));
         // validate drops a unit given away and posts again when the first went
         w.u(b).player = PlayerHandle::from_u64(OTHER_PLAYER);
@@ -1422,7 +1426,7 @@ fn active_groups_save_load_and_restore() {
         let s = &lists[0][0];
         assert_eq!(s.units, vec![(1, true), (2, false)]);
         assert_eq!(s.type_counts, vec![(7, 1), (9, 1)]);
-        assert_eq!((s.kind_flags, s.action), (0b11, 77));
+        assert_eq!((s.kind_flags.bits(), s.action), (0b11, 77));
         assert_eq!(s.destinations, vec![(2, [4.0, 5.0, 6.0])]);
         assert_eq!(s.values[0], 2.5);
         assert_eq!(s.flags, [false, true, false, false]);
@@ -2594,7 +2598,7 @@ fn member_addition_retains_the_unit_in_the_groups_world() {
     let (id, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
     let count = world.units().holders(id).unwrap();
     let group = world.groups_mut().alloc(Group { kind: GroupKind::Selected, ..Default::default() });
-    let member = GroupUnit { unit_type: 17, kind_flags: 4, ..Default::default() };
+    let member = GroupUnit { unit_type: 17, kind_flags: UnitKinds::PRIEST, ..Default::default() };
     super::step::UnitStep::new(&mut world, handle, false).append_member(
         group,
         &member,
@@ -2602,7 +2606,7 @@ fn member_addition_retains_the_unit_in_the_groups_world() {
     );
     let selection = world.groups().get(group).unwrap();
     assert_eq!(selection.units, [handle]);
-    assert_eq!(selection.kind_flags, 4);
+    assert_eq!(selection.kind_flags, UnitKinds::PRIEST);
     assert_eq!(selection.type_counts.get(&17), Some(&1));
     assert!(selection.needs_sort);
     assert_eq!(world.units().holders(id), Some(count + 1));
@@ -2649,7 +2653,7 @@ fn clearing_a_group_observes_members_appended_by_a_release_callback() {
     assert_eq!((w.refs(a), w.refs(b)), (0, 0));
     assert!(w.inspect(|world, _| units(world, g)).is_empty());
     assert!(w.inspect(|world, _| type_counts(world, g)).is_empty());
-    assert_eq!(w.inspect(|world, _| kind_flags_of(world, g)), 0);
+    assert_eq!(w.inspect(|world, _| kind_flags_of(world, g)), UnitKinds::NONE);
     w.arena.clone().edit(|sim_world| dereference(&mut w, g, sim_world));
 }
 
@@ -2894,7 +2898,7 @@ fn removing_the_last_of_a_type_includes_members_added_by_the_release() {
     w.inspect(|world, _| {
         assert_eq!(members(world, g), UnitHandle::known([added]));
         assert_eq!(type_counts(world, g), [(9, 1)]);
-        assert_eq!(kind_flags_of(world, g), 4);
+        assert_eq!(kind_flags_of(world, g), UnitKinds::from_bits(4));
     });
     assert_eq!((w.refs(old), w.refs(added)), (0, 1));
 }

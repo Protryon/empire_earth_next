@@ -1138,8 +1138,8 @@ impl<'t> GroupView<'t> {
     pub fn id(&self) -> GroupId {
         self.id
     }
-    pub fn kind_flags(&self) -> i32 {
-        self.token.inspect(|w| w.groups().get(self.id).map(|g| g.kind_flags)).unwrap_or(0)
+    pub fn kind_flags(&self) -> crate::unit_ids::UnitKinds {
+        self.token.inspect(|w| w.groups().get(self.id).map(|g| g.kind_flags)).unwrap_or_default()
     }
     pub fn unit_type_count(&self, unit_type: i32) -> i32 {
         self.token.inspect(|w| w.groups().get(self.id)?.type_counts.get(&i64::from(unit_type)).copied()).unwrap_or(0)

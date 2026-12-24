@@ -13,7 +13,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::unit_ids::{Domains, EEUnitCategory, UnitKinds};
 use ee_data::generated::specs_gen::records::EEUnitClassRecord;
 
 pub use crate::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -58,26 +58,6 @@ const TERRAIN_SNOW: usize = 5;
 const TERRAIN_CLIFF: usize = 9;
 const TERRAIN_SHALLOW_WATER: usize = 10;
 const TERRAIN_SPACE: usize = 12;
-
-const UNIT_KIND_CITIZEN: i32 = 1;
-const UNIT_KIND_MILITARY: i32 = 2;
-const UNIT_KIND_PRIEST: i32 = 4;
-const UNIT_KIND_RESOURCE: i32 = 8;
-const UNIT_KIND_BUILDING: i32 = 0x10;
-const UNIT_KIND_BUILDING_PRIEST: i32 = 0x14;
-const UNIT_KIND_PATH_POINT: i32 = 0x20;
-const UNIT_KIND_NAVAL_CITIZEN: i32 = 0x40;
-const UNIT_KIND_HELICOPTER_TRANSPORT: i32 = 0x80;
-const UNIT_KIND_LAND_TRANSPORT: i32 = 0x100;
-const UNIT_KIND_NAVAL_TRANSPORT: i32 = 0x200;
-const UNIT_KIND_CAN_ENTER_AIR_TRANSPORTS: i32 = 0x400;
-const UNIT_KIND_CAN_ENTER_LAND_TRANSPORTS: i32 = 0x800;
-const UNIT_KIND_CAN_ENTER_SEA_TRANSPORTS: i32 = 0x1000;
-const UNIT_KIND_CAN_ENTER_FORTRESSES: i32 = 0x2000;
-const UNIT_KIND_FORTRESS: i32 = 0x4000;
-const UNIT_KIND_LONG_RANGE_MILITARY: i32 = 0x8002;
-const UNIT_KIND_SPACE_TRANSPORT: i32 = 0x10000;
-const UNIT_KIND_CAN_ENTER_SPACE_TRANSPORTS: i32 = 0x20000;
 
 /// the command that makes a class change behaviour, and the patrol command
 const COMMAND_BEHAVIOR: u32 = 0x1d;
@@ -491,18 +471,18 @@ fn domains(cat: EEUnitCategory, ty: u32, is_tower: bool) -> Domains {
 }
 
 /// The kind flags: the category's kind, then the transports the class may enter.
-fn kind_flags(f: &EeUnitsUnitClassFields) -> i32 {
+fn kind_flags(f: &EeUnitsUnitClassFields) -> UnitKinds {
     let ty = f.mUnitType;
     let mut k = match f.mCategory {
         EEUnitCategory::kUnitCategoryAmbient => {
             if ty == UNIT_TYPE_PATH_POINT {
-                UNIT_KIND_PATH_POINT
+                UnitKinds::PATH_POINT
             } else {
-                0
+                UnitKinds::NONE
             }
         }
-        EEUnitCategory::kUnitCategoryLandCitizen => UNIT_KIND_CITIZEN,
-        EEUnitCategory::kUnitCategoryNavalCitizen => UNIT_KIND_NAVAL_CITIZEN,
+        EEUnitCategory::kUnitCategoryLandCitizen => UnitKinds::CITIZEN,
+        EEUnitCategory::kUnitCategoryNavalCitizen => UnitKinds::NAVAL_CITIZEN,
         EEUnitCategory::kUnitCategoryBuilding
         | EEUnitCategory::kUnitCategoryBuilding19
         | EEUnitCategory::kUnitCategoryNavalBuilding
@@ -518,9 +498,9 @@ fn kind_flags(f: &EeUnitsUnitClassFields) -> i32 {
                 || ty == UNIT_TYPE_AIRPORT
                 || ty == UNIT_TYPE_PILLBOX
             {
-                UNIT_KIND_MILITARY
+                UnitKinds::MILITARY
             } else {
-                UNIT_KIND_BUILDING
+                UnitKinds::BUILDING
             }
         }
         EEUnitCategory::kUnitCategoryAirplane
@@ -534,43 +514,43 @@ fn kind_flags(f: &EeUnitsUnitClassFields) -> i32 {
         | EEUnitCategory::kUnitCategorySpaceship
         | EEUnitCategory::kUnitCategoryPlanetSpaceship => {
             if f.mRange > f.mLineOfSight {
-                UNIT_KIND_LONG_RANGE_MILITARY
+                UnitKinds::LONG_RANGE | UnitKinds::MILITARY
             } else {
-                UNIT_KIND_MILITARY
+                UnitKinds::MILITARY
             }
         }
         EEUnitCategory::kUnitCategoryLandPriest
         | EEUnitCategory::kUnitCategoryNavalPriest
         | EEUnitCategory::kUnitCategoryHelicopterPriest => {
             if ty == UNIT_TYPE_PROPHET {
-                UNIT_KIND_MILITARY
+                UnitKinds::MILITARY
             } else {
-                UNIT_KIND_PRIEST
+                UnitKinds::PRIEST
             }
         }
-        EEUnitCategory::kUnitCategoryBuildingPriest => UNIT_KIND_BUILDING_PRIEST,
-        EEUnitCategory::kUnitCategoryLandTransport => UNIT_KIND_LAND_TRANSPORT,
-        EEUnitCategory::kUnitCategoryFortress => UNIT_KIND_FORTRESS,
-        EEUnitCategory::kUnitCategoryHelicopterTransport => UNIT_KIND_HELICOPTER_TRANSPORT,
-        EEUnitCategory::kUnitCategoryNavalTransport => UNIT_KIND_NAVAL_TRANSPORT,
-        EEUnitCategory::kUnitCategorySpaceTransport => UNIT_KIND_SPACE_TRANSPORT,
-        EEUnitCategory::kUnitCategoryResource => UNIT_KIND_RESOURCE,
-        _ => 0,
+        EEUnitCategory::kUnitCategoryBuildingPriest => UnitKinds::BUILDING | UnitKinds::PRIEST,
+        EEUnitCategory::kUnitCategoryLandTransport => UnitKinds::LAND_TRANSPORT,
+        EEUnitCategory::kUnitCategoryFortress => UnitKinds::FORTRESS,
+        EEUnitCategory::kUnitCategoryHelicopterTransport => UnitKinds::HELICOPTER_TRANSPORT,
+        EEUnitCategory::kUnitCategoryNavalTransport => UnitKinds::NAVAL_TRANSPORT,
+        EEUnitCategory::kUnitCategorySpaceTransport => UnitKinds::SPACE_TRANSPORT,
+        EEUnitCategory::kUnitCategoryResource => UnitKinds::RESOURCE,
+        _ => UnitKinds::NONE,
     };
     if f.mCanEnterAirTransports {
-        k |= UNIT_KIND_CAN_ENTER_AIR_TRANSPORTS;
+        k |= UnitKinds::CAN_ENTER_AIR_TRANSPORTS;
     }
     if f.mCanEnterLandTransports {
-        k |= UNIT_KIND_CAN_ENTER_LAND_TRANSPORTS;
+        k |= UnitKinds::CAN_ENTER_LAND_TRANSPORTS;
     }
     if f.mCanEnterSeaTransports {
-        k |= UNIT_KIND_CAN_ENTER_SEA_TRANSPORTS;
+        k |= UnitKinds::CAN_ENTER_SEA_TRANSPORTS;
     }
     if f.mCanEnterFortresses {
-        k |= UNIT_KIND_CAN_ENTER_FORTRESSES;
+        k |= UnitKinds::CAN_ENTER_FORTRESSES;
     }
     if f.mCanEnterSpaceTransports {
-        k |= UNIT_KIND_CAN_ENTER_SPACE_TRANSPORTS;
+        k |= UnitKinds::CAN_ENTER_SPACE_TRANSPORTS;
     }
     k
 }

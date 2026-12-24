@@ -23,6 +23,7 @@ use crate::ui_runtime::ui_objects::ManagerKey;
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind, SlotField};
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SoundObjectHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use ee_sim::tech::calamity_class::TargetKind;
+use ee_sim::unit_ids::UnitKinds;
 
 /// A borrow of the caller's bytes, including any embedded NULs.
 #[derive(Clone, Copy)]
@@ -189,6 +190,14 @@ impl ShimArg for PointerShape {}
 impl ShimRet for PointerShape {
     fn from_fake(v: i64) -> Self {
         Self::from_slot(v as u32).unwrap()
+    }
+}
+#[cfg(test)]
+impl ShimArg for UnitKinds {}
+#[cfg(test)]
+impl ShimRet for UnitKinds {
+    fn from_fake(v: i64) -> Self {
+        Self::from_bits(v as u32)
     }
 }
 #[cfg(test)]
@@ -1750,11 +1759,11 @@ shims! {
     @sim_world: &ee_sim::World; fn cur_t_tile_x(ctx: &CursorRead) -> i32 = ui14a_direct::cur_t_tile_x;
     @sim_world: &ee_sim::World; fn cur_t_tile_y(ctx: &CursorRead) -> i32 = ui14a_direct::cur_t_tile_y;
     @sim_world: &ee_sim::World; fn cur_t_tile_height(ctx: &CursorRead) -> f32 = ui14a_direct::cur_t_tile_height;
-    @sim_world: &ee_sim::World; fn cur_can_gather(ctx: &CursorRead, flags: u32) -> bool = ui15a_direct::cur_can_gather;
+    @sim_world: &ee_sim::World; fn cur_can_gather(ctx: &CursorRead, kinds: UnitKinds) -> bool = ui15a_direct::cur_can_gather;
     fn cur_set_shielded(shielded: bool) = obj_direct::cur_set_shielded;
     @sim_world: &mut ee_sim::World; fn cur_convert(ctx: &CursorRead, index: u32) -> bool = ui15a_direct::cur_convert;
     fn cur_shielded() -> bool = obj_direct::cur_shielded;
-    @sim_world: &ee_sim::World; fn cur_flags(ctx: &CursorRead) -> i32 = uit_direct::cur_flags;
+    @sim_world: &ee_sim::World; fn cur_flags(ctx: &CursorRead) -> UnitKinds = uit_direct::cur_flags;
     fn cur_in_view() -> bool = obj_direct::cur_in_view;
     @sim_world: &mut ee_sim::World; fn cur_release(ctx: &CursorRead) = obj_direct::cur_release;
     @sim_world: &ee_sim::World; fn cur_seen(ctx: &CursorRead) -> bool = ui15a_direct::cur_seen;

@@ -146,6 +146,7 @@ fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::unit_ids::UnitKinds;
     use crate::units::group_obj as go;
     use crate::{
         formations::units::formation_fields_in,
@@ -217,7 +218,7 @@ mod tests {
         let other = PlayerId::new(2).unwrap();
         let mut class = UnitClass::new();
         class.fields.mUnitType = 2;
-        class.fields.mKindFlags = 4;
+        class.fields.mKindFlags = UnitKinds::PRIEST;
         world.unit_classes_mut().insert(ClassId::new(2), class);
         for owner in [seat, other] {
             world.set_player(owner, Box::new(Player::new()));
@@ -255,7 +256,7 @@ mod tests {
             assert_eq!(group.units, crate::ids::UnitHandle::known(handles));
             assert_eq!(group.saved_group, HotKeyLink::Group(slots.hot_keys[19].unwrap()));
             assert_eq!(group.type_counts[&2], 3);
-            assert_eq!(group.kind_flags, 4);
+            assert_eq!(group.kind_flags, UnitKinds::PRIEST);
             assert!(group.needs_sort);
             assert_eq!(formation_fields_in(&world, group.formation).mType, kind);
         }

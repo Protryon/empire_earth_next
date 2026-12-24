@@ -331,10 +331,11 @@ pub(crate) fn mf_info_duration(rec: &FormCallHead) -> i64 {
 }
 
 use crate::hud::hud_direct::EeScreensCursorRead as CursorRead;
+use ee_sim::unit_ids::UnitKinds;
 
-/// `(int32_t)CR(ctx)->mGroup->mKindFlags` (the selected group's).
-pub(crate) fn cur_flags(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
-    ctx.group.and_then(|group| sim_world.groups().get(group)).map_or(0, |group| group.kind_flags)
+/// The kinds of the selected group.
+pub(crate) fn cur_flags(ctx: &CursorRead, sim_world: &ee_sim::World) -> UnitKinds {
+    ctx.group.and_then(|group| sim_world.groups().get(group)).map_or(UnitKinds::NONE, |group| group.kind_flags)
 }
 /// `CR(ctx)->mTarget->mComplexUnit->mIsDisabled`.
 pub(crate) fn cur_t_disabled(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
