@@ -100,7 +100,7 @@ pub fn farm_unit(world: &World, unit: Option<UnitView<'_>>) -> EeGfxFarmUnit {
     let c = complex(world, Some(unit));
     let size = unit.class_in(world).expect("a unit's class").unit_class().fields.tile_size;
     let variant = c.complex_fields().cloaked;
-    EeGfxFarmUnit { tile: unit.rts_fields().tile_xy, tile_size: size, built: c.is_built(), cloaked: variant as i32 }
+    EeGfxFarmUnit { tile: unit.rts_fields().tile_xy, tile_size: size, built: c.is_built(), variant: variant as i32 }
 }
 
 /// `mUnit->mUnitClass->mSelectionSize`

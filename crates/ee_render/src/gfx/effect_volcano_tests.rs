@@ -143,7 +143,7 @@ fn the_queue_stores_the_mesh_once_its_texture_can_be_read_and_again_after_a_repa
     let _ = run(EffectOp::SetUp, &mut r, &mut h, &mut x);
     h.calls.clear();
     assert_eq!(run(EffectOp::Queue, &mut r, &mut h, &mut x), Err(Stop::Unseen));
-    assert!(h.calls.is_empty() && x.calls.is_empty() && own!(r, Volcano).model.is_null());
+    assert!(h.calls.is_empty() && x.calls.is_empty() && own!(r, Volcano).model.is_none());
     h.loading = false;
     for _ in 0..2 {
         assert_eq!(run(EffectOp::Queue, &mut r, &mut h, &mut x), Ok(()));

@@ -125,7 +125,7 @@ fn snow_model(x: &mut DrawList) -> EeGfxModel {
 /// copied for the frame's draw and the storm queued in the water's queue.
 fn queue<H: WeatherHost>(r: &mut EffectOf<'_, EeGfxEffectStorm>, h: &mut H, x: &mut DrawList) -> OpResult {
     h.base_queue(r.base)?;
-    if r.own.model.is_null() {
+    if r.own.model.is_none() {
         r.own.model = if r.base.kind == GraphicKind::RAIN { rain_model(x) } else { snow_model(x) };
     }
     let d: &mut EeGfxStormDraws = r.own.draws.get_or_insert_with(Box::default);

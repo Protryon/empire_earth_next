@@ -50,7 +50,7 @@ pub struct EeGfxEffectQuake {
 impl Default for EeGfxEffectQuake {
     fn default() -> EeGfxEffectQuake {
         EeGfxEffectQuake {
-            model: EeGfxModel::NULL,
+            model: EeGfxModel::None,
             distance: 0.0,
             speed: 0.0,
             length: 0.0,
@@ -183,7 +183,7 @@ pub fn quake<H: QuakeHost>(
         // 0x4ecf53: the model on first use, its rows reshaped over the ground up to the front
         EffectOp::Queue => {
             h.base_queue(r.base)?;
-            if r.own.model.is_null() {
+            if r.own.model.is_none() {
                 if !h.media_loaded() {
                     return Err(Stop::Unseen);
                 }

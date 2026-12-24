@@ -31,17 +31,15 @@ pub const EE_GFX_SPRITE_BLENDED: u32 = 2;
 
 /// A model to draw: none, a loaded one (a node of the model cache: the units' and effects' models, R4.5b step 6) or
 /// one built in Rust (the procedural models: R4.5b step 3, `renderer::built_models`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EeGfxModel {
+    #[default]
     None,
     Loaded(ModelHandle),
     Built(BuiltModelId),
 }
 
 impl EeGfxModel {
-    /// No model.
-    pub const NULL: EeGfxModel = EeGfxModel::None;
-
     /// A model built in Rust, none for none.
     pub fn built(model: Option<BuiltModelId>) -> EeGfxModel {
         model.map_or(EeGfxModel::None, EeGfxModel::Built)
@@ -53,7 +51,7 @@ impl EeGfxModel {
     }
 
     /// Whether this is no model.
-    pub fn is_null(self) -> bool {
+    pub fn is_none(self) -> bool {
         self == EeGfxModel::None
     }
 
@@ -61,12 +59,6 @@ impl EeGfxModel {
     #[cfg(test)]
     pub fn test_loaded(n: u32) -> EeGfxModel {
         EeGfxModel::Loaded(ModelHandle::new(n, std::num::NonZeroU32::MIN))
-    }
-}
-
-impl Default for EeGfxModel {
-    fn default() -> EeGfxModel {
-        EeGfxModel::NULL
     }
 }
 
@@ -248,7 +240,7 @@ impl LogRaster {
             state,
             camera: crate::renderer::scene_state::SceneCamera { transformation: self.camera, yaw: 0.25, pitch: 0.0 },
             camera_inverse: GeTransformation::IDENTITY,
-            standing_plane: EeGfxModel::NULL,
+            standing_plane: EeGfxModel::None,
             lighting: EeGfxLightingInputs::default(),
             fog: FogAnswer::Fixed(self.fog_value),
             screen: ScreenAnswer::Scaled(10.0),

@@ -80,7 +80,7 @@ impl Default for EeGfxEffectVolcano {
             time: 0,
             grown: false,
             done: false,
-            model: EeGfxModel::NULL,
+            model: EeGfxModel::None,
             mesh: None,
         }
     }
@@ -115,7 +115,7 @@ fn store<H: VolcanoHost>(v: &mut EeGfxEffectVolcano, h: &mut H, x: &mut DrawList
     }
     let shape = mesh.due.take().expect("the mesh is due");
     let (polygons, vertices) = (shape.triangles.len() as u32, shape.vertices.len() as u32);
-    if !v.model.is_null() {
+    if !v.model.is_none() {
         x.model_dereference(v.model);
     }
     let model = x.create_model(ModelCounts { polygons, vertices }, "volcano model", 1);

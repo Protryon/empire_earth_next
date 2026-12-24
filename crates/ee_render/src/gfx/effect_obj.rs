@@ -444,11 +444,11 @@ fn destroy(e: EffectRef<'_>, fx: &mut Effect, mut system: Option<&mut System>, s
         farm.end(fx.head.unit.handle(), sim_world);
     }
     let models = match &fx.record.own {
-        EffectState::Storm(storm) => [storm.model, EeGfxModel::NULL],
+        EffectState::Storm(storm) => [storm.model, EeGfxModel::None],
         EffectState::Farm(farm) => [farm.ground, farm.crops],
-        EffectState::Quake(quake) => [quake.model, EeGfxModel::NULL],
-        EffectState::Volcano(volcano) => [volcano.model, EeGfxModel::NULL],
-        _ => [EeGfxModel::NULL; 2],
+        EffectState::Quake(quake) => [quake.model, EeGfxModel::None],
+        EffectState::Volcano(volcano) => [volcano.model, EeGfxModel::None],
+        _ => [EeGfxModel::None; 2],
     };
     fx.head.graphic_object = None;
     fx.head.unit_model = None;

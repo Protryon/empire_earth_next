@@ -88,7 +88,7 @@ pub fn create_shadow_model(x: &mut DrawList) -> EeGfxModel {
 /// `ReleaseShadowModel` (0x512513).
 pub fn release_shadow_model(x: &mut DrawList) {
     let model = x.media(|m| ro_media::model(m.shadow_model.take()));
-    if !model.is_null() {
+    if !model.is_none() {
         x.model_dereference(model);
     }
 }

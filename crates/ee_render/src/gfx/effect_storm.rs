@@ -78,7 +78,7 @@ impl Default for EeGfxEffectStorm {
             count: 0,
             loaded: 0,
             rumble_delay: 0.0,
-            model: crate::gfx::raster::EeGfxModel::NULL,
+            model: crate::gfx::raster::EeGfxModel::None,
             sounds: [0; 3],
             draws: None,
         }

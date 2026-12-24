@@ -381,7 +381,7 @@ fn decals_lie_level_or_hide_and_save() {
     let size = 1.0 + check.generate() * (3.0 - 1.0);
     let rot = check.generate() * 6.2831855;
     let a = *own!(r, Decal);
-    assert_eq!((a.size, a.rotation, a.hidden, a.age, a.kind, a.on_slope), (size, rot, 0.0, 0.0, 2, 0));
+    assert_eq!((a.size, a.rotation, a.hidden, a.age, a.kind, a.on_slope), (size, rot, 0.0, 0.0, 2, false));
     assert_eq!(a.corners[2], Ge3DPoint { x: 10.0 + size * 0.5, y: 10.0 + size * 0.5, z: 0.5 });
     assert_eq!(a.transformation.m[0][3], 10.0);
     // off the map: hidden, expired, no turn drawn

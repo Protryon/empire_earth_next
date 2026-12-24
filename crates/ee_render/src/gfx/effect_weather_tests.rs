@@ -128,7 +128,7 @@ fn the_set_up_reads_the_settings_and_the_queue_builds_the_raindrop_once() {
     let s = own!(r, Storm).clone();
     assert_eq!((s.fall_speed, s.spawn_height, s.density, s.duration), (2.0, 8.0, 1.0, 1000));
     assert_eq!(s.sounds, [11, 12, 13]);
-    assert!(s.model.is_null() && x.calls.is_empty(), "the simulation builds no model");
+    assert!(s.model.is_none() && x.calls.is_empty(), "the simulation builds no model");
     assert_eq!(r.base.bounding_radius, 1.5);
     assert_eq!(h.calls, vec!["move"]);
     assert_eq!(call(EffectOp::Queue, &mut r, &facts(), &mut h, &mut x), Ok(()));

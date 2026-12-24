@@ -270,7 +270,7 @@ fn the_kept_objects_members_and_records() {
     let graphics = w.session.graphics.active();
     let media = GraphicMedia::of(graphics.lookup(w.graphic).unwrap()).unwrap();
     let loaded = media.loaded().take();
-    assert_eq!((a.orbital_count(), a.orbital_model(0)), (1, EeGfxModel::NULL));
+    assert_eq!((a.orbital_count(), a.orbital_model(0)), (1, EeGfxModel::None));
     *media.loaded() = loaded;
     let graphic = Gobj::of(graphics, w.graphic).unwrap();
     let (catalog, models) = (graphic.row().catalog(), graphic.row().models().unwrap());

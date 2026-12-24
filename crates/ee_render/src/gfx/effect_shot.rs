@@ -246,7 +246,7 @@ pub(crate) fn draw(
     let mut glow_t = t;
     let ball = r.base.kind == GraphicKind::PULSE_CANNON_BALL;
     let model = pictures.model();
-    let glow = if ball { pictures.model_at(1) } else { crate::gfx::raster::EeGfxModel::NULL };
+    let glow = if ball { pictures.model_at(1) } else { crate::gfx::raster::EeGfxModel::None };
     let scale = g.size;
     x.look(Look::ADDED, g);
     if ball || !g.flag1 {

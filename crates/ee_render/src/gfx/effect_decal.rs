@@ -172,8 +172,8 @@ pub(crate) fn draw_particle(r: Shown<'_, ParticleState>, g: &EeGfxGraphicFacts, 
 pub struct EeGfxEffectAmbient {
     /// `kind`: the graphic effect's int param 1 (saved)
     pub kind: u32,
-    /// `mOnSlope`: 1 when the corners are not level (saved)
-    pub on_slope: u32,
+    /// the corners are not level (saved)
+    pub on_slope: bool,
     /// `center` (saved)
     pub center: Ge3DPoint,
     /// `mCorners`: on the terrain (saved)
@@ -196,7 +196,7 @@ impl Default for EeGfxEffectAmbient {
     fn default() -> EeGfxEffectAmbient {
         EeGfxEffectAmbient {
             kind: 0,
-            on_slope: 0,
+            on_slope: false,
             center: Ge3DPoint::default(),
             corners: [Ge3DPoint::default(); 4],
             transformation: identity(),
@@ -269,10 +269,10 @@ pub fn ambient_new<G: ParticleGround>(
         a.age = 1.0;
     } else {
         if level {
-            a.on_slope = 0;
+            a.on_slope = false;
             a.rotation = if n.flag1 { rng.random() * 6.2831855 } else { 0.0 };
         } else {
-            a.on_slope = 1;
+            a.on_slope = true;
             a.rotation = 0.0;
         }
         a.transformation.m[0][3] = at.x;
@@ -302,14 +302,14 @@ pub fn load_ambient<F: FileIo>(r: &mut EffectOf<'_, EeGfxEffectAmbient>, f: &mut
         a.kind = f.read_i32()? as u32;
         a.rotation = f.read_f32()?;
         a.size = f.read_f32()?;
-        a.on_slope = f.read_i32()? as u32;
+        a.on_slope = f.read_i32()? != 0;
         for corner in &mut a.corners {
             *corner = load_point(f)?;
         }
         Ok(())
     };
     let result = read();
-    a.hidden = if a.on_slope != 0 { 1.0 } else { 0.0 };
+    a.hidden = if a.on_slope { 1.0 } else { 0.0 };
     result
 }
 
