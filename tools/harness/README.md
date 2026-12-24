@@ -186,7 +186,7 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   While staged, the line also gives the host or joiner's acknowledged launch settings as `map_size`,
   `map_type` (the entry's place in the list), `resources`, `unit_limit`, `epoch_end`, `variant` (one-based) and
   `wonders`.
-- `--lost-client silent|leaves|kicked`: two more players join, and the joiner stops answering or leaves while the host
+- `--lost-client silent|leaves|kicked|desync`: two more players join, and the joiner stops answering or leaves while the host
   still waits for the last one, or the host kicks it from the staging room. The run records what the host and the third
   player see of the joiner's seat, and passes when both lose it and the three play on.
   With `--lost-in-play` all four play for 15 s before the joiner is lost: it stops answering (`silent`), its window is
@@ -194,6 +194,9 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   stand still for up to 200 s and must then run for `--play-seconds`: at least 10 PTs a second, and no pause over 5 s.
   The lost player must have become an observer, as a player removed from a running game does. `summary.json` has each
   end's longest standstill and when it saw the player removed (`stalls`).
+  `desync` (only with it): the joiner alone changes a unit, so the host removes it as out of sync. It must have the
+  message about that within 20 s, still have it 95 s after it changed the unit, and be no host then; OK takes it out of
+  the game.
 - `--lost-host leaves|exits`: three players, whose host leaves the running game after 15 s, by its window's close or by
   Exit game. Within 240 s one of the others must be the host and the other its client. They play `--play-seconds`
   without a pause of over 5 s, and then an order of the new client must run at both. With `--checksums` their ticks are

@@ -1130,6 +1130,27 @@ def lost_in_play(a, ends, player, lose):
     return out
 
 
+TOLD_WAIT = 20          # a player removed as out of sync must read of it within this time
+SILENCE = 95            # without that message it took the host for lost after 80 s, and made a game of its own
+
+
+def removed_player_stays_out(joiner, began, summary):
+    """The player removed as out of sync, told of it: past the time of a lost host it still has its message and is no
+    host, and OK takes it out of the game."""
+    fg = fixture_game
+    while time.monotonic() - began < SILENCE:
+        time.sleep(0.5)
+        joiner.check_alive()
+        form, seats = joiner.state()['form'], parse_seats(joiner.raw())
+        if form != fg.MESSAGE_BOX or seats and seats['server']:
+            raise RuntimeError(f'{time.monotonic() - began:.0f} s after it was removed the joiner has the form {form} '
+                               f'and the seats {seats}')
+    fg.click_widget(joiner, None, fg.MESSAGE_BOX, 'ok', 'read that it is out of sync')
+    st = joiner.wait(lambda s: s['form'] not in (fg.MESSAGE_BOX, GAME), 'out of the game', 60)
+    joiner.note(f'OUT of the game, at the form {st["form"]}')
+    summary['removed_player'] = st['form']
+
+
 def lost_client(a, host, joiner, third, late, summary):
     """The joiner and the third player connect, then the joiner answers nothing more or leaves, while the host still
     waits for the late one. Record what the host and the third player see of its seat. With a.lost_in_play the joiner is
@@ -1163,6 +1184,10 @@ def lost_client(a, host, joiner, third, late, summary):
             joiner.note(f'STOPPED {when}')
         elif a.lost_client in ('exits', 'resigns'):
             fixture_game.click_widget(joiner, None, fixture_game.MESSAGE_BOX, 'ok', f'leaves {when}')
+        elif a.lost_client == 'desync':
+            wound_joiner(joiner)
+            joiner.wait(lambda s: s['form'] == fixture_game.MESSAGE_BOX, 'the message that it is out of sync', TOLD_WAIT)
+            joiner.capture('told')
         else:
             close_window(joiner)
             joiner.note(f'CLOSED {when}')
@@ -1184,10 +1209,13 @@ def lost_client(a, host, joiner, third, late, summary):
                 time.sleep(5)       # the resignation is a message: it takes effect some ticks later
             fg.press(joiner, None, GAME, 'hud_options', (PAUSE,), 'the pause menu to leave')
             fg.press(joiner, None, PAUSE, 'exit_game', (fg.MESSAGE_BOX,), 'the question of Exit game')
+        began = time.monotonic()
         try:
             summary['stalls'] = lost_in_play(a, ends, player, lambda: lose_joiner('in the running game'))
             summary['final'] = {g.label: g.state()['telemetry'] for g in ends}
             host.capture('player-lost')
+            if a.lost_client == 'desync':
+                removed_player_stays_out(joiner, began, summary)
             if a.lost_client in ('exits', 'resigns'):
                 joiner.wait(lambda s: fixture_game.POST_GAME in s['stack'], 'the summary of the player who left', 30)
         finally:
@@ -1404,8 +1432,8 @@ def add_computers(host, joiner, count):
     host.capture('staging-computers')
 
 
-def wound_joiner(host, joiner):
-    """--desync-check: the joiner alone changes a unit of the host -> the ticks between which it did."""
+def wound_joiner(joiner):
+    """--desync-check and --lost-client desync: the joiner alone changes a unit of the host -> the ticks between which it did."""
     before = joiner.state()['telemetry']['ticks']
     fixture_cmd(joiner, f'wound {GAME} {WOUNDED_UNIT} {WOUNDED_TO}', 'wounded', 'a unit wounded at one end')
     time.sleep(3)
@@ -1490,7 +1518,7 @@ def play(a, ends, out, summary, name='play'):
     if wanted and any((summary['final'][g.label].get('game_ms') or 0) < wanted for g in ends):
         raise RuntimeError(f'{a.max_game_seconds} s of game time not reached in {a.play_seconds} s')
     if a.checksums:
-        wounded = wound_joiner(*ends) if a.desync_check else None
+        wounded = wound_joiner(ends[1]) if a.desync_check else None
         check_checksums(a, ends, summary, wounded)
 
 
@@ -1990,12 +2018,14 @@ def main():
     ap.add_argument('--leave-room', action='store_true',
                     help='no match: Leave Game and Dissolve Game ask first; answered with no and with yes, and the '
                          'question open when the player is kicked and when the host ends the game')
-    ap.add_argument('--lost-client', choices=('silent', 'leaves', 'exits', 'resigns', 'kicked'),
+    ap.add_argument('--lost-client', choices=('silent', 'leaves', 'exits', 'resigns', 'kicked', 'desync'),
                     help='two more players join, and the joiner stops answering or leaves while the host waits for '
-                         'the last, or is kicked before the launch (POSIX); exits and resigns need --lost-in-play')
+                         'the last, or is kicked before the launch (POSIX); exits, resigns and desync need '
+                         '--lost-in-play')
     ap.add_argument('--lost-in-play', action='store_true',
                     help='with --lost-client: the joiner is lost from the running game; it stops answering (silent), its '
-                         'window is closed (leaves), or it leaves by the pause menu, resigned before or not')
+                         'window is closed (leaves), it leaves by the pause menu, resigned before or not, or it alone '
+                         'changes a unit and is removed as out of sync (desync)')
     ap.add_argument('--lost-host', choices=('leaves', 'exits'),
                     help='a third player joins, and the host leaves the running game: its window is closed, or it uses '
                          'Exit game; one of the others must become the host of the game they play on (POSIX)')
@@ -2028,8 +2058,8 @@ def main():
         ap.error('--leave-room is a run of its own')
     if a.lost_client and (a.lobby_only or a.leave_launch or a.share_file or a.return_via_summary):
         ap.error('--lost-client is a run of its own')
-    if a.lost_in_play and a.lost_client in (None, 'kicked') or a.lost_client in ('exits', 'resigns') and not a.lost_in_play:
-        ap.error('--lost-in-play goes with --lost-client silent, leaves, exits or resigns, the last two only with it')
+    if a.lost_in_play and a.lost_client in (None, 'kicked') or a.lost_client in ('exits', 'resigns', 'desync') and not a.lost_in_play:
+        ap.error('--lost-in-play goes with --lost-client silent, leaves, exits, resigns or desync, the last three only with it')
     if a.lost_host and (a.lobby_only or a.leave_launch or a.lost_client or a.share_file or a.return_via_summary
                         or a.joiner_orders or a.desync_check):
         ap.error('--lost-host is a run of its own')
