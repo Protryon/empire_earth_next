@@ -605,11 +605,11 @@ mod tests {
         h.log.clear();
         let mut simple = m.clone();
         m.run(&mut h, world);
-        assert_eq!(h.log[1], r#"("load into", 5, 1042)"#);
+        assert_eq!(h.log[0], r#"("load into", 5, 1042)"#);
         h.log.clear();
         h.simple = true;
         simple.run(&mut h, world);
-        assert_eq!(h.log[1], r#"("move", 5, [8, 9])"#);
+        assert_eq!(h.log[0], r#"("move", 5, [8, 9])"#);
     }
 
     #[test]
@@ -632,7 +632,7 @@ mod tests {
         m.run(&mut h, world);
         // the level raised z by one: the second location has it
         assert_eq!(
-            h.log[1..6],
+            h.log[..5],
             [
                 r#"("move", 7, [3, 4])"#,
                 r#"("locate", 7, 0.0)"#,

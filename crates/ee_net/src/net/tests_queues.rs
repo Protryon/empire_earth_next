@@ -239,6 +239,8 @@ fn replay(lines: Vec<String>) {
                 expect_ret(&host, 0);
             }
             ["run"] | ["pass", _] => {}
+            // the original's NULL message, which it passed over: a caller has a message now or makes no call
+            ["ll", "process" | "send", "m0"] => expect_ret(&host, 0),
             ["ll", "process", m] => {
                 lag.as_ref().unwrap().process(msg(m));
                 expect_ret(&host, 0);
