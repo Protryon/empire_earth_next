@@ -1,7 +1,9 @@
 //! Replay accepted input records without network queues. Selection IDs and
 //! removal notices belong to the session. Gameplay edits must land in its World.
+use ee_data::known;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
+use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{ClassId, PlayerId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader};
@@ -416,14 +418,14 @@ fn prepare_health_improvement(world: &mut World, buyer: PlayerId) {
     let epoch = tech.prepare_epoch(tree, 0);
     let node = tech.prepare_node(epoch);
     let fields = &mut tech.node_data_mut(node).unwrap().fields;
-    fields.id = 120;
+    fields.id = TechnologyId::new(120);
     fields.costs[ResourceType::WOOD.index()] = 7;
     tech.index_database_node(epoch, 0, node);
 
     let class = ClassId::new(1);
     let kind = world.class_mut(class).unwrap();
     kind.fields.unit_type = 1;
-    kind.fields.technology = 120;
+    kind.fields.technology = Some(TechnologyId::new(120));
     kind.fields.hit_points = 50;
     kind.links.improvements = UpgradeDataHandle::from_raw(1);
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
@@ -754,8 +756,7 @@ fn register_citizen(store: &WorldStore) -> UnitHandle {
         world.player_mut(player_id).unwrap().objects.technologies = Some(tree);
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         let citizen = world.tech_mut().prepare_node(epoch);
-        world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
         world.tech_mut().index_database_node(epoch, 0, citizen);
         let class = ClassId::new(17);
         let mut row = UnitClass::new();

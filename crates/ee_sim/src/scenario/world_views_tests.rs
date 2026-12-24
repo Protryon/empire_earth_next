@@ -354,8 +354,8 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(Some(published)).records(
             |records| {
-                assert!(!records.matches_technology(&[-1, 12], 0, true));
-                assert!(!records.matches_technology(&[], 0, false));
+                assert!(!records.matches_technology(&[-1, 12], TechnologyId::new(0), true));
+                assert!(!records.matches_technology(&[], TechnologyId::new(0), false));
             },
             sim_world,
         )

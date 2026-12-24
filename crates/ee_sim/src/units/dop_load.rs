@@ -1,6 +1,7 @@
 //! Complex unit load sections. Slot indices and build flags belong to one
 //! entry at a time. File transfers may synchronously load another unit.
 
+use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::units::dop_records::UnitEdit;
 use crate::units::save_prim::SaveIo;
@@ -36,7 +37,7 @@ pub(super) fn build_queue<H: SaveIo + ?Sized>(h: &mut H, minor: u32) -> (i32, Ve
             r = h.read_ulong(&mut flag);
         }
         if r == 0 {
-            entries.push(EeUnitsProductionEntry { technology: tech, flag: flag as i32 });
+            entries.push(EeUnitsProductionEntry { technology: TechnologyId::new(tech), flag: flag as i32 });
         }
     }
     (r, entries)
@@ -284,7 +285,7 @@ pub(crate) fn live_apply(
         u.physical_model.frame = s.frame as u32;
         x.flight_time = s.flight_time as i32;
         x.rotting_away_time = s.rotting_away_time as i32;
-        x.current_research = s.current_research as i32;
+        x.current_research = TechnologyId::from_record(s.current_research as i32);
         x.last_hit_points = s.last_hit_points as i32;
         x.garrison_count = s.garrison_count as i32;
         x.power = s.power as i32;

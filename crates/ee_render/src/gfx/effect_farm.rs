@@ -3,14 +3,13 @@
 //! moves the stalks and attaches collision to the farm independently of draw state.
 //! It keeps the same triangles for the display (`farm.mesh`), which the queue stores in the two drawn models.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_draw::{Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
 use crate::gfx::effect_volcano::{load_area, save_area};
@@ -453,7 +452,7 @@ pub fn farm_effect<H: Effect3DHost>(
             h.install_farm(field_model);
             result
         }
-        // 0x4f02e7: the drawn models refreshed, queue 0, the draw's reads of the unit
+        // 0x4f02e7: the drawn models refreshed, the ground's queue, the draw's reads of the unit
         EeGfxEffect3DOp::Queue => {
             let seen = h.base_queue(r.base).is_ok();
             if !seen || f(r).mesh.is_none() || !h.media_loaded() {
@@ -488,40 +487,10 @@ pub fn farm_effect<H: Effect3DHost>(
             if moving {
                 preview_move(a, &u, g, h.farm_terrain(), x);
             }
-            h.queue(0);
+            h.queue(r.base.kind.queue());
             let opacity = h.farm_opacity(f(r).draw_opacity);
             f(r).draw_opacity = opacity;
             f(r).draw_shown = (g.unit_hit_points > 0 || !g.free_camera) && placed;
-            Ok(())
-        }
-        // 0x4f0ce2: the ground and the crops at the unit's opacity
-        EeGfxEffect3DOp::DrawPass2 => {
-            let a = &*r.own;
-            if !a.draw_shown {
-                return Ok(());
-            }
-            let (source, destination) = x.get_blending();
-            let zbuffer = x.get_zbuffer();
-            let alpha_ref = x.get_alpha_ref();
-            x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            x.set_zbuffer(ZBufferMode::TestAndWrite);
-            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(ShadingSource::Material);
-            x.lighting(if a.doppelganger { EeGfxLighting::DimUnit } else { EeGfxLighting::Terrain });
-            x.model_opacity(a.ground, a.draw_opacity);
-            // A field that was never finished has no crops, though a player can remember it with them.
-            let crops = !a.crops.is_null();
-            if crops {
-                x.model_opacity(a.crops, a.draw_opacity);
-            }
-            x.model_draw(a.ground, 1.0);
-            if a.draw_crops && crops {
-                x.model_draw(a.crops, 1.0);
-            }
-            x.set_alpha_ref(alpha_ref);
-            x.set_zbuffer(zbuffer);
-            x.set_blending(source, destination);
-            x.set_shading_source(ShadingSource::Vertex);
             Ok(())
         }
         // 0x4f1043: a dead farm without a doppelganger ends. Otherwise build and sway
@@ -654,6 +623,26 @@ pub fn farm_file<H: Effect3DHost, F: FileIo>(
         }
     }
     Ok(())
+}
+
+/// The ground and the crops at the unit's opacity (0x4f0ce2).
+pub(crate) fn draw(r: Shown<'_, EeGfxEffectFarm>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let a = &*r.own;
+    if !a.draw_shown {
+        return;
+    }
+    let lighting = if a.doppelganger { EeGfxLighting::DimUnit } else { EeGfxLighting::Terrain };
+    x.look(Look { lighting, ..Look::SOLID }, g);
+    x.model_opacity(a.ground, a.draw_opacity);
+    // A field that was never finished has no crops, though a player can remember it with them.
+    let crops = !a.crops.is_null();
+    if crops {
+        x.model_opacity(a.crops, a.draw_opacity);
+    }
+    x.model_draw(a.ground, 1.0);
+    if a.draw_crops && crops {
+        x.model_draw(a.crops, 1.0);
+    }
 }
 
 #[cfg(test)]

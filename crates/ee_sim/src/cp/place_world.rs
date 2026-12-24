@@ -431,6 +431,7 @@ mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::TechnologyId;
 
     #[test]
     fn incomplete_placement_world_has_no_roster_or_path_regions() {
@@ -653,7 +654,7 @@ mod tests {
         let cid = crate::ids::ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
         class.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeMechZeusPrototype as u32;
-        class.fields.technology = 703;
+        class.fields.technology = Some(TechnologyId::new(703));
         w.unit_classes_mut().insert(cid, class);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -666,7 +667,7 @@ mod tests {
             crate::world::UnitView::from_world_handle(&w, handle).map(|u| unit_info_in(&w, u)).unwrap_or_default()
         };
         let found = info(h);
-        assert_eq!((found.tile[0], found.technology, found.drop_site), (9, 703, 1));
+        assert_eq!((found.tile[0], found.technology, found.drop_site), (9, Some(TechnologyId::new(703)), 1));
         assert_eq!((found.complex, found.complex_hit_points), (Some(h), 100));
         assert_eq!(info(UnitHandle::fixture(usize::MAX)), Default::default());
     }

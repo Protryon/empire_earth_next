@@ -2,6 +2,7 @@
 //! and release the World before recording prices or following prerequisites.
 use crate::game_ids::ResourceType;
 use crate::ids::TechNodeId;
+use crate::ids::TechnologyId;
 use crate::tech::capture_rec::{tag, Bytes};
 use crate::tech::ffi::epoch_cost_scale;
 use crate::tech::store;
@@ -26,7 +27,7 @@ fn class_has_rally_point(world: &crate::World, index: i32) -> bool {
 /// A class-specific cost table replaces all seven default entries.
 struct CostSource {
     costs: [i32; 7],
-    technology: i32,
+    technology: TechnologyId,
     unit_class: i32,
     product: Option<i32>,
     wonder_epoch: Option<i32>,
@@ -159,7 +160,7 @@ pub struct PreparedCost {
     input: EeTechCostInput,
     epoch: Option<EpochFactors>,
     costs: [i32; 7],
-    technology: i32,
+    technology: TechnologyId,
     player_index: i32,
     current_epoch: i32,
     unit_class: i32,
@@ -198,7 +199,7 @@ impl PreparedCost {
                 let mut r = Bytes::default();
                 r.i32(kind.into())
                     .i32(self.player_index.into())
-                    .i32(self.technology.into())
+                    .i32(self.technology.raw().into())
                     .i32(self.current_epoch.into());
                 r.i32(resource.raw().into()).i32(self.unit_class.into()).f32(scale).i32(cost.into());
                 owner.commit(tag(b"TCST"), &r.0);
@@ -211,7 +212,7 @@ impl PreparedCost {
         if !world.hears(SimEvent::TechCost) || !ResourceType::STOCKED.contains(&resource) {
             return cost;
         }
-        let args = [self.player_index, self.technology, resource.raw()].map(|n| ScriptValue::Whole(n.into()));
+        let args = [self.player_index, self.technology.raw(), resource.raw()].map(|n| ScriptValue::Whole(n.into()));
         match world.inquire_mods(SimEvent::TechCost, &args, ScriptValue::Whole(cost.into())) {
             ScriptValue::Whole(cost) => cost as i32,
             _ => cost,
@@ -231,7 +232,7 @@ mod tests {
         store.fields_mut(n).tree = Some(tree);
         store.fields_mut(n).data = Some(d);
         let data = store.data_mut(d).unwrap();
-        data.fields.id = 1042;
+        data.fields.id = TechnologyId::new(1042);
         data.fields.costs = [0, 0, 10, 20, 30, 40, 50];
         data.classes.costs.push((7, [0, 0, 3, 4, 5, 6, 7]));
         let special = CostSource::read(&store, n, 7);
@@ -253,7 +254,7 @@ mod tests {
     fn jit_price_uses_installed_resource_mode_until_a_live_header_takes_over() {
         let source = || CostSource {
             costs: [100; 7],
-            technology: 120,
+            technology: TechnologyId::new(120),
             unit_class: 2,
             product: Some(1),
             wonder_epoch: None,
@@ -306,7 +307,7 @@ mod tests {
     fn epoch_prices_snapshot_the_world_variant_and_keep_the_detached_fallback() {
         let source = || CostSource {
             costs: [100; 7],
-            technology: 1,
+            technology: TechnologyId::new(1),
             unit_class: 2,
             product: None,
             wonder_epoch: None,
@@ -357,7 +358,7 @@ mod tests {
             input: EeTechCostInput::default(),
             costs: [0, 0, 100, 0, 0, 0, 0],
             epoch: Some(EpochFactors { advanced: 1, later: 2.0, second: 0.75, first: 0.25 }),
-            technology: 2,
+            technology: TechnologyId::new(2),
             player_index: 1,
             current_epoch: 1,
             unit_class: 35,

@@ -12,6 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::save_versions::LoadSource;
 use crate::unit_ids::EEUnitActionID;
@@ -633,7 +634,11 @@ fn load_motion(rd: &mut R<'_, impl Loader>, cx: &mut EeUnitsComplexUnitFields) -
         rd_float!(local, rd, cx, velocity),
         rd_float!(local, rd, cx, f220),
         rd_float!(local, rd, cx, f21c),
-        rd_long!(local, rd, cx, current_research),
+        {
+            let (r, id) = rd.long(i64::from(TechnologyId::to_record(cx.current_research)));
+            cx.current_research = TechnologyId::from_record(id as i32);
+            r
+        },
         rd_ulong!(local, rd, cx, animation),
         rd_ulong!(local, rd, cx, current_physics_action),
         rd_ulong!(local, rd, cx, current_physics_order),

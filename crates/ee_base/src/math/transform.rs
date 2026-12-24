@@ -56,6 +56,26 @@ impl GeTransformation {
         self.m[2][3]
     }
 
+    /// Where it moves the origin to.
+    #[inline]
+    pub fn position(&self) -> Ge3DPoint {
+        Ge3DPoint { x: self.x(), y: self.y(), z: self.z() }
+    }
+
+    /// Moves the origin to `p` instead, turned and scaled as before.
+    #[inline]
+    pub fn place(&mut self, p: &Ge3DPoint) {
+        (self.m[0][3], self.m[1][3], self.m[2][3]) = (p.x, p.y, p.z);
+    }
+
+    /// The move to `p` alone.
+    #[inline]
+    pub fn at(p: &Ge3DPoint) -> GeTransformation {
+        let mut t = GeTransformation::IDENTITY;
+        t.place(p);
+        t
+    }
+
     /// The header's `Apply(point, out)`.
     #[inline]
     pub fn apply_point(&self, p: Ge3DPoint) -> Ge3DPoint {

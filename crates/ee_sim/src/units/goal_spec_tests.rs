@@ -100,7 +100,13 @@ fn unload_and_cast_take_longs() {
         (p.kind, p.args, p.i[0], p.i[1]),
         (EEUnitGoalKind::kGoalUnloadTransport, GoalArgs::Unit(complex_of(unit(7).unwrap())), 12, -3)
     );
-    let s = EeGoalSpec::Cast { caster: 7, target: EE_UNIT_ID_NONE, tile: [5, 6], technology: -1, b1c: false };
+    let s = EeGoalSpec::Cast {
+        caster: 7,
+        target: EE_UNIT_ID_NONE,
+        tile: [5, 6],
+        technology: TechnologyId::new(-1),
+        b1c: false,
+    };
     let p = plan_of(&s).unwrap();
     assert_eq!(
         (p.kind, p.args, &p.i[..3]),
@@ -140,7 +146,7 @@ fn dry_goal_tags_follow_wire_order_and_match_the_live_goal_kinds() {
         Unload { first: 7, tile: [3., 2.], b1c: false },
         Move { point: [3., 2.], b1c: false },
         Move { point: [3., 2.], b1c: true },
-        Cast { caster: 7, target: 8, tile: [-4, 5], technology: 7, b1c: true },
+        Cast { caster: 7, target: 8, tile: [-4, 5], technology: TechnologyId::new(7), b1c: true },
         Build { target: 8, b1c: true },
     ];
     let kinds = [

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{own, own_mut};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
@@ -9,7 +10,7 @@ use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::Stop;
 use crate::gfx::effect_state::{identity, EffectRandom};
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
@@ -42,23 +43,14 @@ impl Effect3DHost for Host {
         self.calls.push("base".into());
         self.queue_stop.map_or(Ok(()), Err)
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
         self.media.map_or(Ok(()), Err)
     }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        EeGfxTexture::NONE
-    }
     fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn model_at(&mut self, _index: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -102,9 +94,6 @@ impl Effect3DHost for Host {
         self.calls.push("color".into());
         EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 }
     }
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
 }
 
 fn facts() -> EeGfxGraphicFacts {
@@ -126,8 +115,14 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
     let mut x = LogRaster::default();
-    let res = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
+    let res = x.drawn(false, |l| effect3d(op, r, g, h, l));
     (res, x.calls)
+}
+
+fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> Vec<String> {
+    let mut x = LogRaster::default();
+    drawn_effect(&mut x, r, g, pictures);
+    x.calls
 }
 
 #[test]
@@ -177,7 +172,7 @@ fn the_wall_queues_its_alpha_colour_and_frame() {
     h.queue_stop = None;
     h.calls.clear();
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
-    assert_eq!(h.calls, ["base", "open", "hidden", "color", "queue 4"]);
+    assert_eq!(h.calls, ["base", "open", "hidden", "color", "queue Water"]);
     let w = &own!(r, Wall);
     assert_eq!((w.alpha, w.gate_alpha), (0.6, 0.75 * (0.6 - 0.2) + 0.2));
     assert_eq!(w.color, EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 });
@@ -202,9 +197,9 @@ fn the_wall_queues_its_alpha_colour_and_frame() {
     let _ = run(EeGfxEffect3DOp::Queue, &mut r, &EeGfxGraphicFacts { free_camera: true, ..facts() }, &mut h);
     assert_eq!((own!(r, Wall).offset_u, own!(r, Wall).offset_v), frame);
     assert_eq!(own!(r, Wall).state, saved);
-    assert_eq!(run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h).1.len(), 1);
+    assert_eq!(draw(&r, &facts(), &TestPictures::default()).len(), 1);
     let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
-    assert!(run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h).1.is_empty());
+    assert!(draw(&r, &facts(), &TestPictures::default()).is_empty());
     assert_eq!(h.rng.random_seed(), 1);
 }
 
@@ -214,8 +209,7 @@ fn the_wall_draws_a_strip_to_each_segment_and_across_a_gate() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
     let _ = run(EeGfxEffect3DOp::Create(None), &mut r, &facts(), &mut h);
     let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
-    let (res, calls) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
-    assert_eq!(res, Ok(()));
+    let calls = draw(&r, &facts(), &TestPictures::default());
     assert_eq!(calls.len(), 3);
     assert!(calls[0].starts_with("strip 10.5 10.5 1.5 to 9.5 10.5 2.5 width 0.75 color 0.5 0.25 1"));
     assert!(calls[0].ends_with("size (3.0, 0.5) 0.6 1 0.125"));
@@ -223,10 +217,7 @@ fn the_wall_draws_a_strip_to_each_segment_and_across_a_gate() {
     assert!(calls[1].ends_with("0.2 1 0.125"));
     assert!(calls[2].starts_with("strip 20.5 10.5 2.5 to 19.5 10.5 2.5"));
     own_mut!(r, Wall).state.gate = false;
-    assert_eq!(run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h).1.len(), 1);
-    for op in [EeGfxEffect3DOp::DrawPass2, EeGfxEffect3DOp::DrawPass4, EeGfxEffect3DOp::DrawPass5] {
-        assert_eq!(run(op, &mut r, &facts(), &mut h), (Ok(()), vec![]));
-    }
+    assert_eq!(draw(&r, &facts(), &TestPictures::default()).len(), 1);
 }
 
 #[test]

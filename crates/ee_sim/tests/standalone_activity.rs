@@ -1,5 +1,6 @@
 //! Use production registration and queue transfers. The temporary creator
 //! references are released before saving, leaving only roster and list holds.
+use ee_data::known;
 use ee_sim::ids::PathRequestId;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
@@ -45,8 +46,7 @@ fn registered_pair(mut world: World, first_class: ClassId) -> WorldStore {
     world.player_mut(slot()).unwrap().objects.technologies = Some(tree);
     let epoch = world.tech_mut().prepare_epoch(tree, 0);
     let citizen = world.tech_mut().prepare_node(epoch);
-    world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-        ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
     world.tech_mut().index_database_node(epoch, 0, citizen);
     let owner = world.player_key(slot());
     let actors = [A, B].map(|id| {

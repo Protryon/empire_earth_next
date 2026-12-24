@@ -133,13 +133,13 @@ impl MixerPlugin for OutputMixer {
         self.mixer.maximum_channel_count()
     }
     fn create_channels(&self, count: u32) -> Result<(), MixerRefusal> {
-        Ok(self.mixer.create_channels(count)?)
+        self.mixer.create_channels(count)
     }
     fn destroy_channels(&self) {
         self.mixer.destroy_channels();
     }
     fn play_channel(&self, channel: u32) -> Result<(), MixerRefusal> {
-        Ok(self.mixer.play_channel(channel)?)
+        self.mixer.play_channel(channel)
     }
     fn stop_channel(&self, channel: u32) {
         // (the manager stops a channel without asking whether it is empty)
@@ -149,7 +149,7 @@ impl MixerPlugin for OutputMixer {
         self.mixer.stop_all_channels();
     }
     fn set_channel_sample(&self, channel: u32, sample: Sample) -> Result<(), MixerRefusal> {
-        Ok(self.mixer.set_channel_sample(channel, sample)?)
+        self.mixer.set_channel_sample(channel, sample)
     }
 
     fn load_sample(&self, file: &FileSpec) -> Sample {
@@ -203,7 +203,7 @@ impl MixerPlugin for OutputMixer {
         self.mixer.volume()
     }
     fn set_volume(&self, volume: f32) -> Result<(), MixerRefusal> {
-        Ok(self.mixer.set_volume(volume)?)
+        self.mixer.set_volume(volume)
     }
     /// The device keeps its own latency.
     fn set_latency(&self, _milliseconds: u32) -> Result<(), MixerRefusal> {

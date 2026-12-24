@@ -5,6 +5,7 @@
 
 use crate::gamecpp as gc;
 use ee_sim::game_ids::ResourceType;
+use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{GoalId, PlayerHandle, UnitHandle};
 
 /// The out-of-synch checksum's parts read for the per-CT line: unit hit points and tiles (1), positions, heights,
@@ -170,7 +171,7 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
         put!(c.growth, c.collision_radius, c.collision_resolution_count, c.f24c, c.sight, c.calamity_flags);
         put!(
             c.next_trigger_time,
-            c.current_research,
+            TechnologyId::to_record(c.current_research),
             c.animation,
             c.current_physics_action,
             c.current_physics_order,

@@ -13,6 +13,7 @@ use ee_base::math::types::Ge3DPoint;
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_common::Ground;
+use crate::gfx::effect_draw::Shown;
 use crate::gfx::effect_record::ParticleState;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
@@ -23,16 +24,6 @@ use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect2DBattlefieldAmbient`, `kEffect2DParticle`.
 pub const EE_GFX_EFFECT_KIND_DECAL: EffectKind = EffectKind(0x32);
-pub use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_PARTICLE_2D;
-
-/// The alpha reference of the graphic effect's object (0 without one).
-fn alpha_ref(g: &EeGfxGraphicFacts) -> f32 {
-    if g.has_object {
-        g.alpha_ref
-    } else {
-        0.0
-    }
-}
 
 /// The decal's and the particle's virtuals.
 pub fn decal<H: Effect2DHost>(
@@ -40,7 +31,6 @@ pub fn decal<H: Effect2DHost>(
     r: &mut EffectOf<'_, EeGfxEffectAmbient>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0xdeb58: the media, the effect at its transformation's position, the effect's size as its radius
@@ -54,7 +44,7 @@ pub fn decal<H: Effect2DHost>(
             r.base.bounding_radius = g.size;
             Ok(media?)
         }
-        // 0xdeab2: the age and size for the draw (flag 2: growing over the first tenth of life), render queue 0
+        // 0xdeab2: the age and size for the draw (flag 2: growing over the first tenth of life), the ground's queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             {
@@ -62,20 +52,7 @@ pub fn decal<H: Effect2DHost>(
                 a.draw_age = a.age;
                 a.draw_size = if g.flag2 && a.age < 0.1 { (a.age * 10.0) * a.size } else { a.size };
             }
-            h.queue(0);
-            Ok(())
-        }
-        // 0xdebba: flat on the ground, fading over the last fifth of life; nothing while hidden
-        EeGfxEffect3DOp::DrawPass2 => {
-            let a = *r.own;
-            if a.hidden != 0.0 {
-                return Ok(());
-            }
-            let fade = if a.draw_age >= 0.8 { (1.0 - a.draw_age) * 5.0 } else { 1.0 };
-            let t = a.transformation;
-            let p = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-            let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
-            x.sprite(SpriteKind::Ground, &p, white, a.rotation, a.draw_size, g.alpha * fade, g.param1, alpha_ref(g));
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xdee2b: aged by the tick over the duration; 7 once over
@@ -90,7 +67,6 @@ pub(crate) fn particle<H: Effect2DHost>(
     r: &mut EffectOf<'_, ParticleState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0xe4b47: the size as the radius, age 0, a random turn (int param 1 of 0) and brightness, the media
@@ -102,32 +78,13 @@ pub(crate) fn particle<H: Effect2DHost>(
             }
             Ok(h.object_media()?)
         }
-        // 0xe4833: moved by the game time since the last move (`Update`), then render queue 4; 7 once it dies
+        // 0xe4833: moved by the game time since the last move (`Update`), then the water's queue; 7 once it dies
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             let tick = h.particle_tick(r.base.display_position(r.base.position));
             let ground = h.particle_ground();
             particle_update(r, &tick, &mut Ground(&ground))?;
-            h.queue(4);
-            Ok(())
-        }
-        // 0xe5078: a sprite in the effect's colour from the start size to the size, fading with age (flag 1: glowing,
-        // else blended)
-        EeGfxEffect3DOp::DrawPass6 => {
-            let p = r.own.display();
-            let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
-            let size = (g.size - g.start_size) * p.draw_age + g.start_size;
-            let kind = if g.flag1 { SpriteKind::Glow } else { SpriteKind::Blended };
-            x.sprite(
-                kind,
-                &p.draw_position,
-                color,
-                p.yaw,
-                size,
-                (1.0 - p.draw_age) * g.param1,
-                p.brightness,
-                alpha_ref(g),
-            );
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xe520d: 7 once its duration is over; else at the position the move left
@@ -176,6 +133,38 @@ pub(crate) fn particle_file<H: Effect2DHost, F: FileIo>(
         r.own.particle.duration = h.particle_tick(r.base.position).duration as i32 as f32;
     }
     result
+}
+
+/// The decal: flat on the ground, fading over the last fifth of its life, nothing while hidden (0xdebba).
+pub(crate) fn draw_decal(r: Shown<'_, EeGfxEffectAmbient>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let a = *r.own;
+    if a.hidden != 0.0 {
+        return;
+    }
+    let fade = if a.draw_age >= 0.8 { (1.0 - a.draw_age) * 5.0 } else { 1.0 };
+    let t = a.transformation;
+    let p = t.position();
+    let white = EeGfxColor::WHITE;
+    x.sprite(SpriteKind::Ground, &p, white, a.rotation, a.draw_size, g.alpha * fade, g.param1, g.alpha_reference());
+}
+
+/// The particle: in the effect's colour, from the start size to the size, fading with age, glowing with flag 1
+/// (0xe5078).
+pub(crate) fn draw_particle(r: Shown<'_, ParticleState>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let p = r.own.display();
+    let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
+    let size = (g.size - g.start_size) * p.draw_age + g.start_size;
+    let kind = if g.flag1 { SpriteKind::Glow } else { SpriteKind::Blended };
+    x.sprite(
+        kind,
+        &p.draw_position,
+        color,
+        p.yaw,
+        size,
+        (1.0 - p.draw_age) * g.param1,
+        p.brightness,
+        g.alpha_reference(),
+    );
 }
 
 #[cfg(test)]

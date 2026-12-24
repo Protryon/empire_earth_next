@@ -1,11 +1,11 @@
 //! Exercise production spell payment and effects without a connected output sink.
+use ee_data::known;
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{CalamityClassHandle, ClassId, PlayerId, UnitId};
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
 use ee_sim::tech_consts::EEAreaEffectKind;
-use ee_sim::tech_tree_ids::EETechTreeTechID;
 use ee_sim::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use ee_sim::world::game_hooks::{GameSession, WorldStore};
 use ee_sim::world::view::PublishedWorld;
@@ -73,7 +73,7 @@ impl Session {
         let epoch = tech.prepare_epoch(tree, 0);
         let spell = tech.prepare_node(epoch);
         let data = &mut tech.node_data_mut(spell).unwrap().fields;
-        data.id = EETechTreeTechID::kTechConscriptionSpell as i32;
+        data.id = known::tech::CONSCRIPTION_SPELL;
         data.costs[3] = PRICE;
         tech.index_database_node(epoch, 0, spell);
         player.objects.technologies = Some(tree);
@@ -97,7 +97,7 @@ impl Session {
                 _ => 100,
             };
             unit.unit.resource_amount = 73;
-            unit.complex.current_research = 100000;
+            unit.complex.current_research = None;
             unit.complex.production_time = 123;
             let (key, handle) = world.units_mut().insert(unit, false);
             let bucket = &mut player.buckets[(id & 127) as usize];

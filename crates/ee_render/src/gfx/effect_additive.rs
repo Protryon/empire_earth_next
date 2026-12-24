@@ -1,20 +1,17 @@
 //! The additive pass (kind 0x27) whole in Rust (`EEE3DAdditivePass`, deleted): its unit's own model drawn again
-//! over it in pass 5, additively (one-one blending, z test only), with the effect's texture on the model's first
+//! over it among the units, additively (one-one blending, z test only), with the effect's texture on the model's first
 //! material and lit white by the fog factor at its place. It follows its unit's location and scale every step and
 //! ends (7) when the unit has no hit points. Its Save is the base's alone; its Load the base's, then the media's.
 //! `EEE3DRust` holds the graphic object and the unit's model (`unit_model_media`, unloaded by its destructor) and
 //! answers the world (`EeGfxEffect3DHost`); the draw goes through the rasterizer table (`raster.rs`).
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
-use crate::renderer::scene_state::ShadingSource;
-use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_base::math::types::GeTransformation;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
 
 /// `kEffect3DAdditivePass`.
 pub const EE_GFX_EFFECT_KIND_ADDITIVE_PASS: EffectKind = EffectKind(0x27);
@@ -65,7 +62,6 @@ pub(crate) fn additive<H: Effect3DHost>(
     r: &mut EffectOf<'_, EeGfxEffectPass>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // the graphic's media (its result ignored), then the unit's model's
@@ -84,10 +80,9 @@ pub(crate) fn additive<H: Effect3DHost>(
                 r.own.model_index = frame.animation;
                 r.own.draw_scale = r.own.scale;
             }
-            h.queue(3);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::DrawPass5 => draw(r, g, h, x),
         // after a load: the unit's model and scale
         EeGfxEffect3DOp::Repair => {
             let media = h.unit_model_media();
@@ -107,34 +102,27 @@ pub(crate) fn additive<H: Effect3DHost>(
     }
 }
 
-/// Pass 5: the unit's model of its animation, additively.
-fn draw<H: Effect3DHost>(
-    r: &mut EffectOf<'_, EeGfxEffectPass>,
+/// The unit's model of its animation, additively.
+pub(crate) fn draw(
+    r: Shown<'_, EeGfxEffectPass>,
     g: &EeGfxGraphicFacts,
-    h: &mut H,
+    pictures: &dyn EffectPictures,
     x: &mut DrawList,
-) -> OpResult {
+) {
     let p = *r.own;
-    let model = h.unit_model_at(p.model_index);
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    let fog = x.get_fog();
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.set_shading_source(ShadingSource::Material);
-    x.lighting(EeGfxLighting::White);
+    let model = pictures.unit_model_at(p.model_index);
+    x.look(Look::ADDED, g);
     let t = p.draw_transformation;
-    let position = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-    let light = x.fog_factor(&position, fog);
-    x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
+    let position = t.position();
+    let light = x.fog_factor(&position);
+    x.light(light);
     x.model_as_drawn(model);
-    let texture = h.texture();
+    let texture = pictures.texture(0);
     x.model_texture(model, texture);
     x.model_frame(model, p.frame);
     x.model_scale(model, p.draw_scale);
     x.model_transform(model, &t);
     x.model_draw(model, 1.0);
-    x.set_fog(fog);
-    Ok(())
 }
 
 #[cfg(test)]

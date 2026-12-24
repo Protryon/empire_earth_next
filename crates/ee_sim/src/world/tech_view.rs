@@ -2,6 +2,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::cp::fields::EeCpFields;
+use crate::ids::TechnologyId;
 use crate::ids::{TechNodeId, TechTreeId};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 use crate::tech::store;
@@ -67,8 +68,8 @@ impl<'t> TechTreeView<'t> {
         self.with_fields(|t| t.current_epoch as i64)
     }
 
-    pub fn node(&self, id: i64) -> Option<NodeView<'t>> {
-        self.store.tree_get(self.id, id as i32).map(|id| NodeView::from_store(self.store, id))
+    pub fn node(&self, id: TechnologyId) -> Option<NodeView<'t>> {
+        self.store.tree_get(self.id, id).map(|id| NodeView::from_store(self.store, id))
     }
 }
 
@@ -97,9 +98,9 @@ impl<'t> NodeView<'t> {
     pub fn data(&self) -> Option<EeTechNodeDataFields> {
         self.store.node_data(self.id).map(|d| d.fields)
     }
-    /// `mData->mID` (-1 without data)
-    pub fn id(&self) -> i64 {
-        self.data().map_or(-1, |d| d.id as i64)
+    /// `mData->mID`; none without data.
+    pub fn id(&self) -> Option<TechnologyId> {
+        self.data().map(|d| d.id)
     }
     /// `is_researched`
     pub fn researched(&self) -> bool {

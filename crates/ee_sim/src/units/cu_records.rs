@@ -1,11 +1,13 @@
 //! Typed record operations. Only plain reads and stores run under the world borrow.
 use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{PatrolGroupId, PlayerHandle, SoundInstanceHandle, UnitHandle, UnitSetHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rec;
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Player;
 use crate::World;
+use ee_data::known;
 
 /// A final release needs the virtual destructor after dropping the arena
 /// borrow. Only surviving units can be inspected immediately.
@@ -77,8 +79,8 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-pub(super) fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionEntry {
-    EeUnitsProductionEntry { technology: technology as i32, flag: i32::from(flag != 0) }
+pub(super) fn production_entry(technology: TechnologyId, flag: i64) -> EeUnitsProductionEntry {
+    EeUnitsProductionEntry { technology, flag: i32::from(flag != 0) }
 }
 
 /// Fields shared between lookups by unit, class handle and class table slot.
@@ -140,7 +142,7 @@ impl ClassField {
             Self::Rolls => i64::from(cls.fields.rolls_with_terrain),
             Self::Weight => i64::from(cls.fields.weight),
             #[cfg(test)]
-            Self::Technology => i64::from(cls.fields.technology),
+            Self::Technology => i64::from(TechnologyId::to_record(cls.fields.technology)),
             #[cfg(test)]
             Self::AiKind => cls.fields.ai_kind.number().into(),
             Self::AirCategory => i64::from(matches!(
@@ -747,7 +749,7 @@ impl Query {
             Self::FireEffect => i64::from(cx.fire_effect.value),
             Self::HitPoints => i64::from(x.unit.hit_points),
             Self::Built => i64::from(cx.is_built),
-            Self::Research => i64::from(cx.current_research),
+            Self::Research => i64::from(TechnologyId::to_record(cx.current_research)),
             #[cfg(test)]
             Self::PatrolGroup => cx.patrol_group.map_or(0, PatrolGroupId::to_raw) as i64,
             #[cfg(test)]
@@ -760,7 +762,7 @@ impl Query {
             Self::QueueEmpty => i64::from(cx.build_queue.is_empty()),
             Self::FrontFlag => i64::from(cx.build_queue[0].flag),
             #[cfg(test)]
-            Self::BackTech => i64::from(cx.build_queue.last().expect("nonempty production queue").technology),
+            Self::BackTech => i64::from(cx.build_queue.last().expect("nonempty production queue").technology.raw()),
             Self::CargoRoom => i64::from(cx.cargo_room),
             Self::GarrisonCount => i64::from(cx.garrison_count),
             Self::GarrisonPopulation => i64::from(cx.garrison_population),
@@ -772,7 +774,7 @@ impl Query {
                 // of this technology continues off map.
                 !world.goals().get(id).is_some_and(|g| {
                     g.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity
-                        && matches!(&g.state,crate::world::GoalKind::Calamity(c) if c.technology() == ee_data::known::tech::TELEPORT)
+                        && matches!(&g.state,crate::world::GoalKind::Calamity(c) if c.technology() == known::tech::TELEPORT)
                 })
             })),
             Self::Disabled => i64::from(cx.is_disabled),
@@ -801,7 +803,7 @@ impl Query {
             #[cfg(test)]
             Self::Valid => i64::from(x.rts.is_valid),
             Self::Planet => complex().map_or(0, |u| i64::from(u.complex.planet_id)),
-            Self::Technology(index) => i64::from(cx.build_queue[index].technology),
+            Self::Technology(index) => i64::from(cx.build_queue[index].technology.raw()),
             Self::PassengerIndex(saved) => passenger(units, x, saved).map_or(-1, |(index, _)| index as i64),
             #[cfg(test)]
             Self::HeldByUnit(index) => i64::from(
@@ -903,7 +905,7 @@ pub enum Field {
     ClearIgnored,
     ClearQueue,
     PopQueue,
-    Research(i32),
+    Research(Option<TechnologyId>),
     Foundation(bool),
     ProductionTime(i32),
     Animation(u32),
@@ -926,7 +928,7 @@ pub enum Field {
     RemoveProduction(usize),
     PrependProduction(EeUnitsProductionEntry),
     AppendProduction(EeUnitsProductionEntry),
-    QueueTechnology(usize, i32),
+    QueueTechnology(usize, TechnologyId),
     AddContact(UnitHandle),
     RemoveContact(UnitHandle),
 }
@@ -1780,7 +1782,7 @@ mod recording {
                     Field::ClearIgnored => (Trace::SetClearIgnored, 0, 0, 0),
                     Field::ClearQueue => (Trace::SetClearQueue, 0, 0, 0),
                     Field::PopQueue => (Trace::SetPopQueue, 0, 0, 0),
-                    Field::Research(x) => (Trace::SetResearch, 0, i64::from(x), 0),
+                    Field::Research(x) => (Trace::SetResearch, 0, i64::from(TechnologyId::to_record(x)), 0),
                     Field::Foundation(x) => (Trace::SetFoundation, 0, i64::from(x), 0),
                     Field::ProductionTime(x) => (Trace::SetProductionTime, 0, i64::from(x), 0),
                     Field::Animation(x) => (Trace::SetAnimation, 0, i64::from(x), 0),
@@ -1802,12 +1804,12 @@ mod recording {
                     Field::RemoveTarget(x) => (Trace::SetRemoveTarget, 0, x as i64, 0),
                     Field::RemoveProduction(x) => (Trace::SetRemoveProduction, 0, x as i64, 0),
                     Field::PrependProduction(x) => {
-                        (Trace::SetPrependProduction, 0, i64::from(x.technology), i64::from(x.flag))
+                        (Trace::SetPrependProduction, 0, i64::from(x.technology.raw()), i64::from(x.flag))
                     }
                     Field::AppendProduction(x) => {
-                        (Trace::SetAppendProduction, 0, i64::from(x.technology), i64::from(x.flag))
+                        (Trace::SetAppendProduction, 0, i64::from(x.technology.raw()), i64::from(x.flag))
                     }
-                    Field::QueueTechnology(x, y) => (Trace::SetQueueTechnology, 0, x as i64, i64::from(y)),
+                    Field::QueueTechnology(x, y) => (Trace::SetQueueTechnology, 0, x as i64, i64::from(y.raw())),
                     Field::AddContact(x) => (Trace::SetAddContact, x.raw_u64(), 0, 0),
                     Field::RemoveContact(x) => (Trace::SetRemoveContact, x.raw_u64(), 0, 0),
                 },
@@ -2169,12 +2171,14 @@ mod tests {
     fn queues_keep_signed_technology_and_normalize_flags() {
         let mut world = World::new();
         let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        Change::Field(Field::AppendProduction(production_entry(22, 0))).apply(&mut world, Some(unit));
-        Change::Field(Field::PrependProduction(production_entry(-77, -1))).apply(&mut world, Some(unit));
+        Change::Field(Field::AppendProduction(production_entry(TechnologyId::new(22), 0)))
+            .apply(&mut world, Some(unit));
+        Change::Field(Field::PrependProduction(production_entry(TechnologyId::new(-77), -1)))
+            .apply(&mut world, Some(unit));
         assert_eq!(Query::Technology(0).get(&world, unit), -77);
         assert_eq!(Query::FrontFlag.get(&world, unit), 1);
         assert_eq!(Query::BackTech.get(&world, unit), 22);
-        Change::Field(Field::QueueTechnology(1, 33)).apply(&mut world, Some(unit));
+        Change::Field(Field::QueueTechnology(1, TechnologyId::new(33))).apply(&mut world, Some(unit));
         assert_eq!(Query::BackTech.get(&world, unit), 33);
         assert_eq!(Query::QueueSize.get(&world, unit), 2);
     }

@@ -24,8 +24,8 @@ fn fill_uses_animal_epoch_and_stops_at_first_calamity() {
         set(&mut r, offset_of!(D, attributes) + i * 4, i as i32 + 1);
     }
     let input = r.fill_input(true, Some(77), Some(9), |tech| {
-        assert!(tech <= 2);
-        tech == 2
+        assert!(tech <= TechnologyId::new(2));
+        tech == TechnologyId::new(2)
     });
     assert!(input.has_tech_node && input.has_animal && input.has_calamity_powers);
     assert_eq!((input.animal_id, input.tech_epoch), (77, 9));
@@ -148,7 +148,7 @@ fn class_construction_keeps_research_and_names_through_registration() {
     row.0[last..last + 4].copy_from_slice(&1337_i32.to_le_bytes());
     let tech = core::mem::offset_of!(ee_data::tables::DbUnitClass, technology);
     row.0[tech..tech + 4].copy_from_slice(&42_i32.to_le_bytes());
-    assert_eq!(row.technology(), 42);
+    assert_eq!(row.technology(), Some(TechnologyId::new(42)));
     assert_eq!(row.research(200), None);
     assert_eq!(row.research(usize::MAX), None);
     let mut table = crate::world::UnitClassTable::default();
@@ -161,7 +161,7 @@ fn class_construction_keeps_research_and_names_through_registration() {
     let class = table.by_handle(handle).unwrap();
     assert_eq!(class.ai_script_name_len(), 3);
     assert_eq!(class.name_str(), "Gold");
-    assert_eq!(class.research_technologies(), &[1337]);
+    assert_eq!(class.research_technologies(), &[1337].map(TechnologyId::new));
     table.clear();
     assert!(table.by_handle(handle).is_none());
 }

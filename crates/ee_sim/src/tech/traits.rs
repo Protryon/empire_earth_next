@@ -8,6 +8,7 @@
 //!
 //! A mod's handler can give a player tags, traits and replacements in the game too ([`crate::mods::Given`]).
 
+use crate::ids::TechnologyId;
 use crate::ids::{GraphicObjectHandle, TechNodeId, TechTreeId};
 use crate::mods::Given;
 use crate::tech::civ::LEVEL_MASK;
@@ -102,7 +103,7 @@ impl crate::World {
     }
 
     /// The technology that makes a unit class for a player: that of the unit it stands in for, else its own.
-    pub fn technology_of(&self, player: Option<&Player>, class: &UnitClass) -> i32 {
+    pub fn technology_of(&self, player: Option<&Player>, class: &UnitClass) -> Option<TechnologyId> {
         let unit_type = class.fields.unit_type as i32;
         let made = player.and_then(|p| p.civilization.replaced_units.iter().find(|r| r.new == unit_type));
         made.and_then(|r| class_at(self, r.old)).unwrap_or(class).fields.technology
@@ -125,7 +126,7 @@ impl crate::World {
                 if !self.tech_available(node) || store.is_obsolete(node) {
                     continue;
                 }
-                let technology = class_at(self, data.unit_class).map(|c| self.technology_of(Some(player), c));
+                let technology = class_at(self, data.unit_class).and_then(|c| self.technology_of(Some(player), c));
                 if technology.is_some_and(|technology| store.tree_get(tree, technology) == Some(node)) {
                     units.push((data.unit_class, node));
                 }
@@ -174,12 +175,12 @@ impl crate::World {
     fn make_instead(&mut self, tree: TechTreeId, made: ReplacedUnit) -> Option<()> {
         let (maker, own) = (class_at(self, made.old)?.fields.technology, class_at(self, made.new)?.fields.technology);
         let upgrade_name = declared(&self.data.civilizations, made).and_then(|r| r.upgrade_name);
-        let node = self.tech().tree_get(tree, maker)?;
+        let node = self.tech().tree_get(tree, maker?)?;
         let data = self.tech().node_data(node)?;
         if !data.fields.makes_unit || data.fields.unit_class != made.old {
             return None;
         }
-        let own = self.tech().tree_get(tree, own).filter(|&own| own != node);
+        let own = own.and_then(|own| self.tech().tree_get(tree, own)).filter(|&own| own != node);
         let price = own.and_then(|own| self.tech().node_data(own)).cloned();
         let store = self.tech_mut();
         let data = store.own_data(node);
@@ -223,7 +224,7 @@ impl TechStore {
 #[cfg(not(test))]
 mod live {
     use super::{class_at, traits_of, wanted, ReplacedUnit};
-    use crate::ids::{ButtonHandle, PlayerHandle};
+    use crate::ids::{ButtonHandle, PlayerHandle, TechnologyId};
     use crate::scenario::event::{run_trait_effect, set_model, EeScenarioEvEffect};
     use crate::tech::nodes::active_tree;
     use crate::tech_tree_ids::EETechEffectKind;
@@ -253,12 +254,16 @@ mod live {
         let technology = world.technology_of(Some(p), class);
         let Some(button) = world.shown_button(p, unit_type, epoch) else { return };
         let shown = active_tree(world, player)
-            .and_then(|tree| world.tech().tree_get(tree, technology))
+            .and_then(|tree| world.tech().tree_get(tree, technology?))
             .and_then(|node| world.tech().fields(node).button);
         if shown.is_some() && shown != ButtonHandle::from_index(&world.data, button) {
-            let e =
-                EeScenarioEvEffect { technology, button, kind: EETechEffectKind::kTechEffectButton as i32, ..effect() };
-            run_trait_effect(owner, player, e, epoch, world);
+            let e = EeScenarioEvEffect {
+                technology: TechnologyId::to_record(technology),
+                button,
+                kind: EETechEffectKind::kTechEffectButton as i32,
+                ..effect()
+            };
+            run_trait_effect(owner, player, e, TechnologyId::of_epoch(epoch), world);
         }
     }
 
@@ -286,7 +291,7 @@ mod live {
             kind: EETechEffectKind::kTechEffectConvertUnits as i32,
             ..effect()
         };
-        run_trait_effect(owner, player, e, 0, world);
+        run_trait_effect(owner, player, e, TechnologyId::of_epoch(0), world);
     }
 
     /// The player's traits applied: every unit replaced that is not yet, then the looks of the epoch. `convert`: the
