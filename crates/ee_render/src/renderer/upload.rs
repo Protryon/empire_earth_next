@@ -12,6 +12,8 @@ pub struct UploadBuffer {
     /// the bytes written since submit `submits`
     used: u64,
     submits: u64,
+    /// what the device wants an offset to be a multiple of, asked with the first buffer (the device copies its limits)
+    align: u64,
 }
 
 /// Bytes written: a range of a buffer.
@@ -43,7 +45,7 @@ impl Upload {
 
 impl UploadBuffer {
     pub const fn new(label: &'static str, usage: wgpu::BufferUsages) -> UploadBuffer {
-        UploadBuffer { label, usage, buffer: None, used: 0, submits: 0 }
+        UploadBuffer { label, usage, buffer: None, used: 0, submits: 0, align: 0 }
     }
 
     /// Writes `bytes` (a multiple of 4, not empty) where nothing recorded reads; the range, and whether a new buffer
@@ -54,9 +56,12 @@ impl UploadBuffer {
             (self.used, self.submits) = (0, submits);
         }
         let size = bytes.len() as u64;
-        let limits = targets.device.limits();
-        let align = limits.min_uniform_buffer_offset_alignment.max(limits.min_storage_buffer_offset_alignment);
-        let mut offset = self.used.next_multiple_of(u64::from(align));
+        if self.buffer.is_none() {
+            let limits = targets.device.limits();
+            let align = limits.min_uniform_buffer_offset_alignment.max(limits.min_storage_buffer_offset_alignment);
+            self.align = u64::from(align);
+        }
+        let mut offset = self.used.next_multiple_of(self.align);
         let capacity = self.buffer.as_ref().map_or(0, wgpu::Buffer::size);
         let grows = offset + size > capacity;
         if grows {
