@@ -123,8 +123,8 @@ pub(crate) fn send_command(owner: &str, name: &str, values: Vec<CommandValue>, w
     if net.get(IsMultiplayerSession) != 0 && net.get(IsGamePaused) != 0 {
         return Ok(false);
     }
-    let message = mrecord::new_record(MOD_COMMAND, &[]);
-    mrecord::list_assign_slice(message, &bytes);
+    let mut message = mrecord::new_record(MOD_COMMAND, &[]);
+    mrecord::list_assign_slice(&mut message, &bytes);
     Ok(net.local_input(message, u8::MAX).is_ok())
 }
 

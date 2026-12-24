@@ -454,7 +454,6 @@ fn the_model_backed_screens_and_the_others() {
 
 #[test]
 fn nav_events_queued_from_a_callback_follow_the_existing_events() {
-    queue_nav_event(0);
     queue_nav_event(7);
     queue_nav_event(11);
     let mut seen = Vec::new();

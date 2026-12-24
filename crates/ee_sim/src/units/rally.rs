@@ -10,6 +10,8 @@
 //! Determinism: the goals are created, cloned and queued in the original's order (each `Clone` makes a goal id).
 
 use crate::ids::PlayerHandle;
+use crate::unit_ids::EEUnitCategory;
+use crate::units::ag::CommandMarker;
 use crate::units::group::unit_type;
 use crate::units::host::{EeGoalSpec, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
 use crate::units::store::EeUnitRecord;
@@ -19,13 +21,6 @@ const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
 const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
 const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
-/// `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-#[cfg(test)]
-const CATEGORY_AIRPLANE: i64 = 3;
-#[cfg(test)]
-const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
-const CATEGORY_LAND_CITIZEN: i64 = 6;
-const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 /// `kUnitFamilyFish`
 const FAMILY_FISH: i64 = 0x12;
 /// `kGoalLoadGarrison` (ee/EEUnitGoal.h)
@@ -37,11 +32,6 @@ const ACTION_IDLE: i64 = 5000;
 
 /// the airport commands' and rally points' timed queues: 60 s
 const QUEUE_TIME_MS: i64 = 60000;
-
-/// The command markers of `EESendGroupCommand` the rally point shows: a move, an attack, a target.
-const COMMAND_MOVE: i32 = 0xb8;
-const COMMAND_ATTACK: i32 = 0xb9;
-const COMMAND_TARGET: i32 = 0xba;
 
 /// The location goal both bodies make: `new EEUGLocation(GE2DPoint(x, y), true, true, false, 0.0f, false, 0)`.
 fn location_goal(host: &mut impl Host, x: f32, y: f32, sim_world: &mut crate::World) -> Option<GoalHandle> {
@@ -223,7 +213,7 @@ pub fn set_airport_command(
 struct Rally {
     goal: Option<GoalHandle>,
     has_goal: bool,
-    command: i32,
+    command: Option<CommandMarker>,
     target: u32,
     clear: bool,
 }
@@ -241,30 +231,32 @@ fn rally_goal(
     hostile: bool,
     sim_world: &mut crate::World,
 ) -> Option<Rally> {
-    let mut rally = Rally { goal: None, has_goal: false, command: 0, target: EE_UNIT_ID_NONE, clear: false };
+    let mut rally = Rally { goal: None, has_goal: false, command: None, target: EE_UNIT_ID_NONE, clear: false };
     // a resource left that is not a living citizen: fish, a resource off the tiles, or one of the owner's built
     // units (a farm)
     if target.resource_amount > 0
-        && !((target.category == CATEGORY_LAND_CITIZEN || target.category == CATEGORY_NAVAL_CITIZEN)
-            && target.hit_points > 0)
+        && !(matches!(
+            target.category,
+            Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+        ) && target.hit_points > 0)
         && (target.family == FAMILY_FISH
             || !host.unit_has_tile_node(target.id, sim_world)
             || ({
                 let complex = host.unit_complex_id(target.id, sim_world);
-                host.unit(complex, sim_world).is_some_and(|c| c.built != 0)
+                host.unit(complex, sim_world).is_some_and(|c| c.built)
             } && target.player == building.player))
     {
         let spec = EeGoalSpec::Gather { resource: target.id, dropoff: EE_UNIT_ID_NONE, b1c: true };
         rally.goal = host.goal_new(&spec, sim_world);
         rally.has_goal = true;
-        rally.command = COMMAND_TARGET;
+        rally.command = Some(CommandMarker::Target);
         rally.target = target.id;
         return Some(rally);
     }
     let location = |sim_world: &mut crate::World, host: &mut _, mut rally: Rally| {
         rally.goal = location_goal(host, x, y, sim_world);
         rally.has_goal = true;
-        rally.command = COMMAND_MOVE;
+        rally.command = Some(CommandMarker::Move);
         Some(rally)
     };
     if target.player != building.player {
@@ -276,14 +268,14 @@ fn rally_goal(
             let spec = EeGoalSpec::AttackUnit { attacker: building.id, target: target.id, convert: false, b1c: true };
             rally.goal = host.goal_new(&spec, sim_world);
             rally.has_goal = true;
-            rally.command = COMMAND_ATTACK;
+            rally.command = Some(CommandMarker::Attack);
             rally.target = target.id;
             return Some(rally);
         }
         return location(sim_world, host, rally);
     }
     let goal = if target.unit_type == UNIT_TYPE_FARM
-        || (target.land_building != 0 && target.hit_points < i64::from(host.unit_max_hit_points(target.id, sim_world)))
+        || (target.land_building && target.hit_points < i64::from(host.unit_max_hit_points(target.id, sim_world)))
     {
         let spec = EeGoalSpec::Build { target: target.id, b1c: true };
         host.goal_new(&spec, sim_world)
@@ -304,13 +296,13 @@ fn rally_goal(
             rally.goal = host.garrison_rally_load(garrison, sim_world);
             rally.goal.as_ref()?;
             rally.has_goal = true;
-            rally.command = COMMAND_TARGET;
+            rally.command = Some(CommandMarker::Target);
             rally.target = target.id;
             return Some(rally);
         }
     } else if target.id == building.id {
         rally.clear = true;
-        rally.command = COMMAND_TARGET;
+        rally.command = Some(CommandMarker::Target);
         rally.target = target.id;
         return Some(rally);
     } else {
@@ -319,7 +311,7 @@ fn rally_goal(
     // the goal is listed even when none was made (the original pushes the NULL and clones it)
     rally.goal = goal;
     rally.has_goal = true;
-    rally.command = COMMAND_TARGET;
+    rally.command = Some(CommandMarker::Target);
     rally.target = target.id;
     Some(rally)
 }
@@ -353,7 +345,7 @@ pub fn set_rally_goal(
         rally_goal(host, &building, owner, x, y, &target, hostile, sim_world)
     } else {
         let goal = location_goal(host, x, y, sim_world);
-        Some(Rally { goal, has_goal: true, command: COMMAND_MOVE, target: EE_UNIT_ID_NONE, clear: false })
+        Some(Rally { goal, has_goal: true, command: Some(CommandMarker::Move), target: EE_UNIT_ID_NONE, clear: false })
     };
     let Some(mut rally) = rally else { return };
     if !rally.has_goal && !rally.clear {
@@ -408,8 +400,8 @@ pub fn set_rally_goal(
                 }
             }
         }
-        if rally.command != 0 {
-            host.send_group_command(selection, rally.target, player, rally.command, 1, sim_world);
+        if let Some(command) = rally.command {
+            host.send_group_command(selection, rally.target, player, command, 1, sim_world);
             host.acknowledge_unit(player, first, sim_world);
         }
     }
@@ -432,9 +424,6 @@ fn clone_into(host: &mut impl Host, unit: u32, goal: Option<&GoalHandle>, q: i64
     }
 }
 
-/// `kUnitCategoryNavalBuilding`, `kUnitCategorySpaceBuilding`
-const CATEGORY_NAVAL_BUILDING: i64 = 0x15;
-const CATEGORY_SPACE_BUILDING: i64 = 0x20;
 /// `kActionAirportOpen`, `kActionFly`
 const ACTION_AIRPORT_OPEN: i32 = 13000;
 const ACTION_FLY: i64 = 1006;
@@ -459,11 +448,13 @@ pub fn clear_airport_commands(host: &mut impl Host, selection: GroupRef, sim_wor
     host.group_ids(selection, &mut ids, sim_world);
     for &unit in &ids {
         let (category, unit_type, airplane) =
-            selected(host, unit, sim_world).map_or((-1, -1, false), |u| (u.category, u.unit_type, u.is_airplane()));
+            selected(host, unit, sim_world).map_or((None, -1, false), |u| (u.category, u.unit_type, u.is_airplane()));
         let queues: &[i64] = if unit_type == UNIT_TYPE_AIRPORT {
             &[0, 1, 2, 3, 4]
-        } else if (category == CATEGORY_NAVAL_BUILDING || category == CATEGORY_SPACE_BUILDING)
-            && host.unit_air_traffic_type(unit, sim_world) != 0
+        } else if matches!(
+            category,
+            Some(EEUnitCategory::kUnitCategoryNavalBuilding | EEUnitCategory::kUnitCategorySpaceBuilding)
+        ) && host.unit_air_traffic_type(unit, sim_world) != 0
         {
             &[0, 1]
         } else if unit_type == UNIT_TYPE_NAVY_YARD {
@@ -545,16 +536,16 @@ mod tests {
         T::numbered(tag)
     }
 
-    fn unit(id: u32, player: usize, unit_type: i64, category: i64) -> EeUnitRecord {
+    fn unit(id: u32, player: usize, unit_type: i64, category: EEUnitCategory) -> EeUnitRecord {
         EeUnitRecord {
             id,
             owner: id >> 24,
             player: PlayerHandle::from_u64(player as u64),
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             unit_type,
-            category,
+            category: Some(category),
             hit_points: 100,
-            built: 1,
+            built: true,
             goal_kind: -1,
             ..Default::default()
         }
@@ -586,9 +577,9 @@ mod tests {
         let airport = 0x0100_0001;
         let plane = 0x0100_0002;
         let enemy = 0x0200_0001;
-        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
-        h.units.insert(plane, unit(plane, P, 0x100, CATEGORY_AIRPLANE));
-        h.units.insert(enemy, unit(enemy, Q, 0x10, 1));
+        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, EEUnitCategory::kUnitCategoryBuilding19));
+        h.units.insert(plane, unit(plane, P, 0x100, EEUnitCategory::kUnitCategoryAirplane));
+        h.units.insert(enemy, unit(enemy, Q, 0x10, EEUnitCategory::kUnitCategoryResource));
         h.groups.insert(S, vec![airport, plane]);
         h.seen.push(enemy);
         h.attackable.push(enemy);
@@ -608,8 +599,8 @@ mod tests {
         let mut h = host();
         let airport = 0x0100_0001;
         let own = 0x0100_0003;
-        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
-        h.units.insert(own, unit(own, P, 0x10, 1));
+        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, EEUnitCategory::kUnitCategoryBuilding19));
+        h.units.insert(own, unit(own, P, 0x10, EEUnitCategory::kUnitCategoryResource));
         h.groups.insert(S, vec![airport]);
         set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 12, own as i32, true, sim_world);
         assert_eq!(queues(&h), vec![(airport, 1, 3)]);
@@ -634,8 +625,8 @@ mod tests {
         let mut h = host();
         let airport = 0x0100_0001;
         let enemy = 0x0200_0001;
-        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
-        h.units.insert(enemy, unit(enemy, Q, 0x10, 1));
+        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, EEUnitCategory::kUnitCategoryBuilding19));
+        h.units.insert(enemy, unit(enemy, Q, 0x10, EEUnitCategory::kUnitCategoryResource));
         h.groups.insert(S, vec![airport]);
         set_airport_command(&mut h, r(P), r(S), 3.0, 4.0, 8, enemy as i32, false, sim_world);
         assert_eq!(queues(&h), vec![(airport, 1, 1)]);
@@ -659,20 +650,20 @@ mod tests {
         let soldier = 0x0100_0002;
         let tree = 0x0000_0005;
         let enemy = 0x0200_0001;
-        h.units.insert(barracks, unit(barracks, P, 0x30, 0x13));
-        h.units.insert(soldier, unit(soldier, P, 0x30, 0x13));
-        let mut t = unit(tree, 0, 0x99, 0x1f);
+        h.units.insert(barracks, unit(barracks, P, 0x30, EEUnitCategory::kUnitCategoryBuilding19));
+        h.units.insert(soldier, unit(soldier, P, 0x30, EEUnitCategory::kUnitCategoryBuilding19));
+        let mut t = unit(tree, 0, 0x99, EEUnitCategory::kUnitCategorySpaceship);
         t.resource_amount = 50;
         h.units.insert(tree, t);
         // gaia's tree, not the owner's: gathered when it is off the tiles
         h.off_tiles.push(tree);
-        h.units.insert(enemy, unit(enemy, Q, 0x10, 1));
+        h.units.insert(enemy, unit(enemy, Q, 0x10, EEUnitCategory::kUnitCategoryResource));
         h.groups.insert(S, vec![barracks, soldier]);
         h.selections.insert(P, S);
         // a resource: gather, target marker
         set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, tree as i32, false, sim_world);
         assert_eq!(queues(&h), vec![(barracks, 6, 1), (soldier, 6, 1)]);
-        assert!(h.calls.contains(&Call::Send(r(S), tree, r(P), COMMAND_TARGET, 1)));
+        assert!(h.calls.contains(&Call::Send(r(S), tree, r(P), CommandMarker::Target, 1)));
         assert!(h.calls.contains(&Call::AcknowledgeUnit(r(P), barracks)));
         // an enemy seen and targetable: attack
         h.calls.clear();
@@ -686,12 +677,12 @@ mod tests {
         set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, barracks as i32, true, sim_world);
         assert!(queues(&h).is_empty());
         assert!(h.calls.contains(&Call::ClearQueue(barracks, 1)));
-        assert!(h.calls.contains(&Call::Send(r(S), barracks, r(P), COMMAND_TARGET, 1)));
+        assert!(h.calls.contains(&Call::Send(r(S), barracks, r(P), CommandMarker::Target, 1)));
         // no target: move
         h.calls.clear();
         set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, -1, false, sim_world);
         assert_eq!(queues(&h), vec![(barracks, 1, 1), (soldier, 1, 1)]);
-        assert!(h.calls.contains(&Call::Send(r(S), EE_UNIT_ID_NONE, r(P), COMMAND_MOVE, 1)));
+        assert!(h.calls.contains(&Call::Send(r(S), EE_UNIT_ID_NONE, r(P), CommandMarker::Move, 1)));
         // an unknown target, an unknown building: nothing
         h.calls.clear();
         set_rally_goal(&mut h, r(P), barracks, 1.0, 2.0, 0x0300_0001, false, sim_world);
@@ -708,8 +699,8 @@ mod tests {
         let mut h = host();
         let barracks = 0x0100_0001;
         let pilot = 0x0200_0003;
-        h.units.insert(barracks, unit(barracks, P, 0x30, 0x13));
-        h.units.insert(pilot, unit(pilot, Q, 0x10, CATEGORY_AIRPLANE));
+        h.units.insert(barracks, unit(barracks, P, 0x30, EEUnitCategory::kUnitCategoryBuilding19));
+        h.units.insert(pilot, unit(pilot, Q, 0x10, EEUnitCategory::kUnitCategoryAirplane));
         h.off_tiles.push(pilot);
         h.ghosts.push(pilot);
         h.targetable.push(pilot);
@@ -719,7 +710,7 @@ mod tests {
         assert!(h.calls.contains(&Call::SeenBy(pilot, r(P))));
         assert!(h.calls.contains(&Call::GhostSeen(pilot)));
         assert_eq!(queues(&h), vec![(barracks, 1, 1)]);
-        assert!(h.calls.contains(&Call::Send(r(S), EE_UNIT_ID_NONE, r(P), COMMAND_MOVE, 1)));
+        assert!(h.calls.contains(&Call::Send(r(S), EE_UNIT_ID_NONE, r(P), CommandMarker::Move, 1)));
         assert_eq!(h.live, 0);
     }
 
@@ -730,11 +721,11 @@ mod tests {
         let airport = 0x0100_0001;
         let plane = 0x0100_0002;
         let tower = 0x0100_0003;
-        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
-        let mut p = unit(plane, P, 0x101, CATEGORY_AIRPLANE);
+        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, EEUnitCategory::kUnitCategoryBuilding19));
+        let mut p = unit(plane, P, 0x101, EEUnitCategory::kUnitCategoryAirplane);
         p.command = ACTION_IDLE;
         h.units.insert(plane, p);
-        h.units.insert(tower, unit(tower, P, 0x31, 0x13));
+        h.units.insert(tower, unit(tower, P, 0x31, EEUnitCategory::kUnitCategoryBuilding19));
         h.groups.insert(S, vec![airport, plane]);
         h.selections.insert(P, S);
         h.shares_rally.push(plane);
@@ -752,7 +743,7 @@ mod tests {
         assert_eq!(queues(&h), [four(airport), four(plane)].concat());
         // a carrier's rally point: the aircraft's queues 0 and 1, take off from idle
         let carrier = 0x0100_0004;
-        h.units.insert(carrier, unit(carrier, P, 0x60, 0x9));
+        h.units.insert(carrier, unit(carrier, P, 0x60, EEUnitCategory::kUnitCategoryProjectile));
         h.groups.insert(S, vec![carrier, plane]);
         h.calls.clear();
         set_rally_goal(&mut h, r(P), carrier, 1.0, 2.0, -1, false, sim_world);
@@ -775,10 +766,10 @@ mod tests {
         let dock = 0x0100_0001;
         let ship = 0x0100_0002;
         let house = 0x0100_0003;
-        h.units.insert(dock, unit(dock, P, 0x50, 0x13));
-        h.units.insert(ship, unit(ship, P, 0x50, 0x9));
-        let mut b = unit(house, P, 0x33, 0x13);
-        b.land_building = 1;
+        h.units.insert(dock, unit(dock, P, 0x50, EEUnitCategory::kUnitCategoryBuilding19));
+        h.units.insert(ship, unit(ship, P, 0x50, EEUnitCategory::kUnitCategoryProjectile));
+        let mut b = unit(house, P, 0x33, EEUnitCategory::kUnitCategoryBuilding19);
+        b.land_building = true;
         b.hit_points = 10;
         h.units.insert(house, b);
         h.max_hp.insert(house, 100);
@@ -800,11 +791,11 @@ mod tests {
         let yard = 0x0100_0003;
         let plane = 0x0100_0004;
         let soldier = 0x0100_0005;
-        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, 0x13));
-        h.units.insert(carrier, unit(carrier, P, 0x77, CATEGORY_NAVAL_BUILDING));
-        h.units.insert(yard, unit(yard, P, UNIT_TYPE_NAVY_YARD, CATEGORY_NAVAL_BUILDING));
-        h.units.insert(plane, unit(plane, P, 0x101, CATEGORY_AIRPLANE));
-        h.objects.insert(soldier, unit(soldier, P, 0x10, 1));
+        h.units.insert(airport, unit(airport, P, UNIT_TYPE_AIRPORT, EEUnitCategory::kUnitCategoryBuilding19));
+        h.units.insert(carrier, unit(carrier, P, 0x77, EEUnitCategory::kUnitCategoryNavalBuilding));
+        h.units.insert(yard, unit(yard, P, UNIT_TYPE_NAVY_YARD, EEUnitCategory::kUnitCategoryNavalBuilding));
+        h.units.insert(plane, unit(plane, P, 0x101, EEUnitCategory::kUnitCategoryAirplane));
+        h.objects.insert(soldier, unit(soldier, P, 0x10, EEUnitCategory::kUnitCategoryResource));
         h.air_traffic.insert(carrier, 2);
         h.groups.insert(S, vec![airport, carrier, yard, plane, soldier]);
         clear_airport_commands(&mut h, r(S), sim_world);
@@ -849,16 +840,16 @@ mod tests {
         let landing = 0x0100_0002;
         let soldier = 0x0100_0003;
         let dead = 0x0100_0004;
-        let mut f = unit(flying, P, 0x101, CATEGORY_AIRPLANE);
+        let mut f = unit(flying, P, 0x101, EEUnitCategory::kUnitCategoryAirplane);
         f.command = ACTION_FLY;
         f.tile_x = 7;
         f.tile_y = 9;
         h.units.insert(flying, f);
-        let mut l = unit(landing, P, 0x101, CATEGORY_PLANET_SPACESHIP);
+        let mut l = unit(landing, P, 0x101, EEUnitCategory::kUnitCategoryPlanetSpaceship);
         l.command = 1011;
         h.units.insert(landing, l);
-        h.units.insert(soldier, unit(soldier, P, 0x10, 1));
-        let mut d = unit(dead, P, 0x10, 1);
+        h.units.insert(soldier, unit(soldier, P, 0x10, EEUnitCategory::kUnitCategoryResource));
+        let mut d = unit(dead, P, 0x10, EEUnitCategory::kUnitCategoryResource);
         d.hit_points = 0;
         h.units.insert(dead, d);
         h.groups.insert(S, vec![flying, landing, soldier, dead]);

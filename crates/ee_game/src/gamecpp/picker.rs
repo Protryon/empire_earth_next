@@ -212,7 +212,7 @@ impl PickHost for Walk {
                     Candidate {
                         ally: super::map::player_is_ally(super::map::local(world), owner, world),
                         id: world.units().id_of_handle(u.as_handle())?,
-                        land_building: ee_sim::units::cls_dispatch::is_land_building(class.mCategory as usize),
+                        land_building: ee_sim::units::cls_dispatch::is_land_building(class.mCategory),
                     },
                     EeGfxPickFindUnit { facts, tile_x: u.rts.mTileX },
                 ))
@@ -279,11 +279,7 @@ impl PickHost for Walk {
                 let player = u.rts.mPlayer.and_then(|pid| w.player(pid)).map(|p| p.handle());
                 Some(EeGfxPickBoxUnit {
                     complex: u.unit.mComplexUnit.is_some(),
-                    pickable: ee_sim::units::cls_dispatch::pickable(
-                        class.mCategory as usize,
-                        class.mUnitType,
-                        class.mIsFlare,
-                    ),
+                    pickable: ee_sim::units::cls_dispatch::pickable(class.mCategory, class.mUnitType, class.mIsFlare),
                     alive: u.unit.mHitPoints > 0,
                     category: class.mCategory,
                     unit_type: class.mUnitType,
@@ -294,7 +290,7 @@ impl PickHost for Walk {
                         .unit
                         .mUnitClass
                         .and_then(|id| w.class(id))
-                        .is_some_and(|c| ee_sim::units::cls_dispatch::is_land_building(c.fields.mCategory as usize)),
+                        .is_some_and(|c| ee_sim::units::cls_dispatch::is_land_building(c.fields.mCategory)),
                 })
             },
             sim_world,

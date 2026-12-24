@@ -23,6 +23,7 @@ use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 use ee_base::string_ids;
 use ee_sim::game_ids::EESoundID;
+use ee_sim::ids::{PlayerHandle, PlayerId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -221,7 +222,7 @@ pub trait ChatHost {
 
 pub(crate) trait StatusHost: FormHost {
     /// Winner handles and seconds left for the teams with a countdown.
-    fn wonder_countdowns(&mut self, world: &mut World) -> Vec<(i64, u32)>;
+    fn wonder_countdowns(&mut self, world: &mut World) -> Vec<(PlayerHandle, u32)>;
 }
 
 /// The form, its controls, the local player and the services around them.
@@ -241,7 +242,7 @@ pub(crate) trait FormHost {
     /// The held text = `gPhysics->GetTimeString()`.
     fn hold_game_time(&mut self);
     /// The held text = `IDS_TIME_LEFT_UNTIL_WINS_WONDER_VICTORY` with the player's name and the seconds left.
-    fn hold_wonder_countdown(&mut self, winner: i64, seconds: u32, world: &mut World);
+    fn hold_wonder_countdown(&mut self, winner: PlayerHandle, seconds: u32, world: &mut World);
     /// The held text = the current player's epoch's title.
     fn hold_epoch_title(&mut self, world: &mut World);
     /// `atoi` of the label's text.
@@ -254,9 +255,9 @@ pub(crate) trait FormHost {
     /// `SetStatusText(held text)`: the title label.
     fn show_title(&mut self);
     /// The label's text takes the player's colour.
-    fn color_label(&mut self, label: HudControl, player: i64, world: &mut World);
+    fn color_label(&mut self, label: HudControl, player: PlayerHandle, world: &mut World);
     /// The lag icon takes the colour of the player at `index` in the world's table.
-    fn color_lag_icon(&mut self, icon: HudControl, index: i64, world: &mut World);
+    fn color_lag_icon(&mut self, icon: HudControl, player: PlayerId, world: &mut World);
     /// The control's `SetDisplayMode`.
     fn set_shown(&mut self, control: HudControl, shown: bool);
 
@@ -358,9 +359,6 @@ pub(crate) trait FormHost {
     /// `EEGhostUnit::CreateGate` of the gate mode's class and player, then `PreviewGate(mouse, direction)`: the
     /// direction it takes.
     fn preview_gate_at_mouse(&mut self, direction: i64, world: &mut World) -> i64;
-    /// `gWorld.mGhostUnitsLock`.
-    fn lock_ghosts(&mut self);
-    fn unlock_ghosts(&mut self);
     /// `gWorld.ClearGhostUnits()`.
     fn clear_ghosts(&mut self, world: &mut World);
     /// The wall mode's `mState`: 0 no start, 1 dragging.
@@ -626,13 +624,6 @@ pub(crate) fn preview(h: &mut impl FormHost, world: &mut World) {
     }
 }
 
-/// The ghosts cleared under their lock.
-pub(crate) fn clear_ghosts(h: &mut (impl FormHost + ?Sized), world: &mut World) {
-    h.lock_ghosts();
-    h.clear_ghosts(world);
-    h.unlock_ghosts();
-}
-
 /// The gate mode's preview: the wall under the mouse (a picked wall's tile, else the mouse's tile) and its direction.
 fn preview_gate(h: &mut impl FormHost, world: &mut World) {
     let picked = h.pick_under_mouse(world);
@@ -645,15 +636,8 @@ fn preview_gate(h: &mut impl FormHost, world: &mut World) {
         let direction = h.preview_gate_at_mouse(direction, world);
         h.set_gate_direction(direction);
     } else {
-        clear_ghosts(h, world);
+        h.clear_ghosts(world);
     }
-}
-
-/// The wall's tiles previewed under the ghosts' lock.
-pub(crate) fn preview_wall_tiles(h: &mut (impl FormHost + ?Sized), tiles: &[[i32; 2]], world: &mut World) {
-    h.lock_ghosts();
-    h.preview_wall(tiles, world);
-    h.unlock_ghosts();
 }
 
 /// The wall mode's preview: the mouse's tile alone (state 0), or the tiles from the start to it (state 1).
@@ -662,14 +646,14 @@ fn preview_wall(h: &mut impl FormHost, world: &mut World) {
     let mut end = Ge2DPoint::new(tile[0] as i32 as f32, tile[1] as i32 as f32);
     if h.wall_state() == 0 {
         end = Ge2DPoint::new(end.x + 0.5, end.y + 0.5);
-        preview_wall_tiles(h, &[[end.x as i32, end.y as i32]], world);
+        h.preview_wall(&[[end.x as i32, end.y as i32]], world);
     }
     if h.wall_state() == 1 {
         end = Ge2DPoint::new(end.x + 0.5, end.y + 0.5);
         let start = h.wall_start();
         let mut tiles = Vec::new();
         Ge2DPoint::new(start[0], start[1]).interpolate_to(end, 1.0, |p| tiles.push([p.x as i32, p.y as i32]));
-        preview_wall_tiles(h, &tiles, world);
+        h.preview_wall(&tiles, world);
     }
 }
 
@@ -742,11 +726,11 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
         h.set_elapsed(0);
     }
     let mask = h.lag_status(world);
-    for player in 0..8u32 {
-        let icon = HudControl::LagIcon(player);
-        let lagging = mask & (1 << player) != 0;
+    for bit in 0..8u8 {
+        let icon = HudControl::LagIcon(bit.into());
+        let lagging = mask & (1 << bit) != 0;
         if lagging {
-            h.color_lag_icon(icon, i64::from(player) + 1, world);
+            h.color_lag_icon(icon, PlayerId::new(bit + 1).expect("one of the eight players"), world);
         }
         h.set_shown(icon, lagging);
     }
@@ -1062,7 +1046,7 @@ pub(crate) fn set_hot_key_mode(h: &mut impl FormHost, mode: HotKeyMode) {
 /// `EEUIFMainGame::SetUIState` (0x2668ee): the ghosts cleared, the manager's update forced, the JIT manufacturing
 /// updated, a wall or gate placement ended, the new mode.
 pub(crate) fn set_ui_state(h: &mut impl FormHost, mode: MouseMode, world: &mut World) {
-    clear_ghosts(h, world);
+    h.clear_ghosts(world);
     h.force_ui_update();
     h.update_jit();
     match h.ui_state() {

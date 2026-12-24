@@ -1,5 +1,5 @@
 //! The engine's File System (`docs/RUST_PLAN.md` R3.5), whole in Rust: a file is an [`spec::FileSpec`] (on disk, or
-//! in memory: [`spec::MemoryFile`]), read and written as a [`GameFile`] (or named by a [`FileHandle`]); a search path ([`path_obj::FsPath`],
+//! in memory: [`spec::MemoryFile`]), read and written as a [`GameFile`]; a search path ([`path_obj::FsPath`],
 //! shared as [`path_obj::SharedPath`]) finds files in its directories and archives ([`archive_obj`]).
 //!
 //! The formats are contracts:
@@ -16,7 +16,6 @@ pub mod error;
 pub mod field_io;
 mod file;
 pub mod game_file;
-pub mod handle;
 mod memfile;
 mod name;
 pub mod path;
@@ -31,7 +30,6 @@ pub use error::{status_and_count, status_code, Error, Result, ResultCode};
 pub(crate) use file::read_claimed;
 pub use file::{FileIo, FsFile, FsWrite, TextDecoding};
 pub use game_file::GameFile;
-pub use handle::FileHandle;
 pub use memfile::MemoryBuffer;
 pub use name::is_plain_file_name;
 

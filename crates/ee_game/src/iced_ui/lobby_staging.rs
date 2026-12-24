@@ -14,7 +14,7 @@
 
 use super::lobby_screens::chat::{parse_chat_commands, with_history, ChatInput, ParsedChat, Recall};
 use crate::computer_menu;
-use crate::lobby::types::{GameWhisper, InternetTab, JoinRequest, LanTab, StagingBrowser, WhisperTarget};
+use crate::lobby::types::{GameWhisper, JoinRequest, LanTab, StagingBrowser, WhisperTarget};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, scrollable, text, text_input, Space};
@@ -233,9 +233,7 @@ pub struct Texts {
     pub lock_difficulty: String,
     /// `LobbyGlobal.Lan`, `.DirectConnect`, `.Game`, `.Options`, `.Help`, `RootScreen.Logout`
     pub lan_tab: String,
-    pub quick_play_tab: String,
     pub lobby_tab: String,
-    pub news_tab: String,
     pub direct_connect_tab: String,
     pub game_tab: String,
     pub options_tab: String,
@@ -324,9 +322,7 @@ impl Texts {
             custom_civs: get("GameOptionsCtrl", "UseCustomCivs"),
             victory_allowed: get("GameOptionsCtrl", "VictoryAllowed"),
             lock_difficulty: String::new(),
-            quick_play_tab: get("LobbyGlobal", "QuickPlay"),
             lobby_tab: get("LobbyGlobal", "Lobby"),
-            news_tab: get("LobbyGlobal", "News"),
             lan_tab: get("LobbyGlobal", "Lan"),
             direct_connect_tab: get("LobbyGlobal", "DirectConnect"),
             game_tab: get("LobbyGlobal", "Game"),
@@ -1149,7 +1145,11 @@ pub enum Message {
     ToggleCustomCivs,
     ToggleVictory,
     // File transfer progress update
-    UpdateTransferProgress { player_id: u16, percent: u8, status: TransferStatus },
+    UpdateTransferProgress {
+        player_id: u16,
+        percent: u8,
+        status: TransferStatus,
+    },
     // Chat & bottom tabs
     ChatInputChanged(String),
     RecallChat(Recall),
@@ -1159,45 +1159,90 @@ pub enum Message {
     SendTeamChat,
     SelectTab(StagingTab),
     Browse(StagingBrowser),
-    AnswerJoin { key: u64, accept: bool },
+    AnswerJoin {
+        key: u64,
+        accept: bool,
+    },
     // Ready & launch
     ToggleReady,
     LaunchGame,
     LeaveGame,
+    /// The page's Logout: out of the game and the lobby.
+    Logout,
 }
 
 /// Actions dispatched from the graphics thread back to the UI thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    SetSlotKind { slot: usize, kind: SlotKind },
-    SetSlotTeam { slot: usize, team: TeamChoice },
-    SetSlotColor { slot: usize, color_idx: u8 },
-    SetSlotCitizens { slot: usize, citizens: u8 },
-    SetObserving { slot: usize, observing: bool },
-    KickPlayer { player_id: u16, ban: bool },
-    SetObserverKind { slot: usize, kind: ObserverKind },
+    SetSlotKind {
+        slot: usize,
+        kind: SlotKind,
+    },
+    SetSlotTeam {
+        slot: usize,
+        team: TeamChoice,
+    },
+    SetSlotColor {
+        slot: usize,
+        color_idx: u8,
+    },
+    SetSlotCitizens {
+        slot: usize,
+        citizens: u8,
+    },
+    SetObserving {
+        slot: usize,
+        observing: bool,
+    },
+    KickPlayer {
+        player_id: u16,
+        ban: bool,
+    },
+    SetObserverKind {
+        slot: usize,
+        kind: ObserverKind,
+    },
     SetGameMode(GameMode),
     SetMapType(usize),
     SetMapSize(usize),
-    SetEpochRange { start: usize, end: usize },
+    SetEpochRange {
+        start: usize,
+        end: usize,
+    },
     SetResources(usize),
     SetVariant(usize),
     SetDifficulty(usize),
     SetGameSpeed(usize),
     SetUnitLimit(u32),
     SetWonders(usize),
-    SetFlag { name: &'static str, value: bool },
+    SetFlag {
+        name: &'static str,
+        value: bool,
+    },
     SendChat(String),
     SendTeamChat(String),
-    ClearChat { team: bool },
-    ChatCommand { line: String, team: bool },
-    SendWhisper { target: WhisperTarget, text: String },
+    ClearChat {
+        team: bool,
+    },
+    ChatCommand {
+        line: String,
+        team: bool,
+    },
+    SendWhisper {
+        target: WhisperTarget,
+        text: String,
+    },
     SelectTab(StagingTab),
     Browse(StagingBrowser),
-    AnswerJoin { key: u64, accept: bool },
+    AnswerJoin {
+        key: u64,
+        accept: bool,
+    },
     SetReady(bool),
     LaunchGame,
     LeaveGame,
+    /// The page's Logout: out of the game and the lobby.
+    Logout,
 }
 
 /// Graphics assets for the Multiplayer Staging Room screen.
@@ -1695,7 +1740,7 @@ impl LobbyStagingScreen {
                 vec![Action::AnswerJoin { key, accept }]
             }
             Message::Browse(page) => {
-                if matches!(page, StagingBrowser::Internet(_)) != self.snapshot.internet
+                if (page == StagingBrowser::Internet) != self.snapshot.internet
                     || page == StagingBrowser::Lan(LanTab::Game)
                 {
                     return vec![];
@@ -1743,6 +1788,7 @@ impl LobbyStagingScreen {
                 vec![Action::LaunchGame]
             }
             Message::LeaveGame => vec![Action::LeaveGame],
+            Message::Logout => vec![Action::Logout],
         }
     }
 
@@ -2066,25 +2112,18 @@ impl LobbyStagingScreen {
         }
 
         if self.snapshot.internet {
-            let browse = |tab| Some(Message::Browse(StagingBrowser::Internet(tab)));
             return skin::lobby_internet_chrome_tabs(
                 skin,
                 size,
-                &[&t.quick_play_tab, &t.lobby_tab, &t.game_tab, &t.news_tab, &t.options_tab, &t.help_tab],
-                &[Some("ws_quick_play"), Some("ws_lobby"), None, Some("ws_news"), Some("ws_options"), Some("ws_help")],
-                &[
-                    browse(InternetTab::QuickPlay),
-                    browse(InternetTab::Lobby),
-                    None,
-                    browse(InternetTab::News),
-                    browse(InternetTab::Options),
-                    browse(InternetTab::Help),
-                ],
-                2,
+                // the Internet page's tabs
+                &[&t.lobby_tab, &t.game_tab],
+                &[Some("ws_lobby"), None],
+                &[Some(Message::Browse(StagingBrowser::Internet)), None],
+                1,
                 None,
                 &t.logout,
                 "ws_logout",
-                Some(Message::LeaveGame),
+                Some(Message::Logout),
                 layers,
             );
         }
@@ -2099,7 +2138,7 @@ impl LobbyStagingScreen {
             true,
             &t.logout,
             "ws_logout",
-            Some(Message::LeaveGame),
+            Some(Message::Logout),
             layers,
         )
     }

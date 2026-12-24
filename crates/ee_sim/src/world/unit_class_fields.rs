@@ -8,6 +8,7 @@
 
 #![allow(non_snake_case)]
 
+use crate::unit_ids::{AiKind, EEUnitCategory, UnitKinds};
 use ee_data::unit_roles::{Role, Roles};
 
 use crate::ids::{
@@ -60,17 +61,17 @@ pub struct EeUnitsUnitClassFields {
     pub mLoadRange: f32,
     pub mUnloadRange: f32,
     pub mIsComplex: i32,
-    pub mCategory: u32,
+    pub mCategory: EEUnitCategory,
     pub mUnitType: u32,
     pub mCombatReaction: i32,
     pub mWeapon: i32,
     pub mFamily: u32,
     pub mAmmoType: i32,
-    pub mAIKind: u32,
-    pub mCounterKind1: u32,
-    pub mCounterKind2: u32,
-    pub mCounterKind3: u32,
-    pub mKindFlags: i32,
+    pub mAIKind: AiKind,
+    pub mCounterKind1: AiKind,
+    pub mCounterKind2: AiKind,
+    pub mCounterKind3: AiKind,
+    pub mKindFlags: UnitKinds,
     pub mTechnology: i32,
     pub mGarrisonTechnology: i32,
     pub mWaterKind: i32,
@@ -117,9 +118,10 @@ pub struct EeUnitsUnitClassFields {
     pub mMinConversionTime: i32,
     /// the area-effect template ids
     pub mAreaEffectTemplates: [i32; 4],
+    /// the row of the animals' table, or [`NO_ANIMAL`]
     pub mAnimalID: i32,
     /// the movement domains (land 2, air 1, sea 4, space 8)
-    pub mDomains: u8,
+    pub mDomains: crate::unit_ids::Domains,
     pub mB2D1: bool,
     /// per terrain type, whether the class may stand on it
     pub mTerrainTypes: [bool; 17],
@@ -201,9 +203,15 @@ pub struct EeUnitsUnitClassFields {
     pub mSetRoles: Option<Roles>,
 }
 
+/// The `mAnimalID` of a class that is no animal.
+pub const NO_ANIMAL: i32 = 1000;
+
 impl EeUnitsUnitClassFields {
+    pub fn is_animal(&self) -> bool {
+        self.mAnimalID != NO_ANIMAL
+    }
     pub fn has_role(&self, role: Role) -> bool {
-        role.is_of(self.mSetRoles, self.mUnitType as i32, self.mCategory)
+        role.is_of(self.mSetRoles, self.mUnitType as i32, self.mCategory as u32)
     }
 }
 

@@ -1,7 +1,11 @@
 use super::*;
 use crate::ids::ClassId;
 
-fn row(kind: i32, category: i32) -> ClassRow {
+fn row(kind: i32, category: EEUnitCategory) -> ClassRow {
+    row_of_number(kind, category as i32)
+}
+/// a row as the table may hold it, with a category of any number
+fn row_of_number(kind: i32, category: i32) -> ClassRow {
     let mut row = ClassRow([0; ee_data::tables::EE_DATA_OBJECT_RECORD]);
     row.0[offset_of!(D, mIsEnabled)] = 1;
     set(&mut row, offset_of!(D, mUnitType), kind);
@@ -14,7 +18,7 @@ fn set(row: &mut ClassRow, off: usize, value: i32) {
 
 #[test]
 fn fill_uses_animal_epoch_and_stops_at_first_calamity() {
-    let mut r = row(0, 2);
+    let mut r = row(0, EEUnitCategory::kUnitCategoryBuilding);
     set(&mut r, offset_of!(D, mNumAttributes), 3);
     for i in 0..3 {
         set(&mut r, offset_of!(D, mAttributes) + i * 4, i as i32 + 1);
@@ -30,7 +34,11 @@ fn fill_uses_animal_epoch_and_stops_at_first_calamity() {
 
 #[test]
 fn class_rows_own_enabled_data_and_preserve_empty_slots() {
-    let mut source = [row(1, 2).0, row(-1, 2).0, row(0, 1).0];
+    let mut source = [
+        row(1, EEUnitCategory::kUnitCategoryBuilding).0,
+        row(-1, EEUnitCategory::kUnitCategoryBuilding).0,
+        row(0, EEUnitCategory::kUnitCategoryResource).0,
+    ];
     let rows = ClassRows::decode(&source);
     source[0].fill(0);
     assert_eq!(rows.slots, Some(3));
@@ -43,13 +51,13 @@ fn class_rows_own_enabled_data_and_preserve_empty_slots() {
 
 #[test]
 fn publish_sparse_slots_before_linking_forward_references() {
-    let mut first = row(5, 2);
+    let mut first = row(5, EEUnitCategory::kUnitCategoryBuilding);
     set(&mut first, offset_of!(D, mScaffoldingType), 900);
-    let specs = [first.enabled().unwrap(), row(900, 5).enabled().unwrap()];
+    let specs = [first.enabled().unwrap(), row(900, EEUnitCategory::kUnitCategoryLand).enabled().unwrap()];
     assert_eq!(slot_count(2, &specs), 901);
     assert_eq!(specs[0].model(), Some(8));
-    assert_eq!(row(1, 64).enabled().unwrap().model(), None);
-    assert!(row(-1, 5).enabled().is_none());
+    assert_eq!(row_of_number(1, 64).enabled().unwrap().model(), None);
+    assert!(row(-1, EEUnitCategory::kUnitCategoryLand).enabled().is_none());
     assert!(ClassRow([0; ee_data::tables::EE_DATA_OBJECT_RECORD]).enabled().is_none());
     let mut table = UnitClassTable::default();
     table.assign_slots(901);
@@ -173,8 +181,8 @@ fn missing_script_defers_publication_and_reuses_a_recursive_load() {
     let mut world = crate::World::new();
     world.unit_classes_mut().assign_slots(4);
     let tree = world.tech_mut().global_tree();
-    let first = row(1, 0);
-    let second = row(3, 0);
+    let first = row(1, EEUnitCategory::kUnitCategoryAmbient);
+    let second = row(3, EEUnitCategory::kUnitCategoryAmbient);
     let pending = |row| Pending {
         row,
         name: "same".into(),

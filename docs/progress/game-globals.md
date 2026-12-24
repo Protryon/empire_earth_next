@@ -47,7 +47,7 @@ The pattern also counts locks, id counters and tables whose type name it knows. 
 | `gSoundManager` | The sound manager | Main; UI, physics, preloader | `ee_audio::sound::managerobj::current()`. Creation sets it and destruction clears it first. |
 | `gMouse` | The mouse object | Main; UI, graphics | One owned slot in `rts/ge_direct.rs`, reached by `rts::mouse::present()` and `with()` |
 | `gGameWindow` | The game window | Main; UI, main | `gamecpp::game_window()`, from the slot that already owned the window |
-| `gGraphics` | The graphics worker | Main; all | `rts::graphics::GraphicsId::current()`, from the worker's own sender slot |
+| `gGraphics` | The graphics worker | Main; all | `rts::graphics::THREAD`, set once: other threads send it a `Request` |
 | `gDefaultTerrain` | The terrain id a new map is filled with | Main at load; physics, UI (editor) | A field of the terrain table in `db_media.rs` |
 | `gFirstCliffTerrain` | The first cliff row that has a terrain | Main at load; physics | Looked up in the cliff table |
 

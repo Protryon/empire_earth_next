@@ -78,7 +78,7 @@ impl Disable {
             .unit
             .mUnitClass
             .and_then(|id| world.class(id))
-            .is_some_and(|class| class.fields.mCategory == EEUnitCategory::kUnitCategoryGate as u32);
+            .is_some_and(|class| class.fields.mCategory == EEUnitCategory::kUnitCategoryGate);
         Some(Callback::Action(head, gate))
     }
 }
@@ -197,7 +197,7 @@ mod tests {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(3);
         let mut gate = UnitClass::new();
-        gate.fields.mCategory = EEUnitCategory::kUnitCategoryGate as u32;
+        gate.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
         world.unit_classes_mut().insert(id, gate);
         let pieces = [(); 5].map(|_| world.units_mut().insert(Box::new(Unit::new(true)), false).0);
         for (a, b) in pieces.into_iter().zip(pieces.into_iter().skip(1)) {

@@ -37,7 +37,7 @@ pub struct Group {
     /// The group holds one reference to its formation.
     pub formation: Option<crate::ids::FormationHandle>,
     /// Or'ed kind flags of the group's units' classes.
-    pub kind_flags: i32,
+    pub kind_flags: crate::unit_ids::UnitKinds,
     /// The hot-key group a selection was taken from.
     pub saved_group: HotKeyLink,
     /// A selection's last change timestamp (`TMGetTime()`).

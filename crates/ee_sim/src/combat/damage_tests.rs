@@ -4,6 +4,7 @@ use crate::combat::reads::Link;
 use crate::combat::reads::QueryHost;
 use crate::combat::EeCombatDamageOut;
 use crate::ids::PlayerHandle;
+use crate::unit_ids::Domains;
 use ee_base::math::types::GeTransformation;
 use std::collections::BTreeMap;
 
@@ -423,9 +424,10 @@ fn a_kill_counts_and_a_hunted_animal_keeps_a_share_of_its_food() {
     // lrintf(150 x 0.25 = 37.5) = 38 (to even)
     assert_eq!(w.log[w.log.len() - 2], (Event::Food, TARGET, None, 38));
     // a citizen's kill leaves the food whole; a unit already dead before the hit too
-    for (category, before) in [(EEUnitCategory::kUnitCategoryLandCitizen as u32, 5), (0, 0)] {
+    for (category, before) in [(EEUnitCategory::kUnitCategoryLandCitizen, 5), (EEUnitCategory::kUnitCategoryAmbient, 0)]
+    {
         let mut w = World::new();
-        w.class.category = category;
+        w.class.category = Some(category);
         w.set(Field::HitPoints, TARGET, before);
         w.set(Field::Category, TARGET, EEUnitCategory::kUnitCategoryLand as u32);
         w.set(Field::ResourceType, TARGET, EEResourceType::kResourceFood as u32);
@@ -495,7 +497,7 @@ fn the_splash_hits_each_unit_around_once_and_rounds_the_food_up() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new();
     w.set_class(10.0, 1.0);
-    w.class.splash_category = 3;
+    w.class.splash_category = Some(EEUnitCategory::kUnitCategoryAirplane);
     w.set(Field::TileX, UNIT, 4);
     w.set(Field::TileY, UNIT, 4);
     // the target (counted as hit), another unit twice (two tiles), the attacker's own unit (no friendly factor)
@@ -652,7 +654,7 @@ fn settlement_reads_post_reaction_health_and_rounds_food_by_hit_kind() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(7);
     let mut class = UnitClass::new();
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryLand as u32;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLand;
     world.unit_classes_mut().insert(id, class);
     let (source_key, source) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let mut animal = Box::new(Unit::new(true));
@@ -664,7 +666,8 @@ fn settlement_reads_post_reaction_health_and_rounds_food_by_hit_kind() {
     let (key, target) = world.units_mut().insert(animal, false);
     let hit = Hit { source: Some(source), target: Some(target), player: 1, before: 7, amount: 8 };
     assert_eq!(hit.player, 1);
-    let hunt = Hunt { victim: Some(target), category: 0, share: 0.25, splash: false };
+    let hunt =
+        Hunt { victim: Some(target), category: Some(EEUnitCategory::kUnitCategoryAmbient), share: 0.25, splash: false };
     hit.settle_in(&mut world, Some(source_key), Some(hunt));
     assert_eq!(world.units().get(key).unwrap().unit.mResourceAmount, 149);
     assert_eq!(world.units().get_by_handle(source).unwrap().complex.mExperience, 0);
@@ -712,7 +715,7 @@ fn direct_damage_defers_settlement_until_after_the_recoil_observer() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(2);
     let mut ship = UnitClass::new();
-    ship.fields.mDomains = 8;
+    ship.fields.mDomains = Domains::SPACE;
     world.unit_classes_mut().insert(class, ship);
     let (attacker, source) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let mut stats = UnitClassUpgrade::new(None);

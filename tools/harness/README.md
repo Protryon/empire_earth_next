@@ -58,6 +58,12 @@ and the differential tools. `posix_game.py` is the same core with macOS captures
 runs the debugger path below, but it is no longer a gate (retired 2026-12-03); its guards are to move into the
 fixture driver before the code goes.
 
+**Does the picture follow the mouse? (`mouse_stalls.py`, Linux with an X server)** It moves the display's own mouse in
+the menu, in a game, with units chosen and with a building's ghost, and times the first picture that shows each motion.
+A picture later than 0.3 s is a stall; more than `--max-bursts` bursts of them fail the run. Each stall is recorded with
+what the main and the UI thread did meanwhile, and `--stacks N` writes every thread's stack during the first N. Run it on a
+quiet machine, and compare two builds in turns. The file's head says what misled earlier versions.
+
 ### Harness slots: several sessions at once
 
 Up to N live sessions (default 3: `EE_HARNESS_SLOTS`) run on this machine at once, each in its own **slot**, shared by
@@ -189,14 +195,14 @@ the discovery browser, the Internet's staging room, and the launch over the LAN 
 offset, no relay). Pass: `RESULT PASS lan-game`; evidence `build/lan_game/<time>[-s<K>]/`.
 
 ```
-python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--leave-launch back|dissolve|close] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command] [--mod-screen] [--mod-map] [--computer ENTRY=AI]
+python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--leave-launch back|dissolve|tab|close] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command] [--mod-screen] [--mod-map] [--computer ENTRY=AI]
 ```
 
 - The run: the host opens the LAN page (its Direct Connect tab and Add dialog, Options with the lobby's name
   and port dialogs, Help), both set their LAN names, the host hosts, the joiner finds the game in the LAN
   list (or, `--direct-join`, adds `127.0.0.1` on the Direct Connect tab and joins by it) and joins, the joiner
   readies, the host starts, both play `--play-seconds` (physics advancing, the same players, multiplayer).
-  `--leave-launch back|dissolve|close`: the host leaves the lobby, its game or the program while its launch waits for a
+  `--leave-launch back|dissolve|tab|close`: the host leaves the lobby, its game or the program while its launch waits for a
   joiner that does not answer; the launch must be given up for good (POSIX only).
   `--return-via-summary`: the joiner quits through the pause menu and the post-game summary and is back on the LAN
   page, out of the game (its LAN session ended). `--chat-smoke`: a staging chat line each way.
@@ -271,7 +277,8 @@ build/rust/debug/ee-lobby-bot --help                     # the bot (also against
     Linux under `xvfb-run`): the session is made from the service's staging room and runs over the relay. Then
     (unless `--no-return`) `game-return` (the joiner, then the host, leave through the pause menu and the post-game
     summary: both back in the lobby, signed in, in the room, out of staging, `away 0`) and `game-again` (a second
-    game hosted, joined, launched, `--again-seconds` of play). `game-launch` fails when a player starts as an observer
+    game hosted, joined, launched, `--again-seconds` of play), and `game-logout` (in a third game's room the joiner,
+    then the host from the Lobby tab, press Logout and OK). `game-launch` fails when a player starts as an observer
     (dropped at the start).
   - `--share-file saved` (with `--with-game`, not with `--no-return`; the default run is unchanged): `game-save`
     (the host saves the first game from the pause menu as `GateShare`), then in `game-again` before its launch
@@ -313,6 +320,7 @@ wired; `internet_game.py` already drives these names):
 | `human/` (`human_input.c`: ~90 offsets, Dinkum deque internals read raw) and so `--human-script` / `EE_HUMAN_LOCKSTEP` | not yet |
 | `differential/` (`layout.py`, `ptsync.h`, `ai_layout.py`, `sampler.py`) | not yet |
 | `mp_game.py`, `save_load.py`, `scenario_game.py`, `synth_scenario.py`, `game_batch.py`, `play.py` | not yet (they still name i686 symbols and VC6 addresses) |
+| `mouse_stalls.py` | Linux only (XTest and the X server's picture) |
 | `ubsan_minimal.c` | the recovering handlers of `build.py --sanitize-null` builds |
 | `fixture_game.py`, `fixture_driver.py` (the gates; no layout, no debugger) | menu, tour, random-game, ai-game; self-tested against `selftest/fixture_standin.py` |
 

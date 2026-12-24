@@ -6,6 +6,7 @@
 //! as before; the class's resource search (its UCBD note) and the goal calls stay host operations.
 
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::world::WorldHost;
 
 /// `kActionMoveToWaitingArea`, `kActionMoveToResource`, `kActionMoveToRepairSite`
@@ -14,10 +15,7 @@ const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 /// `kUnitTypeFarm`; `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
 pub(super) const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
-const CATEGORY_LAND_CITIZEN: i32 = 6;
-const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
 /// the animal id of a class that is no animal (a mine's)
-const NO_ANIMAL: i32 = 1000;
 /// the squared distance within which a gatherer checks the resource's spots (0x44759c)
 const GATHER_RANGE_SQUARED: f32 = 16.0;
 /// `FindResourceOfKind`'s rings and kind for the search near a drop site (a mine: kind 1)
@@ -257,7 +255,7 @@ impl super::step::UnitStep<'_> {
         else {
             return false;
         };
-        if class.fields.mIsTree || class.fields.mAnimalID != NO_ANIMAL {
+        if class.fields.mIsTree || class.fields.is_animal() {
             return false;
         }
         let users = self.world.units_mut().resource_users(self.handle);
@@ -393,10 +391,11 @@ impl GatherSpace {
         let Some(units) = occupants else { return self.block() };
         for other in units.into_iter().flatten() {
             let (unit, class) = super::rec::unit_and_class_in(world, other).expect("live occupant");
-            let category = class.map_or(0, |c| c.fields.mCategory as i32);
-            if category != CATEGORY_LAND_CITIZEN
-                && category != CATEGORY_NAVAL_CITIZEN
-                && !super::unit_calls::unit_is_passable_by(world, unit, class, Some(worker))
+            let category = class.map(|c| c.fields.mCategory);
+            if !matches!(
+                category,
+                Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+            ) && !super::unit_calls::unit_is_passable_by(world, unit, class, Some(worker))
             {
                 self.block();
             }
@@ -610,7 +609,7 @@ mod tests {
         let mut add = |index, category| {
             let id = crate::ids::ClassId::new(index);
             let mut class = crate::world::UnitClass::new();
-            class.fields.mCategory = category as _;
+            class.fields.mCategory = category;
             class.fields.mBlocksTile = true;
             world.unit_classes_mut().insert(id, class);
             let mut unit = Box::new(crate::world::Unit::new(false));
@@ -618,10 +617,10 @@ mod tests {
             unit.unit.mHitPoints = 10;
             world.units_mut().insert(unit, false).1
         };
-        let land = add(1, CATEGORY_LAND_CITIZEN);
+        let land = add(1, EEUnitCategory::kUnitCategoryLandCitizen);
         let worker = land;
-        let boat = add(2, CATEGORY_NAVAL_CITIZEN);
-        let blocker = add(3, 3);
+        let boat = add(2, EEUnitCategory::kUnitCategoryNavalCitizen);
+        let blocker = add(3, EEUnitCategory::kUnitCategoryAirplane);
         let mut space = GatherSpace::around(2, 1);
         space.visit(&world, worker, Some(vec![None, Some(land), Some(boat), Some(blocker)]));
         assert_eq!(space.0, 4);
@@ -661,7 +660,7 @@ mod tests {
         let id = crate::ids::ClassId::new(3);
         let mut class = crate::world::UnitClass::new();
         class.fields.mUnitType = 17;
-        class.fields.mAnimalID = NO_ANIMAL;
+        class.fields.mAnimalID = crate::world::unit_class_fields::NO_ANIMAL;
         world.unit_classes_mut().insert(id, class);
         let pid = crate::ids::PlayerId::new(1).unwrap();
         let mut player = Box::new(crate::world::Player::new());

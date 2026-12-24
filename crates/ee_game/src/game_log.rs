@@ -6,11 +6,9 @@
 //! file ([`write_records`]), so nothing in a tick waits for the disk.
 
 use ee_sim::ids::{PlayerHandle, UnitHandle};
+use ee_sim::unit_ids::EEUnitCategory;
 pub use ee_sim::world::game_log::Kind;
-use ee_sim::world::game_log::EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN;
 use ee_sim::world::game_log::{GameLog, LogRecord, Schedule, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
-#[cfg(test)]
-use ee_sim::world::game_log::{EE_GAME_LOG_CATEGORY_LAND_CITIZEN, EE_GAME_LOG_CATEGORY_RESOURCE};
 use ee_sim::world::{PlayerView, WorldView};
 
 use std::io::Write;
@@ -357,7 +355,7 @@ pub fn count(
     }
     if kind.citizen() {
         c.citizens += 1;
-        if kind.category == EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN {
+        if kind.category == EEUnitCategory::kUnitCategoryNavalCitizen {
             c.boats += 1;
         }
         match goal {
@@ -733,18 +731,32 @@ mod tests {
     #[test]
     fn counts_by_kind_and_work() {
         let mut c = Counts::default();
-        let citizen = Kind { category: EE_GAME_LOG_CATEGORY_LAND_CITIZEN, land_building: false };
-        let boat = Kind { category: EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN, land_building: false };
-        let house = Kind { category: 2, land_building: true };
-        let tower = Kind { category: 0x1d, land_building: false };
+        let citizen = Kind { category: EEUnitCategory::kUnitCategoryLandCitizen, land_building: false };
+        let boat = Kind { category: EEUnitCategory::kUnitCategoryNavalCitizen, land_building: false };
+        let house = Kind { category: EEUnitCategory::kUnitCategoryBuilding, land_building: true };
+        let tower = Kind { category: EEUnitCategory::kUnitCategoryFortress, land_building: false };
         count(&mut c, citizen, true, false, None, || 0);
         count(&mut c, citizen, true, false, Some(EE_GAME_LOG_GOAL_GATHER), || 3);
         count(&mut c, boat, true, false, Some(EE_GAME_LOG_GOAL_GATHER), || 99);
         count(&mut c, citizen, true, false, Some(EE_GAME_LOG_GOAL_BUILD_REPAIR), || 0);
         count(&mut c, house, false, false, None, || 0);
         count(&mut c, tower, true, true, None, || 0);
-        count(&mut c, Kind { category: 4, land_building: false }, true, false, None, || 0);
-        count(&mut c, Kind { category: EE_GAME_LOG_CATEGORY_RESOURCE, land_building: false }, true, false, None, || 0);
+        count(
+            &mut c,
+            Kind { category: EEUnitCategory::kUnitCategoryNaval, land_building: false },
+            true,
+            false,
+            None,
+            || 0,
+        );
+        count(
+            &mut c,
+            Kind { category: EEUnitCategory::kUnitCategoryResource, land_building: false },
+            true,
+            false,
+            None,
+            || 0,
+        );
         assert_eq!(
             c,
             Counts {

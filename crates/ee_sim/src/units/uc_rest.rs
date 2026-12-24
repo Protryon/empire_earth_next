@@ -5,6 +5,7 @@ use crate::combat::EeCombatElevationIn;
 #[cfg(not(test))]
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{AreaHandle, ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -15,13 +16,13 @@ use ee_base::math::um::lrintf;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScenarioUnitType {
     pub unit_type: i32,
-    pub domains: u8,
+    pub domains: Domains,
 }
 
 #[derive(Clone, Copy)]
 struct ScenarioClass {
     name: i32,
-    category: u32,
+    category: EEUnitCategory,
     selectable: Option<ScenarioUnitType>,
 }
 
@@ -59,12 +60,11 @@ impl ScenarioUnitCatalog {
 
     /// Class zero means "any class" even when the table has no slot zero.
     pub fn objects(&self) -> Vec<(ClassId, Option<i32>)> {
-        const PROJECTILE: u32 = 9;
-        const MISSILE: u32 = 0xc;
+        use EEUnitCategory::{kUnitCategoryMissile, kUnitCategoryProjectile};
         let mut entries = vec![(ClassId::new(0), self.class_name(0))];
         for (index, slot) in self.slots.iter().enumerate().skip(1) {
             let Some(class) = slot else { continue };
-            if class.selectable.is_some() && !matches!(class.category, PROJECTILE | MISSILE) {
+            if class.selectable.is_some() && !matches!(class.category, kUnitCategoryProjectile | kUnitCategoryMissile) {
                 entries.push((ClassId::new(index as u16), Some(class.name)));
             }
         }
@@ -84,9 +84,9 @@ const TERRAIN_SPACE: i32 = 12;
 /// Geometry read alongside the owning session's combat rules and elevation constants.
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct ElevationSite {
-    category: u32,
-    target_category: u32,
-    launcher: (u32, f32),
+    category: Option<EEUnitCategory>,
+    target_category: Option<EEUnitCategory>,
+    launcher: (Option<EEUnitCategory>, f32),
     own_z: f32,
     target_z: f32,
     high_bonus: f32,
@@ -100,14 +100,16 @@ impl ElevationSite {
         mut value: impl FnMut(ee_data::world_constants::EEWorldConstant) -> f32,
     ) -> EeCombatElevationIn {
         use ee_data::world_constants::EEWorldConstant as W;
-        let (category, own_z) = if combat.elevation_launchers.contains(&(self.category as i32)) {
+        // A missing class was a class of category 0 in the original's rule.
+        let number = |category: Option<EEUnitCategory>| category.unwrap_or_default() as i32;
+        let (category, own_z) = if combat.elevation_launchers.contains(&number(self.category)) {
             self.launcher
         } else {
             (self.category, self.own_z)
         };
         if !has_target
-            || !combat.elevation_attackers.contains(&(category as i32))
-            || !combat.elevation_targets.contains(&(self.target_category as i32))
+            || !combat.elevation_attackers.contains(&number(category))
+            || !combat.elevation_targets.contains(&number(self.target_category))
         {
             return EeCombatElevationIn::default();
         }
@@ -131,11 +133,11 @@ impl ElevationSite {
     ) -> Self {
         let own = crate::units::rec::unit_in(world, unit);
         let other = crate::units::rec::unit_in(world, target);
-        let category = |id| world.class(id).map_or(0, |c| c.fields.mCategory);
+        let category = |id| world.class(id).map(|c| c.fields.mCategory);
         Self {
-            category: class.resolve(world).map_or(0, |c| c.fields.mCategory),
-            target_category: other.and_then(|u| u.unit.mUnitClass).map_or(0, category),
-            launcher: own.map_or((0, 0.), |u| (u.complex.mLauncherClass.map_or(0, category), u.complex.mHeight)),
+            category: class.resolve(world).map(|c| c.fields.mCategory),
+            target_category: other.and_then(|u| u.unit.mUnitClass).and_then(category),
+            launcher: own.map_or((None, 0.), |u| (u.complex.mLauncherClass.and_then(category), u.complex.mHeight)),
             own_z: own.map_or(0., |u| u.physical_model.location.m[2][3]),
             target_z: other.map_or(0., |u| u.physical_model.location.m[2][3]),
             high_bonus: crate::world::UnitView::from_world_handle(world, unit)
@@ -358,7 +360,7 @@ fn sight_range(world: &crate::World, unit: Option<UnitHandle>) -> f32 {
 #[derive(Default)]
 pub(super) struct ResourceOrigin {
     pub class: Option<UnitClassHandle>,
-    pub category: u32,
+    pub category: Option<EEUnitCategory>,
     pub storage: Option<UnitHandle>,
     pub range: i32,
 }
@@ -370,7 +372,7 @@ impl ResourceOrigin {
             if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather) { goal.gather_resource() } else { None };
         Self {
             class: class.map(crate::world::UnitClass::as_handle),
-            category: class.map_or(0, |c| c.fields.mCategory),
+            category: class.map(|c| c.fields.mCategory),
             storage,
             range: lrintf(sight_range(world, record.key()) * 5.),
         }

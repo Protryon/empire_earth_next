@@ -244,7 +244,7 @@ pub(super) fn discover_generators() -> GeneratorCatalog {
             };
             let display = id.and_then(|id| {
                 let w = super::wstr::WStr::new();
-                (super::wstr::resource(w.0, id) == 0).then(|| super::wstr::bytes(w.0))
+                super::wstr::resource(w.0, id).then(|| super::wstr::bytes(w.0))
             });
             list.push(Generator::new(&g.name, display.as_deref().unwrap_or(&g.name), module));
         }

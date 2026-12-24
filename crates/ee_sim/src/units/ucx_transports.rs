@@ -8,6 +8,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
@@ -17,14 +18,13 @@ use ee_base::math::um::{floor_unsigned, lrintf};
 /// `gFortressUnloadCost` (0x4c8fa4, a word never written: units round 22, was EEUnitClass.cpp's): the faith a
 /// teleporter spends per full unload
 pub const FORTRESS_UNLOAD_COST: u16 = 100;
-const MOVEMENT_LAND: u8 = 2;
 const UNIT_TYPE_SIEGE04_TOWER: i64 = ee_data::known::unit::SIEGE04_TOWER as i64;
 const UNIT_TYPE_SIEGE06_HEAVY_TOWER: i64 = ee_data::known::unit::SIEGE06_HEAVY_TOWER as i64;
 const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
 
 pub(super) enum Boarding {
     Adjacent,
-    Moving { domains: u8, size: i32, position: [f32; 3] },
+    Moving { domains: Domains, size: i32, position: [f32; 3] },
 }
 
 impl Boarding {
@@ -35,7 +35,7 @@ impl Boarding {
             return Self::Adjacent;
         }
         Self::Moving {
-            domains: class.map_or(0, |c| c.fields.mDomains),
+            domains: class.map_or(Domains::NONE, |c| c.fields.mDomains),
             size: class.map_or(0, |c| c.fields.mTileSize),
             position: super::unit_geom::position_of_in(world, transport),
         }
@@ -54,12 +54,12 @@ pub(super) enum UnloadPlan {
 
 impl UnloadPlan {
     pub(super) fn read(unit: &crate::world::UnitView<'_>, class: Option<&crate::world::ClassView<'_>>) -> Self {
-        use super::kinds::{class_kinds_of, EE_CLASS_KIND_FORTRESS, EE_CLASS_KIND_TRANSPORT};
+        use super::kinds::{class_kinds_of, ClassKinds};
         let Some(class) = class else { return Self::Unsupported };
         let fields = &class.unit_class().fields;
         let kinds = class_kinds_of(fields.mCategory);
         let kind = i64::from(fields.mUnitType);
-        if kinds & EE_CLASS_KIND_FORTRESS != 0 && kind == UNIT_TYPE_TELEPORTER {
+        if kinds.is(ClassKinds::FORTRESS) && kind == UNIT_TYPE_TELEPORTER {
             let motion = unit.complex_fields();
             return if motion.mPower < i32::from(FORTRESS_UNLOAD_COST) {
                 Self::InsufficientPower
@@ -67,7 +67,7 @@ impl UnloadPlan {
                 Self::Teleport { occupied: (fields.mTransportCapacity as u32).wrapping_sub(motion.mCargoRoom as u32) }
             };
         }
-        if kinds & (EE_CLASS_KIND_TRANSPORT | EE_CLASS_KIND_FORTRESS) == 0 {
+        if !kinds.is(ClassKinds::TRANSPORT | ClassKinds::FORTRESS) {
             return Self::Unsupported;
         }
         Self::Transport { tower: matches!(kind, UNIT_TYPE_SIEGE04_TOWER | UNIT_TYPE_SIEGE06_HEAVY_TOWER) }
@@ -142,7 +142,7 @@ pub(super) fn boarding_location<H: TransportCargo + ?Sized>(
     let Boarding::Moving { domains, size, position } = boarding else {
         return h.pick_adjacent(transport, cargo, out, sim_world);
     };
-    let allow_water = domains & MOVEMENT_LAND == 0;
+    let allow_water = !domains.has(Domains::LAND);
     let y = floor_unsigned(location[1]);
     let x = floor_unsigned(location[0]);
     let mut t = GeTransformation::IDENTITY;
@@ -186,8 +186,8 @@ impl UnloadPassengers {
         unit: &crate::world::Unit,
         class: Option<&crate::world::UnitClass>,
     ) -> Option<Self> {
-        use super::kinds::{class_kinds_of, EE_CLASS_KIND_LAND_TRANSPORT};
-        if class_kinds_of(class?.fields.mCategory) & EE_CLASS_KIND_LAND_TRANSPORT == 0 {
+        use super::kinds::{class_kinds_of, ClassKinds};
+        if !class_kinds_of(class?.fields.mCategory).is(ClassKinds::LAND_TRANSPORT) {
             return None;
         }
         let transport = world.units().get(unit.unit.mComplexUnit?)?;

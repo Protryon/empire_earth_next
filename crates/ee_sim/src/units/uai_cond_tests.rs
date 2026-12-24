@@ -133,10 +133,10 @@ impl TargetInput for Mock {
         self.log.push((Step::AttackOf, target.raw_u64(), 0, 0));
         self.floats.get(&(Step::AttackOf, target.raw_u64())).copied().unwrap_or_default()
     }
-    fn category(&mut self, unit: UnitHandle) -> u32 {
+    fn category(&mut self, unit: UnitHandle) -> Option<EEUnitCategory> {
         assert_eq!(unit, U);
         self.log.push((Step::Category, 0, 0, 0));
-        self.answers.get(&(Step::Category, 0)).copied().unwrap_or(0) as u32
+        EEUnitCategory::from_id(self.answers.get(&(Step::Category, 0)).copied().unwrap_or(0) as u32)
     }
     fn as_complex(&mut self, target: UnitHandle) -> Option<UnitHandle> {
         self.log.push((Step::AsComplex, target.raw_u64(), 0, 0));
@@ -327,7 +327,7 @@ fn a_priest_does_not_attack_a_unit_it_cannot_convert() {
         .answer(Step::GoalKind, 30, 2)
         .answer(Step::IsLandBuilding, 55, 1)
         .float(Step::AttackOf, 55, 2.0)
-        .answer(Step::Category, 0, i64::from(CATEGORY_BUILDING_PRIEST))
+        .answer(Step::Category, 0, EEUnitCategory::kUnitCategoryBuildingPriest as i64)
         .answer(Step::AsComplex, 55, 56)
         .answer(Step::NewAttack, 55, 40);
     h.conversion = (true, Some(true));
@@ -580,8 +580,12 @@ fn a_forced_move_waits_and_search_reset_reads_the_post_callback_class() {
 
 #[test]
 fn moving_builders_wait_through_the_long_threshold() {
-    let mut motion =
-        Motion { category: CATEGORY_LAND_CITIZEN, velocity: 1.0, collisions: 6000.0, ..Default::default() };
+    let mut motion = Motion {
+        category: Some(EEUnitCategory::kUnitCategoryLandCitizen),
+        velocity: 1.0,
+        collisions: 6000.0,
+        ..Default::default()
+    };
     assert!(!motion.wait_expired(GOAL_BUILD_REPAIR, 1.0));
     assert!(motion.wait_expired(GOAL_ATTACK_UNIT, 1.0));
     motion.collisions += 0.5;
@@ -594,7 +598,7 @@ fn a_priest_defers_goal_allocation_until_after_conversion() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(2);
     let mut priest = crate::world::UnitClass::new();
-    priest.fields.mCategory = CATEGORY_BUILDING_PRIEST;
+    priest.fields.mCategory = EEUnitCategory::kUnitCategoryBuildingPriest;
     world.unit_classes_mut().insert(class, priest);
     let mut actor = Box::new(crate::world::Unit::new(true));
     actor.unit.mUnitClass = Some(class);

@@ -1068,7 +1068,7 @@ fn the_short_turn_of_a_fish_leaves_what_the_full_one_does() {
     const FOOD: i32 = 300;
 
     fn class(fish: &mut UnitClass) {
-        fish.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
+        fish.fields.mCategory = EEUnitCategory::kUnitCategoryNaval;
         fish.fields.mUnitType = ee_data::known::unit::RES_FISH as u32;
         fish.fields.mResourceAmount = FOOD;
     }
@@ -1163,11 +1163,11 @@ fn a_physics_step_with_nothing_to_do_leaves_what_the_full_one_does() {
     type KindCase = (Kind, fn(&mut UnitClass));
     let kinds: [KindCase; 2] = [
         (Kind::Land, |class| {
-            class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+            class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
             class.links.mPhysicsModel = Some(Kind::Land);
         }),
         (Kind::Naval, |class| {
-            class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
+            class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval;
             class.links.mPhysicsModel = Some(Kind::Naval);
         }),
     ];

@@ -155,7 +155,7 @@ fn step_target(world: &mut World, index: usize) -> (u32, UnitRef, UnitTurn) {
 pub(super) fn swim(world: &mut World, unit: UnitRef) -> bool {
     let Some(row) = unit.get_in(world.units()) else { return false };
     let Some(class) = row.unit.mUnitClass.and_then(|class| world.class(class)) else { return false };
-    let fish = class.fields.mCategory == EEUnitCategory::kUnitCategoryNaval as u32
+    let fish = class.fields.mCategory == EEUnitCategory::kUnitCategoryNaval
         && class.fields.mUnitType == ee_data::known::unit::RES_FISH as u32;
     if !fish {
         return false;

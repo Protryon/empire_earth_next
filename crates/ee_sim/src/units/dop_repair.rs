@@ -2,6 +2,8 @@
 //! must end before a goal repair, media lookup or action can re-enter the game.
 
 use crate::ids::{BehaviorId, GoalId, UnitHandle, UnitId};
+use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind as Goal;
 use crate::units::dop_records::{RecordUpdate, UnitEdit};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsProductionEntry};
@@ -10,7 +12,6 @@ use crate::world::Unit;
 const TECH_NONE: i32 = 100000;
 const TECH_LIMIT: i32 = 200000;
 const ACTION_IDLE: i64 = 5000;
-const NODE_KIND_WONDER: i32 = 4;
 const PHYSICS_ACTION_REPAIRED: u32 = 3;
 
 #[derive(Copy, Clone)]
@@ -132,9 +133,8 @@ pub(super) fn repair_research_in(world: &mut crate::World, key: UnitId) {
     let owner = record.rts.mPlayer;
     let queue = std::mem::take(&mut record.complex.mBuildQueue);
     let player = owner.and_then(|id| world.player_key(id));
-    let building = class
-        .and_then(|id| world.class(id))
-        .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
+    let building =
+        class.and_then(|id| world.class(id)).is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory));
     // Special production actions at and above TECH_LIMIT can be current,
     // but the pending build queue contains only technology orders.
     let mut repaired = |tech, building| player.is_some_and(|player| repair_technology(world, player, tech, building));
@@ -203,14 +203,15 @@ fn repair_wonder(
         .and_then(|p| p.objects.mTechnologies)
         .and_then(|tree| world.tech().tree_get(tree, tech))
         .and_then(|node| world.tech().node_data(node))
-        .map(|n| n.fields.mKind);
+        .and_then(|n| n.fields.kind());
     let loading = wonder_timer(version, kind, unit.unit.mHitPoints, unit.complex.mIsBuilt)?;
     let player = unit.rts.mPlayer.and_then(|id| world.player_key(id)).expect("a player host");
     Some(super::player_units::wonders::Pending::added(player, handle, loading))
 }
 
-fn wonder_timer(version: Version, kind: Option<i32>, hp: i32, built: bool) -> Option<bool> {
-    (kind == Some(NODE_KIND_WONDER) && hp > 0 && built).then_some(!(version.major == 0 && version.minor < 0xe2))
+fn wonder_timer(version: Version, kind: Option<EETechKind>, hp: i32, built: bool) -> Option<bool> {
+    (kind == Some(EETechKind::kTechKindWonder) && hp > 0 && built)
+        .then_some(!(version.major == 0 && version.minor < 0xe2))
 }
 
 #[cfg(not(test))]
@@ -544,8 +545,12 @@ impl RepairTail {
         let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
             return;
         };
-        if class.is_some_and(|c| matches!(c.fields.mCategory, 6 | 0x16))
-            && crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| u.command_type() == 6001)
+        if class.is_some_and(|c| {
+            matches!(
+                c.fields.mCategory,
+                EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
+            )
+        }) && crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| u.command_type() == 6001)
             && u.unit.mResourceAmount != 0
         {
             RecordEdit::Unit(UnitEdit::Resource(0)).apply(world, unit);

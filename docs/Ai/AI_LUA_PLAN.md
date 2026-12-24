@@ -480,7 +480,8 @@ one. `data/ai/lib/view.lua` `tower_upgrade(view, mem)` still orders each upgrade
 balanced, before the reserve): `done` with n=0 today, a real research where the upgrade is not free.
 
 **Memory.** `memory` is the same table every step: integers, strings, booleans and nested tables (no floats; §3.1).
-The save keeps it, with the RNG (below).
+The save keeps it, with the RNG (below). A record that a script stores there (classic_lua keeps those of `ai.class`)
+comes back as it was: it lacks the fields that the engine has gained since that save, so read a new field with a default.
 It is checked at the player's 1st, 17th, 33rd ... step (the count is saved, so a loaded game checks the same steps) and
 before a save. Anything else in it is reported then (`in=memory`, or `in=save`): any step or `micro` call since the last
 good check may have put it there, and it is never reported when it is gone by then. The checked step issues no orders;

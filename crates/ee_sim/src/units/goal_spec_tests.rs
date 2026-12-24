@@ -220,7 +220,7 @@ fn loaded_transport_holds_its_original_carrier_until_tile_search_publishes_the_b
     world.goals_mut().enable_fixture_orders();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = UnitClass::new();
-    class.fields.mCategory = 0x12;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryNavalTransport;
     class.fields.mUnloadRange = 3.25;
     world.unit_classes_mut().insert(class_id, class);
     let (passenger, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
@@ -259,7 +259,7 @@ fn a_transport_uses_saved_cargo_but_assigns_the_live_complex_unit() {
     let mut world = crate::World::new();
     let class_id = ClassId::new(8);
     let mut class = UnitClass::new();
-    class.fields.mCategory = 0x10;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport;
     world.unit_classes_mut().insert(class_id, class);
     let (live, actor) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (loaded, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);

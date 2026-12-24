@@ -283,7 +283,7 @@ fn the_attack_goal_through_the_dispatch() {
 
 #[test]
 fn live_goal_diagnostics_preserve_unanswered_read_defaults() {
-    let table = EeCombatGoalTable::default();
+    let table = crate::units::rust_goal::EeUnitsGoalHost::default();
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut host = TableHost(&table, &owner);
     assert_eq!(host.text_id(UnitHandle::from_raw(0x100), &crate::World::new()), 0);
@@ -293,7 +293,7 @@ fn live_goal_diagnostics_preserve_unanswered_read_defaults() {
 #[test]
 fn combat_callbacks_keep_the_unit_goal_session() {
     use crate::world::game_hooks::{GameWorld, TestOwner};
-    let table = EeCombatGoalTable::default();
+    let table = crate::units::rust_goal::EeUnitsGoalHost::default();
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
     let host = TableHost(&table, owner);
     let unit_host = host.unit_host();

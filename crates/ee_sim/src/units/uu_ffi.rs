@@ -4,6 +4,7 @@
 #![cfg(not(test))]
 
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::Domains;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeTransformation;
 
@@ -870,12 +871,12 @@ pub(crate) fn unit_tiles_matching(
     world: &crate::World,
     unit: Option<UnitHandle>,
     margin: f32,
-    domains: Option<u8>,
+    domains: Option<Domains>,
 ) -> Vec<Tile> {
     if let Some(domains) = domains {
         let matches = super::rec::unit_and_class_in(world, unit)
             .and_then(|(_, class)| class)
-            .is_some_and(|class| class.fields.mDomains & domains != 0);
+            .is_some_and(|class| class.fields.mDomains.has(domains));
         if !matches {
             return Vec::new();
         }
@@ -1434,7 +1435,7 @@ impl uu_reads::VolcanoSite {
             let actor = world.units().get_by_handle(unit).expect("displaced unit");
             let class = world.class(actor.unit.mUnitClass.expect("displaced unit class")).expect("live class");
             let mut point = [x as f32 + 0.5, y as f32 + 0.5, z];
-            if class.fields.mDomains & uu::k::UU_MOVEMENT_AIR != 0 {
+            if class.fields.mDomains.has(Domains::AIR) {
                 point[2] = super::ucn_noted::height_at_in(world, Some(class.as_handle()), Some(unit), point);
             } else if map.terrain.is_valid_tile(x as u32, y as u32) {
                 point[2] = map.terrain.mesh_z(point[0], point[1]);

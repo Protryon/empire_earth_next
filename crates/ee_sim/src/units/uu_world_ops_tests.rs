@@ -124,8 +124,8 @@ impl Records for Mock {
     fn paid(&mut self, unit: Option<UnitHandle>) -> bool {
         self.record(Paid, UnitHandle::opt_u64(unit), 0) != 0
     }
-    fn category(&mut self, unit: Option<UnitHandle>) -> i32 {
-        self.record(Category, UnitHandle::opt_u64(unit), 0) as i32
+    fn category(&mut self, unit: Option<UnitHandle>) -> Option<EEUnitCategory> {
+        EEUnitCategory::from_id(self.record(Category, UnitHandle::opt_u64(unit), 0) as u32)
     }
     fn complex_built(&mut self, unit: Option<UnitHandle>) -> bool {
         self.record(ComplexBuilt, UnitHandle::opt_u64(unit), 0) != 0

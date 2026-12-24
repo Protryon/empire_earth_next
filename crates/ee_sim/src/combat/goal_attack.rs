@@ -254,7 +254,7 @@ impl TargetChange {
             TargetChange::Set(target) => (target, true),
             TargetChange::GatePart => {
                 let (_, class) = rec::unit_and_class_in(w, state.target)?;
-                if class?.fields.mCategory != EEUnitCategory::kUnitCategoryGate as u32 {
+                if class?.fields.mCategory != EEUnitCategory::kUnitCategoryGate {
                     return None;
                 }
                 let complex = rec::complex_of(w, state.target);

@@ -48,12 +48,11 @@ fn resolve_space_terrain(world: &mut crate::World, terrains: &[(Vec<u8>, i32)]) 
     world.rmap_space_terrain
 }
 
-/// `kTerrainCliff`, `kTerrainDeepWater`, `kTerrainShallowWater`, `kAIKindFortification`, the wall's mid-build
+/// `kTerrainCliff`, `kTerrainDeepWater`, `kTerrainShallowWater`, the wall's mid-build
 /// animation.
 const TERRAIN_CLIFF: i32 = 9;
 const TERRAIN_DEEP_WATER: i32 = 2;
 const TERRAIN_SHALLOW_WATER: i32 = 1;
-const AI_KIND_FORTIFICATION: i32 = 0x19;
 const ANIMATION_WALL_BUILDING: i32 = 0xb;
 /// `kRMMapPlanetsMap`, `kRMMapMarsMap`.
 const MAP_PLANETS: u32 = 4;
@@ -677,7 +676,10 @@ impl WallLine {
             self.next += 1;
             let Some((terrain, occupied)) = views::wall_site(world, installed, x.into(), y.into()) else { continue };
             if let Some(u) = occupied {
-                if u.player == player && u.ai_kind == AI_KIND_FORTIFICATION && u.animation != ANIMATION_WALL_BUILDING {
+                if u.player == player
+                    && u.ai_kind == crate::unit_ids::AiKind::FORTIFICATION
+                    && u.animation != ANIMATION_WALL_BUILDING
+                {
                     self.existing.extend(u.complex);
                 }
             } else if terrain != TERRAIN_DEEP_WATER && terrain != TERRAIN_SHALLOW_WATER {

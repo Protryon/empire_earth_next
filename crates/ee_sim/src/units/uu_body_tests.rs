@@ -323,7 +323,7 @@ impl UbHost for Mock {
         site.center(
             target,
             |_| {
-                (records.unit_class(target).category == CATEGORY_GATE)
+                (records.unit_class(target).category == Some(EEUnitCategory::kUnitCategoryGate))
                     .then(|| records.ends.map(|end| (UnitHandle::from_u64(end), records.distances[&end])))
             },
             |u| records.placement(u).tile,
@@ -675,7 +675,7 @@ fn a_unit_without_attack_searches_nothing() {
 fn anti_air_search_uses_the_list_only_for_nearby_queries() {
     let mut class = crate::world::UnitClass::new();
     class.fields.mAmmoType = AMMO_ANTI_AIR as i32;
-    class.fields.mCategory = CATEGORY_BUILDING_PRIEST as u32;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryBuildingPriest;
     let mut u = crate::world::Unit::new(true);
     u.rts.mTileX = 10;
     u.rts.mTileY = 20;
@@ -712,7 +712,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let class = crate::ids::ClassId::new(4);
     let mut aircraft = crate::world::UnitClass::new();
-    aircraft.fields.mDomains = MOVEMENT_AIR as _;
+    aircraft.fields.mDomains = Domains::AIR as _;
     let class_handle = world.unit_classes_mut().insert(class, aircraft);
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let u = world.units_mut().get_mut(id).unwrap();
@@ -742,7 +742,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     list.push_back(EeUnitsWaypoint { location: point, ..Default::default() });
     world.units_mut().get_mut(id).unwrap().waypoints = Some(Box::new(list));
     assert_eq!(TileUpdate::flight_waypoint(&world, Some(unit)), Some((Some(class_handle), point)));
-    world.class_mut(class).unwrap().fields.mDomains = 0;
+    world.class_mut(class).unwrap().fields.mDomains = Domains::NONE;
     assert_eq!(TileUpdate::flight_waypoint(&world, Some(unit)), None);
     update.capture_result(&world, Some(unit));
 
@@ -988,7 +988,11 @@ fn skipped_gate_part_searches_around_the_closer_end_preferring_first_on_ties() {
         ..Default::default()
     }
     .with_unit_class(60, Some(CLASS))
-    .with_class(ClassSummary { handle: Some(CLASS), category: CATEGORY_GATE, ..Default::default() })
+    .with_class(ClassSummary {
+        handle: Some(CLASS),
+        category: Some(EEUnitCategory::kUnitCategoryGate),
+        ..Default::default()
+    })
     .place(60, |p| p.next = UnitHandle::from_raw(61))
     .place(61, |p| p.next = UnitHandle::from_raw(62))
     .place(71, |p| p.tile = [1, 2])
@@ -1265,7 +1269,7 @@ fn gate_walk_rejects_a_reused_predecessor_and_compares_the_live_ends() {
     );
     let gate = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = CATEGORY_GATE as u32;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
     world.unit_classes_mut().insert(gate, class);
     world.units_mut().get_mut(last).unwrap().unit.mUnitClass = Some(gate);
     assert_eq!(TargetSite::Linked(Some(tail)).search(&world, Some(origin), Some(tail)), (Some(tail), [6, 0], 1, None));
@@ -1344,12 +1348,12 @@ fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
     let owner = PlayerId::new(1).unwrap();
     let recipient = PlayerId::new(2).unwrap();
     let mut original = Box::new(Player::new());
-    original.stats_store.set(14, 3, 0, 0);
+    original.stats_store.set(14, 3, 0, crate::units::player_stats::Recording::On);
     world.set_player(owner, original);
     world.set_player(recipient, Box::new(Player::new()));
     let destination = world.player_handle(recipient);
     let mut class = UnitClass::new();
-    class.fields.mCategory = 6;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
     class.fields.mUnitType = 42;
     let class_id = ClassId::new(2);
     world.unit_classes_mut().insert(class_id, class);

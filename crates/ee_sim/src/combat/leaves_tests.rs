@@ -152,7 +152,7 @@ fn reach_and_firing_position_use_their_own_radii_and_liveness_checks() {
     source.links.mProjectileClass = Some(target_id);
     world.unit_classes_mut().insert(source_id, source);
     let mut target = crate::world::UnitClass::new();
-    target.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile as u32;
+    target.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
     target.fields.mIsWall = true;
     target.fields.mIsLandBuildingClass = true;
     target.fields.mInnerCollisionSphere = 8.;
@@ -321,24 +321,29 @@ fn lead_position_falls_back_for_one_waypoint_or_no_forward_root() {
     }
 }
 
-fn class(category: i32, unit_type: u32) -> EeCombatTargetableIn {
+fn class(category: EEUnitCategory, unit_type: u32) -> EeCombatTargetableIn {
     EeCombatTargetableIn { category, unit_type, anti_air_damage: 1.0, can_be_attacked: 1, ..Default::default() }
 }
 
 #[test]
 fn targetable_excludes_shots_storms_and_markers() {
-    assert!(targetable(&class(1, 0x10)));
-    for category in [9, 0xb, 0xc, 0x14] {
+    assert!(targetable(&class(EEUnitCategory::kUnitCategoryResource, 0x10)));
+    for category in [
+        EEUnitCategory::kUnitCategoryProjectile,
+        EEUnitCategory::kUnitCategoryBomb,
+        EEUnitCategory::kUnitCategoryMissile,
+        EEUnitCategory::kUnitCategoryTorpedo,
+    ] {
         assert!(!targetable(&class(category, 0x10)));
     }
     for t in [0xb6, 0x104, 0x148, 0x16e, 0x1dc, 0x1dd, 0x294] {
-        assert!(!targetable(&class(1, t)));
+        assert!(!targetable(&class(EEUnitCategory::kUnitCategoryResource, t)));
     }
     for t in [0x1db, 0x1de, 0x293, 0x295] {
-        assert!(targetable(&class(1, t)));
+        assert!(targetable(&class(EEUnitCategory::kUnitCategoryResource, t)));
     }
     // an attacker without anti-air ammunition: the shot categories still out
-    let mut i = class(9, 0x10);
+    let mut i = class(EEUnitCategory::kUnitCategoryProjectile, 0x10);
     i.attacker = 1;
     i.ammo_type = 3;
     assert!(!targetable(&i));
@@ -356,7 +361,7 @@ fn targetable_excludes_shots_storms_and_markers() {
 
 #[test]
 fn can_target_class_keeps_balloons_for_buildings_and_computers() {
-    let mut i = class(1, TYPE_BALLOON_HOT_AIR);
+    let mut i = class(EEUnitCategory::kUnitCategoryResource, TYPE_BALLOON_HOT_AIR);
     assert!(can_target_class(&i));
     i.attacker = 1;
     assert!(!can_target_class(&i));
@@ -370,7 +375,7 @@ fn can_target_class_keeps_balloons_for_buildings_and_computers() {
     assert!(!can_target_class(&i));
     i.unit_type = 0x10;
     assert!(can_target_class(&i));
-    assert!(!can_target_class(&class(9, 0x10)));
+    assert!(!can_target_class(&class(EEUnitCategory::kUnitCategoryProjectile, 0x10)));
 }
 
 #[test]
@@ -516,7 +521,7 @@ fn sight_resolves_cloak_and_visibility_against_the_published_viewer() {
     assert_eq!(sight_in(&w, Some(unit), None, true), Sight::Footprint(player));
     let fields = &mut w.unit_classes_mut().get_mut(class).unwrap().fields;
     fields.mTileSize = 1;
-    fields.mCategory = EEUnitCategory::kUnitCategoryGate as u32;
+    fields.mCategory = EEUnitCategory::kUnitCategoryGate;
     assert_eq!(sight_in(&w, Some(unit), None, true), Sight::Footprint(player));
     assert!(footprint_seen(&w, player, [[0, 0], [10, 5]], true));
     assert!(!footprint_seen(&w, player, [[0, 0], [10, 4]], false));

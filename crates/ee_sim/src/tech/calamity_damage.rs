@@ -34,7 +34,7 @@ fn impact(world: &World, unit: UnitHandle, blocked: bool) -> Option<Impact> {
 fn quake_target(world: &World, unit: UnitHandle, continent: i32, blocked: bool) -> Option<Impact> {
     let row = world.units().get_by_handle(unit)?;
     let class = world.class(row.unit.mUnitClass?)?;
-    if !cls_dispatch::is_land_building(class.fields.mCategory as usize)
+    if !cls_dispatch::is_land_building(class.fields.mCategory)
         || row.unit.mHitPoints <= 0
         || crate::astar::cm_inline::unit_non_space_region(world, Some(unit)) != continent
     {
@@ -396,7 +396,7 @@ mod tests {
         assert_eq!(quake_target(&world, unit, 0, false), None);
         let id = ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
         world.unit_classes_mut().insert(id, class);
         world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(id);
         assert_eq!(quake_target(&world, unit, 0, false), Some(Impact::Damage(Victim { unit, id: 9 })));
@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(impact(&world, unit, false), Some(Impact::Damage(victim)));
         let class_id = ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
         world.unit_classes_mut().insert(class_id, class);
         for key in [head, part] {
             world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(class_id);

@@ -16,9 +16,8 @@ use ee_base::ustring::{nested_tokenize, startup_path, tokenize};
 
 use super::global_objects as gobj;
 use super::wstr;
+use crate::commands::game_actions::{ActionKind, Join};
 
-/// `kErrorOK` / `keseOK`.
-const ENTRY_OK: i64 = 0;
 /// The checksum's read size.
 const ENTRY_CHUNK: usize = 0x800;
 /// EEInitializeNetwork's checksum directories under the start-up directory (were Empire Earth.cpp's
@@ -54,9 +53,6 @@ pub fn entry_excluded_name() -> CString {
     let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
     CString::new(&text[..end]).unwrap_or_default()
 }
-/// The join-or-host action's kinds (EEAJoinOrHostAGame).
-const ENTRY_HOST: i64 = 0;
-const ENTRY_JOIN_BY_IP: i64 = 2;
 
 /// A C string the C++ reads for the call's duration.
 fn cstr(s: &[u8]) -> CString {
@@ -91,7 +87,7 @@ pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -
     let mut checksum = 0;
     let mut buffer = [0u8; ENTRY_CHUNK];
     for mut file in files {
-        if file.0.open(1).is_err() {
+        if file.0.open(ee_base::lle_enums::FileAccess::Read).is_err() {
             continue;
         }
         let mut length = file.0.length().unwrap_or(0);
@@ -309,7 +305,7 @@ fn start_client(tries: Option<i32>, world_cell: &'static crate::sim_world::World
 /// "hostgame" / "joinbyip": a client, the player's name, the main menu and its multiplayer screen, then the join or
 /// host action posted.
 fn host_or_join(
-    kind: i64,
+    join: Join,
     player: &[u8],
     other: &[u8],
     tries: Option<i32>,
@@ -322,7 +318,7 @@ fn host_or_join(
     let player_c = cstr(player);
     let other_c = cstr(other);
     gobj::set_network_name(gobj::NetworkName::Player, player_c.to_bytes());
-    if kind == ENTRY_HOST {
+    if join == Join::Host {
         gobj::set_network_name(gobj::NetworkName::Host, other_c.to_bytes());
     }
     push_main_menu(sim_world);
@@ -336,9 +332,8 @@ fn host_or_join(
             sim_world,
         )
     });
-    let join = crate::commands::game_actions::ActionKind::Join;
-    super::post_action(super::game_actions_cpp_host::GameAction::new_with(join, |action| {
-        action.mJoinMode = kind as i32;
+    super::post_action(super::game_actions_cpp_host::GameAction::new_with(ActionKind::Join, |action| {
+        action.mJoin = join;
         action.data.player_name = player_c.to_bytes().to_vec();
         action.data.game_name = other_c.to_bytes().to_vec();
     }));
@@ -352,14 +347,8 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
     let mut full = b"Saved Games\\".to_vec();
     full.extend_from_slice(name_c.to_bytes());
     // the found file's name (the file itself is not kept)
-    let (opened, file_bytes) = {
-        match super::startup::with_data_path(|path| path.find_owned(&full)) {
-            Some(Ok(mut found)) => (ENTRY_OK, found.spec_mut().file.bytes().to_vec()),
-            Some(Err(error)) => (error.code() as i64, Vec::new()),
-            None => (ee_base::fs::Error::NotFound.code() as i64, Vec::new()),
-        }
-    };
-    if opened == ENTRY_OK {
+    let found = super::startup::with_data_path(|path| path.find_owned(&full)).and_then(Result::ok);
+    if let Some(file_bytes) = found.map(|mut found| found.spec_mut().file.bytes().to_vec()) {
         owner.lobby_lock.write_lock();
         super::options::set_lobby_defaults(owner, super::records::lobby_options_ptr(&sim_world.shared), sim_world);
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.mLoadType = 2);
@@ -403,10 +392,10 @@ pub fn ee_gamecpp_entry_parse_command_line(
     for command in &commands {
         match command {
             EntryCommand::Host(player, game) => {
-                world.command(|sim_world| host_or_join(ENTRY_HOST, player, game, None, sim_world, owner));
+                world.command(|sim_world| host_or_join(Join::Host, player, game, None, sim_world, owner));
             }
             EntryCommand::JoinByIp(player, address, tries) => world.command(|sim_world| {
-                host_or_join(ENTRY_JOIN_BY_IP, player, address, Some(*tries), sim_world, owner);
+                host_or_join(Join::Address, player, address, Some(*tries), sim_world, owner);
             }),
             EntryCommand::UpdateSavedGames => {
                 super::saved_games::ee_gamecpp_update_saved_games(owner, session, world);
@@ -454,10 +443,6 @@ mod run_sys {
     }
 }
 use run_sys::*;
-
-/// `S_OK`, `S_FALSE`.
-const ENTRY_S_OK: i64 = 0;
-const ENTRY_S_FALSE: i64 = 1;
 
 /// A Rust panic's line (was EERust.cpp's EERustPanicLine): a panic aborts the process and a GUI exe has no stderr,
 /// so the line goes to the debugger's output (the harness logs it), stderr, and the game log when a game is running.
@@ -523,10 +508,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             #[cfg(all(windows, not(test)))]
             let apartment = ee_game_platform::Apartment::initialize();
             #[cfg(all(windows, not(test)))]
-            let com = apartment.status();
-            #[cfg(any(not(windows), test))]
-            let com = ENTRY_S_OK;
-            crate::gamecpp::gameops_direct::verify(com == ENTRY_S_OK || com == ENTRY_S_FALSE, 3600);
+            crate::gamecpp::gameops_direct::verify(apartment.is_initialized(), 3600);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
             // (the original's first command-line pass here only chose whether to play the intro movies)
             // the game's directory is the data root (the executable's directory, or EE_DATA_ROOT), wherever it was
@@ -538,8 +520,8 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             super::preferences::init_defaults();
             let loaded = world.command(|sim_world| {
                 super::preferences::load_g_prefs(world, &session.shared.graphic_effects, sim_world)
-            }) as i64;
-            crate::gamecpp::gameops_direct::verify(loaded == ENTRY_OK, 3637);
+            });
+            crate::gamecpp::gameops_direct::verify(ee_base::fs::Error::check(loaded).is_ok(), 3637);
             if sim {
                 sim_preferences();
             }

@@ -39,6 +39,7 @@
 )]
 
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
@@ -163,7 +164,7 @@ impl AirRoute {
 /// A unit class's values the models read (`EEUnitClass`'s getters and members; the three effects: set or not).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPmClass {
-    pub category: u32,
+    pub category: EEUnitCategory,
     pub unit_type: u32,
     pub tile_size: i32,
     pub pitches_with_terrain: u8,
@@ -394,7 +395,7 @@ impl AttackTarget {
                 .unit
                 .mUnitClass
                 .and_then(|id| world.class(id))
-                .is_some_and(|c| c.fields.mCategory == CATEGORY_PLANET_SPACESHIP);
+                .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryPlanetSpaceship);
             return Self { unit, point: Ge3DPoint::new(t.x(), t.y(), 0.), complex: true, planet };
         }
         let (x, y) = super::rec::unit_in(world, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
@@ -498,7 +499,7 @@ impl MotionGoal {
 #[derive(Clone, Copy, Debug)]
 pub struct CollisionCandidate {
     pub body: UnitHandle,
-    pub category: u32,
+    pub category: EEUnitCategory,
     pub flies: bool,
     pub radius: f32,
 }
@@ -517,7 +518,7 @@ impl CollisionCandidate {
         Some(Self {
             body: body.key()?,
             category: class.fields.mCategory,
-            flies: super::cls_dispatch::flies_over(class.fields.mCategory as usize, class.fields.mDomains),
+            flies: super::cls_dispatch::flies_over(class.fields.mCategory, class.fields.mDomains),
             radius: body.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0., |c| c.fields.mInnerCollisionSphere),
         })
     }
@@ -574,10 +575,10 @@ impl PushInputs {
             }
         }
         let Some(class) = peer.unit().and_then(|u| peer.world.class(u.unit.mUnitClass?)) else { return allowed };
-        if class.fields.mCategory != CATEGORY_GATE {
+        if class.fields.mCategory != EEUnitCategory::kUnitCategoryGate {
             return allowed;
         }
-        let gate = super::cls_condition::class_kinds(&class.fields) & super::kinds::EE_CLASS_KIND_GATE != 0;
+        let gate = super::cls_condition::class_kinds(&class.fields).is(super::kinds::ClassKinds::GATE);
         !gate || peer.view().is_some_and(|view| view.command_type() == GATE_OPEN_COMMAND)
     }
 
@@ -981,10 +982,6 @@ pub(crate) const ACTION_CONTINUE_TO_BRAKE: u32 = 1015;
 pub(crate) const ACTION_FIND_NEW_RESOURCE: i32 = 4006;
 pub(crate) const ACTION_IDLE: u32 = 5000;
 pub(crate) const ACTION_FADING_OUT_IN_SPACE: u32 = 6009;
-pub(crate) const CATEGORY_SUBMERGED_NAVAL: u32 = 0xa;
-pub(crate) const CATEGORY_SEA_ANIMAL: u32 = 0x1b;
-pub(crate) const CATEGORY_GATE: u32 = 0x19;
-pub(crate) const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
 pub(crate) const TERRAIN_SPACE: i32 = 12;
 pub(crate) const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 pub(crate) const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;

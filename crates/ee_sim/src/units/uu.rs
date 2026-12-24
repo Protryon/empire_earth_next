@@ -19,6 +19,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::units::uu_tiles::{
@@ -41,14 +42,7 @@ pub mod k {
     pub const UU_TYPE_WAYPOINT: u32 = ee_data::known::unit::WAYPOINT as u32;
     pub const UU_TYPE_GRANARY_IMPROVED: u32 = ee_data::known::unit::B_GRANARY_IMPROVED as u32;
     pub const UU_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
-    pub const UU_CATEGORY_RESOURCE: u32 = 1;
-    pub const UU_CATEGORY_LAND_CITIZEN: u32 = 6;
-    pub const UU_CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
-    pub const UU_CATEGORY_GATE: u32 = 0x19;
     pub const UU_FAMILY_ANIMAL: u32 = 0x11;
-    pub const UU_MOVEMENT_AIR: u8 = 1;
-    pub const UU_MOVEMENT_SEA: u8 = 4;
-    pub const UU_MOVEMENT_SPACE: u8 = 8;
     pub const UU_TERRAIN_SPACE: i32 = 12;
 }
 use k::*;
@@ -148,7 +142,7 @@ impl Default for EeUnitsUuUnit {
 
 /// A class's `IsLandBuilding()` and `FliesOver()` (the dispatch table's bodies, EEUnitClassKinds.cpp).
 pub(crate) fn class_flags(c: &ClassView<'_>) -> (u8, u8) {
-    let category = c.category() as usize;
+    let category = c.category();
     (
         u8::from(crate::units::cls_dispatch::is_land_building(category)),
         u8::from(crate::units::cls_dispatch::flies_over(category, c.domains())),
@@ -253,11 +247,13 @@ impl UuClassView {
     fn fields(&self) -> &EeUnitsUnitClassFields {
         &self.0
     }
+    pub fn domains(&self) -> Domains {
+        self.0.mDomains
+    }
     class_field!(unit_type, mUnitType, u32);
-    class_field!(category, mCategory, u32);
+    class_field!(category, mCategory, EEUnitCategory);
     class_field!(family, mFamily, u32);
     class_field!(tile_size, mTileSize, i32);
-    class_field!(domains, mDomains, u8);
     class_field!(inner, mInnerCollisionSphere, f32);
     class_field!(outer, mOuterCollisionSphere, f32);
     class_field!(max_velocity, mMaxVelocity, f32);
@@ -1262,7 +1258,7 @@ pub(super) fn footprint_from(reader: &mut dyn PlacementReader, unit: UuView, out
     let y = unit.tile_y() as u32;
     let mut size = cls.tile_size() as u32;
     let x = unit.tile_x() as u32;
-    if cls.category() == UU_CATEGORY_GATE {
+    if cls.category() == EEUnitCategory::kUnitCategoryGate {
         let mut piece = unit.0.complex;
         loop {
             let prev = reader.linked_part(piece, false);
@@ -1321,8 +1317,10 @@ pub fn resource_spots(h: &mut dyn PlacementReader, unit: UuView, map: Option<Map
         }
         let free = h.occupants(map, t).into_iter().flatten().all(|u| {
             let other = h.record(Some(u));
-            matches!(other.class().category(), UU_CATEGORY_LAND_CITIZEN | UU_CATEGORY_NAVAL_CITIZEN)
-                || (h.passable(Some(u), unit.0.complex) && !other.0.own_foundation)
+            matches!(
+                other.class().category(),
+                EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
+            ) || (h.passable(Some(u), unit.0.complex) && !other.0.own_foundation)
         });
         if free {
             out.push(t);
@@ -1877,7 +1875,7 @@ pub(super) fn standing_of(
     if cls.is_decoration() || t == UU_TYPE_WAYPOINT || t == UU_TYPE_PATH_POINT {
         return 0;
     }
-    if unit.hit_points() == 0 && cls.category() != UU_CATEGORY_RESOURCE {
+    if unit.hit_points() == 0 && cls.category() != EEUnitCategory::kUnitCategoryResource {
         return 0;
     }
     let complex = unit.0.complex.is_some();
@@ -2002,17 +2000,17 @@ pub(super) fn stand_on_tile(
     t: Option<TileHandle>,
 ) -> bool {
     let cls = unit.class();
-    if cls.domains() & UU_MOVEMENT_AIR != 0 && unit.0.flies_over == 0 {
+    if cls.domains().has(Domains::AIR) && unit.0.flies_over == 0 {
         return true;
     }
     let actor = super::unit_queries::UnitQueries { unit: obj, class: unit.0.class_obj };
     if !t.is_some_and(|t| h.terrain_allows(at, t, actor)) {
         return false;
     }
-    if unit.0.flies_over != 0 || cls.domains() & UU_MOVEMENT_SPACE != 0 {
+    if unit.0.flies_over != 0 || cls.domains().has(Domains::SPACE) {
         return true;
     }
-    if cls.domains() & UU_MOVEMENT_SEA != 0 {
+    if cls.domains().has(Domains::SEA) {
         let flag = h.water_flag(at);
         if flag != 0 {
             let ok = if flag < 0 { unit.water_state() == 0 } else { unit.water_state() != 3 };
@@ -2288,7 +2286,7 @@ pub(super) fn pick_near<H: SearchHost + ?Sized>(
                         || continent.is_none()
                         || continent == here
                         || reader.connected_for(obj, [here, continent])
-                        || (me.class().domains() & UU_MOVEMENT_SEA != 0 && reader.linked(here, continent)))
+                        || (me.class().domains().has(Domains::SEA) && reader.linked(here, continent)))
                 {
                     return false;
                 }
@@ -2439,7 +2437,7 @@ pub(super) fn find_placement<H: SearchHost + ?Sized>(
                 }
                 if continent != other
                     && !reader.connected([continent, other], kind)
-                    && !((cls.domains() & UU_MOVEMENT_SEA != 0 || linked) && reader.linked(continent, other))
+                    && !((cls.domains().has(Domains::SEA) || linked) && reader.linked(continent, other))
                 {
                     return None;
                 }

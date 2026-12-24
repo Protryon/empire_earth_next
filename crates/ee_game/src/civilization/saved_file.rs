@@ -1,7 +1,8 @@
 //! The user's civilization files, as the builder writes them.
 
-use ee_base::fs::spec::{TempSpec, FS_ACCESS_READ, FS_ACCESS_WRITE};
+use ee_base::fs::spec::TempSpec;
 use ee_base::fs::Error;
+use ee_base::lle_enums::FileAccess;
 
 /// The step at which a civilization's file could not be written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +23,7 @@ pub(crate) fn spec(directory: &[u8], file: &[u8]) -> TempSpec {
 
 /// Whether the file is there and can be read.
 pub(crate) fn exists(directory: &[u8], file: &[u8]) -> bool {
-    spec(directory, file).0.open(FS_ACCESS_READ).is_ok()
+    spec(directory, file).0.open(FileAccess::Read).is_ok()
 }
 
 /// The file made anew with `bytes`; the one that was there is gone, also when this fails.
@@ -30,7 +31,7 @@ pub(crate) fn write(directory: &[u8], file: &[u8], bytes: &[u8]) -> Result<(), S
     let mut spec = spec(directory, file);
     let _ = spec.0.basic_delete();
     spec.0.create().map_err(|error| if error == Error::Failed { SaveError::Name } else { SaveError::Create })?;
-    if spec.0.open(FS_ACCESS_WRITE).is_err() {
+    if spec.0.open(FileAccess::Write).is_err() {
         let _ = spec.0.basic_delete();
         return Err(SaveError::Write);
     }

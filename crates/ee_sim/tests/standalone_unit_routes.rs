@@ -1,5 +1,6 @@
 //! A completed path can resume without any live path manager or goal arena.
 use ee_sim::ids::UnitHandle;
+use ee_sim::unit_ids::Domains;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, UnitId},
     units::{
@@ -143,7 +144,7 @@ fn reject_bad_waypoint_distances_and_truncated_timer_sections() {
 fn worker_content(world: &mut World, arrival: bool) {
     use ee_sim::{
         unit_ids::EEUnitCategory,
-        units::{group::EE_MOVEMENT_LAND, pm, script},
+        units::{pm, script},
     };
     let mut script = Box::<script::Script>::default();
     let mut transition = |from: &[u8], event: &[u8], to: &[u8]| {
@@ -182,19 +183,15 @@ fn worker_content(world: &mut World, arrival: bool) {
     script::link(&mut script);
     let installed = script.install(world, b"worker");
     let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
-    class.fields.mDomains = EE_MOVEMENT_LAND;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
+    class.fields.mDomains = Domains::LAND;
     class.links.mAIScript = Some(installed);
     class.links.mPhysicsModel = Some(pm::Kind::Land);
 }
 
 #[test]
 fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
-    use ee_sim::units::{
-        hidden::{EE_UNITS_HIDDEN_HIDDEN, EE_UNITS_HIDDEN_MOVED},
-        script,
-    };
-    use std::sync::atomic::Ordering::Relaxed;
+    use ee_sim::units::{hidden::HiddenFlags, script};
     for name in [b"PrepareToMove".as_slice(), b"Advance"] {
         let (mut source, key) = issued_route();
         worker_content(&mut source, true);
@@ -213,7 +210,7 @@ fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
         cx.mLastMapPosition.y = 4.;
         cx.mPushVelocityX = 0.125;
         cx.mUnitVariables = vec![2, -1, 8];
-        unit.hidden_flags.store(EE_UNITS_HIDDEN_MOVED, Relaxed);
+        unit.hidden_flags.mark_moved();
         let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
         let archive = UnitArchive::decode(&bytes).unwrap();
         let mut target = prepared();
@@ -222,14 +219,14 @@ fn moving_citizen_rebinds_linked_actions_and_resumes_partial_route() {
         let unit = target.units().get_by_saved(saved()).unwrap();
         assert_ne!(unit.complex.mCommand, handle);
         assert_eq!(script::registered_command(&target, unit.complex.mCommand), Some(action as u32));
-        assert_eq!(unit.hidden_flags.load(Relaxed), EE_UNITS_HIDDEN_MOVED);
+        assert_eq!(unit.hidden_flags.get(), HiddenFlags::MOVED);
         assert_eq!(unit.complex.mVelocity, 0.875);
         assert_eq!(unit.complex.mAngularVelocity.yaw, 0.125);
         assert_eq!(unit.complex.mUnitVariables, [2, -1, 8]);
         assert_eq!(unit.owned_goal_queue(1).unwrap().time_left(7), 18);
         assert_eq!(unit.waypoints.as_ref().unwrap().path_start(), Some(([6., 8., 0.], 7.)));
         assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
-        unit.hidden_flags.fetch_or(EE_UNITS_HIDDEN_HIDDEN, Relaxed);
+        unit.hidden_flags.set(HiddenFlags::from_bits(0x30));
         assert!(UnitArchive::capture(&target).is_err());
         let (mut changed, dest) = actor();
         worker_content(&mut changed, false);
@@ -924,12 +921,12 @@ fn gather_order(same_storage: bool) -> ee_sim::world::game_hooks::WorldStore {
 fn fishing_boat_rebinds_resource_and_goal_reacquisition_commands() {
     use ee_sim::{
         unit_ids::EEUnitCategory,
-        units::{group::EE_MOVEMENT_SEA, pm, script},
+        units::{pm, script},
     };
     fn fishing_boat(w: &mut World) {
         let class = w.class_mut(ClassId::new(18)).unwrap();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen as u32;
-        class.fields.mDomains = EE_MOVEMENT_SEA;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen;
+        class.fields.mDomains = Domains::SEA;
         class.links.mPhysicsModel = Some(pm::Kind::Naval);
     }
     for name in [b"CheckPreviousResource".as_slice(), b"ReacquireGoal", b"LookForEnemies"] {
@@ -1351,7 +1348,7 @@ fn boarding_content(w: &mut World, garrison: bool) {
     c.fields.mIsComplex = 1;
     c.fields.mUnitType = if garrison { 0x29 } else { 0x2a0 };
     c.fields.mCategory =
-        if garrison { EEUnitCategory::kUnitCategoryBuilding } else { EEUnitCategory::kUnitCategoryFortress } as u32;
+        if garrison { EEUnitCategory::kUnitCategoryBuilding } else { EEUnitCategory::kUnitCategoryFortress };
     c.fields.mTileSize = 3;
     c.fields.mGarrisonCapacity = 4;
     c.fields.mTransportCapacity = 8;
@@ -1644,7 +1641,6 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
         units::{
             goal_calls, goal_obj,
             goals::{clear_queue_in, unit_set_goal_in, QueueEntry},
-            group::EE_MOVEMENT_LAND,
             pm,
             rust_goal::GoalAction,
             script,
@@ -1659,9 +1655,9 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
         script::link(&mut script);
         let installed = script.install(w, b"transport");
         let carrier = w.unit_classes_mut().get_mut(CLASS).unwrap();
-        carrier.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
+        carrier.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport;
         carrier.fields.mUnloadRange = 3.5;
-        carrier.fields.mDomains = EE_MOVEMENT_LAND;
+        carrier.fields.mDomains = Domains::LAND;
         carrier.links.mAIScript = Some(installed);
         carrier.links.mPhysicsModel = Some(pm::Kind::Land);
     }
@@ -1761,16 +1757,13 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         world::game_hooks::WorldStore,
     };
     fn configure(w: &mut World) {
-        use ee_sim::{
-            unit_ids::EEUnitCategory,
-            units::{group::EE_MOVEMENT_LAND, pm},
-        };
+        use ee_sim::{unit_ids::EEUnitCategory, units::pm};
         w.initialize_player_groups(owner());
         let transport = w.unit_classes_mut().get_mut(ClassId::new(19)).unwrap();
         transport.fields.mWeight = 2;
         transport.fields.mIsInactive = false;
-        transport.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
-        transport.fields.mDomains = EE_MOVEMENT_LAND;
+        transport.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport;
+        transport.fields.mDomains = Domains::LAND;
         transport.links.mPhysicsModel = Some(pm::Kind::Land);
     }
     use ee_sim::units::player::{refs_of, with_ref};
@@ -1947,7 +1940,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
     use ee_sim::{
         ids::TilePos,
         unit_ids::EEUnitCategory,
-        units::{group::EE_MOVEMENT_SEA, placement::link_in, pm, script, uu_ffi::can_stand_on_in},
+        units::{placement::link_in, pm, script, uu_ffi::can_stand_on_in},
     };
     let configure = |world: &mut World| {
         world.set_standalone_rate(2, 1.);
@@ -1966,8 +1959,8 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         world.install_map(map);
         worker_content(world, true);
         let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
-        class.fields.mDomains = EE_MOVEMENT_SEA;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval;
+        class.fields.mDomains = Domains::SEA;
         class.fields.mTerrainTypes[1] = true;
         class.links.mPhysicsModel = Some(pm::Kind::Naval);
     };
