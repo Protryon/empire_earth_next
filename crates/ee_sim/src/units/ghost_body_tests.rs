@@ -143,15 +143,15 @@ impl GhostRecords for Mock {
         self.corners.push(c);
     }
     fn animate(&mut self, g: GhostId, index: i32) {
-        self.edit(g, |o| o.fields.mAnimation = index);
+        self.edit(g, |o| o.fields.animation = index);
     }
     fn placement(&self, g: GhostId) -> Placement {
         let (class, o) = self.records[slot(g)];
         Placement {
             class,
-            tile: [o.fields.mTileX, o.fields.mTileY],
+            tile: [o.fields.tile_x, o.fields.tile_y],
             transformation: o.transformation,
-            placeable: o.fields.mCanPlace,
+            placeable: o.fields.can_place,
             ..Default::default()
         }
     }
@@ -194,7 +194,7 @@ impl GhostRecords for Mock {
         self.located.push(position);
         let [x, y] = self.placement(g).tile;
         if self.terrain(x.into(), y.into()).is_none() {
-            self.edit(g, |o| o.fields.mCanPlace = false);
+            self.edit(g, |o| o.fields.can_place = false);
         }
     }
     fn wall(&self, u: UnitHandle) -> Option<Wall> {
@@ -241,10 +241,10 @@ fn a_plain_building_fills_its_square_and_heights() {
     h.terrain.insert([10, 10], TERRAIN_SHALLOW_WATER);
     fill_square(&mut h, nth(1), sim_world);
     let f = h.records[0].1.fields;
-    assert!(f.mCanPlace);
-    assert_eq!(f.mFootprint.iter().flatten().filter(|&&v| v).count(), 9);
-    assert_eq!(f.mHeights[ROW as usize + 1], 0.);
-    assert_eq!(f.mHeights[0], 2.);
+    assert!(f.can_place);
+    assert_eq!(f.footprint.iter().flatten().filter(|&&v| v).count(), 9);
+    assert_eq!(f.heights[ROW as usize + 1], 0.);
+    assert_eq!(f.heights[0], 2.);
     h.blocked.push([11, 11]);
     fill_square(&mut h, nth(1), sim_world);
     assert!(h.placement(nth(1)).placeable);
@@ -266,7 +266,7 @@ fn a_dock_needs_three_land_rim_tiles() {
         h.terrain.insert([9, j], 0);
         fill_square(&mut h, nth(1), sim_world);
         assert_eq!(h.placement(nth(1)).placeable, j == 11);
-        assert_eq!(h.records[0].1.fields.mFootprint[0][0], j == 11);
+        assert_eq!(h.records[0].1.fields.footprint[0][0], j == 11);
     }
 }
 
@@ -279,8 +279,8 @@ fn a_space_dock_turns_to_its_yaw() {
     let mut expected = GhostObj::default();
     expected.yaw(0.75);
     assert_eq!(o.transformation, expected.transformation);
-    assert!(o.fields.mCanPlace);
-    assert_eq!(o.fields.mFootprint.iter().flatten().filter(|&&v| v).count(), 9);
+    assert!(o.fields.can_place);
+    assert_eq!(o.fields.footprint.iter().flatten().filter(|&&v| v).count(), 9);
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn a_mining_building_needs_its_overlap_unit() {
     fill_square(&mut h, nth(1), sim_world);
     assert!(h.placement(nth(1)).placeable);
     assert_eq!(h.overlap_queries, 1);
-    assert_eq!(h.records[0].1.fields.mFootprint.iter().flatten().filter(|&&v| v).count(), 9);
+    assert_eq!(h.records[0].1.fields.footprint.iter().flatten().filter(|&&v| v).count(), 9);
 }
 
 #[test]
@@ -334,14 +334,14 @@ fn the_gate_preview_takes_a_marked_walls_direction() {
     assert_eq!(d, 3);
     assert_eq!(h.released, [31]);
     assert_eq!(h.turns, [(3, 2), (3, 0), (3, 4)]);
-    assert!(h.records.iter().all(|(_, g)| g.fields.mCanPlace && g.fields.mFootprint[0][0]));
+    assert!(h.records.iter().all(|(_, g)| g.fields.can_place && g.fields.footprint[0][0]));
     assert_eq!(h.placement(nth(2)).position(), [5.5, 4.5, 0.]);
     h.units = vec![0, 31];
     preview_gate(&mut h, &mut d, sim_world);
-    assert!(h.records.iter().all(|(_, g)| !g.fields.mCanPlace));
+    assert!(h.records.iter().all(|(_, g)| !g.fields.can_place));
     h.units = vec![30, 31];
     preview_gate(&mut h, &mut d, sim_world);
-    assert!(h.records.iter().all(|(_, g)| !g.fields.mCanPlace));
+    assert!(h.records.iter().all(|(_, g)| !g.fields.can_place));
 }
 
 #[test]
@@ -351,12 +351,12 @@ fn placement_reloads_terrain_and_class_across_each_query() {
     h.flood_on_check = true;
     fill_square(&mut h, nth(1), sim_world);
     assert_eq!(h.checks, [([10, 10], 0), ([10, 11], 99), ([11, 10], 99), ([11, 11], 99)]);
-    assert_eq!(h.records[0].1.fields.mHeights[0], 0.);
-    assert_eq!(h.records[0].1.fields.mHeights[1], 2.);
+    assert_eq!(h.records[0].1.fields.heights[0], 0.);
+    assert_eq!(h.records[0].1.fields.heights[1], 2.);
     let mut dock = building(UNIT_TYPE_DOCK, 1, sim_world);
     dock.flood_on_check = true;
     fill_square(&mut dock, nth(1), sim_world);
-    assert_eq!(dock.records[0].1.fields.mHeights[ROW as usize + 1], 2., "rim samples precede placement");
+    assert_eq!(dock.records[0].1.fields.heights[ROW as usize + 1], 2., "rim samples precede placement");
 }
 
 #[test]
@@ -384,7 +384,7 @@ fn invalid_runway_disqualifies_the_whole_airport() {
     h.blocked.push([10, 12]);
     preview_placement(&mut h, sim_world);
     assert_eq!(h.placement(nth(4)).tile, [10, 13]);
-    assert!(h.records.iter().all(|(_, o)| !o.fields.mCanPlace));
+    assert!(h.records.iter().all(|(_, o)| !o.fields.can_place));
 }
 
 #[test]

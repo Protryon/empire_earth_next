@@ -449,9 +449,9 @@ mod tests {
         let unit = owner.update(|world| {
             install(world);
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.mUnitID = 7;
-            u.complex.mNumPathRequests = 3;
-            u.complex.mIsPathDone = true;
+            u.rts.unit_id = 7;
+            u.complex.num_path_requests = 3;
+            u.complex.is_path_done = true;
             let mut path = Box::<EeUnitsWaypoints>::default();
             path.push_back(EeUnitsWaypoint { location: [1.25, -2., 0.], distance: 1., start_distance: 0. });
             u.waypoints = Some(path);

@@ -19,7 +19,7 @@ pub struct EeContagionParams {
     pub skips_spread: bool,
     /// It infects allies only (`InfectsAlliesOnly()`).
     pub allies_only: bool,
-    /// The calamity's class is blocked by immunity (`mIsBlockedByImmunity`).
+    /// The calamity's class is blocked by immunity (`is_blocked_by_immunity`).
     pub blocked_by_immunity: bool,
 }
 
@@ -74,12 +74,12 @@ pub fn discrete_updates(elapsed: f32, discrete: f32) -> EeCalamityDiscrete {
     out
 }
 
-/// A functor's damage per update (`mDamage * mUpdates`: a long times an unsigned long, the 32-bit product's bits).
+/// A functor's damage per update (`damage * updates`: a long times an unsigned long, the 32-bit product's bits).
 pub fn tick_damage(damage: i32, updates: u32) -> i32 {
     (damage as u32).wrapping_mul(updates) as i32
 }
 
-/// `EEFireFunctor::Infect`'s burn: `UMFloatToLong((mBurn * 0.01f) * mMaxHitPoints)`.
+/// `EEFireFunctor::Infect`'s burn: `UMFloatToLong((burn * 0.01f) * max_hit_points)`.
 pub fn fire_burn(burn: i32, max_hit_points: i32) -> i32 {
     lrintf((burn as f32 * 0.01) * max_hit_points as f32)
 }

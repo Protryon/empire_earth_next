@@ -309,8 +309,8 @@ pub fn area_rectangle(start_x: i32, start_y: i32, end_x: i32, end_y: i32) -> (i3
 
 /// Configure the save once, before the editor or the action queue can reference it.
 pub(crate) fn prepare_quick_save(fields: &mut crate::commands::game_actions::EeScreensGaFields) {
-    fields.mIsLoad = false;
-    fields.mWriteToFile = true;
+    fields.is_load = false;
+    fields.write_to_file = true;
 }
 
 // ---- group 2: the selection's actions (the click, the lasso, the rotation, the deletion)
@@ -382,7 +382,7 @@ fn read(world: &World, id: UnitId) -> &Unit {
 }
 
 fn is_selected(world: &World, id: UnitId) -> bool {
-    read(world, id).rts.mIsEditorSelected
+    read(world, id).rts.is_editor_selected
 }
 
 /// A link to a unit that is still there.
@@ -391,17 +391,17 @@ fn linked(world: &World, id: Option<UnitId>) -> Option<UnitId> {
 }
 
 fn class_fields(world: &World, id: UnitId) -> &ee_sim::world::unit_class_fields::EeUnitsUnitClassFields {
-    let class = read(world, id).unit.mUnitClass.and_then(|class| world.class(class));
+    let class = read(world, id).unit.unit_class.and_then(|class| world.class(class));
     &class.expect("live editor class").fields
 }
 
 /// The first part of the unit standing on a tile.
 pub(crate) fn first_part(world: &World, id: UnitId) -> UnitId {
     let mut first = id;
-    if read(world, id).rts.mTileNode.is_some() {
+    if read(world, id).rts.tile_node.is_some() {
         let previous = |id: UnitId| {
-            let complex = linked(world, read(world, id).unit.mComplexUnit)?;
-            linked(world, read(world, complex).complex.mPreviousPart)
+            let complex = linked(world, read(world, id).unit.complex_unit)?;
+            linked(world, read(world, complex).complex.previous_part)
         };
         while let Some(part) = previous(first) {
             first = part;
@@ -411,7 +411,7 @@ pub(crate) fn first_part(world: &World, id: UnitId) -> UnitId {
 }
 
 pub(crate) fn is_path_point(world: &World, id: UnitId) -> bool {
-    class_fields(world, id).mUnitType == kUnitTypePathPoint as u32
+    class_fields(world, id).unit_type == kUnitTypePathPoint as u32
 }
 
 /// `EESEAMouseClick::Virtual4`: the click applied and the unit tab refreshed.
@@ -446,8 +446,8 @@ pub fn click_execute<H: SelectionHost + ?Sized>(h: &mut H, rotating: bool, world
     }
     let Some(id) = h.pick_at_mouse(world) else { return Some(Click::Clear) };
     let unit = read(world, id);
-    let click = (unit.unit.mComplexUnit.is_some() && unit.rts.mIsEditorSelected)
-        .then(|| Click::Toggle(SavedUnitId::new(unit.rts.mUnitID)));
+    let click = (unit.unit.complex_unit.is_some() && unit.rts.is_editor_selected)
+        .then(|| Click::Toggle(SavedUnitId::new(unit.rts.unit_id)));
     h.release(id, world);
     click
 }
@@ -479,7 +479,7 @@ pub fn apply_lasso<H: SelectionHost + ?Sized>(h: &mut H, lasso: Option<Lasso>, w
 pub fn rotate_selection<H: SelectionHost + ?Sized>(h: &mut H, yaw: f32, world: &mut World) {
     for k in 0..h.selected_count(world) {
         let Some(unit) = h.selected(k, world) else { continue };
-        if read(world, unit).unit.mComplexUnit.is_some() && class_fields(world, unit).mAngularAcceleration > 0.0 {
+        if read(world, unit).unit.complex_unit.is_some() && class_fields(world, unit).angular_acceleration > 0.0 {
             h.rotate(unit, yaw, world);
         }
     }
@@ -525,10 +525,10 @@ pub fn delete_units<H: SelectionHost + ?Sized>(h: &mut H, what: SeuDelete, world
     let mut update = false;
     for (id, _) in units {
         let unit = &read(world, id).rts;
-        if (unit.mTileX, unit.mTileY) == (OFF_MAP, OFF_MAP) {
+        if (unit.tile_x, unit.tile_y) == (OFF_MAP, OFF_MAP) {
             continue;
         }
-        if unit.mTileNode.is_some() {
+        if unit.tile_node.is_some() {
             update |= delete_complex_unit(h, id, world);
         } else {
             h.remove_simple(id, world);
@@ -543,17 +543,17 @@ pub fn delete_units<H: SelectionHost + ?Sized>(h: &mut H, what: SeuDelete, world
 /// cargo killed, out of its container, killed. Whether a selected transport changed.
 fn delete_complex_unit<H: SelectionHost + ?Sized>(h: &mut H, first: UnitId, world: &mut World) -> bool {
     let mut update = false;
-    let player = read(world, first).rts.mPlayer;
+    let player = read(world, first).rts.player;
     h.leave_air_traffic(first, world);
     let mut next = Some(first);
     while let Some(part) = next {
-        if !read(world, part).complex.mCargo.is_empty() {
+        if !read(world, part).complex.cargo.is_empty() {
             h.kill_cargo(part, world);
             update |= is_selected(world, part);
         }
         update |= remove_from_container(h, part, world);
         h.kill_part(part, player, world);
-        next = linked(world, world.units().get(part).and_then(|part| part.complex.mNextPart));
+        next = linked(world, world.units().get(part).and_then(|part| part.complex.next_part));
     }
     update
 }
@@ -561,10 +561,10 @@ fn delete_complex_unit<H: SelectionHost + ?Sized>(h: &mut H, first: UnitId, worl
 /// `RemoveFromContainer`: the unit unloaded from the transport carrying it (the cargo count read again each turn).
 /// Whether the transport is selected.
 fn remove_from_container<H: SelectionHost + ?Sized>(h: &mut H, unit: UnitId, world: &mut World) -> bool {
-    let Some(container) = linked(world, read(world, unit).complex.mContainer) else { return false };
+    let Some(container) = linked(world, read(world, unit).complex.container) else { return false };
     let mut update = false;
     let mut k = 0;
-    while let Some(&cargo) = read(world, container).complex.mCargo.get(k) {
+    while let Some(&cargo) = read(world, container).complex.cargo.get(k) {
         if cargo == Some(unit) {
             h.unload(container, k, world);
             update |= is_selected(world, container);
@@ -650,7 +650,7 @@ mod tests {
             self.units.get(&(x, y)).cloned().unwrap_or_default()
         }
         fn remove_unit(&mut self, unit: UnitId, world: &mut World) {
-            self.log.push(format!("remove {}", world.units().get(unit).unwrap().rts.mUnitID));
+            self.log.push(format!("remove {}", world.units().get(unit).unwrap().rts.unit_id));
         }
     }
 
@@ -766,7 +766,7 @@ mod tests {
         let mut h = Rec::default();
         let [a, b, c, d] = [1, 2, 3, 4].map(|n| {
             let mut unit = Box::new(Unit::new(false));
-            unit.rts.mUnitID = n;
+            unit.rts.unit_id = n;
             sim_world.units_mut().insert(unit, false).0
         });
         h.units.insert((5, 6), vec![(a, false), (b, true)]);
@@ -789,13 +789,13 @@ mod tests {
         let mut fields = crate::commands::game_actions::EeScreensGaFields::zeroed(
             crate::commands::game_actions::ActionKind::EditorQuick,
         );
-        fields.mIsLoad = true;
-        fields.mWriteToFile = false;
-        fields.mX = 23;
+        fields.is_load = true;
+        fields.write_to_file = false;
+        fields.x = 23;
         prepare_quick_save(&mut fields);
-        assert!(!fields.mIsLoad);
-        assert!(fields.mWriteToFile);
-        assert_eq!((fields.mKind, fields.mX), (crate::commands::game_actions::ActionKind::EditorQuick, 23));
+        assert!(!fields.is_load);
+        assert!(fields.write_to_file);
+        assert_eq!((fields.kind, fields.x), (crate::commands::game_actions::ActionKind::EditorQuick, 23));
     }
 
     // ---- group 2
@@ -808,8 +808,8 @@ mod tests {
         let mut world = World::new();
         for id in [SIMPLE, TURNS, PATH_POINT] {
             let mut class = ee_sim::world::UnitClass::new();
-            class.fields.mUnitType = id.raw().into();
-            class.fields.mAngularAcceleration = if id == TURNS { 0.5 } else { 0.0 };
+            class.fields.unit_type = id.raw().into();
+            class.fields.angular_acceleration = if id == TURNS { 0.5 } else { 0.0 };
             world.unit_classes_mut().insert(id, class);
         }
         world
@@ -817,14 +817,14 @@ mod tests {
 
     fn unit(world: &mut World, class: ClassId, edit: impl FnOnce(&mut Unit)) -> UnitId {
         let mut unit = Box::new(Unit::new(true));
-        unit.unit.mUnitClass = Some(class);
+        unit.unit.unit_class = Some(class);
         edit(&mut unit);
         world.units_mut().insert(unit, false).0
     }
 
     fn complex(world: &mut World, class: ClassId, edit: impl FnOnce(&mut Unit)) -> UnitId {
         let id = unit(world, class, edit);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         id
     }
 
@@ -861,7 +861,7 @@ mod tests {
             self.selection.iter().map(|&unit| self.name(unit)).collect()
         }
         fn mark(world: &mut World, unit: UnitId, selected: bool) {
-            world.units_mut().get_mut(unit).unwrap().rts.mIsEditorSelected = selected;
+            world.units_mut().get_mut(unit).unwrap().rts.is_editor_selected = selected;
         }
     }
 
@@ -928,7 +928,7 @@ mod tests {
             self.note(&format!("player {} kills", player.unwrap().raw()), unit);
         }
         fn unload(&mut self, container: UnitId, index: usize, world: &mut World) {
-            world.units_mut().get_mut(container).unwrap().complex.mCargo.remove(index);
+            world.units_mut().get_mut(container).unwrap().complex.cargo.remove(index);
             self.note(&format!("unload {index} of"), container);
         }
     }
@@ -991,7 +991,7 @@ mod tests {
     #[test]
     fn a_click_at_the_mouse_releases_its_pick() {
         let world = &mut sim_world();
-        let picked = |unit: &mut Unit| (unit.rts.mUnitID, unit.rts.mIsEditorSelected) = (20, true);
+        let picked = |unit: &mut Unit| (unit.rts.unit_id, unit.rts.is_editor_selected) = (20, true);
         let units = [complex(world, SIMPLE, |_| {}), complex(world, SIMPLE, picked), unit(world, SIMPLE, picked)];
         let mut h = Sel::new(&units);
         h.mouse = Some(units[1]);
@@ -1019,8 +1019,8 @@ mod tests {
 
     /// The unit stands on a tile, for the player.
     fn placed(unit: &mut Unit, player: usize) {
-        unit.rts.mTileNode = Some(ee_sim::ids::UnitId::from_parts(1, u32::MAX));
-        unit.rts.mPlayer = PlayerId::from_index(player);
+        unit.rts.tile_node = Some(ee_sim::ids::UnitId::from_parts(1, u32::MAX));
+        unit.rts.player = PlayerId::from_index(player);
     }
 
     #[test]
@@ -1037,7 +1037,7 @@ mod tests {
         assert!(h.log.is_empty());
         // the group: path points first, the off-map unit skipped, a simple unit removed whole
         let units = [
-            unit(world, SIMPLE, |unit| (unit.rts.mTileX, unit.rts.mTileY) = (OFF_MAP, OFF_MAP)),
+            unit(world, SIMPLE, |unit| (unit.rts.tile_x, unit.rts.tile_y) = (OFF_MAP, OFF_MAP)),
             unit(world, SIMPLE, |_| {}),
             unit(world, PATH_POINT, |_| {}),
         ];
@@ -1061,12 +1061,12 @@ mod tests {
         // 1 -> 2 parts; 1 carries 4 and is selected; 2 is in transport 3 (selected)
         let passenger = unit(world, SIMPLE, |_| {});
         let second = complex(world, SIMPLE, |_| {});
-        let transport = complex(world, SIMPLE, |unit| unit.complex.mCargo.extend([Some(passenger), Some(second)]));
-        world.units_mut().get_mut(second).unwrap().complex.mContainer = Some(transport);
+        let transport = complex(world, SIMPLE, |unit| unit.complex.cargo.extend([Some(passenger), Some(second)]));
+        world.units_mut().get_mut(second).unwrap().complex.container = Some(transport);
         let first = complex(world, SIMPLE, |unit| {
             placed(unit, 9);
-            unit.complex.mCargo.push(Some(passenger));
-            unit.complex.mNextPart = Some(second);
+            unit.complex.cargo.push(Some(passenger));
+            unit.complex.next_part = Some(second);
         });
         let mut h = Sel::new(&[first, second, transport, passenger]).select_all(&[first, transport], world);
         delete_units(&mut h, SeuDelete::Selection { group: false }, world);
@@ -1088,10 +1088,10 @@ mod tests {
     fn the_bulldozer_takes_a_unit_by_its_first_part() {
         let world = &mut sim_world();
         let first = complex(world, SIMPLE, |_| {});
-        let middle = complex(world, SIMPLE, |unit| unit.complex.mPreviousPart = Some(first));
+        let middle = complex(world, SIMPLE, |unit| unit.complex.previous_part = Some(first));
         let last = complex(world, SIMPLE, |unit| {
             placed(unit, 1);
-            unit.complex.mPreviousPart = Some(middle);
+            unit.complex.previous_part = Some(middle);
         });
         assert_eq!(first_part(world, last), first);
         // off the tiles' lists a unit is its own

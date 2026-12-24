@@ -183,7 +183,7 @@ impl PlayerUnitScan for SweepUnits {
                 location: effect_reads::physical(&c).location,
             };
             newest = Some(source);
-            self.candidates.push((source, effect_reads::animation(&c), c.complex_fields().mWeaponTagPoint));
+            self.candidates.push((source, effect_reads::animation(&c), c.complex_fields().weapon_tag_point));
         }
         if let Some(slot) = self.units.iter_mut().find(|slot| slot.is_none()) {
             *slot = newest;
@@ -233,7 +233,7 @@ pub fn sweep(m: &EeGfxEffectManager, world: &ee_sim::world::WorldRead, sim_world
                 let mut row = 0u32;
                 while row < count && rows < 2 {
                     let g = token.session.graphic_effects.id(row);
-                    if g.is_none() || EffectKind(token.graphic(g).fields().mKind) != case.source() {
+                    if g.is_none() || EffectKind(token.graphic(g).fields().kind) != case.source() {
                         row += 1;
                         continue;
                     }

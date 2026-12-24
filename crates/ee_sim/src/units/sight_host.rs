@@ -28,19 +28,19 @@ impl PreparedSight {
     ) -> Option<(Self, [u32; 2])> {
         let view = crate::world::UnitView::from_world_handle(world, unit)?;
         let fields = view.rts_fields();
-        if fields.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if fields.object_kind.value != super::kinds::EE_OBJECT_COMPLEX_UNIT {
             return None;
         }
-        let (x, y) = at.unwrap_or((fields.mTileX as u32, fields.mTileY as u32));
+        let (x, y) = at.unwrap_or((fields.tile_x as u32, fields.tile_y as u32));
         Some((Self::from_view(world, view), [x, y]))
     }
 
     fn from_view(world: &crate::World, view: crate::world::UnitView<'_>) -> Self {
         let class = view.class_in(world).expect("ee_units::sight: the unit's class");
-        let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
+        let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.line_of_sight);
         let player = view.player_in(world).and_then(|p| PlayerView::from_world_handle(world, p.key()));
         let hit_points: i32 = view.hit_points() as i32;
-        let wonder_bonus: i32 = class.unit_class().fields.mWonderBonus;
+        let wonder_bonus: i32 = class.unit_class().fields.wonder_bonus;
         let publication = crate::world::view::WorldPublication::for_player(player);
         let footprint_visible = if hit_points > 0 && view.is_built() {
             false
@@ -56,8 +56,8 @@ impl PreparedSight {
                     })
             })
         };
-        let foundation = view.rts_fields().mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-            && view.complex_fields().mIsFoundation;
+        let foundation = view.rts_fields().object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
+            && view.complex_fields().is_foundation;
         Self {
             source: EeUnitsSightUnit {
                 footprint_visible,
@@ -100,7 +100,7 @@ impl super::player::PlayerQuery for NextSharer<'_> {
             |_, wonder| {
                 let sharers = source.map(|p| p.sight_sharers().to_vec()).unwrap_or_default();
                 let radius =
-                    wonder.then(|| world.data.entry(EEWorldConstant::kWorldWonderSightRadius as u32).mFloatValue);
+                    wonder.then(|| world.data.entry(EEWorldConstant::kWorldWonderSightRadius as u32).float_value);
                 (sharers, radius)
             },
             |viewer| {

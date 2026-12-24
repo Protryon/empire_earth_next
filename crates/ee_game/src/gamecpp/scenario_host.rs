@@ -224,7 +224,7 @@ fn present_dialog(
             let world = &mut *sim_world;
             let action = dialog.resume(world, manager, header.of(world).in_cinematic());
             if let Finish(_) = action {
-                let id = world.scenario().manager(manager).unwrap().fields.mShowingDialog.expect("posted dialog");
+                let id = world.scenario().manager(manager).unwrap().fields.showing_dialog.expect("posted dialog");
                 owner.route_dialog(key, id);
             }
             action
@@ -253,16 +253,16 @@ fn move_camera_to_start(
     manager: ee_sim::ids::ScenarioManagerId,
     sim_world: &mut ee_sim::World,
 ) {
-    let start = sim_world.rts_record.mLine.start;
+    let start = sim_world.rts_record.line.start;
     let zoom = camera_io::scenario_controls(owner).map_or(0., |camera| camera.zoom());
-    let speed = gobj::with_settings(|p| p.mSideScrollSpeed);
+    let speed = gobj::with_settings(|p| p.side_scroll_speed);
     let moved = {
         let world = &mut *sim_world;
         let m = world.scenario_mut().manager_mut(manager).expect("live manager");
         ee_sim::scenario::manager_compose::move_camera_to_start(&mut m.fields, [start.x, start.y], zoom, speed)
     };
     if let Some([x, y]) = moved {
-        let mut location = sim_world.rts_record.mLine.start;
+        let mut location = sim_world.rts_record.line.start;
         location.x = x;
         location.y = y;
         camera_io::CameraIoHost::new(sim_world, owner, &owner.camera).set_location(location, false, true, sim_world);
@@ -289,7 +289,7 @@ pub(crate) fn update_manager(
         owner,
         shared,
         header.of(sim_world).game_speed(),
-        sim_world.saved_physics().mTickSeconds,
+        sim_world.saved_physics().tick_seconds,
     )
     .with_physics(scenario_physics(owner))
     .with_sound_prefix(&prefix);
@@ -308,8 +308,8 @@ fn scenario_physics(owner: &crate::sim_world::WorldCell) -> ee_sim::scenario::en
     };
     let worker = physics.worker();
     ee_sim::scenario::entry::ScenarioPhysics {
-        ticks_per_second: worker.rts.mTicksPerSecond.get(),
-        processed: worker.members.mInputMessagesProcessed.get() as u32,
+        ticks_per_second: worker.rts.ticks_per_second.get(),
+        processed: worker.members.input_messages_processed.get() as u32,
     }
 }
 
@@ -334,7 +334,7 @@ pub(crate) fn apply_pending(
 /// Select the campaign prefix from the same publication as this round.
 fn sound_prefix(view: ee_sim::world::WorldView<'_>, shared: &ee_sim::world::game_hooks::SharedWorld) -> Vec<u8> {
     let opts = super::records::world_options_ptr(super::records::world_handle(shared));
-    if view.game_options().get().mCampaignChecksum > 0 && !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() {
+    if view.game_options().get().campaign_checksum > 0 && !wstr::bytes(opts + gobj::OPT_CAMPAIGN_NAME).is_empty() {
         gobj::gU52A280.to_vec()
     } else {
         Vec::new()

@@ -41,7 +41,7 @@ pub trait SliderHost {
     fn set_dirty(&mut self);
     /// The virtual `ChangeRange(value)` (the base sets `mCurrentRangeValue` and fires the range-changed trigger).
     fn change_range(&mut self, value: u32);
-    /// `UIControl::SetLocation(at)` (non-virtual: moves `mRectangle`, dirties the control).
+    /// `UIControl::SetLocation(at)` (non-virtual: moves `rectangle`, dirties the control).
     fn base_set_location(&mut self, at: UiPoint);
 }
 

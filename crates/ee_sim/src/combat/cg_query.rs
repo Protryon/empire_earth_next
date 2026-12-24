@@ -60,14 +60,14 @@ impl CaptureScope {
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostRead {
-    /// FindImpactUnit: extra 0 the unit hit's id, 1 the owner's mIsFiringHigh
+    /// FindImpactUnit: extra 0 the unit hit's id, 1 the owner's is_firing_high
     ImpactUnit = 1,
     /// IsStillReachable: extra 0 mPathAttempts, 1 the ignored targets' count
     StillReachable = 2,
     GateClosed = 3,
-    /// EEIsEnemyWithinRange: extra 0 mTargetSearchTimer
+    /// EEIsEnemyWithinRange: extra 0 target_search_timer
     EnemyInRange = 4,
-    /// IsInReach: extra 0 mWeaponTagPoint before, 1 after
+    /// IsInReach: extra 0 weapon_tag_point before, 1 after
     InReach = 5,
     /// FacesPoint: extra 0, 1 the point's x, y bits, 2 inUseTolerance
     FacesPoint = 6,
@@ -158,7 +158,7 @@ pub trait Queries {
         explored: bool,
         sim_world: &crate::World,
     ) -> bool;
-    /// `ee_combat_still_reachable` over a host of `unit` and `goal`; then the unit's `mIgnoredTargets.size()`
+    /// `ee_combat_still_reachable` over a host of `unit` and `goal`; then the unit's `ignored_targets.size()`
     #[cfg(test)]
     fn still_reachable(&mut self, unit: Option<UnitHandle>, goal: Option<GoalId>) -> (bool, u32);
     /// the attack goal's `GetAttackTarget()`
@@ -182,7 +182,7 @@ pub trait Queries {
 
 /// What `EECombatFacesPoint` reads of the class, the unit and the C++.
 pub trait Facing {
-    /// the class's `mFiringArc`, `mFacingOffset`, `mFiresBroadside`
+    /// the class's `firing_arc`, `facing_offset`, `fires_broadside`
     fn class_arc(&mut self, class: Option<UnitClassHandle>) -> (f32, f32, bool);
     /// the unit's location (`mMatrix` rows) and whether it makes a special attack with its main gun
     fn unit_facts(&mut self, unit: Option<UnitHandle>) -> ([[f32; 4]; 4], bool);
@@ -226,7 +226,7 @@ pub fn faces_point<F: Facing + ?Sized>(
 
 /// `EECombatShotTarget(unit)`: the attack goal's target (none without an attack-unit goal).
 pub(crate) fn shot_target_in(world: &crate::World, unit: Option<UnitHandle>) -> Option<UnitHandle> {
-    let goal = world.units().get_by_handle(unit)?.complex.mGoalState?;
+    let goal = world.units().get_by_handle(unit)?.complex.goal_state?;
     if world.goals().get(goal)?.kind != EEUnitGoalKind::kGoalAttackUnit as u8 {
         return None;
     }
@@ -286,21 +286,21 @@ fn reach_in(
     gather_distance: Option<f32>,
 ) -> Measurement<7> {
     let [unit, target] = [source, world.units().get_by_handle(pair[1]).expect("a live unit")]
-        .map(|unit| &unit.unit.mUnitClass.and_then(|id| world.class(id)).expect("a unit's class").fields);
+        .map(|unit| &unit.unit.unit_class.and_then(|id| world.class(id)).expect("a unit's class").fields);
     let mut input = crate::combat::EeCombatReachIn {
-        radius: unit.mInnerCollisionSphere,
-        other_radius: target.mInnerCollisionSphere,
+        radius: unit.inner_collision_sphere,
+        other_radius: target.inner_collision_sphere,
         ..Default::default()
     };
     let (tag, result) = if let Some(distance) = gather_distance {
         input.distance_squared = distance;
-        input.flag_a = i32::from(target.mIsTree);
-        input.flag_b = i32::from(unit.mCategory == EEUnitCategory::kUnitCategoryNavalCitizen);
+        input.flag_a = i32::from(target.is_tree);
+        input.flag_b = i32::from(unit.category == EEUnitCategory::kUnitCategoryNavalCitizen);
         (CBRT, crate::combat::gather_reach(&input))
     } else {
         input.distance_squared = distance_squared(world, pair);
-        input.flag_a = i32::from(target.mIsWall);
-        input.flag_b = i32::from(target.mUnitType == UNIT_TYPE_ROBOTIC_FARM);
+        input.flag_a = i32::from(target.is_wall);
+        input.flag_b = i32::from(target.unit_type == UNIT_TYPE_ROBOTIC_FARM);
         (CBRW, crate::combat::work_reach(&input))
     };
     Measurement { accepted: result != 0, tag, words: reach_words(&input, result) }
@@ -317,7 +317,7 @@ pub(crate) fn near_old_in(
     pair: [Option<UnitHandle>; 2],
     range: f32,
 ) -> Measurement<6> {
-    let hit_points = source.unit.mHitPoints;
+    let hit_points = source.unit.hit_points;
     let (accepted, read) = crate::combat::screen::screen_accepts(hit_points, range, || distance_squared(world, pair));
     let words = [
         crate::combat::screen::ScreenKind::NearOldTarget as u32,
@@ -405,10 +405,10 @@ pub(crate) struct Aim {
 /// Keep the simple-unit tile centre distinct from the corner used by distance tests.
 fn aim_target(world: &crate::World, target: Option<UnitHandle>) -> [f32; 2] {
     let row = world.units().get_by_handle(target);
-    if let Some(complex) = row.and_then(|u| u.unit.mComplexUnit).and_then(|id| world.units().get(id)) {
+    if let Some(complex) = row.and_then(|u| u.unit.complex_unit).and_then(|id| world.units().get(id)) {
         return crate::units::unit_geom::physical_xy(Some(complex));
     }
-    row.map_or([0.5; 2], |u| [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5])
+    row.map_or([0.5; 2], |u| [u.rts.tile_x as f32 + 0.5, u.rts.tile_y as f32 + 0.5])
 }
 
 #[cfg(not(test))]
@@ -427,14 +427,14 @@ impl Aim {
     ) -> Self {
         use crate::combat::capture_units::game::{ReadCapture, ReadSample};
         let (class, _) = source;
-        let own = &u.unit.mUnitClass.and_then(|id| w.class(id)).expect("a unit's class").fields;
-        let main_gun = u.complex.mIsSpecialAttack && own.has_role(ee_data::unit_roles::Role::SpecialAttackMainGun);
+        let own = &u.unit.unit_class.and_then(|id| w.class(id)).expect("a unit's class").fields;
+        let main_gun = u.complex.is_special_attack && own.has_role(ee_data::unit_roles::Role::SpecialAttackMainGun);
         let c = &w.unit_classes().by_handle(class).expect("a live class").fields;
         let (xy, func, target, extra) = match at {
             AimAt::Target(target) => (aim_target(w, target), HostRead::FacesTarget, target, [0, 0, 0]),
             AimAt::Point([x, y]) => ([x, y], HostRead::FacesPoint, None, [x.to_bits(), y.to_bits(), 0]),
         };
-        let sample = ReadSample::read(w, u.rts.mUnitID, || ReadCapture {
+        let sample = ReadSample::read(w, u.rts.unit_id, || ReadCapture {
             read: CapturedRead::Host(func),
             target,
             result: 0,
@@ -444,11 +444,11 @@ impl Aim {
             source,
             xy,
             sample,
-            arc: (c.mFiringArc, c.mFacingOffset, c.mFiresBroadside),
+            arc: (c.firing_arc, c.facing_offset, c.fires_broadside),
             facts: (u.physical_model.location.m, main_gun),
             model: crate::units::host_fwd::UnitModel::linked(w, Some(u)),
-            scale: w.upgrade(u.unit.mStats).map_or(0., |s| s.fields.mScale),
-            angles: u.complex.mTurretAngles.clone(),
+            scale: w.upgrade(u.unit.stats).map_or(0., |s| s.fields.scale),
+            angles: u.complex.turret_angles.clone(),
         }
     }
 }
@@ -639,7 +639,7 @@ impl crate::units::goal_obj::GoalMutation for (ReachCheck, Option<super::world::
         #[cfg(not(test))]
         let record = |w: &crate::World, read, target, result: bool, extra| {
             use super::capture_units::game::{ReadCapture, ReadSample};
-            let id = w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID);
+            let id = w.units().get_by_handle(unit).map_or(0, |u| u.rts.unit_id);
             if let Some(sample) =
                 ReadSample::read(w, id, || ReadCapture { read, target, result: i32::from(result), extra })
             {
@@ -662,7 +662,7 @@ impl crate::units::goal_obj::GoalMutation for (ReachCheck, Option<super::world::
         }
         #[cfg(not(test))]
         {
-            let ignored = w.units().get_by_handle(unit).map_or(0, |u| u.complex.mIgnoredTargets.len() as u32);
+            let ignored = w.units().get_by_handle(unit).map_or(0, |u| u.complex.ignored_targets.len() as u32);
             record(w, CapturedRead::Host(HostRead::StillReachable), target, reachable, [attempts, ignored, 0]);
         }
         reachable
@@ -709,7 +709,7 @@ impl ReachRequest<'_> {
         use super::capture_units::game::{ReadCapture, ReadSample};
         use crate::units::goal_obj::GoalMutation;
         use std::ops::ControlFlow::{Break, Continue};
-        let id = world.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID);
+        let id = world.units().get_by_handle(unit).map_or(0, |u| u.rts.unit_id);
         let record = |world: &crate::World, func, result: bool, extra| {
             if let Some(sample) = ReadSample::read(world, id, || ReadCapture {
                 read: CapturedRead::Extra(func),
@@ -966,10 +966,10 @@ mod tests {
         let mut w = crate::World::new();
         let [unit, target, other] = [11, 22, 33].map(|id| {
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            u.rts.mUnitID = id;
+            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.unit_id = id;
             let (key, handle) = w.units_mut().insert(u, false);
-            w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            w.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             handle
         });
         let goal = w.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, true, 0);
@@ -989,9 +989,9 @@ mod tests {
         base.path_attempts = 26;
         base.state = attack(Some(other));
         assert!(!(check, Some(path())).prepare_in(&mut w));
-        let ignored = &w.units().get_by_handle(unit).unwrap().complex.mIgnoredTargets;
+        let ignored = &w.units().get_by_handle(unit).unwrap().complex.ignored_targets;
         assert_eq!(ignored.len(), 1);
-        assert_eq!(ignored[0].mUnitID, 22);
+        assert_eq!(ignored[0].unit_id, 22);
     }
 
     #[test]
@@ -1020,22 +1020,22 @@ mod tests {
         let handles = [1, 2].map(|n| {
             let id = crate::ids::ClassId::new(n);
             let mut class = crate::world::UnitClass::new();
-            class.fields.mInnerCollisionSphere = f32::from(n) * 0.5;
+            class.fields.inner_collision_sphere = f32::from(n) * 0.5;
             if n == 1 {
-                class.fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen;
+                class.fields.category = EEUnitCategory::kUnitCategoryNavalCitizen;
             } else {
-                class.fields.mUnitType = 0x33a;
-                class.fields.mIsTree = true;
-                class.fields.mIsWall = true;
+                class.fields.unit_type = 0x33a;
+                class.fields.is_tree = true;
+                class.fields.is_wall = true;
             }
             w.unit_classes_mut().insert(id, class);
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.unit.mHitPoints = 10;
-            unit.unit.mUnitClass = Some(id);
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.hit_points = 10;
+            unit.unit.unit_class = Some(id);
             unit.physical_model.location.m[0][3] = f32::from(n) * 3.;
             let (key, handle) = w.units_mut().insert(unit, false);
-            w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            w.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             handle
         });
         (w, handles.map(Some))
@@ -1046,9 +1046,9 @@ mod tests {
         let (mut w, [source, target]) = measured_units();
         let id = w.units().id_of_handle(source).unwrap();
         let row = w.units_mut().get_by_handle_mut(target).unwrap();
-        row.rts.mTileX = -3;
-        row.rts.mTileY = 8;
-        row.unit.mComplexUnit = Some(id);
+        row.rts.tile_x = -3;
+        row.rts.tile_y = 8;
+        row.unit.complex_unit = Some(id);
         assert_eq!(aim_target(&w, target), [3., 0.]);
         w.units_mut().remove(id);
         assert_eq!(aim_target(&w, target), [-2.5, 8.5]);
@@ -1062,7 +1062,7 @@ mod tests {
         assert!(result.accepted);
         assert_eq!(result.tag, 0x5346_4243);
         assert_eq!(result.words, [1, 10, 25.0f32.to_bits(), 1, 9.0f32.to_bits(), 1]);
-        world.units_mut().get_by_handle_mut(pair[0]).unwrap().unit.mHitPoints = 0;
+        world.units_mut().get_by_handle_mut(pair[0]).unwrap().unit.hit_points = 0;
         let result = near_old_in(&world, world.units().get_by_handle(pair[0]).unwrap(), [pair[0], None], 25.);
         assert!(!result.accepted);
         assert_eq!(result.words, [1, 0, 25.0f32.to_bits(), 0, 0, 0]);
@@ -1077,7 +1077,7 @@ mod tests {
             work.words,
             [9.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0, 1, 1, u32::from(work.accepted)]
         );
-        world.units_mut().get_by_handle_mut(pair[1]).unwrap().unit.mComplexUnit = None;
+        world.units_mut().get_by_handle_mut(pair[1]).unwrap().unit.complex_unit = None;
         let gather = cgq_in_gather_reach(&world, 100., pair[0], pair[1]);
         assert_eq!(gather.tag, CBRT);
         assert_eq!(
@@ -1091,7 +1091,7 @@ mod tests {
     fn the_shot_target_is_an_attack_unit_goals_target() {
         let (mut world, [unit, target]) = measured_units();
         let goal = world.goals_mut().alloc(2, false, 0);
-        world.units_mut().get_by_handle_mut(unit).unwrap().complex.mGoalState = Some(goal);
+        world.units_mut().get_by_handle_mut(unit).unwrap().complex.goal_state = Some(goal);
         world.goals_mut().set_kind_state(
             goal,
             crate::world::goal::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {

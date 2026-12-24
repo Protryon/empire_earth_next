@@ -3,7 +3,7 @@
 //! draws from the slot state directly. Network staging belongs to the lobby.
 //!
 //! The state the original kept in its event objects and statics is a [`LobbyForm`] record: each slot's type menu
-//! (`sPlayerTypeMenus`), each slot's colour button index (the colour events' `mSlot`: the left and right click events
+//! (`sPlayerTypeMenus`), each slot's colour button index (the colour events' `slot`: the left and right click events
 //! of one button always held the same) and the load screen's previous load type (`EEUIELECancelLoad::mLoadType`). It is
 //! locked only around its own reads and writes, never across a host call. (The multiplayer lobby's chat is gone: no
 //! game opens this form in multiplayer; PORT_LEARNINGS, p3-2c.)
@@ -101,7 +101,7 @@ pub const EE_SCREENS_OP_LE_HAS_TRIGGER: u32 = 0x1c9; // (control, trigger) -> Ge
 #[cfg(test)]
 pub const EE_SCREENS_OP_LE_FORM_VISIBLE: u32 = 0x1d0; // (form) -> the manager's IsFormVisible
 #[cfg(test)]
-pub const EE_SCREENS_GAME_LE_HEADER_PLAYERS: u32 = 0x1e4; // -> the loaded header's mNumPlayers
+pub const EE_SCREENS_GAME_LE_HEADER_PLAYERS: u32 = 0x1e4; // -> the loaded header's num_players
 
 // Historical values used only by the reference traces.
 #[cfg(test)]
@@ -129,7 +129,7 @@ pub use recorded_calls::*;
 
 /// Texts (ee_screenscpp_text / _put_text).
 #[cfg(test)]
-pub const EE_SCREENS_TEXT_LE_MAP_TYPE: u32 = 0x60; // (source) the options' mMapType; put: the lobby's
+pub const EE_SCREENS_TEXT_LE_MAP_TYPE: u32 = 0x60; // (source) the options' map_type; put: the lobby's
 #[cfg(test)]
 pub const EE_SCREENS_TEXT_LE_SEND_MAP_TYPE: u32 = 0x61; // put (line): EEMGameOptions(2, line, name) sent
 #[cfg(test)]
@@ -277,16 +277,16 @@ pub(crate) fn le_rule(rule: LobbyRule) -> u32 {
         LobbyRule::Speeds => rules.speeds.len() as u32,
         LobbyRule::SpeedName(i) => rules.speeds.get(i as usize).map_or(0, |r| r.name_id as u32),
         LobbyRule::Variants => data.variants.len() as u32,
-        LobbyRule::VariantSelectable(i) => data.game_variant(i as usize).map_or(0, |row| row.mSelectable as u32),
-        LobbyRule::VariantName(i) => data.game_variant(i as usize).map_or(0, |row| row.mNameID as u32),
+        LobbyRule::VariantSelectable(i) => data.game_variant(i as usize).map_or(0, |row| row.selectable as u32),
+        LobbyRule::VariantName(i) => data.game_variant(i as usize).map_or(0, |row| row.name_id as u32),
         LobbyRule::ResourceLevels => data.starting_resources.len() as u32,
-        LobbyRule::ResourceLevelName(i) => data.starting_resources(i as usize).map_or(0, |row| row.mNameID as u32),
+        LobbyRule::ResourceLevelName(i) => data.starting_resources(i as usize).map_or(0, |row| row.name_id as u32),
         LobbyRule::Generators => crate::ui_runtime::ui_objects::map_generators().count(),
         LobbyRule::DefaultColour(slot) => {
             crate::app::game_options::DEFAULT_PLAYER_COLORS.get(slot as usize).map_or(0, |&colour| colour as u32)
         }
         LobbyRule::StartingCitizens => {
-            data.entry(ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32).mLongValue
+            data.entry(ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32).long_value
                 as u32
         }
     }
@@ -452,7 +452,7 @@ impl LobbyForm {
 
     /// The number of players in the chosen save; 0 without one.
     pub(crate) fn saved_players(&self) -> u32 {
-        self.save.as_ref().map_or(0, |header| header.read(|f| f.mNumPlayers))
+        self.save.as_ref().map_or(0, |header| header.read(|f| f.num_players))
     }
 }
 
@@ -2202,7 +2202,7 @@ mod tests {
         for (kept, players) in [(false, 5), (true, 3)] {
             let header = Header::new(world);
             let options = header.options();
-            header.edit(|f| f.mNumPlayers = players);
+            header.edit(|f| f.num_players = players);
             assert_eq!(lobby.keep_save(header).is_some(), kept);
             assert_eq!((lobby.saved_options(), lobby.saved_players()), (Some(options), players));
         }

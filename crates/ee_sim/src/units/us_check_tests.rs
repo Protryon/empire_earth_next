@@ -111,21 +111,21 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     let mut w = crate::World::new();
     let (id, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let linked = w.units_mut().get_mut(id).unwrap();
-    linked.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    linked.complex.mTimesUpdated = u32::MAX;
-    linked.complex.mHeight = -0.0;
+    linked.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    linked.complex.times_updated = u32::MAX;
+    linked.complex.height = -0.0;
     for i in 0..3 {
         linked.physical_model.location.m[i][3] = f32::from_bits((i + 1) as u32);
     }
     let (parent, _) = w.units_mut().insert(Box::new(Unit::new(false)), false);
     let u = w.units_mut().get_mut(parent).unwrap();
-    u.unit.mComplexUnit = Some(id);
-    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    u.rts.mUnitID = 73;
-    u.rts.mTileX = 5;
-    u.rts.mTileY = 1;
-    u.unit.mHitPoints = -7;
-    u.rts.mTileNode = Some(parent);
+    u.unit.complex_unit = Some(id);
+    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.unit_id = 73;
+    u.rts.tile_x = 5;
+    u.rts.tile_y = 1;
+    u.unit.hit_points = -7;
+    u.rts.tile_node = Some(parent);
     u.tile_node = Some(crate::world::unit::RtsUnitLink {
         prev: Some(crate::world::unit::Before::Head),
         next: UnitHandle::from_u64(8),
@@ -133,10 +133,10 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [u32::MAX, 0x8000_0005], UnitHandle::from_u64(8)));
     // AI reads the owned link, even with a null tile-node field.
     w.units_mut().chain_first = Some(parent);
-    w.units_mut().get_mut(parent).unwrap().rts.mTileNode = None;
+    w.units_mut().get_mut(parent).unwrap().rts.tile_node = None;
     assert_eq!(chain_hash(&w), (1, 0x8000_0004));
-    w.units_mut().get_mut(parent).unwrap().rts.mTileNode = Some(parent);
-    w.units_mut().get_mut(parent).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    w.units_mut().get_mut(parent).unwrap().rts.tile_node = Some(parent);
+    w.units_mut().get_mut(parent).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
     assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [0; 2], UnitHandle::from_u64(8)));
 }
 
@@ -146,14 +146,14 @@ fn inspection_uses_only_the_supplied_world_and_checks_its_diplomacy() {
     let mut other = crate::World::new();
     let id = crate::ids::PlayerId::new(1).unwrap();
     let mut p = Box::new(crate::world::player::Player::new());
-    p.rts.mPlayerID = 1;
-    p.saved.mEnemies[2] = 1;
+    p.rts.player_id = 1;
+    p.saved.enemies[2] = 1;
     let handle = w.name_player(&mut p);
     w.set_player(id, p);
     assert_eq!(inspect(&mut w).check.mismatches, 1);
     crate::units::us_fill::publish_player(&mut w, handle);
     assert_eq!(inspect(&mut w).check.mismatches, 0);
-    w.player_mut(id).unwrap().saved.mEnemies[2] = 0;
+    w.player_mut(id).unwrap().saved.enemies[2] = 0;
     assert_eq!(inspect(&mut w).check.mismatches, 1);
     crate::units::us_fill::publish_player(&mut w, handle);
     assert_eq!(inspect(&mut w).check.mismatches, 0);

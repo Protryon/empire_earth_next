@@ -3754,7 +3754,7 @@ string_ids! {
     IDS_TRIGGER_ATTRIBUTE_COUNT = 75,
     IDS_TRIGGER_ARMOR_ATTRIBUTE_FIRST = 29120,                          // ShockArmor+ .. CameraFocus+ (inside TRIGGER_ATTRIBUTE, + 20)
     IDS_TRIGGER_ARMOR_ATTRIBUTE_COUNT = 22,
-    IDS_TRIGGER_CONDITION_TYPE_BASE = 29298,                            // mType + BASE: condition mType counts from 2 (= _FIRST - 2)
+    IDS_TRIGGER_CONDITION_TYPE_BASE = 29298,                            // kind + BASE: condition kind counts from 2 (= _FIRST - 2)
     IDS_TRIGGER_CONDITION_TYPE_FIRST = 29300,                           // Player-Attribute, Player-Technology, ..
     IDS_TRIGGER_CONDITION_TYPE_COUNT = 6,
     IDS_TRIGGER_COMPARISON_FIRST = 29310,                               // <, <=, =, >=, >

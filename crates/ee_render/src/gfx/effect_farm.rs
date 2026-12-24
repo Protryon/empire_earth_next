@@ -92,7 +92,7 @@ impl Layer {
 /// The farm's state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectFarm {
-    /// `mArea` (the farm's tiles) and `mCenter` (saved)
+    /// `area` (the farm's tiles) and `center` (saved)
     pub area: EeGfxVolcanoArea,
     /// `mGroundCopy`, `mCropsCopy`: the drawn models, referenced; made by the queue
     pub ground: EeGfxModel,
@@ -153,9 +153,9 @@ pub struct EeGfxFarmUnit {
     pub tile_y: i32,
     /// `GetClass()->GetTileSize()`
     pub tile_size: i32,
-    /// the complex unit's `mIsBuilt`
+    /// the complex unit's `is_built`
     pub built: bool,
-    /// the complex unit's `mCloaked`: the crop variant (0..4)
+    /// the complex unit's `cloaked`: the crop variant (0..4)
     pub cloaked: i32,
 }
 
@@ -182,7 +182,7 @@ fn f(r: &mut EeGfxEffectRecord) -> &mut EeGfxEffectFarm {
     &mut r.farm
 }
 
-/// The crop frame of the unit's variant (`GetCropFrame`; its `mCloaked`, 0..4 as the farm sets it: the original read
+/// The crop frame of the unit's variant (`GetCropFrame`; its `cloaked`, 0..4 as the farm sets it: the original read
 /// past its table for another value, the first entry here).
 fn crop_frame(u: &EeGfxFarmUnit) -> u32 {
     usize::try_from(u.cloaked).ok().and_then(|i| CROP_FRAME.get(i)).copied().unwrap_or(CROP_FRAME[0])

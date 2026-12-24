@@ -96,7 +96,7 @@ impl RmapWorld<'_> {
     fn generate(&self, world: World<'_>, map: &mut RandomMap, sim_world: &mut ee_sim::World) -> bool {
         use crate::ui_runtime::ui_objects::ui_set_load_progress as progress;
         let carbon = map.begin_terrain();
-        sim_world.world_record.mUsingCarbon = carbon;
+        sim_world.world_record.using_carbon = carbon;
         map.run_step(Step::PlayerPositions);
         progress(0.1);
         map.run_step(Step::NeutralPositions);
@@ -159,7 +159,7 @@ impl RmapWorld<'_> {
         mx::set_cliff_texture(self.owner, self.map, texture, sim_world);
     }
     fn update_cliffs(&self, sim_world: &mut ee_sim::World) {
-        let size = super::map::rts(self.map, sim_world).mSize;
+        let size = super::map::rts(self.map, sim_world).size;
         mx::update_cliffs(self.owner, self.map, [0, size, 0, size], sim_world);
     }
 }
@@ -171,22 +171,22 @@ impl MapGame for RmapWorld<'_> {
     fn terrain(&self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
         let p = db_media::terrain_get(texture)?;
         Some(EeRmapGameTerrainInfo {
-            unit_count: db_media::with_terrain(p, |t| t.members.mUnitClasses.len() as u32),
+            unit_count: db_media::with_terrain(p, |t| t.members.unit_classes.len() as u32),
             ambient_chance: db_media::terrain_ambient_chance(texture),
         })
     }
     fn terrain_unit_class(&self, texture: i32, index: u32) -> i32 {
         db_media::with_terrain(db_media::terrain_get(texture).expect("a loaded terrain"), |t| {
-            t.members.mUnitClasses[index as usize]
+            t.members.unit_classes[index as usize]
         })
     }
     fn max_starting_citizens(&self, player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> i32 {
-        player.map_or(0, |player| super::records::with_player(player, |p| p.fields.mMaxStartingCitizens, sim_world))
+        player.map_or(0, |player| super::records::with_player(player, |p| p.fields.max_starting_citizens, sim_world))
     }
     fn enemies(&self, player: Option<PlayerHandle>, other: Option<PlayerHandle>, sim_world: &ee_sim::World) -> bool {
-        let id = other.map_or(0, |other| super::records::player_rts(other, sim_world).mPlayerID);
+        let id = other.map_or(0, |other| super::records::player_rts(other, sim_world).player_id);
         player.is_some_and(|player| {
-            super::records::player_saved(player, sim_world).mEnemies.get(id as usize).copied().unwrap_or(0) != 0
+            super::records::player_saved(player, sim_world).enemies.get(id as usize).copied().unwrap_or(0) != 0
         })
     }
     fn script(&self, name: &[u8]) -> Option<Vec<u8>> {
@@ -209,7 +209,7 @@ impl RmapWorld<'_> {
         (0..db_media::terrains_len())
             .filter_map(|i| {
                 let p = db_media::terrain_get(i as i32)?;
-                let name = db_media::with_terrain(p, |t| t.members.mName.to_vec());
+                let name = db_media::with_terrain(p, |t| t.members.name.to_vec());
                 Some((script_name(&name)?, i as i32))
             })
             .collect()

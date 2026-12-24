@@ -48,39 +48,39 @@ pub(crate) fn node_bytes(
     epoch_count: i32,
 ) -> Bytes {
     let mut r = Bytes::default();
-    r.i32(data.map_or(-1, |d| d.mID as i64)).i32(node.mEpoch as i64).i32(node.mObsoleteEpoch as i64);
+    r.i32(data.map_or(-1, |d| d.id as i64)).i32(node.epoch as i64).i32(node.obsolete_epoch as i64);
     r.u32(
-        node.mIsResearched as u32
-            | (node.mIsObsolete as u32) << 1
-            | (node.mIsAvailable as u32) << 2
-            | (node.mScenEditorObsoleted as u32) << 3
-            | (node.mIsAllowed as u32) << 4,
+        node.is_researched as u32
+            | (node.is_obsolete as u32) << 1
+            | (node.is_available as u32) << 2
+            | (node.scen_editor_obsoleted as u32) << 3
+            | (node.is_allowed as u32) << 4,
     );
-    r.i32(node.mResearchDelay as i64);
-    let is_epoch = data.is_some_and(|d| d.mID >= 0 && d.mID < epoch_count);
-    r.u32(if is_epoch { 0 } else { node.mPrerequisiteFlags as u32 });
+    r.i32(node.research_delay as i64);
+    let is_epoch = data.is_some_and(|d| d.id >= 0 && d.id < epoch_count);
+    r.u32(if is_epoch { 0 } else { node.prerequisite_flags as u32 });
     match tree {
         Some(t) => r
-            .i32(t.mCurrentEpoch as i64)
-            .i32(t.mStartEpoch as i64)
-            .i32(t.mEndEpoch as i64)
-            .i32(t.mEpochsBeforeWonders as i64),
+            .i32(t.current_epoch as i64)
+            .i32(t.start_epoch as i64)
+            .i32(t.end_epoch as i64)
+            .i32(t.epochs_before_wonders as i64),
         None => r.i32(-1).i32(-1).i32(-1).i32(-1),
     };
     r.i32(epoch_count as i64);
     match data {
         Some(d) => r
-            .i32(d.mKind as i64)
+            .i32(d.kind as i64)
             .u32(
-                d.mMakesUnit as u32
-                    | (d.mCountsTowardEpoch as u32) << 1
-                    | (d.mAvailableWithEpoch as u32) << 2
-                    | (d.mResearchedWithEpoch as u32) << 3,
+                d.makes_unit as u32
+                    | (d.counts_toward_epoch as u32) << 1
+                    | (d.available_with_epoch as u32) << 2
+                    | (d.researched_with_epoch as u32) << 3,
             )
-            .i32(d.mPrerequisite1 as i64)
-            .i32(d.mPrerequisite2 as i64)
-            .i32(d.mPrerequisite3 as i64)
-            .i32(d.mPrerequisite4 as i64),
+            .i32(d.prerequisite1 as i64)
+            .i32(d.prerequisite2 as i64)
+            .i32(d.prerequisite3 as i64)
+            .i32(d.prerequisite4 as i64),
         None => r.i32(-1).u32(0).i32(-1).i32(-1).i32(-1).i32(-1),
     };
     r
@@ -89,10 +89,10 @@ pub(crate) fn node_bytes(
 pub(crate) fn tree_bytes(tree: &EeTechTreeFields, player_index: i32) -> Bytes {
     let mut r = Bytes::default();
     r.i32(player_index as i64)
-        .i32(tree.mCurrentEpoch as i64)
-        .i32(tree.mStartEpoch as i64)
-        .i32(tree.mEndEpoch as i64)
-        .i32(tree.mEpochsBeforeWonders as i64);
+        .i32(tree.current_epoch as i64)
+        .i32(tree.start_epoch as i64)
+        .i32(tree.end_epoch as i64)
+        .i32(tree.epochs_before_wonders as i64);
     r
 }
 
@@ -120,15 +120,15 @@ pub fn civilization_fields(player: Option<&crate::world::Player>) -> (Vec<u8>, b
         r.i32(-1);
         return (r.0, false);
     };
-    r.i32(p.rts.mPlayerID as i64)
-        .i32(p.fields.mPopulationLimitBonus as i64)
-        .f32(p.fields.mTributeFee)
-        .u32(p.fields.mBB44 as u32)
-        .f32(p.fields.mConversionFactor)
-        .f32(p.saved.mHighGroundBonus)
-        .i32(p.fields.mShareBonus as i64)
-        .i32(p.fields.mMiningLimit as i64);
-    (r.0, p.saved.mCivUpgradesPurchased)
+    r.i32(p.rts.player_id as i64)
+        .i32(p.fields.population_limit_bonus as i64)
+        .f32(p.fields.tribute_fee)
+        .u32(p.fields.bb44 as u32)
+        .f32(p.fields.conversion_factor)
+        .f32(p.saved.high_ground_bonus)
+        .i32(p.fields.share_bonus as i64)
+        .i32(p.fields.mining_limit as i64);
+    (r.0, p.saved.civ_upgrades_purchased)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -197,7 +197,7 @@ pub fn civilization_upgrades(
         }
     }
     if let Some(p) = p.filter(|_| phase == UpgradePhase::AfterPower) {
-        let purchased = p.civilization.mPurchasedUpgrades.as_slice();
+        let purchased = p.civilization.purchased_upgrades.as_slice();
         // Flaming Arrows through the two IDs after Just In Time Manufacturing.
         for id in 0x26..=0x3c + 2 {
             r.u32(civ::has_power(&world.data.rules, purchased, id) as u32);
@@ -210,23 +210,23 @@ pub fn civilization_upgrades(
 /// CVAP preserves both the per-epoch keys and missing catalogue entries.
 fn civilization_tree(world: &crate::World, player: Option<PlayerHandle>) -> Vec<u8> {
     let Some(tree) =
-        world.player_id_of_addr(player).and_then(|id| world.player(id)).and_then(|p| p.objects.mTechnologies)
+        world.player_id_of_addr(player).and_then(|id| world.player(id)).and_then(|p| p.objects.technologies)
     else {
         return Vec::new();
     };
     let s = world.tech();
     let fields = s.tree_fields(tree);
-    let mut r = tree_bytes(fields, fields.mPlayerIndex);
+    let mut r = tree_bytes(fields, fields.player_index);
     let ids = s.node_keys(tree, None);
     let count = r.0.len();
     r.u32(0);
     for id in ids {
         let flags = s.tree_get(tree, id).map_or(0, |node| {
             let f = s.fields(node);
-            f.mIsResearched as u32
-                | (f.mIsObsolete as u32) << 1
-                | (f.mIsAvailable as u32) << 2
-                | (f.mIsAllowed as u32) << 3
+            f.is_researched as u32
+                | (f.is_obsolete as u32) << 1
+                | (f.is_available as u32) << 2
+                | (f.is_allowed as u32) << 3
                 | 16
         });
         r.i32(id.into()).u32(flags);
@@ -378,12 +378,12 @@ fn civ_manager_bytes(t: &civ::CivTables, rules: &ee_data::rules::Rules) -> (Byte
         if let Some(e) = entry {
             push_record(&mut r, e);
         }
-        r.u32(entry.is_some() as u32).i32(entry.map_or(-7, |e| e.mNameID as i64));
+        r.u32(entry.is_some() as u32).i32(entry.map_or(-7, |e| e.name_id as i64));
         let levels = t.level_count(i);
         r.u32(levels);
         for k in 0..=levels + 1 {
             let (ok, v, b) = match t.category_level(i, k) {
-                Some(l) => (true, l.mValue, l.mBonus),
+                Some(l) => (true, l.value, l.bonus),
                 None => (false, -7.0f32, -7.0f32),
             };
             r.u32(ok as u32).f32(v).f32(b);
@@ -399,10 +399,10 @@ fn civ_manager_bytes(t: &civ::CivTables, rules: &ee_data::rules::Rules) -> (Byte
     r.u32(t.eras.len() as u32);
     for &era in &t.eras {
         r.i32(era as i64);
-        let of_type: Vec<&EeTechCivEntry> = civs.iter().filter(|c| c.mEraNameID == era).collect();
+        let of_type: Vec<&EeTechCivEntry> = civs.iter().filter(|c| c.era_name_id == era).collect();
         r.u32(of_type.len() as u32);
         for c in of_type {
-            r.i32(c.mIndex as i64);
+            r.i32(c.index as i64);
         }
     }
     // the upgrades: values, costs, keys both ways, legacy ids, counts
@@ -414,7 +414,7 @@ fn civ_manager_bytes(t: &civ::CivTables, rules: &ee_data::rules::Rules) -> (Byte
     let mut some: Vec<EeTechCivUpgrade> = Vec::new();
     for &u in &upgrades {
         let (ok, v, b) = match t.category_level(u >> 16, u & 0xffff) {
-            Some(l) => (true, l.mValue, l.mBonus),
+            Some(l) => (true, l.value, l.bonus),
             None => (false, -7.0f32, -7.0f32),
         };
         r.u32(ok as u32).f32(v).f32(b);
@@ -537,9 +537,9 @@ mod tests {
     fn civilization_upgrade_halves_keep_missing_classes_and_player_fields() {
         let mut world = crate::World::new();
         let mut p = crate::world::Player::new();
-        p.rts.mPlayerID = 4;
-        p.saved.mCivUpgradesPurchased = true;
-        p.fields.mMiningLimit = 9;
+        p.rts.player_id = 4;
+        p.saved.civ_upgrades_purchased = true;
+        p.fields.mining_limit = 9;
         assert!(civilization_fields(Some(&p)).1);
         let player = PlayerHandle::from_u64(world.register_unplaced_player(Box::new(p)).raw_u64());
         let before = words(&civilization_upgrades(&world, player, &[1, u32::MAX], UpgradePhase::Before));
@@ -561,17 +561,17 @@ mod tests {
         let tree = s.new_tree();
         let epoch = s.prepare_epoch(tree, 0);
         let node = s.prepare_node(epoch);
-        s.node_data_mut(node).unwrap().fields.mID = 1000;
+        s.node_data_mut(node).unwrap().fields.id = 1000;
         let f = s.fields_mut(node);
-        f.mIsResearched = true;
-        f.mIsObsolete = false;
-        f.mIsAvailable = true;
-        f.mIsAllowed = false;
+        f.is_researched = true;
+        f.is_obsolete = false;
+        f.is_available = true;
+        f.is_allowed = false;
         s.index_database_node(epoch, 0, node);
         s.lists_mut(epoch).unwrap().nodes.insert(2000, node);
         assert_eq!(s.node_keys(tree, Some(-1)).count(), 0);
         assert_eq!(s.node_keys(tree, Some(0)).collect::<Vec<_>>(), [1000, 2000]);
-        world.player_mut(slot).unwrap().objects.mTechnologies = Some(tree);
+        world.player_mut(slot).unwrap().objects.technologies = Some(tree);
         let bytes = civilization_tree(&world, player);
         assert_eq!(&words(&bytes)[5..], &[2, 1000, 21, 2000, 0]);
     }
@@ -579,37 +579,37 @@ mod tests {
     #[test]
     fn a_node_s_state() {
         let n = EeTechNodeFields {
-            mIsResearched: true,
-            mIsAllowed: true,
-            mPrerequisiteFlags: 6,
-            mEpoch: 3,
-            mObsoleteEpoch: 14,
-            mResearchDelay: 2,
+            is_researched: true,
+            is_allowed: true,
+            prerequisite_flags: 6,
+            epoch: 3,
+            obsolete_epoch: 14,
+            research_delay: 2,
             ..Default::default()
         };
         let mut d = EeTechNodeDataFields {
-            mID: 1004,
-            mKind: 3,
-            mMakesUnit: true,
-            mResearchedWithEpoch: true,
-            mPrerequisite1: 1001,
-            mPrerequisite2: -1,
-            mPrerequisite3: -1,
-            mPrerequisite4: -1,
+            id: 1004,
+            kind: 3,
+            makes_unit: true,
+            researched_with_epoch: true,
+            prerequisite1: 1001,
+            prerequisite2: -1,
+            prerequisite3: -1,
+            prerequisite4: -1,
             ..Default::default()
         };
         let t = EeTechTreeFields {
-            mCurrentEpoch: 4,
-            mStartEpoch: 1,
-            mEndEpoch: 14,
-            mEpochsBeforeWonders: 1,
+            current_epoch: 4,
+            start_epoch: 1,
+            end_epoch: 14,
+            epochs_before_wonders: 1,
             ..Default::default()
         };
         let out = capture_node(&n, Some(&d), Some(&t), 15);
         assert_eq!(out.len() as u32, EE_TECH_CAPTURE_NODE_SIZE);
         assert_eq!(words(&out), [1004, 3, 14, 0x11, 2, 6, 4, 1, 14, 1, 15, 3, 9, 1001, -1, -1, -1]);
         // an epoch's prerequisite flags read 0; no record and no tree: -1s
-        d.mID = 2;
+        d.id = 2;
         let r = node_bytes(&n, Some(&d), None, 15);
         assert_eq!(words(&r.0)[5..10], [0, -1, -1, -1, -1]);
         let r = node_bytes(&n, None, None, 15);

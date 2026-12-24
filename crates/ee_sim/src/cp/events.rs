@@ -14,6 +14,7 @@
 use crate::ai::switches::AiCheats;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 use ee_base::random::float_to_long;
@@ -21,14 +22,12 @@ use ee_data::era::Era;
 
 use super::fields::EeCpFields;
 use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, PlaceHost, Tile, CP_NO_TILE};
-use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD, CP_RESOURCE_IRON, CP_TYPE_CAPITOL};
+use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD, CP_RESOURCE_IRON};
 use super::player_ops::Domain;
 
 /// cbindgen:ignore
 pub(crate) mod names {
     pub(crate) const CP_RESOURCE_STONE: i32 = 4;
-    pub(crate) const CP_TYPE_FORAGE: i32 = ee_data::known::unit::RES_FORAGE_BUSH;
-    pub(crate) const CP_TYPE_FISH: i32 = ee_data::known::unit::RES_FISH;
     pub(crate) const CP_TECH_NONE: i32 = 100000;
     /// gCPBehaviors' population cap weights (`kCPBehaviorPopulationCapOtherWeight`, `..OwnWeight`)
     #[cfg(not(test))]
@@ -75,7 +74,7 @@ impl PopulationPolicy {
         rival_has_wonders: impl FnOnce() -> bool,
         humans: impl FnOnce() -> Vec<PlayerHandle>,
     ) -> Self {
-        if fields.mIgnoreOthers {
+        if fields.ignore_others {
             Self::KeepCap
         } else if rival_has_wonders() || deathmatch {
             Self::OwnLimit(own)
@@ -180,12 +179,12 @@ pub(super) fn resources_near_town(
             continue;
         }
         if matches!(i.resource_type, CP_RESOURCE_STONE | CP_RESOURCE_GOLD | CP_RESOURCE_IRON)
-            || i.unit_type == CP_TYPE_FORAGE
+            || i.unit_type == known::unit::RES_FORAGE_BUSH
         {
             if any || reachable(town, u, i.tile) {
                 out.push(u);
             }
-        } else if i.unit_type == CP_TYPE_FISH {
+        } else if i.unit_type == known::unit::RES_FISH {
             count += 1;
         }
     }
@@ -222,7 +221,8 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
     }
     h.centers_sort(town);
     let mut placements = h.owned_placements().into_iter();
-    let capitol = placements.find_map(|i| i.complex.filter(|_| i.unit_type == CP_TYPE_CAPITOL && i.hit_points > 0));
+    let capitol =
+        placements.find_map(|i| i.complex.filter(|_| i.unit_type == known::unit::B_CAPITOL && i.hit_points > 0));
     if let Some(capitol) = capitol {
         let centers = h.centers();
         let mut new = centers.is_empty();
@@ -246,7 +246,7 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
         h.center_set_active(c, active);
     }
     let fishing = count >= 10 && flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS;
-    rec_mut(h, |f| f.mUsesFishing = fishing);
+    rec_mut(h, |f| f.uses_fishing = fishing);
 }
 
 /// `UpdateGroups`: the ungrouped resources into the centres in whose radius they lie, new inactive centres for the
@@ -335,10 +335,10 @@ pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
 
 pub(super) fn apply_favorite(fields: &mut EeCpFields, domain: Domain, selected: Option<u32>) -> u32 {
     let slot = match domain {
-        Domain::Land => &mut fields.mFavoriteLandType,
-        Domain::Sea => &mut fields.mFavoriteSeaType,
-        Domain::Air => &mut fields.mFavoriteAirType,
-        Domain::Space => &mut fields.mFavoriteSpaceType,
+        Domain::Land => &mut fields.favorite_land_type,
+        Domain::Sea => &mut fields.favorite_sea_type,
+        Domain::Air => &mut fields.favorite_air_type,
+        Domain::Space => &mut fields.favorite_space_type,
     };
     if let Some(value) = selected {
         *slot = value;
@@ -358,7 +358,7 @@ impl crate::units::player::PlayerMutation for FavoriteChoice {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         let player = world.player_by_handle(self.player).expect("registered player");
-        let epoch = player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
+        let epoch = player.objects.technologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.current_epoch);
         let player = world.player_by_handle_mut(self.player).expect("registered player");
         let fields = &mut player.computer_mut().expect("computer player").fields;
         let favorite = apply_favorite(fields, self.domain, self.selected);
@@ -451,7 +451,7 @@ pub fn choose_civilization(
     let there = world.tech().civ_tables().premade_civilizations();
     list.retain(|&own| {
         let file = CP_CIVILIZATIONS[own].trim_end_matches('\0').as_bytes();
-        there.is_empty() || there.iter().any(|c| crate::tech::civ::c_bytes(&c.mFileName).eq_ignore_ascii_case(file))
+        there.is_empty() || there.iter().any(|c| crate::tech::civ::c_bytes(&c.file_name).eq_ignore_ascii_case(file))
     });
     let mods = world.data().civilizations.clone();
     let count = list.len() + mods.for_computers(epoch).count();
@@ -474,12 +474,12 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
     let (count, difficulty) = match crate::world::WorldView::from_world(world) {
         None if world.native_restore => return Vec::new(),
         Some(view) if view.loading_saved_game() => return Vec::new(),
-        Some(view) => (view.num_players() as u32, view.lobby_options().get().mDifficulty),
+        Some(view) => (view.num_players() as u32, view.lobby_options().get().difficulty),
         None => {
             (crate::ids::PlayerId::MAX_SLOTS as u32, world.population_rules.map_or(0, |rules| rules.lobby_difficulty))
         }
     };
-    let epoch = player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
+    let epoch = player.objects.technologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.current_epoch);
     if !player.ai_session().switches_for(world.data().clone()).cheat_on(u64::from(seat), difficulty, AiCheats::RETIRE)
         || world.tech().era(epoch) < Some(Era::AtomicWw1)
     {
@@ -489,7 +489,7 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
     let candidates = crate::world::PlayerView::from_player(player).units_in(world).filter_map(|u| {
         let complex = u.complex_unit_in(world)?;
         let owner = complex.player_in(world)?.player();
-        let tree = owner.objects.mTechnologies?;
+        let tree = owner.objects.technologies?;
         let class = complex.class_in(world)?;
         let node = world.tech().tree_get(tree, world.technology_of(Some(owner), class.unit_class()))?;
         (world.tech().is_obsolete(node) && complex.hit_points() > 0).then(|| (complex.key(), class.unit_type() as i32))
@@ -528,12 +528,12 @@ pub fn pending_epoch(world: &crate::World, player: &crate::world::Player) -> i32
             continue;
         }
         let fields = complex.complex_fields();
-        let current = fields.mCurrentResearch;
+        let current = fields.current_research;
         if current != CP_TECH_NONE && world.tech().is_epoch_id(current) {
             return current;
         }
-        if let Some(entry) = fields.mBuildQueue.iter().find(|entry| world.tech().is_epoch_id(entry.mTechnology)) {
-            return entry.mTechnology;
+        if let Some(entry) = fields.build_queue.iter().find(|entry| world.tech().is_epoch_id(entry.technology)) {
+            return entry.technology;
         }
     }
     CP_TECH_NONE

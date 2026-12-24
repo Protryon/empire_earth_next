@@ -42,7 +42,7 @@ pub fn ee_gamecpp_gfx_frame_starting(
     owner.inspect(std::panic::Location::caller(), |sim_world| {
         super::ro_views::take_render_snapshot(system, &mut g.frame, sim_world);
         // (a frame with a world in it is told of as its clocks go on)
-        if !g.mRenderObjects.contains(&RenderObject::GroundShadows) {
+        if !g.render_objects.contains(&RenderObject::GroundShadows) {
             crate::mods::presentation::menu_frame(sim_world);
         }
     });
@@ -105,7 +105,7 @@ fn screenshot(
     let frame = |interface| super::render_to::render_frame(g, interface);
     let picture = super::render_to::render_to(owner, capture, session, frame)?;
     let mut file = ee_base::fs::spec::TempSpec::startup();
-    let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots);
+    let jpg = super::global_objects::with_settings(|p| p.take_jpg_screenshots);
     let extension = if jpg { "jpg" } else { "bmp" };
     let mut index: i32 = 0;
     loop {

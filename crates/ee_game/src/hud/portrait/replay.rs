@@ -72,13 +72,13 @@ pub const EE_SCREENS_PT_OP_ALIVE: u32 = 28;
 pub const EE_SCREENS_PT_OP_COMPLEX_FIELD: u32 = 29;
 /// Plays the button sound.
 pub const EE_SCREENS_PT_OP_SOUND: u32 = 32;
-/// -> the portrait shows a unit (`mUnit != NULL`).
+/// -> the portrait shows a unit (`unit != NULL`).
 pub const EE_SCREENS_PT_OP_HAS_UNIT: u32 = 33;
 /// The shown button's `Release()`, the shown unit's `Dereference()`.
 pub const EE_SCREENS_PT_OP_RELEASE: u32 = 34;
-/// `mUnit` = the unit a (0: none).
+/// `unit` = the unit a (0: none).
 pub const EE_SCREENS_PT_OP_SET_UNIT: u32 = 35;
-/// The unit's `Reference()`; `mButton` = its stats' button, `Acquire()`d.
+/// The unit's `Reference()`; `button` = its stats' button, `Acquire()`d.
 pub const EE_SCREENS_PT_OP_ACQUIRE: u32 = 36;
 /// The portrait bitmap's texture = the button's; the button's face on it (`SetFaceBitmap`, the portrait's rectangle).
 pub const EE_SCREENS_PT_OP_FACE: u32 = 37;

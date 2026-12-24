@@ -370,7 +370,7 @@ impl crate::World {
     /// Keep the epoch title in the owning tree before notifying the local UI.
     pub(crate) fn show_epoch_name(&mut self, tree: crate::ids::TechTreeId, epoch: i32) {
         let title = self.tech().epoch_title_id(epoch);
-        self.tech_mut().tree_fields_mut(tree).mEpochNameID = title;
+        self.tech_mut().tree_fields_mut(tree).epoch_name_id = title;
         self.outputs.push(Output::ShowEpochName);
     }
 
@@ -378,11 +378,11 @@ impl crate::World {
         let Some(current) = super::WorldView::from_world(self).and_then(|v| v.current_player()) else { return };
         let fields = self.tech().tree_fields(tree);
         let player_id = self.player_by_handle(current.key()).map_or(0, |p| p.raw_id());
-        if i64::from(fields.mPlayerIndex) != i64::from(player_id) {
+        if i64::from(fields.player_index) != i64::from(player_id) {
             return;
         }
         if changed {
-            self.show_epoch_name(tree, fields.mCurrentEpoch);
+            self.show_epoch_name(tree, fields.current_epoch);
         } else {
             self.refresh_group();
         }
@@ -398,14 +398,14 @@ impl crate::World {
 
     /// A wonder or its builder may be gone before a host displays the chat.
     pub(crate) fn announce_wonder(&mut self, builder: impl UnitHandleKey, building: impl UnitHandleKey) {
-        let Some(id) = self.units().get_by_handle(builder).and_then(|u| u.rts.mPlayer) else { return };
+        let Some(id) = self.units().get_by_handle(builder).and_then(|u| u.rts.player) else { return };
         let Some(player) = self.player_by_handle(self.player_key(id)) else { return };
-        let Some(class) = self.units().get_by_handle(building).and_then(|u| self.class(u.unit.mUnitClass?)) else {
+        let Some(class) = self.units().get_by_handle(building).and_then(|u| self.class(u.unit.unit_class?)) else {
             return;
         };
         self.outputs.push(Output::WonderStarted {
-            player: player.names.mName.bytes_vec(),
-            name_id: class.fields.mNameStringID,
+            player: player.names.name.bytes_vec(),
+            name_id: class.fields.name_string_id,
         });
     }
 
@@ -421,8 +421,8 @@ impl crate::World {
     pub(crate) fn finish_unit_swap(&mut self, pair: UnitSwap, manager: Option<crate::ids::ScenarioManagerId>) {
         self.swap_contagions(pair);
         if let Some(manager) = manager {
-            let old = self.units().get(pair.old).expect("held original unit").rts.mUnitID;
-            let new = self.units().get(pair.new).expect("held replacement unit").rts.mUnitID;
+            let old = self.units().get(pair.old).expect("held original unit").rts.unit_id;
+            let new = self.units().get(pair.new).expect("held replacement unit").rts.unit_id;
             self.scenario_mut().replace_unit(manager, old, new);
         }
         #[cfg(not(test))]
@@ -462,18 +462,18 @@ mod tests {
         let mut world = crate::World::new();
         let id = PlayerId::new(1).unwrap();
         let mut player = Box::<Player>::default();
-        player.names.mName = crate::wide_text::WideText::new();
-        player.names.mName.assign_bytes(b"builder");
+        player.names.name = crate::wide_text::WideText::new();
+        player.names.name.assign_bytes(b"builder");
         world.set_player(id, player);
         let class_id = ClassId::new(8);
         let mut class = UnitClass::new();
-        class.fields.mNameStringID = 42;
+        class.fields.name_string_id = 42;
         world.unit_classes_mut().insert(class_id, class);
         let mut actor = Unit::new(true);
-        actor.rts.mPlayer = Some(id);
+        actor.rts.player = Some(id);
         let (key, builder) = world.units_mut().insert(Box::new(actor), true);
         let mut wonder = Unit::new(true);
-        wonder.unit.mUnitClass = Some(class_id);
+        wonder.unit.unit_class = Some(class_id);
         let (_, building) = world.units_mut().insert(Box::new(wonder), true);
 
         world.announce_wonder(builder, building);
@@ -495,7 +495,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut insert = |id| {
             let mut unit = Unit::new(true);
-            unit.rts.mUnitID = id;
+            unit.rts.unit_id = id;
             world.units_mut().insert(Box::new(unit), false)
         };
         let (key, old) = insert(0xff00_0012);
@@ -506,17 +506,17 @@ mod tests {
         let [first, second, other] = [a, a, b].map(|manager| {
             let id = store.new_element(Objects);
             store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(id);
-            store.element_mut(id).unwrap().as_object_mut().unwrap().mUnits.items = vec![0xff00_0012, 3, 0xff00_0012];
+            store.element_mut(id).unwrap().as_object_mut().unwrap().units.items = vec![0xff00_0012, 3, 0xff00_0012];
             id
         });
         let ids =
-            |world: &crate::World, id| world.scenario().element(id).unwrap().as_object().unwrap().mUnits.items.clone();
+            |world: &crate::World, id| world.scenario().element(id).unwrap().as_object().unwrap().units.items.clone();
         let pair = world.begin_unit_swap(old, new);
         assert_eq!(world.take_outputs().unwrap(), [Output::SwapCamera(pair)]);
         assert_eq!(ids(&world, first), [0xff00_0012, 3, 0xff00_0012]);
 
         // The preceding operation can change the replacement's saved ID.
-        world.units_mut().get_mut(pair.new).unwrap().rts.mUnitID = u32::MAX;
+        world.units_mut().get_mut(pair.new).unwrap().rts.unit_id = u32::MAX;
         world.finish_unit_swap(pair, Some(a));
         assert_eq!(world.take_outputs().unwrap(), [Output::SwapEffects(pair)]);
         for id in [first, second] {

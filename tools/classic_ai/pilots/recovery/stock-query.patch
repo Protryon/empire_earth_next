@@ -1,0 +1,41 @@
+--- a/crates/ee_sim/src/ai/units_bind.rs
++++ b/crates/ee_sim/src/ai/units_bind.rs
+@@ -3892,5 +3892,5 @@
+ }
+
+-const UNITS_FUNCTION_COUNT: usize = 100;
++const UNITS_FUNCTION_COUNT: usize = 101;
+
+ static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
+@@ -3995,4 +3995,5 @@
+     (c"tech_allowed", Binding::World(more::lua_tech_allowed)),
+     (c"test_tile", Binding::World(lua_test_tile)),
++    (c"stock", Binding::World(more::lua_stock)),
+ ];
+
+@@ -4043,5 +4044,5 @@
+         30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
+         58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
+-        86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99
++        86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100
+     );
+     for (k, &(name, _)) in UNITS_FUNCTIONS.iter().enumerate() {
+--- a/crates/ee_sim/src/ai/units_more.rs
++++ b/crates/ee_sim/src/ai/units_more.rs
+@@ -1265,4 +1265,16 @@
+ }
+
++/// `ai.stock()` returns the calling player's five balances after any earlier
++/// commands in this turn. The strategy's view still describes turn start.
++pub(super) fn lua_stock(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
++    let _state = StateRef::charged(l, input.player, COST_RECORD);
++    let Some(g) = input.command_seat(l) else { return 0 };
++    l.create_table(0, RESOURCE_NAMES.len() as i32);
++    for (i, name) in RESOURCE_NAMES.iter().enumerate() {
++        set_int(l, name, resource_of(&g, RESOURCE_FOOD as i32 + i as i32));
++    }
++    1
++}
++
+ /// A live seat uses the published computer link. An admitted replay
+ /// resolves the same slot in its own arena without a game header.

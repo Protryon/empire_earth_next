@@ -59,18 +59,18 @@ mod game {
     ) -> PlayerHandle {
         let mut player = Box::new(Player::new());
         // RTSPlayer::Reset starts with empty lists, zero counters and no lobby slot.
-        player.rts.mSlot = 0xff;
+        player.rts.slot = 0xff;
         use ee_sim::units::player_objects::CivilizationFile;
         use ee_sim::wide_text::WideText;
-        player.names.mName = WideText::new();
-        player.names.mCivilizationFile = CivilizationFile::allocated();
-        player.names.mHumanName = WideText::new();
+        player.names.name = WideText::new();
+        player.names.civilization_file = CivilizationFile::allocated();
+        player.names.human_name = WideText::new();
         crate::civilization::ee_gamecpp_civ_init(&mut player.civilization);
-        player.statistics.mName = WideText::new();
+        player.statistics.name = WideText::new();
         if name != 0 {
-            player.names.mName.assign_bytes(&crate::gamecpp::wstr::bytes(name));
-            player.rts.mPlayerID = id;
-            player.rts.mSaveVisMap = id != 0;
+            player.names.name.assign_bytes(&crate::gamecpp::wstr::bytes(name));
+            player.rts.player_id = id;
+            player.rts.save_vis_map = id != 0;
         }
         super::construct(owner, super::Construction::new(player, kind, name != 0), sim_world)
     }
@@ -134,8 +134,8 @@ fn create_and_destroy_publish_the_same_allocation() {
         let world = &*sim_world;
         let p = world.player_by_handle(player).unwrap();
         assert!(p.is_human());
-        let tree = p.objects.mTechnologies.unwrap();
-        assert_eq!(world.tech().tree_fields(tree).mPlayer, Some(player));
+        let tree = p.objects.technologies.unwrap();
+        assert_eq!(world.tech().tree_fields(tree).player, Some(player));
     });
     let released = retire(&owner, PlayerRetirement::destroy(player), sim_world).unwrap();
     assert_eq!(released.handle(), player);

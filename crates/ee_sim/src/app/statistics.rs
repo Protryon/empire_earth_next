@@ -17,13 +17,13 @@ use crate::units::player_stats::{
 pub struct ArchivedPlayer {
     /// `mStatistics`: the player's series copied
     pub statistics: EeUnitsPlayerStats,
-    /// `mStatistics.mEndTime`
+    /// `mStatistics.end_time`
     pub statistics_end_time: u32,
-    /// `mName` (the player's name and the numbered suffix)
+    /// `name` (the player's name and the numbered suffix)
     pub name: Vec<u8>,
     /// `mNameSuffix` (never set: cleared only)
     pub name_suffix: Vec<u8>,
-    /// `mColor` .. `mIsHuman`
+    /// `color` .. `is_human`
     pub tail: EeUnitsStatsRecordTail,
 }
 
@@ -45,14 +45,14 @@ impl Default for ArchivedPlayer {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StatsHistory {
     pub records: Vec<ArchivedPlayer>,
-    /// `mCampaignName`
+    /// `campaign_name`
     pub campaign_name: Vec<u8>,
-    /// `mStartTime` .. `mIsCampaign`
+    /// `start_time` .. `mIsCampaign`
     pub tail: EeUnitsStatsHistoryTail,
 }
 
 impl StatsHistory {
-    /// `GetCurrentRecord().mSlot` (0xff, a cleared record's, when the index names none).
+    /// `GetCurrentRecord().slot` (0xff, a cleared record's, when the index names none).
     pub fn current_slot(&self) -> u8 {
         self.records.get(self.tail.current_record_index as usize).map_or(STATS_RECORD_CLEAR.slot, |r| r.tail.slot)
     }
@@ -107,24 +107,24 @@ impl ScoreSheet {
     /// Slots follow the published RTS order, which can differ from the
     /// installed arena slots as an old world is being torn down.
     pub fn capture(world: &crate::World, roster: &[Option<PlayerHandle>], settings: ScoreSettings<'_>) -> Self {
-        let time = world.saved_physics().mGameTime as u32;
+        let time = world.saved_physics().game_time as u32;
         let (players, slots) = roster
             .iter()
             .map(|&handle| {
                 let pl = world.player_by_handle(handle).expect("score player");
-                let name = &pl.names.mName;
+                let name = &pl.names.name;
                 let player = StatsPlayer {
-                    id: pl.rts.mPlayerID,
-                    human: pl.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human,
+                    id: pl.rts.player_id,
+                    human: pl.kind.kind == crate::units::player_kind::EeUnitsPlayerKindTag::Human,
                     default_name: match settings.default_name {
                         Some(text) => !name.is_null() && name.bytes() == text,
                         None => name.is_null(),
                     },
-                    observer: pl.rts.mObserverMode,
-                    disconnected: pl.saved.mDisconnected,
-                    result: pl.saved.mGameResult,
+                    observer: pl.rts.observer_mode,
+                    disconnected: pl.saved.disconnected,
+                    result: pl.saved.game_result,
                 };
-                (player, ScoreData { stats: (*pl.stats_store).clone(), caps: pl.saved.mResourceCaps })
+                (player, ScoreData { stats: (*pl.stats_store).clone(), caps: pl.saved.resource_caps })
             })
             .unzip();
         Self {
@@ -170,9 +170,9 @@ impl FinalScores {
         for (&handle, data) in roster.iter().zip(self.slots) {
             let pl = world.player_by_handle_mut(handle).expect("scored player");
             *pl.stats_store = data.stats;
-            pl.saved.mResourceCaps = data.caps;
+            pl.saved.resource_caps = data.caps;
         }
-        let time = world.saved_physics().mGameTime as u32;
+        let time = world.saved_physics().game_time as u32;
         let records = self
             .scores
             .records
@@ -183,21 +183,21 @@ impl FinalScores {
                 if let Some(played) = score.play_time {
                     statistics.set(0x18, played as u32, time, archive.recording.recording());
                 }
-                let statistics_end_time = pl.statistics.mEndTime;
-                let color = pl.objects.mColor;
+                let statistics_end_time = pl.statistics.end_time;
+                let color = pl.objects.color;
                 let mut resources = [0; 7];
-                for (out, &cap) in resources[2..].iter_mut().zip(&pl.saved.mResourceCaps[2..]) {
+                for (out, &cap) in resources[2..].iter_mut().zip(&pl.saved.resource_caps[2..]) {
                     *out = cap as u32;
                 }
                 PlayerScore {
-                    name: pl.names.mName.bytes_vec(),
+                    name: pl.names.name.bytes_vec(),
                     suffix: score.suffix,
                     statistics,
                     statistics_end_time,
                     tail: EeUnitsStatsRecordTail {
                         color: [color.red, color.green, color.blue],
-                        result: pl.saved.mGameResult as i32,
-                        team: pl.rts.mPlayerID.checked_sub(1).map_or(0, |i| archive.teams[i as usize]),
+                        result: pl.saved.game_result as i32,
+                        team: pl.rts.player_id.checked_sub(1).map_or(0, |i| archive.teams[i as usize]),
                         end_time: if statistics_end_time == 0 { self.end_time } else { statistics_end_time },
                         resources,
                         score: score.score,
@@ -205,7 +205,7 @@ impl FinalScores {
                         epoch_score: score.epoch_score,
                         military_score: score.military_score,
                         tech_score: score.tech_score,
-                        slot: pl.rts.mSlot,
+                        slot: pl.rts.slot,
                         is_local: score.is_local,
                         is_human: score.is_human,
                     },
@@ -216,7 +216,7 @@ impl FinalScores {
     }
 }
 
-/// One player of the world (`mPlayers[slot]`).
+/// One player of the world (`players[slot]`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct StatsPlayer {
     /// `GetPlayerID()`
@@ -225,11 +225,11 @@ pub(super) struct StatsPlayer {
     pub human: bool,
     /// a computer whose name is the resource's "Computer" (numbered " #n")
     pub default_name: bool,
-    /// `mObserverMode`
+    /// `observer_mode`
     pub observer: bool,
-    /// `mGameResult`
+    /// `game_result`
     pub result: u32,
-    /// `mDisconnected`
+    /// `disconnected`
     pub disconnected: bool,
 }
 
@@ -247,7 +247,7 @@ pub(super) trait StatsHost {
     fn compact(&mut self, slot: usize);
     /// `mSavedGroups.Set(series, value)`
     fn set(&mut self, slot: usize, series: i32, value: i32);
-    /// `mResourceCaps[r]`
+    /// `resource_caps[r]`
     fn cap(&self, slot: usize, r: usize) -> i32;
     fn set_cap(&mut self, slot: usize, r: usize, value: i32);
 }
@@ -302,13 +302,13 @@ impl StatsHost for Scoring<'_> {
 /// The world's part of the statistics.
 #[derive(Clone, Debug, Default)]
 pub(super) struct StatsWorld {
-    /// `mPlayers[0 .. mNumPlayers]`
+    /// `players[0 .. num_players]`
     pub players: Vec<StatsPlayer>,
-    /// `mCurrentPlayer`
+    /// `current_player`
     pub current: i32,
     /// `mStatistics.mIsScenario` (already set by the C++)
     pub is_scenario: bool,
-    /// `mStatistics.mEndTime` (the game ms)
+    /// `mStatistics.end_time` (the game ms)
     pub end_time: i32,
     /// `EEStartingResources::sTable[mGameOptions.mResources]->mAmounts` (food, wood, stone, gold, iron)
     pub base: [i32; 5],
@@ -359,7 +359,7 @@ pub fn trunc_long_f64(v: f64) -> i32 {
     }
 }
 
-/// The resource series a computer's total is topped up in (food, wood, stone, gold, iron by `mResourceCaps` index).
+/// The resource series a computer's total is topped up in (food, wood, stone, gold, iron by `resource_caps` index).
 fn series_of(r: usize) -> u32 {
     match r {
         2 => 7,

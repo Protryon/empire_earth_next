@@ -15,10 +15,10 @@ import copper_structures as structures
 import response_orders as response
 
 OFFSETS = (0, 1, 5, 10)
-PATCHES = {"call": "militia.lua", "shade": "lib/groups.lua", "mining": "research.lua",
-           "fed": "civ.lua", "nearhand": "lib/groups.lua"}
-OBSERVATIONS = {"mining": "mining.request", "fed": "repair.supply"}
-LATE_AGES = {"mining", "fed", "nearhand"}
+PATCHES = {"call": "militia.lua", "shade": "lib/groups.lua", "mining": "research.lua", "paymine": "research.lua",
+           "fed": "civ.lua", "nearhand": "lib/groups.lua", "weapons": "lib/groups.lua"}
+OBSERVATIONS = {"mining": "mining.request", "paymine": "mining.request", "fed": "repair.supply"}
+LATE_AGES = {"mining", "paymine", "fed", "nearhand", "weapons"}
 KILLERS = ("tower", "building", "naval", "troop", "civilian", "other")
 
 

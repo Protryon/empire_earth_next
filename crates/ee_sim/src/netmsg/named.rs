@@ -86,14 +86,14 @@ fn is_own_unit(world: &World, slot: u8, id: u32) -> bool {
 
 /// The player that has the unit now. Its number still names the first one.
 fn owner(world: &World, id: u32) -> Option<PlayerHandle> {
-    world.player_key(world.units().get_by_handle(linked_unit(world, id)?)?.rts.mPlayer?)
+    world.player_key(world.units().get_by_handle(linked_unit(world, id)?)?.rts.player?)
 }
 
 /// Whether the player that has the unit counts the sender a friend. A player is its own friend.
 fn is_friends_unit(world: &World, slot: u8, id: u32) -> Claim {
     let (Some(owner), Some(sender)) = (owner(world, id), sender(world, slot)) else { return Claim::Late };
-    let index = sender.rts.mPlayerID as usize;
-    Claim::of(world.player_by_handle(owner).is_some_and(|owner| owner.saved.mEnemies.get(index) == Some(&0)))
+    let index = sender.rts.player_id as usize;
+    Claim::of(world.player_by_handle(owner).is_some_and(|owner| owner.saved.enemies.get(index) == Some(&0)))
 }
 
 #[cfg(test)]
@@ -119,15 +119,15 @@ mod tests {
         let id = |index| PlayerId::new(index).unwrap();
         for (index, slot) in [(1, 0xfe), (2, SLOT), (4, 5)] {
             let mut player = Box::new(Player::new());
-            (player.rts.mPlayerID, player.rts.mSlot) = (index.into(), slot);
+            (player.rts.player_id, player.rts.slot) = (index.into(), slot);
             world.set_player(id(index), player);
         }
         for (one, other) in [(2, 4_usize), (4, 2)] {
-            world.player_mut(id(one)).unwrap().saved.mEnemies[other] = 1;
+            world.player_mut(id(one)).unwrap().saved.enemies[other] = 1;
         }
         for (number, owner) in [(FRIENDS, 1), (OWN, 2), (ENEMYS, 4), (LOST, 4), (WON, 2)] {
             let mut unit = Box::new(Unit::new(false));
-            (unit.rts.mUnitID, unit.rts.mPlayer) = (number, Some(id(owner)));
+            (unit.rts.unit_id, unit.rts.player) = (number, Some(id(owner)));
             let (_, handle) = world.units_mut().insert(unit, false);
             let bucket = &mut world.player_mut(id((number >> 24) as u8)).unwrap().buckets[(number & 127) as usize];
             (bucket.first, bucket.count) = (Some(handle), 1);
@@ -251,7 +251,7 @@ mod tests {
     #[test]
     fn a_granary_is_planted_when_the_host_does_not_play() {
         let mut world = table();
-        world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 0xff;
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.slot = 0xff;
         assert!(plants(&world, SLOT_SERVER, ENEMYS));
     }
 
@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn the_machine_that_took_the_game_over_plants_for_every_player() {
         let mut world = table();
-        world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 0xff;
+        world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.slot = 0xff;
         assert!(Migration { seat: 2, slot: SLOT_SERVER }.begin(&mut world).is_none());
         for granary in [OWN, FRIENDS, ENEMYS] {
             assert!(plants(&world, SLOT_SERVER, granary), "{granary:#x}");
@@ -340,7 +340,7 @@ mod tests {
     fn a_new_unit_is_put_on_the_map() {
         let mut world = table();
         let mut map = Box::new(crate::world::Map::new(1.0));
-        map.rts.mSize = 8;
+        map.rts.size = 8;
         map.terrain.create_flat_mesh(4, 4);
         map.reserve_tiles(64);
         map.reset_grid(64);

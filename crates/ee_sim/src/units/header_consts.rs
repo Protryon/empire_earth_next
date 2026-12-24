@@ -1,5 +1,5 @@
 //! TEST ONLY: every constant of this crate that copies one of the original's (an action, goal, category, unit
-//! type, family, resource, tech or trigger) is checked against the enum it copies by name. A constant written from
+//! type, family, resource or tech) is checked against the enum it copies by name. A constant written from
 //! memory was wrong once (the heal goal's kind 13 for `kGoalHealUnit` 15): this test reads every `const` of `src/*.rs`, maps its
 //! name to the header's (`ACTION_GET_NEXT_MOVE_WAYPOINT` -> `kActionGetNextMoveWaypoint`; the exceptions below),
 //! evaluates both sides and fails on a value that differs or a name the headers do not define.
@@ -19,7 +19,6 @@ mod tests {
         ("CATEGORY_", "kUnitCategory"),
         ("UNIT_TYPE_", "kUnitType"),
         ("ACTION_", "kAction"),
-        ("TRIGGER_", "kTrigger"),
         ("FAMILY_", "kUnitFamily"),
         ("RESOURCE_", "kResource"),
         ("GOAL_", "kGoal"),
@@ -30,16 +29,13 @@ mod tests {
         ("UNIT_TYPE_RADIO_MAN", "kUnitTypeInf10RadioMan"),
         ("UNIT_TYPE_MARKET_CP", "kUnitTypeMarketCP"),
         ("UNIT_TYPE_CP_ICBM", "kUnitTypeCpICBM"),
-        ("TRIGGER_ENEMY_UNIT_IN_LOS", "kTriggerEnemyUnitInLOS"),
-        ("TRIGGER_CAN_I_PURSUE_PAST_INITIAL_CONTACT_LOS", "kTriggerCanIPursuePastInitialContactLOS"),
         ("UNIT_TYPE_CP_ICBM", "kUnitTypeCpICBM"),
         ("UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT", "kUnitTypeBombForSASExplosiveExpert"),
-        ("TRIGGER_ENEMY_INSIDE_INITIAL_CONTACT_LOS", "kTriggerEnemyInsideInitialContactLOS"),
     ];
 
     /// copies with no header constant, and why
     const NO_HEADER: &[&str] = &[
-        // no goal: the hosts' -1 for a NULL mGoalState
+        // no goal: the hosts' -1 for a NULL goal_state
         "GOAL_NONE",
     ];
 

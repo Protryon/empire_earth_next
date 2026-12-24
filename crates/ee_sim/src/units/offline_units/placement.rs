@@ -49,8 +49,8 @@ fn region_width(
     size: usize,
     side: usize,
 ) -> Result<u16, &'static str> {
-    let Some(class) = class.filter(|c| building(class_kinds_of(c.fields.mCategory))) else { return Ok(1) };
-    let width = u16::try_from(class.fields.mTileSize).map_err(|_| "invalid combat region footprint")?;
+    let Some(class) = class.filter(|c| building(class_kinds_of(c.fields.category))) else { return Ok(1) };
+    let width = u16::try_from(class.fields.tile_size).map_err(|_| "invalid combat region footprint")?;
     // Keep the original format whenever membership is just the origin,
     // including large buildings entirely within one combat region.
     let side = side.div_ceil(size);
@@ -127,10 +127,10 @@ impl Placement {
             if !placed.remove(&id) || link.prev != Some(prev) {
                 return Err("duplicate, foreign or mislinked placed unit");
             }
-            let tiled = unit.rts.mTile.is_some();
+            let tiled = unit.rts.tile.is_some();
             let region_width = if tiled && region_size != 0 {
-                let tile = [unit.rts.mTileX, unit.rts.mTileY];
-                region_width(unit.unit.mUnitClass.and_then(|id| world.class(id)), tile, region_size, side)?
+                let tile = [unit.rts.tile_x, unit.rts.tile_y];
+                region_width(unit.unit.unit_class.and_then(|id| world.class(id)), tile, region_size, side)?
             } else {
                 1
             };
@@ -360,8 +360,8 @@ impl Placement {
         for &Node { id, tiled, .. } in &self.chain {
             let key = ids.resolve(id).expect("validated unit");
             let unit = world.units_mut().get_mut(key).expect("validated unit");
-            unit.rts.mTile = tiled.then(|| TilePos::new(unit.rts.mTileX as u16, unit.rts.mTileY as u16));
-            unit.rts.mTileNode = Some(key);
+            unit.rts.tile = tiled.then(|| TilePos::new(unit.rts.tile_x as u16, unit.rts.tile_y as u16));
+            unit.rts.tile_node = Some(key);
             unit.tile_node = Some(Default::default());
             let handle = unit.key().expect("validated handle");
             link_in(world, handle, previous);
@@ -370,7 +370,7 @@ impl Placement {
         for &id in &self.tile_only {
             let key = ids.resolve(id).expect("validated unit");
             let rts = &mut world.units_mut().get_mut(key).unwrap().rts;
-            rts.mTile = Some(TilePos::new(rts.mTileX as u16, rts.mTileY as u16));
+            rts.tile = Some(TilePos::new(rts.tile_x as u16, rts.tile_y as u16));
         }
         let handle = |world: &World, id| {
             world.units().key_of(ids.resolve(id).expect("validated unit")).expect("validated handle")

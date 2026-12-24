@@ -190,7 +190,7 @@ impl Host for MusicHost {
         })
     }
     fn music_volume(&self) -> f32 {
-        super::records::with_settings(|s| s.mMusicVolume)
+        super::records::with_settings(|s| s.music_volume)
     }
     fn sleep(&mut self, ms: u32) {
         ee_base::plat_core::time::sleep(ms);
@@ -215,7 +215,7 @@ impl Host for MusicHost {
     }
     fn song_reverb(&self, s: Song) -> [f32; 4] {
         let f = &self.track(s).fields;
-        [f.mReverbGain, f.mReverbHighFreqRTRatio, f.mReverbMix, f.mReverbTime]
+        [f.reverb_gain, f.reverb_high_freq_rt_ratio, f.reverb_mix, f.reverb_time]
     }
     fn volume(&self) -> f32 {
         self.conductor.and_then(ConductorId::fields).unwrap_or_default().volume

@@ -18,6 +18,7 @@ use super::{player_game::Cp, Selection};
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
 use crate::units::player::PlayerMutation;
+use ee_data::known;
 use ee_data::unit_roles::Role;
 impl Selection for AreaSite {
     type Matched<'w> = (Tile, i32);
@@ -31,7 +32,7 @@ impl Selection for AreaSite {
                 });
                 Some((tile, 1))
             }
-            Self::Footprint(class, tile) => Some((tile, pw::SiteClass(class).select_in(world)?.fields.mTileSize)),
+            Self::Footprint(class, tile) => Some((tile, pw::SiteClass(class).select_in(world)?.fields.tile_size)),
         }
     }
 }
@@ -44,7 +45,7 @@ pub struct EeCpPlaceCtx {
     pub(crate) session: std::sync::Arc<crate::ai::Session>,
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
     pub player: PlayerHandle,
-    /// `mPlayerID`
+    /// `player_id`
     pub player_id: u32,
     /// `EESimCaptureRecord::Active()`: the tile lists go through the noted entry points (their TEST ONLY notes)
     pub capture: bool,
@@ -164,13 +165,12 @@ impl crate::units::player::PlayerMutation for AssessSite<'_> {
             return SiteSafety::Blocked;
         }
         let Some(class) = self.strict_class else { return SiteSafety::Clear };
-        let flags = world.map().map_or(0, |m| m.fields.mMapCharacteristics);
+        let flags = world.map().map_or(0, |m| m.fields.map_characteristics);
         let regions = Regions.select_in(world).expect("live continent manager");
         let [x, y] = self.tile;
         let safety = pl::strict_site(flags, |area| regions.area_at_in(world, area, TilePoint { x, y }).is_some());
         pl::farm_clearance(safety, world.type_has_role(Role::Farm, class), || {
-            crate::units::uu_ffi::tile_unit_of_type_in(world, self.tile, pl::names::CP_TYPE_FORAGE_BUSH as u32)
-                .is_some()
+            crate::units::uu_ffi::tile_unit_of_type_in(world, self.tile, known::unit::RES_FORAGE_BUSH as u32).is_some()
         })
     }
 }
@@ -203,9 +203,9 @@ impl PlaceHost for Game<'_> {
                     .upgrades
                     .get(class as usize)
                     .and_then(|&id| world.upgrade(id))
-                    .map_or(0.0, |u| u.fields.mRange);
-                let kind = record.and_then(|c| players::tech_kind(world, player, c.fields.mTechnology));
-                Building { size: record.map(|c| c.fields.mTileSize), range, kind }
+                    .map_or(0.0, |u| u.fields.range);
+                let kind = record.and_then(|c| players::tech_kind(world, player, c.fields.technology));
+                Building { size: record.map(|c| c.fields.tile_size), range, kind }
             })
             .expect("registered player")
     }
@@ -232,7 +232,7 @@ impl PlaceHost for Game<'_> {
                 .select_in(world)
                 .map(|owner| existing_docks(class, pw::owned_placements_in(world, owner)))
                 .unwrap_or_default();
-            DockInputs { nature, docks, size: dock.fields.mTileSize }
+            DockInputs { nature, docks, size: dock.fields.tile_size }
         })
     }
     fn runway_end(&mut self, airport: UnitHandle) -> (u32, Tile) {
@@ -394,7 +394,7 @@ impl PlaceHost for Game<'_> {
         Owner::Player(self.ctx.player)
             .read_in(self.world, |mut world, player| {
                 let [x, y] = tile;
-                if class == pl::names::CP_TYPE_SPACE_DOCK
+                if class == known::unit::B_SPACE_DOCK
                     && !crate::units::uu_cloak::space_dock_site_open(&mut world, x, y, Some(self.ctx.player))
                 {
                     return false;
@@ -405,7 +405,7 @@ impl PlaceHost for Game<'_> {
                 let edge = world.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y));
                 let shore = world.type_has_role(Role::ShoreSite, class);
                 let site = pl::BuilderSite::new(tile, class, shore, &layout, || {
-                    pw::SiteClass(class).select_in(world).map_or(0, |c| c.fields.mTileSize)
+                    pw::SiteClass(class).select_in(world).map_or(0, |c| c.fields.tile_size)
                 });
                 crate::world::PlayerView::from_player(player).units_in(world).any(|u| {
                     site.accepts(
@@ -510,10 +510,10 @@ impl PlaceHost for Game<'_> {
     fn effect_radii(&mut self, class: i32) -> [Option<f32>; 4] {
         players::Upgrade(Owner::Player(self.ctx.player), class)
             .read_in(self.world, |world, u| {
-                u.fields.mAreaEffectTemplates.map(|index| {
+                u.fields.area_effect_templates.map(|index| {
                     (index != 0).then(|| {
                         let t = world.area_template(index as u32).expect("live area template");
-                        t.fields.mRadius
+                        t.fields.radius
                     })
                 })
             })
@@ -688,7 +688,7 @@ impl SiteSearch {
         let manager = search_terrain(world)?;
         let town = placement.town_tile();
         let region = |[x, y]: Tile| manager.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass);
-        let mut area = pl::SearchArea { size: class.fields.mTileSize, town, ..Default::default() };
+        let mut area = pl::SearchArea { size: class.fields.tile_size, town, ..Default::default() };
         match request.mode {
             Ring | Tower => {
                 area.continent = region(request.at);
@@ -698,7 +698,7 @@ impl SiteSearch {
                         .upgrades
                         .get(request.class as usize)
                         .and_then(|&id| world.upgrade(id))
-                        .map_or(0., |upgrade| upgrade.fields.mRange);
+                        .map_or(0., |upgrade| upgrade.fields.range);
                 }
             }
             Adjacent => {

@@ -77,6 +77,9 @@ impl Effect3DHost for Host {
     fn rain_sounds(&mut self, _r: &crate::gfx::effect_state::EeGfxEffectRecord, start: bool, rumble: i32) {
         self.calls.push(format!("sounds {start} {rumble}"));
     }
+    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
+        EeGfxModel::NULL
+    }
 }
 
 /// A storm of `kind` over tiles (2..5, 3) as the tiles' constructor makes it.

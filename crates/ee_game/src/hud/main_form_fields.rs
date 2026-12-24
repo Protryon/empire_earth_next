@@ -1,6 +1,5 @@
 //! The registered HUD owns its fields and command group, on the UI thread. Short uses
 //! end before a game callback can replace either record.
-#![allow(non_snake_case)]
 
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::ui_runtime::world_form::FormKey;
@@ -170,7 +169,7 @@ pub(crate) fn replace_group(form: Option<FormKey>, create: bool) {
     *slot =
         create.then(|| EEUIFMGMainGroup { owner: state.key(), fields: Default::default(), status: Default::default() });
     if let Some(group) = slot.as_ref() {
-        hud.owner.ui.register_panel(&group.fields.mReset);
+        hud.owner.ui.register_panel(&group.fields.reset);
     }
     hud.group_key.set(key);
 }
@@ -190,29 +189,29 @@ pub(crate) fn with_group<R>(key: PanelKey, f: impl FnOnce(&mut EEUIFMGMainGroup)
 pub struct EeScreensMainFormFields {
     /// the keyboard and mouse modes of each interface state (2: the cinematic's keys)
     /// the interface state (5: gate, 6: wall, 0x11: no scrolling)
-    pub mUIState: MouseMode,
+    pub ui_state: MouseMode,
     /// the background media (-1: none)
     /// the controls the main panel shows, and which panel that is
-    pub mEntityGroup: Option<crate::hud::main_form::ControlGroup>,
-    pub mCurrentGroup: crate::hud::main_form::MainPanel,
+    pub entity_group: Option<crate::hud::main_form::ControlGroup>,
+    pub current_group: crate::hud::main_form::MainPanel,
     /// the poll's elapsed time
-    pub mElapsed: u32,
-    pub mHotKeyMode: crate::hud::main_form::HotKeyMode,
-    pub mIsCursorLocked: bool,
+    pub elapsed: u32,
+    pub hot_key_mode: crate::hud::main_form::HotKeyMode,
+    pub is_cursor_locked: bool,
     pub shift_orders: crate::input::mouse_modes::ShiftOrders,
-    pub mRefreshGroup: bool,
-    pub mB5F0: bool,
-    pub mB5F1: bool,
+    pub refresh_group: bool,
+    pub b5f0: bool,
+    pub b5f1: bool,
 }
 
 /// Actions owned by the HUD's UI thread.
 #[derive(Debug, Default)]
 pub struct EeScreensMainFormObjects {
     /// What each kind of order keeps from one post to the next (the edge scroll's: [`with_scroll`]).
-    pub(crate) mMouseClick: Option<GameAction>,
-    pub(crate) mLasso: Option<GameAction>,
-    pub(crate) mBuild: Option<GameAction>,
-    pub(crate) mCalamity: Option<GameAction>,
+    pub(crate) mouse_click: Option<GameAction>,
+    pub(crate) lasso: Option<GameAction>,
+    pub(crate) build: Option<GameAction>,
+    pub(crate) calamity: Option<GameAction>,
 }
 
 #[derive(Debug)]
@@ -242,17 +241,17 @@ pub struct EeScreensStatusBoxFields {
 /// Only the reset flag is shared with simulation, through a weak registration.
 #[derive(Debug, Default)]
 pub struct EeScreensMainGroupFields {
-    pub mMode: crate::hud::command_panel::PanelMode,
+    pub mode: crate::hud::command_panel::PanelMode,
     /// the shown unit's hit points, id and the previous id
-    pub mHitPoints: i32,
-    pub mUnitID: u32,
-    pub mPreviousID: u32,
-    pub mL1C: i32,
-    /// the unit class's `mL294`
-    pub mL20: i32,
+    pub hit_points: i32,
+    pub unit_id: u32,
+    pub previous_id: u32,
+    pub l1c: i32,
+    /// the unit class's `l294`
+    pub l20: i32,
     /// a unit is shown; the group was reset (`Reset`)
-    pub mHasUnit: bool,
-    pub mReset: std::sync::Arc<crate::ui_runtime::ui_posts::PanelReset>,
+    pub has_unit: bool,
+    pub reset: std::sync::Arc<crate::ui_runtime::ui_posts::PanelReset>,
 }
 
 #[cfg(test)]
@@ -332,25 +331,25 @@ mod tests {
         assert_eq!(gate(address).unwrap().snapshot().tile_x, -99);
         let placement = gate(address).unwrap();
         gate(address).unwrap().set(|g| g.wall_type = 12);
-        with_fields(address, |f| f.mRefreshGroup = true).unwrap();
+        with_fields(address, |f| f.refresh_group = true).unwrap();
         // another thread has no forms at all
         assert!(std::thread::spawn(move || with_fields(address, |_| ()).is_none()).join().unwrap());
         assert_eq!(placement.snapshot().wall_type, 12);
-        assert_eq!(with_fields(address, |f| f.mRefreshGroup), Some(true));
+        assert_eq!(with_fields(address, |f| f.refresh_group), Some(true));
         assert_eq!(with_shortcuts(address, |keys| keys.is_none()), Some(true));
         let scope = crate::sim_world::WorldScope::read();
         let mut call = crate::hud::hud_direct::FormCallHead::new(&scope);
-        call.o.mForm = Some(form);
-        assert_eq!(call.with_fields(|fields| fields.mElapsed), Some(0));
+        call.o.form = Some(form);
+        assert_eq!(call.with_fields(|fields| fields.elapsed), Some(0));
         assert!(call.owner.is_some());
         assert!(call.session.is_some());
         replace_group(address, true);
         let first = main_group_key(address).unwrap();
-        let old_reset = with_group(first, |g| g.fields.mReset.clone()).unwrap();
+        let old_reset = with_group(first, |g| g.fields.reset.clone()).unwrap();
         old_reset.set(false);
         let status = with_group(first, |g| {
             assert_eq!(g.owner, form);
-            g.fields.mMode = PanelMode::Market;
+            g.fields.mode = PanelMode::Market;
             g.status.clone()
         })
         .unwrap();
@@ -358,19 +357,19 @@ mod tests {
         assert!(with_registered_fields(address, |_, _, live| std::sync::Arc::ptr_eq(live, &session)).unwrap());
         let second = main_group_key(address).unwrap();
         assert_ne!(first, second);
-        with_group(second, |g| g.fields.mReset.set(false)).unwrap();
+        with_group(second, |g| g.fields.reset.set(false)).unwrap();
         crate::sim_world::cell().ui.reset_panel();
-        assert_eq!(with_group(second, |g| g.fields.mReset.pending()), Some(true));
+        assert_eq!(with_group(second, |g| g.fields.reset.pending()), Some(true));
         assert!(!old_reset.pending());
         assert!(with_group(first, |_| ()).is_none());
-        assert_eq!(with_group(second, |g| g.fields.mMode), Some(PanelMode::None));
+        assert_eq!(with_group(second, |g| g.fields.mode), Some(PanelMode::None));
         status.borrow_mut().icon_count = 4;
         assert_eq!(with_group(second, |g| g.status.borrow().icon_count), Some(0));
         replace_group(address, false);
         assert!(with_group(second, |_| ()).is_none());
         crate::ui_runtime::world_form::get(form).unwrap().unregister();
         let mut stale = crate::hud::hud_direct::FormCallHead::new(&scope);
-        stale.o.mForm = Some(form);
+        stale.o.form = Some(form);
         assert!(stale.with_fields(|_| ()).is_none());
         let mut host = crate::ui_host::game_cpp::Fake::default();
         let direction =
@@ -392,13 +391,13 @@ mod tests {
             Default::default(),
         );
         let key = Some(form);
-        let technology = |key| edit_action(key, |o| &mut o.mBuild, |build| build.mTechnology);
+        let technology = |key| edit_action(key, |o| &mut o.build, |build| build.technology);
         assert_eq!(technology(key), None);
-        let build = || GameAction::new_with(ActionKind::Build, |build| build.mTechnology = 47);
-        with_objects(key, |o| o.mBuild = Some(build())).unwrap();
+        let build = || GameAction::new_with(ActionKind::Build, |build| build.technology = 47);
+        with_objects(key, |o| o.build = Some(build())).unwrap();
         assert_eq!(technology(key), Some(47));
         // the panel of another kind of order keeps its own
-        assert_eq!(edit_action(key, |o| &mut o.mCalamity, |_| ()), None);
+        assert_eq!(edit_action(key, |o| &mut o.calamity, |_| ()), None);
         let state = crate::ui_runtime::world_form::get(form).unwrap();
         state.hud.as_ref().unwrap().retire();
         assert_eq!(technology(key), None);

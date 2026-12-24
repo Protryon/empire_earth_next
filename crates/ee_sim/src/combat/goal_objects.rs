@@ -1,7 +1,7 @@
 //! Simulation host and record access for attack and heal goals.
 use crate::combat::goals::CombatGoal;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
-use crate::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitFamily};
+use crate::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitFamily, EEUnitTriggerID};
 use crate::units::goal_obj::{GoalFile, GoalMutation};
 use crate::units::rec;
 use crate::units::rust_goal::{GoalContext, GoalHost as UnitGoalHost, OpHost};
@@ -21,12 +21,12 @@ impl Attacker {
         let Some((u, Some(class))) = rec::unit_and_class_in(w, unit) else {
             return Self::default();
         };
-        let player = u.rts.mPlayer.and_then(|id| w.player_key(id));
+        let player = u.rts.player.and_then(|id| w.player_key(id));
         Self {
             human: kind_of(w, player) == EeUnitsPlayerKindTag::Human,
-            projectile: class.fields.mIsProjectile,
+            projectile: class.fields.is_projectile,
             priest: matches!(
-                class.fields.mCategory,
+                class.fields.category,
                 EEUnitCategory::kUnitCategoryLandPriest
                     | EEUnitCategory::kUnitCategoryNavalPriest
                     | EEUnitCategory::kUnitCategoryHelicopterPriest
@@ -84,8 +84,8 @@ impl AttackActivity {
         let family = world
             .units()
             .get_by_handle(target)
-            .and_then(|u| world.class(u.unit.mUnitClass?))
-            .map_or(0, |c| c.fields.mFamily);
+            .and_then(|u| world.class(u.unit.unit_class?))
+            .map_or(0, |c| c.fields.family);
         if !self.counts(family) {
             return;
         }
@@ -98,15 +98,15 @@ impl AttackActivity {
             crate::units::player::PlayerLookup::SlotOf(Some(player)),
             |pl| {
                 if self == Self::End {
-                    pl.fields.mNumAttacks = pl.fields.mNumAttacks.wrapping_sub(1);
-                    if pl.fields.mNumAttacks == 0 {
-                        pl.saved.mCombatState = 1;
+                    pl.fields.num_attacks = pl.fields.num_attacks.wrapping_sub(1);
+                    if pl.fields.num_attacks == 0 {
+                        pl.saved.combat_state = 1;
                     }
                 } else {
-                    if pl.fields.mNumAttacks == 0 && self != (Self::Restore { live: true }) {
-                        pl.saved.mCombatState = 2;
+                    if pl.fields.num_attacks == 0 && self != (Self::Restore { live: true }) {
+                        pl.saved.combat_state = 2;
                     }
-                    pl.fields.mNumAttacks = pl.fields.mNumAttacks.wrapping_add(1);
+                    pl.fields.num_attacks = pl.fields.num_attacks.wrapping_add(1);
                 }
             },
         );
@@ -135,7 +135,7 @@ pub trait GoalHost {
         &mut self,
         kind: CombatGoal,
         unit: Option<UnitHandle>,
-        event: u32,
+        event: EEUnitTriggerID,
         goal: Option<GoalId>,
         sim_world: &mut crate::World,
     ) -> i32 {
@@ -145,7 +145,7 @@ pub trait GoalHost {
             condition_for_owner(self.session(), GoalConditionCall { kind, unit, event, goal, class: None }, sim_world)
         }
         #[cfg(test)]
-        panic!("unexpected condition {kind:?} {unit:?} {event} {goal:?}")
+        panic!("unexpected condition {kind:?} {unit:?} {event:?} {goal:?}")
     }
     // These three text-only requests used to fall through the live host
     // unanswered. Keep the zeros in dumps and debug strings. Gameplay uses
@@ -234,7 +234,7 @@ pub trait GoalHost {
             unit,
             |w, u, class| {
                 let name = class.map(|c| c.name_str().to_owned()).unwrap_or_default();
-                let max = w.upgrade(u.unit.mStats).map_or(0, |s| s.fields.mMaxHitPoints);
+                let max = w.upgrade(u.unit.stats).map_or(0, |s| s.fields.max_hit_points);
                 (name, max)
             },
             sim_world,
@@ -281,8 +281,8 @@ pub(crate) fn load_point(file: &mut impl GoalFile, point: &mut [u32; 3]) -> i32 
 
 /// Resolve both links in one snapshot. A stale arena id is not a live part.
 pub(super) fn linked_parts(w: &crate::World, u: &crate::world::Unit) -> u8 {
-    u8::from(w.units().key_of_opt(u.complex.mNextPart).is_some())
-        | (u8::from(w.units().key_of_opt(u.complex.mPreviousPart).is_some()) << 1)
+    u8::from(w.units().key_of_opt(u.complex.next_part).is_some())
+        | (u8::from(w.units().key_of_opt(u.complex.previous_part).is_some()) << 1)
 }
 
 impl GoalHost for TableHost<'_> {
@@ -300,7 +300,7 @@ impl GoalHost for TableHost<'_> {
 
 // ---- the records
 
-/// An attack-ground goal: `mTarget`, the point attacked (float bits).
+/// An attack-ground goal: `target`, the point attacked (float bits).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GroundGoal {
     pub target: [u32; 3],
@@ -378,8 +378,8 @@ impl GoalRecord<'_> {
             let t = self.world.units().get_by_handle(target);
             RecordedGoal {
                 recording: self.world.shared.recording.clone(),
-                ids: [u.map_or(0, |u| u.rts.mUnitID), t.map_or(0, |u| u.rts.mUnitID)],
-                hp: t.map_or(0, |u| u.unit.mHitPoints),
+                ids: [u.map_or(0, |u| u.rts.unit_id), t.map_or(0, |u| u.rts.unit_id)],
+                hp: t.map_or(0, |u| u.unit.hit_points),
             }
         });
         GoalObservation {
@@ -406,7 +406,7 @@ impl GoalRecord<'_> {
         let w = self.world;
         UnitView::from_world_handle(w, unit)
             .and_then(|u| u.class_in(w))
-            .and_then(|c| c.unit_class().links.mProjectileClass)
+            .and_then(|c| c.unit_class().links.projectile_class)
             .is_some_and(|id| w.class(id).is_some())
     }
 
@@ -426,15 +426,15 @@ impl GoalRecord<'_> {
         }
         // The saved player ID can differ from the staging slot.
         let player = |key: Option<PlayerHandle>| w.player_id_of_addr(key).and_then(|id| w.player(id));
-        let other_id = player(other).map_or(0, |p| p.rts.mPlayerID);
-        if player(own).and_then(|p| p.saved.mEnemies.get(other_id as usize)).copied().unwrap_or(0) == 0 {
+        let other_id = player(other).map_or(0, |p| p.rts.player_id);
+        if player(own).and_then(|p| p.saved.enemies.get(other_id as usize)).copied().unwrap_or(0) == 0 {
             return false;
         }
-        let ammo = attacker.and_then(|u| u.class_in(w)).map_or(0, |c| c.unit_class().fields.mAmmoType);
+        let ammo = attacker.and_then(|u| u.class_in(w)).map_or(0, |c| c.unit_class().fields.ammo_type);
         ammo < 0
             || victim.and_then(|u| u.class_in(w)).is_some_and(|class| {
                 let fields = &class.unit_class().fields;
-                !fields.mIsFlare && w.unit_classes().damage_factor(fields.mFamily as i32, ammo) > 0.
+                !fields.is_flare && w.unit_classes().damage_factor(fields.family as i32, ammo) > 0.
             })
     }
 

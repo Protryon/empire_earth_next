@@ -15,16 +15,16 @@ pub struct EeUnitsSightUnit {
     pub updates_enabled: bool,
     pub foundation: bool,
     pub footprint_visible: bool,
-    /// `mPlayer`
+    /// `player`
     pub player: Option<PlayerHandle>,
-    /// the player's `mSaveVisMap`
+    /// the player's `save_vis_map`
     pub save_vis_map: u8,
     pub hit_points: i32,
     pub is_built: u8,
     /// the class's `IsLandBuilding()`; the unit's `IsFoundation()` (asked only of a land building)
     pub land_building: u8,
     pub tile_size: i32,
-    /// the class's `mWonderBonus`
+    /// the class's `wonder_bonus`
     pub wonder_bonus: i32,
     /// what the unit's technology is
     pub node_kind: Option<EETechKind>,
@@ -95,7 +95,7 @@ pub trait SightHost {
     fn show(&mut self, on: bool, x: i32, y: i32, sim_world: &mut crate::World);
     /// `gWorld.mMap->AddSight/RemoveSight(player, x, y, the wonder sight radius, false)`
     fn wonder_sight(&mut self, on: bool, player: PlayerHandle, at: [f32; 2], radius: f32, sim_world: &mut crate::World);
-    /// `gWorld.mNumPlayers`; `gWorld.mPlayers[i]`
+    /// `gWorld.num_players`; `gWorld.players[i]`
     fn num_players(&mut self, world: &crate::World) -> u32;
     fn player_at(&mut self, i: u32, world: &crate::World) -> Option<PlayerHandle>;
     fn footprint(&mut self, area: Footprint, recipients: Recipients, sim_world: &mut crate::World) {

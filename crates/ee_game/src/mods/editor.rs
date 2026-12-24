@@ -52,15 +52,15 @@ impl Editor for OpenEditor<'_> {
             return None;
         }
         let unit = ee_sim::units::ffi::resolve_unit_in(world, id)?;
-        let place = world.units().get(unit.unit.mComplexUnit?)?.physical_model.location;
-        let class = world.class(unit.unit.mUnitClass?)?;
+        let place = world.units().get(unit.unit.complex_unit?)?.physical_model.location;
+        let class = world.class(unit.unit.unit_class?)?;
         Some(EditorUnit {
             x: place.m[0][3],
             y: place.m[1][3],
             facing: place.yaw(),
-            unit_class: class.fields.mUnitType as i32,
-            player: unit.rts.mPlayer.map_or(0, |player| player.index() as i32),
-            size: class.fields.mInnerCollisionSphere,
+            unit_class: class.fields.unit_type as i32,
+            player: unit.rts.player.map_or(0, |player| player.index() as i32),
+            size: class.fields.inner_collision_sphere,
         })
     }
 
@@ -241,8 +241,8 @@ pub(crate) fn action_begins(fields: &GaState, world: &World) -> Option<EditorAct
     if !presentation::hears(ViewEvent::EditorAction) || !is_edited(world) {
         return None;
     }
-    let paint = fields.mPaint.as_ref().and_then(|paint| paint.with(|paint| paint.kind));
-    let action = match (fields.mKind, &fields.mAction) {
+    let paint = fields.paint.as_ref().and_then(|paint| paint.with(|paint| paint.kind));
+    let action = match (fields.kind, &fields.action) {
         (ActionKind::EditorPaint, _) => action_of(None, paint),
         (ActionKind::EditorWhole, Some(whole)) => whole.with_ref(|action| action_of(Some(&action.kind), None))?,
         (ActionKind::Quick | ActionKind::EditorQuick, _) => EditorAction::QuickSaveLoad,

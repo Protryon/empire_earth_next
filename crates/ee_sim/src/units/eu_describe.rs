@@ -63,18 +63,18 @@ pub fn describe_long_text(f: &DescribeFields) -> String {
 impl DescribeFields {
     /// Read the base-unit text fields alongside any derived unit diagnostics.
     pub fn read(w: &crate::World, unit: &crate::world::Unit, long: bool) -> Self {
-        let class = unit.unit.mUnitClass.and_then(|id| w.class(id));
-        let complex = unit.unit.mComplexUnit.is_some();
+        let class = unit.unit.unit_class.and_then(|id| w.class(id));
+        let complex = unit.unit.complex_unit.is_some();
         Self {
-            id: unit.rts.mUnitID,
-            tile: (unit.rts.mTileX, unit.rts.mTileY),
-            resource_type: unit.unit.mResourceType,
-            resource_amount: unit.unit.mResourceAmount,
-            hit_points: unit.unit.mHitPoints,
+            id: unit.rts.unit_id,
+            tile: (unit.rts.tile_x, unit.rts.tile_y),
+            resource_type: unit.unit.resource_type,
+            resource_amount: unit.unit.resource_amount,
+            hit_points: unit.unit.hit_points,
             complex,
-            unit_type: class.map_or(0, |c| c.fields.mUnitType),
-            max_hit_points: unit.unit.mStats.and_then(|id| w.upgrade(id)).map_or(0, |s| s.fields.mMaxHitPoints),
-            has_resource: unit.unit.mResourceType != 0,
+            unit_type: class.map_or(0, |c| c.fields.unit_type),
+            max_hit_points: unit.unit.stats.and_then(|id| w.upgrade(id)).map_or(0, |s| s.fields.max_hit_points),
+            has_resource: unit.unit.resource_type != 0,
             class_name: class.filter(|_| long && !complex).map(|c| c.name_str().to_owned()).unwrap_or_default(),
         }
     }

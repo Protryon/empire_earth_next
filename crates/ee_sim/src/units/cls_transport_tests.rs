@@ -72,16 +72,16 @@ impl Mock {
         unit_type: u32,
         f: impl FnOnce(&mut EeUnitsUnitClassFields),
     ) -> Box<EeUnitsUnitClassFields> {
-        let mut c = EeUnitsUnitClassFields { mCategory: category, mUnitType: unit_type as _, ..Default::default() };
+        let mut c = EeUnitsUnitClassFields { category, unit_type: unit_type as _, ..Default::default() };
         f(&mut c);
         Box::new(c)
     }
     fn add(&mut self, x: i32, y: i32, class: Box<EeUnitsUnitClassFields>) -> u64 {
         let id = self.units.len() as u64 + 1;
         self.units.push(MockUnit {
-            rts: Box::new(EeUnitsRtsUnitFields { mTileX: x as _, mTileY: y as _, ..Default::default() }),
+            rts: Box::new(EeUnitsRtsUnitFields { tile_x: x as _, tile_y: y as _, ..Default::default() }),
             _unit: Box::default(),
-            cx: Box::new(EeUnitsComplexUnitFields { mIsCommandable: true, ..Default::default() }),
+            cx: Box::new(EeUnitsComplexUnitFields { is_commandable: true, ..Default::default() }),
             class,
             player: 5,
             location: [x as f32 + 0.5, y as f32 + 0.5, 0.0],
@@ -123,7 +123,7 @@ impl TransportMap for Mock {
                 location: u.location,
                 ..Default::default()
             },
-            tile: [u.rts.mTileX as i32, u.rts.mTileY as i32],
+            tile: [u.rts.tile_x as i32, u.rts.tile_y as i32],
             class: *u.class,
             cx: (*u.cx).clone(),
         }
@@ -303,9 +303,9 @@ fn land_transport(m: &mut Mock, x: i32, y: i32) -> u64 {
         x,
         y,
         Mock::class(EEUnitCategory::kUnitCategoryLandTransport, 0x50, |c| {
-            c.mLoadRange = 2.0;
-            c.mUnloadRange = 3.0;
-            c.mMaxVelocity = 2.0;
+            c.load_range = 2.0;
+            c.unload_range = 3.0;
+            c.max_velocity = 2.0;
         }),
     )
 }
@@ -315,9 +315,9 @@ fn soldier(m: &mut Mock, x: i32, y: i32) -> u64 {
         x,
         y,
         Mock::class(EEUnitCategory::kUnitCategoryLand8, 0x10, |c| {
-            c.mCanEnterLandTransports = true;
-            c.mCanEnterSeaTransports = true;
-            c.mMaxVelocity = 1.0;
+            c.can_enter_land_transports = true;
+            c.can_enter_sea_transports = true;
+            c.max_velocity = 1.0;
         }),
     )
 }
@@ -361,7 +361,7 @@ fn the_carry_tests_read_the_cargo_class_and_the_continents() {
     assert!(can_carry(&mut m, cls, crate::ids::UnitHandle::from_u64(t), crate::ids::UnitHandle::from_u64(s)));
     m.set(4, 4, 0, 2);
     assert!(!can_carry(&mut m, cls, crate::ids::UnitHandle::from_u64(t), crate::ids::UnitHandle::from_u64(s)));
-    m.u(s).rts.mTileX = TR_NONE as _;
+    m.u(s).rts.tile_x = TR_NONE as _;
     assert!(!can_carry(&mut m, cls, crate::ids::UnitHandle::from_u64(t), crate::ids::UnitHandle::from_u64(s)));
     // a plain class carries nothing
     let plain = Cls(*Mock::class(EEUnitCategory::kUnitCategoryLand8, 0x10, |_| {}));
@@ -401,7 +401,7 @@ fn unload_tests_by_kind() {
     assert!(!can_unload_at(&mut m, cls, crate::ids::UnitHandle::from_u64(t), 6, 6, sim_world), "another continent");
     assert!(!can_unload_at(&mut m, cls, crate::ids::UnitHandle::from_u64(t), 20, 4, sim_world), "off the map");
     // the fortress: within its unload range (3) of the transport's location
-    let f = m.add(3, 3, Mock::class(EEUnitCategory::kUnitCategoryFortress, 0x70, |c| c.mUnloadRange = 3.0));
+    let f = m.add(3, 3, Mock::class(EEUnitCategory::kUnitCategoryFortress, 0x70, |c| c.unload_range = 3.0));
     let fc = m.cls(f);
     assert!(can_unload_at(&mut m, fc, crate::ids::UnitHandle::from_u64(f), 5, 3, sim_world));
     assert!(!can_unload_at(&mut m, fc, crate::ids::UnitHandle::from_u64(f), 7, 3, sim_world));
@@ -452,7 +452,7 @@ fn can_load_by_path_or_next_to_the_transport() {
     assert!(can_load(&mut m, cls, t, s, sim_world), "1.5 * 1.5 <= 4");
     m.path = 3.0;
     assert!(can_load(&mut m, cls, t, s, sim_world), "a surrounding tile");
-    m.u(s).rts.mTileX = 6;
+    m.u(s).rts.tile_x = 6;
     assert!(!can_load(&mut m, cls, t, s, sim_world));
 }
 
@@ -593,7 +593,7 @@ fn filtering_keeps_the_order_of_both_lists() {
     let b = soldier(&mut m, 5, 5);
     let c = soldier(&mut m, 6, 6);
     let d = soldier(&mut m, 7, 7);
-    m.u(b).cx.mCalamityFlags = 0x10;
+    m.u(b).cx.calamity_flags = 0x10;
     m.u(d).container = t;
     let cls = m.cls(t);
     let (mut units, mut rejected) = ([a, b, c, d].map(UnitHandle::from_u64).to_vec(), vec![UnitHandle::from_raw(99)]);
@@ -663,13 +663,13 @@ fn a_naval_transport_arrives_at_its_last_tile_at_speed_or_slow() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::map(10, 10, TR_TERRAIN_DEEP_WATER, 3);
     let ship = m.add(4, 4, Mock::class(EEUnitCategory::kUnitCategoryNavalTransport, 0x60, |_| {}));
-    m.u(ship).cx.mCollisionRadius = 0.5;
+    m.u(ship).cx.collision_radius = 0.5;
     assert!(naval_has_arrived(&mut m, crate::ids::UnitHandle::from_u64(ship), 0.01, sim_world), "slow");
     assert!(!naval_has_arrived(&mut m, crate::ids::UnitHandle::from_u64(ship), 0.3, sim_world));
     m.u(ship).waypoints = vec![Ge3DPoint { x: 4.2, y: 4.7, z: 0.0 }, Ge3DPoint::default()];
     assert!(naval_has_arrived(&mut m, crate::ids::UnitHandle::from_u64(ship), 0.3, sim_world));
     assert!(!naval_has_arrived(&mut m, crate::ids::UnitHandle::from_u64(ship), 0.6, sim_world));
-    m.u(ship).cx.mCollisionState = 8;
+    m.u(ship).cx.collision_state = 8;
     assert!(naval_has_arrived(&mut m, crate::ids::UnitHandle::from_u64(ship), 0.6, sim_world), "sinking");
 }
 
@@ -691,7 +691,7 @@ fn a_deep_water_ring_without_a_shore_needs_no_continuation() {
 fn a_reachable_destination_still_runs_the_second_cargo_trial() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::map(10, 10, 0, 1);
-    let ship = m.add(4, 4, Mock::class(EEUnitCategory::kUnitCategoryNavalTransport, 0x60, |c| c.mUnloadRange = 3.0));
+    let ship = m.add(4, 4, Mock::class(EEUnitCategory::kUnitCategoryNavalTransport, 0x60, |c| c.unload_range = 3.0));
     let cargo = soldier(&mut m, 4, 4);
     m.u(ship).cargo.push(cargo);
     let cls = m.cls(ship);

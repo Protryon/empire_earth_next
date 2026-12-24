@@ -104,4 +104,7 @@ impl Effect2DHost for Host {
     fn particle_tick(&mut self, _at: Ge3DPoint) -> EeGfxParticleTick {
         self.tick
     }
+    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
+        EeGfxModel::NULL
+    }
 }

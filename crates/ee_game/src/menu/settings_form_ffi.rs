@@ -17,22 +17,22 @@ use crate::ui_runtime::ui_objects::UiSignal;
 macro_rules! settings_fields {
     ($m:ident) => {
         $m! {
-            mouse_sensitivity mMouseSensitivity side_scroll_speed mSideScrollSpeed grab_scroll_speed mGrabScrollSpeed
-            sound_volume mSoundVolume music_volume mMusicVolume max_number_of_sounds mMaxNumberOfSounds
-            game_bit_depth mGameBitDepth game_window_height mGameWindowHeight game_window_width mGameWindowWidth
-            mip_levels_to_drop mMIPLevelsToDrop model_detail mModelDetail effect_detail mEffectDetail
-            network_adapter mNetworkAdapter screen_id mScreenID terrain_mip_levels_to_drop mTerrainMIPLevelsToDrop
-            texture_bit_depth mTextureBitDepth number_of_auto_saves mNumberOfAutoSaves
-            auto_save_in_milliseconds mAutoSaveInMilliseconds texture_resolution mTextureResolution ui_scale mUIScale
-            render_resolution mRenderResolution window_mode mWindowMode frame_rate_limit mFrameRateLimit
-            texture_filtering mTextureFiltering brightness mBrightness master_volume mMasterVolume
-            maximum_zoom_out mMaximumZoomOut zoom_enabled mZoomEnabled display_clouds mDisplayClouds
-            display_shadows mDisplayShadows display_battlefield_ambients mDisplayBattlefieldAmbients
-            trilinear_filter mTrilinearFilter full_screen mFullScreen reverb_enabled mReverbEnabled
-            wait_for_vsync mWaitForVSync ambient_sounds mAmbientSounds show_blood mShowBlood
-            music_enabled mMusicEnabled right_hand_mouse_orientation mRightHandMouseOrientation
-            unit_lighting mUnitLighting display_weather_effects mDisplayWeatherEffects anti_aliasing mAntiAliasing
-            mute_in_background mMuteInBackground
+            mouse_sensitivity mouse_sensitivity side_scroll_speed side_scroll_speed grab_scroll_speed grab_scroll_speed
+            sound_volume sound_volume music_volume music_volume max_number_of_sounds max_number_of_sounds
+            game_bit_depth game_bit_depth game_window_height game_window_height game_window_width game_window_width
+            mip_levels_to_drop mip_levels_to_drop model_detail model_detail effect_detail effect_detail
+            network_adapter network_adapter screen_id screen_id terrain_mip_levels_to_drop terrain_mip_levels_to_drop
+            texture_bit_depth texture_bit_depth number_of_auto_saves number_of_auto_saves
+            auto_save_in_milliseconds auto_save_in_milliseconds texture_resolution texture_resolution ui_scale ui_scale
+            render_resolution render_resolution window_mode window_mode frame_rate_limit frame_rate_limit
+            texture_filtering texture_filtering brightness brightness master_volume master_volume
+            maximum_zoom_out maximum_zoom_out zoom_enabled zoom_enabled display_clouds display_clouds
+            display_shadows display_shadows display_battlefield_ambients display_battlefield_ambients
+            trilinear_filter trilinear_filter full_screen full_screen reverb_enabled reverb_enabled
+            wait_for_vsync wait_for_vsync ambient_sounds ambient_sounds show_blood show_blood
+            music_enabled music_enabled right_hand_mouse_orientation right_hand_mouse_orientation
+            unit_lighting unit_lighting display_weather_effects display_weather_effects anti_aliasing anti_aliasing
+            mute_in_background mute_in_background
         }
     };
 }

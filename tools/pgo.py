@@ -4,10 +4,16 @@ Three steps: an instrumented ee-sim, which counts what runs; the training games 
 uses the counts. Rust's code and the C parts (Lua, mimalloc) are both covered. The C parts are compiled by LLVM's
 clang-cl for that: MSVC's cl can't read the profile, and leaves out the jump table of Lua's main loop.
 
-A profile fits the code it was recorded from. A function that changed since is built without its counts, so an old
-profile still works and wins less. Every release build uses the last recording (the main checkout's build/pgo, for all
-its worktrees); --pgo makes a new one, --no-pgo builds without. To compare the speed of two versions of the code, build
-both with --no-pgo or record for both: otherwise the changed functions of one of them have no counts.
+A profile fits the code it was recorded from. A release build uses the last recording (the main checkout's build/pgo,
+for all its worktrees) while the simulation's code is still the one it was recorded from (SIMULATION), and builds without
+one otherwise. --pgo makes a new one, --no-pgo always builds without. To compare the speed of two versions of the code,
+build both with --no-pgo or record for both.
+
+An old profile is not worth its trouble. A function that changed since has no counts. After a day of large changes (a
+third of ee_sim's functions) rustc 1.99 did not finish ee_sim in 50 minutes: its inliner never came to an end. Split
+into 16 code generation units it did, and the simulator was no faster than without a profile (+2.2% +-1.4 processor
+time). Those units must be asked for by a compiler flag: cargo's own setting changes the crate's symbol names, by which
+the profile knows its functions, and then it finds none of them.
 
 The training games draw nothing. A function that never ran in them is therefore left out of the profile, and is built
 as without one: with its zero counts the compiler took all drawing code for unimportant, and a drawn frame cost 7.5% more
@@ -96,6 +102,18 @@ def describe(profile):
     made = json.loads(about.read_text()) if about.is_file() else {}
     days = (time.time() - profile.stat().st_mtime) / 86400
     return f"{profile.name}, recorded {days:.0f} days ago" + (f" at {made['commit']}" if "commit" in made else "")
+
+
+# the crates that a headless game spends its time in
+SIMULATION = ["crates/" + name for name in ("ee_base", "ee_data", "ee_lua", "ee_models", "ee_sim")]
+
+
+def fits(profile):
+    """whether the profile was recorded from this checkout's simulation code"""
+    about = profile.with_suffix(".json")
+    commit = json.loads(about.read_text()).get("commit") if about.is_file() else None
+    return bool(commit) and subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", commit, "--", *SIMULATION,
+                                            "rust-toolchain.toml"], stderr=subprocess.DEVNULL).returncode == 0
 
 
 def environment(clang, rust_flag, c_flag, *more):

@@ -160,14 +160,14 @@ pub fn sm_list(
     list: ScenarioElementKind,
     sim_world: &ee_sim::World,
 ) -> Vec<usize> {
-    let Some(id) = sim_world.world_record.mScenarioManager else { return Vec::new() };
+    let Some(id) = sim_world.world_record.scenario_manager else { return Vec::new() };
     (|world: &ee_sim::World| {
         let Some(manager) = world.scenario().manager(id) else { return Vec::new() };
         manager.lists.list(list).iter().map(|id| id.to_raw() as usize).collect()
     })(sim_world)
 }
 
-/// `gWorld.mGameOptions`.
+/// `gWorld.game_options`.
 pub fn with_game_options<R>(
     f: impl FnOnce(&mut crate::app::game_options::EeAppOptionsFields) -> R,
     sim_world: &ee_sim::World,
@@ -190,7 +190,7 @@ enum Setup {
 }
 impl Setup {
     fn run(self, sim_world: &mut ee_sim::World) {
-        let Some(manager) = sim_world.world_record.mScenarioManager else { return };
+        let Some(manager) = sim_world.world_record.scenario_manager else { return };
         ({
             let world = &mut *sim_world;
             self.apply(world.scenario_mut(), manager)
@@ -227,28 +227,28 @@ impl Setup {
         ];
         for (id, (kind, action, text)) in ids.into_iter().skip(1).zip(effects) {
             let effect = store.element_mut(id).unwrap().as_effect_mut().unwrap();
-            effect.mFields.mType = kind;
+            effect.fields.kind = kind;
             if kind == MEDIA {
-                effect.mFields.mMediaAction = action;
+                effect.fields.media_action = action;
             } else {
-                effect.mFields.mObjectAction = action;
+                effect.fields.object_action = action;
             }
-            effect.mDescription.assign_bytes(b"desc only");
-            effect.mMessage.assign_bytes(b"message only");
-            effect.mNewName.assign_bytes(b"new name only");
+            effect.description.assign_bytes(b"desc only");
+            effect.message.assign_bytes(b"message only");
+            effect.new_name.assign_bytes(b"new name only");
             if kind == OBJECT {
-                effect.mNewName.assign_bytes(text.as_bytes());
+                effect.new_name.assign_bytes(text.as_bytes());
             } else if action == CHANGE_TEXT {
-                effect.mDescription.assign_bytes(text.as_bytes());
+                effect.description.assign_bytes(text.as_bytes());
             } else {
-                effect.mMessage.assign_bytes(text.as_bytes());
+                effect.message.assign_bytes(text.as_bytes());
             }
         }
         let chats = ["gg", "multi\nline", "not exported", ""];
         for (i, (id, text)) in conditions.into_iter().skip(1).zip(chats).enumerate() {
             let c = store.element_mut(id).unwrap().as_condition_mut().unwrap();
-            c.mFields.mType = if i == 2 { 2 } else { 7 };
-            c.mChatText.assign_bytes(text.as_bytes());
+            c.fields.kind = if i == 2 { 2 } else { 7 };
+            c.chat_text.assign_bytes(text.as_bytes());
         }
     }
 }
@@ -268,11 +268,11 @@ impl ScriptLists {
             return;
         }
         let t = store.element_mut(triggers[0]).unwrap().as_trigger_mut().unwrap();
-        t.mFields.mIsOn = false;
-        t.mFields.mIsLooping = true;
-        t.mFields.mConditionDuration = 7;
-        t.mName.assign_bytes(b"Report One");
-        t.mText.assign_bytes(b"A described trigger");
+        t.fields.is_on = false;
+        t.fields.is_looping = true;
+        t.fields.condition_duration = 7;
+        t.name.assign_bytes(b"Report One");
+        t.text.assign_bytes(b"A described trigger");
         let mut entries = store.trigger_entries(triggers[0]);
         entries.set_condition(0, true, 1);
         entries.set_operator(TriggerList::Conditions, 0, Join::Or);
@@ -280,17 +280,17 @@ impl ScriptLists {
         entries.set_effect(0, 4, 1);
         entries.set_operator(TriggerList::Effects, 0, Join::And);
         entries.set_effect(1, 0, effects.len() as u32 + 2);
-        let f = &mut store.element_mut(effects[1]).unwrap().as_effect_mut().unwrap().mFields;
-        f.mType = 1;
-        f.mObjectAction = 10;
-        store.element_mut(effects[2]).unwrap().as_effect_mut().unwrap().mFields.mType = 0;
-        store.element_mut(triggers[1]).unwrap().as_trigger_mut().unwrap().mFields.mIsLooping = true;
+        let f = &mut store.element_mut(effects[1]).unwrap().as_effect_mut().unwrap().fields;
+        f.kind = 1;
+        f.object_action = 10;
+        store.element_mut(effects[2]).unwrap().as_effect_mut().unwrap().fields.kind = 0;
+        store.element_mut(triggers[1]).unwrap().as_trigger_mut().unwrap().fields.is_looping = true;
         store.trigger_entries(triggers[1]).set_effect(0, 0, 2);
         if objects.len() >= 4 && areas >= 4 {
-            store.element_mut(effects[1]).unwrap().as_effect_mut().unwrap().mObjects.items.push(1);
-            store.element_mut(objects[3]).unwrap().as_object_mut().unwrap().mFields.mParent = 2;
-            store.element_mut(objects[1]).unwrap().as_object_mut().unwrap().mFields.mArea = 2;
-            store.element_mut(effects[2]).unwrap().as_effect_mut().unwrap().mFields.mTaskArea = 3;
+            store.element_mut(effects[1]).unwrap().as_effect_mut().unwrap().objects.items.push(1);
+            store.element_mut(objects[3]).unwrap().as_object_mut().unwrap().fields.parent = 2;
+            store.element_mut(objects[1]).unwrap().as_object_mut().unwrap().fields.area = 2;
+            store.element_mut(effects[2]).unwrap().as_effect_mut().unwrap().fields.task_area = 3;
         }
     }
     fn fill(self, store: &mut ScenarioStore, manager: ScenarioManagerId) {
@@ -310,29 +310,29 @@ impl ScriptLists {
         }
         for (j, &c) in conditions.iter().enumerate() {
             let j = j as u32;
-            let f = &mut store.element_mut(c).unwrap().as_condition_mut().unwrap().mFields;
-            if f.mType != 1 {
+            let f = &mut store.element_mut(c).unwrap().as_condition_mut().unwrap().fields;
+            if f.kind != 1 {
                 // kSMConditionObject
-                f.mObjectIndex = (j + 1) % no;
+                f.object_index = (j + 1) % no;
             }
-            f.mTrigger = if nt != 0 { (j + 1) % nt } else { 0 };
+            f.trigger = if nt != 0 { (j + 1) % nt } else { 0 };
         }
         for (j, &e) in effects.iter().enumerate() {
             let j = j as u32;
             let effect = store.element_mut(e).unwrap().as_effect_mut().unwrap();
-            let f = &mut effect.mFields;
-            f.mTaskArea = j % na;
-            f.mTargetArea = (j + 1) % na;
-            f.mPlaceArea = (j + 2) % na;
-            f.mLocationArea = (j + 3) % na;
-            f.mObject = j % no;
-            f.mLocationObject = (j + 1) % no;
-            f.mTaskObject = (j + 2) % no;
-            f.mPlaceObject = (j + 3) % no;
-            f.mTargetObject = (j + 4) % no;
-            f.mTrigger = if nt != 0 { (j + 1) % nt } else { 0 };
+            let f = &mut effect.fields;
+            f.task_area = j % na;
+            f.target_area = (j + 1) % na;
+            f.place_area = (j + 2) % na;
+            f.location_area = (j + 3) % na;
+            f.object = j % no;
+            f.location_object = (j + 1) % no;
+            f.task_object = (j + 2) % no;
+            f.place_object = (j + 3) % no;
+            f.target_object = (j + 4) % no;
+            f.trigger = if nt != 0 { (j + 1) % nt } else { 0 };
 
-            let items = &mut effect.mObjects.items;
+            let items = &mut effect.objects.items;
             items.clear();
             let mut o = 0;
             while o < no {
@@ -343,10 +343,10 @@ impl ScriptLists {
         }
         for (j, &o) in objects.iter().enumerate() {
             let j = j as u32;
-            let f = &mut store.element_mut(o).unwrap().as_object_mut().unwrap().mFields;
-            f.mArea = (j + 2) % na;
-            f.mParent = (j + 1) % no;
-            f.mNearObject = (j + 2) % no;
+            let f = &mut store.element_mut(o).unwrap().as_object_mut().unwrap().fields;
+            f.area = (j + 2) % na;
+            f.parent = (j + 1) % no;
+            f.near_object = (j + 2) % no;
         }
         if ne > 1 {
             store.add_pending_copy(manager, Some(effects[1]));
@@ -358,71 +358,71 @@ fn write_lists(store: &ScenarioStore, m: &ee_sim::scenario::store::ScenarioManag
     use ScenarioElementKind::*;
     let list = |kind| m.lists.list(kind).iter().map(|&id| store.element(id).expect("live element"));
     for (i, row) in list(Conditions).enumerate() {
-        let f = &row.as_condition().unwrap().mFields;
+        let f = &row.as_condition().unwrap().fields;
         out.push(format!(
             "  condition {i} {} id {} type {} object {} trigger {}",
             String::from_utf8_lossy(row.name().bytes()),
-            num(f.mID),
-            num(f.mType),
-            num(f.mObjectIndex),
-            num(f.mTrigger)
+            num(f.id),
+            num(f.kind),
+            num(f.object_index),
+            num(f.trigger)
         ));
     }
     for (i, row) in list(Effects).chain(list(Pending)).enumerate() {
         let e = row.as_effect().unwrap();
-        let f = &e.mFields;
+        let f = &e.fields;
         let mut line = format!(
             "{}{i} {} id {} areas {} {} {} {} objects {} {} {} {} {} trigger {} list",
             if i < m.lists.list(Effects).len() { "  effect " } else { "  pending " },
-            String::from_utf8_lossy(e.mName.bytes()),
-            num(f.mID),
-            num(f.mTaskArea),
-            num(f.mTargetArea),
-            num(f.mPlaceArea),
-            num(f.mLocationArea),
-            num(f.mObject),
-            num(f.mLocationObject),
-            num(f.mTaskObject),
-            num(f.mPlaceObject),
-            num(f.mTargetObject),
-            num(f.mTrigger)
+            String::from_utf8_lossy(e.name.bytes()),
+            num(f.id),
+            num(f.task_area),
+            num(f.target_area),
+            num(f.place_area),
+            num(f.location_area),
+            num(f.object),
+            num(f.location_object),
+            num(f.task_object),
+            num(f.place_object),
+            num(f.target_object),
+            num(f.trigger)
         );
-        for &o in &e.mObjects.items {
+        for &o in &e.objects.items {
             line += &format!(" {}", num(o));
         }
         out.push(line);
     }
     for (i, row) in list(Objects).enumerate() {
-        let f = &row.as_object().unwrap().mFields;
+        let f = &row.as_object().unwrap().fields;
         out.push(format!(
             "  object {i} {} id {} area {} parent {} near {}",
             String::from_utf8_lossy(row.name().bytes()),
-            num(f.mL64),
-            num(f.mArea),
-            num(f.mParent),
-            num(f.mNearObject)
+            num(f.l64),
+            num(f.area),
+            num(f.parent),
+            num(f.near_object)
         ));
     }
     for (i, row) in list(Areas).enumerate() {
         out.push(format!(
             "  area {i} {} id {}",
             String::from_utf8_lossy(row.name().bytes()),
-            num(row.as_area().unwrap().mFields.mID)
+            num(row.as_area().unwrap().fields.id)
         ));
     }
     let mut line = "  timed".to_string();
     for entry in &m.timed.entries {
-        line += &format!(" {}@{}", num(entry.mEffectIndex), num(entry.mTime));
+        line += &format!(" {}@{}", num(entry.effect_index), num(entry.time));
     }
     out.push(line);
     let f = &m.fields;
     out.push(format!(
         "  next {} {} {} {} {}",
-        num(f.mNextTriggerID),
-        num(f.mNextConditionID),
-        num(f.mNextEffectID),
-        num(f.mNextObjectID),
-        num(f.mNextAreaID)
+        num(f.next_trigger_id),
+        num(f.next_condition_id),
+        num(f.next_effect_id),
+        num(f.next_object_id),
+        num(f.next_area_id)
     ));
 }
 
@@ -439,22 +439,22 @@ pub fn scenario_list_state(
         let lists = ee_sim::scenario::store::ScenarioLists::current(world);
         for i in 0..lists.list(ScenarioElementKind::Triggers).len() {
             let trigger = lists.trigger(i).expect("live trigger");
-            let name = trigger.mName.bytes_vec();
-            let mut s = format!("  trigger {i} {} id {} c", String::from_utf8_lossy(&name), num(trigger.mFields.mID));
-            for k in 0..trigger.mConditions.items.len() {
+            let name = trigger.name.bytes_vec();
+            let mut s = format!("  trigger {i} {} id {} c", String::from_utf8_lossy(&name), num(trigger.fields.id));
+            for k in 0..trigger.conditions.items.len() {
                 let c = lists.trigger_condition(i, k).expect("live condition entry");
-                s += &format!(" {}", num(c.mValue));
+                s += &format!(" {}", num(c.value));
             }
             s += " e";
-            for k in 0..trigger.mEffects.items.len() {
+            for k in 0..trigger.effects.items.len() {
                 let e = lists.trigger_effect(i, k).expect("live effect entry");
-                s += &format!(" {}", num(e.mEffectIndex));
+                s += &format!(" {}", num(e.effect_index));
             }
             out.push(s);
         }
         let manager = world
             .scenario()
-            .manager(world.world_record.mScenarioManager.expect("live manager id"))
+            .manager(world.world_record.scenario_manager.expect("live manager id"))
             .expect("live manager");
         write_lists(world.scenario(), manager, out);
     });
@@ -472,12 +472,12 @@ pub fn scenario_list_state(
     for debug in 0..2 {
         let names = {
             let world = &mut *sim_world;
-            let id = world.world_record.mScenarioManager.expect("live manager id");
+            let id = world.world_record.scenario_manager.expect("live manager id");
             let store = world.scenario_mut();
             let old =
-                std::mem::replace(&mut store.manager_mut(id).expect("live manager").fields.mShowDebugIDs, debug != 0);
+                std::mem::replace(&mut store.manager_mut(id).expect("live manager").fields.show_debug_ids, debug != 0);
             let names = ee_sim::scenario::lists::NameList::ALL.map(|which| x::sm_names(store, id, which));
-            store.manager_mut(id).unwrap().fields.mShowDebugIDs = old;
+            store.manager_mut(id).unwrap().fields.show_debug_ids = old;
             names
         };
         for (k, list) in names.iter().enumerate() {
@@ -510,7 +510,7 @@ pub fn text_elements(owner: &'static crate::sim_world::WorldCell, out: &mut Vec<
     for e in sm_list(owner, ScenarioElementKind::Effects, sim_world) {
         out.push(format!(
             "  effect {} {} |{}|{}|{}|",
-            num(fields(owner, e, sim_world).effect().unwrap().mID),
+            num(fields(owner, e, sim_world).effect().unwrap().id),
             ht(owner, O::EffectName, e, 0, sim_world),
             ht(owner, O::EffectDescription, e, 0, sim_world),
             ht(owner, O::EffectMessage, e, 0, sim_world),
@@ -520,7 +520,7 @@ pub fn text_elements(owner: &'static crate::sim_world::WorldCell, out: &mut Vec<
     for c in sm_list(owner, ScenarioElementKind::Conditions, sim_world) {
         out.push(format!(
             "  condition {} {} |{}|",
-            num(fields(owner, c, sim_world).condition().unwrap().mID),
+            num(fields(owner, c, sim_world).condition().unwrap().id),
             ht(owner, O::ConditionName, c, 0, sim_world),
             ht(owner, O::ConditionChatText, c, 0, sim_world)
         ));
@@ -684,8 +684,8 @@ pub fn area_digest(owner: &'static crate::sim_world::WorldCell, out: &mut Vec<St
         let area_rect = ScenarioElementId::from_raw(a as u64)
             .and_then(|id| Fields::read(owner, id, sim_world)?.area())
             .map(|area| {
-                let r = area.mRect;
-                [r.mLeft, r.mTop, r.mRight, r.mBottom]
+                let r = area.rect;
+                [r.left, r.top, r.right, r.bottom]
             })
             .unwrap_or_default();
         out.push(format!(
@@ -1542,7 +1542,7 @@ pub fn players_digest(
     out: &mut Vec<String>,
     sim_world: &mut ee_sim::World,
 ) {
-    let n = sim_world.rts_record.mNumPlayers;
+    let n = sim_world.rts_record.num_players;
     for p in 0..n {
         let Some(player) = crate::tech_tree::objects::published_player(p as i64, sim_world) else {
             out.push(format!("  player {p} none"));
@@ -1551,7 +1551,7 @@ pub fn players_digest(
         let q = player.raw();
         let (cur_epoch, start_epoch, end_epoch) = crate::tech_tree::objects::with_tree(
             crate::tech_tree::objects::player_tree(player, sim_world),
-            |t| (t.mCurrentEpoch, t.mStartEpoch, t.mEndEpoch),
+            |t| (t.current_epoch, t.start_epoch, t.end_epoch),
             sim_world,
         );
         let caps: Vec<String> =
@@ -1562,7 +1562,7 @@ pub fn players_digest(
             let world = &*sim_world;
             ee_sim::units::player::with_player_in(world, player, |player| {
                 let civ = &player.civilization;
-                (civ.mPurchasedUpgrades.mCount, civ.mAvailablePoints, player.saved.mSharedLOS)
+                (civ.purchased_upgrades.count, civ.available_points, player.saved.shared_los)
             })
         })
         .unwrap_or_default();
@@ -1586,23 +1586,23 @@ pub fn players_digest(
                 h(owner, O::OptionsPlayerB36, 0, &[p as i64 - 1], sim_world)
             );
         }
-        let c = crate::gamecpp::records::with_player(q, |p| p.objects.mComputerPlayer, sim_world);
+        let c = crate::gamecpp::records::with_player(q, |p| p.objects.computer_player, sim_world);
         if c.is_some() {
             let f = gc::records::with_player(c, |p| p.computer().expect("computer player").fields.clone(), sim_world);
             let flags: String = [
-                f.mActive,
-                f.mIsCheating,
-                f.mCanAttack,
-                f.mCanDefend,
-                f.mCanBuild,
-                f.mCanExplore,
-                f.mIgnoreOthers,
-                f.mCanGather,
+                f.active,
+                f.is_cheating,
+                f.can_attack,
+                f.can_defend,
+                f.can_build,
+                f.can_explore,
+                f.ignore_others,
+                f.can_gather,
             ]
             .iter()
             .map(|&k| (k as i64).to_string())
             .collect();
-            line += &format!(" ai={flags} citizens={}", format_g(f.mCitizenPercentage as f64));
+            line += &format!(" ai={flags} citizens={}", format_g(f.citizen_percentage as f64));
         }
         out.push(line);
     }
@@ -1613,19 +1613,19 @@ pub fn players_digest(
             out.push(format!(
                 "  world max={} population={} wonders={} victory={} teams={} cheats={} improvements={} carbon={} \
              options={},{},{},{},{}",
-                w.mMaxPlayers,
-                rts.mPopulationLimit,
-                w.mNumberOfWondersToWin as i32,
-                w.mVictoryEnabled as i64,
-                w.mTeamsLocked as i64,
-                w.mCheatsEnabled as i64,
-                w.mUnitImprovementsAllowed as i64,
-                w.mUsingCarbon as i64,
-                o.mUnitLimit as i32,
-                o.mWondersForVictory as i32,
-                o.mVictory as i64,
-                o.mLockTeams as i64,
-                o.mCheatCodes as i64
+                w.max_players,
+                rts.population_limit,
+                w.number_of_wonders_to_win as i32,
+                w.victory_enabled as i64,
+                w.teams_locked as i64,
+                w.cheats_enabled as i64,
+                w.unit_improvements_allowed as i64,
+                w.using_carbon as i64,
+                o.unit_limit as i32,
+                o.wonders_for_victory as i32,
+                o.victory as i64,
+                o.lock_teams as i64,
+                o.cheat_codes as i64
             ));
         },
         sim_world,
@@ -1633,7 +1633,7 @@ pub fn players_digest(
 }
 
 /// The editor's load thread drained: every message posted to it so far handled, as
-/// EEDataPreLoading::WaitForMessageQueue (its 0x40a sets mMessageQueueDone); the digests that read what it loads
+/// EEDataPreLoading::WaitForMessageQueue (its 0x40a sets message_queue_done); the digests that read what it loads
 /// (epochs, tech trees, the load text) run after it, so they do not depend on its timing.
 pub fn sync_load_thread() {
     x::sync_load_thread();
@@ -1770,7 +1770,7 @@ pub fn form_state(out: &mut Vec<String>, sim_world: &ee_sim::World) {
             units += "null";
         } else {
             units += &(gc::unit_id(u, sim_world) as u32).to_string();
-            units += if crate::gamecpp::records::with_unit(u, |rec| rec.rts.mIsEditorSelected, sim_world) {
+            units += if crate::gamecpp::records::with_unit(u, |rec| rec.rts.is_editor_selected, sim_world) {
                 ""
             } else {
                 "!"
@@ -1851,33 +1851,33 @@ pub fn trigger_digest(_owner: &'static crate::sim_world::WorldCell, out: &mut Ve
             return;
         };
         let mut conditions = String::new();
-        for i in 0..trigger.mConditions.items.len() {
+        for i in 0..trigger.conditions.items.len() {
             let c = lists.trigger_condition(index, i).expect("live condition entry");
             conditions += &format!(
                 "{}{}{}/{}",
                 if i == 0 { "" } else { "," },
-                if c.mIsNot { "!" } else { "" },
-                c.mValue,
-                c.mOperator.code()
+                if c.is_not { "!" } else { "" },
+                c.value,
+                c.operator.code()
             );
         }
         let mut effects = String::new();
-        for i in 0..trigger.mEffects.items.len() {
+        for i in 0..trigger.effects.items.len() {
             let e = lists.trigger_effect(index, i).expect("live effect entry");
             effects +=
-                &format!("{}{}:{}/{}", if i == 0 { "" } else { "," }, e.mDelay, e.mEffectIndex, e.mOperator.code());
+                &format!("{}{}:{}/{}", if i == 0 { "" } else { "," }, e.delay, e.effect_index, e.operator.code());
         }
-        let name = String::from_utf8_lossy(&trigger.mName.bytes_vec()).into_owned();
-        let text = String::from_utf8_lossy(&trigger.mText.bytes_vec()).into_owned();
-        let f = &trigger.mFields;
+        let name = String::from_utf8_lossy(&trigger.name.bytes_vec()).into_owned();
+        let text = String::from_utf8_lossy(&trigger.text.bytes_vec()).into_owned();
+        let f = &trigger.fields;
         out.push(format!(
             "  trigger '{}' text='{}' on={} duration={} looping={} cinematic={} conditions={conditions} effects={effects}",
             name,
             text,
-            f.mIsOn as i32,
-            f.mConditionDuration,
-            f.mIsLooping as i32,
-            f.mIsInCinematic as i32
+            f.is_on as i32,
+            f.condition_duration,
+            f.is_looping as i32,
+            f.is_in_cinematic as i32
         ));
     })(sim_world);
 }
@@ -1905,31 +1905,31 @@ pub fn object_digest(
             "  object '{}' map={} units={} count={},{} dynamic={} owner={} family={} class={} parent={} \
              checks={},{},{},{},{},{} area={} near={},{} attribute={},{},{},{} visible={} state={} selected={}",
             name,
-            f.mIsSelectOnMap as i32,
+            f.is_select_on_map as i32,
             units.join(","),
-            f.mMinCount,
-            f.mMaxCount,
-            f.mIsDynamic as i32,
-            f.mOwner,
-            f.mFamily,
-            f.mClass,
-            f.mParent,
-            f.mInAreaCheck,
-            f.mNearCheck,
-            f.mHasAttributeCheck,
-            f.mVisibleByCheck,
-            f.mHasStateCheck,
-            f.mSelectedByCheck,
-            f.mArea,
-            f.mNearMode,
-            f.mNearObject,
-            f.mAttribute,
-            f.mAttributeMin,
-            f.mAttributeMax,
-            f.mIsAttributePercent as i32,
-            f.mVisibleByPlayer,
-            f.mState,
-            f.mSelectedByPlayer
+            f.min_count,
+            f.max_count,
+            f.is_dynamic as i32,
+            f.owner,
+            f.family,
+            f.class,
+            f.parent,
+            f.in_area_check,
+            f.near_check,
+            f.has_attribute_check,
+            f.visible_by_check,
+            f.has_state_check,
+            f.selected_by_check,
+            f.area,
+            f.near_mode,
+            f.near_object,
+            f.attribute,
+            f.attribute_min,
+            f.attribute_max,
+            f.is_attribute_percent as i32,
+            f.visible_by_player,
+            f.state,
+            f.selected_by_player
         ));
     }
 }
@@ -1937,30 +1937,30 @@ pub fn object_digest(
 /// The condition has trailing alignment padding. Emit only the sixteen numeric fields and six flags.
 fn condition_numbers(f: &EeScenarioConditionFields) -> String {
     let words = [
-        f.mType,
-        f.mOperator,
-        f.mDifficulty,
-        f.mDiplomacy,
-        f.mAttribute,
-        f.mOtherAttribute,
-        f.mTechnology as u32,
-        f.mAmount,
-        f.mObjectIndex,
-        f.mPlayer,
-        f.mOtherPlayer,
-        f.mMinTime,
-        f.mMaxTime,
-        f.mHour,
-        f.mTrigger,
-        f.mID,
+        f.kind,
+        f.operator,
+        f.difficulty,
+        f.diplomacy,
+        f.attribute,
+        f.other_attribute,
+        f.technology as u32,
+        f.amount,
+        f.object_index,
+        f.player,
+        f.other_player,
+        f.min_time,
+        f.max_time,
+        f.hour,
+        f.trigger,
+        f.id,
     ];
     let flags = [
-        f.mIsTriggerOn,
-        f.mHasTriggerFired,
-        f.mUsesDifficulty,
-        f.mUsesElapsedTime,
-        f.mUsesHour,
-        f.mUsesPlayerAttribute,
+        f.is_trigger_on,
+        f.has_trigger_fired,
+        f.uses_difficulty,
+        f.uses_elapsed_time,
+        f.uses_hour,
+        f.uses_player_attribute,
     ];
     let mut text = word_list(&words);
     text.push_str(" b");
@@ -1973,60 +1973,60 @@ fn condition_numbers(f: &EeScenarioConditionFields) -> String {
 /// The effect digest includes twelve flags, packed four per little-endian word.
 fn effect_numbers(f: &EeScenarioEffectFields) -> String {
     let [flags0, flags1, flags2] = [
-        [f.mIsOn, f.mUsesTargetArea, f.mIsAttack, f.mUsesFavorites],
-        [f.mIsAddTarget, f.mB18D, f.mIsClearText, f.mUsesLocationArea],
-        [f.mUsesPercent, f.mIsAddTechnology, f.mUsesPlaceArea, f.mB193],
+        [f.is_on, f.uses_target_area, f.is_attack, f.uses_favorites],
+        [f.is_add_target, f.b18d, f.is_clear_text, f.uses_location_area],
+        [f.uses_percent, f.is_add_technology, f.uses_place_area, f.b193],
     ]
     .map(|group| u32::from_le_bytes(group.map(u8::from)));
     word_list(&[
-        f.mPlayerAttribute,
-        f.mDiplomacy,
-        f.mULD0,
-        f.mMessagePlayer,
-        f.mNewOwner,
-        f.mPlayer,
-        f.mDiplomacyPlayer,
-        f.mAIAction,
-        f.mAIAttribute,
-        f.mAIToggle,
-        f.mMediaAction,
-        f.mULF4,
-        f.mPlayerAction,
-        f.mTriggerState,
-        f.mType,
-        f.mObjectAction,
-        f.mAttributeMode,
-        f.mTechnology as u32,
-        f.mFloatValue.to_bits(),
-        f.mIntValue1 as u32,
-        f.mIntValue2 as u32,
-        f.mAttributePlayer as u32,
-        f.mTargetArea,
-        f.mTargetObject,
-        f.mPlacedEffect,
-        f.mPlaceArea,
-        f.mPlaceObject,
-        f.mDaylightHour,
-        f.mCycleTime,
-        f.mGameAction,
-        f.mDuration,
-        f.mTextObject,
-        f.mAttribute,
-        f.mAttributeAmount,
-        f.mAttributeUnitType,
-        f.mAttributeUnit,
-        f.mObject,
-        f.mStance,
-        f.mTaskAction,
-        f.mTaskArea,
-        f.mTaskObject,
-        f.mCivPoints,
-        f.mPlayerAttributeMode,
-        f.mPlayerAttributeAmount,
-        f.mLocationArea,
-        f.mLocationObject,
-        f.mTrigger,
-        f.mID,
+        f.player_attribute,
+        f.diplomacy,
+        f.uld0,
+        f.message_player,
+        f.new_owner,
+        f.player,
+        f.diplomacy_player,
+        f.ai_action,
+        f.ai_attribute,
+        f.ai_toggle,
+        f.media_action,
+        f.ulf4,
+        f.player_action,
+        f.trigger_state,
+        f.kind,
+        f.object_action,
+        f.attribute_mode,
+        f.technology as u32,
+        f.float_value.to_bits(),
+        f.int_value1 as u32,
+        f.int_value2 as u32,
+        f.attribute_player as u32,
+        f.target_area,
+        f.target_object,
+        f.placed_effect,
+        f.place_area,
+        f.place_object,
+        f.daylight_hour,
+        f.cycle_time,
+        f.game_action,
+        f.duration,
+        f.text_object,
+        f.attribute,
+        f.attribute_amount,
+        f.attribute_unit_type,
+        f.attribute_unit,
+        f.object,
+        f.stance,
+        f.task_action,
+        f.task_area,
+        f.task_object,
+        f.civ_points,
+        f.player_attribute_mode,
+        f.player_attribute_amount,
+        f.location_area,
+        f.location_object,
+        f.trigger,
+        f.id,
         flags0,
         flags1,
         flags2,
@@ -2116,13 +2116,13 @@ mod tests {
         let m = store.manager(manager).unwrap();
         let first = m.lists.list(Triggers)[0];
         let trigger = store.element(first).unwrap().as_trigger().unwrap();
-        assert_eq!(trigger.mName.bytes(), b"Report One");
-        assert_eq!(store.cond_entry(trigger.mConditions.items[1]).unwrap().mValue, 7);
+        assert_eq!(trigger.name.bytes(), b"Report One");
+        assert_eq!(store.cond_entry(trigger.conditions.items[1]).unwrap().value, 7);
         let source = store.element(m.lists.list(Effects)[1]).unwrap().as_effect().unwrap();
-        assert_eq!(source.mDescription.bytes(), "Briefing ü\nsecond line".as_bytes());
-        assert_eq!(source.mObjects.items, [1, 3, 1]);
+        assert_eq!(source.description.bytes(), "Briefing ü\nsecond line".as_bytes());
+        assert_eq!(source.objects.items, [1, 3, 1]);
         let pending = store.element(m.lists.list(Pending)[0]).unwrap().as_effect().unwrap();
-        assert_eq!(pending.mObjects.items, [1, 3]);
+        assert_eq!(pending.objects.items, [1, 3]);
         let mut out = Vec::new();
         write_lists(&store, m, &mut out);
         assert!(out.iter().any(|line| line.starts_with("  pending 4 ") && line.ends_with(" list 1 3")));
@@ -2132,21 +2132,21 @@ mod tests {
     #[test]
     fn scenario_numbers_preserve_signed_words_float_bits_and_flag_packing() {
         let c = EeScenarioConditionFields {
-            mTechnology: -1,
-            mID: 42,
-            mIsTriggerOn: true,
-            mUsesPlayerAttribute: true,
+            technology: -1,
+            id: 42,
+            is_trigger_on: true,
+            uses_player_attribute: true,
             ..Default::default()
         };
         assert_eq!(condition_numbers(&c), " 0 0 0 0 0 0 ffffffff 0 0 0 0 0 0 0 0 2a b100001");
         let e = EeScenarioEffectFields {
-            mFloatValue: -0.0,
-            mIntValue1: -2,
-            mID: 42,
-            mIsOn: true,
-            mUsesFavorites: true,
-            mB18D: true,
-            mB193: true,
+            float_value: -0.0,
+            int_value1: -2,
+            id: 42,
+            is_on: true,
+            uses_favorites: true,
+            b18d: true,
+            b193: true,
             ..Default::default()
         };
         let text = effect_numbers(&e);

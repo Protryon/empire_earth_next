@@ -26,7 +26,7 @@ impl From<WorldView<'_>> for VictoryInput {
         Self {
             enabled: view.victory_enabled(),
             cinematic: view.in_cinematic(),
-            scenario: view.game_options().get().mIsScenarioGame,
+            scenario: view.game_options().get().is_scenario_game,
             num_players: view.num_players() as u32,
             local: PlayerId::from_index(view.current_player_index() as usize),
             wonders: view.wonders_to_win() as u32,
@@ -73,17 +73,17 @@ impl Resignation {
             num_players: 0,
             local: None,
             wonders: 0,
-            time_ms: world.saved_physics().mGameTime as u32,
+            time_ms: world.saved_physics().game_time as u32,
         });
         Self::begin(world, sender, input)
     }
 
     pub(crate) fn begin(world: &mut World, sender: PlayerHandle, input: VictoryInput) -> Option<Self> {
         let source = world.player_by_handle(sender)?;
-        if source.rts.mObserverMode {
+        if source.rts.observer_mode {
             return None;
         }
-        let slot = source.rts.mPlayerID;
+        let slot = source.rts.player_id;
         let occupant = player(world, slot)?.key();
         let departed = input.departure(slot, LOST).record(world, occupant, slot).then_some((slot, occupant));
         Some(Self { sender, local: input.local(slot), departed })
@@ -122,7 +122,7 @@ impl Migration {
         if let Some(loss) = GameResult::prepare_for(world, handle, LOST, input.local(seat)) {
             loss.store(world);
         }
-        world.player_by_handle_mut(handle).expect("departed player").rts.mSlot = self.slot;
+        world.player_by_handle_mut(handle).expect("departed player").rts.slot = self.slot;
     }
 
     /// Ordinary transfers and dropped observers only change the slot.
@@ -133,7 +133,7 @@ impl Migration {
             return Some(SeatResult::Dropped(self.seat));
         }
         let handle = occupant.key();
-        world.player_by_handle_mut(handle)?.rts.mSlot = self.slot;
+        world.player_by_handle_mut(handle)?.rts.slot = self.slot;
         None
     }
 }
@@ -164,7 +164,7 @@ impl SeatResult {
         }
         if let Some(seat) = drop_seat {
             let handle = player(world, seat.into())?.key();
-            world.player_by_handle_mut(handle)?.rts.mSlot = u8::MAX;
+            world.player_by_handle_mut(handle)?.rts.slot = u8::MAX;
         }
         None
     }
@@ -197,7 +197,7 @@ impl OfflineVictory {
             num_players: world.players().last().map_or(0, |(id, _)| u32::from(id.raw()) + 1),
             local: self.local,
             wonders: self.wonders,
-            time_ms: world.saved_physics().mGameTime as u32,
+            time_ms: world.saved_physics().game_time as u32,
         }
     }
 
@@ -237,7 +237,7 @@ fn can_train(world: &World, p: PlayerView<'_>) -> bool {
     let Some(node) = p
         .player()
         .objects
-        .mTechnologies
+        .technologies
         .and_then(|tree| world.tech().tree_get(tree, crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32))
     else {
         return true;
@@ -295,7 +295,7 @@ pub fn wonder_countdowns(world: &World, needed: u32, time_ms: u32) -> Vec<(usize
     if needed == 0 {
         return Vec::new();
     }
-    let limit = world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldWonderVictoryTime as u32).mLongValue;
+    let limit = world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldWonderVictoryTime as u32).long_value;
     teams_ffi::snapshot_with_wonders(world, needed)
         .standings
         .into_iter()
@@ -331,7 +331,7 @@ impl BeforeScenario {
 }
 
 fn scenario_result(world: &World, manager: ScenarioManagerId) -> i32 {
-    world.scenario().manager(manager).expect("live scenario manager").fields.mGameResult
+    world.scenario().manager(manager).expect("live scenario manager").fields.game_result
 }
 
 #[derive(Clone, Copy)]
@@ -406,10 +406,10 @@ impl VictoryCheck {
 
     fn defeated(&self, world: &World, p: PlayerView<'_>) -> bool {
         self.input.enabled
-            && (p.player().saved.mEndOfGameCount <= 0
+            && (p.player().saved.end_of_game_count <= 0
                 || (world.data.rules.game_options.defeat_without_recovery
                     && !self.input.scenario
-                    && p.player().saved.mGameResult == 0
+                    && p.player().saved.game_result == 0
                     && !can_recover(world, p)))
     }
 
@@ -485,7 +485,7 @@ impl VictoryCheck {
                 Phase::Count { slot, active } => {
                     if let Some(p) = player(world, slot) {
                         self.human |= active && p.player().is_human();
-                        if p.player().saved.mGameResult == 1 {
+                        if p.player().saved.game_result == 1 {
                             self.result = 2;
                         }
                     }
@@ -524,7 +524,7 @@ impl VictoryCheck {
                     self.phase = if let Some(manager) = self.manager {
                         // The departure callbacks may have replaced the published manager.
                         let manager = crate::scenario::entry::current_manager_in(world).unwrap_or(manager);
-                        world.scenario_mut().manager_mut(manager).expect("live scenario manager").fields.mGameResult =
+                        world.scenario_mut().manager_mut(manager).expect("live scenario manager").fields.game_result =
                             self.result;
                         Phase::BeginEnd
                     } else {
@@ -562,7 +562,7 @@ impl VictoryCheck {
             // Only the team and fallback passes preserve an already decided seat.
             // Explicit scenario endings process every remaining active player.
             if matches!(self.phase, Phase::Winners | Phase::Remaining(_))
-                && player(world, slot).is_none_or(|p| p.player().saved.mGameResult != 0)
+                && player(world, slot).is_none_or(|p| p.player().saved.game_result != 0)
             {
                 continue;
             }

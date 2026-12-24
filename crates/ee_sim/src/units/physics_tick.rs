@@ -59,7 +59,7 @@ impl crate::World {
         let showing_dialog = input
             .manager
             .and_then(|id| self.scenario().manager(id))
-            .map(|manager| manager.fields.mShowingDialog.is_some());
+            .map(|manager| manager.fields.showing_dialog.is_some());
         self.update_physics(|saved| {
             if !saved.autosave_due(input.interval_ms, input.threshold_ms.get()) || input.cinematic {
                 return false;
@@ -67,7 +67,7 @@ impl crate::World {
             if showing_dialog.expect("live scenario manager") {
                 return false;
             }
-            saved.mAutoSaveClock = 0;
+            saved.auto_save_clock = 0;
             true
         })
     }
@@ -85,66 +85,66 @@ impl EeUnitsPhysicsSaved {
     /// The two wall-time samples can straddle a counter wrap.
     fn reset_match(&mut self, start: i32, previous: i32) {
         *self = Self {
-            mTickStartTime: start,
-            mPreviousTickStartTime: previous,
-            mAutoSaveClock: self.mAutoSaveClock,
-            mCivTimerRuns: true,
-            mResourceTimerPending: true,
+            tick_start_time: start,
+            previous_tick_start_time: previous,
+            auto_save_clock: self.auto_save_clock,
+            civ_timer_runs: true,
+            resource_timer_pending: true,
             ..Default::default()
         };
     }
 
     pub(super) fn restart_timer(&mut self, now: i32) {
-        self.mTickStartTime = now;
-        self.mPreviousTickStartTime = now;
+        self.tick_start_time = now;
+        self.previous_tick_start_time = now;
     }
 
     fn autosave_due(&mut self, interval: u32, threshold: u32) -> bool {
-        self.mAutoSaveClock = self.mAutoSaveClock.wrapping_add(interval as i32);
-        self.mAutoSaveClock as u32 > threshold
+        self.auto_save_clock = self.auto_save_clock.wrapping_add(interval as i32);
+        self.auto_save_clock as u32 > threshold
     }
 
     pub(super) fn configure_rate(&mut self, ticks_per_second: u32, speed: f32) {
-        self.mTicksPerGameSecond = ticks_per_second as f32 / speed;
-        self.mTickSeconds = 1.0 / self.mTicksPerGameSecond;
-        self.mTickTime = self.mTickSeconds * 1000.0;
-        self.mTickTimeMs = lrintf(self.mTickTime);
+        self.ticks_per_game_second = ticks_per_second as f32 / speed;
+        self.tick_seconds = 1.0 / self.ticks_per_game_second;
+        self.tick_time = self.tick_seconds * 1000.0;
+        self.tick_time_ms = lrintf(self.tick_time);
     }
 
     /// Legacy saves divide the base frequency by the current game speed.
     /// Recover it from this record before applying a new cinematic speed.
     pub fn restored_tick_rate(&self, previous_speed: f32) -> u32 {
-        (self.mTicksPerGameSecond * previous_speed).round() as u32
+        (self.ticks_per_game_second * previous_speed).round() as u32
     }
 
     fn start_tick(&mut self) -> Option<TickStart> {
-        if self.mTicksToProcess == 0 {
+        if self.ticks_to_process == 0 {
             return None;
         }
-        self.mGameClock += self.mTickTime;
-        self.mGameTime = self.mGameClock as i32;
-        Some(TickStart { clock_ms: self.mGameClock, game_over: self.mGameOver })
+        self.game_clock += self.tick_time;
+        self.game_time = self.game_clock as i32;
+        Some(TickStart { clock_ms: self.game_clock, game_over: self.game_over })
     }
 
     fn consume_tick(&mut self, start_ms: u32, draw: i32) {
-        self.mTickRandom = draw;
-        self.mPreviousTickStartTime = self.mTickStartTime;
-        self.mTickStartTime = start_ms as i32;
-        self.mTicksToProcess = self.mTicksToProcess.wrapping_sub(1);
+        self.tick_random = draw;
+        self.previous_tick_start_time = self.tick_start_time;
+        self.tick_start_time = start_ms as i32;
+        self.ticks_to_process = self.ticks_to_process.wrapping_sub(1);
     }
 
     fn finish_tick(&mut self, end_ms: u32) -> bool {
-        let start = self.mTickStartTime as u32;
-        let gap = start.wrapping_sub(self.mPreviousTickStartTime as u32);
+        let start = self.tick_start_time as u32;
+        let gap = start.wrapping_sub(self.previous_tick_start_time as u32);
         accumulate(
-            &mut self.mTickWorkSum,
-            &mut self.mTickWorkCount,
-            &mut self.mAveragePhysicsUpdateTime,
+            &mut self.tick_work_sum,
+            &mut self.tick_work_count,
+            &mut self.average_physics_update_time,
             end_ms.wrapping_sub(start),
         );
-        accumulate(&mut self.mTickGapSum, &mut self.mTickGapCount, &mut self.mAverageTimeBetweenPhysicsTicks, gap);
-        self.mNumTicksDone = self.mNumTicksDone.wrapping_add(1);
-        std::mem::take(&mut self.mGameStarted)
+        accumulate(&mut self.tick_gap_sum, &mut self.tick_gap_count, &mut self.average_time_between_physics_ticks, gap);
+        self.num_ticks_done = self.num_ticks_done.wrapping_add(1);
+        std::mem::take(&mut self.game_started)
     }
 }
 
@@ -160,28 +160,28 @@ fn accumulate(sum: &mut u32, count: &mut u32, average: &mut i32, elapsed: u32) {
 
 impl EeUnitsPhysicsSaved {
     pub fn advance_daylight(&mut self, current: f32) -> Option<f32> {
-        if !self.mTimeOfDayRuns {
+        if !self.time_of_day_runs {
             return None;
         }
-        self.mTimeOfDayStep += self.mTickSeconds * 0.0016666667;
-        if self.mTimeOfDayStep >= 0.0 {
-            let next = self.mTimeOfDayStep + current;
-            self.mTimeOfDayStep = 0.0;
+        self.time_of_day_step += self.tick_seconds * 0.0016666667;
+        if self.time_of_day_step >= 0.0 {
+            let next = self.time_of_day_step + current;
+            self.time_of_day_step = 0.0;
             return Some(if next >= 1.0 { 0.0 } else { next });
         }
         None
     }
 
     pub fn advance_wind(&self, previous_yaw: f32, draw: f32) -> (f32, GeVector) {
-        wind(previous_yaw, self.mTickTime, draw)
+        wind(previous_yaw, self.tick_time, draw)
     }
 
     /// Commit daylight and retain only the timing needed across the wind draw.
     pub(super) fn prepare_weather(&mut self, current: f32, deadline: Option<u32>) -> WeatherSample {
         let daylight = self.advance_daylight(current);
-        let now = self.mGameTime as u32;
+        let now = self.game_time as u32;
         let environment_ms = deadline.is_some_and(|due| due <= now).then_some(now);
-        WeatherSample { daylight, environment_ms, elapsed: self.mTickTime }
+        WeatherSample { daylight, environment_ms, elapsed: self.tick_time }
     }
 }
 
@@ -220,24 +220,24 @@ pub struct CivTimer {
 impl EeUnitsPhysicsSaved {
     pub(super) fn civilization(&mut self, server: bool, can_buy: bool, needs_choice: bool) -> CivTimer {
         let mut result = CivTimer::default();
-        if !self.mCivTimerRuns {
+        if !self.civ_timer_runs {
             return result;
         }
-        result.blink = can_buy && needs_choice && (!server || self.mTickWorkCount == 0);
+        result.blink = can_buy && needs_choice && (!server || self.tick_work_count == 0);
         if !server || !can_buy {
-            self.mCivTimerRuns = false;
+            self.civ_timer_runs = false;
             return result;
         }
         // Preserve strict cutoffs and priority after a load that skipped a warning.
-        let now = self.mGameTime as u32;
+        let now = self.game_time as u32;
         result.notice = if now > 300_000 {
-            self.mCivTimerRuns = false;
+            self.civ_timer_runs = false;
             Some(CivNotice::Expired)
-        } else if now > 270_000 && !self.mCivTimerSecondWarning {
-            self.mCivTimerSecondWarning = true;
+        } else if now > 270_000 && !self.civ_timer_second_warning {
+            self.civ_timer_second_warning = true;
             Some(CivNotice::Warning)
-        } else if now > 240_000 && !self.mCivTimerFirstWarning {
-            self.mCivTimerFirstWarning = true;
+        } else if now > 240_000 && !self.civ_timer_first_warning {
+            self.civ_timer_first_warning = true;
             Some(CivNotice::Warning)
         } else {
             None
@@ -246,26 +246,26 @@ impl EeUnitsPhysicsSaved {
     }
 
     pub(super) fn resource_timer_due(&mut self, delay_seconds: i32) -> bool {
-        let due = self.mResourceTimerPending && delay_seconds.wrapping_mul(1000) as f32 <= self.mGameClock;
+        let due = self.resource_timer_pending && delay_seconds.wrapping_mul(1000) as f32 <= self.game_clock;
         if due {
-            self.mResourceTimerPending = false;
+            self.resource_timer_pending = false;
         }
         due
     }
 
     pub fn area_check_due(&mut self) -> bool {
-        advance_interval(&mut self.mAreaEffectsClock, self.mTickTime, PhysicsTick::AREA_PERIOD_MS)
+        advance_interval(&mut self.area_effects_clock, self.tick_time, PhysicsTick::AREA_PERIOD_MS)
     }
 
     pub fn shift_check_due(&mut self) -> bool {
-        advance_interval(&mut self.mShiftModeClock, self.mTickTime, 4000.0)
+        advance_interval(&mut self.shift_mode_clock, self.tick_time, 4000.0)
     }
 
     pub(super) fn player_tick(&self) -> super::player_tick::PlayerTick {
         super::player_tick::PlayerTick {
-            game_time: self.mGameTime as u32,
-            tick_ms: self.mTickTimeMs,
-            elapsed: self.mTickTime,
+            game_time: self.game_time as u32,
+            tick_ms: self.tick_time_ms,
+            elapsed: self.tick_time,
         }
     }
 }
@@ -341,7 +341,7 @@ impl crate::World {
 
 #[test]
 fn civilization_thresholds_are_strict_and_expiry_is_final() {
-    let mut clock = EeUnitsPhysicsSaved { mCivTimerRuns: true, ..Default::default() };
+    let mut clock = EeUnitsPhysicsSaved { civ_timer_runs: true, ..Default::default() };
     for (time, notice) in [
         (240000, None),
         (240001, Some(CivNotice::Warning)),
@@ -351,13 +351,13 @@ fn civilization_thresholds_are_strict_and_expiry_is_final() {
         (300001, Some(CivNotice::Expired)),
         (300002, None),
     ] {
-        clock.mGameTime = time;
+        clock.game_time = time;
         assert_eq!(clock.civilization(true, true, true).notice, notice);
     }
-    clock.mCivTimerRuns = true;
-    clock.mTickWorkCount = 8;
+    clock.civ_timer_runs = true;
+    clock.tick_work_count = 8;
     assert_eq!(clock.civilization(false, true, true), CivTimer { blink: true, notice: None });
-    assert!(!clock.mCivTimerRuns);
+    assert!(!clock.civ_timer_runs);
 }
 
 #[cfg(test)]
@@ -367,12 +367,12 @@ mod tests {
     #[test]
     fn physics_reset_preserves_only_autosave_and_uses_both_clock_samples() {
         let saved = EeUnitsPhysicsSaved {
-            mGameClock: 2001.125,
-            mTicksToProcess: 3,
-            mGameOver: true,
-            mGameStarted: true,
-            mAutoSaveClock: 55,
-            mTickRandom: 99,
+            game_clock: 2001.125,
+            ticks_to_process: 3,
+            game_over: true,
+            game_started: true,
+            auto_save_clock: 55,
+            tick_random: 99,
             ..Default::default()
         };
         let mut world = crate::World::new();
@@ -384,11 +384,11 @@ mod tests {
         assert_eq!(
             world.saved_physics(),
             EeUnitsPhysicsSaved {
-                mTickStartTime: i32::MAX,
-                mPreviousTickStartTime: i32::MIN,
-                mAutoSaveClock: 55,
-                mCivTimerRuns: true,
-                mResourceTimerPending: true,
+                tick_start_time: i32::MAX,
+                previous_tick_start_time: i32::MIN,
+                auto_save_clock: 55,
+                civ_timer_runs: true,
+                resource_timer_pending: true,
                 ..Default::default()
             }
         );
@@ -396,15 +396,15 @@ mod tests {
 
     #[test]
     fn resume_preserves_pending_start_and_deferred_autosave() {
-        let mut saved = EeUnitsPhysicsSaved { mGameStarted: true, mAutoSaveClock: 900, ..Default::default() };
+        let mut saved = EeUnitsPhysicsSaved { game_started: true, auto_save_clock: 900, ..Default::default() };
         saved.restart_timer(-1);
-        assert_eq!((saved.mTickStartTime, saved.mPreviousTickStartTime), (-1, -1));
+        assert_eq!((saved.tick_start_time, saved.previous_tick_start_time), (-1, -1));
         assert!(saved.finish_tick(0));
         assert!(!saved.finish_tick(1));
         assert!(!saved.autosave_due(100, 1000));
         assert!(saved.autosave_due(1, 1000));
         assert!(saved.autosave_due(1, 1000));
-        saved.mAutoSaveClock = i32::MAX;
+        saved.auto_save_clock = i32::MAX;
         assert!(saved.autosave_due(1, i32::MAX as u32));
         assert!(!saved.autosave_due(1 << 31, 1000));
     }
@@ -415,19 +415,19 @@ mod tests {
         let mut replacement = crate::World::new();
         let receiver = world.shared.clone();
         for debt in [0, 3] {
-            let tick = world.saved_physics().mCurrentTick;
+            let tick = world.saved_physics().current_tick;
             world.admit_live_batch(debt);
             // A timer callback changes the multiplier and may replace the session.
             world.set_physics_rate(16, 0.5);
             replacement.admit_timer_rate(&receiver, 16, 1.5);
             assert_eq!(replacement.saved_physics(), Default::default());
-            assert_eq!(world.saved_physics().mTicksPerGameSecond, 32.);
+            assert_eq!(world.saved_physics().ticks_per_game_second, 32.);
             world.admit_timer_rate(&receiver, 16, 1.5);
             let saved = world.saved_physics();
-            assert_eq!(saved.mTicksPerGameSecond, 16.0 / 1.5);
-            assert_eq!(saved.mTickTime, 93.75);
-            assert_eq!(saved.mTicksToProcess, u32::from(debt));
-            assert_eq!(saved.mCurrentTick, tick.wrapping_add(u32::from(debt)));
+            assert_eq!(saved.ticks_per_game_second, 16.0 / 1.5);
+            assert_eq!(saved.tick_time, 93.75);
+            assert_eq!(saved.ticks_to_process, u32::from(debt));
+            assert_eq!(saved.current_tick, tick.wrapping_add(u32::from(debt)));
             assert_eq!(world.standalone_speed(), None);
         }
     }
@@ -452,9 +452,9 @@ mod tests {
         let session = world.shared.clone();
         world.set_physics_rate(2, 1.0);
         world.install_legacy_physics(EeUnitsPhysicsSaved {
-            mTicksToProcess: 1,
-            mAreaEffectsClock: 4100.,
-            mShiftModeClock: 3500.,
+            ticks_to_process: 1,
+            area_effects_clock: 4100.,
+            shift_mode_clock: 3500.,
             ..world.saved_physics()
         });
         let clocks = Arc::strong_count(&session.clock);
@@ -469,18 +469,18 @@ mod tests {
         assert_eq!((player.game_time, player.tick_ms, player.elapsed), (500, 500, 500.));
         world.finish_physics_tick(16);
         let saved = world.saved_physics();
-        assert_eq!(saved.mAreaEffectsClock, 2600.);
-        assert_eq!(saved.mShiftModeClock, 0.);
-        assert_eq!(saved.mNumTicksDone, 1);
-        assert_eq!(other.saved_physics().mNumTicksDone, 0);
+        assert_eq!(saved.area_effects_clock, 2600.);
+        assert_eq!(saved.shift_mode_clock, 0.);
+        assert_eq!(saved.num_ticks_done, 1);
+        assert_eq!(other.saved_physics().num_ticks_done, 0);
         assert_eq!(other.gameplay_seed(), untouched);
     }
 
     #[test]
     fn resource_timer_uses_the_current_clock_once_at_the_deadline() {
-        let mut saved = EeUnitsPhysicsSaved { mResourceTimerPending: true, mGameClock: 999.5, ..Default::default() };
+        let mut saved = EeUnitsPhysicsSaved { resource_timer_pending: true, game_clock: 999.5, ..Default::default() };
         assert!(!saved.resource_timer_due(1));
-        saved.mGameClock = 1000.;
+        saved.game_clock = 1000.;
         assert!(saved.resource_timer_due(1));
         assert!(!saved.resource_timer_due(1));
     }
@@ -496,10 +496,10 @@ mod tests {
         world.admit_live_batch(1);
         assert!(PhysicsTick::begin(&mut world, 91).is_none());
         let saved = world.physics_snapshot(None);
-        assert!(saved.mGameOver);
-        assert_eq!(saved.mGameClock, 62.5);
-        assert_eq!(saved.mGameTime, 62);
-        assert_eq!(saved.mTicksToProcess, 0);
+        assert!(saved.game_over);
+        assert_eq!(saved.game_clock, 62.5);
+        assert_eq!(saved.game_time, 62);
+        assert_eq!(saved.ticks_to_process, 0);
         let mut expected = ee_base::random::LcgRandom::default();
         expected.generate();
         assert_eq!(world.gameplay_seed(), expected.seed);
@@ -518,12 +518,12 @@ mod tests {
             world.observe_draws(|_, world| {
                 assert_eq!(world.published_game_ms(), Some(62));
                 let mut saved = world.physics_snapshot(None);
-                assert_eq!(saved.mTicksToProcess, 1);
-                saved.mTicksToProcess = 4;
-                saved.mTickStartTime = 12;
-                saved.mGameOver = true;
-                saved.mTimeOfDayRuns = true;
-                saved.mTimeOfDayStep = 0.125;
+                assert_eq!(saved.ticks_to_process, 1);
+                saved.ticks_to_process = 4;
+                saved.tick_start_time = 12;
+                saved.game_over = true;
+                saved.time_of_day_runs = true;
+                saved.time_of_day_step = 0.125;
                 world.install_legacy_physics(saved);
             });
         });
@@ -532,17 +532,17 @@ mod tests {
         let tick = store.update(|world| world.consume_physics_tick(start, 14, draw)).unwrap();
         assert_eq!(tick.clock_ms, 62.5);
         let after_start = store.inspect(|world| world.saved_physics());
-        assert_eq!(after_start.mTicksToProcess, 3);
-        assert_eq!(after_start.mPreviousTickStartTime, 12);
-        assert_eq!(after_start.mTickStartTime, 14);
-        assert!(after_start.mGameOver);
+        assert_eq!(after_start.ticks_to_process, 3);
+        assert_eq!(after_start.previous_tick_start_time, 12);
+        assert_eq!(after_start.tick_start_time, 14);
+        assert!(after_start.game_over);
 
         store.update(|world| {
             world.observe_draws(|_, world| {
                 let mut saved = world.physics_snapshot(None);
-                assert_eq!(saved.mTimeOfDayStep, 0.);
-                saved.mGameTime = 900;
-                saved.mTimeOfDayStep = -0.25;
+                assert_eq!(saved.time_of_day_step, 0.);
+                saved.game_time = 900;
+                saved.time_of_day_step = -0.25;
                 world.install_legacy_physics(saved);
                 world.set_physics_rate(2, 1.);
             });
@@ -562,7 +562,7 @@ mod tests {
         let yaw = ((expected.generate() * 2.0 - 1.0) * 62.5) * 0.005;
         assert_eq!(weather.yaw.to_bits(), yaw.to_bits());
         assert_eq!(store.inspect(|world| world.gameplay_seed()), expected.seed);
-        assert_eq!(store.inspect(|world| world.saved_physics()).mTimeOfDayStep, -0.25);
+        assert_eq!(store.inspect(|world| world.saved_physics()).time_of_day_step, -0.25);
         let player = store.inspect(|world| world.saved_physics()).player_tick();
         assert_eq!((player.game_time, player.tick_ms), (900, 500));
         store.update(|world| world.finish_physics_tick(15));
@@ -572,17 +572,17 @@ mod tests {
     fn clock_wrap_and_average_thresholds_are_independent() {
         let mut world = crate::World::new();
         world.install_legacy_physics(EeUnitsPhysicsSaved {
-            mPreviousTickStartTime: -1010,
-            mTickStartTime: -10,
-            mTickWorkSum: 979,
-            mTickWorkCount: 1,
-            mNumTicksDone: u32::MAX,
+            previous_tick_start_time: -1010,
+            tick_start_time: -10,
+            tick_work_sum: 979,
+            tick_work_count: 1,
+            num_ticks_done: u32::MAX,
             ..Default::default()
         });
         world.finish_physics_tick(11);
         let s = world.physics_snapshot(None);
-        assert_eq!((s.mTickWorkSum, s.mTickWorkCount, s.mAveragePhysicsUpdateTime), (0, 0, 500));
-        assert_eq!((s.mTickGapSum, s.mTickGapCount, s.mAverageTimeBetweenPhysicsTicks), (0, 0, 1000));
-        assert_eq!(s.mNumTicksDone, 0);
+        assert_eq!((s.tick_work_sum, s.tick_work_count, s.average_physics_update_time), (0, 0, 500));
+        assert_eq!((s.tick_gap_sum, s.tick_gap_count, s.average_time_between_physics_ticks), (0, 0, 1000));
+        assert_eq!(s.num_ticks_done, 0);
     }
 }

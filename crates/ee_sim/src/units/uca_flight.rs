@@ -385,13 +385,13 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         self.map_records(
             |world| {
                 let actor = rec::unit_in(world, unit);
-                let stats = actor.and_then(|u| world.upgrade(u.unit.mStats));
+                let stats = actor.and_then(|u| world.upgrade(u.unit.stats));
                 AttackProfile {
-                    range: stats.map_or(0., |s| s.fields.mRange),
-                    area: stats.map_or(0., |s| s.fields.mAreaEffect),
+                    range: stats.map_or(0., |s| s.fields.range),
+                    area: stats.map_or(0., |s| s.fields.area_effect),
                     moving: rec::unit_and_class_in(world, enemy)
                         .is_some_and(|(u, c)| FlightTarget::read(world, u, c).moving()),
-                    ammunition: actor.map_or(0, |u| u.complex.mAmmunition),
+                    ammunition: actor.map_or(0, |u| u.complex.ammunition),
                 }
             },
             sim_world,
@@ -448,11 +448,11 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         use crate::units::pm;
         self.records.records(
             |world| {
-                let model = world.unit_classes().by_handle(class).and_then(|c| c.links.mPhysicsModel);
+                let model = world.unit_classes().by_handle(class).and_then(|c| c.links.physics_model);
                 let Some((u, c)) = rec::unit_and_class_in(world, unit) else { return };
-                let max = world.upgrade(u.unit.mStats).map_or(0., |s| s.fields.mMaxAngularVelocity);
+                let max = world.upgrade(u.unit.stats).map_or(0., |s| s.fields.max_angular_velocity);
                 let edit =
-                    death_spin(u.complex.mAngularVelocity, model, animal, max, pm::MotionSample::read(world, u, c));
+                    death_spin(u.complex.angular_velocity, model, animal, max, pm::MotionSample::read(world, u, c));
                 edit.apply_in(world, unit);
             },
             sim_world,

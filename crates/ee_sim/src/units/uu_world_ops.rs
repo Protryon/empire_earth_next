@@ -2,16 +2,13 @@
 
 use crate::ids::{PlayerHandle, SavedUnitId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 /// the UUTL notes' third values (the C++'s UUEvent)
 const EVENT_BUILD_TARGET: i32 = 1;
 const EVENT_RESTART: i32 = 2;
-/// `kUnitTypePathPoint`
-const TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
 /// a gate's rise
 const GATE_RISE_Z: f32 = 1.2;
-/// `kUnitTypeWallSpace`
-const TYPE_WALL_SPACE: i32 = ee_data::known::unit::B_WALL_SPACE;
 
 /// Read-only unit data for one uninterrupted part of an operation.
 /// Calls that may change the world are unavailable until this borrow ends.
@@ -111,7 +108,7 @@ pub fn restart_idle<H: UuOps + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_
 
 /// The resource check is last and only runs on removable ambient units.
 pub(super) fn ambient_resource(r: &mut (impl Records + ?Sized), unit: Option<UnitHandle>) -> Option<bool> {
-    if !r.is_ambient(unit) || r.class_type(unit) == TYPE_PATH_POINT || !r.deletable(unit) {
+    if !r.is_ambient(unit) || r.class_type(unit) == known::unit::PATHPOINT || !r.deletable(unit) {
         return None;
     }
     Some(r.resource_amount(unit) != 0)
@@ -142,7 +139,7 @@ pub fn editor_transport_takes(r: &mut impl Records, player: Option<PlayerHandle>
 }
 
 pub(super) fn needs_energy_wall(r: &mut dyn Records, unit: Option<UnitHandle>, player: Option<PlayerHandle>) -> bool {
-    r.class_type(unit) == TYPE_WALL_SPACE && r.space_wall_available(player)
+    r.class_type(unit) == known::unit::B_WALL_SPACE && r.space_wall_available(player)
 }
 
 /// `EEPlanWall`'s new piece (its CreateUnit, shape, health, payment and paid flag, in the C++'s order)

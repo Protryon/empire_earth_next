@@ -8,7 +8,7 @@ const SIZE: usize = 16;
 fn fixture() -> (World, [PlayerHandle; 5]) {
     let mut w = World::new();
     let mut map = Box::new(Map::new(1.0));
-    map.rts.mSize = 16;
+    map.rts.size = 16;
     map.set_player_count(5);
     map.reserve_tiles(SIZE * SIZE);
     map.reset_grid(SIZE * SIZE);
@@ -21,9 +21,9 @@ fn fixture() -> (World, [PlayerHandle; 5]) {
     w.install_map(map);
     let players = std::array::from_fn(|id| {
         let mut p = Box::new(Player::new());
-        p.rts.mPlayerID = id as _;
-        p.saved.mSharedLOS = false;
-        p.saved.mEnemies.fill(1);
+        p.rts.player_id = id as _;
+        p.saved.shared_los = false;
+        p.saved.enemies.fill(1);
         p.lists = Some(Box::<EeUnitsPlayerLists>::default());
         let handle = w.name_player(&mut p);
         w.set_player(PlayerId::from_index(id).unwrap(), p);
@@ -98,7 +98,7 @@ fn shared_sight_reaches_the_allies_that_share_it_in_reverse_order() {
     let tile = tile_at(&w, None, [4, 4]);
     w.player_by_handle_mut(p[1]).unwrap().lists.as_deref_mut().unwrap().allies.extend(&p[2..]);
     for i in [1, 2, 4] {
-        w.player_by_handle_mut(p[i]).unwrap().saved.mSharedLOS = true;
+        w.player_by_handle_mut(p[i]).unwrap().saved.shared_los = true;
     }
     let change = |on, shared| Change::player(on, shared, Some(p[1]), Some(tile), [4, 4]);
     assert_eq!(apply(&mut w, change(true, true)), [p[1], p[4], p[2]]);
@@ -115,7 +115,7 @@ fn ally_walk_samples_count_after_owner_and_rereads_handles_after_each_callback()
     let (mut w, p) = fixture();
     let tile = tile_at(&w, None, [1, 1]);
     for &player in &p[1..] {
-        w.player_by_handle_mut(player).unwrap().saved.mSharedLOS = true;
+        w.player_by_handle_mut(player).unwrap().saved.shared_los = true;
     }
     let mut change = Change::player(true, true, Some(p[1]), Some(tile), [1, 1]);
     assert_eq!(change.advance(&mut w, None), Some((tile.unwrap(), Some(p[1]))));
@@ -139,8 +139,8 @@ fn a_circle_shows_its_tiles_to_the_current_player_only() {
     assert!(!shows(&w, Some(p[1]), Some(p[2])));
     for (a, b) in [(1, 2), (2, 1)] {
         let saved = &mut w.player_by_handle_mut(p[a]).unwrap().saved;
-        saved.mEnemies[b] = 0;
-        saved.mSharedLOS = true;
+        saved.enemies[b] = 0;
+        saved.shared_los = true;
     }
     assert!(shows(&w, Some(p[1]), Some(p[2])));
 }
@@ -194,8 +194,8 @@ fn staged_owner_visibility_keeps_exploration_distinct_from_raw_tile_counts() {
     use crate::units::player::PlayerQuery;
     let mut w = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.));
-    map.rts.mSize = 1;
-    map.rts.mU19561C = 2;
+    map.rts.size = 1;
+    map.rts.u19561c = 2;
     w.name_map(&mut map);
     map.reserve_tiles(1);
     map.reset_grid(1);
@@ -208,11 +208,11 @@ fn staged_owner_visibility_keeps_exploration_distinct_from_raw_tile_counts() {
     w.install_map(map);
     let id = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.mPlayerID = 1;
+    player.rts.player_id = 1;
     let player = w.register_unplaced_player(player);
     w.stage_player(id, player);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mPlayer = Some(id);
+    unit.rts.player = Some(id);
     let (_, unit) = w.units_mut().insert(unit, true);
     assert!(query.for_owner(&w, unit));
     assert!(!query.for_owner(&w, None::<crate::ids::UnitHandle>));
@@ -220,7 +220,7 @@ fn staged_owner_visibility_keeps_exploration_distinct_from_raw_tile_counts() {
     assert!(!sees_tile_in(&w, Some(player), [0, 0], true));
     assert!(sees_tile_in(&w, None, [0, 0], false));
     assert!(!sees_tile_in(&w, None, [0, 0], true));
-    w.player_by_handle_mut(player).unwrap().rts.mSeesAll = true;
+    w.player_by_handle_mut(player).unwrap().rts.sees_all = true;
     assert!(sees_tile_in(&w, Some(player), [0, 0], true));
     assert!(!sees_tile_in(&w, Some(player), [0, 0], false));
     assert!(!sees_tile_in(&w, Some(player), [-1, 0], true));
@@ -236,12 +236,12 @@ fn a_published_map_cannot_write_visibility_to_a_different_active_grid() {
     let (mut w, p) = fixture();
     let mut header = FakeWorld::default();
     let published = w.map().unwrap().key().unwrap();
-    header.rts.mMap = Some(published);
+    header.rts.map = Some(published);
     let header = Some(header.publish_in(&mut w));
     let tile_in = |w: &crate::World| tile_at(w, header.map(|header| header.of(w)), [1, 1]);
     let tile = tile_in(&w);
     let mut other = Box::new(Map::new(1.0));
-    other.rts.mSize = 2;
+    other.rts.size = 2;
     other.set_player_count(2);
     other.reserve_tiles(1);
     other.reset_grid(4);
@@ -265,16 +265,16 @@ fn a_sweep_keeps_its_initial_viewer_until_the_next_pass() {
     use crate::world::view_tests::FakeWorld;
     let (mut world, players) = fixture();
     let mut header = FakeWorld::default();
-    header.fields.mCurrentPlayer = 1;
-    header.rts.mNumPlayers = 3;
-    header.rts.mPlayers[1] = Some(players[1]);
+    header.fields.current_player = 1;
+    header.rts.num_players = 3;
+    header.rts.players[1] = Some(players[1]);
     let header = Some(header.publish_in(&mut world));
     let mut sweep = SweepView::new(Some(players[2]));
     assert!(!sweep.visible(&world, header));
     for (a, b) in [(1, 2), (2, 1)] {
         let saved = &mut world.player_by_handle_mut(players[a]).unwrap().saved;
-        saved.mEnemies[b] = 0;
-        saved.mSharedLOS = true;
+        saved.enemies[b] = 0;
+        saved.shared_los = true;
     }
     assert!(!sweep.visible(&world, header));
     assert!(SweepView::new(Some(players[2])).visible(&world, header));

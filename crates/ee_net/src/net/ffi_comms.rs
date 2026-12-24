@@ -4,20 +4,18 @@
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeNetCommsField {
-    /// mLastTickReceived (a `long`: -2 before the connection, -1 "none"; its 32 bits)
+    /// last_tick_received (a `long`: -2 before the connection, -1 "none"; its 32 bits)
     LastTickReceived = 0,
-    /// mPlayerNumber
+    /// player_number
     PlayerNumber = 1,
     /// mNumberOfCTsProcessedInPhysics
     CtsProcessed = 2,
-    /// mAveragePhysicsUpdateTime
+    /// average_physics_update_time
     AveragePhysicsUpdateTime = 3,
-    /// mAverageTimeBetweenPhysicsTicks
-    AverageTimeBetweenPhysicsTicks = 4,
     /// mNumHumanPlayers (a byte)
-    NumHumanPlayers = 5,
+    NumHumanPlayers = 4,
     /// mIsGamePaused
-    IsGamePaused = 6,
+    IsGamePaused = 5,
     /// mIsMultiplayerSession
-    IsMultiplayerSession = 7,
+    IsMultiplayerSession = 6,
 }

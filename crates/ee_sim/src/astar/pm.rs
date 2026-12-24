@@ -2038,7 +2038,7 @@ impl RequestRecord {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePathSavedMachine {
     pub tile: [i32; 2],
-    /// `mType`, `mRevs`, `mNumRuns`, `mSteps`, `mMapWidth`, `mMapHeight`, the storage's `mWidth`, `mHeight`
+    /// `kind`, `mRevs`, `mNumRuns`, `mSteps`, `mMapWidth`, `mMapHeight`, the storage's `mWidth`, `height`
     pub fields: [i32; 8],
     pub check_corners: bool,
     pub found: bool,
@@ -2071,7 +2071,7 @@ pub struct EePathSavedLists {
 pub struct SavedSearch {
     pub unit: u32,
     pub tile: [i32; 2],
-    /// `mPasses`, `mL04`, `mL20`, `mL24`, `mL28`, `mL2C`
+    /// `mPasses`, `mL04`, `l20`, `l24`, `l28`, `l2c`
     pub node: [i32; 6],
     pub m: EePathSavedMachine,
     pub lists: EePathSavedLists,
@@ -2172,10 +2172,10 @@ pub const EE_PATH_MODIFIER_STORM_SNOW: i32 = 10;
 /// A graph search's machine, goal and modifier as the saved game holds them (save 0.278).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EePathSavedGraph {
-    /// `mTile`'s x, y, `mType`, `mRevs`, `mNumRuns`, `mSteps`, `mSector`, `mNodeCount`, `mCount`
+    /// `tile`'s x, y, `kind`, `mRevs`, `mNumRuns`, `mSteps`, `mSector`, `mNodeCount`, `count`
     pub machine: [i32; 9],
     pub found: bool,
-    /// start x, y, goal x, y, `mPoint38`, `mPoint40`, `mPlayerID`, `mRevLimit`, `mMaxRevs`, `mGoalSector`,
+    /// start x, y, goal x, y, `mPoint38`, `mPoint40`, `player_id`, `mRevLimit`, `mMaxRevs`, `mGoalSector`,
     /// `mStartSector`, `mL70`, the goal unit's id (-1 none), the from and to sub sectors (-1 none)
     pub goal: [i32; 17],
     /// `mSearchFailed`, `mB31`, `mAcceptNearest`, `mB33`, `mB34`, `mTookNearest`
@@ -2206,7 +2206,7 @@ pub struct SavedGraph {
     /// -1 none
     pub unit: i32,
     pub request: Option<RequestRecord>,
-    /// `mL04`, tile x, y, `mL20`, `mL24`, `mL28`, `mL2C`, `mPasses`, `mL34`
+    /// `mL04`, tile x, y, `l20`, `l24`, `l28`, `l2c`, `mPasses`, `mL34`
     pub node: [i32; 9],
     pub g: EePathSavedGraph,
     pub storage: Vec<u8>,
@@ -2807,7 +2807,7 @@ pub fn install_standalone(
     mut terrain: super::cm::EeAStarCmRecord,
 ) -> Arc<super::cm::EeAStarCmRecord> {
     assert!(world.path_manager.is_none(), "path manager already installed");
-    let size = world.map().expect("standalone paths require an installed map").rts.mSize as u32;
+    let size = world.map().expect("standalone paths require an installed map").rts.size as u32;
     assert_eq!((terrain.width, terrain.height), (size, size));
     terrain.tables_mut().recording = Some(world.shared.recording.clone());
     let terrain = Arc::new(terrain);
@@ -3784,7 +3784,7 @@ impl QueueOp {
                 if world
                     .units()
                     .get_by_handle(unit)
-                    .is_some_and(|u| u.rts.mUnitID == crate::units::store::EE_UNIT_ID_UNLISTED) =>
+                    .is_some_and(|u| u.rts.unit_id == crate::units::store::EE_UNIT_ID_UNLISTED) =>
             {
                 Self::NoWork
             }
@@ -4033,7 +4033,7 @@ pub(crate) fn restore_pending(
     drop(run_call(
         owner,
         |world| {
-            let unit = world.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID);
+            let unit = world.units().get_by_handle(unit).map_or(0, |u| u.rts.unit_id);
             Some((PathCall::AddPending { unit, tile }, ()))
         },
         sim_world,

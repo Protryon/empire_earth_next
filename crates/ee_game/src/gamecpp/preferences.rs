@@ -51,7 +51,7 @@ pub fn member(id: u32) -> Member {
     }
 }
 
-/// `gGamePreferences.mSettings.mScenarioAI`: the AI id a scenario's computer players play when the scenario names
+/// `gGamePreferences.settings.scenario_ai`: the AI id a scenario's computer players play when the scenario names
 /// none (`ai.scenario_engine`; empty: the classic).
 pub fn scenario_ai() -> Vec<u8> {
     get_text(gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_SCENARIO_AI, false)
@@ -227,7 +227,7 @@ pub(crate) fn resolution_texture_pack(resolution: i32) -> ee_render::renderer::t
 
 /// The texture pack the settings' resolution asks for: every load's.
 pub(crate) fn settings_texture_pack() -> ee_render::renderer::texture_files::TexturePack {
-    resolution_texture_pack(gobj::with_settings(|live| live.mTextureResolution))
+    resolution_texture_pack(gobj::with_settings(|live| live.texture_resolution))
 }
 
 /// A `textures\<name>` picture read outside the texture library (the mouse pointer, the mini map's flare): the pack's
@@ -246,12 +246,12 @@ pub(crate) fn pack_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
 /// `EEApplyPortSettings`: the port's settings to the camera, the renderer and the mixer.
 pub(crate) fn apply_port(graphics: &ee_render::renderer::system::Graphics) {
     let s = gobj::settings_snapshot();
-    graphics.media().camera.set_max_zoom(s.mMaximumZoomOut as f32 / 100.0f32);
-    sys::render_percent(graphics, s.mRenderResolution as _);
-    sys::frame_limit(graphics, s.mFrameRateLimit);
-    sys::brightness(graphics, s.mBrightness as f32 / 100.0f32);
+    graphics.media().camera.set_max_zoom(s.maximum_zoom_out as f32 / 100.0f32);
+    sys::render_percent(graphics, s.render_resolution as _);
+    sys::frame_limit(graphics, s.frame_rate_limit);
+    sys::brightness(graphics, s.brightness as f32 / 100.0f32);
     sys::render_stats(graphics);
-    sys::master_volume(s.mMasterVolume as f32 / 100.0f32);
+    sys::master_volume(s.master_volume as f32 / 100.0f32);
     sys::output_device(&settings::audio_device_name(&s));
 }
 
@@ -264,9 +264,9 @@ pub(crate) fn publish_settings(
     effects: Option<&ee_sim::world::graphic_effects::GraphicEffects>,
 ) {
     if let Some(effects) = effects {
-        effects.set_detail(settings.mEffectDetail as u32);
+        effects.set_detail(settings.effect_detail as u32);
     }
-    MUTE_IN_BACKGROUND.store(settings.mMuteInBackground, Ordering::Relaxed);
+    MUTE_IN_BACKGROUND.store(settings.mute_in_background, Ordering::Relaxed);
 }
 
 pub(crate) fn mute_in_background() -> bool {
@@ -292,7 +292,7 @@ pub fn load_g_prefs(
         (*loaded, rewrite)
     });
     publish_settings(&loaded, Some(effects));
-    let changed = rewrite.then_some(loaded.mTextureResolution);
+    let changed = rewrite.then_some(loaded.texture_resolution);
     if let Some(resolution) = changed {
         ee_base::plat_core::config::set_int(b"graphics", b"texture_resolution", resolution as i32);
     }
@@ -312,7 +312,7 @@ pub fn load_g_prefs(
         narrow::upper(m);
     }
     apply_port(&owner.graphics());
-    log_texture_resolution(gobj::with_settings(|live| live.mTextureResolution));
+    log_texture_resolution(gobj::with_settings(|live| live.texture_resolution));
     read_settings(epochs, true);
     0
 }
@@ -330,7 +330,7 @@ pub fn save_g_prefs() -> i32 {
 
 /// Keep a new random-map game's options (load type 0) as the last ones, then save.
 pub fn set_last_lobby_options(sim_world: &ee_sim::World) {
-    if gobj::with_lobby_options(&sim_world.shared, |options| options.fields_mut().mLoadType) == 0 {
+    if gobj::with_lobby_options(&sim_world.shared, |options| options.fields_mut().load_type) == 0 {
         let last = gobj::settings_addr() + gobj::SET_OPTIONS;
         super::options::assign(
             super::records::user_interface().owner,

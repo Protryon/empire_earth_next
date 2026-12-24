@@ -1,0 +1,27 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -144,6 +144,6 @@
+ -- Keep some wood for buildings and food for new workers. A building order can spend the surplus
+ -- between choosing a mining upgrade and finding a free producer for it.
+-local function mining_surplus(view, cost)
+-    return view.stock.food >= (cost.food or 0) + 150 and view.stock.wood >= (cost.wood or 0) + 100
++local function mining_surplus(stock, cost)
++    return stock ~= nil and stock.food >= (cost.food or 0) + 150 and stock.wood >= (cost.wood or 0) + 100
+ end
+
+@@ -165,6 +165,7 @@
+             return false
+         end
++        -- Earlier commands may already have spent some of the opening balance.
+         local mining = M.state(memory).mining_request
+-        if mining and mining[id] and not mining_surplus(view, t.cost) then return false end
++        if mining and mining[id] and not mining_surplus(ai.stock(), t.cost) then return false end
+     end
+     local U_ = U()
+@@ -231,5 +232,5 @@
+         local resource = t and MINING[t.name]
+         local n = resource and #lists[resource] or 0
+-        if n >= 8 and n > workers and not t.researched and t.producible and mining_surplus(view, t.cost)
++        if n >= 8 and n > workers and not t.researched and t.producible and mining_surplus(view.stock, t.cost)
+             and U_.can_afford(view, memory, t.cost, 1, nil) then
+             for _, p in ipairs(t.producers) do

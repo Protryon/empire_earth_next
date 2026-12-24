@@ -7,11 +7,11 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 /// `EEE3DParticleEmitter`'s state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Emitter {
-    /// `mVelocity` (saved)
+    /// `velocity` (saved)
     pub velocity: Ge3DPoint,
     /// `mTagPoint`: the unit's tag point it follows (saved)
     pub tag_point: u32,
-    /// `mTime`: ms running (saved)
+    /// `time`: ms running (saved)
     pub time: f32,
     /// `mEmitTime`: ms to the next burst (saved)
     pub emit_time: f32,
@@ -36,8 +36,8 @@ pub struct EmitterUnit {
     pub transformation: GeTransformation,
 }
 
-/// What the emitter's burst reads: the graphic effect's `mIntParam3` (particles a burst), `mEmitPositionSpread`,
-/// `mIsEmitFlat`, `GetParam1()`..`GetParam6()` (pitch, yaw and speed: centre and spread), `mIntParam1`/`mIntParam2`
+/// What the emitter's burst reads: the graphic effect's `int_param3` (particles a burst), `emit_position_spread`,
+/// `is_emit_flat`, `GetParam1()`..`GetParam6()` (pitch, yaw and speed: centre and spread), `int_param1`/`int_param2`
 /// (the countdown's centre and spread).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EmitterBurst {

@@ -15,7 +15,7 @@ impl SplashHost for Form {
     }
     fn set_local_row(&mut self, row: u32, _: &mut ee_sim::World) {
         if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-            ui.mLocalPlayer.store(row.cast_signed(), Ordering::Release);
+            ui.local_player.store(row.cast_signed(), Ordering::Release);
         }
     }
     fn show(&mut self, control: Control, _: &mut ee_sim::World) {

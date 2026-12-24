@@ -1,0 +1,5 @@
+seed,seat,offset,sample_ms,trial,policy,ms,prefix_events,orders,from_x,from_y,to_x,to_y,total,sent,window_2,sent_dead_2,others_dead_2,all_dead_2,sent_paid_2,group_paid_2,window_10,sent_dead_10,others_dead_10,all_dead_10,sent_paid_10,group_paid_10
+1681,1,0,7470023,clearway,checkmine,6414896,37596,1,44,33,54,32,30,30,120000,8,0,11,0,0,600000,8,0,14,825,825
+1681,1,0,7470023,clearway,clearway,6414896,37596,1,44,33,54,32,30,30,120000,1,0,1,0,0,600000,12,0,43,899,899
+1681,1,5,7470023,clearway,checkmine,7430636,50089,4,44,33,59,45,63,63,39387,9,0,9,0,0,39387,9,0,9,0,0
+1681,1,5,7470023,clearway,clearway,7430636,50089,4,44,33,59,45,63,63,39387,10,0,13,0,0,39387,10,0,13,0,0

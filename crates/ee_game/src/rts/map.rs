@@ -19,10 +19,10 @@ pub fn create(m: &mut Map, width: i32, height: i32, players: u32, create_tiles: 
     let mut left_shrinking = true;
     let mut right_growing = true;
     m.configure_dimensions(width, height, players);
-    m.rts.mB195620 = true;
-    m.rts.mF1955F8 = 84.0;
-    m.rts.mF1955FC = 42.0;
-    let size = m.rts.mSize;
+    m.rts.b195620 = true;
+    m.rts.f1955f8 = 84.0;
+    m.rts.f1955fc = 42.0;
+    let size = m.rts.size;
     let count = size.wrapping_mul(size);
     m.reserve_tiles(count as usize);
     m.reset_grid(count as usize);
@@ -65,12 +65,12 @@ mod tests {
         let mut m = Map::new(1.0);
         ee_sim::World::new().name_map(&mut m);
         create(&mut m, 2, 3, 4, true);
-        assert_eq!(m.rts.mSize, 5);
-        assert_eq!((m.rts.mL195608, m.rts.mL195614, m.rts.mL195610, m.rts.mU19561C, m.rts.mL19560C), (2, 2, 3, 4, 6));
-        assert!(m.rts.mB195620);
+        assert_eq!(m.rts.size, 5);
+        assert_eq!((m.rts.l195608, m.rts.l195614, m.rts.l195610, m.rts.u19561c, m.rts.l19560c), (2, 2, 3, 4, 6));
+        assert!(m.rts.b195620);
         assert_eq!(m.grid_len(), 25);
         assert_eq!(m.tile_array_len(), 25);
-        assert_eq!(m.fields.mNextTile, 17);
+        assert_eq!(m.fields.next_tile, 17);
         let mut dense = 0;
         for y in 0..5 {
             for x in 0..5 {
@@ -87,7 +87,7 @@ mod tests {
         assert_eq!(rows, ["..##.", ".####", "#####", "####.", ".##.."]);
         // A load replaces the grid but defers filling it until tile records arrive.
         create(&mut m, 1, 1, 4, false);
-        assert_eq!(m.fields.mNextTile, 0);
+        assert_eq!(m.fields.next_tile, 0);
         assert_eq!(m.tile_array_len(), 4);
         assert!(m.tile(0, 0).is_none());
         assert_eq!(m.grid_len(), 4);

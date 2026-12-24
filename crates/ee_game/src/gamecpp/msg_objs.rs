@@ -119,7 +119,7 @@ pub fn ee_gamecpp_msg_select_units(
         msg
     });
     let first = messages.next().expect("even an empty selection has a message");
-    if action.mKind == crate::commands::game_actions::ActionKind::Lasso {
+    if action.kind == crate::commands::game_actions::ActionKind::Lasso {
         action.selection_tail.extend(messages);
     }
     first
@@ -194,7 +194,7 @@ mod tests {
         let me = PlayerId::new(2).unwrap();
         let mut world = ee_sim::World::new();
         let mut player = Box::new(ee_sim::world::Player::new());
-        (player.rts.mPlayerID, player.rts.mSlot) = (2, SLOT);
+        (player.rts.player_id, player.rts.slot) = (2, SLOT);
         world.set_player(me, player);
         world.initialize_player_groups(me);
         for &id in ids {
@@ -203,14 +203,14 @@ mod tests {
             let EeRtsUnitBucket { first, count } = world.player(me).unwrap().buckets[bucket];
             let next = first.and_then(|first| world.units().id_of_handle(first));
             let record = world.units_mut().get_mut(unit).unwrap();
-            record.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            (record.rts.mIsValid, record.unit.mComplexUnit) = (true, Some(unit));
-            (record.rts.mPlayer, record.rts.mUnitID, record.rts.mNext) = (Some(me), id as u32, next);
-            (record.unit.mHitPoints, record.complex.mIsBuilt) = (10, true);
+            record.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            (record.rts.is_valid, record.unit.complex_unit) = (true, Some(unit));
+            (record.rts.player, record.rts.unit_id, record.rts.next) = (Some(me), id as u32, next);
+            (record.unit.hit_points, record.complex.is_built) = (10, true);
             world.player_mut(me).unwrap().buckets[bucket] = EeRtsUnitBucket { first: Some(handle), count: count + 1 };
         }
-        let mut rts = EeRtsWorldFields { mNumPlayers: 3, ..Default::default() };
-        rts.mPlayers[2] = world.player_key(me);
+        let mut rts = EeRtsWorldFields { num_players: 3, ..Default::default() };
+        rts.players[2] = world.player_key(me);
         // (no player here is the local one: this is a machine that gets the orders)
         let records = PublishedWorld::standalone(rts, EeWorldFields::default(), Default::default(), Default::default());
         let _session = game_hooks::GameSession::publish(&mut world, records);
@@ -236,10 +236,10 @@ mod tests {
         store.inspect(|world| {
             let units = |group: Option<GroupId>| {
                 let units = &world.groups().get(group.unwrap()).unwrap().units;
-                units.iter().map(|&unit| world.units().get_by_handle(unit).unwrap().rts.mUnitID).collect()
+                units.iter().map(|&unit| world.units().get_by_handle(unit).unwrap().rts.unit_id).collect()
             };
             let groups = &world.player(me).unwrap().objects;
-            [units(groups.mActiveGroup), units(groups.mGroups[3])]
+            [units(groups.active_group), units(groups.groups[3])]
         })
     }
 

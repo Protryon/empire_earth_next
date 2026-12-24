@@ -137,11 +137,11 @@ fn a_units_line_for_the_computer_players_may_be_a_new_number() {
         r#"unit "Test Tank" { based_on = "s08 Imperial Battleship", mAIKind = 4000, mCounterKind2 = 4001 }"#,
     );
     let source = loaded.source(&game_data());
-    let objects = Content::new(Box::new(move |name| source(name))).compile(table("dbobjects")).ok().expect("compiles");
+    let objects = Content::new(Box::new(move |name| source(name))).compile(table("dbobjects")).expect("compiles");
     let tank = &objects[objects.len() - EE_DATA_OBJECT_RECORD..];
     let number = |at: usize| i32::from_le_bytes(tank[at..at + 4].try_into().unwrap());
-    assert_eq!(number(offset_of!(DbUnitClass, mAIKind)), 4000);
-    assert_eq!(number(offset_of!(DbUnitClass, mCounterKind2)), 4001);
+    assert_eq!(number(offset_of!(DbUnitClass, ai_kind)), 4000);
+    assert_eq!(number(offset_of!(DbUnitClass, counter_kind2)), 4001);
 }
 
 /// The epochs of the merged epochs.yaml, in order.

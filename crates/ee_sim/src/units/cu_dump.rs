@@ -9,16 +9,16 @@ use crate::units::{goal_obj, rust_goal::GoalAction, script, unit_queries::UnitQu
 /// Snapshot the fixed fields of the dump from the same world as its two text sections.
 fn dump_fill(w: &crate::World, record: &crate::world::Unit) -> crate::units::unit_bulk::EeUnitsComplexDumpIn {
     let c = &record.complex;
-    let a = c.mAngularVelocity;
-    let point = c.mProjectileStart;
+    let a = c.angular_velocity;
+    let point = c.projectile_start;
     crate::units::unit_bulk::EeUnitsComplexDumpIn {
-        player_id: record.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.rts.mPlayerID),
-        tile_x: record.rts.mTileX,
-        tile_y: record.rts.mTileY,
+        player_id: record.rts.player.and_then(|id| w.player(id)).map_or(0, |p| p.rts.player_id),
+        tile_x: record.rts.tile_x,
+        tile_y: record.rts.tile_y,
         angular_velocity: [a.yaw, a.pitch, a.roll],
-        build_queue: c.mBuildQueue.len(),
-        citizen_build_queue: c.mCitizenBuildQueue.len(),
-        collision_tile: [c.mCollisionTile.mX, c.mCollisionTile.mY],
+        build_queue: c.build_queue.len(),
+        citizen_build_queue: c.citizen_build_queue.len(),
+        collision_tile: [c.collision_tile.x, c.collision_tile.y],
         frame: record.physical_model.frame as i32,
         projectile_start: [point.x, point.y, point.z],
         location: record.physical_model.location.m,
@@ -194,11 +194,11 @@ impl UnitDump {
     }
 
     fn snapshot(w: &crate::World, record: &crate::world::Unit) -> Option<Self> {
-        if record.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if record.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
             return None;
         }
-        let class = w.class(record.unit.mUnitClass?)?;
-        let stats = w.upgrade(record.unit.mStats?)?;
+        let class = w.class(record.unit.unit_class?)?;
+        let stats = w.upgrade(record.unit.stats?)?;
         let input = dump_fill(w, record);
         let parts = std::array::from_fn(|part| {
             crate::units::unit_bulk::dump(
@@ -217,14 +217,11 @@ impl UnitDump {
             id,
             unit,
             parts,
-            goal: record.complex.mGoalState,
+            goal: record.complex.goal_state,
             action: crate::world::UnitView::from_world_id(w, id).map_or(0, |u| u.command_type()),
-            group_action: record
-                .complex
-                .mActiveGroup
-                .map(|group| w.groups().get(group).map_or(0, |g| g.fields.mAction)),
-            affecting: record.complex.mAffectingAreaEffects.items().to_vec(),
-            generated: record.complex.mAreaEffects.items().to_vec(),
+            group_action: record.complex.active_group.map(|group| w.groups().get(group).map_or(0, |g| g.fields.action)),
+            affecting: record.complex.affecting_area_effects.items().to_vec(),
+            generated: record.complex.area_effects.items().to_vec(),
         })
     }
     /// Call after releasing the world borrow that produced this snapshot, resolving live queues in `owner`.
@@ -309,12 +306,12 @@ impl Description {
         Some(Self {
             base: crate::units::eu_describe::DescribeFields::read(world, record, false),
             action: cx
-                .mCommand
+                .command
                 .map(|_| crate::world::UnitView::from_world_id(world, unit).map_or(0, |u| u.command_type())),
-            tile: (cx.mCollisionTile.mX, cx.mCollisionTile.mY),
-            collision_state: cx.mCollisionState,
-            velocity: cx.mVelocity,
-            goal: cx.mGoalState,
+            tile: (cx.collision_tile.x, cx.collision_tile.y),
+            collision_state: cx.collision_state,
+            velocity: cx.velocity,
+            goal: cx.goal_state,
         })
     }
 
@@ -383,7 +380,7 @@ mod tests {
                 }),
             );
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             u.push_owned_goal_queue(Box::new(goals::EeUnitsGoalQueue {
                 goals: vec![Some(a), Some(a)],
                 ..Default::default()
@@ -392,8 +389,8 @@ mod tests {
             let (id, unit) = w.units_mut().insert(u, false);
             let effect = w.area_effects.effects.insert(crate::world::heads::AreaEffectHead {
                 template: None,
-                count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
-                fields: crate::tech::area_effect::EeAreaEffectFields { mUnit: Some(unit), ..Default::default() },
+                count: crate::tech::area_effect::EeAreaEffectCount { reference_count: 1 },
+                fields: crate::tech::area_effect::EeAreaEffectFields { unit: Some(unit), ..Default::default() },
             });
             (id, unit, a, b, effect)
         });
@@ -428,7 +425,7 @@ mod tests {
                             });
                             let u = world.units_mut().get_mut(id).unwrap();
                             u.waypoints = Some(Box::new(path));
-                            u.rts.mUnitID = 0x1234;
+                            u.rts.unit_id = 0x1234;
                         }
                     }
                     "detail\n".to_owned()
@@ -458,19 +455,19 @@ mod tests {
     fn snapshot_reads_action_and_class_data_from_the_same_world() {
         let mut w = crate::World::new();
         let group = w.groups_mut().alloc(Default::default());
-        w.groups_mut().get_mut(group).unwrap().fields.mAction = -7;
+        w.groups_mut().get_mut(group).unwrap().fields.action = -7;
         let class = crate::ids::ClassId::new(2);
         let mut item = crate::world::UnitClass::new();
-        item.fields.mUnitType = 42;
+        item.fields.unit_type = 42;
         w.unit_classes_mut().insert(class, item);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.fields.mMaxHitPoints = 75;
+        stats.fields.max_hit_points = 75;
         let upgrade = w.register_upgrade(stats);
         let mut record = Box::new(crate::world::Unit::new(true));
-        record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        record.unit.mUnitClass = Some(class);
-        record.unit.mStats = Some(upgrade);
-        record.complex.mActiveGroup = Some(group);
+        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.unit.unit_class = Some(class);
+        record.unit.stats = Some(upgrade);
+        record.complex.active_group = Some(group);
         let (id, unit) = w.units_mut().insert(record, false);
         let base = crate::units::eu_describe::DescribeFields::read(&w, w.units().get(id).unwrap(), false);
         assert_eq!((base.unit_type, base.max_hit_points), (42, 75));
@@ -493,18 +490,18 @@ mod tests {
         let mut world = crate::World::new();
         let goal = world.goals_mut().alloc(6, false, 0);
         let mut record = Box::new(crate::world::Unit::new(true));
-        record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        record.rts.mUnitID = 0x0200_000b;
-        record.rts.mTileX = 3;
-        record.rts.mTileY = -1;
-        record.unit.mResourceType = 1;
-        record.unit.mResourceAmount = 4;
-        record.unit.mHitPoints = 12;
-        record.complex.mGoalState = Some(goal);
-        record.complex.mCollisionState = 2;
-        record.complex.mCollisionTile.mX = 7;
-        record.complex.mCollisionTile.mY = -6;
-        record.complex.mVelocity = -0.25;
+        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.unit_id = 0x0200_000b;
+        record.rts.tile_x = 3;
+        record.rts.tile_y = -1;
+        record.unit.resource_type = 1;
+        record.unit.resource_amount = 4;
+        record.unit.hit_points = 12;
+        record.complex.goal_state = Some(goal);
+        record.complex.collision_state = 2;
+        record.complex.collision_tile.x = 7;
+        record.complex.collision_tile.y = -6;
+        record.complex.velocity = -0.25;
         let (id, _) = world.units_mut().insert(record, true);
         let description = Description::read(&world, id).unwrap();
         world.units_mut().remove(id);
@@ -526,18 +523,18 @@ mod tests {
     #[test]
     fn dump_includes_both_queues_and_the_full_transform() {
         let mut unit = crate::world::Unit::new(true);
-        unit.rts.mTileX = 13;
-        unit.rts.mTileY = -9;
-        unit.complex.mBuildQueue.push(Default::default());
-        unit.complex.mCitizenBuildQueue = vec![None, None];
-        unit.complex.mCollisionTile.mX = 41;
-        unit.complex.mCollisionTile.mY = -2;
-        unit.complex.mAngularVelocity.yaw = 1.;
-        unit.complex.mAngularVelocity.pitch = 2.;
-        unit.complex.mAngularVelocity.roll = 3.;
-        unit.complex.mProjectileStart.x = 4.;
-        unit.complex.mProjectileStart.y = 5.;
-        unit.complex.mProjectileStart.z = 6.;
+        unit.rts.tile_x = 13;
+        unit.rts.tile_y = -9;
+        unit.complex.build_queue.push(Default::default());
+        unit.complex.citizen_build_queue = vec![None, None];
+        unit.complex.collision_tile.x = 41;
+        unit.complex.collision_tile.y = -2;
+        unit.complex.angular_velocity.yaw = 1.;
+        unit.complex.angular_velocity.pitch = 2.;
+        unit.complex.angular_velocity.roll = 3.;
+        unit.complex.projectile_start.x = 4.;
+        unit.complex.projectile_start.y = 5.;
+        unit.complex.projectile_start.z = 6.;
         unit.physical_model.frame = u32::MAX;
         let matrix = std::array::from_fn(|r| std::array::from_fn(|c| (4 * r + c) as f32));
         unit.physical_model.location.m = matrix;

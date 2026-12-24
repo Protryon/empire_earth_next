@@ -6,9 +6,10 @@
 //! `lrintf`; the visible-site test is `GE3DPoint::DistanceToSquared` (ee_ge's).
 
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
-use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
+use ee_data::known;
 use ee_data::unit_roles::Role;
 
 use crate::units::goal_obj::{detach_for, GoalOrder};
@@ -35,22 +36,6 @@ const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 const ACTION_CLOSED: i32 = 15001;
 
-const TRIGGER_BUILDING_DESTROYED: i64 = 2001;
-pub(super) const TRIGGER_BUILDING_REPAIRED: i64 = 4001;
-const TRIGGER_REPAIR_SITE_IN_RANGE: i64 = 4014;
-const TRIGGER_BUILD_SITE_CLEAR: i64 = 4021;
-const TRIGGER_BUILD_SITE_VISIBLE: i64 = 4022;
-const TRIGGER_BUILD_SITE_VALID: i64 = 4023;
-const TRIGGER_BUILDING_NOT_PAID_FOR: i64 = 4030;
-const TRIGGER_GOAL_IS_BUILD: i64 = 4031;
-const TRIGGER_CANNOT_AFFORD_REPAIR: i64 = 4036;
-const TRIGGER_REPAIR_IS_SPECIAL_UNIT: i64 = 4037;
-
-const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
-const UNIT_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
-const UNIT_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
-#[cfg(test)]
-const UNIT_TYPE_ROBOTIC_FARM: i32 = ee_data::known::unit::B_ROBOTIC_FARM;
 /// the save version from which the goal keeps its own site (`EESaveHasLiveState`: 0.254)
 const VERSION_LIVE_STATE: u32 = 254;
 /// the saves up to which the builder-counted flag is cleared on load (0.76)
@@ -267,7 +252,7 @@ impl Build {
     ) -> Option<PlayerHandle> {
         use super::cu_records::{Change, Field};
         let building = crate::world::UnitView::from_world_handle(world, outer?)?;
-        let paid = building.is_complex() && building.complex_fields().mIsPaidFor;
+        let paid = building.is_complex() && building.complex_fields().is_paid_for;
         if !self.payment_due(world, building.hit_points() as i32, paid) {
             return None;
         }
@@ -287,7 +272,7 @@ impl super::goal_obj::GoalMutation for ResourceSite {
             let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
             super::rust_goal::build_unit_in(world, &view, false)
         });
-        let users = if fields.unit_type == UNIT_TYPE_FARM { world.units_mut().resource_users(unit) } else { 0 };
+        let users = if fields.unit_type == known::unit::B_FARM { world.units_mut().resource_users(unit) } else { 0 };
         (fields, users)
     }
 }
@@ -303,8 +288,8 @@ impl BuilderChange {
             assert!(unit.is_none() || matches!(self, Self::Join), "a unit handle");
             return;
         };
-        let complex = row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT;
-        self.apply(&mut row.complex.mNumBuilders, complex);
+        let complex = row.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        self.apply(&mut row.complex.num_builders, complex);
     }
 
     /// Only complex units expose their builder count. Joining always
@@ -475,7 +460,7 @@ impl Build {
             let u = links.site_fields(first, false);
             b.bind(links, u, true);
             let built = u.complex.is_some_and(|complex| links.site_fields(complex, false).built);
-            b.repair = u.tile_node && built && u.unit_type != UNIT_TYPE_FARM;
+            b.repair = u.tile_node && built && u.unit_type != known::unit::B_FARM;
         }
         b
     }
@@ -623,7 +608,7 @@ impl ReadySite {
         let world = record.world;
         let target = crate::world::UnitView::from_world_handle(world, state.target.object()?).expect("a unit handle");
         let outer = super::rust_goal::work_outer_in(world, &target)?;
-        let maximum = outer.stats().map_or(0, |s| s.upgrade().fields.mMaxHitPoints);
+        let maximum = outer.stats().map_or(0, |s| s.upgrade().fields.max_hit_points);
         if (outer.hit_points() as i32) < maximum {
             return None;
         }
@@ -668,8 +653,8 @@ impl super::goal_obj::GoalMutation for &mut FinishParts {
         let mut state = state_in(world, self.goal);
         if state.worker_counted {
             let row = world.units_mut().get_by_handle_mut(self.outer).expect("a unit handle");
-            let complex = row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT;
-            BuilderChange::Leave.apply(&mut row.complex.mNumBuilders, complex);
+            let complex = row.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT;
+            BuilderChange::Leave.apply(&mut row.complex.num_builders, complex);
             state.worker_counted = false;
             GoalUpdate::Build(state).apply_in(world.goals_mut(), self.goal);
         }
@@ -771,7 +756,7 @@ trait Construction {
 
 impl Construction for crate::World {
     fn refund(&mut self, refund: FoundationRefund) -> BuildAction {
-        let player = super::rec::unit_in(self, refund.worker).and_then(|u| self.player_key(u.rts.mPlayer?));
+        let player = super::rec::unit_in(self, refund.worker).and_then(|u| self.player_key(u.rts.player?));
         if let Some((player, (resource, amount))) = player.zip(refund.credit) {
             super::player_kind::add_resource_in(self, player, resource, amount);
         }
@@ -797,7 +782,7 @@ impl Construction for crate::World {
         let mut tiles = Vec::new();
         super::ucn_noted::surrounding_tiles_in(self, (site.0, Some(site.1)), &mut tiles, 1, false);
         let worker = self.units().get_by_handle(worker).expect("a live worker");
-        tiles.contains(&[worker.rts.mTileX, worker.rts.mTileY])
+        tiles.contains(&[worker.rts.tile_x, worker.rts.tile_y])
     }
     #[cfg(test)]
     fn beside(&mut self, _worker: UnitHandle, _site: (Option<UnitClassHandle>, UnitHandle)) -> bool {
@@ -831,7 +816,7 @@ impl Construction for crate::World {
     }
     fn reset_physics(&mut self, worker: UnitHandle) {
         if let Some(u) = self.units_mut().get_by_handle_mut(worker) {
-            u.complex.mCurrentPhysicsAction = 0;
+            u.complex.current_physics_action = 0;
         }
     }
     fn build(&self, goal: GoalId) -> Build {
@@ -853,7 +838,7 @@ impl Construction for crate::World {
     fn can_afford_repair(&mut self, (outer, worker): (Option<UnitHandle>, UnitHandle), amount: i32) -> bool {
         #[cfg(not(test))]
         {
-            let player = super::rec::unit_in(self, worker).and_then(|u| self.player_key(u.rts.mPlayer?));
+            let player = super::rec::unit_in(self, worker).and_then(|u| self.player_key(u.rts.player?));
             player.is_some() && super::player_econ::game::can_repair_in(self, player, (outer, worker), amount as u32)
         }
         #[cfg(test)]
@@ -876,7 +861,7 @@ impl Construction for crate::World {
     fn can_produce(&mut self, target: Option<UnitHandle>, outer: Option<UnitHandle>) -> bool {
         #[cfg(not(test))]
         {
-            let Some(player) = super::rec::unit_in(self, target).and_then(|u| self.player_key(u.rts.mPlayer?)) else {
+            let Some(player) = super::rec::unit_in(self, target).and_then(|u| self.player_key(u.rts.player?)) else {
                 return false;
             };
             let technology = super::rec::unit_and_class_in(self, outer).and_then(|(_, c)| c);
@@ -1127,7 +1112,7 @@ impl BuildStep {
         let Held::Object(unit) = records.build(tick.goal).target else { return None };
         let site = records.fields(Some(unit));
         let target = site.complex;
-        if site.unit_type == UNIT_TYPE_FARM {
+        if site.unit_type == known::unit::B_FARM {
             if (records.farm_users(Some(unit)) as i32) < 1 {
                 Some(BuildAction::Gather(unit))
             } else {
@@ -1372,7 +1357,8 @@ impl SiteCheck {
                 !site.paid_for && !records.can_produce(t, outer)
             }
             SiteCondition::IsBuild => {
-                !b.repair || matches!(records.fields(t).unit_type, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY)
+                !b.repair
+                    || matches!(records.fields(t).unit_type, known::unit::B_GRANARY_IMPROVED | known::unit::B_GRANARY)
             }
             SiteCondition::RepairCost => {
                 if !b.repair {
@@ -1399,19 +1385,19 @@ impl SiteCheck {
 }
 
 /// The triggers that ask about the building site. The others are the base goal's.
-pub(super) fn is_site_trigger(event: i64) -> bool {
+pub(super) fn is_site_trigger(event: EEUnitTriggerID) -> bool {
     matches!(
         event,
-        TRIGGER_BUILDING_REPAIRED
-            | TRIGGER_REPAIR_SITE_IN_RANGE
-            | TRIGGER_REPAIR_IS_SPECIAL_UNIT
-            | TRIGGER_BUILD_SITE_CLEAR
-            | TRIGGER_BUILD_SITE_VALID
-            | TRIGGER_BUILDING_DESTROYED
-            | TRIGGER_BUILDING_NOT_PAID_FOR
-            | TRIGGER_GOAL_IS_BUILD
-            | TRIGGER_CANNOT_AFFORD_REPAIR
-            | TRIGGER_BUILD_SITE_VISIBLE
+        EEUnitTriggerID::kTriggerBuildingRepaired
+            | EEUnitTriggerID::kTriggerRepairSiteInRange
+            | EEUnitTriggerID::kTriggerRepairIsSpecialUnit
+            | EEUnitTriggerID::kTriggerBuildSiteClear
+            | EEUnitTriggerID::kTriggerBuildSiteValid
+            | EEUnitTriggerID::kTriggerBuildingDestroyed
+            | EEUnitTriggerID::kTriggerBuildingNotPaidFor
+            | EEUnitTriggerID::kTriggerGoalIsBuild
+            | EEUnitTriggerID::kTriggerCannotAffordRepair
+            | EEUnitTriggerID::kTriggerBuildSiteVisible
     )
 }
 
@@ -1419,21 +1405,21 @@ pub(super) fn is_site_trigger(event: i64) -> bool {
 pub fn evaluate(
     goal: GoalId,
     unit: UnitHandle,
-    event: i64,
+    event: EEUnitTriggerID,
     host: &mut dyn BuildHost,
     sim_world: &mut crate::World,
 ) -> bool {
     let condition = match event {
-        TRIGGER_BUILDING_REPAIRED => return finish_building(goal, unit, host, sim_world),
-        TRIGGER_REPAIR_SITE_IN_RANGE => SiteCondition::InRange,
-        TRIGGER_REPAIR_IS_SPECIAL_UNIT => SiteCondition::GateOpen,
-        TRIGGER_BUILD_SITE_CLEAR => SiteCondition::Clear,
-        TRIGGER_BUILD_SITE_VALID => SiteCondition::Valid,
-        TRIGGER_BUILDING_DESTROYED => SiteCondition::Destroyed,
-        TRIGGER_BUILDING_NOT_PAID_FOR => SiteCondition::NotPaid,
-        TRIGGER_GOAL_IS_BUILD => SiteCondition::IsBuild,
-        TRIGGER_CANNOT_AFFORD_REPAIR => SiteCondition::RepairCost,
-        TRIGGER_BUILD_SITE_VISIBLE => SiteCondition::Visible,
+        EEUnitTriggerID::kTriggerBuildingRepaired => return finish_building(goal, unit, host, sim_world),
+        EEUnitTriggerID::kTriggerRepairSiteInRange => SiteCondition::InRange,
+        EEUnitTriggerID::kTriggerRepairIsSpecialUnit => SiteCondition::GateOpen,
+        EEUnitTriggerID::kTriggerBuildSiteClear => SiteCondition::Clear,
+        EEUnitTriggerID::kTriggerBuildSiteValid => SiteCondition::Valid,
+        EEUnitTriggerID::kTriggerBuildingDestroyed => SiteCondition::Destroyed,
+        EEUnitTriggerID::kTriggerBuildingNotPaidFor => SiteCondition::NotPaid,
+        EEUnitTriggerID::kTriggerGoalIsBuild => SiteCondition::IsBuild,
+        EEUnitTriggerID::kTriggerCannotAffordRepair => SiteCondition::RepairCost,
+        EEUnitTriggerID::kTriggerBuildSiteVisible => SiteCondition::Visible,
         _ => return base_condition(event),
     };
     host.check_site(SiteCheck { goal, worker: unit, condition }, sim_world)
@@ -2376,13 +2362,13 @@ pub(crate) mod tests {
         let (key, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.goals_mut().enable_fixture_orders();
         let mut site = Box::new(crate::world::Unit::new(false));
-        site.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        site.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
         let target = world.units_mut().insert(site, false).1;
         let new_order =
             |world: &mut crate::World| GoalSeed::BuildByWorker { worker, target }.insert_in(world, true).unwrap();
         let missing = new_order(&mut world);
         assert_eq!(state_in(&world, missing).player, None);
-        world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(id);
+        world.units_mut().get_mut(key).unwrap().rts.player = Some(id);
         let goal = new_order(&mut world);
         assert_eq!(state_in(&world, goal).player, world.player_key(id));
         assert_eq!(world.goals().kind_id(goal).0, crate::units::build::GOAL_BUILD_REPAIR);
@@ -2395,15 +2381,15 @@ pub(crate) mod tests {
         world.goals_mut().enable_fixture_orders();
         let class = crate::ids::ClassId::new(2);
         let mut building = crate::world::UnitClass::new();
-        building.fields.mUnitType = 2;
-        building.fields.mTechnology = 71;
-        building.fields.mTileSize = 4;
+        building.fields.unit_type = 2;
+        building.fields.technology = 71;
+        building.fields.tile_size = 4;
         world.unit_classes_mut().insert(class, building);
         let mut site = Box::new(crate::world::Unit::new(false));
-        site.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        site.rts.mTileX = 3;
-        site.rts.mTileY = 6;
-        site.unit.mUnitClass = Some(class);
+        site.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        site.rts.tile_x = 3;
+        site.rts.tile_y = 6;
+        site.unit.unit_class = Some(class);
         let (key, target) = world.units_mut().insert(site, false);
         world.unit_ids.register(10, Some(target));
         let goal = GoalSeed::Build { player: None, target: Some(target) }.insert_in(&mut world, false).unwrap();
@@ -2433,8 +2419,8 @@ pub(crate) mod tests {
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
         let mut site = Box::new(crate::world::Unit::new(true));
-        site.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        site.complex.mNumBuilders = 2;
+        site.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        site.complex.num_builders = 2;
         let (key, target) = world.units_mut().insert(site, true);
         world.units_mut().add_holder(key);
         let mut goal = || {
@@ -2447,14 +2433,14 @@ pub(crate) mod tests {
         let second = goal();
         assert!(matches!((Some(first), GoalUpdate::Delete).prepare_in(&mut world), GoalEffect::Done));
         assert!(world.goals().get(first).is_none());
-        assert_eq!(world.units().get(key).unwrap().complex.mNumBuilders, 1);
+        assert_eq!(world.units().get(key).unwrap().complex.num_builders, 1);
         assert_eq!(world.units().holders(key), Some(1));
         let GoalEffect::Final(release) = (Some(second), GoalUpdate::Delete).prepare_in(&mut world) else {
             panic!("last holder must yield to unit teardown")
         };
         assert_eq!(release.unit, Some(target));
         assert!(matches!(world.goals().get(second).unwrap().state, GoalKind::Empty));
-        assert_eq!(world.units().get(key).unwrap().complex.mNumBuilders, 0);
+        assert_eq!(world.units().get(key).unwrap().complex.num_builders, 0);
         // LastDereference keeps the final holder visible through model cleanup.
         assert_eq!(world.units().holders(key), Some(1));
         let crate::units::cu_records::Release::Complex(model) = release.release else {
@@ -2517,26 +2503,26 @@ pub(crate) mod tests {
             world.set_player(id, Box::new(crate::world::Player::new()));
         }
         let mut site = Box::new(crate::world::Unit::new(true));
-        site.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        site.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (site_id, outer) = world.units_mut().insert(site, false);
         let mut builder = Box::new(crate::world::Unit::new(true));
-        builder.rts.mPlayer = Some(first);
+        builder.rts.player = Some(first);
         let (key, worker) = world.units_mut().insert(builder, false);
         let tech = world.tech_mut();
         let node = tech.new_node(false);
         let data = tech.new_data();
         let tree = tech.new_tree();
-        tech.fields_mut(node).mTree = Some(tree);
-        tech.fields_mut(node).mData = Some(data);
-        tech.data_mut(data).unwrap().fields.mCosts = [0, 0, 10, 20, 30, 40, 50];
+        tech.fields_mut(node).tree = Some(tree);
+        tech.fields_mut(node).data = Some(data);
+        tech.data_mut(data).unwrap().fields.costs = [0, 0, 10, 20, 30, 40, 50];
         let mut next = BuildStep::Refund(FoundationRefund { outer, worker, node, credit: None, point: [0.; 3] });
         for resource in 2..7 {
             let Some(BuildAction::Price(quote)) = next.prepare_in(&mut world) else { panic!("expected price") };
             assert_eq!(quote.resource, resource);
             next = quote.finish(&world);
             if resource == 2 {
-                world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(second);
-                world.tech_mut().data_mut(data).unwrap().fields.mCosts[3] = 25;
+                world.units_mut().get_mut(key).unwrap().rts.player = Some(second);
+                world.tech_mut().data_mut(data).unwrap().fields.costs[3] = 25;
             }
         }
         world.units_mut().get_mut(site_id).unwrap().physical_model.location.m[0][3] = 22.;
@@ -2544,8 +2530,8 @@ pub(crate) mod tests {
             panic!("expected destination")
         };
         assert_eq!(point[0], 22.);
-        assert_eq!(&world.player(first).unwrap().saved.mResourceCaps[2..7], &[0; 5]);
-        assert_eq!(&world.player(second).unwrap().saved.mResourceCaps[2..7], &[10, 25, 30, 40, 50]);
+        assert_eq!(&world.player(first).unwrap().saved.resource_caps[2..7], &[0; 5]);
+        assert_eq!(&world.player(second).unwrap().saved.resource_caps[2..7], &[10, 25, 30, 40, 50]);
     }
 
     #[test]
@@ -2600,41 +2586,47 @@ pub(crate) mod tests {
         let mut world = crate::World::new();
         let mut insert = |health, repair, rate| {
             let mut stats = UnitClassUpgrade::new(None);
-            stats.fields.mMaxHitPoints = 400;
-            stats.fields.mRepairRate = repair;
-            stats.fields.mWorkRate = rate;
+            stats.fields.max_hit_points = 400;
+            stats.fields.repair_rate = repair;
+            stats.fields.work_rate = rate;
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.unit.mHitPoints = health;
-            unit.unit.mStats = Some(world.register_upgrade(stats));
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.hit_points = health;
+            unit.unit.stats = Some(world.register_upgrade(stats));
             world.units_mut().insert(unit, false)
         };
         let (worker_id, worker) = insert(20, 2, 650);
         let (id, outer) = insert(100, 0, 0);
         let (target_id, target) = insert(400, 0, 0);
         let building = world.units_mut().get_mut(id).unwrap();
-        building.unit.mComplexUnit = Some(id);
-        building.complex.mIsBuilt = true;
-        building.complex.mNumBuilders = 1;
-        world.units_mut().get_mut(target_id).unwrap().unit.mComplexUnit = Some(id);
+        building.unit.complex_unit = Some(id);
+        building.complex.is_built = true;
+        building.complex.num_builders = 1;
+        world.units_mut().get_mut(target_id).unwrap().unit.complex_unit = Some(id);
         let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
         let b = Build { target: Held::Object(target), repair: true, ..Build::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Build(b));
         let worker_view = crate::world::UnitView::from_world_id(&world, worker_id).unwrap();
         assert!(active_target_in(&world, &worker_view).is_none());
-        world.units_mut().get_mut(worker_id).unwrap().complex.mActiveGoal = Some(goal);
+        world.units_mut().get_mut(worker_id).unwrap().complex.active_goal = Some(goal);
         let worker_view = crate::world::UnitView::from_world_id(&world, worker_id).unwrap();
         assert_eq!(active_target_in(&world, &worker_view).unwrap().key(), target);
         assert!(active_target_in(&crate::World::new(), &worker_view).is_none());
-        world.units_mut().get_mut(worker_id).unwrap().complex.mActiveGoal = None;
+        world.units_mut().get_mut(worker_id).unwrap().complex.active_goal = None;
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
-        assert!(evaluate(goal, worker, TRIGGER_CANNOT_AFFORD_REPAIR, &mut host, &mut session.0.lock().unwrap()));
+        assert!(evaluate(
+            goal,
+            worker,
+            EEUnitTriggerID::kTriggerCannotAffordRepair,
+            &mut host,
+            &mut session.0.lock().unwrap()
+        ));
         assert_eq!(state(&host, goal, &session.0.lock().unwrap()).first_tick_amount, 8);
         assert!(!state(&host, goal, &session.0.lock().unwrap()).worker_counted);
         host.world_owner().update(|world| {
-            world.units_mut().get_mut(id).unwrap().complex.mNumBuilders = 0;
+            world.units_mut().get_mut(id).unwrap().complex.num_builders = 0;
         });
         let tick = host.world_owner().update(|world| WorkTick { goal, worker }.prepare_in(world)).unwrap();
         assert_eq!((tick.target, tick.outer, tick.max), (target, Some(outer), 400));
@@ -2643,9 +2635,9 @@ pub(crate) mod tests {
         assert!(state(&host, goal, &session.0.lock().unwrap()).worker_counted);
         work(goal, worker, &mut host, &mut session.0.lock().unwrap());
         host.world_owner().inspect(|world| {
-            assert_eq!(world.units().get(id).unwrap().complex.mNumBuilders, 1);
-            assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 100);
-            assert_eq!(world.units().get(worker_id).unwrap().complex.mWorkTimer, 1000);
+            assert_eq!(world.units().get(id).unwrap().complex.num_builders, 1);
+            assert_eq!(world.units().get(id).unwrap().unit.hit_points, 100);
+            assert_eq!(world.units().get(worker_id).unwrap().complex.work_timer, 1000);
         });
         // Keep the same worker and site but switch to an already paid build.
         // No callbacks are due and both timers must commit with the hit points.
@@ -2654,16 +2646,16 @@ pub(crate) mod tests {
             build.repair = false;
             GoalUpdate::Build(build).apply_in(world.goals_mut(), goal);
             let builder = &mut world.units_mut().get_mut(worker_id).unwrap().complex;
-            builder.mWorkTimer = 0;
-            builder.mProductionTime = 37;
+            builder.work_timer = 0;
+            builder.production_time = 37;
             assert!(WorkPhase::Begin(WorkTick { goal, worker }).advance(world).is_none());
             let builder = &world.units().get(worker_id).unwrap().complex;
-            assert_eq!((builder.mWorkTimer, builder.mProductionTime), (1000, 0));
-            assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 108);
+            assert_eq!((builder.work_timer, builder.production_time), (1000, 0));
+            assert_eq!(world.units().get(id).unwrap().unit.hit_points, 108);
         });
         host.schedule(worker, BuildSchedule::WaitForSite, &mut session.0.lock().unwrap());
         host.world_owner().inspect(|world| {
-            assert_eq!(world.units().get(worker_id).unwrap().complex.mCurrentPhysicsAction, 3);
+            assert_eq!(world.units().get(worker_id).unwrap().complex.current_physics_action, 3);
         });
         host.schedule(
             worker,
@@ -2671,12 +2663,12 @@ pub(crate) mod tests {
             &mut session.0.lock().unwrap(),
         );
         host.world_owner().update(|world| {
-            assert_eq!(world.units().get(worker_id).unwrap().complex.mCurrentPhysicsAction, 6);
+            assert_eq!(world.units().get(worker_id).unwrap().complex.current_physics_action, 6);
             let builder = &mut world.units_mut().get_mut(worker_id).unwrap().complex;
-            assert_eq!(builder.mWorkTimer, 1000);
-            builder.mProductionTime = 37;
+            assert_eq!(builder.work_timer, 1000);
+            builder.production_time = 37;
             let building = world.units_mut().get_mut(id).unwrap();
-            building.complex.mIsBuilt = false;
+            building.complex.is_built = false;
         });
         host.schedule(
             worker,
@@ -2685,7 +2677,7 @@ pub(crate) mod tests {
         );
         host.world_owner().inspect(|world| {
             let builder = &world.units().get(worker_id).unwrap().complex;
-            assert_eq!((builder.mWorkTimer, builder.mProductionTime), (650, 37));
+            assert_eq!((builder.work_timer, builder.production_time), (650, 37));
         });
     }
 
@@ -2694,20 +2686,20 @@ pub(crate) mod tests {
         let mut world = crate::World::new();
         let player_id = crate::ids::PlayerId::new(1).unwrap();
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.mPlayerID = 7;
+        player.rts.player_id = 7;
         let player_handle = world.name_player(&mut player);
         world.set_player(player_id, player);
         let mut builder = Box::new(crate::world::Unit::new(true));
-        builder.rts.mPlayer = Some(player_id);
+        builder.rts.player = Some(player_id);
         let (_, worker) = world.units_mut().insert(builder, false);
         let mut farm = Box::new(crate::world::Unit::new(true));
-        farm.rts.mUnitID = 62;
-        farm.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        farm.unit.mHitPoints = 1;
+        farm.rts.unit_id = 62;
+        farm.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        farm.unit.hit_points = 1;
         let (_, outer) = world.units_mut().insert(farm, true);
         let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
         let state = Build {
-            target_type: UNIT_TYPE_FARM,
+            target_type: known::unit::B_FARM,
             target: Held::Object(outer),
             player: Some(player_handle),
             ..Build::empty()
@@ -2716,7 +2708,7 @@ pub(crate) mod tests {
         let identity = BuildIdentity::read(crate::units::goal_obj::GoalRecord::in_world(&world, goal));
         assert_eq!((identity.player, identity.target, identity.class_type, identity.node), (7, Some(62), 0, 0));
         assert_eq!(state.prepare_payment(&mut world, worker, Some(outer)), Some(player_handle));
-        assert!(world.units().get_by_handle(outer).unwrap().complex.mIsPaidFor);
+        assert!(world.units().get_by_handle(outer).unwrap().complex.is_paid_for);
         assert_eq!(state.prepare_payment(&mut world, worker, Some(outer)), None);
     }
 
@@ -2727,34 +2719,34 @@ pub(crate) mod tests {
         let pid = crate::ids::PlayerId::new(2).unwrap();
         world.set_player(pid, Box::new(crate::world::Player::new()));
         let mut builder = Box::new(crate::world::Unit::new(true));
-        builder.rts.mPlayer = Some(pid);
+        builder.rts.player = Some(pid);
         let (_, worker) = world.units_mut().insert(builder, false);
         let key = crate::ids::ClassId::new(10);
         let mut mine = crate::world::UnitClass::new();
-        mine.fields.mCategory = EEUnitCategory::kUnitCategoryMiningBuilding;
-        mine.fields.mUnitType = 10;
+        mine.fields.category = EEUnitCategory::kUnitCategoryMiningBuilding;
+        mine.fields.unit_type = 10;
         world.unit_classes_mut().insert(key, mine);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.fields.mMaxHitPoints = 250;
+        stats.fields.max_hit_points = 250;
         let mut part = Box::new(crate::world::Unit::new(true));
-        part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        part.unit.mStats = Some(world.register_upgrade(stats));
-        part.unit.mUnitClass = Some(key);
+        part.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        part.unit.stats = Some(world.register_upgrade(stats));
+        part.unit.unit_class = Some(key);
         let (part_key, target) = world.units_mut().insert(part, false);
         let mut mine = Box::new(crate::world::Unit::new(true));
-        mine.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        mine.unit.mUnitClass = Some(key);
-        mine.complex.mNextPart = Some(part_key);
-        mine.complex.mNumBuilders = 1;
-        mine.unit.mHitPoints = -1;
+        mine.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        mine.unit.unit_class = Some(key);
+        mine.complex.next_part = Some(part_key);
+        mine.complex.num_builders = 1;
+        mine.unit.hit_points = -1;
         let (id, outer) = world.units_mut().insert(mine, false);
-        world.units_mut().get_mut(part_key).unwrap().unit.mComplexUnit = Some(id);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(part_key).unwrap().unit.complex_unit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
         let mut state = Build { target: Held::Object(target), worker_counted: true, ..Build::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Build(state));
         assert!(ReadySite::read(GoalRecord::in_world(&world, goal), worker).is_none());
-        world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1;
+        world.units_mut().get_mut(id).unwrap().unit.hit_points = 1;
         let site = ReadySite::read(GoalRecord::in_world(&world, goal), worker).unwrap();
         assert_eq!(site.outer, outer);
         assert_eq!(site.new_building.unwrap().player, world.player_key(pid));
@@ -2764,16 +2756,16 @@ pub(crate) mod tests {
             Some(PartCallback::Selected(ui)) => panic!("unexpected UI post {ui:?}"),
             None => panic!("mine should gather"),
         }
-        assert_eq!(world.units().get(part_key).unwrap().unit.mHitPoints, 250);
-        assert_eq!(world.units().get(id).unwrap().complex.mNumBuilders, 1);
+        assert_eq!(world.units().get(part_key).unwrap().unit.hit_points, 250);
+        assert_eq!(world.units().get(id).unwrap().complex.num_builders, 1);
         state.worker_counted = false;
         world.goals_mut().set_kind_state(goal, GoalKind::Build(state));
         assert!((&mut parts).prepare_in(&mut world).is_none());
-        assert_eq!(world.units().get(id).unwrap().complex.mNumBuilders, 1);
+        assert_eq!(world.units().get(id).unwrap().complex.num_builders, 1);
         state.worker_counted = true;
         world.goals_mut().set_kind_state(goal, GoalKind::Build(state));
         assert!((&mut parts).prepare_in(&mut world).is_none());
-        assert_eq!(world.units().get(id).unwrap().complex.mNumBuilders, 0);
+        assert_eq!(world.units().get(id).unwrap().complex.num_builders, 0);
         assert!(!state_in(&world, goal).worker_counted);
     }
 
@@ -2782,7 +2774,7 @@ pub(crate) mod tests {
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
         let mut building = Box::new(crate::world::Unit::new(true));
-        building.rts.mUnitID = 62;
+        building.rts.unit_id = 62;
         let (key, outer) = world.units_mut().insert(building, true);
         let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
         let state = Build { target: Held::Object(outer), ..Build::empty() };
@@ -2790,7 +2782,7 @@ pub(crate) mod tests {
         let expected = i64::from(TECH_NONE + 62);
         let (_, _, prepared) =
             crate::units::goal_obj::GoalRecord::in_world(&world, goal).prepare(Some(goal), GoalAction::Checksum);
-        world.units_mut().get_mut(key).unwrap().rts.mUnitID = 22;
+        world.units_mut().get_mut(key).unwrap().rts.unit_id = 22;
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         assert_eq!(
             (&session as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| prepared.invoke_in(
@@ -2851,7 +2843,7 @@ pub(crate) mod tests {
         // a foundation at 1 hit point of a farm: paid for, started
         let mut w = world();
         let u = w.unit(B);
-        u.unit_type = UNIT_TYPE_FARM;
+        u.unit_type = known::unit::B_FARM;
         u.hit_points = 1;
         u.paid_for = false;
         u.foundation = true;
@@ -2924,23 +2916,23 @@ pub(crate) mod tests {
         assert_eq!(w.log, ["location goal 200 [10.5, 20.5, 0.0]"]);
         w.log.clear();
         // triggers
-        assert!(!evaluate(g, W, TRIGGER_BUILDING_DESTROYED, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_GOAL_IS_BUILD, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerBuildingDestroyed, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerGoalIsBuild, &mut w, sim_world));
         w.surrounding = vec![(9, 20)];
-        assert!(evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerRepairSiteInRange, &mut w, sim_world));
         w.surrounding = vec![(9, 21)];
-        assert!(!evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerRepairSiteInRange, &mut w, sim_world));
         // within 4 * 4 + 2 of the centre (11.5, 21.5): 4 + 1 = 5
-        assert!(evaluate(g, W, TRIGGER_BUILD_SITE_VISIBLE, &mut w, sim_world));
-        assert!(!evaluate(g, W, TRIGGER_BUILD_SITE_CLEAR, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerBuildSiteVisible, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerBuildSiteClear, &mut w, sim_world));
         assert_eq!(w.log, ["clear site 100"]);
-        assert!(evaluate(g, W, TRIGGER_UNIT_FACING_NOT_REQUIRED, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerUnitFacingNotRequired, &mut w, sim_world));
         // not finished yet
-        assert!(!evaluate(g, W, TRIGGER_BUILDING_REPAIRED, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerBuildingRepaired, &mut w, sim_world));
         w.unit(B).hit_points = 400;
         w.goal_state = Some(g);
         w.log.clear();
-        assert!(evaluate(g, W, TRIGGER_BUILDING_REPAIRED, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerBuildingRepaired, &mut w, sim_world));
         assert_eq!(w.log, ["complete 200 100 11", "effect 200 100000", "production 200 0", "fill 100"]);
         destroy(g, &mut w, sim_world);
     }
@@ -2951,17 +2943,17 @@ pub(crate) mod tests {
         let mut w = world();
         let g = goal(&mut w, sim_world);
         w.surrounding.clear();
-        assert!(!evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w, sim_world));
-        for kind in [UNIT_TYPE_FARM, UNIT_TYPE_ROBOTIC_FARM] {
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerRepairSiteInRange, &mut w, sim_world));
+        for kind in [known::unit::B_FARM, known::unit::B_ROBOTIC_FARM] {
             w.unit(B).unit_type = kind;
             w.work_reach = true;
-            assert!(evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w, sim_world));
+            assert!(evaluate(g, W, EEUnitTriggerID::kTriggerRepairSiteInRange, &mut w, sim_world));
             w.work_reach = false;
-            assert!(!evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w, sim_world));
+            assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerRepairSiteInRange, &mut w, sim_world));
         }
         destroy(g, &mut w, sim_world);
-        assert!(evaluate(g, W, TRIGGER_BUILDING_REPAIRED, &mut w, sim_world));
-        assert!(!evaluate(g, W, TRIGGER_REPAIR_SITE_IN_RANGE, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerBuildingRepaired, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerRepairSiteInRange, &mut w, sim_world));
     }
 
     #[test]
@@ -2969,23 +2961,23 @@ pub(crate) mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         let g = goal(&mut w, sim_world);
-        let gate = 0x300;
+        let gate = UnitHandle::fixture(0x300);
         w.unit(B).category = EEUnitCategory::kUnitCategoryGate;
-        w.unit(B).complex = UnitHandle::from_u64(gate);
+        w.unit(B).complex = Some(gate);
         w.unit(gate).command = ACTION_CLOSED;
-        assert!(!evaluate(g, W, TRIGGER_REPAIR_IS_SPECIAL_UNIT, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerRepairIsSpecialUnit, &mut w, sim_world));
         w.unit(gate).command = 0;
-        assert!(evaluate(g, W, TRIGGER_REPAIR_IS_SPECIAL_UNIT, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerRepairIsSpecialUnit, &mut w, sim_world));
         w.log.clear();
-        for kind in [UNIT_TYPE_FARM, UNIT_TYPE_ROBOTIC_FARM] {
+        for kind in [known::unit::B_FARM, known::unit::B_ROBOTIC_FARM] {
             w.unit(B).unit_type = kind;
-            assert!(!evaluate(g, W, TRIGGER_BUILD_SITE_CLEAR, &mut w, sim_world));
+            assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerBuildSiteClear, &mut w, sim_world));
         }
         assert!(w.log.is_empty());
-        assert!(!evaluate(g, W, TRIGGER_BUILD_SITE_VALID, &mut w, sim_world));
+        assert!(!evaluate(g, W, EEUnitTriggerID::kTriggerBuildSiteValid, &mut w, sim_world));
         w.clear = true;
-        assert!(evaluate(g, W, TRIGGER_BUILD_SITE_VALID, &mut w, sim_world));
-        assert!(evaluate(g, W, TRIGGER_BUILD_SITE_CLEAR, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerBuildSiteValid, &mut w, sim_world));
+        assert!(evaluate(g, W, EEUnitTriggerID::kTriggerBuildSiteClear, &mut w, sim_world));
         destroy(g, &mut w, sim_world);
     }
 
@@ -3005,7 +2997,7 @@ pub(crate) mod tests {
         destroy(g, &mut w, sim_world);
         // a farm nobody works: a gather goal
         let mut w = world();
-        w.unit(B).unit_type = UNIT_TYPE_FARM;
+        w.unit(B).unit_type = known::unit::B_FARM;
         let g = goal(&mut w, sim_world);
         w.commands.insert(W, ACTION_TASK_SMART_CITIZEN);
         w.unit(W).shift_queued_build = true;

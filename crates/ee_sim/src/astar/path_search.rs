@@ -51,7 +51,7 @@ pub struct EeAStarPathGoalRec {
     pub start_bounds: AStarRect,
     /// `mDestination`
     pub destination: TilePoint,
-    /// `mUnit` (referenced) and its tile planning policy.
+    /// `unit` (referenced) and its tile planning policy.
     pub unit: Option<UnitHandle>,
     pub modifier: Option<modifier_obj::TilePlan>,
     pub l64: i32,
@@ -136,7 +136,7 @@ pub struct PathSearch {
     bounded: bool,
     /// `EEAIAStarMachineBase::mType`
     pub machine_type: i32,
-    /// the machine's map (`mMap`), the goal's (`Attach`'s; 0 before a search)
+    /// the machine's map (`map`), the goal's (`Attach`'s; 0 before a search)
     map: Option<MapHandle>,
     goal_map: Option<MapHandle>,
     st: Storage,
@@ -715,7 +715,7 @@ impl PathSearch {
         kind: i32,
     ) -> Option<Self> {
         let map = world.map()?;
-        let size = map.rts.mSize;
+        let size = map.rts.size;
         let m = &saved.m;
         if m.fields[0] != kind
             || m.fields[4..] != [size; 4]
@@ -1829,7 +1829,7 @@ pub struct EeAStarPathSearchInfo {
     pub found: bool,
     pub max_revs: i32,
     pub rev_limit: i32,
-    /// the storage's `mWidth`, `mHeight`; the machine's `mMapWidth`, `mMapHeight`
+    /// the storage's `mWidth`, `height`; the machine's `mMapWidth`, `mMapHeight`
     pub width: i32,
     pub height: i32,
     pub map_width: i32,

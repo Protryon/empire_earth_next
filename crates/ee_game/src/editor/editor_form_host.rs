@@ -37,7 +37,7 @@ fn mark_unit(owner: &WorldCell, unit: UnitHandle, change: SelectionChange, sim_w
     crate::gamecpp::records::with_unit_mut_in(
         unit,
         |u| {
-            u.rts.mIsEditorSelected = change == SelectionChange::Select;
+            u.rts.is_editor_selected = change == SelectionChange::Select;
         },
         sim_world,
     );
@@ -99,18 +99,18 @@ impl EditorFormHost for Host {
         if editor_owner(None).is_none() {
             return u32::MAX;
         }
-        sim_world.units().get_by_handle(unit).map_or(u32::MAX, |u| u.rts.mUnitID)
+        sim_world.units().get_by_handle(unit).map_or(u32::MAX, |u| u.rts.unit_id)
     }
     fn carries_cargo(&mut self, unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
         if editor_owner(None).is_none() {
             return false;
         }
         let units = sim_world.units();
-        let Some(unit) = units.get_by_handle(unit).filter(|u| u.rts.mTileNode.is_some()) else {
+        let Some(unit) = units.get_by_handle(unit).filter(|u| u.rts.tile_node.is_some()) else {
             return false;
         };
-        let Some(complex) = unit.unit.mComplexUnit.and_then(|id| units.get(id)) else { return false };
-        complex.complex.mCargoRoom as i64 > 0 || !complex.complex.mCargo.is_empty()
+        let Some(complex) = unit.unit.complex_unit.and_then(|id| units.get(id)) else { return false };
+        complex.complex.cargo_room as i64 > 0 || !complex.complex.cargo.is_empty()
     }
     fn show_cargo(&mut self, tab: TabKey, shown: bool, sim_world: &mut ee_sim::World) {
         send_unit_event(Some(tab), UnitEvent::ShowCargo(shown), sim_world);
@@ -155,7 +155,7 @@ impl EditorFormHost for Host {
     }
     fn open_form(&mut self, shell: FormKey, sim_world: &mut ee_sim::World) {
         if let Some(manager) = current_manager(sim_world).and_then(|id| sim_world.scenario_mut().manager_mut(id)) {
-            manager.fields.mIsMovingCamera = false;
+            manager.fields.is_moving_camera = false;
         }
         crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(sim_world);
         if let Some(form) = world_form::get(shell) {
@@ -338,7 +338,7 @@ impl EditorStage for Stage {
         }
     }
     fn restore_camera(&mut self, sim_world: &mut ee_sim::World) {
-        let mode = crate::gamecpp::records::with_settings(|s| s.mZoomStyle);
+        let mode = crate::gamecpp::records::with_settings(|s| s.zoom_style);
         if let Some(owner) = editor_owner(None) {
             crate::gamecpp::camera_io::set_mode(mode, sim_world, owner);
             crate::gamecpp::camera_io::set_changed(owner);

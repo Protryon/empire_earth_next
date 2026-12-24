@@ -16,6 +16,7 @@
 
 use crate::ids::{GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
+use ee_data::known;
 use std::collections::BTreeMap;
 
 use crate::units::msvc_sort;
@@ -49,11 +50,6 @@ pub enum WallPlacement<'a> {
 /// cbindgen:ignore
 pub mod k2 {
     pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
-    pub const UU_TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
-    pub const UU_TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
-    pub const UU_TYPE_SETTLEMENT: i32 = ee_data::known::unit::B_SETTLEMENT;
-    pub const UU_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
-    pub const UU_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
     pub const UU_FAMILY_ANIMAL: u32 = 0x11;
     pub const UU_GOAL_BUILD_REPAIR: i32 = 4;
     pub const UU_ACTION_GATHER_RESOURCE: i32 = 4004;
@@ -74,7 +70,7 @@ const BEHIND_LIMIT: f32 = 4.0;
 
 /// The camera's view of a sound's location: whether the current player
 /// sees its tile, then (only then) `EEGetCameraPoint`'s screen point and depth, the camera's position
-/// (`gWorld.mTransformation`), `gViewport.GetYClippingPlane()` and the camera control's zoom.
+/// (`gWorld.transformation`), `gViewport.GetYClippingPlane()` and the camera control's zoom.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUuSoundView {
     pub seen: u8,
@@ -756,7 +752,7 @@ impl ClearanceSite {
                     unit: replacement,
                     class: super::rec::unit_class_handle_in(world, replacement),
                     player,
-                    at: [old.rts.mTileX, old.rts.mTileY],
+                    at: [old.rts.tile_x, old.rts.tile_y],
                     force: true,
                 }
             }
@@ -765,7 +761,7 @@ impl ClearanceSite {
                 SiteInputs {
                     unit: None,
                     class: usize::try_from(kind).ok().and_then(|index| world.unit_classes().handle_at(index)),
-                    player: super::rec::player_key_in(world, caster.unit().and_then(|u| u.rts.mPlayer)),
+                    player: super::rec::player_key_in(world, caster.unit().and_then(|u| u.rts.player)),
                     at,
                     force: true,
                 }
@@ -840,7 +836,7 @@ impl SiteClearance {
                     class: self.class,
                     force: self.force,
                     complex: o.complex,
-                    id: c.rts.mUnitID as i32,
+                    id: c.rts.unit_id as i32,
                     at: self.site.at,
                 });
             }
@@ -1592,7 +1588,7 @@ impl DepositCredit {
         carrier: Option<UnitHandle>,
     ) -> (Option<PlayerHandle>, u32) {
         let player = super::player_units::Roster::OwnerOf(container).resolve_key(world);
-        let resource = world.units().get_by_handle(carrier).map_or(0, |u| u.unit.mResourceType);
+        let resource = world.units().get_by_handle(carrier).map_or(0, |u| u.unit.resource_type);
         if let Some(player) = player {
             super::player_kind::add_resource_in(world, player, resource as i32, self.amount);
         }
@@ -1652,9 +1648,9 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
         && last.is_some()
         && h.distance_squared_to_unit(container, last) <= 20.0
     {
-        let settlement = class(h, UU_TYPE_SETTLEMENT);
-        let town_center = class(h, UU_TYPE_TOWN_CENTER);
-        let capitol = class(h, UU_TYPE_CAPITOL);
+        let settlement = class(h, known::unit::B_SETTLEMENT);
+        let town_center = class(h, known::unit::B_TOWN_CENTER);
+        let capitol = class(h, known::unit::B_CAPITOL);
         let (first, second) = levels(settlement.garrison_capacity(), town_center.garrison_capacity());
         let third = (level as u32).wrapping_sub(second).wrapping_sub(first as u32);
         bonus = third as f32 * capitol.garrison_bonus()
@@ -1666,12 +1662,12 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
         && h.record(last).class().unit_type() == UU_TYPE_FARM
         && {
             let t = UuView(c).class().unit_type() as i32;
-            t == UU_TYPE_GRANARY_IMPROVED || t == UU_TYPE_GRANARY
+            t == known::unit::B_GRANARY_IMPROVED || t == known::unit::B_GRANARY
         }
         && h.distance_squared_to_unit(container, last) <= 20.0
     {
-        let granary = class(h, UU_TYPE_GRANARY);
-        let improved = class(h, UU_TYPE_GRANARY_IMPROVED);
+        let granary = class(h, known::unit::B_GRANARY);
+        let improved = class(h, known::unit::B_GRANARY_IMPROVED);
         let (first, second) = levels(granary.garrison_capacity(), improved.garrison_capacity());
         bonus = improved.garrison_bonus() * (second as i32) as f32 + granary.garrison_bonus() * first as f32;
         near = true;

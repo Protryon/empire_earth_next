@@ -38,7 +38,7 @@ pub const EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE: EffectKind = EffectKind(0x25);
 pub const EE_GFX_EFFECT_KIND_DISEASE: EffectKind = EffectKind(0x23);
 pub const EE_GFX_EFFECT_KIND_VIRUS: EffectKind = EffectKind(0x42);
 
-/// The graphic object's animation 13 (`mStartFrames[13]`, `mFrameTimes[13]` in ms, `mFrameCounts[13]`).
+/// The graphic object's animation 13 (`start_frames[13]`, `frame_times[13]` in ms, `frame_counts[13]`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGfxAnimation {
     pub start: u32,
@@ -62,7 +62,7 @@ impl EeGfxOrbital {
     }
 }
 
-/// The effect's orbitals (`mOrbitals`, copies of the graphic's) and the angles the draw uses (`mAngles`).
+/// The effect's orbitals (`orbitals`, copies of the graphic's) and the angles the draw uses (`mAngles`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeGfxOrbitals {
     pub list: Vec<EeGfxOrbital>,
@@ -76,14 +76,14 @@ pub struct EeGfxEffectOrbit {
     pub orbitals: Option<Box<EeGfxOrbitals>>,
     /// `mOrbitalCount`: the graphic's orbital count when they were copied
     pub count: i32,
-    /// the disease's and virus's `mTime` (ms into the frame) and `mFrame` (both saved), the draw's frame
+    /// the disease's and virus's `time` (ms into the frame) and `frame` (both saved), the draw's frame
     pub time: f32,
     pub frame: u32,
     pub draw_frame: u32,
     /// the virus's `mScroll` (the texture's u offset, saved) and the draw's copy
     pub scroll: f32,
     pub draw_scroll: f32,
-    /// the hurricane's (`effect_hurricane.rs`) `mSpawnTime` (ms until its next linked effect) and `mScale` (0.1..1),
+    /// the hurricane's (`effect_hurricane.rs`) `mSpawnTime` (ms until its next linked effect) and `scale` (0.1..1),
     /// both saved, and the draw's scale
     pub spawn_time: f32,
     pub scale: f32,

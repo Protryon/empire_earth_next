@@ -127,10 +127,10 @@ impl NativeSetup {
                 links::stage_owner_and_mine(&mut self.world, key)?;
                 links::stage_held(&mut self.world, key)?;
                 let unit = self.world.units().get(key).ok_or("missing native behavior owner")?;
-                let class = unit.unit.mUnitClass.and_then(|class| self.world.class(class));
+                let class = unit.unit.unit_class.and_then(|class| self.world.class(class));
                 let behavior = crate::units::dop_repair::restored_behavior(&self.world, unit, class, self.version)
                     .ok_or("missing native unit behavior")?;
-                self.world.units_mut().get_mut(key).unwrap().complex.mBehavior = Some(behavior);
+                self.world.units_mut().get_mut(key).unwrap().complex.behavior = Some(behavior);
                 links::Resource::Last.stage(&mut self.world, key)?;
             }
             state.stage_patrols(&mut self.world)?;
@@ -255,7 +255,7 @@ impl NativeSetup {
     }
 
     pub fn physics_tick(&self) -> u32 {
-        self.world.saved_physics().mCurrentTick
+        self.world.saved_physics().current_tick
     }
 
     pub fn gameplay_seed(&self) -> u32 {
@@ -271,7 +271,7 @@ impl NativeSetup {
     }
 
     pub fn saved_id(&self, key: UnitId) -> Option<SavedUnitId> {
-        self.world.units().get(key).map(|unit| SavedUnitId::new(unit.rts.mUnitID))
+        self.world.units().get(key).map(|unit| SavedUnitId::new(unit.rts.unit_id))
     }
 
     pub fn pending(&self) -> &NativePlayers {
@@ -287,7 +287,7 @@ impl NativeSetup {
     }
 
     pub fn research(&self, id: PlayerId) -> Option<&EeTechTreeFields> {
-        Some(self.world.tech().tree_fields(self.player(id)?.objects.mTechnologies?))
+        Some(self.world.tech().tree_fields(self.player(id)?.objects.technologies?))
     }
 }
 
@@ -317,8 +317,8 @@ impl NativePlayers {
         // the seed from the physics chunk when the deferred queue starts.
         world.set_loaded_seed(Some(world.gameplay_seed()));
         world.standalone_options =
-            Some(crate::app::options_fields::EeAppOptionsFields { mVictory: start.victory_enabled, ..header.options });
-        let difficulty = header.options.mDifficulty;
+            Some(crate::app::options_fields::EeAppOptionsFields { victory: start.victory_enabled, ..header.options });
+        let difficulty = header.options.difficulty;
         let classes = world.unit_classes().iter().count();
         let mut seats = Vec::with_capacity(self.seats.count);
         for (index, (state, computer)) in self.players.iter().enumerate() {
@@ -331,7 +331,7 @@ impl NativePlayers {
             }
             let seat_difficulty = computer.as_ref().and_then(|ai| ai.own_difficulty).map_or(difficulty, u32::from);
             if player.computer
-                && (world.data().cp_behaviors[4].mIndex != 4
+                && (world.data().cp_behaviors[4].index != 4
                     || world.data().rules.game_options.difficulties.get(seat_difficulty as usize).is_none())
             {
                 return Err("missing native controller inputs");
@@ -343,14 +343,14 @@ impl NativePlayers {
                 // Preserve the saved AI level, including scenario overrides.
                 let cp =
                     world.player_mut(player.player).and_then(|p| p.computer_mut()).ok_or("missing native computer")?;
-                cp.objects.mOwnDifficulty = ai.own_difficulty;
+                cp.objects.own_difficulty = ai.own_difficulty;
             }
         }
         // EE-SIM resumes the saved local player as the server. Even a
         // directed order for another player's granary passes through the
         // sender's fast-selection state before resolving its target ID.
         let local = world.player_mut(self.seats.local).ok_or("missing native local player")?;
-        local.rts.mSlot = crate::netmsg::session::SLOT_SERVER;
+        local.rts.slot = crate::netmsg::session::SLOT_SERVER;
         // Each new seat opens an alert channel for the connected UI. There is
         // no display during private setup. Preserve the channel IDs for events.
         use crate::world::outputs::{Output, PlayerAlert};
@@ -388,12 +388,12 @@ impl NativePlayerState {
         let saved = &self.staged.player;
         let id = saved.player;
         let mut player = Box::new(Player::new());
-        player.rts.mSlot = u8::MAX;
-        player.rts.mPlayerID = u32::from(id.raw());
-        player.names.mName = WideText::from_bytes(&saved.name);
-        player.names.mHumanName = WideText::new();
-        player.names.mCivilizationFile = CivilizationFile::allocated();
-        player.statistics.mName = WideText::new();
+        player.rts.slot = u8::MAX;
+        player.rts.player_id = u32::from(id.raw());
+        player.names.name = WideText::from_bytes(&saved.name);
+        player.names.human_name = WideText::new();
+        player.names.civilization_file = CivilizationFile::allocated();
+        player.statistics.name = WideText::new();
         let kind = if saved.computer { NewKind::Computer } else { NewKind::Human };
         let handle = Construction::new(player, kind, false).stage_native(world, difficulty)?;
         let (old, tree) =
@@ -402,23 +402,23 @@ impl NativePlayerState {
             return Err("duplicate native player");
         }
         let player = world.player_mut(id).ok_or("unregistered native player")?;
-        player.rts.mSaveVisMap = saved.save_visibility;
-        player.rts.mSeesAll = saved.sees_all;
-        player.rts.mNextUniqueID = saved.next_unique_id;
-        player.rts.mObserverMode = self.staged.observer;
+        player.rts.save_vis_map = saved.save_visibility;
+        player.rts.sees_all = saved.sees_all;
+        player.rts.next_unique_id = saved.next_unique_id;
+        player.rts.observer_mode = self.staged.observer;
         let [red, green, blue] = saved.color;
-        player.objects.mColor.red = red;
-        player.objects.mColor.green = green;
-        player.objects.mColor.blue = blue;
-        player.objects.mShadeColor.red = red * 0.6;
-        player.objects.mShadeColor.green = green * 0.6;
-        player.objects.mShadeColor.blue = blue * 0.6;
+        player.objects.color.red = red;
+        player.objects.color.green = green;
+        player.objects.color.blue = blue;
+        player.objects.shade_color.red = red * 0.6;
+        player.objects.shade_color.green = green * 0.6;
+        player.objects.shade_color.blue = blue * 0.6;
         player.saved = self.saved;
-        player.names.mCivilizationFile.assign_bytes(&self.civilization_file);
-        player.statistics.mName.assign_bytes(&self.statistics_name);
-        player.statistics.mEndTime = self.end_time;
+        player.names.civilization_file.assign_bytes(&self.civilization_file);
+        player.statistics.name.assign_bytes(&self.statistics_name);
+        player.statistics.end_time = self.end_time;
         player.stats_store.as_mut().clone_from(&self.statistics);
-        players::load_stances(world, handle, self.saved.mEnemies, self.saved.mSendChatMessage);
+        players::load_stances(world, handle, self.saved.enemies, self.saved.send_chat_message);
         world.goals_mut().set_counter(self.staged.goal_counter);
 
         for (&class, input) in &saved.upgrades {
@@ -431,7 +431,7 @@ impl NativePlayerState {
             let classes = upgrade.linked_classes(table);
             let base = classes.0.ok_or("unbound native upgrade")?;
             input.check_levels(
-                base.links.mImprovements.and_then(|table| table.fields(data)).map_or(0, |row| row.mMaxLevel),
+                base.links.improvements.and_then(|table| table.fields(data)).map_or(0, |row| row.max_level),
             )?;
             upgrade.name_mut().assign_bytes(&input.name);
             upgrade.levels = input.levels;
@@ -463,17 +463,17 @@ impl NativeResearch {
         for &(index, sol) in &saved.sols {
             let epoch = store.tree_fields(tree).epoch(i64::from(index)).ok_or("missing native epoch")?;
             let fields = store.fields_mut(epoch);
-            fields.mCurrentSOL = sol;
-            fields.mIsCountingSOL = false;
+            fields.current_sol = sol;
+            fields.is_counting_sol = false;
         }
         let fields = store.tree_fields_mut(tree);
-        fields.mIsLoaded = true;
-        fields.mEpochsBeforeWonders = self.before_wonders;
-        fields.mStartEpoch = self.start;
-        fields.mEndEpoch = self.end;
-        fields.mCurrentEpoch = self.current;
+        fields.is_loaded = true;
+        fields.epochs_before_wonders = self.before_wonders;
+        fields.start_epoch = self.start;
+        fields.end_epoch = self.end;
+        fields.current_epoch = self.current;
         // Applying research effects needs the installed units and civilization.
-        fields.mSaved = Some(Box::new(saved.clone()));
+        fields.saved = Some(Box::new(saved.clone()));
         Ok(())
     }
 }

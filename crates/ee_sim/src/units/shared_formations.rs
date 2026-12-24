@@ -27,7 +27,7 @@ pub struct SharedFormations {
 fn holders(world: &World, slot: usize) -> Vec<Option<GroupId>> {
     let Some(player) = player_at(world, slot).and_then(|id| world.player(id)) else { return Vec::new() };
     let objects = &player.objects;
-    let mut groups: Vec<_> = std::iter::once(objects.mActiveGroup).chain(objects.mGroups).collect();
+    let mut groups: Vec<_> = std::iter::once(objects.active_group).chain(objects.groups).collect();
     if let Some(lists) = &player.group_lists {
         let active = |id: &GroupId| world.groups().get(*id).is_some_and(|group| group.kind == GroupKind::Active);
         groups.extend(lists.running.iter().chain(&lists.pending).copied().filter(active).map(Some));
@@ -62,11 +62,11 @@ impl SharedFormations {
     fn write<F: SaveIo + ?Sized>(&self, file: &mut F) -> Result<(), i32> {
         done(file.write_ulong(self.formations.len() as u32))?;
         for f in &self.formations {
-            done(file.write_long(f.mType))?;
-            for &value in f.mOrientation.iter().flatten().chain(&f.mCenter).chain([&f.mHeading, &f.mMinRadius]) {
+            done(file.write_long(f.kind))?;
+            for &value in f.orientation.iter().flatten().chain(&f.center).chain([&f.heading, &f.min_radius]) {
                 done(file.write_float(value))?;
             }
-            done(file.write_bool(f.mB5C))?;
+            done(file.write_bool(f.b5c))?;
         }
         done(file.write_ulong(self.groups.len() as u32))?;
         for groups in &self.groups {
@@ -82,12 +82,12 @@ impl SharedFormations {
         let mut state = Self::default();
         for _ in 0..read_word(file)? {
             let mut f = EeFormationFields::default();
-            done(file.read_long(&mut f.mType))?;
-            let frame = f.mOrientation.iter_mut().flatten().chain(&mut f.mCenter);
-            for value in frame.chain([&mut f.mHeading, &mut f.mMinRadius]) {
+            done(file.read_long(&mut f.kind))?;
+            let frame = f.orientation.iter_mut().flatten().chain(&mut f.center);
+            for value in frame.chain([&mut f.heading, &mut f.min_radius]) {
                 done(file.read_float(value))?;
             }
-            done(file.read_bool(&mut f.mB5C))?;
+            done(file.read_bool(&mut f.b5c))?;
             state.formations.push(f);
         }
         for _ in 0..read_word(file)? {
@@ -104,10 +104,10 @@ impl SharedFormations {
     /// Whether a staged world can take these formations.
     pub(super) fn is_valid(&self, players: usize) -> bool {
         let finite = |f: &EeFormationFields| {
-            f.mOrientation.iter().flatten().chain(&f.mCenter).chain([&f.mHeading, &f.mMinRadius]).all(|v| v.is_finite())
+            f.orientation.iter().flatten().chain(&f.center).chain([&f.heading, &f.min_radius]).all(|v| v.is_finite())
         };
         self.groups.len() == players
-            && self.formations.iter().all(|f| (0..8).contains(&f.mType) && f.mMinRadius >= 0. && finite(f))
+            && self.formations.iter().all(|f| (0..8).contains(&f.kind) && f.min_radius >= 0. && finite(f))
             && self.groups.iter().flatten().flatten().all(|&index| (index as usize) < self.formations.len())
     }
 
@@ -117,7 +117,7 @@ impl SharedFormations {
             .formations
             .iter()
             .map(|fields| {
-                let handle = formation_new_in(world, fields.mType);
+                let handle = formation_new_in(world, fields.kind);
                 if let Some(handle) = handle {
                     *formation_fields_mut_in(world, handle) = *fields;
                 }

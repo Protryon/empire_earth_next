@@ -33,7 +33,7 @@ fn creation_and_sound_match_each_category() {
     for category in 0..35 {
         let own = EEUnitCategory::from_id(category as u32).unwrap();
         let kinds = class_kinds_of(own);
-        class.fields.mCategory = own;
+        class.fields.category = own;
         assert_eq!(creation_for_class(class), (handle, creation(kinds)));
         assert_eq!(
             creation(kinds),
@@ -111,11 +111,11 @@ fn creation_preserves_missing_slot_and_stale_handle_fallbacks() {
     assert_eq!(creation_at(&world, ClassRef::Slot(slot), tile), None);
     assert_eq!(creation_at(&world, ClassRef::Slot(slot), None), Some((None, Creation::Base, 0.)));
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = EEUnitCategory::kUnitCategorySubmergedNaval;
+    class.fields.category = EEUnitCategory::kUnitCategorySubmergedNaval;
     let old = world.unit_classes_mut().insert(slot, class);
     assert_eq!(creation_at(&world, slot.into(), tile), Some((Some(old), Creation::Submerged, 0.)));
     let mut replacement = crate::world::UnitClass::new();
-    replacement.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
+    replacement.fields.category = EEUnitCategory::kUnitCategoryBuilding;
     let new = world.unit_classes_mut().insert(slot, replacement);
     assert_eq!(creation_at(&world, slot.into(), tile), Some((Some(new), Creation::Building, 0.)));
     assert_eq!(creation_at(&world, old.into(), tile), Some((Some(old), Creation::Base, 0.)));
@@ -128,27 +128,27 @@ fn cargo_adjustment_uses_current_fortress_owner_and_passenger_class() {
     let mut world = crate::World::new();
     let slot = PlayerId::new(2).unwrap();
     let mut owner = Box::new(Player::new());
-    owner.saved.mPopulationCount = 12;
+    owner.saved.population_count = 12;
     world.set_player(slot, owner);
     let mut fortress = UnitClass::new();
-    fortress.fields.mCategory = EEUnitCategory::kUnitCategoryFortress;
+    fortress.fields.category = EEUnitCategory::kUnitCategoryFortress;
     world.unit_classes_mut().insert(ClassId::new(1), fortress);
     let mut passenger = UnitClass::new();
-    passenger.fields.mWeight = 3;
+    passenger.fields.weight = 3;
     world.unit_classes_mut().insert(ClassId::new(2), passenger);
     let mut carrier = Box::new(Unit::new(true));
-    carrier.rts.mPlayer = Some(slot);
-    carrier.unit.mUnitClass = Some(ClassId::new(1));
+    carrier.rts.player = Some(slot);
+    carrier.unit.unit_class = Some(ClassId::new(1));
     let (id, carrier) = world.units_mut().insert(carrier, true);
     let mut cargo = Box::new(Unit::new(true));
-    cargo.unit.mUnitClass = Some(ClassId::new(2));
+    cargo.unit.unit_class = Some(ClassId::new(2));
     let (_, cargo) = world.units_mut().insert(cargo, true);
     assert_eq!(adjust_population(&mut world, Some(carrier), Some(cargo), false), Some(()));
-    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 9);
+    assert_eq!(world.player(slot).unwrap().saved.population_count, 9);
     assert_eq!(adjust_population(&mut world, Some(carrier), Some(cargo), true), Some(()));
-    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(ClassId::new(2));
+    world.units_mut().get_mut(id).unwrap().unit.unit_class = Some(ClassId::new(2));
     assert_eq!(adjust_population(&mut world, Some(carrier), Some(cargo), true), None);
-    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
+    assert_eq!(world.player(slot).unwrap().saved.population_count, 12);
 }
 
 #[test]
@@ -156,7 +156,7 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
     use crate::units::unit_queries::UnitQueries;
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.0));
-    map.rts.mSize = 2;
+    map.rts.size = 2;
     map.reserve_tiles(4);
     map.reset_grid(4);
     for x in 0..2 {
@@ -167,12 +167,12 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
     }
     world.install_map(map);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient;
-    class.fields.mTileSize = 3;
+    class.fields.category = EEUnitCategory::kUnitCategoryAmbient;
+    class.fields.tile_size = 3;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.rts.mTileX = 0;
-    u.rts.mTileY = 0;
+    u.rts.tile_x = 0;
+    u.rts.tile_y = 0;
     let (id, unit) = world.units_mut().insert(u, true);
     let actor = UnitQueries { unit: Some(unit), class: Some(class) };
     add_to_tiles(&mut world, actor);
@@ -190,10 +190,10 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
         }
     }
     let mut resource = crate::world::UnitClass::new();
-    resource.fields.mCategory = EEUnitCategory::kUnitCategoryResource;
-    resource.fields.mTileSize = 2;
+    resource.fields.category = EEUnitCategory::kUnitCategoryResource;
+    resource.fields.tile_size = 2;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), resource);
-    world.units_mut().get_mut(id).unwrap().rts.mIsQueuedForDelete = true;
+    world.units_mut().get_mut(id).unwrap().rts.is_queued_for_delete = true;
     assert!(matches!(
         begin_tiles(&mut world, UnitQueries { unit: Some(unit), class: Some(class) }, true, &mut None),
         TileWork::Done
@@ -206,7 +206,7 @@ fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release(
     use crate::units::unit_queries::UnitQueries;
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.0));
-    map.rts.mSize = 1;
+    map.rts.size = 1;
     map.reserve_tiles(1);
     map.reset_grid(1);
     let (slot, _) = map.take_next_tile(0.0).unwrap();
@@ -214,14 +214,14 @@ fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release(
     world.install_map(map);
     let id = crate::ids::ClassId::new(2);
     let mut building = crate::world::UnitClass::new();
-    building.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
-    building.fields.mTileSize = 2;
+    building.fields.category = EEUnitCategory::kUnitCategoryBuilding;
+    building.fields.tile_size = 2;
     let class = world.unit_classes_mut().insert(id, building);
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    u.rts.mTileX = 0;
-    u.rts.mTileY = 0;
-    u.unit.mUnitClass = Some(id);
+    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.tile_x = 0;
+    u.rts.tile_y = 0;
+    u.unit.unit_class = Some(id);
     let (key, unit) = world.units_mut().insert(u, true);
     let actor = UnitQueries { unit: Some(unit), class: Some(class) };
     let mut capture = None;
@@ -244,7 +244,7 @@ fn a_destroyed_airport_frees_its_ground_unless_the_published_map_is_no_longer_ac
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, WorldView};
     fn ground() -> Box<Map> {
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 4;
+        map.rts.size = 4;
         map.reserve_tiles(16);
         map.reset_grid(16);
         for (x, y) in (0..4).flat_map(|x| (0..4).map(move |y| (x, y))) {
@@ -260,18 +260,18 @@ fn a_destroyed_airport_frees_its_ground_unless_the_published_map_is_no_longer_ac
     let mut world = crate::World::new();
     let published = world.install_map(ground());
     let mut header = Box::new(FakeWorld::default());
-    header.rts.mMap = Some(published);
+    header.rts.map = Some(published);
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let id = crate::ids::ClassId::new(2);
     let mut airport = crate::world::UnitClass::new();
-    airport.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
-    airport.fields.mUnitType = ee_data::known::unit::B_AIRPORT as u32;
-    airport.fields.mTileSize = 3;
+    airport.fields.category = EEUnitCategory::kUnitCategoryBuilding;
+    airport.fields.unit_type = ee_data::known::unit::B_AIRPORT as u32;
+    airport.fields.tile_size = 3;
     let class = world.unit_classes_mut().insert(id, airport);
     let build = |world: &mut crate::World| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.unit.mUnitClass = Some(id);
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.unit_class = Some(id);
         let (key, unit) = world.units_mut().insert(u, true);
         let actor = UnitQueries { unit: Some(unit), class: Some(class) };
         add_to_tiles(world, actor);
@@ -304,11 +304,11 @@ fn region_removal_follows_the_live_placement_after_tile_release() {
     let mut world = crate::World::new();
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     assert_eq!(remaining_region(&world, Some(unit)), None);
-    world.units_mut().get_mut(key).unwrap().rts.mTileNode = Some(key);
+    world.units_mut().get_mut(key).unwrap().rts.tile_node = Some(key);
     assert_eq!(remaining_region(&world, Some(unit)), Some(None));
     let class = crate::ids::ClassId::new(1);
     let handle = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-    world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(class);
+    world.units_mut().get_mut(key).unwrap().unit.unit_class = Some(class);
     assert_eq!(remaining_region(&world, Some(unit)), Some(Some(handle)));
     world.units_mut().remove(key);
     assert_eq!(remaining_region(&world, Some(unit)), None);
@@ -318,18 +318,18 @@ fn region_removal_follows_the_live_placement_after_tile_release() {
 fn an_open_gate_excludes_the_head_but_keeps_the_side_targetable() {
     let mut world = crate::World::new();
     let mut gate = crate::world::UnitClass::new();
-    gate.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
+    gate.fields.category = EEUnitCategory::kUnitCategoryGate;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), gate);
     let (head, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let (tail, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let unit = world.units_mut().get_mut(head).unwrap();
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.unit.mComplexUnit = Some(head);
-    unit.complex.mNextPart = Some(tail);
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.complex_unit = Some(head);
+    unit.complex.next_part = Some(tail);
     let unit = world.units_mut().get_mut(tail).unwrap();
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.unit.mComplexUnit = Some(tail);
-    unit.complex.mPreviousPart = Some(head);
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.complex_unit = Some(tail);
+    unit.complex.previous_part = Some(head);
     assert!(part_left_out_in(&world, Some(class), Some(first)));
     assert!(!part_left_out_in(&world, Some(class), Some(last)));
     assert!(!part_left_out_in(&world, None, Some(first)));
@@ -339,7 +339,7 @@ fn an_open_gate_excludes_the_head_but_keeps_the_side_targetable() {
 fn wall_placement_uses_the_player_gameplay_id_and_missing_player_fallback() {
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.mPlayerID = 7;
+    player.rts.player_id = 7;
     let handle = world.name_player(&mut player);
     world.set_player(crate::ids::PlayerId::new(2).unwrap(), player);
     assert_eq!(CreationPlayer::Handle(Some(handle)).resolve(&world, None), Some(7));
@@ -352,8 +352,8 @@ fn wall_placement_uses_the_player_gameplay_id_and_missing_player_fallback() {
 fn unit_sound_snapshots_tile_or_model_and_defers_priest_visibility() {
     let mut w = crate::World::new();
     let mut part = Box::new(crate::world::Unit::new(false));
-    part.rts.mTileX = 4;
-    part.rts.mTileY = 5;
+    part.rts.tile_x = 4;
+    part.rts.tile_y = 5;
     let (id, unit) = w.units_mut().insert(part, false);
     let simple = SpatialSound::read(&w, Some(unit), DispatchClass::Own);
     assert_eq!(simple.point, [4., 5., 0.]);
@@ -364,12 +364,12 @@ fn unit_sound_snapshots_tile_or_model_and_defers_priest_visibility() {
     model.physical_model.location.m[0][3] = 4.25;
     model.physical_model.location.m[1][3] = 5.75;
     model.physical_model.location.m[2][3] = 8.;
-    model.complex.mVelocity = 3.;
+    model.complex.velocity = 3.;
     let (linked, handle) = w.units_mut().insert(model, true);
-    w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(linked);
+    w.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(linked);
     assert!(SpatialSound::for_kind(&w, Some(unit), SoundKind::HelicopterPriest).visibility.is_none());
     assert_eq!(SpatialSound::for_kind(&w, Some(unit), SoundKind::LandPriest).visibility, Some(Some(handle)));
-    w.units_mut().get_mut(id).unwrap().rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
+    w.units_mut().get_mut(id).unwrap().rts.tile_node = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
     let priest = SpatialSound::for_kind(&w, Some(unit), SoundKind::HelicopterPriest);
     let air = SpatialSound::for_kind(&w, Some(unit), SoundKind::Air);
     w.units_mut().remove(linked);
@@ -400,7 +400,7 @@ fn gaia_placement_requires_the_player_and_uses_its_gameplay_id() {
     let mut world = crate::World::new();
     assert_eq!(CreationPlayer::Gaia.resolve(&world, None), None);
     let mut gaia = Box::new(crate::world::Player::new());
-    gaia.rts.mPlayerID = 23;
+    gaia.rts.player_id = 23;
     world.set_player(crate::ids::PlayerId::from_index(0).unwrap(), gaia);
     assert_eq!(CreationPlayer::Gaia.resolve(&world, None), Some(23));
 }

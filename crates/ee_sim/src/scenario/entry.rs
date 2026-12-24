@@ -69,7 +69,7 @@ pub fn captured<R: Copy>(
 /// Read the manager alongside its store without re-entering global World access.
 pub(crate) fn current_manager_in(world: &crate::World) -> Option<crate::ids::ScenarioManagerId> {
     let view = crate::world::view::WorldView::header_of(world)?;
-    view.fields().get().mScenarioManager
+    view.fields().get().scenario_manager
 }
 
 /// The scenario manager's areas as the continent manager's `BuildRegions` reads them (`EEAIContinentManager`:
@@ -85,7 +85,7 @@ pub fn region_inputs(world: &crate::World) -> (Vec<crate::astar::manager::EeScen
         .list(lists::ScenarioElementKind::Areas)
         .iter()
         .map(|&area| {
-            let fields = store.element(area).and_then(|element| element.as_area()).map(|a| &a.mFields);
+            let fields = store.element(area).and_then(|element| element.as_area()).map(|a| &a.fields);
             area_fields::region_input(fields)
         })
         .unzip()
@@ -159,7 +159,7 @@ pub mod game {
                 .deliver_immediate(Output::ScenarioCamera(ScenarioCamera::Restore(self.manager)), sim_world);
         }
         fn restore_game_speed(&mut self, sim_world: &mut crate::World) {
-            let speed = self.view(sim_world).fields().get().mSavedGameSpeed;
+            let speed = self.view(sim_world).fields().get().saved_game_speed;
             self.scene.change_speed(speed, sim_world);
         }
         fn save_game_speed(&mut self, sim_world: &mut crate::World) {
@@ -830,7 +830,7 @@ pub mod game {
                 let call = (|world: &mut crate::World| -> Result<_, RoundError> {
                     let state = world.scenario().manager(manager).ok_or(RoundError::MissingManager)?;
                     if starting {
-                        if !state.fields.mB234 {
+                        if !state.fields.b234 {
                             return Ok(Break(()));
                         }
                         starting = false;

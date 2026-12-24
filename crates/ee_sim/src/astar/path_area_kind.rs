@@ -17,7 +17,7 @@ pub const PATH_LAND_MASS: i32 = 2;
 pub const PATH_SPACE_REGION: i32 = 3;
 pub const PATH_NON_SPACE: i32 = 4;
 
-/// The map's diagonal edge lines (`EEMap::mL195608`, `mL195610`, `mL19560C`).
+/// The map's diagonal edge lines (`EEMap::mL195608`, `l195610`, `l19560c`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeMapEdges {
     pub sum_low: i32,

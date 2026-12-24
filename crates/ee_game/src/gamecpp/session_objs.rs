@@ -35,7 +35,7 @@ use ee_net::net::server::STATE_OPEN;
 /// `kConnectionRemovedByHost` (rust/net/msgid.h; EEServer.cpp asserts it).
 const CONNECTION_REMOVED_BY_HOST: i64 = 5;
 
-/// What a server knows of its clients' slots (were EEServer's `mSendToSlots` and `mBehindFirewall`, `std::map`s).
+/// What a server knows of its clients' slots (were EEServer's `mSendToSlots` and `behind_firewall`, `std::map`s).
 #[derive(Default)]
 pub(crate) struct Seats {
     /// The network slot of each lobby slot.
@@ -349,48 +349,43 @@ pub(crate) fn with_current_client<R>(f: impl FnOnce(&mut EeGamecppClientTail) ->
     with_client_tail(current().expect("a current session"), f)
 }
 
-/// The constructor's members (the votes, the loads, the lag mask, the flags), in the C++'s order.
+/// The constructor's members (the loads, the lag mask, the flags), in the C++'s order.
 pub fn server_members(t: &mut EeGamecppServerTail) {
-    t.mVoteEdict = 0;
-    t.mVoted = [false; 256];
-    t.mYesVotes = 0;
-    t.mNoVotes = 0;
-    t.mNumVotes = 0;
-    t.mNumLoadResponses = 0;
-    t.mLoadState = 0;
-    t.mNumDroppedLoaders = 0;
-    t.mHasLeftGame = false;
-    t.mLagMask = 0;
-    t.mIsMigrating = false;
+    t.num_load_responses = 0;
+    t.load_state = 0;
+    t.num_dropped_loaders = 0;
+    t.has_left_game = false;
+    t.lag_mask = 0;
+    t.is_migrating = false;
 }
 
 /// ResetFastSelection: no selection executing, id 0, empty table.
 pub fn server_reset_fast(t: &mut EeGamecppServerTail) {
-    t.mIsExecutingSelection = false;
-    t.mU348 = 0;
-    t.mFastSelectionID = 0;
-    t.mFastSelection = [0; 16];
+    t.is_executing_selection = false;
+    t.u348 = 0;
+    t.fast_selection_id = 0;
+    t.fast_selection = [0; 16];
 }
 
 /// The client's constructor's members: no lobby slot yet, server migration allowed.
 pub fn client_members(t: &mut EeGamecppClientTail) {
-    t.mUISlotNumber = 0xff;
-    t.mHasLeftGame = false;
-    t.mIsMigrating = false;
-    t.mAllowServerMigration = true;
-    t.mIgnoreConnectionTimeout = false;
-    t.mIsServerLost = false;
-    t.mHasLoaded = false;
-    t.mServerLostAfterLoading = false;
-    t.mWasBooted = false;
+    t.ui_slot_number = 0xff;
+    t.has_left_game = false;
+    t.is_migrating = false;
+    t.allow_server_migration = true;
+    t.ignore_connection_timeout = false;
+    t.is_server_lost = false;
+    t.has_loaded = false;
+    t.server_lost_after_loading = false;
+    t.was_booted = false;
 }
 
 /// EEClient::ResetFastSelection.
 pub fn client_reset_fast(t: &mut EeGamecppClientTail) {
-    t.mIsExecutingSelection = false;
-    t.mUF2 = 0;
-    t.mFastSelectionID = 0;
-    t.mFastSelection = [0; 16];
+    t.is_executing_selection = false;
+    t.uf2 = 0;
+    t.fast_selection_id = 0;
+    t.fast_selection = [0; 16];
 }
 
 /// The first player index below `max` whose world player is NULL (`present(i)` false), else 0xff.
@@ -449,12 +444,12 @@ pub fn server_new(network: Option<NetworkGame>, ct: u32, pt: u32, world_cell: &'
     );
     let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_settings(|p| {
         (
-            p.mMaxPTsPerSecond as u32,
-            p.mMinPTsPerSecond as u32,
-            100.0f32 / p.mPTRateTuningThreshold as f32,
-            p.mMaxCTSendInterval as u32,
-            p.mCTSendIntervalStepUp as u32,
-            p.mCTSendIntervalStepDown as u32,
+            p.max_pts_per_second as u32,
+            p.min_pts_per_second as u32,
+            100.0f32 / p.pt_rate_tuning_threshold as f32,
+            p.max_ct_send_interval as u32,
+            p.ct_send_interval_step_up as u32,
+            p.ct_send_interval_step_down as u32,
         )
     });
     let server = ServerHandle::new_game(
@@ -582,11 +577,11 @@ pub(super) fn take_connection_request(server: SessionId, request: &NetMessage) {
     let mut frame = Frame::new(server, true);
     let incoming = &mut frame.incoming;
     incoming.name = crate::lle::netrecord::string(request, 2);
-    incoming.fields.mTeam = 0;
+    incoming.fields.team = 0;
     incoming.fields.set_kind(PlayerKind::Human);
-    incoming.fields.mStartingCitizens = citizens_default();
-    incoming.fields.mPing = 0.0;
-    incoming.fields.mIsReady = false;
+    incoming.fields.starting_citizens = citizens_default();
+    incoming.fields.ping = 0.0;
+    incoming.fields.is_ready = false;
     let origin = nemsg::originating_slot(request);
     let behind_firewall = crate::lle::netrecord::value(request, 0) != 0;
     with_seats(server, |seats| seats.set_firewalled(origin, behind_firewall));
@@ -617,25 +612,25 @@ pub(super) fn send_connection_response(
 pub(crate) fn send_full_player_information(server: SessionId, options: P) {
     let from = crate::gamecpp::records::options_player(options);
     let player = EeAppOptionsPlayerFields {
-        mType: from.mType,
-        mColor: from.mColor,
-        mTeam: from.mTeam,
-        mStartingCitizens: from.mStartingCitizens,
-        mPing: from.mPing,
-        mIsReady: from.mIsReady,
-        mSlot: from.mSlot,
-        mB36: from.mB36,
-        mEngine: from.mEngine,
-        mComputerDifficulty: from.mComputerDifficulty,
+        kind: from.kind,
+        color: from.color,
+        team: from.team,
+        starting_citizens: from.starting_citizens,
+        ping: from.ping,
+        is_ready: from.is_ready,
+        slot: from.slot,
+        b36: from.b36,
+        engine: from.engine,
+        computer_difficulty: from.computer_difficulty,
         ..crate::app::game_options::player_default()
     };
     let name = wstr::bytes(sd::player_name_of(options));
     let info = super::mrecord::new_full_player(&player, &name);
     handles(server).local_input(info, SS_SLOT_NONE as u8).ok();
-    super::msg_direct::ui_lobby_update_player(player.mSlot as i32, None);
+    super::msg_direct::ui_lobby_update_player(player.slot as i32, None);
 }
 
-/// `EENewFullPlayer(player, player.mName)`: a lobby slot player's message.
+/// `EENewFullPlayer(player, player.name)`: a lobby slot player's message.
 pub fn new_player_info(player: P) -> NetMessage {
     let name = wstr::bytes(sd::player_name_of(player));
     let fields = crate::gamecpp::records::options_player(player);
@@ -686,14 +681,14 @@ pub(super) fn send_slot_info(server: SessionId, sim_world: &ee_sim::World) {
 
 /// `IsPlayerPresent`: a world player index that holds a player.
 fn player_present(player: u8, sim_world: &ee_sim::World) -> bool {
-    (player as u32) < sim_world.rts_record.mNumPlayers
+    (player as u32) < sim_world.rts_record.num_players
         && crate::gamecpp::records::player_in(sim_world, player as usize).is_some()
 }
 
 /// `gWorldTable.GetLongValue(kWorldStartingCitizensDefault)`.
 pub fn citizens_default() -> u32 {
     let row = ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32;
-    crate::gamecpp::database::data().entry(row).mLongValue as u32
+    crate::gamecpp::database::data().entry(row).long_value as u32
 }
 
 /// `kSlotServer`.
@@ -702,7 +697,7 @@ pub const SLOT_SERVER: u8 = 0xfe;
 /// `GetPlayerSendToSlot`: a world player's network slot, 0xff when the player is not present.
 pub fn player_send_to_slot(player: u8, sim_world: &ee_sim::World) -> u8 {
     if player_present(player, sim_world) {
-        super::records::player_rts(crate::gamecpp::records::player_in(sim_world, player as usize), sim_world).mSlot
+        super::records::player_rts(crate::gamecpp::records::player_in(sim_world, player as usize), sim_world).slot
     } else {
         0xff
     }
@@ -801,7 +796,7 @@ impl ee_net::net::ffi_server::ServerServices<NetMessage> for GameServer {
         crate::fixture::scene::comm_hold_at(pt)
     }
     fn is_migrating(&self) -> bool {
-        with_server_tail(self.0, |t| t.mIsMigrating)
+        with_server_tail(self.0, |t| t.is_migrating)
     }
     fn before_removing_players(&self) {}
     fn handle_reconnect_wait_timed_out(&self) {
@@ -877,14 +872,14 @@ impl ee_net::net::ffi_client::ClientServices<NetMessage> for GameClient {
     }
     /// a server migration in progress
     fn is_playback_recording_session(&self) -> bool {
-        with_client_tail(self.0, |t| t.mIsMigrating)
+        with_client_tail(self.0, |t| t.is_migrating)
     }
     /// the network adapter preference (gNetworkAdapter)
     fn connect_timeout(&self) -> u32 {
-        super::global_objects::with_settings(|p| p.mNetworkAdapter as u32)
+        super::global_objects::with_settings(|p| p.network_adapter as u32)
     }
     fn ignore_connection_timeout(&self) -> bool {
-        with_client_tail(self.0, |t| t.mIgnoreConnectionTimeout)
+        with_client_tail(self.0, |t| t.ignore_connection_timeout)
     }
     fn set_connection_state(&self, state: ConnectionState) {
         // `EEClient::SetConnectionState`'s numbers
@@ -904,6 +899,9 @@ impl ee_net::net::ffi_client::ClientServices<NetMessage> for GameClient {
         logic::prepare_input(&mut Frame::new(self.0, false).session(), m, |edit| {
             self.1.command_until(&self.2, edit);
         })
+    }
+    fn refuse_user_input(&self, m: &NetMessage) {
+        self.1.shared().log.refused(nemsg::originating_slot(m), nemsg::message_type(m));
     }
     fn handle_connection_lost(&self) {
         self.1.command_until(&self.2, |world| {
@@ -966,7 +964,7 @@ mod tests {
         );
         server.set(EeNetSvSet::GameState, u32::from(ee_net::net::server::STATE_CLOSED)).unwrap();
         sessions().live.get_mut(&id).unwrap().net.server = Some(server.clone());
-        with_server_tail(id, |tail| tail.mLoadState = 2);
+        with_server_tail(id, |tail| tail.load_state = 2);
         let queue = server.downgrade().upgrade().unwrap();
         for round in 1..=ROUNDS {
             with_seats(id, |seats| seats.insert(3, 5));
@@ -982,7 +980,7 @@ mod tests {
             });
             let answer = ee_sim::message_ids::EEMessageID::kMessageLoadMainScreenResponse as u8;
             let sent = queue.pending_local_inputs(answer).len();
-            let dropped = with_server_tail(id, |tail| tail.mNumDroppedLoaders);
+            let dropped = with_server_tail(id, |tail| tail.num_dropped_loaders);
             assert_eq!((sent, dropped), (round, round as u8), "round {round}");
         }
         assert_eq!(send_to_slot(id, 3), 0xff);
@@ -1016,18 +1014,11 @@ mod tests {
     }
 
     #[test]
-    fn the_tails_have_the_cpp_offsets() {
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mVoteEdict), 256);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mLagMask), 262);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mNumVotes), 264);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mNumDroppedLoaders), 267);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mFastSelection), 268);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mU348), 284);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mHasLeftGame), 288);
-        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, mUISlotNumber), 1);
-        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, mUF2), 18);
-        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, mIsExecutingSelection), 20);
-        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, mWasBooted), 27);
+    fn the_client_tail_has_the_cpp_offsets() {
+        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, ui_slot_number), 1);
+        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, uf2), 18);
+        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, is_executing_selection), 20);
+        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, was_booted), 27);
     }
 
     #[test]
@@ -1045,10 +1036,10 @@ mod tests {
             assert!(net.server.is_none() && net.client.is_none());
         }
         with_client_tail(client, |t| {
-            assert_eq!(t.mUISlotNumber, 0);
-            assert!(!t.mAllowServerMigration);
+            assert_eq!(t.ui_slot_number, 0);
+            assert!(!t.allow_server_migration);
         });
-        assert_eq!(with_server_tail(server, |t| t.mVoted), [false; 256]);
+        assert_eq!(with_server_tail(server, |t| t.load_state), 0);
         with_seats(server, |seats| seats.insert(1, 4)).expect("a server has seats");
         assert_eq!((send_to_slot(server, 1), send_to_slot(client, 1)), (4, 0xff));
         assert_eq!(with_replies(client, |_| ()), None);
@@ -1150,18 +1141,18 @@ mod tests {
         let (first, _) = create_session(crate::sim_world::cell(), comms.clone(), Role::Client(client_record()));
         assert!(Arc::ptr_eq(&begin_close(first).unwrap().0.comms.unwrap(), &comms));
         assert!(begin_close(first).is_none());
-        std::thread::spawn(move || with_client_tail(first, |t| t.mHasLeftGame = true)).join().unwrap();
-        assert!(with_client_tail(first, |t| t.mHasLeftGame));
+        std::thread::spawn(move || with_client_tail(first, |t| t.has_left_game = true)).join().unwrap();
+        assert!(with_client_tail(first, |t| t.has_left_game));
         sessions().live.remove(&first);
         let (next, _) = create_session(crate::sim_world::cell(), comms.clone(), Role::Client(client_record()));
         assert_ne!(first, next);
         assert!(begin_close(first).is_none());
         assert!(handles(first).comms.is_none());
-        assert!(!with_client_tail(next, |t| t.mHasLeftGame));
+        assert!(!with_client_tail(next, |t| t.has_left_game));
         sessions().live.remove(&next);
     }
 
-    /// The host leaves, or an edict's last vote comes in: the game has the World and sends to every player.
+    /// The host leaves: the game has the World and sends to every player.
     #[test]
     fn the_server_finds_a_players_slot_while_its_caller_edits_the_world() {
         use ee_net::net::ffi_server::ServerServices;
@@ -1169,7 +1160,7 @@ mod tests {
         let server = GameServer(SessionId::fixture(1), owner, Closing::default());
         let player = owner.command(|world| {
             let mut player = Box::new(ee_sim::world::Player::new());
-            player.rts.mSlot = 4;
+            player.rts.slot = 4;
             let player = world.register_unplaced_player(player);
             owner.edit_roster(
                 |roster| {
@@ -1183,7 +1174,7 @@ mod tests {
         });
         owner.command(|world| {
             assert_eq!([0, 1, 2, 200].map(|player| server.player_send_to_slot(player)), [0xff, 4, 0xff, 0xff]);
-            super::super::records::with_player_mut(player, |player| player.rts.mSlot = 7, world);
+            super::super::records::with_player_mut(player, |player| player.rts.slot = 7, world);
         });
         assert_eq!(server.player_send_to_slot(1), 7);
         owner.command(|world| owner.edit_roster(|roster| roster.set_player(1, None), world));
@@ -1270,25 +1261,24 @@ mod tests {
     #[test]
     fn the_constructors_set_what_the_cpp_set() {
         let mut t = server_record();
-        t.mVoted[7] = true;
-        t.mVoteEdict = 3;
-        t.mHasLeftGame = true;
-        t.mFastSelection[15] = 9;
-        t.mIsExecutingSelection = true;
+        t.load_state = 2;
+        t.lag_mask = 3;
+        t.has_left_game = true;
+        t.fast_selection[15] = 9;
+        t.is_executing_selection = true;
         server_members(&mut t);
         server_reset_fast(&mut t);
-        assert!(!t.mVoted.iter().any(|&v| v));
         assert_eq!(
-            (t.mVoteEdict, t.mHasLeftGame, t.mFastSelection, t.mIsExecutingSelection),
-            (0, false, [0; 16], false)
+            (t.load_state, t.lag_mask, t.has_left_game, t.fast_selection, t.is_executing_selection),
+            (0, 0, false, [0; 16], false)
         );
         let mut c = client_record();
-        c.mWasBooted = true;
-        c.mFastSelectionID = 4;
+        c.was_booted = true;
+        c.fast_selection_id = 4;
         client_members(&mut c);
         client_reset_fast(&mut c);
         assert_eq!(
-            (c.mUISlotNumber, c.mAllowServerMigration, c.mWasBooted, c.mFastSelectionID),
+            (c.ui_slot_number, c.allow_server_migration, c.was_booted, c.fast_selection_id),
             (0xff, true, false, 0)
         );
     }

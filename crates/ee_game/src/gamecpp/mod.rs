@@ -213,9 +213,9 @@ use ee_sim::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
 
-/// Player `pl`'s `mColor` (red, green, blue; its `EeUnitsPlayerObjects` record).
+/// Player `pl`'s `color` (red, green, blue; its `EeUnitsPlayerObjects` record).
 pub fn pcolor(pl: impl PlayerKey, sim_world: &ee_sim::World) -> [f32; 3] {
-    let c = records::with_player(pl, |p| p.objects.mColor, sim_world);
+    let c = records::with_player(pl, |p| p.objects.color, sim_world);
     [c.red, c.green, c.blue]
 }
 
@@ -269,7 +269,7 @@ pub(crate) fn set_player_color(pl: PlayerHandle, color_index: usize, sim_world: 
         pl,
         |p| {
             let po = &mut p.objects;
-            ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
+            ee_sim::units::player_rest::set_player_color(&mut po.color, &mut po.shade_color, c);
         },
         sim_world,
     );
@@ -351,7 +351,7 @@ pub(crate) fn entry_client_start_threads() {
     }
 }
 
-/// Replaces `world.mMap`, deleting any previous map.
+/// Replaces `world.map`, deleting any previous map.
 pub(crate) fn world_set_map(
     owner: &crate::sim_world::WorldCell,
     w: P,
@@ -359,10 +359,10 @@ pub(crate) fn world_set_map(
     sim_world: &mut ee_sim::World,
 ) {
     let _ = w;
-    if let Some(old) = sim_world.rts_record.mMap {
+    if let Some(old) = sim_world.rts_record.map {
         app_direct_ops::st_delete_map(owner, old, sim_world);
     }
-    sim_world.rts_record.mMap = map;
+    sim_world.rts_record.map = map;
 }
 
 pub(crate) use weather::delete_manager as delete_environment;
@@ -374,7 +374,7 @@ pub(crate) fn delete_scenario(manager: ee_sim::ids::ScenarioManagerId, sim_world
 
 /// Take the world's scenario manager away and delete it.
 pub(crate) fn drop_world_scenario(sim_world: &mut ee_sim::World) {
-    if let Some(manager) = sim_world.world_record.mScenarioManager.take() {
+    if let Some(manager) = sim_world.world_record.scenario_manager.take() {
         delete_scenario(manager, sim_world);
     }
 }
@@ -439,7 +439,8 @@ pub(crate) fn window_os_op(op: u8) {
     let _ = op;
 }
 
-/// The game window: None before it is made and after it is deleted.
+/// The game window: None before it is made and after it is deleted. Its lock stays: any thread may ask, and it is held
+/// while one handle is copied.
 static GAME_WINDOW: std::sync::Mutex<Option<ee_render::window::SharedWindow>> = std::sync::Mutex::new(None);
 
 /// The game window, or None before the window is made and after it is deleted.
@@ -570,12 +571,12 @@ pub(crate) fn with_world_read_lock<R>(f: impl FnOnce() -> R) -> R {
 
 /// `gOrthographicView`.
 pub(crate) fn orthographic() -> bool {
-    global_objects::with_settings(|p| p.mB5D6)
+    global_objects::with_settings(|p| p.b5d6)
 }
 
 /// `unit->GetUnitID()` (0 for no unit).
 pub(crate) fn unit_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> i64 {
-    unit.key().map_or(0, |unit| records::with_unit_in(unit, |u| u.rts.mUnitID as i64, sim_world))
+    unit.key().map_or(0, |unit| records::with_unit_in(unit, |u| u.rts.unit_id as i64, sim_world))
 }
 
 /// `player->GetPlayerID()`.
@@ -587,7 +588,7 @@ pub(crate) fn player_id(pl: impl PlayerKey, sim_world: &ee_sim::World) -> i64 {
 pub(crate) fn complex_cast(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitHandle> {
     use ee_sim::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
     u.key().filter(|&u| {
-        let kind = records::with_unit_in(u, |unit| unit.rts.mObjectKind.mValue as usize, sim_world);
+        let kind = records::with_unit_in(u, |unit| unit.rts.object_kind.value as usize, sim_world);
         EE_UNIT_OBJECT_KINDS[kind] & EE_OBJECT_KIND_COMPLEX_UNIT != 0
     })
 }
@@ -622,7 +623,7 @@ pub(crate) fn mem_file_rewind(file: &mut GameFile) {
     let _ = file.as_memory_mut().expect("a memory file").state_mut().set_position(0, 0);
 }
 
-/// Copies an `EEGameOptionsPlayer` slot (`fields` + `mName`).
+/// Copies an `EEGameOptionsPlayer` slot (`fields` + `name`).
 pub(crate) fn opt_player_assign(dst: P, src: P) {
     {
         let value = crate::gamecpp::records::options_player(src);

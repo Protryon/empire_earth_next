@@ -180,7 +180,7 @@ impl Host for World {
 
 fn effect(ty: u32) -> EeScenarioEffectFields {
     let mut e = effect_defaults();
-    e.mType = ty;
+    e.kind = ty;
     e
 }
 
@@ -199,8 +199,8 @@ fn flare_follows_the_first_present_units_container_and_stops_at_a_missing_tile()
         .unit(2, living(1, 2, 2))
         .unit(3, living(1, 5, 6));
     let mut e = effect(2);
-    e.mPlayerAction = 11;
-    e.mUsesLocationArea = false;
+    e.player_action = 11;
+    e.uses_location_area = false;
     execute(&mut w, &e, false, sim_world);
     assert_eq!(of(&w, Trace::Flare), [format!("{} 1 5 6", Trace::Flare)]);
     w.log.clear();
@@ -215,8 +215,8 @@ fn victory_ends_the_chosen_players_game_and_stops_their_ai() {
     let mut w = World::new(4);
     w.answers.insert(Trace::PlayerObserver, 0);
     let mut e = effect(2);
-    e.mPlayerAction = 0;
-    e.mPlayer = 4; // every computer player
+    e.player_action = 0;
+    e.player = 4; // every computer player
     execute(&mut w, &e, false, sim_world);
     let r = Trace::PlayerResult;
     let a = Trace::ComputerSetActive;
@@ -229,10 +229,10 @@ fn diplomacy_skips_the_player_itself_and_notices_only_enemies() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(4);
     let mut e = effect(2);
-    e.mPlayerAction = 3;
-    e.mPlayer = 8; // player 2
-    e.mDiplomacyPlayer = 4; // every computer player: 2 and 3
-    e.mDiplomacy = 0;
+    e.player_action = 3;
+    e.player = 8; // player 2
+    e.diplomacy_player = 4; // every computer player: 2 and 3
+    e.diplomacy = 0;
     execute(&mut w, &e, false, sim_world);
     let s = Trace::SetStance;
     let n = Trace::NoticeTarget;
@@ -248,8 +248,8 @@ fn trigger_states_write_the_trigger() {
     {
         let mut w = World::new(2);
         let mut e = effect(3);
-        e.mTrigger = 9;
-        e.mTriggerState = state;
+        e.trigger = 9;
+        e.trigger_state = state;
         execute(&mut w, &e, false, sim_world);
         assert_eq!(w.calls(), want);
     }
@@ -260,14 +260,14 @@ fn daylight_hour_and_cinematic_speed_as_the_original_rounds_them() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(2);
     let mut e = effect(5);
-    e.mGameAction = 0;
-    e.mDaylightHour = 9;
+    e.game_action = 0;
+    e.daylight_hour = 9;
     execute(&mut w, &e, false, sim_world);
     let want = (3.0f32 * (1.0f32 / 24.0)).to_bits();
     assert_eq!(w.calls(), vec![format!("62 {want}")]);
     let mut w = World::new(2);
-    e.mGameAction = 4;
-    e.mDaylightHour = 7;
+    e.game_action = 4;
+    e.daylight_hour = 7;
     execute(&mut w, &e, false, sim_world);
     let speed = 7.0f32 * 0.1f32 + 0.1f32;
     assert_eq!(w.calls(), vec!["77".to_string(), format!("78 {}", speed.to_bits())]);
@@ -278,7 +278,7 @@ fn end_cinematic_waits_for_the_dialogue() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(2);
     let mut e = effect(5);
-    e.mGameAction = 5;
+    e.game_action = 5;
     execute(&mut w, &e, false, sim_world);
     assert_eq!(w.calls(), vec!["9", "80"]);
     let mut w = World::new(2);
@@ -292,10 +292,10 @@ fn kill_takes_only_living_units_and_evaluates_a_dynamic_object() {
     let sim_world = &mut crate::World::new();
     let mut w =
         World::new(2).object(3, &[10, 11, 12]).unit(10, living(1, 0, 0)).unit(11, Unit { hp: 0, ..living(1, 0, 0) });
-    w.objects.get_mut(&3).unwrap().0.mIsDynamic = true;
+    w.objects.get_mut(&3).unwrap().0.is_dynamic = true;
     let mut e = effect(1);
-    e.mObjectAction = 3;
-    e.mObject = 3;
+    e.object_action = 3;
+    e.object = 3;
     execute(&mut w, &e, false, sim_world);
     assert_eq!(w.calls(), vec!["evaluate 3", "21 10 1"]);
 }
@@ -304,12 +304,12 @@ fn kill_takes_only_living_units_and_evaluates_a_dynamic_object() {
 fn face_skips_dead_units_and_selects_the_requested_turn() {
     let sim_world = &mut crate::World::new();
     let mut e = effect(1);
-    e.mObjectAction = 11;
-    e.mAttributeAmount = 90;
+    e.object_action = 11;
+    e.attribute_amount = 90;
     for (immediate, step) in [(false, Trace::FaceGoal), (true, Trace::FaceSet)] {
         let mut w = World::new(2).object(0, &[1, 2]).unit(1, Unit::default()).unit(2, living(1, 0, 0));
         w.answers.insert(Trace::FaceTest, 1);
-        e.mUsesPercent = immediate;
+        e.uses_percent = immediate;
         execute(&mut w, &e, false, sim_world);
         let yaw = (90. * DEGREE).to_bits();
         assert_eq!(w.log, ["evaluate 0".to_owned(), format!("{} 2 {yaw}", Trace::FaceTest), format!("{step} 2 {yaw}")]);
@@ -327,7 +327,7 @@ fn freeze_circles_aircraft_closes_gates_and_leaves_walls() {
         .unit(2, Unit { category: EEUnitCategory::kUnitCategoryGate, ..living(1, 0, 0) })
         .unit(3, wall);
     let mut e = effect(1);
-    e.mObjectAction = 1;
+    e.object_action = 1;
     execute(&mut w, &e, false, sim_world);
     let actions = of(&w, Trace::Action);
     assert_eq!(actions, vec!["24 1 1008", "24 2 15003"]);
@@ -346,8 +346,8 @@ fn owner_converts_farms_last_and_the_newest_first() {
         .unit(7, living(1, 0, 0))
         .unit(8, living(1, 0, 0));
     let mut e = effect(1);
-    e.mObjectAction = 9;
-    e.mNewOwner = 8; // player 2
+    e.object_action = 9;
+    e.new_owner = 8; // player 2
     execute(&mut w, &e, false, sim_world);
     let c = Trace::Convert;
     assert_eq!(of(&w, c), vec![format!("{c} 8 2"), format!("{c} 7 2"), format!("{c} 9 2"), format!("{c} 5 2")]);
@@ -358,14 +358,14 @@ fn unit_attribute_distinguishes_absent_and_high_bit_ids() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(2);
     let mut e = effect(1);
-    e.mObjectAction = 12;
-    e.mAttribute = 3;
-    e.mUsesPercent = true;
-    e.mAttributeAmount = (-7i32) as u32;
-    e.mAttributeMode = 2;
-    e.mAttributeUnit = u32::MAX;
+    e.object_action = 12;
+    e.attribute = 3;
+    e.uses_percent = true;
+    e.attribute_amount = (-7i32) as u32;
+    e.attribute_mode = 2;
+    e.attribute_unit = u32::MAX;
     change_attribute(&mut w, &e, sim_world);
-    e.mAttributeUnit = 0x80000001;
+    e.attribute_unit = 0x80000001;
     change_attribute(&mut w, &e, sim_world);
     let action = Trace::ChangeUnit;
     assert_eq!(of(&w, action), [format!("{action} -1 3 1 -7 2"), format!("{action} 2147483649 3 1 -7 2")]);
@@ -379,11 +379,11 @@ fn class_attributes_go_once_to_each_type_and_player() {
         .unit(1, Unit { ty: 40, ..living(2, 0, 0) })
         .unit(2, Unit { ty: 40, ..living(2, 0, 0) })
         .unit(3, Unit { ty: 41, ..living(3, 0, 0) });
-    w.objects.get_mut(&0).unwrap().0.mNearCheck = 1;
+    w.objects.get_mut(&0).unwrap().0.near_check = 1;
     let mut e = effect(1);
-    e.mObjectAction = 12;
-    e.mAttribute = 25;
-    e.mAttributeAmount = 5;
+    e.object_action = 12;
+    e.attribute = 25;
+    e.attribute_amount = 5;
     w.answers.insert(Trace::CaModify, 1);
     execute(&mut w, &e, false, sim_world);
     let m = Trace::CaPending;
@@ -396,14 +396,14 @@ fn weather_uses_area_order_and_releases_the_loaded_effect_after_creation() {
     let mut w = World::new(2);
     w.tiles = vec![(7, 4), (1, 9), (7, 4)];
     let mut e = effect(5);
-    e.mGameAction = 3;
-    e.mPlacedEffect = 4;
-    e.mUsesPlaceArea = true;
-    e.mPlaceArea = 6;
+    e.game_action = 3;
+    e.placed_effect = 4;
+    e.uses_place_area = true;
+    e.place_area = 6;
     execute(&mut w, &e, false, sim_world);
     assert_eq!(w.calls(), ["graphic 4", "6 6", "tiles 6", "weather 43 [[7, 4], [1, 9], [7, 4]]"]);
     w.log.clear();
-    e.mPlacedEffect = 0;
+    e.placed_effect = 0;
     execute(&mut w, &e, false, sim_world);
     assert_eq!(w.calls(), ["graphic 0"]);
     assert_eq!(GraphicKind::from_id(0x21), GraphicKind::Pair);
@@ -423,10 +423,10 @@ fn area_calamity_preserves_tile_order_and_retries_only_refused_casts() {
     w.answers.insert(Trace::CalType, 3);
     w.answers.insert(Trace::CalTryUnit, 1);
     let mut e = effect(5);
-    e.mGameAction = 2;
-    e.mPlacedEffect = 4;
-    e.mUsesPlaceArea = true;
-    e.mPlaceArea = 6;
+    e.game_action = 2;
+    e.placed_effect = 4;
+    e.uses_place_area = true;
+    e.place_area = 6;
     execute(&mut w, &e, false, sim_world);
     assert_eq!(of(&w, Trace::CalTryUnit), ["70 4 21", "70 4 19", "70 4 19", "70 4 9"]);
 }
@@ -441,10 +441,10 @@ fn a_location_calamity_strikes_the_first_shuffled_tile() {
     w.answers.insert(Trace::CalType, 2);
     w.answers.insert(Trace::CalCanCast, 1);
     let mut e = effect(5);
-    e.mGameAction = 2;
-    e.mPlacedEffect = 4;
-    e.mUsesPlaceArea = true;
-    e.mPlaceArea = 6;
+    e.game_action = 2;
+    e.placed_effect = 4;
+    e.uses_place_area = true;
+    e.place_area = 6;
     execute(&mut w, &e, false, sim_world);
     assert_eq!(of(&w, Trace::CalLocation), vec!["68 4 2 2"]);
 }
@@ -462,9 +462,9 @@ fn task_object_deals_units_round_robin_and_moves_each_player_group() {
         .unit(20, living(2, 5, 6))
         .unit(21, living(3, 7, 8));
     let mut e = effect(1);
-    e.mObjectAction = 5;
-    e.mTaskObject = 1;
-    e.mTaskAction = 0;
+    e.object_action = 5;
+    e.task_object = 1;
+    e.task_action = 0;
     execute(&mut w, &e, false, sim_world);
     // target 20 takes sources 1 and 3 (players 2 and 3), target 21 takes source 2 (player 2)
     assert_eq!(of(&w, Trace::GroupNew), vec!["141 2", "141 3", "141 2"]);
@@ -481,9 +481,9 @@ fn task_area_places_off_map_units_and_groups_the_rest() {
     w.tiles = vec![(9, 9), (10, 11)];
     w.draws = vec![1];
     let mut e = effect(1);
-    e.mObjectAction = 6;
-    e.mTaskArea = 2;
-    e.mTaskAction = 1;
+    e.object_action = 6;
+    e.task_area = 2;
+    e.task_action = 1;
     execute(&mut w, &e, false, sim_world);
     let (x, y) = (10.0f32.to_bits(), 11.0f32.to_bits());
     assert_eq!(of(&w, Trace::AreaLocation), vec![format!("184 {x} {y}")]);
@@ -497,7 +497,7 @@ fn task_area_with_no_tiles_does_nothing_more() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(4).object(0, &[1]).unit(1, living(2, 4, 4));
     let mut e = effect(1);
-    e.mObjectAction = 6;
+    e.object_action = 6;
     execute(&mut w, &e, false, sim_world);
     assert_eq!(w.calls(), vec!["6", "tiles 0"]);
 }
@@ -509,9 +509,9 @@ fn the_ai_military_effects_do_nothing() {
     for action in 0..3 {
         let mut w = World::new(4).object(5, &[30]).unit(30, living(1, 3, 3));
         let mut e = effect(6);
-        e.mAIAction = action;
-        e.mPlayer = 4;
-        e.mTargetObject = 5;
+        e.ai_action = action;
+        e.player = 4;
+        e.target_object = 5;
         execute(&mut w, &e, false, sim_world);
         assert!(w.calls().is_empty(), "action {action}: {:?}", w.calls());
     }
@@ -524,14 +524,14 @@ fn script_camera_follows_camera_objects() {
     let mut w = World::new(2).object(4, &[1, 2]).unit(1, cam(1)).unit(2, cam(2));
     w.current = 1;
     let mut e = effect(2);
-    e.mPlayerAction = 1;
-    e.mPlayer = 7; // player 1
-    e.mTargetObject = 4;
-    e.mLocationObject = 4;
-    e.mIntValue1 = 500;
-    e.mIntValue2 = 3;
-    e.mUsesTargetArea = false;
-    e.mUsesLocationArea = false;
+    e.player_action = 1;
+    e.player = 7; // player 1
+    e.target_object = 4;
+    e.location_object = 4;
+    e.int_value1 = 500;
+    e.int_value2 = 3;
+    e.uses_target_area = false;
+    e.uses_location_area = false;
     execute(&mut w, &e, false, sim_world);
     // (zoom 3: level 2 * 0.02 - 1 is below 0, so the zoom's argument is 0)
     let keys = of(&w, Trace::CameraKey);
@@ -545,13 +545,13 @@ fn script_camera_moves_between_units_without_camera_objects() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(2).object(4, &[1]).object(5, &[2]).unit(1, living(1, 0, 0)).unit(2, living(1, 0, 0));
     let mut e = effect(2);
-    e.mPlayerAction = 1;
-    e.mPlayer = 7;
-    e.mTargetObject = 4;
-    e.mLocationObject = 5;
-    e.mIntValue1 = 100;
-    e.mUsesTargetArea = false;
-    e.mUsesLocationArea = false;
+    e.player_action = 1;
+    e.player = 7;
+    e.target_object = 4;
+    e.location_object = 5;
+    e.int_value1 = 100;
+    e.uses_target_area = false;
+    e.uses_location_area = false;
     execute(&mut w, &e, false, sim_world);
     let level = (-1.1f32).to_bits();
     assert_eq!(of(&w, Trace::CameraMove), vec![format!("93 2 1 0 100 {level}")]);
@@ -562,10 +562,10 @@ fn ai_toggle_visits_computers_in_choice_order_and_excludes_humans() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(4);
     let mut e = effect(6);
-    e.mAIAction = 4;
-    e.mPlayer = 4;
-    e.mAIToggle = 2;
-    e.mIsOn = true;
+    e.ai_action = 4;
+    e.player = 4;
+    e.ai_toggle = 2;
+    e.is_on = true;
     execute(&mut w, &e, false, sim_world);
     let tag = Trace::AiToggle;
     assert_eq!(of(&w, tag), [format!("{tag} 2 2 1"), format!("{tag} 3 2 1")]);
@@ -580,9 +580,9 @@ fn set_ai_variable_stores_on_computers_and_defers_per_player() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(4);
     let mut e = effect(6);
-    e.mAIAction = 5;
-    e.mPlayer = 4;
-    e.mAIAttribute = 0;
+    e.ai_action = 5;
+    e.player = 4;
+    e.ai_attribute = 0;
     execute(&mut w, &e, false, sim_world);
     let stores = of(&w, Trace::AiStore);
     let mut writes = Vec::new();
@@ -597,8 +597,8 @@ fn dialogue_goes_to_the_current_player_and_an_empty_box_to_the_others() {
     let mut w = World::new(4);
     w.current = 2;
     let mut e = effect(4);
-    e.mMediaAction = 2;
-    e.mMessagePlayer = 4;
+    e.media_action = 2;
+    e.message_player = 4;
     execute(&mut w, &e, true, sim_world);
     assert_eq!(w.calls(), vec!["57", "58 1", "59"]);
 }
@@ -608,8 +608,8 @@ fn missing_task_destination_does_not_evaluate_the_source() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(2).object(0, &[4]);
     let mut e = effect(1);
-    e.mObjectAction = 5;
-    e.mTaskObject = 1;
+    e.object_action = 5;
+    e.task_object = 1;
     execute(&mut w, &e, false, sim_world);
     assert!(w.calls().is_empty());
 }
@@ -619,8 +619,8 @@ fn member_effect_reuses_fixed_selection_and_rebuilds_when_empty() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(2).object(3, &[10]).unit(10, living(1, 0, 0));
     let mut e = effect(1);
-    e.mObjectAction = 3;
-    e.mObject = 3;
+    e.object_action = 3;
+    e.object = 3;
     execute(&mut w, &e, false, sim_world);
     assert_eq!(w.calls(), ["21 10 1"]);
     w.objects.get_mut(&3).unwrap().1.clear();

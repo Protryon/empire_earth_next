@@ -175,10 +175,10 @@ fn recording_tribute_keeps_resource_totals_even_when_series_updates_are_suppress
     let mut player = crate::world::Player::new();
     let transfer = Tribute { resource: 3, amount: 30 };
     SeriesChange::Tribute(transfer, true).record(&mut player, 0x12, 111, Recording::Loading);
-    assert_eq!(player.saved.mTributes[6], 30);
+    assert_eq!(player.saved.tributes[6], 30);
     assert_eq!(player.stats_store.last(0x12), 0);
     SeriesChange::Tribute(transfer, true).record(&mut player, 0x12, 142, Recording::On);
-    assert_eq!(player.saved.mTributes[6], 60);
+    assert_eq!(player.saved.tributes[6], 60);
     assert_eq!(player.stats_store.last(0x12), 30);
     SeriesChange::Set(10).record(&mut player, 0x11, 200, Recording::On);
     SeriesChange::Raise(2).record(&mut player, 0x11, 201, Recording::On);

@@ -15,10 +15,11 @@
 //! `UMFloor` over `lrintf`; the waiting animation's draw is the physics generator's, made where the original made it.
 
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::GoalOrder;
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalHost;
-use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held, TRIGGER_UNIT_FACING_NOT_REQUIRED};
+use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use crate::units::rust_goal::{GoalEffect, GoalUpdate};
 use crate::world::goal::GoalKind;
@@ -38,25 +39,9 @@ const ACTION_WAIT_FOR_PASSENGERS: i64 = 12010;
 const ACTION_WAIT_FOR_TRANSPORT: i64 = 12011;
 const ACTION_CANNOT_REACH_CONTAINER: i64 = 12012;
 
-const TRIGGER_NO_MORE_WAYPOINTS: i64 = 9006;
-const TRIGGER_COMPLETED_UNIT_FACING: i64 = 9015;
-const TRIGGER_GOAL_IS_LOAD_CONTAINER: i64 = 12000;
-const TRIGGER_CONTAINER_IN_RANGE: i64 = 12002;
-const TRIGGER_CONTAINER_IS_FULL: i64 = 12003;
-const TRIGGER_CONTAINER_IS_DEAD: i64 = 12004;
-const TRIGGER_CONTAINER_IS_IDLE: i64 = 12005;
-const TRIGGER_NO_MORE_LOADABLE_UNITS_TO_PICK_UP: i64 = 12006;
-const TRIGGER_EXTRA_LOADABLE_UNITS_BUMPED: i64 = 12008;
-const TRIGGER_GARRISON_COST_MET: i64 = 12009;
-const TRIGGER_GOAL_IS_LOAD_GARRISON: i64 = 12010;
-const TRIGGER_HAVE_REACHED_RENDEZVOUS_POINT: i64 = 12011;
-const TRIGGER_HAVE_NOT_REACHED_RENDEZVOUS_POINT: i64 = 12012;
-const TRIGGER_MORE_LOADABLE_UNITS_TO_PICK_UP: i64 = 12013;
-const TRIGGER_CONTAINER_HAS_LOST_GOAL: i64 = 12015;
-const TRIGGER_CONTAINER_HAS_NO_MORE_WAYPOINTS: i64 = 12016;
-/// the event 0x2ee7 (no registered name): the garrison's "building alive, unit dead", the transport's "transport
-/// alive and carrying the unit"
-const EVENT_CARRIED: i64 = 0x2ee7;
+/// `LoadableUnitLoaded`, which scripts write for the number of `GarrisonUpgrade`: the garrison's "building alive,
+/// unit dead", the transport's "transport alive and carrying the unit"
+const EVENT_CARRIED: EEUnitTriggerID = EEUnitTriggerID::kTriggerGarrisonUpgrade;
 
 const UNIT_TYPE_CAPITOL: i64 = ee_data::known::unit::B_CAPITOL as i64;
 const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
@@ -134,7 +119,7 @@ impl Load {
         self.boarding_line(unit, |handle| {
             let view = crate::world::UnitView::from_world_handle(world, handle)?;
             let rts = view.rts_fields();
-            Some((view.location_in(world), (rts.mTileX, rts.mTileY)))
+            Some((view.location_in(world), (rts.tile_x, rts.tile_y)))
         })
     }
 
@@ -236,7 +221,7 @@ fn put(goal: GoalId, state: Load, sim_world: &mut crate::World) {
     GoalUpdate::Manifest(Edit::Replace(state)).apply_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world);
 }
 
-/// What a container's class answers (`mUnitClass`'s fields).
+/// What a container's class answers (`unit_class`'s fields).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LoadClass {
     pub garrison_capacity: i32,
@@ -361,7 +346,7 @@ pub trait LoadHost: GoalHost {
         sim_world: &crate::World,
     ) -> Replacement;
     fn clear_goals(&mut self, unit: UnitHandle, index: i64, sim_world: &mut crate::World);
-    /// the unit's `mContainer`
+    /// the unit's `container`
     fn holder(&mut self, unit: UnitHandle, sim_world: &crate::World) -> Option<UnitHandle>;
     /// the unit drops its resource at the container when it carries some the container takes
     fn deposit(&mut self, unit: UnitHandle, container: Option<UnitHandle>, sim_world: &mut crate::World);
@@ -534,7 +519,7 @@ impl crate::units::dop_records::RecordUpdate<UnitHandle> for RemovePassenger {
     type Output = GoalEffect;
     fn apply(self, world: &mut crate::World, container: UnitHandle) -> Self::Output {
         let cx = &world.units().get_by_handle(container).expect("a unit handle").complex;
-        let link = if self.current_kind.is_some() { cx.mGoalState } else { cx.mActiveGoal };
+        let link = if self.current_kind.is_some() { cx.goal_state } else { cx.active_goal };
         let Some(record) = link.and_then(|id| world.goals_mut().get_mut(id)) else { return GoalEffect::Done };
         let matches = self.current_kind.map_or_else(|| is_load(record.kind), |kind| record.kind == kind);
         match &mut record.state {
@@ -933,7 +918,7 @@ impl LoadingAction {
             .map(Ok);
         }
         let _ = super::uc_body::UnitEdit::PhysicsAction(3).apply_in(world, unit);
-        if matches!(world.units().get(key)?.complex.mAnimation, 7 | 8) {
+        if matches!(world.units().get(key)?.complex.animation, 7 | 8) {
             return None;
         }
         match world.try_gameplay_draw() {
@@ -945,7 +930,7 @@ impl LoadingAction {
     fn animation(world: &crate::World, key: crate::ids::UnitId, draw: f32) -> Option<Self> {
         let view = crate::world::UnitView::from_world_id(world, key)?;
         Some(Self::Animate(waiting_animation(draw, || {
-            view.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls)
+            view.stats().is_some_and(|s| s.upgrade().fields.can_fire_over_walls)
         })))
     }
 }
@@ -974,32 +959,45 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn LoadHost, sim_world: 
 }
 
 /// The base's triggers (`EEUGLoadContainer::EvaluateCondition`).
-fn base_evaluate(l: &Load, unit: UnitHandle, event: i64, host: &mut dyn LoadHost, sim_world: &crate::World) -> bool {
+fn base_evaluate(
+    l: &Load,
+    unit: UnitHandle,
+    event: EEUnitTriggerID,
+    host: &mut dyn LoadHost,
+    sim_world: &crate::World,
+) -> bool {
     let c = l.container.object();
     match event {
-        TRIGGER_CONTAINER_HAS_LOST_GOAL => !c.is_some_and(|c| host.contains_passenger(c, unit, sim_world)),
-        TRIGGER_CONTAINER_HAS_NO_MORE_WAYPOINTS => {
+        EEUnitTriggerID::kTriggerContainerHasLostGoal => {
+            !c.is_some_and(|c| host.contains_passenger(c, unit, sim_world))
+        }
+        EEUnitTriggerID::kTriggerContainerHasNoMoreWaypoints => {
             let u = host.load_unit(c, sim_world);
             u.hit_points > 0 && u.no_waypoints
         }
-        TRIGGER_CONTAINER_IS_DEAD => {
+        EEUnitTriggerID::kTriggerContainerIsDead => {
             c.is_none() || {
                 let u = host.load_unit(c, sim_world);
                 u.hit_points <= 0 || u.disabled
             }
         }
-        TRIGGER_CONTAINER_IS_FULL => free_capacity(l, host, sim_world) <= 0,
-        TRIGGER_CONTAINER_IS_IDLE => {
+        EEUnitTriggerID::kTriggerContainerIsFull => free_capacity(l, host, sim_world) <= 0,
+        EEUnitTriggerID::kTriggerContainerIsIdle => {
             host.load_unit(c, sim_world).hit_points > 0
                 && c.is_some_and(|c| host.unit_command(c, sim_world) == ACTION_IDLE)
         }
-        TRIGGER_EXTRA_LOADABLE_UNITS_BUMPED => remaining_load(l, host, sim_world) == 0,
-        TRIGGER_MORE_LOADABLE_UNITS_TO_PICK_UP => free_capacity(l, host, sim_world) > 0 && !l.units.is_empty(),
-        TRIGGER_NO_MORE_LOADABLE_UNITS_TO_PICK_UP => free_capacity(l, host, sim_world) == 0 || l.units.is_empty(),
-        TRIGGER_HAVE_REACHED_RENDEZVOUS_POINT | TRIGGER_HAVE_NOT_REACHED_RENDEZVOUS_POINT => {
+        EEUnitTriggerID::kTriggerExtraLoadableUnitsBumped => remaining_load(l, host, sim_world) == 0,
+        EEUnitTriggerID::kTriggerMoreLoadableUnitsToPickUp => {
+            free_capacity(l, host, sim_world) > 0 && !l.units.is_empty()
+        }
+        EEUnitTriggerID::kTriggerNoMoreLoadableUnitsToPickUp => {
+            free_capacity(l, host, sim_world) == 0 || l.units.is_empty()
+        }
+        EEUnitTriggerID::kTriggerHaveReachedRendezvousPoint
+        | EEUnitTriggerID::kTriggerHaveNotReachedRendezvousPoint => {
             let tile = if Some(unit) == c { l.container_tile } else { l.unit_tile };
             let d = distance_squared_to_tile(host.unit_location(unit, sim_world), tile);
-            if event == TRIGGER_HAVE_REACHED_RENDEZVOUS_POINT {
+            if event == EEUnitTriggerID::kTriggerHaveReachedRendezvousPoint {
                 d <= 1.0f32
             } else {
                 d > 1.0f32
@@ -1013,7 +1011,7 @@ fn base_evaluate(l: &Load, unit: UnitHandle, event: i64, host: &mut dyn LoadHost
 pub fn evaluate(
     goal: GoalId,
     unit: UnitHandle,
-    event: i64,
+    event: EEUnitTriggerID,
     host: &mut dyn LoadHost,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -1024,23 +1022,25 @@ pub fn evaluate(
     }
     if l.garrison() {
         match event {
-            TRIGGER_CONTAINER_IN_RANGE => {
+            EEUnitTriggerID::kTriggerContainerInRange => {
                 return !(Some(unit) == c
                     || host.load_unit(c, sim_world).hit_points <= 0
                     || !is_loadable(goal, unit, host, sim_world)
                     || !host.load_class(Some(unit), sim_world).can_garrison
                     || c.is_some_and(|c| host.unit_command(c, sim_world) == ACTION_GARRISON_UPGRADE));
             }
-            TRIGGER_GARRISON_COST_MET => return l.cost == host.load_unit(c, sim_world).garrison_count,
-            TRIGGER_GOAL_IS_LOAD_GARRISON | TRIGGER_GOAL_IS_LOAD_CONTAINER => return true,
-            TRIGGER_COMPLETED_UNIT_FACING | TRIGGER_UNIT_FACING_NOT_REQUIRED => return true,
-            TRIGGER_NO_MORE_WAYPOINTS => return false,
+            EEUnitTriggerID::kTriggerGarrisonCostMet => return l.cost == host.load_unit(c, sim_world).garrison_count,
+            EEUnitTriggerID::kTriggerGoalIsLoadGarrison | EEUnitTriggerID::kTriggerGoalIsLoadContainer => return true,
+            EEUnitTriggerID::kTriggerCompletedUnitFacing | EEUnitTriggerID::kTriggerUnitFacingNotRequired => {
+                return true
+            }
+            EEUnitTriggerID::kTriggerNoMoreWaypoints => return false,
             _ => {}
         }
     } else {
         match event {
-            TRIGGER_GOAL_IS_LOAD_CONTAINER => return true,
-            TRIGGER_CONTAINER_IN_RANGE => {
+            EEUnitTriggerID::kTriggerGoalIsLoadContainer => return true,
+            EEUnitTriggerID::kTriggerContainerInRange => {
                 let Some(c) = c.filter(|&c| c != unit) else { return false };
                 return host.load_unit(Some(c), sim_world).hit_points > 0
                     && is_loadable(goal, unit, host, sim_world)
@@ -1880,8 +1880,8 @@ mod tests {
             w.goals_mut().set_kind_state(id, GoalKind::Load(state.into()));
         }
         let mut container = Box::new(crate::world::Unit::new(true));
-        container.complex.mActiveGoal = Some(active);
-        container.complex.mGoalState = Some(current);
+        container.complex.active_goal = Some(active);
+        container.complex.goal_state = Some(current);
         let (_, handle) = w.units_mut().insert(container, false);
         let leave =
             |world: &mut crate::World, current_kind| RemovePassenger { unit: U1, current_kind }.apply(world, handle);
@@ -1909,8 +1909,8 @@ mod tests {
         let mut register = |saved| {
             let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
             let unit = world.units_mut().get_mut(key).unwrap();
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.unit.mComplexUnit = Some(key);
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.complex_unit = Some(key);
             world.unit_ids.register(saved, Some(handle));
             (key, handle)
         };
@@ -2118,21 +2118,21 @@ mod tests {
         assert_eq!(w.log, ["line (10, 10) (12, 10)"]);
         assert!(!is_loadable(t, U3, &mut w, sim_world));
         // the triggers
-        assert!(evaluate(t, U1, TRIGGER_GOAL_IS_LOAD_CONTAINER, &mut w, sim_world));
-        assert!(evaluate(t, U1, TRIGGER_CONTAINER_IN_RANGE, &mut w, sim_world));
-        assert!(!evaluate(t, C, TRIGGER_CONTAINER_IN_RANGE, &mut w, sim_world));
+        assert!(evaluate(t, U1, EEUnitTriggerID::kTriggerGoalIsLoadContainer, &mut w, sim_world));
+        assert!(evaluate(t, U1, EEUnitTriggerID::kTriggerContainerInRange, &mut w, sim_world));
+        assert!(!evaluate(t, C, EEUnitTriggerID::kTriggerContainerInRange, &mut w, sim_world));
         assert!(evaluate(t, U1, EVENT_CARRIED, &mut w, sim_world));
         assert!(!evaluate(t, U2, EVENT_CARRIED, &mut w, sim_world));
-        assert!(!evaluate(t, U1, TRIGGER_CONTAINER_IS_FULL, &mut w, sim_world));
-        assert!(evaluate(t, U1, TRIGGER_MORE_LOADABLE_UNITS_TO_PICK_UP, &mut w, sim_world));
-        assert!(!evaluate(t, U1, TRIGGER_EXTRA_LOADABLE_UNITS_BUMPED, &mut w, sim_world));
-        assert!(!evaluate(t, U1, TRIGGER_CONTAINER_IS_DEAD, &mut w, sim_world));
-        assert!(evaluate(t, U1, TRIGGER_CONTAINER_HAS_LOST_GOAL, &mut w, sim_world));
+        assert!(!evaluate(t, U1, EEUnitTriggerID::kTriggerContainerIsFull, &mut w, sim_world));
+        assert!(evaluate(t, U1, EEUnitTriggerID::kTriggerMoreLoadableUnitsToPickUp, &mut w, sim_world));
+        assert!(!evaluate(t, U1, EEUnitTriggerID::kTriggerExtraLoadableUnitsBumped, &mut w, sim_world));
+        assert!(!evaluate(t, U1, EEUnitTriggerID::kTriggerContainerIsDead, &mut w, sim_world));
+        assert!(evaluate(t, U1, EEUnitTriggerID::kTriggerContainerHasLostGoal, &mut w, sim_world));
         w.goals.insert(C, (t, i64::from(GOAL_LOAD_TRANSPORT)));
-        assert!(!evaluate(t, U1, TRIGGER_CONTAINER_HAS_LOST_GOAL, &mut w, sim_world));
+        assert!(!evaluate(t, U1, EEUnitTriggerID::kTriggerContainerHasLostGoal, &mut w, sim_world));
         // the rendezvous: (10 - 32)^2 + (10 - 33)^2 > 1
-        assert!(evaluate(t, U1, TRIGGER_HAVE_NOT_REACHED_RENDEZVOUS_POINT, &mut w, sim_world));
-        assert!(evaluate(t, U1, TRIGGER_UNIT_FACING_NOT_REQUIRED, &mut w, sim_world));
+        assert!(evaluate(t, U1, EEUnitTriggerID::kTriggerHaveNotReachedRendezvousPoint, &mut w, sim_world));
+        assert!(evaluate(t, U1, EEUnitTriggerID::kTriggerUnitFacingNotRequired, &mut w, sim_world));
         // the destinations: the container its tile; a loadable unit stays; another boards at the class's spot
         let mut out = [0.0f32; 3];
         w.log.clear();
@@ -2217,12 +2217,12 @@ mod tests {
         w.log.clear();
         step(g, C, &mut w, sim_world);
         assert_eq!(w.log, ["replace c00 61"]);
-        assert!(!evaluate(g, U1, TRIGGER_CONTAINER_IN_RANGE, &mut w, sim_world), "upgrading");
+        assert!(!evaluate(g, U1, EEUnitTriggerID::kTriggerContainerInRange, &mut w, sim_world), "upgrading");
         w.commands.insert(C, 0);
-        assert!(evaluate(g, U1, TRIGGER_CONTAINER_IN_RANGE, &mut w, sim_world));
-        assert!(!evaluate(g, U1, TRIGGER_GARRISON_COST_MET, &mut w, sim_world));
-        assert!(evaluate(g, U1, TRIGGER_GOAL_IS_LOAD_GARRISON, &mut w, sim_world));
-        assert!(!evaluate(g, U1, TRIGGER_NO_MORE_WAYPOINTS, &mut w, sim_world));
+        assert!(evaluate(g, U1, EEUnitTriggerID::kTriggerContainerInRange, &mut w, sim_world));
+        assert!(!evaluate(g, U1, EEUnitTriggerID::kTriggerGarrisonCostMet, &mut w, sim_world));
+        assert!(evaluate(g, U1, EEUnitTriggerID::kTriggerGoalIsLoadGarrison, &mut w, sim_world));
+        assert!(!evaluate(g, U1, EEUnitTriggerID::kTriggerNoMoreWaypoints, &mut w, sim_world));
         assert!(!evaluate(g, U1, EVENT_CARRIED, &mut w, sim_world));
         // the start: a living unit
         w.log.clear();

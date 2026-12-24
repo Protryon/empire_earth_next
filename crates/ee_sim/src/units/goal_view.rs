@@ -6,10 +6,10 @@ use super::{audio::Cue, cu_records::RecordQuery, rec};
 use crate::ids::{PlayerHandle, TechNodeId, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::world::game_hooks::GameWorld;
+use ee_data::known;
 
 pub(super) use super::goal_split::RESOURCE_ANY;
 const UNIT_TYPE_WALL_SPACE: i64 = ee_data::known::unit::B_WALL_SPACE as i64;
-const TECH_WALL_SPACE: i32 = ee_data::known::tech::B_WALL_SPACE;
 const SOUND_WONDER_CLOCK: i64 = 0x3be;
 
 pub(super) fn play_unit_sound(world: &mut crate::World, unit: UnitHandle, id: i64) {
@@ -39,7 +39,7 @@ impl SitePhase {
             && crate::world::UnitView::from_world_handle(world, building)
                 .and_then(|u| u.class_in(world))
                 .is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_WALL_SPACE)
-            && super::tech_cases::technology_available(world, player, TECH_WALL_SPACE)
+            && super::tech_cases::technology_available(world, player, known::tech::B_WALL_SPACE)
         {
             return Some(Self::AfterWall);
         }
@@ -110,7 +110,7 @@ impl super::build::Foundation {
             }
             Self::Next(part) => {
                 let next =
-                    rec::unit_in(world, part).and_then(|u| u.complex.mNextPart).and_then(|id| world.units().key_of(id));
+                    rec::unit_in(world, part).and_then(|u| u.complex.next_part).and_then(|id| world.units().key_of(id));
                 let Some(unit) = next else { return FoundationEffect::Finished };
                 if let Some(ui) = super::eu_body::set_points_in(world, Some(unit), 2) {
                     return FoundationEffect::Selected(unit, ui);

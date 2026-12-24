@@ -39,7 +39,7 @@ impl StormTerrain<'_> {
             return Err("path manager already installed");
         }
         let map = world.map().ok_or("install a storm map before its routes")?;
-        let size = usize::try_from(map.rts.mSize).map_err(|_| "negative storm map size")?;
+        let size = usize::try_from(map.rts.size).map_err(|_| "negative storm map size")?;
         if size == 0 || size.checked_mul(size) != Some(self.grid.len()) {
             return Err("wrong storm grid dimensions");
         }
@@ -130,11 +130,11 @@ pub(super) fn routing_hash(world: &crate::World, plain_path: bool) -> Option<u64
         // Finalized native graphs release the direct lookup grid. Hash
         // the equivalent column-major walk, including zero corner IDs.
         let map = world.map()?;
-        if terrain.sector_size <= 0 || (terrain.width, terrain.height) != (map.rts.mSize as u32, map.rts.mSize as u32) {
+        if terrain.sector_size <= 0 || (terrain.width, terrain.height) != (map.rts.size as u32, map.rts.size as u32) {
             return None;
         }
-        for x in 0..map.rts.mSize {
-            for y in 0..map.rts.mSize {
+        for x in 0..map.rts.size {
+            for y in 0..map.rts.size {
                 hash.u16(terrain.sub_sector_id_at_in(world, TilePoint { x, y }));
             }
         }
@@ -204,7 +204,7 @@ fn pending_plain_routes_bind_diagonal_corners_but_weather_ignores_them() {
     use crate::{astar::sector_rec::EeAStarSubSectorLink, world::Map, World};
     let mut world = World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 2;
+    map.rts.size = 2;
     map.reserve_tiles(4);
     map.reset_grid(4);
     for i in 0..4 {

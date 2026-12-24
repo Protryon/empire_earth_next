@@ -1,6 +1,6 @@
 //! The game's lock-step server and client (`EEServer.cpp`, `EEClient.cpp`; game messages round 6): the connection
 //! handling (the join request's refusals and acceptance, the boots, the removals), the lobby's slots and players, the
-//! communications ticks' inputs, the edict votes, the laggers, the slot info, the host migration's restart and the
+//! communications ticks' inputs, the laggers, the slot info, the host migration's restart and the
 //! client responses. The host provides the world, lobby, UI and engine calls.
 //!
 //! Each session keeps private copies of its lobby players. A new connection
@@ -94,9 +94,6 @@ const NE_START_GAME: u8 = 0x2d;
 const NE_RECONNECTION_REQUEST: u8 = 0x37;
 const NE_RECONNECTION_RESPONSE: u8 = 0x38;
 const NE_REQUEST_PAUSE: u8 = 0x39;
-const MSG_EDICT_PROPOSAL: u8 = 0x41;
-const MSG_EDICT_VOTE: u8 = 0x42;
-const MSG_NEW_EDICT_ENACTED: u8 = 0x43;
 const MSG_FULL_PLAYER_INFORMATION: u8 = 0x5b;
 const MSG_GAME_OPTIONS: u8 = 0x60;
 const MSG_TOGGLE_DAY_NIGHT: u8 = 0x62;
@@ -117,39 +114,34 @@ const SELECTION_TYPES: [u8; 11] = [0x48, 0x49, 0x4a, 0x4b, 0x4e, 0x4f, 0x50, 0x7
 use crate::records::{EeClientFields, EeServerFields};
 pub fn server_record() -> EeServerFields {
     EeServerFields {
-        mVoted: [false; 256],
-        mVoteEdict: 0,
-        mYesVotes: 0,
-        mNoVotes: 0,
-        mLagMask: 0,
-        mNumVotes: 0,
-        mNumLoadResponses: 0,
-        mLoadState: 0,
-        mNumDroppedLoaders: 0,
-        mFastSelection: [0; 16],
-        mU348: 0,
-        mFastSelectionID: 0,
-        mIsExecutingSelection: false,
-        mIsMigrating: false,
-        mHasLeftGame: false,
+        lag_mask: 0,
+        num_load_responses: 0,
+        load_state: 0,
+        num_dropped_loaders: 0,
+        fast_selection: [0; 16],
+        u348: 0,
+        fast_selection_id: 0,
+        is_executing_selection: false,
+        is_migrating: false,
+        has_left_game: false,
     }
 }
 
 pub fn client_record() -> EeClientFields {
     EeClientFields {
-        mHasLeftGame: false,
-        mUISlotNumber: 0,
-        mFastSelection: [0; 16],
-        mUF2: 0,
-        mFastSelectionID: 0,
-        mIsExecutingSelection: false,
-        mIsMigrating: false,
-        mAllowServerMigration: false,
-        mIgnoreConnectionTimeout: false,
-        mIsServerLost: false,
-        mHasLoaded: false,
-        mServerLostAfterLoading: false,
-        mWasBooted: false,
+        has_left_game: false,
+        ui_slot_number: 0,
+        fast_selection: [0; 16],
+        uf2: 0,
+        fast_selection_id: 0,
+        is_executing_selection: false,
+        is_migrating: false,
+        allow_server_migration: false,
+        ignore_connection_timeout: false,
+        is_server_lost: false,
+        has_loaded: false,
+        server_lost_after_loading: false,
+        was_booted: false,
     }
 }
 
@@ -179,7 +171,6 @@ pub trait SessHost {
     fn player_number(&self) -> u32;
     fn current_pt(&self) -> u32;
     fn my_send_to_slot(&self) -> u8;
-    fn num_players(&self) -> u8;
     fn world_players(&self, sim_world: &crate::World) -> u32;
     fn time(&self) -> u32;
     fn screen_active(&self, sim_world: &crate::World) -> bool;
@@ -314,9 +305,9 @@ impl<'a, H: SessHost + ?Sized> Session<'a, H> {
 
     fn migrating(&mut self) -> bool {
         if self.server {
-            self.h.server(|t| t.mIsMigrating)
+            self.h.server(|t| t.is_migrating)
         } else {
-            self.h.client(|t| t.mIsMigrating)
+            self.h.client(|t| t.is_migrating)
         }
     }
     fn fast_id(&mut self, advance: bool) -> u8 {
@@ -327,16 +318,16 @@ impl<'a, H: SessHost + ?Sized> Session<'a, H> {
             *id
         };
         if self.server {
-            self.h.server(|t| next(&mut t.mFastSelectionID))
+            self.h.server(|t| next(&mut t.fast_selection_id))
         } else {
-            self.h.client(|t| next(&mut t.mFastSelectionID))
+            self.h.client(|t| next(&mut t.fast_selection_id))
         }
     }
     fn executing(&mut self, on: bool) {
         if self.server {
-            self.h.server(|t| t.mIsExecutingSelection = on)
+            self.h.server(|t| t.is_executing_selection = on)
         } else {
-            self.h.client(|t| t.mIsExecutingSelection = on)
+            self.h.client(|t| t.is_executing_selection = on)
         }
     }
     fn record(&mut self, m: &H::Msg) -> Record {
@@ -385,9 +376,6 @@ impl Record {
     }
     fn u8(&self, index: u32) -> u8 {
         self.raw(index) as u8
-    }
-    fn u16(&self, index: u32) -> u16 {
-        self.raw(index) as u16
     }
     fn bool(&self, index: u32) -> bool {
         self.raw(index) as u8 != 0
@@ -440,19 +428,19 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
             for i in 0..16i64 {
                 s.player = s.h.load_slot(i as usize);
                 let color = s.h.default_color(i as usize);
-                s.player.fields.mColor = color as u32;
-                s.player.fields.mIsLocal = false;
-                s.player.fields.mSlot = i as u32;
+                s.player.fields.color = color as u32;
+                s.player.fields.is_local = false;
+                s.player.fields.slot = i as u32;
                 let citizens = s.h.citizens_default();
-                s.player.fields.mStartingCitizens = citizens;
-                s.player.fields.mIsReady = false;
-                s.player.fields.mPing = 0.;
+                s.player.fields.starting_citizens = citizens;
+                s.player.fields.is_ready = false;
+                s.player.fields.ping = 0.;
                 s.player.name.clear();
-                s.player.fields.mTeam = 0;
+                s.player.fields.team = 0;
                 if i + 1 > count || i >= 8 {
                     s.player.fields.set_kind(PlayerKind::Closed);
                 } else if i == 1 && !s.h.multiplayer_game() {
-                    s.player.fields.mTeam = 0;
+                    s.player.fields.team = 0;
                 } else {
                     s.player.fields.set_kind(PlayerKind::Open);
                 }
@@ -579,22 +567,22 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
         });
         if !s.multiplayer() {
             let load_type = s.h.load_type();
-            let loaded = PlayerKind::from_number(s.player.fields.mLoadedType as u32);
+            let loaded = PlayerKind::from_number(s.player.fields.loaded_type as u32);
             if load_type == 0 {
-                s.player.fields.mType = s.h.incoming().fields.mType;
+                s.player.fields.kind = s.h.incoming().fields.kind;
                 let color = s.h.default_color(index as usize);
-                s.player.fields.mColor = color as u32;
+                s.player.fields.color = color as u32;
                 s.player.name.clone_from(&s.h.incoming().name);
                 let incoming = &s.h.incoming().fields;
-                s.player.fields.mTeam = incoming.mTeam;
-                s.player.fields.mPing = incoming.mPing;
-                s.player.fields.mIsReady = incoming.mIsReady;
-                s.player.fields.mSlot = index as u32;
-                s.player.fields.mIsLocal = index == 0;
+                s.player.fields.team = incoming.team;
+                s.player.fields.ping = incoming.ping;
+                s.player.fields.is_ready = incoming.is_ready;
+                s.player.fields.slot = index as u32;
+                s.player.fields.is_local = index == 0;
             } else if load_type == 2 && loaded.is_person() {
                 s.player.fields.set_kind(loaded);
             } else {
-                s.player.fields.mType = s.h.incoming().fields.mType;
+                s.player.fields.kind = s.h.incoming().fields.kind;
                 s.player.name.clone_from(&s.h.incoming().name);
             }
         } else {
@@ -602,7 +590,7 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
                 let seat = if index < LAUNCHED_PLAYERS { PlayerKind::Human } else { PlayerKind::Observer };
                 s.player.fields.set_kind(seat);
             }
-            s.player.fields.mIsReady = true;
+            s.player.fields.is_ready = true;
         }
         s.h.insert_slot(index as u8, slot as u8);
         s.h.current_ct();
@@ -615,18 +603,18 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
             }
             s.h.current_ct();
             s.h.send_player(&s.other, slot as u8, false);
-            let other_slot = i64::from(s.other.fields.mSlot);
+            let other_slot = i64::from(s.other.fields.slot);
             s.h.lobby_player(other_slot);
         }
         for i in 0..16i64 {
             let send_slot = s.send_to(i);
             if send_slot != SLOT_NONE {
                 s.h.send_player(&s.player, send_slot, false);
-                let player_slot = i64::from(s.player.fields.mSlot);
+                let player_slot = i64::from(s.player.fields.slot);
                 s.h.lobby_player(player_slot);
             }
         }
-        let player_slot = i64::from(s.player.fields.mSlot);
+        let player_slot = i64::from(s.player.fields.slot);
         let send_slot = s.send_to(player_slot);
         s.h.register(send_slot);
         s.h.local_response(CONNECTION_PLAYER_JOINED, ResponseSlots { send_to: slot, lobby: index, origin: slot as u8 });
@@ -663,26 +651,26 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
     } else if let Some(i) = s.h.take_seat(slot as u8) {
         if s.game_state() == 0 {
             s.player = s.h.load_slot(i as usize);
-            s.player.fields.mIsReady = false;
-            s.player.fields.mIsLocal = false;
+            s.player.fields.is_ready = false;
+            s.player.fields.is_local = false;
             s.player.fields.set_kind(PlayerKind::Open);
             // (a launched match keeps the seat for a client that comes back: `connection_request`)
             if s.h.load_type() == 0 && !(s.multiplayer() && booted) {
-                s.player.fields.mLoadedType = PlayerKind::Open as i32;
+                s.player.fields.loaded_type = PlayerKind::Open as i32;
                 s.player.name.clear();
-                s.player.fields.mPing = 0.;
+                s.player.fields.ping = 0.;
                 let color = s.h.default_color(i as usize);
-                s.player.fields.mColor = color as u32;
-                s.player.fields.mTeam = 0;
-                s.player.fields.mB36 = false;
+                s.player.fields.color = color as u32;
+                s.player.fields.team = 0;
+                s.player.fields.b36 = false;
                 let citizens = s.h.citizens_default();
-                s.player.fields.mStartingCitizens = citizens;
-                s.player.fields.mEngine = 0;
+                s.player.fields.starting_citizens = citizens;
+                s.player.fields.engine = 0;
                 // port: kEECPChoiceClassic
-                s.player.fields.mComputerDifficulty = None;
+                s.player.fields.computer_difficulty = None;
             }
             s.h.send_player(&s.player, SLOT_NONE, true);
-            let player_slot = i64::from(s.player.fields.mSlot);
+            let player_slot = i64::from(s.player.fields.slot);
             s.h.lobby_player(player_slot);
             s.h.store_slot(player_slot as usize, &s.player);
         }
@@ -704,14 +692,14 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
             });
         }
         if s.game_state() == 1 || s.game_state() == 2 {
-            let m = match s.h.server(|t| t.mLoadState) {
+            let m = match s.h.server(|t| t.load_state) {
                 2 => Some(s.h.new_record(MSG_LOAD_MAIN_SCREEN_RESPONSE, &[slot, 0xff])),
                 1 => Some(s.h.new_record(MSG_START_LOADING_RESPONSE, &[slot, 0xff, 0])),
                 _ => None,
             };
             if let Some(m) = m {
                 s.h.local_input(m, SLOT_SERVER);
-                s.h.server(|t| t.mNumDroppedLoaders = t.mNumDroppedLoaders.wrapping_add(1));
+                s.h.server(|t| t.num_dropped_loaders = t.num_dropped_loaders.wrapping_add(1));
             }
         }
         s.h.unregister(slot as u8);
@@ -728,11 +716,11 @@ pub fn server_remove<H: SessHost + ?Sized>(
     exiting: bool,
     sim_world: &mut crate::World,
 ) {
-    if s.h.server(|t| t.mHasLeftGame) {
+    if s.h.server(|t| t.has_left_game) {
         return;
     }
     if player == i64::from(SLOT_SERVER) {
-        s.h.server(|t| t.mHasLeftGame = true);
+        s.h.server(|t| t.has_left_game = true);
         if exiting {
             s.h.cancel_game();
         } else {
@@ -812,9 +800,9 @@ fn communications_tick<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim
 /// A player who comes back after a change of host gets the seat of a human who has none yet. The new host took the
 /// players' numbers away when it took over, so a computer's seat, its own and one already taken again stay.
 pub fn take_waiting_seat(player: &mut crate::world::Player, slot: u8) -> bool {
-    let waits = player.objects.mHumanPlayer.is_some() && player.rts.mSlot == SLOT_NONE;
+    let waits = player.objects.human_player.is_some() && player.rts.slot == SLOT_NONE;
     if waits {
-        player.rts.mSlot = slot;
+        player.rts.slot = slot;
     }
     waits
 }
@@ -855,7 +843,6 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
                 s.h.unregister(origin);
             }
         }
-        MSG_NEW_EDICT_ENACTED => {}
         MSG_LOAD_OR_SAVE | MSG_LAG_STATUS => {
             s.h.execute(m, sim_world);
         }
@@ -864,7 +851,7 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
 }
 
 /// The messages that the machine of a player who joined sends. The host alone sends the others, or nobody does: the
-/// development tools and the edicts have no button any more. An order of a new type must be named here.
+/// development tools have no button any more. An order of a new type must be named here.
 pub fn players_send(message_type: u8) -> bool {
     use super::bodies::t;
     match message_type {
@@ -964,9 +951,9 @@ pub fn client_destination(message_type: u8) -> u8 {
     }
 }
 
-/// `EEServer::FilterPlayerInput`: drops what only the host may send ([`players_send`]); takes votes, pause and join requests; when the host itself is removed it turns
+/// `EEServer::FilterPlayerInput`: drops what only the host may send ([`players_send`]); takes pause and join requests; when the host itself is removed it turns
 /// into a client. Whether to pass the message on.
-/// Only acquire the world for votes, join requests and the lobby form.
+/// Only acquire the world for join requests and the lobby form.
 /// Ordinary input can be recorded synchronously from inside a world edit.
 pub fn filter_input<H: SessHost + ?Sized>(
     s: &mut Session<H>,
@@ -983,16 +970,6 @@ pub fn filter_input<H: SessHost + ?Sized>(
             s.h.log_response(m);
             false
         }
-        MSG_EDICT_VOTE => run_edit(&mut |sim_world| {
-            let r = s.record(m);
-            let origin = s.h.origin(m);
-            cast_vote(s, origin, r.bool(2), r.u8(3), sim_world);
-            false
-        }),
-        MSG_EDICT_PROPOSAL => run_edit(&mut |sim_world| {
-            let r = s.record(m);
-            start_vote(s, r.u16(1), sim_world)
-        }),
         NE_REQUEST_PAUSE => {
             s.h.post_pause();
             false
@@ -1057,11 +1034,11 @@ pub fn prepare_input<H: SessHost + ?Sized>(
 }
 
 /// a lobby slot's full player information into `LobbyPlayer` (the record's members: slot 1, type 2, loaded type 3,
-/// the name, ping 5, colour 6, team 7, citizens 8, ready 9, local 10, mB36 11, engine 12), the server's order
+/// the name, ping 5, colour 6, team 7, citizens 8, ready 9, local 10, b36 11, engine 12), the server's order
 fn player_from_record<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, r: &Record) {
-    s.player.fields.mColor = r.i32(6) as u32;
-    s.player.fields.mType = r.i32(2) as u32;
-    s.player.fields.mTeam = r.i32(7) as u32;
+    s.player.fields.color = r.i32(6) as u32;
+    s.player.fields.kind = r.i32(2) as u32;
+    s.player.fields.team = r.i32(7) as u32;
     s.player.name = s.h.record_name(m);
 }
 
@@ -1136,40 +1113,40 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: 
                     let r = s.record(m);
                     player_from_record(s, m, &r);
                     let ping = r.f32_bits(5);
-                    s.player.fields.mStartingCitizens = r.i32(8) as u32;
-                    s.player.fields.mLoadedType = r.i32(3);
-                    s.player.fields.mIsReady = r.bool(9);
-                    s.player.fields.mIsLocal = r.bool(10);
-                    s.player.fields.mB36 = r.bool(11);
-                    s.player.fields.mSlot = r.i32(1) as u32;
-                    let slot = i64::from(s.player.fields.mSlot);
+                    s.player.fields.starting_citizens = r.i32(8) as u32;
+                    s.player.fields.loaded_type = r.i32(3);
+                    s.player.fields.is_ready = r.bool(9);
+                    s.player.fields.is_local = r.bool(10);
+                    s.player.fields.b36 = r.bool(11);
+                    s.player.fields.slot = r.i32(1) as u32;
+                    let slot = i64::from(s.player.fields.slot);
                     s.other = s.h.load_slot(slot as usize);
-                    let engine = i64::from(s.other.fields.mEngine); // port: the host's choice
-                    s.player.fields.mEngine = engine as u32;
-                    s.player.fields.mComputerDifficulty = s.other.fields.mComputerDifficulty; // port: the host's
-                    s.player.fields.mPing = f32::from_bits(ping);
+                    let engine = i64::from(s.other.fields.engine); // port: the host's choice
+                    s.player.fields.engine = engine as u32;
+                    s.player.fields.computer_difficulty = s.other.fields.computer_difficulty; // port: the host's
+                    s.player.fields.ping = f32::from_bits(ping);
                     let local = !(slot != 0 && s.send_to(slot) != SLOT_SERVER);
-                    s.player.fields.mIsLocal = local;
+                    s.player.fields.is_local = local;
                     s.h.store_slot(slot as usize, &s.player);
                     s.h.lobby_player(slot);
                 }
             } else if origin != s.h.my_send_to_slot() {
                 let r = s.record(m);
                 player_from_record(s, m, &r);
-                s.player.fields.mPing = f32::from_bits(r.f32_bits(5));
-                s.player.fields.mLoadedType = r.i32(3);
-                s.player.fields.mStartingCitizens = r.i32(8) as u32;
+                s.player.fields.ping = f32::from_bits(r.f32_bits(5));
+                s.player.fields.loaded_type = r.i32(3);
+                s.player.fields.starting_citizens = r.i32(8) as u32;
                 let engine = r.i32(12);
                 let choices = s.h.engine_choices();
                 let engine = if (engine as u64) < (choices as u64) { engine } else { 0 }; // port: kEECPChoiceClassic
-                s.player.fields.mEngine = engine as u32;
-                s.player.fields.mComputerDifficulty = u8::try_from(r.i32(13)).ok(); // port: -1 the game's
-                s.player.fields.mB36 = r.bool(11);
-                s.player.fields.mIsReady = r.bool(9);
-                s.player.fields.mSlot = r.i32(1) as u32;
-                let ui_slot = s.h.client(|t| i32::from(t.mUISlotNumber));
-                s.player.fields.mIsLocal = r.i32(1) == ui_slot;
-                let slot = i64::from(s.player.fields.mSlot);
+                s.player.fields.engine = engine as u32;
+                s.player.fields.computer_difficulty = u8::try_from(r.i32(13)).ok(); // port: -1 the game's
+                s.player.fields.b36 = r.bool(11);
+                s.player.fields.is_ready = r.bool(9);
+                s.player.fields.slot = r.i32(1) as u32;
+                let ui_slot = s.h.client(|t| i32::from(t.ui_slot_number));
+                s.player.fields.is_local = r.i32(1) == ui_slot;
+                let slot = i64::from(s.player.fields.slot);
                 s.h.store_slot(slot as usize, &s.player);
                 s.h.slot_update(r.i32(1) as u8, &s.player.fields, sim_world);
             }
@@ -1196,75 +1173,6 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: 
             s.h.execute(m, sim_world);
         }
     }
-}
-
-/// `EEServer::StartVote`: a running vote is first closed with yes votes for those who have not voted; the votes
-/// reset for the edict. True.
-fn start_vote<H: SessHost + ?Sized>(s: &mut Session<H>, edict: u16, sim_world: &mut crate::World) -> bool {
-    let mut index: u8 = 0;
-    if s.h.server(|t| t.mVoteEdict != 0) {
-        let mut i = s.h.server(|t| t.mNumVotes);
-        while s.h.world_players(sim_world).wrapping_sub(1) > i as u32 {
-            let mut j = index.wrapping_add(1) as u16;
-            while j < 0x100 {
-                if s.h.server(|t| t.mVoted[j as usize]) {
-                    j += 1;
-                    continue;
-                }
-                index = j as u8;
-                cast_vote(s, index, true, 0, sim_world);
-                i = i.wrapping_add(1);
-                break;
-            }
-        }
-    }
-    s.h.server(|t| {
-        t.mVoteEdict = edict;
-        t.mNumVotes = 0;
-        t.mNoVotes = 0;
-        t.mYesVotes = 0;
-        t.mVoted.fill(false);
-    });
-    true
-}
-
-/// The vote's result: enacted on a yes majority (no votes at all and ties fail)
-pub fn vote_passes(yes: u16, no: u16) -> bool {
-    !((no == 0 && yes == 0) || yes == no) && yes > no
-}
-
-/// `EEServer::CastVote`: a slot's vote on the edict; once all have voted the result is broadcast and the vote reset.
-fn cast_vote<H: SessHost + ?Sized>(s: &mut Session<H>, index: u8, yes: bool, count: u8, sim_world: &mut crate::World) {
-    let index = usize::from(index);
-    let Some(votes) = s.h.server(|t| {
-        if t.mVoted[index] {
-            return None;
-        }
-        t.mNumVotes = t.mNumVotes.wrapping_add(1);
-        t.mVoted[index] = true;
-        if count > 0 {
-            let total = if yes { &mut t.mYesVotes } else { &mut t.mNoVotes };
-            *total = total.wrapping_add(count as u16);
-        }
-        Some(t.mNumVotes)
-    }) else {
-        return;
-    };
-    if i64::from(votes) != i64::from(s.h.num_players()) {
-        return;
-    }
-    let (yes_votes, no_votes, edict) = s.h.server(|t| (t.mYesVotes, t.mNoVotes, t.mVoteEdict));
-    let passes = vote_passes(yes_votes, no_votes);
-    let mut m =
-        s.h.new_record(MSG_NEW_EDICT_ENACTED, &[edict as i64, yes_votes as i64, no_votes as i64, passes as i64]);
-    s.h.broadcast(&mut m);
-    system_message(s, &m, sim_world);
-    s.h.server(|t| {
-        t.mNumVotes = 0;
-        t.mYesVotes = 0;
-        t.mNoVotes = 0;
-        t.mVoteEdict = 0;
-    });
 }
 
 /// `EEServer::HandleReconnectWaitTimedOut`: the game restarts with this host: the humans' migration slots, the new
@@ -1311,8 +1219,8 @@ pub fn report_laggers<H: SessHost + ?Sized>(h: &mut H, slots: &[u8], flag: bool,
                     mask |= lag_bit(i64::from(id));
                 }
             }
-            if mask != s.h.server(|t| t.mLagMask) || flag {
-                s.h.server(|t| t.mLagMask = mask);
+            if mask != s.h.server(|t| t.lag_mask) || flag {
+                s.h.server(|t| t.lag_mask = mask);
                 let m = s.h.new_record(MSG_LAG_STATUS, &[mask as i64, flag as i64]);
                 s.h.send_all(m);
             }
@@ -1327,7 +1235,7 @@ pub fn report_laggers<H: SessHost + ?Sized>(h: &mut H, slots: &[u8], flag: bool,
 /// human is left.
 pub fn send_slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &crate::World) {
     let humans = i64::from(s.h.humans());
-    let dropped = s.h.server(|t| i64::from(t.mNumDroppedLoaders));
+    let dropped = s.h.server(|t| i64::from(t.num_dropped_loaders));
     if humans - dropped <= 1 {
         return;
     }
@@ -1390,7 +1298,7 @@ pub fn client_remove<H: SessHost + ?Sized>(
     exiting: bool,
     sim_world: &mut crate::World,
 ) {
-    if s.h.client(|t| t.mWasBooted) || s.h.client(|t| t.mHasLeftGame) {
+    if s.h.client(|t| t.was_booted) || s.h.client(|t| t.has_left_game) {
         return;
     }
     if player == i64::from(SLOT_SERVER) {
@@ -1398,18 +1306,18 @@ pub fn client_remove<H: SessHost + ?Sized>(
             let p = s.h.player_by_slot(i64::from(SLOT_SERVER), sim_world);
             s.h.chat_player(IDS_HOST_IS_OUT_OF_SYNCH, p, sim_world);
         }
-        if !s.h.client(|t| t.mAllowServerMigration) {
-            s.h.client(|t| t.mIsServerLost = true);
+        if !s.h.client(|t| t.allow_server_migration) {
+            s.h.client(|t| t.is_server_lost = true);
         }
         connection_lost(s, sim_world);
     } else if player as u64 == u64::from(s.h.player_number()) {
         if exiting {
-            s.h.client(|t| t.mHasLeftGame = true);
+            s.h.client(|t| t.has_left_game = true);
             s.h.cancel_game();
         } else {
-            s.h.client(|t| t.mIgnoreConnectionTimeout = true);
-            s.h.client(|t| t.mWasBooted = true);
-            s.h.client(|t| t.mHasLeftGame = true);
+            s.h.client(|t| t.ignore_connection_timeout = true);
+            s.h.client(|t| t.was_booted = true);
+            s.h.client(|t| t.has_left_game = true);
             let text = if oos { IDS_YOU_ARE_OUT_OF_SYNCH } else { IDS_YOU_HAVE_BEEN_BOOTED_DUE };
             s.h.display(text, true, true);
         }
@@ -1466,7 +1374,7 @@ pub fn client_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
             let error = i64::from(s.h.value(m, 0) as i32);
             if error == CONNECTION_ACCEPTED {
                 let ui_slot = s.h.value(m, 1) & 0xff;
-                s.h.client(|t| t.mUISlotNumber = ui_slot as u8);
+                s.h.client(|t| t.ui_slot_number = ui_slot as u8);
                 s.h.set_local_out(false);
                 if s.multiplayer() {
                     s.h.connect_status(true);
@@ -1477,7 +1385,7 @@ pub fn client_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
                 s.h.set_cts_in_physics(tick as u32);
                 s.h.set_ct(tick as u32);
                 s.h.cts_in_physics();
-            } else if s.h.client(|t| i64::from(t.mUISlotNumber)) == 0xff {
+            } else if s.h.client(|t| i64::from(t.ui_slot_number)) == 0xff {
                 if s.multiplayer() {
                     s.h.connect_status(false);
                 } else if let Some((text, how)) = refusal(error, true) {
@@ -1487,7 +1395,6 @@ pub fn client_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
                 s.h.leave(text, how, m, sim_world);
             }
         }
-        MSG_NEW_EDICT_ENACTED => {}
         MSG_LOAD_OR_SAVE | MSG_LAG_STATUS => {
             s.h.execute(m, sim_world);
         }
@@ -1511,15 +1418,15 @@ pub fn connection_silent<H: SessHost + ?Sized>(s: &mut Session<H>, remaining: u3
 /// in the lobby back to the game list.
 pub fn connection_lost<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &mut crate::World) {
     if s.h.current_pt() > 0 {
-        if s.h.client(|t| t.mAllowServerMigration) {
+        if s.h.client(|t| t.allow_server_migration) {
             s.h.chat_text(IDS_HOST_IS_NOT_RESPONDING_PLEASE_WAIT);
             s.h.sleep(500);
             s.h.post_migration(sim_world);
         }
-    } else if !s.h.client(|t| t.mHasLeftGame) {
-        if s.h.client(|t| t.mHasLoaded) {
-            s.h.client(|t| t.mServerLostAfterLoading = true);
-            s.h.client(|t| t.mHasLeftGame = true);
+    } else if !s.h.client(|t| t.has_left_game) {
+        if s.h.client(|t| t.has_loaded) {
+            s.h.client(|t| t.server_lost_after_loading = true);
+            s.h.client(|t| t.has_left_game = true);
             s.h.cancel_game();
         } else if s.h.form_is_current(FORM_LOBBY) {
             s.h.post_boot(IDS_HOST_OF_THIS_GAME_HAS_GONE as i32, sim_world);
@@ -1582,7 +1489,6 @@ mod tests {
         playing: bool,
         incoming: LobbyPlayer,
         checksum: u32,
-        players: u8,
         locks: LockLog,
         client: EeClientFields,
         server: EeServerFields,
@@ -1650,9 +1556,6 @@ mod tests {
         fn my_send_to_slot(&self) -> u8 {
             0
         }
-        fn num_players(&self) -> u8 {
-            self.players
-        }
         fn world_players(&self, sim_world: &crate::World) -> u32 {
             0
         }
@@ -1690,7 +1593,7 @@ mod tests {
             }
             let mut p = LobbyPlayer::default();
             p.fields.set_kind(if self.open_slot == Some(slot) { PlayerKind::Open } else { PlayerKind::Human });
-            p.fields.mSlot = slot as u32;
+            p.fields.slot = slot as u32;
             p.name = format!("Player {slot}").into_bytes();
             p
         }
@@ -1902,7 +1805,6 @@ mod tests {
             playing: false,
             incoming: LobbyPlayer::default(),
             checksum: 0,
-            players: 0,
             locks: LockLog::default(),
 
             client: client_record(),
@@ -1933,10 +1835,6 @@ mod tests {
         assert_eq!(ping_quality(500), 0.4);
         assert_eq!(ping_quality(750), 0.2);
         assert_eq!(ping_quality(751), 0.0);
-        assert!(!vote_passes(0, 0));
-        assert!(!vote_passes(2, 2));
-        assert!(vote_passes(3, 2));
-        assert!(!vote_passes(1, 2));
         assert_eq!(lag_bit(1), 1);
         assert_eq!(lag_bit(8), 0x80);
         assert_eq!(lag_bit(9), 0); // the byte cast drops the bit
@@ -1999,9 +1897,9 @@ mod tests {
         h.open_slot = Some(4);
         h.incoming.name = b"Robin".to_vec();
         h.incoming.fields.set_kind(PlayerKind::Human);
-        h.incoming.fields.mTeam = 3;
-        h.incoming.fields.mPing = 0.25;
-        h.incoming.fields.mIsReady = true;
+        h.incoming.fields.team = 3;
+        h.incoming.fields.ping = 0.25;
+        h.incoming.fields.is_ready = true;
         connection_request(&mut Session::new(&mut h, true), 7, 0);
         assert_eq!(
             h.responses,
@@ -2015,10 +1913,10 @@ mod tests {
         );
         assert_eq!(h.registered, Some(7));
         let mut expected = h.incoming;
-        expected.fields.mSlot = 4;
+        expected.fields.slot = 4;
         assert_eq!(h.sent_players.len(), 17);
         for (index, (player, slot)) in h.sent_players[..16].iter().enumerate() {
-            assert_eq!(player.fields.mSlot, index as u32);
+            assert_eq!(player.fields.slot, index as u32);
             assert_eq!(*slot, 7);
         }
         assert_eq!(h.sent_players[4], (expected.clone(), 7));
@@ -2117,7 +2015,7 @@ mod tests {
             asks(&mut h, name, 8);
             assert_eq!(h.slots[seat], 8, "{name}");
             let (_, player) = h.saved_player.unwrap();
-            assert_eq!((player.fields.kind(), player.fields.mIsReady, player.name), (kind, true, name.into()));
+            assert_eq!((player.fields.kind(), player.fields.is_ready, player.name), (kind, true, name.into()));
         }
     }
 
@@ -2167,9 +2065,9 @@ mod tests {
             [(1, SLOT_SERVER, true), (2, SLOT_NONE, true), (3, SLOT_NONE, true), (4, SLOT_NONE, false)]
         {
             let mut player = Box::new(crate::world::Player::new());
-            player.rts.mSlot = slot;
+            player.rts.slot = slot;
             if human {
-                player.objects.mHumanPlayer = Some(crate::ids::PlayerHandle::fixture(1));
+                player.objects.human_player = Some(crate::ids::PlayerHandle::fixture(1));
             }
             assert!(world.set_player(PlayerId::new(index).unwrap(), player).is_none());
         }
@@ -2182,7 +2080,7 @@ mod tests {
             system_message(&mut Session::new(&mut h, true), &77, &mut world);
             assert_eq!(h.unregistered, (!taken).then_some(slot), "player {index}, connection {slot}");
         }
-        let slots = [1, 2, 3, 4].map(|i| world.player(PlayerId::new(i).unwrap()).unwrap().rts.mSlot);
+        let slots = [1, 2, 3, 4].map(|i| world.player(PlayerId::new(i).unwrap()).unwrap().rts.slot);
         assert_eq!(slots, [SLOT_SERVER, 0, 1, SLOT_NONE]);
     }
 
@@ -2314,24 +2212,6 @@ mod tests {
     }
 
     #[test]
-    fn a_vote_closes_when_everyone_voted() {
-        let sim_world = &mut crate::World::new();
-        // two players voted yes and no before; the third yes passes it, the votes reset
-        let mut h = script();
-        h.new_message = 0x1000;
-        h.players = 3;
-        h.server.mNumVotes = 2;
-        h.server.mYesVotes = 1;
-        h.server.mNoVotes = 1;
-        h.server.mVoteEdict = 7;
-        cast_vote(&mut Session::new(&mut h, true), 4, true, 2, sim_world);
-        assert!(h.server.mVoted[4]);
-        assert_eq!((h.server.mVoteEdict, h.server.mNumVotes, h.server.mYesVotes, h.server.mNoVotes), (0, 0, 0, 0));
-        assert_eq!(h.records, [(MSG_NEW_EDICT_ENACTED, vec![7, 3, 1, 1])]);
-        assert_eq!(h.events.first(), Some(&Event::Broadcast(0x1000)));
-    }
-
-    #[test]
     fn a_refusal_while_joining_leaves() {
         let sim_world = &mut crate::World::new();
         for (error, text, how) in [
@@ -2341,7 +2221,7 @@ mod tests {
             let mut h = script();
             h.message_type = NE_CONNECTION_RESPONSE;
             h.values[0] = error as usize;
-            h.client.mUISlotNumber = 0xff;
+            h.client.ui_slot_number = 0xff;
             client_message(&mut Session::new(&mut h, false), &9, sim_world);
             assert_eq!(h.events, [Event::Leave(text, how, 9)]);
         }
@@ -2352,12 +2232,12 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut h = script();
         h.message_type = 0x4e;
-        h.client.mFastSelectionID = 0xff;
-        h.server.mFastSelectionID = 7;
+        h.client.fast_selection_id = 0xff;
+        h.server.fast_selection_id = 7;
         local_input(&mut Session::new(&mut h, false), &mut 5, sim_world);
-        assert_eq!(h.client.mFastSelectionID, 0);
-        assert!(!h.client.mIsExecutingSelection);
-        assert_eq!(h.server.mFastSelectionID, 7);
+        assert_eq!(h.client.fast_selection_id, 0);
+        assert!(!h.client.is_executing_selection);
+        assert_eq!(h.server.fast_selection_id, 7);
         assert_eq!(h.events, [Event::FastId(5, 0), Event::Selection(5)]);
     }
 
@@ -2368,10 +2248,10 @@ mod tests {
         for server in [false, true] {
             let mut h = script();
             (h.message_type, h.is_game) = (super::super::bodies::t::PATH_TO, true);
-            (h.client.mFastSelectionID, h.server.mFastSelectionID) = (4, 7);
+            (h.client.fast_selection_id, h.server.fast_selection_id) = (4, 7);
             prepare_input(&mut Session::new(&mut h, server), &mut 5, |_| panic!("an order asked for the World"));
             assert_eq!(h.events, [Event::FastId(5, if server { 7 } else { 4 })]);
-            assert_eq!((h.client.mFastSelectionID, h.server.mFastSelectionID), (4, 7));
+            assert_eq!((h.client.fast_selection_id, h.server.fast_selection_id), (4, 7));
         }
         let mut h = script();
         h.message_type = 0x4e;

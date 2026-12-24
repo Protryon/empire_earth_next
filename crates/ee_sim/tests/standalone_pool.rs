@@ -8,7 +8,7 @@ fn retired() -> World {
     assert!(units.set_pool_size(2, 3));
     let [a, b, c, d] = [10., 20., 30., 40.].map(|x| {
         let (id, _) = units.insert(Box::new(Unit::new(true)), true);
-        let p = &mut units.get_mut(id).unwrap().complex.mInitialContactLocation;
+        let p = &mut units.get_mut(id).unwrap().complex.initial_contact_location;
         p.x = x;
         p.y = -x;
         p.z = -0.;
@@ -25,7 +25,7 @@ fn next_contacts(world: &mut World) -> [[u32; 3]; 7] {
     std::array::from_fn(|_| {
         let units = world.units_mut();
         let (id, _) = units.insert(Box::new(Unit::new(true)), true);
-        let p = units.get(id).unwrap().complex.mInitialContactLocation;
+        let p = units.get(id).unwrap().complex.initial_contact_location;
         [p.x, p.y, p.z].map(f32::to_bits)
     })
 }
@@ -41,7 +41,7 @@ fn contact_stacks_replay_across_chunk_growth_overflow_and_in_place_rewind() {
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     // Dirty a free slot and rewind with no live units.
     let (key, _) = dest.units_mut().insert(Box::new(Unit::new(true)), true);
-    dest.units_mut().get_mut(key).unwrap().complex.mInitialContactLocation.x = 777.;
+    dest.units_mut().get_mut(key).unwrap().complex.initial_contact_location.x = 777.;
     dest.units_mut().remove(key).unwrap();
     archive.restore(&mut dest).unwrap();
     let expected = next_contacts(&mut source);
@@ -83,8 +83,8 @@ fn live_pool_slot_and_overflow_rebind_by_saved_identity_across_seats() {
         let mut world = World::new();
         Roster { seats: seats.map(Seat::human).into(), teams: vec![] }.install(&mut world).unwrap();
         let mut data = UnitClass::new();
-        data.fields.mUnitType = 12;
-        data.fields.mIsComplex = 1;
+        data.fields.unit_type = 12;
+        data.fields.is_complex = 1;
         world.unit_classes_mut().insert(class, data);
         world
     };
@@ -94,19 +94,19 @@ fn live_pool_slot_and_overflow_rebind_by_saved_identity_across_seats() {
     // and is allocated first during installation.
     for i in [1, 0] {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mPlayer = Some(seats[i]);
-        unit.rts.mUnitID = ids[i].raw();
-        unit.rts.mIsValid = true;
-        unit.unit.mUnitClass = Some(class);
-        unit.unit.mHitPoints = 40;
+        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.player = Some(seats[i]);
+        unit.rts.unit_id = ids[i].raw();
+        unit.rts.is_valid = true;
+        unit.unit.unit_class = Some(class);
+        unit.unit.hit_points = 40;
         let (key, handle) = source.units_mut().insert(unit, true);
-        source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        source.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
         source.units_mut().register_saved_id(ids[i], key);
         let owner = source.player_mut(seats[i]).unwrap();
-        owner.rts.mUnitCount = 1;
-        owner.objects.mFirstUnit = Some(handle);
-        owner.objects.mLastUnit = owner.objects.mFirstUnit;
+        owner.rts.unit_count = 1;
+        owner.objects.first_unit = Some(handle);
+        owner.objects.last_unit = owner.objects.first_unit;
         owner.buckets[7].first = Some(handle);
         owner.buckets[7].count = 1;
     }
@@ -129,10 +129,10 @@ fn live_pool_slot_and_overflow_rebind_by_saved_identity_across_seats() {
         assert_eq!(units.pooled_handles().len(), 2);
         for (id, x) in [(ids[1], 88.), (ids[0], 99.)] {
             let key = units.id_by_saved(id).unwrap();
-            units.get_mut(key).unwrap().complex.mInitialContactLocation.x = x;
+            units.get_mut(key).unwrap().complex.initial_contact_location.x = x;
             units.remove(key).unwrap();
         }
         let (key, _) = units.insert(Box::new(Unit::new(true)), true);
-        assert_eq!(units.get(key).unwrap().complex.mInitialContactLocation.x, 88.);
+        assert_eq!(units.get(key).unwrap().complex.initial_contact_location.x, 88.);
     }
 }

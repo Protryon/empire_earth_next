@@ -18,7 +18,7 @@ fn contact_distance_includes_height_and_reads_both_units_in_one_session() {
     let mut world = crate::World::new();
     let mut insert = |position: [f32; 3]| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         for (axis, value) in position.into_iter().enumerate() {
             unit.physical_model.location.m[axis][3] = value;
         }
@@ -34,17 +34,17 @@ fn health_is_resolved_again_after_a_building_part_changes() {
     use crate::world::{Unit, UnitClassUpgrade};
     let mut world = crate::World::new();
     let mut stats = UnitClassUpgrade::new(None);
-    stats.fields.mMaxHitPoints = 250;
+    stats.fields.max_hit_points = 250;
     let mut part = Box::new(Unit::new(true));
-    part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    part.unit.mStats = Some(world.register_upgrade(stats));
+    part.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    part.unit.stats = Some(world.register_upgrade(stats));
     let (id, part) = world.units_mut().insert(part, false);
     let mut outer = Box::new(Unit::new(true));
-    outer.complex.mNextPart = Some(id);
+    outer.complex.next_part = Some(id);
     let (key, outer) = world.units_mut().insert(outer, false);
     assert_eq!(next_part_health(&world, outer), Some((part, Some(250))));
     assert_eq!(next_part_health(&world, part), None);
-    world.units_mut().get_mut(key).unwrap().complex.mNextPart = None;
+    world.units_mut().get_mut(key).unwrap().complex.next_part = None;
     assert_eq!(next_part_health(&world, outer), None);
 }
 
@@ -52,12 +52,12 @@ fn health_is_resolved_again_after_a_building_part_changes() {
 fn a_deposit_needs_a_load_the_container_takes() {
     let mut world = crate::World::new();
     let mut carrier = Box::new(crate::world::Unit::new(true));
-    carrier.unit.mResourceType = 3;
+    carrier.unit.resource_type = 3;
     let (id, source) = world.units_mut().insert(carrier, false);
     let (dest, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     for (amount, kind, allowed) in [(0, 1, false), (-1, 3, false), (5, 4, false), (5, 1, true), (5, 3, true)] {
-        world.units_mut().get_mut(id).unwrap().unit.mResourceAmount = amount;
-        world.units_mut().get_mut(dest).unwrap().unit.mResourceType = kind;
+        world.units_mut().get_mut(id).unwrap().unit.resource_amount = amount;
+        world.units_mut().get_mut(dest).unwrap().unit.resource_type = kind;
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         assert_eq!(
             (&session as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| deposit_allowed(
@@ -83,17 +83,17 @@ fn gather_timing_uses_the_work_factor_from_the_same_world_as_the_unit() {
     fn fixture(factor: f32) -> (crate::World, UnitHandle, UnitHandle) {
         let mut world = crate::World::new();
         let mut data = SimulationData::default();
-        data.variants.push(EeDataGameVariantFields { mWorkTimeFactor: factor, ..Default::default() });
+        data.variants.push(EeDataGameVariantFields { work_time_factor: factor, ..Default::default() });
         world.install_data(std::sync::Arc::new(data));
         let mut stats = UnitClassUpgrade::new(None);
-        stats.fields.mGatherTimes[0] = 8;
+        stats.fields.gather_times[0] = 8;
         let mut worker = Box::new(Unit::new(true));
-        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        worker.unit.mStats = Some(world.register_upgrade(stats));
+        worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.unit.stats = Some(world.register_upgrade(stats));
         let (_, unit) = world.units_mut().insert(worker, true);
         let mut wood = Box::new(Unit::new(false));
-        wood.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        wood.unit.mResourceType = 3;
+        wood.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        wood.unit.resource_type = 3;
         let (_, resource) = world.units_mut().insert(wood, false);
         (world, unit, resource)
     }
@@ -102,22 +102,22 @@ fn gather_timing_uses_the_work_factor_from_the_same_world_as_the_unit() {
     let (mut b, worker_b, wood_b) = fixture(0.5);
     GatherTime::start(&mut a, worker_a, Some(wood_a));
     GatherTime::start(&mut b, worker_b, Some(wood_b));
-    assert_eq!(b.units().get_by_handle(worker_b).unwrap().complex.mWorkTimer, 4);
-    assert_eq!(a.units().get_by_handle(worker_a).unwrap().complex.mWorkTimer, 12);
+    assert_eq!(b.units().get_by_handle(worker_b).unwrap().complex.work_timer, 4);
+    assert_eq!(a.units().get_by_handle(worker_a).unwrap().complex.work_timer, 12);
 }
 
 #[test]
 fn a_resource_without_a_rate_still_controls_variant_scaling() {
     let mut world = crate::World::new();
     let mut resource = Box::new(crate::world::Unit::new(false));
-    resource.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    resource.unit.mResourceType = RESOURCE_STONE as u32;
+    resource.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    resource.unit.resource_type = RESOURCE_STONE as u32;
     let (id, handle) = world.units_mut().insert(resource, false);
     let stone = GatherTime::read(&world, UnitHandle::fixture(999), Some(handle));
     assert_eq!(stone.work_factor, None);
     assert_eq!(stone.work_ticks(), 0);
     assert_eq!(stone.ticks, 0);
-    world.units_mut().get_mut(id).unwrap().unit.mResourceType = u32::MAX;
+    world.units_mut().get_mut(id).unwrap().unit.resource_type = u32::MAX;
     let unknown = GatherTime::read(&world, UnitHandle::fixture(999), Some(handle));
     assert!(unknown.work_factor.is_some());
     assert_eq!(unknown.ticks, 0);

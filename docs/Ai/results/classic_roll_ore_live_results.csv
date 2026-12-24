@@ -1,0 +1,7 @@
+study,base,policy,method,maps,pairs,mean,median_map,median_pair,above,below,positive,negative,low,high
+paymine,home,paymine,normal,16,128,4408.9375,2986.9375,0.0,12,3,63,27,3708.75,4861.5583
+paymine,home,paymine,victims,16,128,4020.6562,2661.9375,261.5,12,3,66,24,3347.9167,4433.225
+paymine,home,paymine,flow_half,16,128,3978.6094,3114.4688,178.25,12,3,68,22,3393.9125,4351.5542
+paymine,home,paymine,flow_free,16,128,3548.2812,2949.0,376.0,12,3,68,22,2969.8667,3841.55
+paymine,home,paymine,stock_half,16,128,3984.4062,3092.0625,21.25,12,3,65,25,3399.0333,4365.2292
+paymine,home,paymine,stock_free,16,128,3559.875,2904.1875,253.5,12,3,68,22,2980.1083,3868.9

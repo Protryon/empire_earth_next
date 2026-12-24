@@ -46,8 +46,8 @@ pub fn class_flies_over(class: impl Into<Option<UnitClassHandle>>, world: &crate
 /// Aircraft require air traffic control and exclude building classes.
 pub fn is_aircraft(c: &crate::world::UnitClass) -> bool {
     use crate::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
-    let category = c.fields.mCategory;
-    c.fields.mAirTrafficType != 0
+    let category = c.fields.category;
+    c.fields.air_traffic_type != 0
         && category != kUnitCategoryNavalBuilding
         && category != kUnitCategorySpaceBuilding
         && !is_land_building(category)

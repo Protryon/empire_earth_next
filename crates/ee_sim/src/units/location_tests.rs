@@ -295,7 +295,17 @@ fn facing_triggers() {
     // SAFETY: a valid record
     put(g, EeUnitsLocationGoal { yaw, ..get(g, sim_world) }, sim_world);
     w.transformation = t;
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9015), &mut w, sim_world).0, 1);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerCompletedUnitFacing),
+            &mut w,
+            sim_world
+        )
+        .0,
+        1
+    );
     assert_eq!(w.log, ["transform 7100"]);
     let mut want = t;
     want.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
@@ -318,17 +328,57 @@ fn facing_triggers() {
     // facing not required: no facing, or more than one goal queued (read only when facing)
     w.log.clear();
     w.queue_len = 1;
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9014), &mut w, sim_world).0, 0);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerUnitFacingNotRequired),
+            &mut w,
+            sim_world
+        )
+        .0,
+        0
+    );
     w.queue_len = 2;
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9014), &mut w, sim_world).0, 1);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerUnitFacingNotRequired),
+            &mut w,
+            sim_world
+        )
+        .0,
+        1
+    );
     assert_eq!(w.log, ["queue", "queue"]);
     // SAFETY: a valid record
     put(g, EeUnitsLocationGoal { should_face: false, ..get(g, sim_world) }, sim_world);
     w.log.clear();
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9014), &mut w, sim_world).0, 1);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerUnitFacingNotRequired),
+            &mut w,
+            sim_world
+        )
+        .0,
+        1
+    );
     assert!(w.log.is_empty());
     // any other event: the base goal's
-    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9013), &mut w, sim_world).0, 0);
+    assert_eq!(
+        run(
+            GoalAction::Evaluate,
+            g,
+            GoalArgs::Event(Some(U), EEUnitTriggerID::kTriggerGoalIsPatrol),
+            &mut w,
+            sim_world
+        )
+        .0,
+        0
+    );
     run(GoalAction::Destroy, g, GoalArgs::None, &mut w, sim_world);
 }
 

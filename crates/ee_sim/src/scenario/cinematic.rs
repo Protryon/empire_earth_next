@@ -31,7 +31,7 @@ impl<'a> Transition<'a> {
             Some(view) => self.world.player_by_handle(view.player_key(index)?)?,
             None => self.world.player(crate::ids::PlayerId::from_index(index)?)?,
         };
-        Some([player.objects.mSelectedGroup, player.objects.mActiveGroup])
+        Some([player.objects.selected_group, player.objects.active_group])
     }
 
     /// A last reference can run gameplay. Keep the original pair across
@@ -66,7 +66,7 @@ impl<'a> Transition<'a> {
             }
         }
         let f = &self.manager().fields;
-        Some((f.mTime - f.mCinematicStartTime, f.mIsEndingCinematic))
+        Some((f.time - f.cinematic_start_time, f.is_ending_cinematic))
     }
 
     /// Uncaptured timed effects can rearm or request the first cue in the
@@ -105,13 +105,13 @@ impl<'a> Transition<'a> {
                 crate::units::player_rest::WonderChange::Delay(elapsed).update(self.world, handle);
             }
         }
-        self.manager().fields.mCinematicStartTime = 0.;
+        self.manager().fields.cinematic_start_time = 0.;
         self.letterbox(false);
     }
 }
 
 fn dialogue_idle(manager: &ScenarioManager) -> bool {
-    manager.fields.mShowingDialog.is_none() && manager.messages.items.is_empty()
+    manager.fields.showing_dialog.is_none() && manager.messages.items.is_empty()
 }
 
 /// A queued message blocks the same way as a visible one. Rearm the
@@ -154,7 +154,7 @@ pub const LETTERBOX_MS: i32 = 3000;
 /// `EESMDropMessages`: the dialog messages of a cinematic (`cinematic`) or the others dropped, the last first.
 pub(super) fn drop_messages(messages: &mut super::elements::EeScenarioMessages, cinematic: bool) {
     for i in (0..messages.items.len()).rev() {
-        if messages.items[i].mFields.mIsCinematic == cinematic {
+        if messages.items[i].fields.is_cinematic == cinematic {
             messages.erase(i);
         }
     }
@@ -168,9 +168,9 @@ pub(super) fn delay_timers(store: &mut super::store::ScenarioStore, mid: crate::
     let triggers = manager.lists.list(super::lists::ScenarioElementKind::Triggers).clone();
     for id in triggers {
         let Some(trigger) = store.element_mut(id).and_then(|e| e.as_trigger_mut()) else { continue };
-        let f = &mut trigger.mFields;
-        if !f.mIsInCinematic && f.mConditionDuration > 0 {
-            f.mConditionStartTime = f.mConditionStartTime.wrapping_add(shift as u32);
+        let f = &mut trigger.fields;
+        if !f.is_in_cinematic && f.condition_duration > 0 {
+            f.condition_start_time = f.condition_start_time.wrapping_add(shift as u32);
         }
     }
 }
@@ -203,7 +203,7 @@ fn end<H: Cinematic>(h: &mut H, request: EndRequest, sim_world: &mut crate::Worl
 pub(super) fn finish_end<H: Cinematic>(h: &mut H, elapsed: i32, sim_world: &mut crate::World) {
     h.transition(|state| state.delay_and_hide(elapsed), sim_world);
     h.transition(|state| state.finish_messages(elapsed), sim_world);
-    h.transition(|state| state.manager().fields.mIsEndingCinematic = true, sim_world);
+    h.transition(|state| state.manager().fields.is_ending_cinematic = true, sim_world);
     h.restore_camera(sim_world);
 }
 /// A scripted departure can end a standalone cinematic. Delay the same
@@ -215,7 +215,7 @@ pub(super) fn end_offline(world: &mut crate::World, manager: ScenarioManagerId) 
     state.world.cinematic_cue(CinematicCue::AudioLatency(100));
     state.delay_and_hide(elapsed);
     state.finish_messages(elapsed);
-    state.manager().fields.mIsEndingCinematic = true;
+    state.manager().fields.is_ending_cinematic = true;
     #[cfg(not(test))]
     if state.manager().speed_before_cinematic.is_some() {
         use crate::world::outputs::{MediaRequest, ScenarioCamera};
@@ -231,7 +231,7 @@ pub(super) fn enter_offline(world: &mut crate::World, id: ScenarioManagerId, pre
     world.standalone_cinematic = Some(id);
     world.cinematic_cue(CinematicCue::AudioLatency(300));
     let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
-    manager.fields.mCinematicStartTime = manager.fields.mTime;
+    manager.fields.cinematic_start_time = manager.fields.time;
     manager.speed_before_cinematic = Some(previous);
     world.cinematic_cue(CinematicCue::CloseMainForm);
     world.cinematic_cue(CinematicCue::StopOneShots);
@@ -282,7 +282,7 @@ pub fn start_cinematic<H: Cinematic>(h: &mut H, sim_world: &mut crate::World) {
     h.transition(
         |state| {
             let f = &mut state.manager().fields;
-            f.mCinematicStartTime = f.mTime;
+            f.cinematic_start_time = f.time;
         },
         sim_world,
     );
@@ -317,7 +317,7 @@ pub(super) fn human_playing(world: &crate::World, view: crate::world::WorldView<
     (0..view.num_players() as u32).any(|index| {
         view.player_key(index as usize)
             .and_then(|handle| world.player_by_handle(handle))
-            .is_some_and(|player| player.is_human() && !player.rts.mObserverMode)
+            .is_some_and(|player| player.is_human() && !player.rts.observer_mode)
     })
 }
 #[cfg(test)]

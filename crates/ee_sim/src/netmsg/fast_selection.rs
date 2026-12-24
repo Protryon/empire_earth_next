@@ -93,7 +93,7 @@ impl FastSelection {
     /// execution changed the slot table, and refresh only on a transition.
     pub fn disable_jit(world: &mut crate::World, sender: PlayerHandle) -> Option<crate::netmsg::bodies::PlayerNotice> {
         let player = world.player_by_handle_mut(sender)?;
-        std::mem::take(&mut player.fields.mJITManufacturing)
+        std::mem::take(&mut player.fields.jit_manufacturing)
             .then_some(crate::netmsg::bodies::PlayerNotice::Jit { sender })
     }
 
@@ -164,7 +164,7 @@ mod tests {
         let [sender, other] = [1, 2].map(|slot| {
             let id = crate::ids::PlayerId::new(slot).unwrap();
             let mut player = Box::new(crate::world::Player::new());
-            player.fields.mJITManufacturing = true;
+            player.fields.jit_manufacturing = true;
             world.set_player(id, player);
             world.player_key(id).unwrap()
         });
@@ -174,8 +174,8 @@ mod tests {
             panic!("expected a JIT notification")
         };
         assert_eq!(recipient, sender);
-        assert!(!world.player_by_handle(sender).unwrap().fields.mJITManufacturing);
-        assert!(world.player_by_handle(other).unwrap().fields.mJITManufacturing);
+        assert!(!world.player_by_handle(sender).unwrap().fields.jit_manufacturing);
+        assert!(world.player_by_handle(other).unwrap().fields.jit_manufacturing);
         assert!(FastSelection::disable_jit(&mut world, sender).is_none());
         world.take_player(crate::ids::PlayerId::new(1).unwrap());
         assert!(FastSelection::disable_jit(&mut world, sender).is_none());

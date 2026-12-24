@@ -1,6 +1,132 @@
 # Classic AI campaign
 
+## Rechecking earlier choices
+
+The [strategy review](CLASSIC_STRATEGY_REVIEW.md) follows the
+21 comparisons that retained a positive delivery lead after
+dropping any map and had a positive median map. It separates
+changes already in play from the experiments worth revisiting.
+The [siege exception](CLASSIC_TOWER_COVER.md#test-the-real-siege-exception)
+also exposed two mistaken assumptions in a test fixture. Use
+the real unit categories when testing a mixed group.
+
+## One request while saving for the next age
+
+After the last Town Center or Capitol fell, the town
+manager could keep printing `epoch.advance` every second.
+The research manager still held an unpaid request and
+could start it after a rebuild. A new request now waits
+for a producer. An existing unpaid request retains its
+place and its single reservation. A paid order lost with
+the last town can still be requested again.
+
+The [regression test](../../tools/classic_ai/epoch_request_tests.lua)
+covers all three states. For playtest logs, `epoch.advance`
+means that Classic requested the age. A successful
+`next.cmd research` with that age ID is payment.
+`EE-GAME … epoch` records actual arrival.
+
+## Earlier gold and iron research in Classic
+
+**Shipped in `d0bfe824d1`.** The [new default](CLASSIC_MINING_LIVE.md)
+gained 10.1% in metal across a second set of 16 maps.
+The lead after unit losses rose 4,409 per game and
+2,987 on the median map. Renaissance arrivals rose from
+32 to 45. Both policies ended with 30 wins, 25 losses
+and 73 unfinished. The additional military losses
+under towers included soldiers that killed more workers
+and buildings. Check the value of those attacks before
+calling for a retreat.
+
+From Bronze, Classic can request mining upgrades even when
+low gold has stopped ordinary research. This applies to
+personalities using job-based hiring outside Deathmatch,
+island and planet games. It needs at least eight assigned
+miners of one metal. Classic prefers the larger crew and
+requires a producer and room in the existing epoch budget.
+It checks again after 30 seconds if nothing qualifies and
+waits five minutes after a request. Other research and
+the Prehistoric and Stone openings keep their old rules.
+
+The [two-seat trial](CLASSIC_MINING_BOTH_SEATS.md) gained
+14.2% in metal delivered. The version for play checks the
+[current balance](CLASSIC_RESEARCH_PAYMENT.md) just before
+payment so earlier orders still leave at least 150 food and
+100 wood after buying the upgrade. It [guards the queue](CLASSIC_MINING_QUEUE.md)
+at request time to avoid paying twice across an age change.
+The strategy log records `mining.request` with the technology
+and crew size. Use the accepted research order for the
+actual payment time.
+
 ## Retesting close decisions
+
+[A second withdrawal destination](CLASSIC_WITHDRAWAL_SIDES.md)
+hurt workers left in the original group. Moving the
+whole crew away from the attackers instead saved nine
+of 87 workers within two minutes. In the [follow-up](CLASSIC_WITHDRAWAL_FOLLOWUP.md)
+no orders changed in 32 fresh pairs. In four other
+raids deaths in the same crews fell from 44 to 20
+after two minutes and rose from 56 to 73 after ten.
+Follow the worker through subsequent orders before
+changing the destination.
+
+[Keeping a returning miner on the job](CLASSIC_RETURN_MINERS.md)
+gained 4,647 on average but changed only ten of 32
+games. The protected miners delivered less in five
+minutes even as the whole crew delivered more metal.
+In the [repeat](CLASSIC_MINER_REPEAT.md) the effects
+on deliveries reversed. The mean rose 703, the median
+map was flat and both apparent saves were later losses.
+Keep current assignments. A different rule cut repeated
+wood orders 63% but lost 5,266 on average.
+
+[Earlier mining from both seats](CLASSIC_MINING_BOTH_SEATS.md)
+increased metal receipts by 14.2% across 16 fresh maps.
+The delivery lead after losses rose 3,886 per game and
+3,341 on the median map. Renaissance arrivals rose from
+44 to 58. After extending the six disputed results the
+win counts tied. The [follow-up](CLASSIC_MINING_LIVE.md)
+verified 312 special payments and traced losses to towers.
+
+[Giving returning workers two minutes](CLASSIC_RETURN_JOB.md)
+raised immediate deposits but cost 116 resources from the
+first affected workers by minute five. The median map
+gained 3,743 in economic lead while the average lost 218.
+Lowering the value of surplus food reverses the average,
+though a single map can reverse it again. Most first
+changes involved woodcutters.
+
+[After a withdrawal](CLASSIC_RETURN_TO_WORK.md) only
+6% of workers made a deposit within two minutes in two
+separate sets of ordinary games. By five minutes the
+shares rose to 58% and 62%. The guard and repair rules
+together gained only 54 on average over repairs alone,
+with 317 additional deaths and 72 fewer workers.
+
+[The Hand Axe repeat](CLASSIC_JOINT_REPEAT.md) gained
+9,109 over earlier mining alone on the ordinary draw.
+Across four draws it lost 1,642 on average and 1,750
+on the median map. Mining alone gained 9,195 in mean
+lead over ordinary play and 10,626 on the median map.
+It reached Bronze at much the same time and improved
+both gold and iron delivery. The two-seat trial above
+confirmed that result.
+
+[The research budget check](CLASSIC_RESEARCH_PAYMENT.md)
+found three turns where an earlier order spent the wood
+margin. Reading current balances delayed Metal Working by
+31–52 seconds and Hardened Chisel by nearly eight minutes.
+All 25 special requests in the six selected comparisons
+still got paid, each leaving at least 100 wood.
+
+[On eight fresh maps](CLASSIC_FRESH_DEFENSE.md) skipping
+exposed repairs with ample food saved 218 citizens over 32
+draws and gained 4,546 on average. Guarding nearby workers
+while limiting pursuit gained 4,425 but had a negative
+ordinary-draw mean. The first direct move home brought
+307 of 343 soldiers back versus 309 with ordinary routing.
+Keep the ordinary retreat and verify the other two rules
+from both seats.
 
 [Counting food income without a farm minimum](CLASSIC_FOOD_INCOME.md)
 gives the same signs across 20 comparisons at half and zero
@@ -1513,6 +1639,12 @@ with several military responses.
 See the [overnight comparisons](CLASSIC_OVERNIGHT.md) for the post-militia hospital, economy, defense and attack experiments.
 
 ## Human playtests
+
+In the [fourth playtest](CLASSIC_GAME_4.md) Yellow twice sent land
+groups to an unfinished barracks while its military training slowed.
+The playtest report follows each group, the live cost of advancing
+and the remaining farm assignments. It includes commands for finding
+the same symptoms in a new log.
 
 The interactive game writes `Logs/game-YYYYMMDD-HHMMSS.log` under its data root. Logging is on by default. Keep `debug.game_log` enabled in config.yaml. The game prints the chosen path at startup. Each complete event is flushed to the local file.
 

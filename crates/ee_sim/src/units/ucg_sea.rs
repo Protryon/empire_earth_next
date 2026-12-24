@@ -258,7 +258,7 @@ pub fn submerged_add_to_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(
 
 /// `SubmergedNavalHasArrived(unit, value)`: whether the submarine may stop (sinking, at the path's end tile with
 /// its speed reached, or slow enough).
-// the original's `!(mCollisionRadius < inValue)` (a NaN arrives)
+// the original's `!(collision_radius < inValue)` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 #[cfg(test)]
 pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(

@@ -28,9 +28,9 @@ const NO_ID: u32 = 0xffff_ffff;
 /// An attack-unit goal's own state (the original's members).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatAttackGoal {
-    /// `mLocation`: the goal's destination (float bits)
+    /// `location`: the goal's destination (float bits)
     pub location: [u32; 3],
-    /// `mAttacker`, `mTarget`
+    /// `mAttacker`, `target`
     pub attacker: Option<UnitHandle>,
     pub target: Option<UnitHandle>,
     /// The loaded ids, until RepairPointers finds their units
@@ -69,7 +69,7 @@ pub(crate) fn put(
 }
 
 pub(super) fn tile(world: &crate::World, unit: Option<UnitHandle>) -> [i32; 2] {
-    rec::unit_in(world, unit).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY])
+    rec::unit_in(world, unit).map_or([0; 2], |u| [u.rts.tile_x, u.rts.tile_y])
 }
 
 fn retain(world: &mut crate::World, unit: Option<UnitHandle>) {
@@ -111,12 +111,12 @@ impl GoalMutation for StartAttack {
     fn prepare_in(self, w: &mut crate::World) {
         let mut a = self.state;
         let original = a.target;
-        if rec::unit_in(w, original).is_some_and(|u| u.rts.mTileNode.is_some()) {
+        if rec::unit_in(w, original).is_some_and(|u| u.rts.tile_node.is_some()) {
             let complex = rec::complex_of(w, original);
             let flags = Attacker::read(w, a.attacker);
             if a.attacker.is_some() && !flags.human && !flags.projectile {
                 if let Some(u) = rec::unit_mut_in(w, complex) {
-                    u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_add(1);
+                    u.complex.num_attackers = u.complex.num_attackers.wrapping_add(1);
                 }
             }
             if !flags.priest && rec::unit_in(w, complex).is_some_and(|u| linked_parts(w, u) == 1) {
@@ -176,7 +176,7 @@ pub(super) fn end_attack(w: &mut crate::World, goal: Option<GoalId>) -> Option<U
         if !flags.human && !flags.projectile {
             let complex = rec::complex_of(w, a.target);
             if let Some(u) = rec::unit_mut_in(w, complex) {
-                u.complex.mNumAttackers = u.complex.mNumAttackers.saturating_sub(1);
+                u.complex.num_attackers = u.complex.num_attackers.saturating_sub(1);
             }
         }
     }
@@ -195,7 +195,7 @@ fn verify_target(world: &crate::World, attacker: Option<UnitHandle>, target: Opt
             let Some(class) = class else { return (false, -1) };
             let input =
                 crate::units::uh_body::targetable_input(world, attacker, crate::world::ClassView::from_class(class));
-            (crate::combat::leaves::targetable(&input), class.fields.mWeapon)
+            (crate::combat::leaves::targetable(&input), class.fields.weapon)
         })
         .unwrap_or((false, -1));
     if !valid {
@@ -254,7 +254,7 @@ impl TargetChange {
             TargetChange::Set(target) => (target, true),
             TargetChange::GatePart => {
                 let (_, class) = rec::unit_and_class_in(w, state.target)?;
-                if class?.fields.mCategory != EEUnitCategory::kUnitCategoryGate {
+                if class?.fields.category != EEUnitCategory::kUnitCategoryGate {
                     return None;
                 }
                 let complex = rec::complex_of(w, state.target);
@@ -370,7 +370,7 @@ impl GoalMutation for PlanDestination {
     fn prepare_in(self, world: &mut crate::World) -> Destination {
         let mut update = self.0;
         let a = GoalRecord::in_world(world, update.goal).attack();
-        let moving = rec::UnitKey::ComplexOf(a.target).resolve(world).is_some_and(|(_, u)| u.complex.mVelocity > 0.);
+        let moving = rec::UnitKey::ComplexOf(a.target).resolve(world).is_some_and(|(_, u)| u.complex.velocity > 0.);
         let complex = super::reads::stored_complex(world, a.target).unwrap_or_else(|| rec::complex_of(world, a.target));
         if moving {
             let [x, y, z] = update.location.map(f32::from_bits);
@@ -457,9 +457,9 @@ impl AttackSnapshot {
         let attacker = rec::unit_in(record.world, state.attacker);
         Self {
             state,
-            target: state.target.is_some().then(|| target.map_or(0, |u| u.rts.mUnitID)),
-            attacker: state.attacker.is_some().then(|| attacker.map_or(0, |u| u.rts.mUnitID)),
-            alive: target.is_some_and(|u| u.unit.mHitPoints > 0),
+            target: state.target.is_some().then(|| target.map_or(0, |u| u.rts.unit_id)),
+            attacker: state.attacker.is_some().then(|| attacker.map_or(0, |u| u.rts.unit_id)),
+            alive: target.is_some_and(|u| u.unit.hit_points > 0),
         }
     }
 }

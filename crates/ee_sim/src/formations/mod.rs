@@ -16,8 +16,8 @@ use crate::rmap::math::{um_arctan2, um_cos, um_sin};
 /// `GEVector` / `GE3DPoint`: three floats.
 pub type Vec3 = [f32; 3];
 
-/// The formation's frame: `mOrientation`'s rotation (rows of `GETransformation::mMatrix`; `Apply(GEVector)` reads
-/// nothing else), `mCenter` and `mHeading`.
+/// The formation's frame: `orientation`'s rotation (rows of `GETransformation::mMatrix`; `Apply(GEVector)` reads
+/// nothing else), `center` and `heading`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeFormationFrame {
     pub orientation: [[f32; 3]; 3],

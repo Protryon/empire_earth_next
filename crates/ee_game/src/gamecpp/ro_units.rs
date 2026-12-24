@@ -57,8 +57,8 @@ pub(super) fn unit_opacity(
     sim_world: &ee_sim::World,
 ) -> ee_render::gfx::fill::UnitOpacity {
     let viewport = super::rast::game_viewport();
-    let cinematic = sim_world.world_record.mInCinematic;
-    let orthographic = super::global_objects::with_settings(|p| p.mB5D6);
+    let cinematic = sim_world.world_record.in_cinematic;
+    let orthographic = super::global_objects::with_settings(|p| p.b5d6);
     let facts = super::records::read_unit_in(
         super::records::UnitKey::Id(unit),
         |world, unit| Some(ee_render::gfx::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale)),
@@ -88,7 +88,7 @@ fn ru_units_effects(g: &mut System) {
 /// graphics system the caller holds (`g`).
 pub fn ee_gamecpp_ru_draw(
     g: &mut System,
-    owner: &crate::sim_world::WorldCell,
+    lists: &mut super::ro_lists::FrameLists,
     frame: &Snapshot,
     session: &ee_sim::world::game_hooks::SharedWorld,
     labels: bool,
@@ -103,8 +103,8 @@ pub fn ee_gamecpp_ru_draw(
         orthographic: super::orthographic(),
         cinematic: frame.in_cinematic,
         collision_spheres: frame.collision_spheres,
-        interpolate_frames: super::global_objects::with_settings(|p| p.mAnimationSmoothing),
-        model_detail: super::global_objects::with_settings(|p| p.mModelDetail),
+        interpolate_frames: super::global_objects::with_settings(|p| p.animation_smoothing),
+        model_detail: super::global_objects::with_settings(|p| p.model_detail),
         free_camera: camera.free(),
         panel_active: frame.unit_panel,
         grid_phase,
@@ -127,7 +127,6 @@ pub fn ee_gamecpp_ru_draw(
         draw_effects: &ru_units_effects,
         models: super::ro_models::held::scene_models,
     };
-    let mut lists = owner.frame_lists.lock();
     super::gfxops_direct::draw_unit_lists(raster(), g, &lists.view(Some(session.graphics.active())), scene, labels);
 }
 
@@ -135,12 +134,12 @@ pub fn ee_gamecpp_ru_draw(
 /// caller holds (`g`).
 pub fn ee_gamecpp_ru_frame_done(
     g: &mut System,
-    owner: &crate::sim_world::WorldCell,
+    lists: &mut super::ro_lists::FrameLists,
     frame: &Snapshot,
     session: &ee_sim::world::game_hooks::SharedWorld,
 ) {
     if !frame.in_cinematic {
-        ee_gamecpp_ru_draw(g, owner, frame, session, true);
+        ee_gamecpp_ru_draw(g, lists, frame, session, true);
     }
     super::effect_queues_draw_in(g, super::EffectQueue::Labels);
     // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).
@@ -150,7 +149,7 @@ pub fn ee_gamecpp_ru_frame_done(
 
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).
 pub fn ee_gamecpp_ru_load_media(l: &mut ee_render::gfx::draw_list::DrawList) {
-    let detail = super::global_objects::with_settings(|p| p.mModelDetail);
+    let detail = super::global_objects::with_settings(|p| p.model_detail);
     ro_units::load_media(l, detail);
 }
 

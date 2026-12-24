@@ -29,7 +29,7 @@ pub struct EeAreaTile {
     pub continent: u16,
     pub kind: i32,
     pub unit_id: i32,
-    /// `mTiles.Size()` (a `long`)
+    /// `tiles.Size()` (a `long`)
     pub size: i32,
     pub land_mass: u16,
     pub water_body: u16,

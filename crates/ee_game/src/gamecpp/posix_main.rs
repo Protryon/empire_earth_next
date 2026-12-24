@@ -30,7 +30,6 @@ mod sys {
 
 /// The tests' platform: no data root, no messages.
 #[cfg(test)]
-#[allow(non_snake_case)]
 mod sys {
     pub fn is_directory(_: &[u8]) -> bool {
         false
@@ -222,7 +221,7 @@ pub fn ee_gamecpp_menu_width(width: u32, height: u32) -> u32 {
 /// [`ee_gamecpp_menu_width`] with the window's size).
 pub fn menu_width() -> u32 {
     let s = super::records::settings_snapshot();
-    ee_gamecpp_menu_width(s.mGameWindowWidth, s.mGameWindowHeight)
+    ee_gamecpp_menu_width(s.game_window_width, s.game_window_height)
 }
 
 /// EEMenuHeight (likewise): the menus' height, the game window's up to 768 (the menus' controls are laid out for
@@ -233,7 +232,7 @@ pub fn menu_width() -> u32 {
 #[cfg_attr(not(windows), expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(not(windows), export_name = "_Z12EEMenuHeightv")]
 pub fn menu_height() -> u32 {
-    super::records::with_settings(|s| s.mGameWindowHeight).min(768)
+    super::records::with_settings(|s| s.game_window_height).min(768)
 }
 
 #[cfg(test)]

@@ -406,9 +406,9 @@ fn scenario(
             let Some(mgr) = world.scenario().manager(mgr_id()) else { return 0 };
             match op {
                 O::SmTimedCount => mgr.timed.entries.len() as u32 as i64,
-                O::SmTimedEffect => mgr.timed.entries[a[0] as u32 as usize].mEffectIndex as i64,
-                O::SmTimedTime => mgr.timed.entries[a[0] as u32 as usize].mTime as i64,
-                _ => mgr.data.mImportErrors.items.len() as i64,
+                O::SmTimedEffect => mgr.timed.entries[a[0] as u32 as usize].effect_index as i64,
+                O::SmTimedTime => mgr.timed.entries[a[0] as u32 as usize].time as i64,
+                _ => mgr.data.import_errors.items.len() as i64,
             }
         })(sim_world),
         O::SmAddTimedEffect | O::SmClearImportErrors => {
@@ -417,7 +417,7 @@ fn scenario(
                 if op == O::SmAddTimedEffect {
                     mgr.timed.add(a[0] as i32, a[1] as u32, false);
                 } else {
-                    mgr.data.mImportErrors.clear();
+                    mgr.data.import_errors.clear();
                 }
             })(sim_world);
             0
@@ -453,8 +453,8 @@ fn scenario(
         O::EffectObjectCount | O::EffectObjectAt | O::ObjectUnitCount | O::ObjectUnitAt => (|world: &ee_sim::World| {
             let Some(row) = world.scenario().element(elem_id()) else { return 0 };
             let ids = match op {
-                O::EffectObjectCount | O::EffectObjectAt => row.as_effect().map(|e| &e.mObjects.items),
-                _ => row.as_object().map(|o| &o.mUnits.items),
+                O::EffectObjectCount | O::EffectObjectAt => row.as_effect().map(|e| &e.objects.items),
+                _ => row.as_object().map(|o| &o.units.items),
             };
             let Some(ids) = ids else { return 0 };
             if matches!(op, O::EffectObjectCount | O::ObjectUnitCount) {
@@ -466,11 +466,11 @@ fn scenario(
         O::AreaSelectMode | O::AreaHasRectangle | O::AreaHasAnchor | O::AreaAnchorX | O::AreaAnchorY => {
             let Some(fields) = Fields::read(owner, elem_id(), sim_world).and_then(Fields::area) else { return Some(0) };
             match op {
-                O::AreaSelectMode => fields.mSelectMode as i64,
-                O::AreaHasRectangle => fields.mHasRectangle as i64,
-                O::AreaHasAnchor => fields.mHasAnchor as i64,
-                O::AreaAnchorX => fields.mAnchor.mX as i64,
-                _ => fields.mAnchor.mY as i64,
+                O::AreaSelectMode => fields.select_mode as i64,
+                O::AreaHasRectangle => fields.has_rectangle as i64,
+                O::AreaHasAnchor => fields.has_anchor as i64,
+                O::AreaAnchorX => fields.anchor.x as i64,
+                _ => fields.anchor.y as i64,
             }
         }
         O::AreaSetRectangle => commit(Edit::Rectangle(*f), sim_world),
@@ -494,9 +494,9 @@ fn scenario_text(
             return (|world: &ee_sim::World| {
                 let manager = world.scenario().manager(ScenarioManagerId::from_raw(p as u64)?)?;
                 Some(if op == O::SmImportError {
-                    manager.data.mImportErrors.items[a as usize].bytes_vec()
+                    manager.data.import_errors.items[a as usize].bytes_vec()
                 } else {
-                    manager.data.mExportFileName.bytes_vec()
+                    manager.data.export_file_name.bytes_vec()
                 })
             })(sim_world)
         }
@@ -784,7 +784,7 @@ pub(crate) fn brush_row(word: &str) -> Option<crate::editor::editor_brush::Brush
 
 /// Post a click of the editor or its trigger tab that has selected what `message` says.
 pub(crate) fn post_click(kind: ActionKind, message: NetMessage) {
-    gc::post_action(GameAction::new_with(kind, |click| click.mMessage = Some(message)));
+    gc::post_action(GameAction::new_with(kind, |click| click.message = Some(message)));
 }
 
 /// `new EEMRecord(kind, {id})` (or without a value).
@@ -801,7 +801,7 @@ pub fn record(kind: i64, id: Option<u32>) -> NetMessage {
 
 /// The scenario manager as the subject of a driver operation, 0 for none.
 pub fn sm(sim_world: &ee_sim::World) -> usize {
-    sim_world.world_record.mScenarioManager.map_or(0, |id| id.to_raw() as usize)
+    sim_world.world_record.scenario_manager.map_or(0, |id| id.to_raw() as usize)
 }
 
 /// The scenario manager's name list `which` (GetNames).
@@ -847,7 +847,7 @@ pub fn transfer_text(
     gc::scenario_text::transfer_text(
         owner,
         sim_world.published(),
-        Some(sim_world.world_record.mScenarioManager.expect("live text manager")),
+        Some(sim_world.world_record.scenario_manager.expect("live text manager")),
         file,
         action,
         sim_world,

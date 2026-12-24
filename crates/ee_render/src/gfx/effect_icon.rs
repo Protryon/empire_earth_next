@@ -30,19 +30,19 @@ const GOAL_LABEL_HEIGHT: f32 = 1.2;
 /// `EEE3DIcon`'s state (and `EEE3DGoal`'s time left).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxEffectIcon {
-    /// `mLocation`: where a fixed icon stands (saved when it does not follow its unit)
+    /// `location`: where a fixed icon stands (saved when it does not follow its unit)
     pub location: Ge3DPoint,
-    /// `mOpacity`: the draw's (Queue)
+    /// `opacity`: the draw's (Queue)
     pub opacity: f32,
-    /// `mTime`: ms into the current frame
+    /// `time`: ms into the current frame
     pub time: f32,
-    /// `mScale`
+    /// `scale`
     pub scale: f32,
     /// `mAge`: ms (saved)
     pub age: f32,
     /// `mFraction`: the draw's fractional frame position (Queue)
     pub fraction: f32,
-    /// `mFrame`, `mFrameCount`, `mFrameTime`: animation 13 of the graphic
+    /// `frame`, `frame_count`, `mFrameTime`: animation 13 of the graphic
     pub frame: u32,
     pub frame_count: u32,
     pub frame_time: u32,
@@ -84,7 +84,7 @@ impl Default for EeGfxEffectIcon {
 }
 
 /// What the icon's tick reads: the tick, the physics' speed and the graphic effect's duration, size, start size,
-/// `mParam7` (the scale's rate), `mIntParam2` (it scrolls when positive) and `mParam11` (the scroll's rate).
+/// `param7` (the scale's rate), `int_param2` (it scrolls when positive) and `param11` (the scroll's rate).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxIconTick {
     pub tick_time: f32,
@@ -232,7 +232,7 @@ fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &
     h.move_to_transformation(r);
 }
 
-/// Animation 13 of the kept graphic object restarted (`mFrame`, `mFrameCount`, `mFrameTime`, `mTime`).
+/// Animation 13 of the kept graphic object restarted (`frame`, `frame_count`, `mFrameTime`, `time`).
 ///
 /// # Safety
 /// As `place`.
@@ -366,9 +366,9 @@ fn draw_label(x: &mut DrawList, left: u32, location: &Ge3DPoint) {
     x.draw_text(sx - 1.0, sy - 1.0, &text, EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 });
 }
 
-/// Pass 6: the graphic's model `mIntParam1` tweened between the kept frame and the next, alpha blended with z
+/// Pass 6: the graphic's model `int_param1` tweened between the kept frame and the next, alpha blended with z
 /// writes and prelit (flag 1), else one-one blended over the z buffer, white lit and dimmed by the fog at its place,
-/// facing the camera; its orbitals turned and textured, the texture's u scrolled for the draw when `mIntParam2` is
+/// facing the camera; its orbitals turned and textured, the texture's u scrolled for the draw when `int_param2` is
 /// positive; the fog restored.
 ///
 /// # Safety

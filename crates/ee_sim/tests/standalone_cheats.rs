@@ -9,28 +9,28 @@ fn repairs_follow_the_players_chain_and_skip_dead_units() {
     let store = WorldStore::default();
     let (first, dead, last) = store.update(|w| {
         let mut stats = UnitClassUpgrade::new(None);
-        stats.fields.mMaxHitPoints = 47;
-        stats.fields.mPower = 31;
-        stats.fields.mFlightTime = 22;
+        stats.fields.max_hit_points = 47;
+        stats.fields.power = 31;
+        stats.fields.flight_time = 22;
         let stats = Some(w.register_upgrade(stats));
         let mut add = |hp, regen, next| {
             let mut u = Box::new(Unit::new(true));
-            u.unit.mStats = stats;
-            u.unit.mHitPoints = hp;
-            u.rts.mNext = next;
-            u.complex.mPowerRegenTimer = regen;
-            u.complex.mPower = 7;
-            u.complex.mFlightTime = 0;
-            u.complex.mIsCommandable = false;
+            u.unit.stats = stats;
+            u.unit.hit_points = hp;
+            u.rts.next = next;
+            u.complex.power_regen_timer = regen;
+            u.complex.power = 7;
+            u.complex.flight_time = 0;
+            u.complex.is_commandable = false;
             let (id, handle) = w.units_mut().insert(u, false);
-            w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            w.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
             (id, handle)
         };
         let (last, _) = add(5, 0, None);
         let (dead, _) = add(0, 1, Some(last));
         let (first, handle) = add(1, 1, Some(dead));
         let mut player = Box::new(Player::new());
-        player.objects.mFirstUnit = Some(handle);
+        player.objects.first_unit = Some(handle);
         w.set_player(PlayerId::new(1).unwrap(), player);
         (first, dead, last)
     });
@@ -40,7 +40,7 @@ fn repairs_follow_the_players_chain_and_skip_dead_units() {
     store.inspect(|w| {
         let state = |id| {
             let u = w.units().get(id).unwrap();
-            (u.unit.mHitPoints, u.complex.mPower, u.complex.mFlightTime, u.complex.mIsCommandable)
+            (u.unit.hit_points, u.complex.power, u.complex.flight_time, u.complex.is_commandable)
         };
         assert_eq!(state(first), (47, 31, 22, false));
         assert_eq!(state(dead), (0, 7, 0, false));
@@ -61,7 +61,7 @@ fn accepted_resources_and_build_mode_are_local_to_one_simulation() {
     let state = |session: &WorldStore| {
         session.inspect(|w| {
             let p = w.player(slot).unwrap();
-            (p.saved.mResourceCaps[3], p.fields.mInstantBuild)
+            (p.saved.resource_caps[3], p.fields.instant_build)
         })
     };
     assert_eq!(store.update(|sim_world| CheatAction::ToggleInstantBuild.apply(&store, 2, sim_world)), None);
@@ -83,7 +83,7 @@ fn research_clears_queues_only_for_present_classes_even_without_an_upgrade() {
     store.update(|world| {
         let mut player = Box::new(Player::new());
         for ty in 2..=4 {
-            player.fields.mQueued.entry(ty).1.push(7);
+            player.fields.queued.entry(ty).1.push(7);
         }
         world.unit_classes_mut().insert(ClassId::new(2), UnitClass::new());
         world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
@@ -91,7 +91,7 @@ fn research_clears_queues_only_for_present_classes_even_without_an_upgrade() {
     });
     assert_eq!(store.update(|sim_world| CheatAction::ResearchAll.apply(&store, 1, sim_world)), None);
     store.inspect(|world| {
-        let queue = &world.player(id).unwrap().fields.mQueued;
+        let queue = &world.player(id).unwrap().fields.queued;
         assert_eq!(queue.first_improvement(2), 0x10);
         assert_eq!(queue.first_improvement(3), 7);
         assert_eq!(queue.first_improvement(4), 0x10);
@@ -109,13 +109,13 @@ fn admitted_cheats_require_permission_and_a_live_non_gaia_sender() {
         |code, enabled| store.inspect(|world| AcceptedCheat { slot: 5, code, parameter: 0 }.resolve(world, enabled));
     store.update(|world| {
         let mut gaia = Box::new(Player::new());
-        gaia.rts.mSlot = 5;
+        gaia.rts.slot = 5;
         world.set_player(PlayerId::new(0).unwrap(), gaia);
     });
     assert!(command(0xb, true).is_none());
     store.update(|world| {
         let mut player = Box::new(Player::new());
-        player.rts.mSlot = 5;
+        player.rts.slot = 5;
         world.set_player(slot, player);
     });
     assert!(command(0xb, false).is_none());
@@ -124,8 +124,8 @@ fn admitted_cheats_require_permission_and_a_live_non_gaia_sender() {
     assert_eq!(store.update(|sim_world| grant.advance(&store, sim_world)), None);
     assert_eq!(store.update(|sim_world| grant.advance(&store, sim_world)), None);
     store.inspect(|world| {
-        assert_eq!(world.player(slot).unwrap().saved.mResourceCaps[2..], [100000; 5]);
-        assert_eq!(world.player(PlayerId::new(0).unwrap()).unwrap().saved.mResourceCaps[2..], [0; 5]);
+        assert_eq!(world.player(slot).unwrap().saved.resource_caps[2..], [100000; 5]);
+        assert_eq!(world.player(PlayerId::new(0).unwrap()).unwrap().saved.resource_caps[2..], [0; 5]);
     });
     let mut list = command(0x17, true).unwrap();
     assert_eq!(store.update(|sim_world| list.advance(&store, sim_world)), Some(CheatOutput::List));

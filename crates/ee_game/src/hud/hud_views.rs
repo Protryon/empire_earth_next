@@ -84,16 +84,16 @@ struct HudWorld<'t> {
 #[cfg(test)]
 impl<'t> HudWorld<'t> {
     fn num_players(&self) -> u64 {
-        self.rts.mNumPlayers as u64
+        self.rts.num_players as u64
     }
     fn current_player_index(&self) -> i64 {
-        self.fields.mCurrentPlayer as i64
+        self.fields.current_player as i64
     }
     fn player(&self, index: usize) -> Option<PlayerView<'t>> {
-        PlayerView::from_world_handle(self.world, *self.rts.mPlayers.get(index)?)
+        PlayerView::from_world_handle(self.world, *self.rts.players.get(index)?)
     }
     fn player_handle(&self, index: usize) -> Option<u64> {
-        self.rts.mPlayers.get(index)?.map(ee_sim::ids::PlayerHandle::raw_u64)
+        self.rts.players.get(index)?.map(ee_sim::ids::PlayerHandle::raw_u64)
     }
     fn current_player_handle(&self) -> Option<u64> {
         self.player_handle(self.current_player_index().try_into().ok()?)
@@ -102,13 +102,13 @@ impl<'t> HudWorld<'t> {
         usize::try_from(self.current_player_index()).ok().and_then(|i| self.player(i))
     }
     fn victory_enabled(&self) -> bool {
-        self.fields.mVictoryEnabled
+        self.fields.victory_enabled
     }
     fn in_cinematic(&self) -> bool {
-        self.fields.mInCinematic
+        self.fields.in_cinematic
     }
     fn using_carbon(&self) -> bool {
-        self.fields.mUsingCarbon
+        self.fields.using_carbon
     }
 }
 
@@ -181,8 +181,8 @@ pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (
     unit_owner(
         crate::gamecpp::records::UnitKey::of(handle),
         |world, unit, owner| {
-            let key = unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mUnitType as u32);
-            let (timer, items) = owner.player().fields.mQueued.map.get(&key)?;
+            let key = unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type as u32);
+            let (timer, items) = owner.player().fields.queued.map.get(&key)?;
             Some((items.first().copied(), *timer))
         },
         sim_world,
@@ -190,28 +190,28 @@ pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (
     .unwrap_or((None, 0.0))
 }
 
-/// Reads the current player's `mSelectedGroup`; `None` without a player or a group.
+/// Reads the current player's `selected_group`; `None` without a player or a group.
 fn with_group<R>(world: &ee_sim::World, read: impl FnOnce(&GroupView<'_>) -> R) -> Option<R> {
     let token = WorldRead::borrowed(world);
     Some(read(&current(world)?.selected_group(&token)?))
 }
 
-/// The unit's `mPlayer == gWorld.GetCurrentPlayer()`.
+/// The unit's `player == gWorld.GetCurrentPlayer()`.
 fn is_local(u: &UnitView<'_>, world: &ee_sim::World) -> bool {
     u.player().map_or(0, |p| p.handle()) == current_handle(world)
 }
 
-/// The unit's class's `mCategory` (None without a class).
+/// The unit's class's `category` (None without a class).
 fn category(u: &UnitView<'_>) -> Option<EEUnitCategory> {
     u.class().map(|c| c.category())
 }
 
-/// The unit's class's `mUnitType` (0 without a class).
+/// The unit's class's `unit_type` (0 without a class).
 fn unit_type(u: &UnitView<'_>) -> u64 {
     u.class().map_or(0, |c| c.unit_type())
 }
 
-/// `gWorld.mCurrentPlayer` (0 without a world).
+/// `gWorld.current_player` (0 without a world).
 #[cfg(test)]
 pub(crate) fn current_player_index(world: &ee_sim::World) -> i64 {
     ScreenWorld::new(world).hud().map_or(0, |w| w.current_player_index())
@@ -227,7 +227,7 @@ pub(crate) fn in_cinematic(world: &ee_sim::World) -> bool {
     ScreenWorld::new(world).in_cinematic()
 }
 
-/// The current player's `mSelectedViewedUnit`.
+/// The current player's `selected_viewed_unit`.
 pub(crate) fn viewed_unit(world: &ee_sim::World) -> Option<PanelUnit> {
     current(world)?.selected_viewed_unit_key().map(PanelUnit)
 }
@@ -260,13 +260,13 @@ impl PanelUnit {
         crate::gamecpp::records::read_unit_in(
             crate::gamecpp::records::UnitKey::of(self.0),
             |world, u| {
-                let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
-                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+                let owner = u.rts.player.map_or(0, |id| world.player_handle(id));
+                let class = u.unit.unit_class.and_then(|id| world.class(id));
                 Some(UnitTraits {
-                    complex: world.units().key_of_opt(u.unit.mComplexUnit).is_some(),
+                    complex: world.units().key_of_opt(u.unit.complex_unit).is_some(),
                     local: owner == local,
-                    land_citizen: class.is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryLandCitizen),
-                    market: class.is_some_and(|c| c.fields.mUnitType as u64 == TYPE_MARKET_CP),
+                    land_citizen: class.is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryLandCitizen),
+                    market: class.is_some_and(|c| c.fields.unit_type as u64 == TYPE_MARKET_CP),
                 })
             },
             world,
@@ -275,7 +275,7 @@ impl PanelUnit {
     }
 
     pub(crate) fn class_value(self, world: &ee_sim::World) -> i32 {
-        self.view(world).and_then(|unit| unit.class()).map_or(0, |class| class.unit_class().fields.mL294 as i32)
+        self.view(world).and_then(|unit| unit.class()).map_or(0, |class| class.unit_class().fields.l294 as i32)
     }
 
     pub(crate) fn on_map_and_local(self, world: &ee_sim::World) -> bool {
@@ -303,16 +303,16 @@ impl PanelUnit {
     pub(crate) fn class_command(self, index: usize, world: &ee_sim::World) -> u32 {
         self.complex_view(world)
             .and_then(|unit| unit.class())
-            .and_then(|class| class.unit_class().fields.mCommands.get(index).map(|&command| command as u32))
+            .and_then(|class| class.unit_class().fields.commands.get(index).map(|&command| command as u32))
             .unwrap_or(0)
     }
 
     pub(crate) fn before_ww2(self, world: &ee_sim::World) -> bool {
         self.complex_view(world)
             .and_then(|unit| unit.player())
-            .and_then(|player| player.player().objects.mTechnologies)
+            .and_then(|player| player.player().objects.technologies)
             .is_some_and(|tree| {
-                world.tech().era(world.tech().tree_fields(tree).mCurrentEpoch) < Some(ee_data::era::Era::AtomicWw2)
+                world.tech().era(world.tech().tree_fields(tree).current_epoch) < Some(ee_data::era::Era::AtomicWw2)
             })
     }
 
@@ -367,7 +367,7 @@ impl IconUnit {
     pub(crate) fn icon(self, world: &ee_sim::World) -> (i64, f32) {
         let Some(unit) = self.view(world) else { return UNKNOWN_ICON };
         let (button, max) = unit.stats().map_or((0, 0), |stats| {
-            (stats.links().mButton.map_or(0, |button| button.raw() as i64), stats.max_hit_points() as i32)
+            (stats.links().button.map_or(0, |button| button.raw() as i64), stats.max_hit_points() as i32)
         });
         (button, unit.hit_points() as i32 as f32 / max as f32)
     }
@@ -379,7 +379,7 @@ pub(crate) fn portrait_local(handle: UnitHandle, world: &ee_sim::World) -> bool 
 }
 
 pub(crate) fn portrait_production(handle: UnitHandle, world: &ee_sim::World) -> i32 {
-    UnitView::from_world_handle(world, handle).map_or(0, |u| u.complex_fields().mProductionTime as i32)
+    UnitView::from_world_handle(world, handle).map_or(0, |u| u.complex_fields().production_time as i32)
 }
 
 /// The technology the unit researches.
@@ -407,16 +407,16 @@ pub(crate) struct Targets<'a, 'scope> {
 
 impl<'a> Targets<'a, '_> {
     fn picked(&self) -> Option<UnitView<'a>> {
-        UnitView::from_world_id(self.world, self.call.o.mPicked?)
+        UnitView::from_world_id(self.world, self.call.o.picked?)
     }
     fn first(&self) -> Option<UnitView<'a>> {
-        UnitView::from_world_id(self.world, self.call.o.mFirst?)
+        UnitView::from_world_id(self.world, self.call.o.first?)
     }
     fn picked_complex(&self) -> Option<UnitView<'a>> {
         self.picked().and_then(|u| u.complex_unit())
     }
     fn capacity(u: &UnitView<'_>) -> i32 {
-        u.class().map_or(0, |c| c.unit_class().fields.mGarrisonCapacity)
+        u.class().map_or(0, |c| c.unit_class().fields.garrison_capacity)
     }
 
     pub(crate) fn picked_id(&self) -> i32 {
@@ -441,7 +441,7 @@ impl<'a> Targets<'a, '_> {
         self.picked_complex().is_some_and(|u| Self::capacity(&u) != 0)
     }
     pub(crate) fn picked_has_room(&self) -> bool {
-        self.picked_complex().is_some_and(|u| Self::capacity(&u) != u.complex_fields().mGarrisonCount)
+        self.picked_complex().is_some_and(|u| Self::capacity(&u) != u.complex_fields().garrison_count)
     }
     /// The first selected and the picked complex unit have the same player, or neither has one.
     pub(crate) fn picked_same_player(&self) -> bool {
@@ -455,7 +455,7 @@ impl<'a> Targets<'a, '_> {
         self.first().is_some_and(|u| u.complex_key().is_some())
     }
     pub(crate) fn first_can_rally(&self) -> bool {
-        self.first().and_then(|u| u.class()).is_some_and(|c| c.unit_class().fields.mCanSetRallyPoint)
+        self.first().and_then(|u| u.class()).is_some_and(|c| c.unit_class().fields.can_set_rally_point)
     }
 }
 
@@ -484,19 +484,19 @@ pub(crate) fn has_player(world: &ee_sim::World) -> bool {
 
 /// How much of `resource` the current player has.
 pub(crate) fn resource(resource: Resource, world: &ee_sim::World) -> i32 {
-    current(world).map_or(0, |p| p.player().saved.mResourceCaps[resource as usize])
+    current(world).map_or(0, |p| p.player().saved.resource_caps[resource as usize])
 }
 
 pub(crate) fn victory_enabled(world: &ee_sim::World) -> bool {
     ScreenWorld::new(world).hud().is_some_and(|w| w.victory_enabled())
 }
 
-/// The current player's `mGameResult`.
+/// The current player's `game_result`.
 pub(crate) fn game_result(world: &ee_sim::World) -> i32 {
-    current(world).map_or(0, |p| p.player().saved.mGameResult as i32)
+    current(world).map_or(0, |p| p.player().saved.game_result as i32)
 }
 
-/// `ee_screenscpp_hot_key_units`' snapshot: the current player's units (its `mFirstUnit` list) as the hot keys see
+/// `ee_screenscpp_hot_key_units`' snapshot: the current player's units (its `first_unit` list) as the hot keys see
 /// them, the aircraft's (`aircraft`) with the squared distances from `target` (the map point under the view's
 /// centre, z 0); `complexes` retains matching arena IDs, including empty slots, for centring.
 pub(crate) fn hot_key_units(
@@ -509,7 +509,7 @@ pub(crate) fn hot_key_units(
     complexes.clear();
     {
         let Some(player) = current(sim_world) else { return Vec::new() };
-        let first = player.player().objects.mFirstUnit;
+        let first = player.player().objects.first_unit;
         let group = player.selected_group_id();
         let target = Ge3DPoint { x: target[0], y: target[1], z: 0.0 };
         // The selection, unit chain and all related views belong to one world.
@@ -519,31 +519,31 @@ pub(crate) fn hot_key_units(
             |world, head| {
                 let selected = group.and_then(|id| world.groups().get(id)).map_or(&[][..], |g| g.units.as_slice());
                 let mut out = Vec::new();
-                let chain = std::iter::successors(Some(head), |u| world.units().get(u.rts.mNext?));
+                let chain = std::iter::successors(Some(head), |u| world.units().get(u.rts.next?));
                 for u in chain {
-                    let mut r = EeScreensHotKeyUnit { unit_id: u.rts.mUnitID, ..Default::default() };
-                    let complex = u.unit.mComplexUnit.and_then(|id| UnitView::from_world_id(world, id));
-                    complexes.push(complex.and(u.unit.mComplexUnit));
+                    let mut r = EeScreensHotKeyUnit { unit_id: u.rts.unit_id, ..Default::default() };
+                    let complex = u.unit.complex_unit.and_then(|id| UnitView::from_world_id(world, id));
+                    complexes.push(complex.and(u.unit.complex_unit));
                     let Some(c) = complex else {
                         out.push(r);
                         continue;
                     };
                     r.has_complex = true;
-                    r.alive = u.unit.mHitPoints > 0;
-                    r.on_tile = u.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
+                    r.alive = u.unit.hit_points > 0;
+                    r.on_tile = u.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
                     if r.alive && r.on_tile {
                         // the unit selection's fields
                         r.complex_id = c.id();
-                        if let Some(class) = u.unit.mUnitClass.and_then(|id| world.class(id)) {
-                            r.unit_type = class.fields.mUnitType as i32;
-                            r.category = class.fields.mCategory;
+                        if let Some(class) = u.unit.unit_class.and_then(|id| world.class(id)) {
+                            r.unit_type = class.fields.unit_type as i32;
+                            r.category = class.fields.category;
                         }
                         r.command = c.command_type();
                         r.max_velocity = u
                             .unit
-                            .mStats
+                            .stats
                             .and_then(|id| world.upgrade(id.raw() as u64))
-                            .map_or(0.0, |s| s.fields.mMaxVelocity);
+                            .map_or(0.0, |s| s.fields.max_velocity);
                     }
                     r.selected = selected.contains(&c.key());
                     // the aircraft's fields (of the complex unit)
@@ -554,17 +554,17 @@ pub(crate) fn hot_key_units(
                     r.c_commandable = c.commandable();
                     r.c_on_tile = c.tile_xy().0 != -10000;
                     r.c_contained = c.container_id().is_some();
-                    r.c_disabled = c.complex_fields().mIsDisabled;
+                    r.c_disabled = c.complex_fields().is_disabled;
                     r.c_has_previous_part = c.previous_part_key().is_some();
                     r.c_goal_kind = c.goal().map(|(kind, _)| kind as u32);
                     r.c_family = cc.map_or(0, |k| k.family() as u32);
-                    r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.mAmmoType as u32);
+                    r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.ammo_type as u32);
                     r.c_type = cc.map_or(0, |k| k.unit_type() as i32);
                     r.c_max_hit_points = c
                         .unit_fields()
-                        .mStats
+                        .stats
                         .and_then(|id| world.upgrade(id.raw() as u64))
-                        .map_or(0, |s| s.fields.mMaxHitPoints as i32);
+                        .map_or(0, |s| s.fields.max_hit_points as i32);
                     if aircraft {
                         let at = c.container().unwrap_or(c).location();
                         r.distance = Ge3DPoint { x: at[0], y: at[1], z: 0.0 }.distance_to_squared(target);
@@ -592,13 +592,13 @@ pub(crate) fn diplomacy_player(
             ScreenWorld::new(sim_world).hud()?.player_handle(player.index())?,
         )?;
         let saved = &p.player().saved;
-        let caps: [i32; 7] = saved.mResourceCaps;
-        let enemies: [u32; 17] = saved.mEnemies;
+        let caps: [i32; 7] = saved.resource_caps;
+        let enemies: [u32; 17] = saved.enemies;
         let human = human();
         // port: a computer's AI, as the lobby's engine choice (an AI the manifest does not list: the classic's), and
         // its difficulty (its own, else the game's)
         let game_difficulty =
-            || u8::try_from(crate::gamecpp::records::lobby_options(&sim_world.shared).mDifficulty).unwrap_or(0);
+            || u8::try_from(crate::gamecpp::records::lobby_options(&sim_world.shared).difficulty).unwrap_or(0);
         let computer = (!human && p.player().computer.is_some()).then(|| {
             let ai = ee_sim::ai::next_game::engine_ai_of(p.player());
             let engine = crate::cp_engine::choice_of(&ai).and_then(|c| u8::try_from(c).ok());
@@ -609,14 +609,14 @@ pub(crate) fn diplomacy_player(
         });
         Some(EeScreensDiplomacyPlayer {
             player_id: PlayerId::from_index(p.id() as usize)?,
-            game_result: saved.mGameResult,
+            game_result: saved.game_result,
             observer: p.observer(),
             human,
             has_slot: p.slot() != u8::MAX,
             resources: Resource::ALL.map(|r| caps[r as usize]),
             enemies,
-            send_chat: saved.mSendChatMessage,
-            tribute_fee: p.player().fields.mTributeFee,
+            send_chat: saved.send_chat_message,
+            tribute_fee: p.player().fields.tribute_fee,
             computer,
         })
     }
@@ -633,7 +633,7 @@ pub(crate) fn unit_owner<R>(
     crate::gamecpp::records::read_unit_in(
         key,
         |world, unit| {
-            let player = PlayerView::from_slot_in(world, unit.rts.mPlayer?)?;
+            let player = PlayerView::from_slot_in(world, unit.rts.player?)?;
             read(world, unit, player)
         },
         sim_world,
@@ -661,16 +661,16 @@ pub(crate) fn world_state(sim_world: &ee_sim::World) -> WorldState {
     let (rts, fields) = (*w.rts().get(), *w.fields().get());
     #[cfg(test)]
     let (rts, fields) = (&w.rts, &w.fields);
-    let current = usize::try_from(fields.mCurrentPlayer).ok();
+    let current = usize::try_from(fields.current_player).ok();
     WorldState {
-        current_player: fields.mCurrentPlayer,
-        has_player: current.and_then(|i| rts.mPlayers.get(i)).is_some_and(Option::is_some),
-        players: rts.mNumPlayers,
+        current_player: fields.current_player,
+        has_player: current.and_then(|i| rts.players.get(i)).is_some_and(Option::is_some),
+        players: rts.num_players,
         ghosts: ee_sim::app::ghosts::count_in(sim_world) as u32,
-        game_speed: rts.mGameSpeed,
-        user_paused: fields.mUserPaused,
-        teams_locked: fields.mTeamsLocked,
-        cheats: fields.mCheatsEnabled,
+        game_speed: rts.game_speed,
+        user_paused: fields.user_paused,
+        teams_locked: fields.teams_locked,
+        cheats: fields.cheats_enabled,
     }
 }
 
@@ -697,9 +697,9 @@ pub(crate) fn player_exists(player: PlayerId, sim_world: &ee_sim::World) -> bool
         .is_some()
 }
 
-/// The current player's `mCivilizationChosen`.
+/// The current player's `civilization_chosen`.
 pub(crate) fn civilization_chosen(sim_world: &ee_sim::World) -> bool {
-    current(sim_world).is_some_and(|p| p.player().saved.mCivilizationChosen)
+    current(sim_world).is_some_and(|p| p.player().saved.civilization_chosen)
 }
 
 /// `EEStatusBoxView`: the unit `handle`'s values the status box shows (`two_bars`: the box has its third and fourth
@@ -716,17 +716,17 @@ pub(crate) fn status_box_view(
         read_unit_in(
             UnitKey::of(unit),
             |world, u| {
-                let class = world.class(u.unit.mUnitClass?)?;
-                let stats = world.upgrade(u.unit.mStats?.raw() as u64)?;
+                let class = world.class(u.unit.unit_class?)?;
+                let stats = world.upgrade(u.unit.stats?.raw() as u64)?;
                 let sc = stats.class_id().and_then(|id| world.class(id));
                 let c = &class.fields;
                 let s = &stats.fields;
                 let mut v = EeScreensHudUnit {
-                    category: c.mCategory,
-                    unit_type: c.mUnitType,
-                    class_hit_points: c.mHitPoints,
-                    hit_points: u.unit.mHitPoints,
-                    max_hit_points: s.mMaxHitPoints,
+                    category: c.category,
+                    unit_type: c.unit_type,
+                    class_hit_points: c.hit_points,
+                    hit_points: u.unit.hit_points,
+                    max_hit_points: s.max_hit_points,
                     ..Default::default()
                 };
                 macro_rules! scf {
@@ -734,64 +734,64 @@ pub(crate) fn status_box_view(
                         sc.map_or($d, |x| x.fields.$f)
                     };
                 }
-                v.stats_class_hit_points = scf!(mHitPoints, 0);
-                v.class_attack = c.mAttack;
-                v.stats_attack = s.mAttack;
-                v.stats_class_attack = scf!(mAttack, 0);
-                v.class_range = c.mRange;
-                v.stats_range = s.mRange;
-                v.stats_class_range = scf!(mRange, 0.0);
-                v.class_speed = c.mMaxVelocity;
-                v.stats_speed = s.mMaxVelocity;
-                v.stats_class_speed = scf!(mMaxVelocity, 0.0);
-                v.class_area_effect = c.mAreaEffect;
-                v.stats_area_effect = s.mAreaEffect;
-                v.stats_class_area_effect = scf!(mAreaEffect, 0.0);
-                v.class_repair = c.mRepairRate;
-                v.stats_repair = s.mRepairRate;
-                v.stats_class_repair = scf!(mRepairRate, 0);
-                v.upgrades_range = c.mUpgradesRange;
-                v.upgrades_area_effect = c.mUpgradesAreaEffect;
-                v.upgrades_repair = c.mUpgradesRepair;
+                v.stats_class_hit_points = scf!(hit_points, 0);
+                v.class_attack = c.attack;
+                v.stats_attack = s.attack;
+                v.stats_class_attack = scf!(attack, 0);
+                v.class_range = c.range;
+                v.stats_range = s.range;
+                v.stats_class_range = scf!(range, 0.0);
+                v.class_speed = c.max_velocity;
+                v.stats_speed = s.max_velocity;
+                v.stats_class_speed = scf!(max_velocity, 0.0);
+                v.class_area_effect = c.area_effect;
+                v.stats_area_effect = s.area_effect;
+                v.stats_class_area_effect = scf!(area_effect, 0.0);
+                v.class_repair = c.repair_rate;
+                v.stats_repair = s.repair_rate;
+                v.stats_class_repair = scf!(repair_rate, 0);
+                v.upgrades_range = c.upgrades_range;
+                v.upgrades_area_effect = c.upgrades_area_effect;
+                v.upgrades_repair = c.upgrades_repair;
                 v.upgrades_armor = [
-                    c.mUpgradesShockArmor,
-                    c.mUpgradesPierceArmor,
-                    c.mUpgradesArrowArmor,
-                    c.mUpgradesGunArmor,
-                    c.mUpgradesMissileArmor,
-                    c.mUpgradesLaserArmor,
+                    c.upgrades_shock_armor,
+                    c.upgrades_pierce_armor,
+                    c.upgrades_arrow_armor,
+                    c.upgrades_gun_armor,
+                    c.upgrades_missile_armor,
+                    c.upgrades_laser_armor,
                 ];
-                v.class_transport = c.mTransportCapacity;
-                v.class_flight_time = c.mFlightTime;
-                v.class_garrison = c.mGarrisonCapacity;
+                v.class_transport = c.transport_capacity;
+                v.class_flight_time = c.flight_time;
+                v.class_garrison = c.garrison_capacity;
                 if fill && (v.class_transport > 0 || v.class_garrison > 0) {
                     let me = published.and_then(|w| PlayerView::from_world_handle(world, w.current_player_handle()?));
-                    let owner = u.rts.mPlayer.and_then(|id| PlayerView::from_slot_in(world, id));
+                    let owner = u.rts.player.and_then(|id| PlayerView::from_slot_in(world, id));
                     v.friendly = owner.map_or(0, |p| p.handle()) == me.map_or(0, |p| p.handle())
                         || match (owner, me) {
                             (Some(o), Some(m)) => o.enemy(m.id() as usize) == 0,
                             _ => false,
                         };
                 }
-                if let Some(cu) = u.unit.mComplexUnit.and_then(|id| world.units().get(id)) {
-                    let cc = cu.unit.mUnitClass.and_then(|id| world.class(id));
+                if let Some(cu) = u.unit.complex_unit.and_then(|id| world.units().get(id)) {
+                    let cc = cu.unit.unit_class.and_then(|id| world.class(id));
                     let x = &cu.complex;
                     v.complex = true;
-                    v.complex_class_transport = cc.map_or(0, |k| k.fields.mTransportCapacity);
-                    v.complex_class_garrison = cc.map_or(0, |k| k.fields.mGarrisonCapacity);
-                    v.cargo_room = x.mCargoRoom;
-                    v.flight_time = x.mFlightTime;
-                    v.stats_flight_time = s.mFlightTime;
-                    v.stats_class_flight_time = scf!(mFlightTime, 0);
-                    v.power = x.mPower;
-                    v.stats_power = s.mPower;
-                    v.stats_class_power = scf!(mPower, 0);
-                    v.garrison_count = x.mGarrisonCount;
+                    v.complex_class_transport = cc.map_or(0, |k| k.fields.transport_capacity);
+                    v.complex_class_garrison = cc.map_or(0, |k| k.fields.garrison_capacity);
+                    v.cargo_room = x.cargo_room;
+                    v.flight_time = x.flight_time;
+                    v.stats_flight_time = s.flight_time;
+                    v.stats_class_flight_time = scf!(flight_time, 0);
+                    v.power = x.power;
+                    v.stats_power = s.power;
+                    v.stats_class_power = scf!(power, 0);
+                    v.garrison_count = x.garrison_count;
                 }
                 v.two_bars = two_bars;
-                v.resource_type = u.unit.mResourceType;
-                v.resource_amount = u.unit.mResourceAmount;
-                v.carry_amount = s.mCarryAmount;
+                v.resource_type = u.unit.resource_type;
+                v.resource_amount = u.unit.resource_amount;
+                v.carry_amount = s.carry_amount;
                 v.using_carbon = published.is_some_and(|w| w.using_carbon());
                 Some(v)
             },

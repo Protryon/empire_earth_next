@@ -1,5 +1,5 @@
 //! The simulation parts of the app and world lane (from ee_app): the map, the storms, the cheats, the end-of-game
-//! statistics (`EEWorld::RecordStatistics`), the world's active unit lists, the teams, the edict vote, the simulation
+//! statistics (`EEWorld::RecordStatistics`), the world's active unit lists, the teams, the simulation
 //! capture's writer, its records' helpers and its PLST record (TEST ONLY).
 
 pub mod active;
@@ -31,4 +31,3 @@ pub mod teams_ffi;
 #[cfg(test)]
 mod teams_tests;
 pub mod unit_sets;
-pub mod voting;

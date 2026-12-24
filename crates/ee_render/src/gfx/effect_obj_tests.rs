@@ -79,7 +79,7 @@ fn world_with_a_map() -> ee_sim::World {
     use ee_sim::world::view::PublishedWorld;
     let mut world = ee_sim::World::new();
     let map = world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
-    let rts = ee_sim::records::EeRtsWorldFields { mMap: Some(map), ..Default::default() };
+    let rts = ee_sim::records::EeRtsWorldFields { map: Some(map), ..Default::default() };
     let records = PublishedWorld::standalone(rts, Default::default(), Default::default(), Default::default());
     GameSession::publish(&mut world, records);
     world
@@ -187,7 +187,7 @@ pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<LoadedGraphic
     let o = Box::<LoadedGraphic>::default();
     let g = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
-        ee_data::tables::EeDataGraphicEffectFields { mID: 42, mKind: 4, ..Default::default() },
+        ee_data::tables::EeDataGraphicEffectFields { id: 42, kind: 4, ..Default::default() },
         GraphicObjectHandle::from_raw(addr(&*o) as usize),
     );
     (guard, g, o)
@@ -264,7 +264,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     };
     let mut rows = GraphicTable::default();
     let mut row = GraphicDefinition::default();
-    row.fields.mMediaIndex = 1;
+    row.fields.media_index = 1;
     let object = rows.push(row);
     loading.install_graphics(rows);
     drop(loading);
@@ -407,8 +407,8 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     let (id, handle) = owner.update(|w| {
         let mut unit = Box::new(ee_sim::world::unit::Unit::new(true));
-        unit.unit.mHitPoints = 37;
-        unit.rts.mObjectKind.mValue = 2;
+        unit.unit.hit_points = 37;
+        unit.rts.object_kind.value = 2;
         w.units_mut().insert(unit, true)
     });
     fx(e, |o| o.head.unit = EffectUnitSlot::held(unit(handle.raw_u64()), Some(id)));
@@ -443,7 +443,7 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
         world: &ee_sim::world::WorldRead::unpublished_for(&owner),
         session: session.effect_resources(),
     };
-    loaded.mTextures[0] = AnimatedTextureId::from_raw(0x7100);
+    loaded.textures[0] = AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
     let handle = push_loaded(&mut rows, Default::default(), *loaded);
     owner.update(|w| w.install_graphics(rows));
@@ -502,12 +502,12 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
         world: &ee_sim::world::WorldRead::unpublished_for(&owner),
         session: session.effect_resources(),
     };
-    loaded.mTextures[0] = AnimatedTextureId::from_raw(0x7100);
+    loaded.textures[0] = AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
     let handle = push_loaded(&mut rows, Default::default(), *loaded);
     owner.update(|w| w.install_graphics(rows));
     let table = &session.graphic_effects;
-    let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, None);
+    let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { kind: 4, ..Default::default() }, None);
     table.file_media(&[(handle.unwrap(), Some(4))]);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(EffectKind(0x24));
@@ -712,7 +712,7 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
     let token = EffectScope { graphics, world: &read, session: session.effect_resources() };
     for k in [kind::PARTICLE_2D, kind::PARTICLE_3D] {
         let graphic = session.graphic_effects.fixture(
-            ee_data::tables::EeDataGraphicEffectFields { mKind: k.0, mDuration: 1000, ..Default::default() },
+            ee_data::tables::EeDataGraphicEffectFields { kind: k.0, duration: 1000, ..Default::default() },
             None,
         );
         let e = EffectRef::new(regions(), &MockUnits, graphics);
@@ -782,12 +782,7 @@ fn a_plain_step_matches_the_whole_operation() {
         .chain([(kind::WATER_RIPPLE, 9.0), (plume, 2.0)])
     {
         let graphic = session.graphic_effects.fixture(
-            ee_data::tables::EeDataGraphicEffectFields {
-                mKind: k.0,
-                mDuration: 1000,
-                mParam3: 0.5,
-                ..Default::default()
-            },
+            ee_data::tables::EeDataGraphicEffectFields { kind: k.0, duration: 1000, param3: 0.5, ..Default::default() },
             None,
         );
         let [plain, whole] = [(); 2].map(|()| {
@@ -842,7 +837,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     let table = &session.graphic_effects;
     let mut rows: Vec<_> = (0..43).map(|_| None).collect();
     rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
-        fields: ee_data::tables::EeDataGraphicEffectFields { mID: 42, mKind: 4, ..Default::default() },
+        fields: ee_data::tables::EeDataGraphicEffectFields { id: 42, kind: 4, ..Default::default() },
         object: None,
         linked: [0; 3],
     });
@@ -1041,7 +1036,7 @@ fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still
         let (id, handle) = sim_world.units_mut().insert(Box::new(Unit::new(true)), true);
         let farm = FarmGeometry::new(Surface::ground(&area, &terrain, None).0);
         let field = sim_world.units_mut().get_mut(id).unwrap();
-        field.unit.mComplexUnit = Some(id);
+        field.unit.complex_unit = Some(id);
         field.physical_model.scale = area.tile_size;
         field.physical_model.built = Some(farm.model());
         let hits = |world: &ee_sim::World| {
@@ -1106,6 +1101,98 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
     // SAFETY: releases the queued reference and the owner's last reference
     effects(graphics).clear_queues(None, sim_world);
     e.release(sim_world);
+}
+
+/// What a drawing of a queued effect of kind `k`, turned to `angle`, does to its graphic's one orbiting part.
+fn draw_of_orbiting_part(k: EffectKind, pass: EeGfxEffect3DOp, angle: f32) -> Vec<crate::gfx::draw_list::ModelOp> {
+    use crate::gfx::draw_list::DrawItem;
+    use crate::gfx::effect_orbit::{EeGfxOrbital, EeGfxOrbitals};
+    let graphics = &stage();
+    let sim_world = &ee_sim::World::new();
+    let (_lock, _graphic, mut loaded) = setup();
+    let owner = ee_sim::world::game_hooks::WorldStore::default();
+    let session = owner.shared();
+    let token = EffectScope {
+        graphics,
+        world: &ee_sim::world::WorldRead::unpublished_for(&owner),
+        session: session.effect_resources(),
+    };
+    let (body, part) = (EeGfxModel::test_loaded(0x7300), EeGfxModel::test_loaded(0x9100));
+    let handle = |model| if let EeGfxModel::Loaded(h) = model { h } else { unreachable!("a loaded model") };
+    // the icon draws one of its graphic's animations' models, the others the shared one
+    loaded.model = Some(handle(body));
+    loaded.models[0] = loaded.model;
+    loaded.textures[0] = AnimatedTextureId::from_raw(0x7100);
+    loaded.parts.orbitals.push(handle(part));
+    let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
+    let object = push_loaded(&mut rows, Default::default(), *loaded);
+    owner.update(|w| w.install_graphics(rows));
+    let e = EffectRef::new(regions(), &MockUnits, graphics);
+    e.begin(k);
+    let snapshot = fx(e, |o| {
+        o.head.graphic_object = object;
+        o.record.orbit.count = 1;
+        let list = vec![EeGfxOrbital { speed: 1.0, angle }];
+        o.record.orbit.orbitals = Some(Box::new(EeGfxOrbitals { list, angles: vec![angle] }));
+        let snapshot = QueuedEffect::snapshot(token, e, o, Default::default(), sim_world);
+        o.head.graphic_object = None;
+        snapshot
+    });
+    let (mut record, world) = (snapshot.record.clone(), game());
+    let mut host = DrawQueuedHost { queued: &snapshot, world: &world, ground_cursor: 0 };
+    let mut list = crate::gfx::raster::LogRaster::default().list(true);
+    let drawn = if snapshot.is_2d {
+        effect_2d::effect2d(pass, &mut record, &snapshot.facts, &mut host, &mut list)
+    } else {
+        effect_rising::effect3d(pass, &mut record, &snapshot.facts, &mut host, &mut list)
+    };
+    assert_eq!(drawn, Ok(()));
+    let of = |model| {
+        let op = move |item: &DrawItem| match item {
+            DrawItem::Model(m, op) if *m == model => Some(*op),
+            _ => None,
+        };
+        list.items().iter().filter_map(op).collect::<Vec<_>>()
+    };
+    assert!(of(body).iter().any(|op| matches!(op, crate::gfx::draw_list::ModelOp::Draw { .. })), "{k} draws its model");
+    let ops = of(part);
+    e.release(&mut ee_sim::World::new());
+    ops
+}
+
+fn turned(angle: f32) -> GeTransformation {
+    let mut t = GeTransformation::IDENTITY;
+    t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, angle, 0.0, 0.0);
+    t
+}
+
+/// The ring that turns on the ground under a rally flag is a part of the flag's model with its own material: drawn
+/// without the texture it is an opaque square that hides the ground.
+#[test]
+fn a_drawn_icon_textures_and_turns_its_orbiting_part() {
+    use crate::gfx::draw_list::ModelOp;
+    let texture = EeGfxTexture::loaded(AnimatedTextureId::from_raw(0x7100));
+    assert_eq!(
+        draw_of_orbiting_part(kind::ICON, EeGfxEffect3DOp::DrawPass6, 0.75),
+        [ModelOp::Texture(texture), ModelOp::PreTransform(turned(0.75))]
+    );
+}
+
+/// The other kinds with orbiting parts turn them the same way; the texture they set covers the whole model.
+#[test]
+fn a_drawn_projectile_sickness_storm_or_vortex_turns_its_orbiting_part() {
+    use crate::gfx::draw_list::ModelOp;
+    use crate::gfx::effect_orbit as orbit;
+    let (pass5, pass6) = (EeGfxEffect3DOp::DrawPass5, EeGfxEffect3DOp::DrawPass6);
+    for (k, pass) in [
+        (orbit::EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE, pass5),
+        (orbit::EE_GFX_EFFECT_KIND_DISEASE, pass5),
+        (orbit::EE_GFX_EFFECT_KIND_VIRUS, pass5),
+        (EffectKind(0x24), pass6),
+        (kind::VORTEX, pass5),
+    ] {
+        assert_eq!(draw_of_orbiting_part(k, pass, 0.75), [ModelOp::PreTransform(turned(0.75))], "{k}");
+    }
 }
 
 #[test]
@@ -1174,7 +1261,7 @@ fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
     };
     let graphic = TestEffect::new(
         &session.graphic_effects,
-        ee_data::tables::EeDataGraphicEffectFields { mKind: 0xf, mDetailLevel: 2, ..Default::default() },
+        ee_data::tables::EeDataGraphicEffectFields { kind: 0xf, detail_level: 2, ..Default::default() },
         None,
     );
     let projection = |icon| {

@@ -57,7 +57,7 @@ pub struct EeGfxEffectBlast {
     pub hidden: bool,
 }
 
-/// A unit's tile facts (the nuclear explosion's place off the map): on the map (`mTileNode`), the class's tile size
+/// A unit's tile facts (the nuclear explosion's place off the map): on the map (`tile_node`), the class's tile size
 /// and the unit's tile, as floats.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxUnitTile {

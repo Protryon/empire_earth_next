@@ -30,7 +30,7 @@ const FIELD_COUNT: i64 = 0;
 const FIELD_ARMOR_COUNT: i64 = 1;
 /// `mIsResourceShown`.
 const FIELD_RESOURCE_SHOWN: i64 = 2;
-/// `mAttributes[i]` is field 16 + i.
+/// `attributes[i]` is field 16 + i.
 const FIELD_ATTRIBUTES: i64 = 16;
 
 /// The member a (`FIELD_*`).
@@ -45,9 +45,9 @@ const OP_MODE: u32 = 4;
 const OP_SET_MODE: u32 = 5;
 /// Button a's queued count b: `SetDirty(true)` when it changes, then `mNumQueued = b`.
 const OP_QUEUED: u32 = 6;
-/// Button a's `mAttribute`.
+/// Button a's `attribute`.
 const OP_ATTRIBUTE: u32 = 7;
-/// Button a's `mAttribute = b`.
+/// Button a's `attribute = b`.
 const OP_SET_ATTRIBUTE: u32 = 8;
 /// Button a's `mCostLabel` = control b (-1: NULL).
 const OP_COST_LABEL: u32 = 9;
@@ -86,7 +86,7 @@ const OP_PORTRAIT: u32 = 24;
 const OP_PORTRAIT_UPDATE: u32 = 25;
 /// The original's `ESVerify` at line a (367: the armor count, 708: the attribute count).
 const OP_VERIFY: u32 = 26;
-/// `gWorld.mInCinematic`.
+/// `gWorld.in_cinematic`.
 const OP_IN_CINEMATIC: u32 = 27;
 /// The main game form's background a made visible (b != 0) or hidden, when it has one.
 const OP_BACKGROUND: u32 = 28;
@@ -100,7 +100,7 @@ const OP_SET_VALUE: u32 = 31;
 const OP_UPDATE_COST: u32 = 32;
 /// Armor kind a of the unit's stats (b = 0, f32 bits), its class (1) or the stats' class (2).
 const OP_ARMOR: u32 = 33;
-/// The complex unit's class's `mUnitType`.
+/// The complex unit's class's `unit_type`.
 const OP_UNIT_TYPE: u32 = 34;
 /// The complex unit's player's `CountQueuedImprovements(a, b)`.
 const OP_COUNT_QUEUED: u32 = 35;
@@ -110,7 +110,7 @@ const OP_NEW_BITMAP: u32 = 36;
 const OP_DESCRIPTION: u32 = 37;
 /// Texture a (1..3) loaded with the description, its seven stage modes set.
 const OP_LOAD_TEXTURE: u32 = 38;
-/// `sIconBitmaps[a].mRectangle` from the corners b and c (two f32s each, x low).
+/// `sIconBitmaps[a].rectangle` from the corners b and c (two f32s each, x low).
 const OP_SET_RECT: u32 = 39;
 /// Texture a's surface's width (high 32 bits) and height (low).
 const OP_TEXTURE_SIZE: u32 = 40;

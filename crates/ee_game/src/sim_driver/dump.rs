@@ -71,16 +71,16 @@ pub(crate) struct Checksum {
 pub(crate) fn checksum(owner: &crate::sim_world::WorldCell, world: &ee_sim::World) -> Option<Checksum> {
     use ee_sim::units::sync_checksum::{placed_units, ChecksumParts};
     let receiver = owner.try_physics()?;
-    let inputs = receiver.worker().members.mInputMessagesProcessed.get();
+    let inputs = receiver.worker().members.input_messages_processed.get();
     // Without the map's part, which would move the map's cursor.
     let checksum = ChecksumParts::read(world, CHECKSUM_FLAGS, inputs as u32).finish_in(world, 0);
     let (count, units) = placed_units(world);
     let (physics, ai, seed) = (world.saved_physics(), ee_sim::ai::checksum(world), world.gameplay_seed());
     let text = format!(
         "pt={} tick={} ms={} rng={} oos={} units={}/{} ai={} inputs={}\n",
-        lu(physics.mNumTicksDone as i64),
-        lu(physics.mCurrentTick as i64),
-        ld(physics.mGameTime as i64),
+        lu(physics.num_ticks_done as i64),
+        lu(physics.current_tick as i64),
+        ld(physics.game_time as i64),
         x8(i64::from(seed)),
         x8(i64::from(checksum)),
         count,
@@ -90,9 +90,9 @@ pub(crate) fn checksum(owner: &crate::sim_world::WorldCell, world: &ee_sim::Worl
     );
     Some(Checksum {
         text,
-        game_clock: physics.mGameClock,
-        tick_random: physics.mTickRandom,
-        ticks_to_process: physics.mTicksToProcess,
+        game_clock: physics.game_clock,
+        tick_random: physics.tick_random,
+        ticks_to_process: physics.ticks_to_process,
     })
 }
 
@@ -120,26 +120,26 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
         ($($value:expr),+ $(,)?) => { $(bytes.extend_from_slice(&$value.to_le_bytes());)+ };
     }
     let r = &u.rts;
-    let tile = r.mTile.unwrap_or_default();
+    let tile = r.tile.unwrap_or_default();
     let link = u.tile_node.unwrap_or_default();
     put!(
         u.reference_count,
-        r.mTileNode.map_or(0, |id| id.to_raw()),
-        r.mNext.map_or(0, |id| id.to_raw()),
-        r.mPrevious.map_or(0, |id| id.to_raw()),
-        u8::from(r.mTile.is_some()),
+        r.tile_node.map_or(0, |id| id.to_raw()),
+        r.next.map_or(0, |id| id.to_raw()),
+        r.previous.map_or(0, |id| id.to_raw()),
+        u8::from(r.tile.is_some()),
         tile.x,
         tile.y,
-        r.mPlayer.map_or(u8::MAX, |id| id.raw()),
-        r.mTileX,
-        r.mTileY,
-        r.mUnitID,
-        u8::from(r.mIsQueuedForDelete),
-        u8::from(r.mIsEditorSelected),
-        u8::from(r.mIsNodeFreed),
-        u8::from(r.mIsValid),
-        r.mObjectKind.mValue,
-        u8::from(r.mInUnitStore),
+        r.player.map_or(u8::MAX, |id| id.raw()),
+        r.tile_x,
+        r.tile_y,
+        r.unit_id,
+        u8::from(r.is_queued_for_delete),
+        u8::from(r.is_editor_selected),
+        u8::from(r.is_node_freed),
+        u8::from(r.is_valid),
+        r.object_kind.value,
+        u8::from(r.in_unit_store),
         u8::from(u.tile_node.is_some()),
         ee_sim::ids::UnitHandle::opt_raw(link.next),
         // The chain's head has the number 1 here.
@@ -147,158 +147,165 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
     );
     let unit = &u.unit;
     put!(
-        unit.mResourceType,
-        unit.mHitPoints,
-        unit.mResourceAmount,
-        unit.mUnitClass.map_or(0, |id| u32::from(id.raw()) + 1),
-        unit.mComplexUnit.map_or(0, |id| id.to_raw()),
-        unit.mStats.map_or(0, |h| h.raw()),
+        unit.resource_type,
+        unit.hit_points,
+        unit.resource_amount,
+        unit.unit_class.map_or(0, |id| u32::from(id.raw()) + 1),
+        unit.complex_unit.map_or(0, |id| id.to_raw()),
+        unit.stats.map_or(0, |h| h.raw()),
         u.hidden_flags.get().bits()
     );
     if complex {
         let c = &u.complex;
-        put!(c.mHeight, c.mInitialContactHeading, c.mOpacity, c.mF21C, c.mF220, c.mLaunchYaw);
+        put!(c.height, c.initial_contact_heading, c.opacity, c.f21c, c.f220, c.launch_yaw);
         put!(
-            c.mOpenFraction,
-            c.mHealSearchTimer,
-            c.mPushVelocityX,
-            c.mPushVelocityY,
-            c.mVelocity,
-            c.mAnimationFraction
+            c.open_fraction,
+            c.heal_search_timer,
+            c.push_velocity_x,
+            c.push_velocity_y,
+            c.velocity,
+            c.animation_fraction
         );
-        put!(c.mGrowth, c.mCollisionRadius, c.mCollisionResolutionCount, c.mF24C, c.mSight, c.mCalamityFlags);
+        put!(c.growth, c.collision_radius, c.collision_resolution_count, c.f24c, c.sight, c.calamity_flags);
         put!(
-            c.mNextTriggerTime,
-            c.mCurrentResearch,
-            c.mAnimation,
-            c.mCurrentPhysicsAction,
-            c.mCurrentPhysicsOrder,
-            c.mFacing
-        );
-        put!(
-            c.mGateDirection,
-            c.mNumBuilders,
-            c.mCrewHitPoints,
-            c.mProductionTime,
-            c.mTrailEffectTimer,
-            c.mGarrisonCount
+            c.next_trigger_time,
+            c.current_research,
+            c.animation,
+            c.current_physics_action,
+            c.current_physics_order,
+            c.facing
         );
         put!(
-            c.mGarrisonPopulation,
-            c.mFlightTime,
-            c.mRegenerationTimer,
-            c.mExitingUnitID,
-            c.mFormationSlot,
-            c.mLastHitPoints
-        );
-        put!(c.mReloadTimer, c.mCargoRoom, c.mRottingAwayTime, c.mTargetSearchTimer, c.mNumAreaEffects, c.mWakeTimer);
-        put!(c.mWorkTimer, c.mPositiveMorale, c.mNegativeMorale, c.mPowerRegenTimer, c.mPower, c.mNumPathRequests);
-        put!(c.mIsCollidable, c.mFormationRank, c.mWaterState, c.mAmmunition, c.mWeaponTagPoint, c.mNumOrbitals);
-        put!(c.mNumWheels, c.mNumTurretAngles, c.mU2FC, c.mAnimationTime, c.mConversionStartTime, c.mTimesUpdated);
-        put!(c.mNextFrame, c.mGrazeTime, c.mGrowTime, c.mNumAttackers, c.mCloaked, c.mPushImmuneUntil);
-        put!(c.mCamouflageTimer, c.mU32C, c.mAIState, c.mL334, c.mL338, c.mCollisionState);
-        put!(
-            c.mExperience,
-            u8::from(c.mIsDeletable),
-            u8::from(c.mIsCommandable),
-            u8::from(c.mIsClearanceGranted),
-            u8::from(c.mIsAnimationPaused),
-            u8::from(c.mIsPaidFor)
+            c.gate_direction,
+            c.num_builders,
+            c.crew_hit_points,
+            c.production_time,
+            c.trail_effect_timer,
+            c.garrison_count
         );
         put!(
-            u8::from(c.mIsCloakable),
-            u8::from(c.mIsCloaked),
-            u8::from(c.mIsDisabled),
-            u8::from(c.mIsLocked),
-            u8::from(c.mIsTinted),
-            u8::from(c.mIsPathDone)
+            c.garrison_population,
+            c.flight_time,
+            c.regeneration_timer,
+            c.exiting_unit_id,
+            c.formation_slot,
+            c.last_hit_points
         );
         put!(
-            u8::from(c.mHasArrived),
-            u8::from(c.mIsBuilt),
-            u8::from(c.mIsDetachedFromAI),
-            u8::from(c.mIsFiringHigh),
-            u8::from(c.mB34F),
-            u8::from(c.mIsRegrowing)
+            c.reload_timer,
+            c.cargo_room,
+            c.rotting_away_time,
+            c.target_search_timer,
+            c.num_area_effects,
+            c.wake_timer
+        );
+        put!(c.work_timer, c.positive_morale, c.negative_morale, c.power_regen_timer, c.power, c.num_path_requests);
+        put!(c.is_collidable, c.formation_rank, c.water_state, c.ammunition, c.weapon_tag_point, c.num_orbitals);
+        put!(c.num_wheels, c.num_turret_angles, c.u2fc, c.animation_time, c.conversion_start_time, c.times_updated);
+        put!(c.next_frame, c.graze_time, c.grow_time, c.num_attackers, c.cloaked, c.push_immune_until);
+        put!(c.camouflage_timer, c.u32c, c.ai_state, c.l334, c.l338, c.collision_state);
+        put!(
+            c.experience,
+            u8::from(c.is_deletable),
+            u8::from(c.is_commandable),
+            u8::from(c.is_clearance_granted),
+            u8::from(c.is_animation_paused),
+            u8::from(c.is_paid_for)
         );
         put!(
-            u8::from(c.mIsFoundation),
-            u8::from(c.mCanBeHidden),
-            u8::from(c.mIsCitizen),
-            u8::from(c.mIsPacked),
-            u8::from(c.mIsSpecialAttack),
-            c.mU356
-        );
-        put!(c.mDisabledReason, c.mPlanetID, c.mU35E, c.mRoll, u8::from(c.mHasShiftQueuedBuild), c.mOrbitals.len());
-        put!(
-            c.mWheels.len(),
-            c.mLauncherClass.map_or(0, |id| u32::from(id.raw()) + 1),
-            c.mActiveGroup.map_or(0, |id| id.to_raw()),
-            c.mPreviousPart.map_or(0, |id| id.to_raw()),
-            c.mNextPart.map_or(0, |id| id.to_raw()),
-            c.mHomeBase.map_or(0, |id| id.to_raw())
+            u8::from(c.is_cloakable),
+            u8::from(c.is_cloaked),
+            u8::from(c.is_disabled),
+            u8::from(c.is_locked),
+            u8::from(c.is_tinted),
+            u8::from(c.is_path_done)
         );
         put!(
-            c.mContainer.map_or(0, |id| id.to_raw()),
-            c.mLastAttacker.map_or(0, |id| id.to_raw()),
-            c.mOwner.map_or(0, |id| id.to_raw()),
-            c.mHolder.map_or(0, |id| id.to_raw()),
-            c.mCommand.map_or(0, |h| h.raw()),
-            c.mActiveGoal.map_or(0, |id| id.to_raw())
+            u8::from(c.has_arrived),
+            u8::from(c.is_built),
+            u8::from(c.is_detached_from_ai),
+            u8::from(c.is_firing_high),
+            u8::from(c.b34f),
+            u8::from(c.is_regrowing)
         );
         put!(
-            c.mGoalState.map_or(0, |id| id.to_raw()),
-            c.mLastResource.map_or(0, |id| id.to_raw()),
-            c.mGatheredResource.map_or(0, |id| id.to_raw()),
-            c.mMine.map_or(0, |id| id.to_raw()),
-            c.mHerd.map_or(0, |h| h.raw()),
-            c.mTurretAngles.len()
+            u8::from(c.is_foundation),
+            u8::from(c.can_be_hidden),
+            u8::from(c.is_citizen),
+            u8::from(c.is_packed),
+            u8::from(c.is_special_attack),
+            c.u356
+        );
+        put!(c.disabled_reason, c.planet_id, c.u35e, c.roll, u8::from(c.has_shift_queued_build), c.orbitals.len());
+        put!(
+            c.wheels.len(),
+            c.launcher_class.map_or(0, |id| u32::from(id.raw()) + 1),
+            c.active_group.map_or(0, |id| id.to_raw()),
+            c.previous_part.map_or(0, |id| id.to_raw()),
+            c.next_part.map_or(0, |id| id.to_raw()),
+            c.home_base.map_or(0, |id| id.to_raw())
         );
         put!(
-            c.mBehavior.map_or(0, |id| u32::from(id.raw()) + 1),
-            c.mBlockingUnit.map_or(0, |id| id.to_raw()),
-            c.mSound.map_or(0, |h| h.raw()),
-            c.mCollisionTile.mX,
-            c.mCollisionTile.mY,
-            c.mConversionEffect.mValue,
-            c.mHealEffect.mValue
+            c.container.map_or(0, |id| id.to_raw()),
+            c.last_attacker.map_or(0, |id| id.to_raw()),
+            c.owner.map_or(0, |id| id.to_raw()),
+            c.holder.map_or(0, |id| id.to_raw()),
+            c.command.map_or(0, |h| h.raw()),
+            c.active_goal.map_or(0, |id| id.to_raw())
         );
         put!(
-            c.mFireEffect.mValue,
-            c.mU0DC.x,
-            c.mU0DC.y,
-            c.mProjectileStart.x,
-            c.mProjectileStart.y,
-            c.mProjectileStart.z,
-            c.mInitialContactLocation.x,
-            c.mInitialContactLocation.y,
-            c.mInitialContactLocation.z,
-            c.mLastMapPosition.x,
-            c.mLastMapPosition.y,
-            c.mLastMapPosition.z,
-            c.mAngularVelocity.yaw,
-            c.mAngularVelocity.pitch,
-            c.mAngularVelocity.roll
+            c.goal_state.map_or(0, |id| id.to_raw()),
+            c.last_resource.map_or(0, |id| id.to_raw()),
+            c.gathered_resource.map_or(0, |id| id.to_raw()),
+            c.mine.map_or(0, |id| id.to_raw()),
+            c.herd.map_or(0, |h| h.raw()),
+            c.turret_angles.len()
         );
         put!(
-            c.mOrientation.yaw,
-            c.mOrientation.pitch,
-            c.mOrientation.roll,
-            c.mColor.red,
-            c.mColor.green,
-            c.mColor.blue,
-            c.mPatrolGroup.map_or(0, |id| id.to_raw()),
-            c.mCargo.len(),
-            c.mBuildQueue.len(),
-            c.mHeldUnits.len()
+            c.behavior.map_or(0, |id| u32::from(id.raw()) + 1),
+            c.blocking_unit.map_or(0, |id| id.to_raw()),
+            c.sound.map_or(0, |h| h.raw()),
+            c.collision_tile.x,
+            c.collision_tile.y,
+            c.conversion_effect.value,
+            c.heal_effect.value
         );
         put!(
-            c.mUnitVariables.len(),
-            c.mBoundedPathTiles.len(),
-            c.mCitizenBuildQueue.len(),
-            c.mIgnoredTargets.len(),
-            c.mAreaEffects.items.len(),
-            c.mAffectingAreaEffects.items.len()
+            c.fire_effect.value,
+            c.u0dc.x,
+            c.u0dc.y,
+            c.projectile_start.x,
+            c.projectile_start.y,
+            c.projectile_start.z,
+            c.initial_contact_location.x,
+            c.initial_contact_location.y,
+            c.initial_contact_location.z,
+            c.last_map_position.x,
+            c.last_map_position.y,
+            c.last_map_position.z,
+            c.angular_velocity.yaw,
+            c.angular_velocity.pitch,
+            c.angular_velocity.roll
+        );
+        put!(
+            c.orientation.yaw,
+            c.orientation.pitch,
+            c.orientation.roll,
+            c.color.red,
+            c.color.green,
+            c.color.blue,
+            c.patrol_group.map_or(0, |id| id.to_raw()),
+            c.cargo.len(),
+            c.build_queue.len(),
+            c.held_units.len()
+        );
+        put!(
+            c.unit_variables.len(),
+            c.bounded_path_tiles.len(),
+            c.citizen_build_queue.len(),
+            c.ignored_targets.len(),
+            c.area_effects.items.len(),
+            c.affecting_area_effects.items.len()
         );
         let model = &u.physical_model;
         put!(u8::from(u.waypoints.is_some()), u.waypoints.as_ref().map_or(0, |wp| wp.len()));
@@ -403,11 +410,11 @@ fn player_dump(world: &ee_sim::World, slots: &[Option<PlayerHandle>]) -> String 
         let Some(handle) = handle else { continue };
         let p = world.player_by_handle(handle).expect("published dump player");
         let epoch = PlayerView::from_world_handle(world, handle)
-            .and_then(|view| view.player().objects.mTechnologies)
-            .map_or(-1, |tree| world.tech().tree_fields(tree).mCurrentEpoch);
+            .and_then(|view| view.player().objects.technologies)
+            .map_or(-1, |tree| world.tech().tree_fields(tree).current_epoch);
         let saved = &p.saved;
-        s.push_str(&format!("P {i} pop={} eog={} epoch={epoch} res=", saved.mPopulationCount, saved.mEndOfGameCount));
-        for (index, &amount) in saved.mResourceCaps[RESOURCE_FOOD..RESOURCE_FOOD + 5].iter().enumerate() {
+        s.push_str(&format!("P {i} pop={} eog={} epoch={epoch} res=", saved.population_count, saved.end_of_game_count));
+        for (index, &amount) in saved.resource_caps[RESOURCE_FOOD..RESOURCE_FOOD + 5].iter().enumerate() {
             if index != 0 {
                 s.push(',');
             }
@@ -449,34 +456,34 @@ fn player_dump(world: &ee_sim::World, slots: &[Option<PlayerHandle>]) -> String 
     s
 }
 
-/// `kResourceFood` (ee/EEResourceType.h): the first of the five resources in `mResourceCaps`.
+/// `kResourceFood` (ee/EEResourceType.h): the first of the five resources in `resource_caps`.
 const RESOURCE_FOOD: usize = 2;
 
 /// `(long)unit->mUnitClass->mUnitType`
 pub(super) fn unit_type_raw(u: UnitHandle, sim_world: &ee_sim::World) -> i64 {
-    gc::records::try_with_unit_class_in(u, |rec| rec.fields.mUnitType, sim_world).expect("live unit class") as i64
+    gc::records::try_with_unit_class_in(u, |rec| rec.fields.unit_type, sim_world).expect("live unit class") as i64
 }
 
 /// Resolve contacts in prepend order under the same arena borrow as the other unit references.
 fn append_contacts(s: &mut String, units: &ee_sim::world::unit::Units, unit: &ee_sim::world::unit::Unit) {
     use std::fmt::Write;
     for &handle in unit.contacts() {
-        let id = units.get_by_handle(handle).map_or(0, |other| other.rts.mUnitID);
+        let id = units.get_by_handle(handle).map_or(0, |other| other.rts.unit_id);
         write!(s, "{id},").unwrap();
     }
 }
 
 fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: UnitHandle, sim_world: &mut ee_sim::World) {
     let player = gc::records::owner_of(u, sim_world)
-        .map_or(-1, |player| i64::from(gc::records::player_rts(player, sim_world).mPlayerID));
+        .map_or(-1, |player| i64::from(gc::records::player_rts(player, sim_world).player_id));
     let mut s = format!(
         "U {} type={} player={} hp={} tile={},{}",
         lu(gc::unit_id(u, sim_world)),
         ld(unit_type_raw(u, sim_world)),
         ld(player),
-        hexf(gc::records::with_unit_in(u, |un| un.unit.mHitPoints, sim_world) as f64),
-        ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileX, sim_world) as i64),
-        ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileY, sim_world) as i64)
+        hexf(gc::records::with_unit_in(u, |un| un.unit.hit_points, sim_world) as f64),
+        ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_x, sim_world) as i64),
+        ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_y, sim_world) as i64)
     );
     let c = gc::complex_cast(u, sim_world);
     let Some(x) = crate::gamecpp::records::complex_unit(c, sim_world) else {
@@ -495,37 +502,37 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: UnitHandle, si
         |unit| (unit.complex.clone(), unit.physical_model.location.m, unit.physical_model.frame as i64),
         sim_world,
     );
-    let command = ee_sim::units::script::registered_command(sim_world, r.mCommand);
+    let command = ee_sim::units::script::registered_command(sim_world, r.command);
     let waypoints = gc::records::with_unit(x, |unit| unit.waypoints.as_deref().cloned(), sim_world).unwrap_or_default();
     let queues = gc::records::with_unit(x, queued_goals, sim_world);
     s.push_str(&format!(
         " upd={} cmd={} grp={} loc={},{},{} h={} c1={} c2={} wp={} pathdone={} arrived={} vel={} blocked={}",
-        lu(r.mTimesUpdated as i64),
+        lu(r.times_updated as i64),
         command.map_or(-1, |kind| kind as i32),
-        i64::from(r.mActiveGroup.is_some()),
+        i64::from(r.active_group.is_some()),
         hexf(f64::from(location[0][3])),
         hexf(f64::from(location[1][3])),
         hexf(f64::from(location[2][3])),
-        hexf(f64::from(r.mHeight)),
+        hexf(f64::from(r.height)),
         x8(i64::from(tile_sum)),
         x8(i64::from(physics_sum)),
         waypoints.len(),
-        i64::from(r.mIsPathDone),
-        i64::from(r.mHasArrived),
-        hexf(f64::from(r.mVelocity)),
-        r.mBlockingUnit
+        i64::from(r.is_path_done),
+        i64::from(r.has_arrived),
+        hexf(f64::from(r.velocity)),
+        r.blocking_unit
             .and_then(|id| {
-                gc::records::read_unit_in(gc::records::UnitKey::Id(id), |_, unit| Some(unit.rts.mUnitID), sim_world)
+                gc::records::read_unit_in(gc::records::UnitKey::Id(id), |_, unit| Some(unit.rts.unit_id), sim_world)
             })
             .unwrap_or(0)
     ));
     s.push_str(&format!(
         " anim={}/{}/{}/{} reload={}",
-        lu(r.mAnimation as i64),
+        lu(r.animation as i64),
         lu(frame),
-        lu(r.mAnimationTime as i64),
-        i64::from(r.mIsAnimationPaused),
-        ld(i64::from(r.mReloadTimer))
+        lu(r.animation_time as i64),
+        i64::from(r.is_animation_paused),
+        ld(i64::from(r.reload_timer))
     ));
     s.push_str(" wps="); // the path's points (location, distance, start distance)
     for w in (0..waypoints.len()).filter_map(|i| waypoints.get(i)) {
@@ -544,7 +551,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: UnitHandle, si
             }
         }
         // the current goal decides when the unit gives up on its path
-        let current = unit.complex.mGoalState;
+        let current = unit.complex.goal_state;
         let attempts = ee_sim::units::goal_obj::goal_path_attempts_in(world, current);
         let kind = world.goals().get(current).map_or(-1, |goal| i32::from(goal.kind));
         s.push_str(&format!(" current:k{kind}:a{attempts}"));
@@ -554,7 +561,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: UnitHandle, si
     let effects = |items: &[ee_sim::ids::AreaEffectHandle]| {
         items.iter().map(|&item| sim_world.area_effects.fields(item)).collect::<Vec<_>>()
     };
-    let (own, affecting) = (effects(r.mAreaEffects.items()), effects(r.mAffectingAreaEffects.items()));
+    let (own, affecting) = (effects(r.area_effects.items()), effects(r.affecting_area_effects.items()));
     let [attacker, unit_owner, holder] = gc::records::read_unit_in(
         gc::records::UnitKey::of(x),
         |world, unit| {
@@ -562,8 +569,8 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: UnitHandle, si
             append_contacts(&mut s, units, unit);
             let cx = &unit.complex;
             Some(
-                [cx.mLastAttacker, cx.mOwner, cx.mHolder]
-                    .map(|id| id.and_then(|id| units.get(id)).map_or(0, |other| other.rts.mUnitID)),
+                [cx.last_attacker, cx.owner, cx.holder]
+                    .map(|id| id.and_then(|id| units.get(id)).map_or(0, |other| other.rts.unit_id)),
             )
         },
         sim_world,
@@ -575,11 +582,11 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: UnitHandle, si
         affecting.len()
     ));
     for effect in affecting {
-        let id = gc::records::try_with_unit_in(effect.mUnit, |unit| unit.rts.mUnitID, sim_world).unwrap_or(0);
+        let id = gc::records::try_with_unit_in(effect.unit, |unit| unit.rts.unit_id, sim_world).unwrap_or(0);
         s.push_str(&format!(" {id}"));
     }
     for effect in own {
-        let at = effect.mLocation;
+        let at = effect.location;
         s.push_str(&format!(" own@{},{}", hexf(f64::from(at.x)), hexf(f64::from(at.y))));
     }
     s.push_str("\n  raw ");
@@ -604,15 +611,15 @@ fn dump_calamities(world: &ee_sim::World) -> String {
         return text;
     }
     let unit_id = |unit: Option<ee_sim::ids::UnitHandle>| {
-        world.units().get_by_handle(unit).map_or(0, |unit| i64::from(unit.rts.mUnitID))
+        world.units().get_by_handle(unit).map_or(0, |unit| i64::from(unit.rts.unit_id))
     };
     for (i, cast) in world.active_casts.iter().enumerate() {
         let c = cast.fields;
         let links = cast.links;
-        let target = links.mTargetLocation;
-        let saved = cast.tail.mTilePlaceHolder1;
-        let tile = [saved.mX, saved.mY];
-        let class = db.class(ee_sim::tech::calamity_class::ClassKey::Handle(links.mClass));
+        let target = links.target_location;
+        let saved = cast.tail.tile_place_holder1;
+        let tile = [saved.x, saved.y];
+        let class = db.class(ee_sim::tech::calamity_class::ClassKey::Handle(links.class));
         let sum = ee_sim::tech::calamity_record::checksum(&c, [target.x, target.y, target.z], tile);
         let line = format!(
             "CAL {i} class={} sum={} target={},{},{} tile={},{} int={},{} ids={},{} units={},{} player={} \
@@ -624,25 +631,25 @@ fn dump_calamities(world: &ee_sim::World) -> String {
             hexf(target.z as f64),
             tile[0],
             tile[1],
-            ld(c.mIntPlaceHolder1 as i64),
-            ld(c.mIntPlaceHolder2 as i64),
-            lu(c.mTargetUnitID as i64),
-            lu(c.mOriginatingUnitID as i64),
-            lu(unit_id(links.mTargetUnit)),
-            lu(unit_id(links.mCasterUnit)),
-            lu(c.mPlayerNumber as i64),
-            c.mBoolPlaceHolder1 as i32,
-            c.mBoolPlaceHolder2 as i32,
-            c.mInitialized as i32,
-            c.mHasTargetLocation as i32,
-            c.mHasTargetUnit as i32,
-            hexf(c.mFloatPlaceHolder1 as f64),
-            hexf(c.mFloatPlaceHolder2 as f64),
-            hexf(c.mHeight as f64),
-            hexf(c.mEpicenterFactor as f64),
-            hexf(c.mTimeAlive as f64),
-            hexf(c.mDiscreteUpdateTime as f64),
-            hexf(c.mTimeElapsedSinceLastUpdate as f64)
+            ld(c.int_place_holder1 as i64),
+            ld(c.int_place_holder2 as i64),
+            lu(c.target_unit_id as i64),
+            lu(c.originating_unit_id as i64),
+            lu(unit_id(links.target_unit)),
+            lu(unit_id(links.caster_unit)),
+            lu(c.player_number as i64),
+            c.bool_place_holder1 as i32,
+            c.bool_place_holder2 as i32,
+            c.initialized as i32,
+            c.has_target_location as i32,
+            c.has_target_unit as i32,
+            hexf(c.float_place_holder1 as f64),
+            hexf(c.float_place_holder2 as f64),
+            hexf(c.height as f64),
+            hexf(c.epicenter_factor as f64),
+            hexf(c.time_alive as f64),
+            hexf(c.discrete_update_time as f64),
+            hexf(c.time_elapsed_since_last_update as f64)
         );
         text.push_str(&line);
     }
@@ -678,15 +685,15 @@ mod tests {
         let mut world = ee_sim::World::new();
         let mut p = Box::new(ee_sim::world::Player::new());
         let tree = world.tech_mut().new_tree();
-        world.tech_mut().tree_fields_mut(tree).mCurrentEpoch = 4;
-        p.objects.mTechnologies = Some(tree);
-        p.saved.mResourceCaps[2] = 1;
-        p.saved.mPopulationCount = 2;
-        p.saved.mEndOfGameCount = 3;
+        world.tech_mut().tree_fields_mut(tree).current_epoch = 4;
+        p.objects.technologies = Some(tree);
+        p.saved.resource_caps[2] = 1;
+        p.saved.population_count = 2;
+        p.saved.end_of_game_count = 3;
         let mut u = Box::new(ee_sim::world::Unit::new(false));
-        u.rts.mUnitID = u32::MAX;
+        u.rts.unit_id = u32::MAX;
         let head = world.units_mut().insert(u, false).1;
-        p.objects.mFirstUnit = Some(head);
+        p.objects.first_unit = Some(head);
         let first = world.register_unplaced_player(p);
         world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), first);
         let last = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
@@ -712,7 +719,7 @@ mod tests {
         use ee_sim::world::unit::{Unit, Units};
         let mut units = Units::new();
         let mut target = Box::new(Unit::new(true));
-        target.rts.mUnitID = u32::MAX;
+        target.rts.unit_id = u32::MAX;
         let (_, handle) = units.insert(target, false);
         let [gone, other] = [1, 2].map(|n| ee_sim::ids::UnitHandle::from_raw(handle.raw() + n).unwrap());
         let mut source = Unit::new(true);
@@ -780,12 +787,12 @@ mod tests {
         assert!(full.starts_with(&simple));
         assert!(full.len() > simple.len());
         assert!(full.bytes().all(|b| b.is_ascii_hexdigit()));
-        unit.complex.mCargo.reserve(10);
+        unit.complex.cargo.reserve(10);
         assert_eq!(unit_hex(&unit, true), full);
-        unit.complex.mHeight = -0.0;
+        unit.complex.height = -0.0;
         assert_eq!(&unit_hex(&unit, true)[simple.len()..simple.len() + 8], "00000080");
         assert_eq!(unit_hex(&unit, false), simple);
-        unit.unit.mHitPoints = -27;
+        unit.unit.hit_points = -27;
         assert_ne!(unit_hex(&unit, false), simple);
     }
 }

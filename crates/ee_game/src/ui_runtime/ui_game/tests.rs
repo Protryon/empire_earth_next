@@ -991,7 +991,7 @@ impl Restarted {
     fn set_clock(world: &mut World, tick: u32) {
         let clock = world.saved_physics();
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-            mCurrentTick: tick as _,
+            current_tick: tick as _,
             ..clock
         });
     }
@@ -1003,7 +1003,7 @@ impl Record for Restarted {
             let owner = self.owner;
             self.loader = Some(std::thread::spawn(move || {
                 owner.command(|world| {
-                    let found = world.saved_physics().mCurrentTick;
+                    let found = world.saved_physics().current_tick;
                     Self::set_clock(world, Self::SAVED);
                     found
                 })
@@ -1029,6 +1029,6 @@ fn a_restart_resets_the_clock_before_the_save_is_loaded() {
     let mut h = Restarted { owner, loader: None };
     restart_game(&mut h, &mut ReleasedWorld::new(owner));
     let found = h.loader.take().expect("the save's load").join().unwrap();
-    let clock = owner.command(|world| world.saved_physics().mCurrentTick);
+    let clock = owner.command(|world| world.saved_physics().current_tick);
     assert_eq!((found, clock), (0, Restarted::SAVED));
 }

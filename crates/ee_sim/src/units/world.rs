@@ -11,13 +11,10 @@ use crate::unit_ids::EEUnitCategory;
 use crate::units::build::BuildHost;
 use crate::units::gather::GatherHost;
 use crate::units::rust_goal::EeUnitsBuildUnit;
+use ee_data::known;
 
 /// `kActionMoveToRepairSite`
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
-/// `kUnitTypeTownCenter`, `kUnitTypeSettlement`, `kUnitTypeAirportRunway`
-const UNIT_TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
-const UNIT_TYPE_SETTLEMENT: i32 = ee_data::known::unit::B_SETTLEMENT;
-const UNIT_TYPE_AIRPORT_RUNWAY: i32 = ee_data::known::unit::B_AIRPORT_RUNWAY;
 /// the build/repair search radius (0x447404)
 const BUILD_REPAIR_RADIUS: f32 = 4.0;
 
@@ -79,7 +76,7 @@ pub fn build_farms(h: &mut dyn WorldHost, unit: UnitHandle, goal: GoalId, sim_wo
     let (u, units) = h.build_area(Some(unit), BuildRange::Sight, sim_world);
     for &x in units.iter().rev() {
         let r = h.build_unit(Some(x), sim_world);
-        if (r.unit_type != UNIT_TYPE_SETTLEMENT && r.unit_type != UNIT_TYPE_TOWN_CENTER)
+        if (r.unit_type != known::unit::B_SETTLEMENT && r.unit_type != known::unit::B_TOWN_CENTER)
             || r.player != u.player
             || r.hit_points <= 0
             || r.built
@@ -165,7 +162,7 @@ pub(super) fn footprint_clear(
             || (alone && Some(units[0]) == target)
             || (alone
                 && unit_type == ee_data::known::unit::B_AIRPORT
-                && h.site_unit(Some(units[0]), sim_world).unit_type == UNIT_TYPE_AIRPORT_RUNWAY)
+                && h.site_unit(Some(units[0]), sim_world).unit_type == known::unit::B_AIRPORT_RUNWAY)
         {
             units = h.movable_units(player, unit_type, x, y);
             result = units.is_empty();
@@ -199,7 +196,7 @@ pub(super) fn site_free(
             continue;
         }
         let r = h.site_unit(Some(u), sim_world);
-        if (r.unit_type == UNIT_TYPE_AIRPORT_RUNWAY
+        if (r.unit_type == known::unit::B_AIRPORT_RUNWAY
             && unit_type == ee_data::known::unit::B_AIRPORT
             && r.player == player)
             || linked.contains(&u)
@@ -340,11 +337,11 @@ mod tests {
         let mut w = World::default();
         let u = unit(&mut w, U, P, 1, 10);
         (u.tile_x, u.tile_y, u.line_of_sight) = (3, 4, 6.5);
-        unit(&mut w, UnitHandle::fixture(0x10), P, UNIT_TYPE_SETTLEMENT, 5);
-        unit(&mut w, UnitHandle::fixture(0x11), P, UNIT_TYPE_TOWN_CENTER, 5);
-        unit(&mut w, UnitHandle::fixture(0x12), P, UNIT_TYPE_SETTLEMENT, 5).built = true;
-        unit(&mut w, UnitHandle::fixture(0x13), Q, UNIT_TYPE_SETTLEMENT, 5);
-        unit(&mut w, UnitHandle::fixture(0x14), P, UNIT_TYPE_SETTLEMENT, 0);
+        unit(&mut w, UnitHandle::fixture(0x10), P, known::unit::B_SETTLEMENT, 5);
+        unit(&mut w, UnitHandle::fixture(0x11), P, known::unit::B_TOWN_CENTER, 5);
+        unit(&mut w, UnitHandle::fixture(0x12), P, known::unit::B_SETTLEMENT, 5).built = true;
+        unit(&mut w, UnitHandle::fixture(0x13), Q, known::unit::B_SETTLEMENT, 5);
+        unit(&mut w, UnitHandle::fixture(0x14), P, known::unit::B_SETTLEMENT, 0);
         unit(&mut w, UnitHandle::fixture(0x15), P, 7, 5);
         w.radius_units = vec![
             UnitHandle::fixture(0x10),
@@ -396,19 +393,19 @@ mod tests {
         w.blocking.insert((2, 1), vec![UnitHandle::fixture(0x40)]);
         assert!(site_taken(&mut w, Some(b), Some(P), 5));
         assert!(!footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
-        unit(&mut w, UnitHandle::fixture(0x40), P, UNIT_TYPE_AIRPORT_RUNWAY, 10);
+        unit(&mut w, UnitHandle::fixture(0x40), P, known::unit::B_AIRPORT_RUNWAY, 10);
         assert!(!footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
         assert!(footprint_clear(&mut w, Some(b), Some(P), 0x42, sim_world));
         // a gate's own parts do not block it
         let g = w.unit(b);
         (g.category, g.first) = (EEUnitCategory::kUnitCategoryGate, Some(UnitHandle::fixture(0x50)));
-        w.unit(0x50_u64).next = Some(UnitHandle::fixture(0x40));
+        w.unit(UnitHandle::fixture(0x50)).next = Some(UnitHandle::fixture(0x40));
         assert!(footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
 
         // site free: the building, the player's runway under 0x42 and the gate's parts excepted
         let mut w = World::default();
         unit(&mut w, b, P, 5, 10);
-        unit(&mut w, UnitHandle::fixture(0x40), P, UNIT_TYPE_AIRPORT_RUNWAY, 10);
+        unit(&mut w, UnitHandle::fixture(0x40), P, known::unit::B_AIRPORT_RUNWAY, 10);
         unit(&mut w, UnitHandle::fixture(0x41), P, 3, 10);
         w.footprint_units = vec![b, UnitHandle::fixture(0x40), UnitHandle::fixture(0x41)];
         w.standing.insert(UnitHandle::fixture(0x40), 2);
@@ -418,9 +415,9 @@ mod tests {
         // a foundation above 1 hit point is in the way even when it stands aside
         w.footprint_units = vec![UnitHandle::fixture(0x41)];
         assert!(site_free(&mut w, Some(b), Some(P), 5, sim_world));
-        w.unit(0x41_u64).foundation = true;
+        w.unit(UnitHandle::fixture(0x41)).foundation = true;
         assert!(!site_free(&mut w, Some(b), Some(P), 5, sim_world));
-        w.unit(0x41_u64).hit_points = 1;
+        w.unit(UnitHandle::fixture(0x41)).hit_points = 1;
         assert!(site_free(&mut w, Some(b), Some(P), 5, sim_world));
     }
 }
@@ -428,9 +425,6 @@ mod tests {
 // ---- the gathering (round 22): `BeginGathering` (0x622ae2), `Work` (0x62410b), `SearchNavalResource`'s world part
 // (0x624250), their effects host operations
 
-/// `kUnitTypeFarm`, `kUnitTypeResFish`
-const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
-const UNIT_TYPE_RES_FISH: i32 = ee_data::known::unit::RES_FISH;
 /// `kResourceFood`, `kResourceWood`, `kResourceStone`, `kResourceGold`, `kResourceIron`
 pub(super) const RESOURCE_FOOD: i32 = 2;
 const RESOURCE_WOOD: i32 = 3;
@@ -472,8 +466,8 @@ impl NavalAction {
         fish_search: impl FnOnce() -> (u32, i32),
     ) -> Option<Self> {
         match kind {
-            UNIT_TYPE_FARM if computer => Some(Self::Idle),
-            UNIT_TYPE_RES_FISH => {
+            known::unit::B_FARM if computer => Some(Self::Idle),
+            known::unit::RES_FISH => {
                 let (kind, range) = fish_search();
                 Some(Self::FindFish(FishSearch { fish: resource, kind, range }))
             }
@@ -564,9 +558,9 @@ impl crate::units::dop_records::RecordUpdate<UnitHandle> for AdoptResource {
         });
         if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
             if let Some(beam) = beam {
-                u.complex.mFireEffect.mValue = beam.0;
+                u.complex.fire_effect.value = beam.0;
             }
-            u.unit.mResourceType = self.kind as u32;
+            u.unit.resource_type = self.kind as u32;
         }
         let target = self.face?;
         let size = Query::Class(ClassField::TileSize).get(world, target) as i32;
@@ -597,7 +591,7 @@ impl crate::units::step::UnitStep<'_> {
     /// Keep the previous resource linked until the usual release callback.
     pub(super) fn credit_gatherer(&mut self, resource: Option<UnitHandle>) -> crate::units::cu_world::LinkChange {
         if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
-            unit.unit.mResourceAmount += 1;
+            unit.unit.resource_amount += 1;
         }
         let previous = crate::units::cu_records::LinkedUnit::LastResource.get(self.world, self.handle);
         crate::units::cu_world::LinkChange {
@@ -687,7 +681,7 @@ pub fn begin_gathering(
         h.set_animation(unit, if r.hit_points > 0 { 0xb } else { 0xa }, sim_world);
     } else {
         match r.resource_type {
-            RESOURCE_FOOD => h.set_animation(unit, if r.unit_type == UNIT_TYPE_FARM { 6 } else { 0xa }, sim_world),
+            RESOURCE_FOOD => h.set_animation(unit, if r.unit_type == known::unit::B_FARM { 6 } else { 0xa }, sim_world),
             RESOURCE_WOOD => {
                 h.set_animation(unit, 3, sim_world);
                 h.prepare_tools(unit, sim_world);
@@ -721,7 +715,7 @@ pub fn gather_work(
 ) {
     let r = h.harvest(unit, resource, sim_world);
     let state = i64::from(r.animation);
-    let hit = r.hit_points != 0 && r.unit_type != UNIT_TYPE_FARM;
+    let hit = r.hit_points != 0 && r.unit_type != known::unit::B_FARM;
     if hit {
         h.take_hit(resource, unit, sim_world);
         let r = h.build_unit(resource, sim_world);
@@ -874,15 +868,15 @@ mod gathering_tests {
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let mut resource = Box::new(crate::world::Unit::new(false));
         let class = crate::ids::ClassId::new(7);
-        resource.unit.mUnitClass = Some(class);
-        resource.rts.mTileX = -3;
-        resource.rts.mTileY = 13;
+        resource.unit.unit_class = Some(class);
+        resource.rts.tile_x = -3;
+        resource.rts.tile_y = 13;
         let (_, target) = world.units_mut().insert(resource, false);
         let adopt = |world: &mut crate::World, face| AdoptResource { kind: -1, face, beam: false }.apply(world, unit);
         assert_eq!(adopt(&mut world, Some(target)), Some(Facing::Point(Some(target))));
-        assert_eq!(world.units().get(id).unwrap().unit.mResourceType, u32::MAX);
+        assert_eq!(world.units().get(id).unwrap().unit.resource_type, u32::MAX);
         let mut c = crate::world::unit_class::UnitClass::new();
-        c.fields.mTileSize = 3;
+        c.fields.tile_size = 3;
         world.unit_classes_mut().insert(class, c);
         assert_eq!(adopt(&mut world, Some(target)), Some(Facing::Square { x: -3, y: 13, size: 3 }));
         assert_eq!(adopt(&mut world, None), None);
@@ -894,15 +888,15 @@ mod gathering_tests {
         let mut world = crate::World::new();
         let (old, resource) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let mut gatherer = Box::new(crate::world::Unit::new(true));
-        gatherer.complex.mLastResource = Some(old);
-        gatherer.unit.mResourceAmount = 7;
+        gatherer.complex.last_resource = Some(old);
+        gatherer.unit.resource_amount = 7;
         let (id, handle) = world.units_mut().insert(gatherer, false);
         let change = UnitStep::new(&mut world, handle, false).credit_gatherer(Some(UnitHandle::fixture(17)));
         assert_eq!((change.previous, change.next), (Some(resource), crate::ids::UnitHandle::from_raw(17)));
         assert!(matches!(change.link, crate::units::cu_records::Link::LastResource));
         let u = world.units().get(id).unwrap();
-        assert_eq!(u.unit.mResourceAmount, 8);
-        assert_eq!(u.complex.mLastResource, Some(old));
+        assert_eq!(u.unit.resource_amount, 8);
+        assert_eq!(u.complex.last_resource, Some(old));
     }
 
     #[test]
@@ -916,23 +910,23 @@ mod gathering_tests {
                 world.units_mut().add_holder(old);
             }
             let mut worker = Box::new(Unit::new(true));
-            worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            worker.complex.mLastResource = Some(old);
-            worker.complex.mWorkTimer = 45;
-            worker.unit.mResourceAmount = 3;
+            worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            worker.complex.last_resource = Some(old);
+            worker.complex.work_timer = 45;
+            worker.unit.resource_amount = 3;
             let (id, unit) = world.units_mut().insert(worker, true);
             let mut target = Box::new(Unit::new(false));
-            target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-            target.unit.mResourceType = RESOURCE_STONE as u32;
+            target.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            target.unit.resource_type = RESOURCE_STONE as u32;
             let (new, resource) = world.units_mut().insert(target, false);
             let pause = GatherStep::Credit.advance(UnitStep::for_tick(&mut world, unit), Some(resource));
-            assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 4);
+            assert_eq!(world.units().get(id).unwrap().unit.resource_amount, 4);
             if last {
                 let Some(GatherCall::Release(link, release)) = pause else { panic!("missing resource destructor") };
                 assert_eq!(release.unit, Some(previous));
                 let cx = &world.units().get(id).unwrap().complex;
-                assert_eq!(cx.mLastResource, Some(old));
-                assert_eq!(cx.mWorkTimer, 45);
+                assert_eq!(cx.last_resource, Some(old));
+                assert_eq!(cx.work_timer, 45);
                 world.units_mut().remove(old);
                 let next = GatherStep::Relink(link).advance(UnitStep::for_tick(&mut world, unit), Some(resource));
                 assert!(next.is_none());
@@ -941,9 +935,9 @@ mod gathering_tests {
                 assert_eq!(world.units().holders(old), Some(1));
             }
             let worker = world.units().get(id).unwrap();
-            assert_eq!(worker.unit.mResourceAmount, 4);
-            assert_eq!(worker.complex.mWorkTimer, 0);
-            assert_eq!(worker.complex.mLastResource, Some(new));
+            assert_eq!(worker.unit.resource_amount, 4);
+            assert_eq!(worker.complex.work_timer, 0);
+            assert_eq!(worker.complex.last_resource, Some(new));
             assert_eq!(world.units().holders(new), Some(2));
         }
     }
@@ -955,23 +949,23 @@ mod gathering_tests {
         let goal = world.goals_mut().alloc(crate::units::gather::GOAL_GATHER, false, 0);
         world.goals_mut().get_mut(goal).unwrap().path_attempts = 4;
         let mut worker = Box::new(crate::world::Unit::new(true));
-        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        worker.complex.mActiveGoal = Some(goal);
-        worker.complex.mVelocity = 2.5;
-        worker.complex.mCurrentPhysicsAction = 17;
-        worker.complex.mWorkTimer = 5;
+        worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.complex.active_goal = Some(goal);
+        worker.complex.velocity = 2.5;
+        worker.complex.current_physics_action = 17;
+        worker.complex.work_timer = 5;
         let (id, unit) = world.units_mut().insert(worker, true);
         let mut target = Box::new(crate::world::Unit::new(false));
-        target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        target.unit.mResourceType = RESOURCE_STONE as u32;
+        target.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        target.unit.resource_type = RESOURCE_STONE as u32;
         let (_, resource) = world.units_mut().insert(target, false);
         UnitStep::for_tick(&mut world, unit).gather_timer(Some(resource), GatherCycle::Repeat);
         let fields = &world.units().get(id).unwrap().complex;
-        assert_eq!((fields.mWorkTimer, fields.mVelocity, fields.mCurrentPhysicsAction), (0, 2.5, 17));
+        assert_eq!((fields.work_timer, fields.velocity, fields.current_physics_action), (0, 2.5, 17));
         assert_eq!(world.goals().get(goal).unwrap().path_attempts, 4);
         UnitStep::for_tick(&mut world, unit).gather_timer(Some(resource), GatherCycle::Begin);
         let fields = &world.units().get(id).unwrap().complex;
-        assert_eq!((fields.mVelocity, fields.mCurrentPhysicsAction), (0., 6));
+        assert_eq!((fields.velocity, fields.current_physics_action), (0., 6));
         assert_eq!(world.goals().get(goal).unwrap().path_attempts, 0);
     }
 
@@ -1015,7 +1009,7 @@ mod gathering_tests {
         let mut w = world(
             EEUnitCategory::kUnitCategoryLandCitizen,
             EEUnitCategory::kUnitCategoryAmbient,
-            UNIT_TYPE_FARM,
+            known::unit::B_FARM,
             RESOURCE_FOOD,
             0,
         );
@@ -1061,7 +1055,7 @@ mod gathering_tests {
         let mut w = world(
             EEUnitCategory::kUnitCategoryLandCitizen,
             EEUnitCategory::kUnitCategoryAmbient,
-            UNIT_TYPE_FARM,
+            known::unit::B_FARM,
             RESOURCE_FOOD,
             5,
         );
@@ -1079,7 +1073,7 @@ mod gathering_tests {
         let mut w = world(
             EEUnitCategory::kUnitCategoryNavalCitizen,
             EEUnitCategory::kUnitCategoryAmbient,
-            UNIT_TYPE_RES_FISH,
+            known::unit::RES_FISH,
             RESOURCE_FOOD,
             0,
         );
@@ -1100,7 +1094,7 @@ mod gathering_tests {
             (1, UnitHandle::from_u64(0x3000))
         );
         // a computer player's farm: idle; another resource: wait facing it, 7 or 8 by the draw
-        w.unit(R).unit_type = UNIT_TYPE_FARM;
+        w.unit(R).unit_type = known::unit::B_FARM;
         w.unit(U).computer = true;
         assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (0, None));
         w.unit(U).computer = false;

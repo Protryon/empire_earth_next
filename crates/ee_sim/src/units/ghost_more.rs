@@ -5,7 +5,7 @@ impl GhostObj {
     /// Reset leaves orientation, the overlap set and the spare word intact.
     pub(crate) fn reset(&mut self) {
         let f = &mut self.fields;
-        *f = EeUnitsGhostFields { mUnitSet: f.mUnitSet, mU332: f.mU332, mAnimation: 7, ..Default::default() };
+        *f = EeUnitsGhostFields { unit_set: f.unit_set, u332: f.u332, animation: 7, ..Default::default() };
         self.position([0.; 3]);
     }
 }

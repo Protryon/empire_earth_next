@@ -112,14 +112,14 @@ fn by_value(value: i32, shore: i32, near: i32, flat: i32) -> i32 {
 /// `EEAIAStarPathAreaGoal`'s fill state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarPathAreaFill {
-    /// `mMode` (`EEAIPathKind`: 0 the path area pass, 1..4 a kind pass)
+    /// `mode` (`EEAIPathKind`: 0 the path area pass, 1..4 a kind pass)
     pub mode: i32,
     /// `mContinentID`, `mContinentKind` (the first tile's continent; 0 between areas)
     pub continent_id: u16,
     pub continent_kind: u8,
-    /// `mKind` (`EEAITileKind`)
+    /// `kind` (`EEAITileKind`)
     pub kind: i32,
-    /// `mOwnerID`, `mPlayerID` (the first tile's blocking unit)
+    /// `mOwnerID`, `player_id` (the first tile's blocking unit)
     pub owner_id: i32,
     pub player_id: i32,
     /// `mTileCount`
@@ -385,13 +385,13 @@ pub struct EeAStarPathSectorFill {
     pub tile_count: i32,
     pub tile_bounds: AStarRect,
     pub sector_bounds: AStarRect,
-    /// `mPathAreaID`, `mPathAreaKind`, `mContinentID`, `mCategory`, `mKind`
+    /// `mPathAreaID`, `mPathAreaKind`, `mContinentID`, `category`, `kind`
     pub path_area_id: u16,
     pub path_area_kind: i32,
     pub continent_id: u16,
     pub category: u8,
     pub kind: i32,
-    /// `mUnitID`, `mPlayerID`, `mWA0`, `mWA2`
+    /// `unit_id`, `player_id`, `mWA0`, `mWA2`
     pub unit_id: i32,
     pub player_id: i32,
     pub wa0: u16,

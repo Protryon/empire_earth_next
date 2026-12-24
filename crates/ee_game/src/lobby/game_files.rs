@@ -78,9 +78,9 @@ pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Opti
         match mode {
             GameMode::Scenario => {
                 // EECheckSavedGameOptions (load type 1): the scenario's human and every open player of its count
-                // that is not kept for the computer (mB36)
-                let count = header.read(|f| f.mNumPlayers).saturating_sub(1) as usize;
-                let open = (0..16.min(count)).filter(|&index| player(index).mType == 0 && !player(index).mB36);
+                // that is not kept for the computer (b36)
+                let count = header.read(|f| f.num_players).saturating_sub(1) as usize;
+                let open = (0..16.min(count)).filter(|&index| player(index).kind == 0 && !player(index).b36);
                 FileSeats::Scenario(1 + open.count())
             }
             _ => FileSeats::Saved(
@@ -89,7 +89,7 @@ pub fn file_seats(mode: GameMode, name: &str, sim_world: &ee_sim::World) -> Opti
                         let slot = gobj::opt_slot(options, index as u32);
                         let fields = player(index);
                         let name = String::from_utf8_lossy(&wstr::bytes(gobj::opt_player_name(slot))).into_owned();
-                        SavedPlayer { kind: fields.mType, name, team: fields.mTeam, color: fields.mColor }
+                        SavedPlayer { kind: fields.kind, name, team: fields.team, color: fields.color }
                     })
                     .collect(),
             ),

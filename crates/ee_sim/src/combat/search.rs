@@ -41,9 +41,9 @@ pub struct EeCombatSearchIn {
     pub range: f32,
     pub reach: f32,
     pub scale: f32,
-    /// its class's `mMinRange`
+    /// its class's `min_range`
     pub min_range: f32,
-    /// its class's `mIsMelee`, `mShootsHigh`; its stats' `mCanFireOverWalls`
+    /// its class's `is_melee`, `shoots_high`; its stats' `can_fire_over_walls`
     pub melee: i32,
     pub shoots_high: i32,
     pub over_walls: i32,
@@ -69,9 +69,9 @@ pub struct EeCombatSearchIn {
 /// A candidate's own values as a search reads them (`SearchHost::target`; pure reads).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatSearchTarget {
-    /// its class's `mTileSize > 1`
+    /// its class's `tile_size > 1`
     pub multiple: i32,
-    /// its class's `mUnitType`
+    /// its class's `unit_type`
     pub unit_type: i32,
     /// its stats' attack and maximum velocity
     pub attack: f32,
@@ -538,7 +538,7 @@ impl Search {
         }
         let distance = self.distance(i, host, unit, sim_world);
         let to_hit = host.attack_factor(unit, sim_world);
-        // (the backward side has no `mShootsHigh` test, as in the original)
+        // (the backward side has no `shoots_high` test, as in the original)
         if !(distance <= self.reach_squared
             && (!self.immobile || self.mode != 1 || distance < self.scaled_range_squared)
             && distance >= self.min_range_squared

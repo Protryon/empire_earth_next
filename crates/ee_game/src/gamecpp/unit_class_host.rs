@@ -71,10 +71,10 @@ mod upgrade_level_tests {
         let rows = {
             let mut source = [[0; EE_DATA_OBJECT_RECORD]; 2];
             for (i, row) in source.iter_mut().enumerate() {
-                row[offset_of!(DbUnitClass, mIsEnabled)] = 1;
-                let kind = offset_of!(DbUnitClass, mUnitType);
+                row[offset_of!(DbUnitClass, is_enabled)] = 1;
+                let kind = offset_of!(DbUnitClass, unit_type);
                 row[kind..kind + 4].copy_from_slice(&(i as i32).to_le_bytes());
-                let name = offset_of!(DbUnitClass, mAIScriptName);
+                let name = offset_of!(DbUnitClass, ai_script_name);
                 row[name..name + 5].copy_from_slice(b"scout");
             }
             ClassRows::decode(&source)
@@ -85,7 +85,7 @@ mod upgrade_level_tests {
         assert!(world.class(ClassId::new(0)).is_none());
         batch.resume(pending, Box::default());
         assert!(batch.apply_in(&mut world).is_none());
-        let script = |i| world.class(ClassId::new(i)).unwrap().links.mAIScript;
+        let script = |i| world.class(ClassId::new(i)).unwrap().links.ai_script;
         assert!(script(0).is_some());
         assert_eq!(script(0), script(1));
     }
@@ -101,8 +101,8 @@ mod upgrade_level_tests {
         let table = world.data().upgrade_handle(0);
         assert_ne!(table, 0);
         let mut shooter = UnitClass::new();
-        shooter.links.mProjectileClass = Some(ClassId::new(1));
-        shooter.links.mImprovements = ee_sim::ids::UpgradeDataHandle::from_raw(table);
+        shooter.links.projectile_class = Some(ClassId::new(1));
+        shooter.links.improvements = ee_sim::ids::UpgradeDataHandle::from_raw(table);
         let id = ClassId::new(0);
         let cls = world.unit_classes_mut().insert(id, shooter);
         let proj = world.unit_classes_mut().insert(ClassId::new(1), UnitClass::new());

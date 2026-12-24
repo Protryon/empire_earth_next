@@ -21,7 +21,7 @@ fn generated(occupied: bool) -> WorldStore {
     let mut world = World::new();
     world.set_standalone_rate(4, 1.);
     world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-        mCurrentTick: 171,
+        current_tick: 171,
         ..world.saved_physics()
     });
     world.restore_gameplay_seed(544);
@@ -33,7 +33,7 @@ fn generated(occupied: bool) -> WorldStore {
     });
     Roster { seats: seats.into(), teams: vec![] }.install(&mut world).unwrap();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 4;
+    map.rts.size = 4;
     map.reserve_tiles(16);
     map.reset_grid(16);
     for i in 0..16 {
@@ -57,23 +57,23 @@ fn generated(occupied: bool) -> WorldStore {
             let owner = player(n);
             let id = SavedUnitId::from_parts(owner, 34);
             let mut unit = Box::new(Unit::new(false));
-            unit.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
-            unit.rts.mPlayer = Some(owner);
-            unit.rts.mUnitID = id.raw();
-            unit.rts.mIsValid = true;
-            unit.rts.mTile = Some(TilePos::new(2, 1));
-            unit.rts.mTileX = 2;
-            unit.rts.mTileY = 1;
-            unit.unit.mHitPoints = 12 + i32::from(n);
+            unit.rts.object_kind.value = EE_OBJECT_UNIT;
+            unit.rts.player = Some(owner);
+            unit.rts.unit_id = id.raw();
+            unit.rts.is_valid = true;
+            unit.rts.tile = Some(TilePos::new(2, 1));
+            unit.rts.tile_x = 2;
+            unit.rts.tile_y = 1;
+            unit.unit.hit_points = 12 + i32::from(n);
             let (key, handle) = world.units_mut().insert(unit, false);
             world.units_mut().register_saved_id(id, key);
             let u = world.units_mut().get_mut(key).unwrap();
-            u.rts.mTileNode = Some(key);
+            u.rts.tile_node = Some(key);
             u.tile_node = Some(Default::default());
             let seat = world.player_mut(owner).unwrap();
-            seat.rts.mUnitCount = 1;
-            seat.objects.mFirstUnit = Some(handle);
-            seat.objects.mLastUnit = seat.objects.mFirstUnit;
+            seat.rts.unit_count = 1;
+            seat.objects.first_unit = Some(handle);
+            seat.objects.last_unit = seat.objects.first_unit;
             seat.buckets[34].first = Some(handle);
             seat.buckets[34].count = 1;
             let unit = handle;
@@ -106,9 +106,9 @@ fn occupied_match_rebinds_two_seats_and_land_routes_before_resuming() {
     let [one, two] = [1, 2].map(|n| {
         let key = world.units().id_by_saved(SavedUnitId::from_parts(player(n), 34)).unwrap();
         let unit = world.units().get(key).unwrap();
-        assert_eq!(unit.unit.mHitPoints, 12 + i32::from(n));
+        assert_eq!(unit.unit.hit_points, 12 + i32::from(n));
         assert_eq!(world.units().holders(key), Some(2));
-        assert_eq!(unit.rts.mTile, Some(TilePos::new(2, 1)));
+        assert_eq!(unit.rts.tile, Some(TilePos::new(2, 1)));
         unit.as_handle()
     });
     assert_eq!(world.units().first_placed().unwrap().as_handle(), two);
@@ -120,7 +120,7 @@ fn occupied_match_rebinds_two_seats_and_land_routes_before_resuming() {
     let target = WorldStore::new(world);
     let resumed = archive.restore_turn(&target, None).unwrap();
     assert_eq!(target.inspect(|world| world.gameplay_seed()), 544);
-    assert_eq!(target.inspect(|world| world.saved_physics()).mCurrentTick, 171);
+    assert_eq!(target.inspect(|world| world.saved_physics()).current_tick, 171);
     assert_eq!(MatchArchive::save(&target, &resumed, sections(MatchUnits::All)).unwrap(), bytes);
 }
 

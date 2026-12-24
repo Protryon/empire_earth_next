@@ -21,13 +21,8 @@ use crate::editor::editor_tsubs::{PageEvent, TriggerSubScreen};
 struct Host(&'static crate::sim_world::WorldCell);
 
 impl Host {
-    fn id(&self, trigger: u32, sim_world: &ee_sim::World) -> Option<ScenarioElementId> {
-        scenario_element(self.0, ScenarioElementKind::Triggers, trigger, sim_world)
-    }
-    fn commit(&self, trigger: u32, edit: Edit<'_>, sim_world: &mut ee_sim::World) {
-        if let Some(id) = self.id(trigger, sim_world) {
-            edit.commit(self.0, id, sim_world);
-        }
+    fn commit(&self, trigger: ScenarioElementId, edit: Edit<'_>, sim_world: &mut ee_sim::World) {
+        edit.commit(self.0, trigger, sim_world);
     }
 }
 
@@ -39,75 +34,93 @@ impl TriggerPageHost for Host {
     fn edit_list(&mut self, edit: ListEdit, sim_world: &mut ee_sim::World) {
         edit_scenario_list(ScenarioElementKind::Triggers, edit, sim_world);
     }
-    fn trigger(&mut self, trigger: u32, sim_world: &ee_sim::World) -> Option<StoredTrigger> {
-        let id = self.id(trigger, sim_world)?;
+    fn trigger_at(&self, place: u32, sim_world: &ee_sim::World) -> Option<ScenarioElementId> {
+        scenario_element(self.0, ScenarioElementKind::Triggers, place, sim_world)
+    }
+    fn trigger(&mut self, trigger: ScenarioElementId, sim_world: &ee_sim::World) -> StoredTrigger {
         let store = sim_world.scenario();
         // an entry gone from the store reads as an empty one
-        let Some(trigger) = store.element(id).and_then(|element| element.as_trigger()) else {
-            return Some(StoredTrigger::default());
+        let Some(trigger) = store.element(trigger).and_then(|element| element.as_trigger()) else {
+            return StoredTrigger::default();
         };
-        let fields = &trigger.mFields;
+        let fields = &trigger.fields;
         let condition = |id| {
             store.cond_entry(id).map_or_else(Default::default, |entry| ConditionClause {
-                negated: entry.mIsNot,
-                condition: entry.mValue,
-                operator: entry.mOperator,
+                negated: entry.is_not,
+                condition: entry.value,
+                operator: entry.operator,
             })
         };
         let effect = |id| {
             store.eff_entry(id).map_or_else(Default::default, |entry| EffectClause {
-                delay: entry.mDelay as i32,
-                effect: entry.mEffectIndex,
-                operator: entry.mOperator,
+                delay: entry.delay as i32,
+                effect: entry.effect_index,
+                operator: entry.operator,
             })
         };
-        Some(StoredTrigger {
+        StoredTrigger {
             settings: TriggerSettings {
-                on: fields.mIsOn,
-                duration: fields.mConditionDuration,
-                looping: fields.mIsLooping,
-                cinematic: fields.mIsInCinematic,
+                on: fields.is_on,
+                duration: fields.condition_duration,
+                looping: fields.is_looping,
+                cinematic: fields.is_in_cinematic,
             },
-            conditions: trigger.mConditions.items.iter().map(|&id| condition(id)).collect(),
-            effects: trigger.mEffects.items.iter().map(|&id| effect(id)).collect(),
-        })
-    }
-    fn show_texts(&mut self, trigger: u32, sim_world: &mut ee_sim::World) {
-        trigger_command(TriggerCommand::ShowText(true), sim_world);
-        let Some(id) = self.id(trigger, sim_world) else { return };
-        for (description, text) in [(false, RecordText::TriggerName), (true, RecordText::TriggerText)] {
-            set_trigger_text(description, &text.read(self.0, id, sim_world).unwrap_or_default());
+            conditions: trigger.conditions.items.iter().map(|&id| condition(id)).collect(),
+            effects: trigger.effects.items.iter().map(|&id| effect(id)).collect(),
         }
     }
-    fn store_texts(&mut self, trigger: u32, sim_world: &mut ee_sim::World) {
+    fn show_texts(&mut self, trigger: ScenarioElementId, sim_world: &mut ee_sim::World) {
+        trigger_command(TriggerCommand::ShowText(true), sim_world);
+        for (description, text) in [(false, RecordText::TriggerName), (true, RecordText::TriggerText)] {
+            set_trigger_text(description, &text.read(self.0, trigger, sim_world).unwrap_or_default());
+        }
+    }
+    fn store_texts(&mut self, trigger: ScenarioElementId, sim_world: &mut ee_sim::World) {
         let draft = editor_snapshot().trigger_draft;
         self.commit(trigger, Edit::Text(RecordText::TriggerName, until_nul(&draft.name)), sim_world);
         self.commit(trigger, Edit::Text(RecordText::TriggerText, until_nul(&draft.description)), sim_world);
     }
-    fn set_settings(&mut self, trigger: u32, settings: TriggerSettings, sim_world: &mut ee_sim::World) {
+    fn set_settings(&mut self, trigger: ScenarioElementId, settings: TriggerSettings, sim_world: &mut ee_sim::World) {
         self.commit(trigger, Edit::Enabled(settings.on), sim_world);
         self.commit(trigger, Edit::Duration(settings.duration), sim_world);
         self.commit(trigger, Edit::Looping(settings.looping), sim_world);
         self.commit(trigger, Edit::Cinematic(settings.cinematic), sim_world);
     }
-    fn set_condition(&mut self, trigger: u32, index: usize, clause: ConditionClause, sim_world: &mut ee_sim::World) {
+    fn set_condition(
+        &mut self,
+        trigger: ScenarioElementId,
+        index: usize,
+        clause: ConditionClause,
+        sim_world: &mut ee_sim::World,
+    ) {
         let edit = Edit::Condition { index, negate: clause.negated, value: clause.condition };
         self.commit(trigger, edit, sim_world);
     }
-    fn set_effect(&mut self, trigger: u32, index: usize, clause: EffectClause, sim_world: &mut ee_sim::World) {
+    fn set_effect(
+        &mut self,
+        trigger: ScenarioElementId,
+        index: usize,
+        clause: EffectClause,
+        sim_world: &mut ee_sim::World,
+    ) {
         let edit = Edit::Effect { index, delay: clause.delay as u32, value: clause.effect };
         self.commit(trigger, edit, sim_world);
     }
     fn set_operator(
         &mut self,
-        trigger: u32,
+        trigger: ScenarioElementId,
         (list, index): (TriggerList, usize),
         operator: Join,
         sim_world: &mut ee_sim::World,
     ) {
         self.commit(trigger, Edit::Operator(list, index, operator), sim_world);
     }
-    fn delete_clause(&mut self, trigger: u32, (list, index): (TriggerList, usize), sim_world: &mut ee_sim::World) {
+    fn delete_clause(
+        &mut self,
+        trigger: ScenarioElementId,
+        (list, index): (TriggerList, usize),
+        sim_world: &mut ee_sim::World,
+    ) {
         self.commit(trigger, Edit::Delete(list, index), sim_world);
     }
 }
@@ -158,7 +171,7 @@ pub(crate) fn jump_to_entry(page: TriggerSubScreen, selection: u32, sim_world: &
         lists
             .element(ScenarioElementKind::Conditions, index)
             .and_then(|element| element.as_condition())
-            .is_some_and(|condition| condition.mFields.is(ConditionKind::Object))
+            .is_some_and(|condition| condition.fields.is(ConditionKind::Object))
     });
     let selection = (selection != u32::MAX).then_some(selection);
     let target = trigger_jump(page, selection, first_object.map(|index| index as u32));

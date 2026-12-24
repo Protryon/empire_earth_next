@@ -41,11 +41,24 @@ use crate::sim_world::{ReleasedWorld, WorldScope};
 pub(crate) struct CommandContext<'a> {
     owner: Option<&'static crate::sim_world::WorldCell>,
     queued_session: Option<&'a SharedWorld>,
+    given: Option<&'a mut GivenOrder>,
+}
+
+/// A test's order without a picture and a network: it names what is under the pointer, and the messages stay with it.
+#[derive(Debug, Default)]
+pub(crate) struct GivenOrder {
+    pub(crate) under_pointer: Option<UnitHandle>,
+    pub(crate) tile: [i32; 2],
+    pub(crate) messages: Vec<NetMessage>,
 }
 
 impl<'a> CommandContext<'a> {
     pub(crate) fn new(scope: &'a crate::sim_world::WorldScope<'_>) -> Self {
-        Self { owner: scope.owner, queued_session: None }
+        Self { owner: scope.owner, queued_session: None, given: None }
+    }
+
+    pub(crate) fn with_given(owner: &'static crate::sim_world::WorldCell, given: &'a mut GivenOrder) -> Self {
+        Self { owner: Some(owner), queued_session: None, given: Some(given) }
     }
 }
 
@@ -100,11 +113,11 @@ fn current_player(world: &World) -> Option<PlayerView<'_>> {
 }
 
 fn selected_group(world: &World) -> Option<ee_sim::ids::GroupId> {
-    current_player(world)?.player().objects.mSelectedGroup
+    current_player(world)?.player().objects.selected_group
 }
 
 fn active_group(world: &World) -> Option<ee_sim::ids::GroupId> {
-    current_player(world)?.player().objects.mActiveGroup
+    current_player(world)?.player().objects.active_group
 }
 
 /// The technology's node in the current player's tree.
@@ -113,7 +126,7 @@ fn with_technology<R>(
     world: &World,
     read: impl FnOnce(&ee_sim::tech::store::TechNodeData) -> R,
 ) -> Option<R> {
-    let tree = current_player(world)?.player().objects.mTechnologies.expect("a live tech tree");
+    let tree = current_player(world)?.player().objects.technologies.expect("a live tech tree");
     let node = world.tech().tree_get(tree, technology).expect("the tree's tech node");
     Some(read(world.tech().node_data(node).expect("a loaded tech node's data")))
 }
@@ -139,7 +152,11 @@ impl SelectHost for CommandContext<'_> {
             world,
         ))
     }
-    fn post(&mut self, action: GameAction) {
+    fn post(&mut self, mut action: GameAction) {
+        if let Some(given) = &mut self.given {
+            given.messages.extend(action.message.take());
+            return;
+        }
         crate::commands::runtime::post(action);
     }
     fn mouse(&mut self) -> [f32; 2] {
@@ -147,6 +164,11 @@ impl SelectHost for CommandContext<'_> {
         [position.x, position.y]
     }
     fn pick(&mut self, at: [f32; 2], prefer_resources: bool, world: &mut World) -> Option<UnitHandle> {
+        if let Some(given) = &self.given {
+            let unit = given.under_pointer?;
+            self.reference(unit, world);
+            return Some(unit);
+        }
         crate::gamecpp::picker::pick_default_at(self.owner?, at, prefer_resources.into(), true, world)
     }
     fn reference(&mut self, unit: UnitHandle, world: &mut World) {
@@ -162,6 +184,10 @@ impl SelectHost for CommandContext<'_> {
 
 impl OrderHost for CommandContext<'_> {
     fn send(&mut self, message: NetMessage) {
+        if let Some(given) = &mut self.given {
+            given.messages.push(message);
+            return;
+        }
         net::global().local_input(message, NESlot::kSlotNone as u8).ok();
     }
     fn reset_saved_group(&mut self, world: &mut World) {
@@ -195,7 +221,7 @@ impl OrderHost for CommandContext<'_> {
         current_player(world).map_or(0, |player| player.id())
     }
     fn is_enemy(&mut self, player: u32, world: &World) -> bool {
-        let enemies = current_player(world).map(|current| current.player().saved.mEnemies);
+        let enemies = current_player(world).map(|current| current.player().saved.enemies);
         enemies.is_some_and(|enemies| enemies.get(player as usize).is_some_and(|&enemy| enemy != 0))
     }
 
@@ -238,7 +264,7 @@ impl OrderHost for CommandContext<'_> {
     }
     fn group_first_id(&mut self, world: &World) -> u32 {
         let first = selected_group(world).and_then(|group| group_obj::first_unit(world, group));
-        world.units().get_by_handle(first).map_or(0, |unit| unit.rts.mUnitID)
+        world.units().get_by_handle(first).map_or(0, |unit| unit.rts.unit_id)
     }
     fn first_selected(&mut self, world: &World) -> Option<UnitHandle> {
         crate::gamecpp::utilities::first_selected_unit(self.owner?, world)
@@ -281,7 +307,7 @@ impl OrderHost for CommandContext<'_> {
         self.owner.is_some() && ee_sim::cp::herd_world::game::is_animal_on_map_in(world, unit, false)
     }
     fn is_disabled(&mut self, unit: UnitHandle, world: &World) -> bool {
-        complex_view(unit, world).is_some_and(|unit| unit.complex_fields().mIsDisabled)
+        complex_view(unit, world).is_some_and(|unit| unit.complex_fields().is_disabled)
     }
     fn is_protected(&mut self, unit: UnitHandle, world: &World) -> bool {
         complex_view(unit, world).is_some_and(|unit| unit.complex_fields().is_in_a_spell())
@@ -313,7 +339,7 @@ impl OrderHost for CommandContext<'_> {
                 target,
                 |unit| {
                     let units = (Some(worker), Some(target));
-                    let tile = (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY));
+                    let tile = (i64::from(unit.rts.tile_x), i64::from(unit.rts.tile_y));
                     ee_sim::units::eu_body::gather_class_in(world, units, tile, (false, false)).is_some()
                 },
                 world,
@@ -328,7 +354,7 @@ impl OrderHost for CommandContext<'_> {
     }
     fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32> {
         match ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm)[..] {
-            [site] => Some(records::with_unit(site, |unit| unit.rts.mUnitID, world)),
+            [site] => Some(records::with_unit(site, |unit| unit.rts.unit_id, world)),
             _ => None,
         }
     }
@@ -349,16 +375,16 @@ impl OrderHost for CommandContext<'_> {
         of_class(unit, world, |class| class.fields.is_animal())
     }
     fn has_air_traffic(&mut self, unit: UnitHandle, world: &World) -> bool {
-        of_class(unit, world, |class| class.fields.mAirTrafficType != 0)
+        of_class(unit, world, |class| class.fields.air_traffic_type != 0)
     }
     fn can_rally(&mut self, unit: UnitHandle, world: &World) -> bool {
-        of_class(unit, world, |class| class.fields.mCanSetRallyPoint)
+        of_class(unit, world, |class| class.fields.can_set_rally_point)
     }
     fn is_tower(&mut self, unit: UnitHandle, world: &World) -> bool {
-        of_class(unit, world, |class| class.fields.mIsTower)
+        of_class(unit, world, |class| class.fields.is_tower)
     }
     fn is_tree(&mut self, unit: UnitHandle, world: &World) -> bool {
-        of_class(unit, world, |class| class.fields.mIsTree)
+        of_class(unit, world, |class| class.fields.is_tree)
     }
     fn is_land_building(&mut self, unit: UnitHandle, world: &World) -> bool {
         class_view(unit, world).is_some_and(|class| ee_sim::units::cls_dispatch::is_land_building(class.category()))
@@ -373,13 +399,18 @@ impl OrderHost for CommandContext<'_> {
         of_class(unit, world, |class| class.fields.is_air_base())
     }
     fn is_medic(&mut self, unit: UnitHandle, world: &World) -> bool {
-        of_class(unit, world, |class| class.fields.mIsMedic)
+        of_class(unit, world, |class| class.fields.is_medic)
     }
     fn is_targetable(&mut self, unit: UnitHandle, world: &World) -> bool {
         self.owner.is_some() && of_class(unit, world, ee_sim::units::uu_reads::targetable_class)
     }
 
     fn point_tile(&mut self, [x, y]: [f32; 2], water: bool, world: &World) -> PointedTile {
+        if let Some(GivenOrder { tile: at @ [x, y], .. }) = self.given.as_deref() {
+            let map = WorldView::from_world(world).and_then(|world| world.map());
+            let tile = map.and_then(|map| map.tile((*x).into(), (*y).into())).and_then(|tile| tile.as_tile().key());
+            return PointedTile { hit: tile.is_some(), tile, at: *at };
+        }
         let pick = crate::gamecpp::utilities::point_tile_xy(Ge2DPoint { x, y }, water, world);
         let tile = pick.tile.and_then(|tile| tile.key());
         PointedTile { hit: pick.hit, tile, at: pick.position }
@@ -426,7 +457,7 @@ impl CalamityHost for CommandContext<'_> {
         ee_sim::units::player_kind::can_produce(self.action_owner(), player, order, true, 3, None, world)
     }
     fn tile_size(&mut self, technology: i32, world: &World) -> Option<i64> {
-        let class = with_technology(technology, world, |data| usize::try_from(data.fields.mUnitClass).ok())??;
+        let class = with_technology(technology, world, |data| usize::try_from(data.fields.unit_class).ok())??;
         Some(ClassView::from_class(ee_sim::units::rec::ClassRef::at(class)?.resolve(world)?).tile_size())
     }
     fn technology_has_type(&mut self, technology: i32, unit_type: i64, world: &World) -> bool {
@@ -435,7 +466,7 @@ impl CalamityHost for CommandContext<'_> {
     fn world_point(&mut self, screen: [f32; 2], world: &World) -> [f32; 3] {
         let at = crate::gamecpp::world::screen_to_world(&crate::gamecpp::rast::game_viewport(), screen);
         let Some(world) = WorldView::from_world(world) else { return [screen[0], screen[1], 0.0] };
-        let at = world.rts().get().mTransformation.apply_point(Ge3DPoint { x: at[0], y: at[1], z: at[2] });
+        let at = world.rts().get().transformation.apply_point(Ge3DPoint { x: at[0], y: at[1], z: at[2] });
         [at.x, at.y, at.z]
     }
     fn default_target(&mut self, class: Option<NonZeroUsize>, world: &mut World) -> i32 {
@@ -539,7 +570,7 @@ impl ViewHost for CommandContext<'_> {
             || ee_base::input::system::mouse().is_some_and(|mouse| mouse.is_suspended())
     }
     fn scroll_speed(&mut self) -> f32 {
-        global_objects::with_settings(|settings| settings.mSideScrollSpeed)
+        global_objects::with_settings(|settings| settings.side_scroll_speed)
     }
     fn scroll_edges(&mut self, action: &EeScreensGaFields) -> GeRectangle {
         action.data.edges
@@ -602,30 +633,30 @@ impl game_actions_host::Promotion for Promoted<'_> {
         let physics = WorldView::from_world(self.world).and_then(|world| world.physics());
         ClientState {
             turns: net::global().get(EeNetCommsField::CtsProcessed),
-            tick: physics.map_or(0, |physics| physics.mCurrentTick),
-            selection: session_objs::with_current_client(|client| client.mFastSelectionID),
+            tick: physics.map_or(0, |physics| physics.current_tick),
+            selection: session_objs::with_current_client(|client| client.fast_selection_id),
         }
     }
     fn close_session(&mut self) {
         delete_session();
     }
     fn start_migrated_server(&mut self, state: ClientState) {
-        let adapter = global_objects::with_settings(|settings| settings.mNetworkAdapter as u32);
+        let adapter = global_objects::with_settings(|settings| settings.network_adapter as u32);
         let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
         session_objs::server_new(network, state.turns, state.tick, self.owner);
         start_server_threads();
         self.owner.physics().clear_server_messages();
         net::global().set(EeNetCommsField::IsMultiplayerSession, 1);
         if let Some(server) = net::global().server {
-            let player = self.world.world_record.mCurrentPlayer as u8;
+            let player = self.world.world_record.current_player as u8;
             server.set_send_to_slot_for_player(player, NESlot::kSlotServer as u8).ok();
         }
         if let Some(player) = current_player(self.world).map(|player| player.handle()) {
-            records::with_player_mut(player as usize, |p| p.rts.mSlot = NESlot::kSlotServer as u8, self.world);
+            records::with_player_mut(player as usize, |p| p.rts.slot = NESlot::kSlotServer as u8, self.world);
         }
         session_objs::with_current_server(|server| {
-            server.mFastSelectionID = state.selection;
-            server.mIsMigrating = true;
+            server.fast_selection_id = state.selection;
+            server.is_migrating = true;
         });
     }
 }
@@ -657,7 +688,7 @@ impl SessionHost for CommandContext<'_> {
     }
     fn set_user_paused(&mut self, paused: bool, world: &mut World) {
         pause_server_game(paused);
-        world.world_record.mUserPaused = paused;
+        world.world_record.user_paused = paused;
     }
 
     fn valid_name(&mut self, _: SessionName, text: &[u8]) -> bool {
@@ -676,7 +707,7 @@ impl SessionHost for CommandContext<'_> {
         }
     }
     fn start_server(&mut self) {
-        let adapter = global_objects::with_settings(|settings| settings.mNetworkAdapter as u32);
+        let adapter = global_objects::with_settings(|settings| settings.network_adapter as u32);
         let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
         session_objs::server_new(network, 0, 0, self.action_owner());
         start_server_threads();
@@ -698,8 +729,8 @@ impl SessionHost for CommandContext<'_> {
         let last = global_objects::prefs() + global_objects::SET_OPTIONS;
         crate::gamecpp::options::assign(self.action_owner(), options, last, world);
         records::edit_lobby_options(&world.shared, |options| {
-            options.mIsMultiplayer = true;
-            options.mCheatCodes = false;
+            options.is_multiplayer = true;
+            options.cheat_codes = false;
         });
     }
     fn connect(&mut self, address: &[u8]) -> bool {
@@ -715,10 +746,10 @@ impl SessionHost for CommandContext<'_> {
     }
 
     fn begin_migration(&mut self) {
-        session_objs::with_current_client(|client| client.mIsMigrating = true);
+        session_objs::with_current_client(|client| client.is_migrating = true);
     }
     fn has_left_game(&mut self) -> bool {
-        session_objs::with_current_client(|client| client.mHasLeftGame)
+        session_objs::with_current_client(|client| client.has_left_game)
     }
     fn player_count(&mut self, world: &World) -> usize {
         WorldView::from_world(world).map_or(0, |world| world.num_players() as usize)
@@ -736,7 +767,7 @@ impl SessionHost for CommandContext<'_> {
         for index in 0..self.player_count(world) {
             let group = WorldView::from_world(world)
                 .and_then(|world| world.player(index))
-                .and_then(|player| player.player().objects.mActiveGroup);
+                .and_then(|player| player.player().objects.active_group);
             if let Some(group) = group {
                 group_obj::clear(&mut GameGroups::for_owner(owner), group, world);
             }
@@ -749,7 +780,7 @@ impl SessionHost for CommandContext<'_> {
     fn set_player_slot(&mut self, index: usize, slot: NESlot, world: &mut World) {
         let player = WorldView::from_world(world).and_then(|world| world.player(index)).map(|player| player.handle());
         if let Some(player) = player {
-            records::with_player_mut(player as usize, |player| player.rts.mSlot = slot as u8, world);
+            records::with_player_mut(player as usize, |player| player.rts.slot = slot as u8, world);
         }
     }
     fn player_name(&mut self, index: usize, world: &World) -> Vec<u8> {
@@ -782,13 +813,13 @@ impl SessionHost for CommandContext<'_> {
             client.set_my_send_to_slot(NESlot::kSlotNone as u8).ok();
         }
         let turns = i64::from(session.get(EeNetCommsField::CtsProcessed));
-        let player = i64::from(world.world_record.mCurrentPlayer);
+        let player = i64::from(world.world_record.current_player);
         let kind = ee_net::msgid::NEMessageID::kNetMessageClientReconnectionRequest as u8;
         let request = crate::lle::netrecord::new_filled(kind, &[turns, player], &[]);
         session.local_input(request, NESlot::kSlotNone as u8).ok();
     }
     fn clear_lag(&mut self, world: &mut World) {
-        world.world_record.mLagStatus = 0;
+        world.world_record.lag_status = 0;
     }
 }
 
@@ -859,7 +890,7 @@ impl EditorHost for CommandContext<'_> {
     fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, world: &World) -> i32 {
         let level = || {
             let unit = world.units().get_by_handle(unit)?;
-            let stats = unit.unit.mStats;
+            let stats = unit.unit.stats;
             world.upgrade(stats)?.levels().get(usize::try_from(improvement).ok()?).copied()
         };
         level().unwrap_or(0)
@@ -975,8 +1006,8 @@ pub(crate) enum Preparation {
 
 impl Preparation {
     pub(crate) fn of(r: &EeScreensGaFields) -> Option<Self> {
-        let new_map = || r.mAction.as_ref().is_some_and(SewActionRef::makes_a_map);
-        match r.mKind {
+        let new_map = || r.action.as_ref().is_some_and(SewActionRef::makes_a_map);
+        match r.kind {
             ActionKind::Migration => Some(Self::OwedTicks),
             ActionKind::EditorWhole if new_map() => Some(Self::PauseGraphics),
             _ => QuickLoad::of(r).map(Self::QuickLoad),
@@ -986,7 +1017,9 @@ impl Preparation {
     pub(crate) fn run(&self, owner: &'static crate::sim_world::WorldCell, world: &mut ReleasedWorld<'_>) {
         match self {
             Self::OwedTicks => owner.physics().run_owed_ticks(world),
-            Self::QuickLoad(load) => load.run(&mut CommandContext { owner: Some(owner), queued_session: None }, world),
+            Self::QuickLoad(load) => {
+                load.run(&mut CommandContext { owner: Some(owner), queued_session: None, given: None }, world)
+            }
             Self::PauseGraphics => crate::gamecpp::startup::pause_graphics(),
         }
     }
@@ -1110,9 +1143,9 @@ pub(crate) fn post_upgrade(
 ) {
     let mut upgrade = GameAction::new_with(ActionKind::Upgrade, |r| {
         r.data.upgrade_owner = Some(crate::gamecpp::game_actions_cpp_host::UpgradeOwner(owner));
-        r.mImprovement = improvement;
-        r.mRaise = raise;
-        r.mIsInGame = in_game;
+        r.improvement = improvement;
+        r.raise = raise;
+        r.is_in_game = in_game;
     });
     dispatch(Some(owner), crate::sim_world::WorldScope::outputs(sim_world), |h| {
         Ga::new(&mut upgrade, h).upgrade_begin(unit, sim_world)

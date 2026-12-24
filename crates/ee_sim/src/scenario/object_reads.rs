@@ -22,13 +22,13 @@ pub(super) fn selected_by(
         .units()
         .id_of_handle(unit)
         .and_then(|id| world.units().get(id))
-        .and_then(|u| world.units().key_of(u.unit.mComplexUnit?));
+        .and_then(|u| world.units().key_of(u.unit.complex_unit?));
     world
         .groups()
-        .get(p.objects.mActiveGroup)
+        .get(p.objects.active_group)
         .zip(complex)
         .is_some_and(|(group, complex)| group.units.contains(&complex))
-        || p.objects.mViewedUnit == unit
+        || p.objects.viewed_unit == unit
 }
 
 pub(super) fn dry_tile(terrain: Option<i32>) -> bool {
@@ -132,17 +132,15 @@ mod tests {
         use crate::world::group::Group;
         let f = crate::world::view_tests::fixture(sim_world);
         let player = crate::ids::PlayerHandle::from_raw(f.player_addr);
-        let unit = f.soldier_addr as u64;
+        let unit = f.soldier_addr;
         super::super::world_views::write_world(|world| {
-            assert!(!selected_by(world, player, UnitHandle::from_u64(unit)));
+            assert!(!selected_by(world, player, Some(unit)));
             assert!(selected_by(world, player, UnitHandle::from_u64(0x55)));
-            let id = world
-                .groups_mut()
-                .alloc(Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
-            world.player_by_handle_mut(player).unwrap().objects.mActiveGroup = Some(id);
-            assert!(selected_by(world, player, UnitHandle::from_u64(unit)));
+            let id = world.groups_mut().alloc(Group { units: vec![unit], ..Default::default() });
+            world.player_by_handle_mut(player).unwrap().objects.active_group = Some(id);
+            assert!(selected_by(world, player, Some(unit)));
             world.groups_mut().remove(id);
-            assert!(!selected_by(world, player, UnitHandle::from_u64(unit)));
+            assert!(!selected_by(world, player, Some(unit)));
         });
     }
 

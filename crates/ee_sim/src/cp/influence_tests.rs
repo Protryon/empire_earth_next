@@ -78,9 +78,9 @@ fn the_enemies_are_the_other_players_at_war_from_slot_one_unless_asked() {
 fn unit_reads_follow_the_owner_and_reject_an_expired_generation() {
     let sim_world = &mut crate::World::new();
     let mut f = crate::world::view_tests::fixture(sim_world);
-    let handle = f.soldier_addr as u64;
+    let handle = f.soldier_addr;
     let old_id = f.soldier_id;
-    let unit_influence = |unit: u64| {
+    let unit_influence = |unit: Option<crate::ids::UnitHandle>| {
         crate::world::game_hooks::with_world(|world| {
             crate::cp::read_unit_in(world, unit, |w, u| {
                 let change = InfluenceChange::Remove.read(w, u)?;
@@ -89,23 +89,23 @@ fn unit_reads_follow_the_owner_and_reject_an_expired_generation() {
         })
         .flatten()
     };
-    assert_eq!(unit_influence(handle).map(|(owner, _)| owner), Some(1));
-    assert_eq!(unit_influence(f.tree_addr as u64), None, "no class");
-    assert_eq!(unit_influence(0), None);
+    assert_eq!(unit_influence(Some(handle)).map(|(owner, _)| owner), Some(1));
+    assert_eq!(unit_influence(Some(f.tree_addr)), None, "no class");
+    assert_eq!(unit_influence(None), None);
     let (new_id, reused) = crate::world::game_hooks::with_world_mut(|w| {
         let mut unit = w.units_mut().remove(old_id).unwrap().unit;
-        unit.rts.mPlayer = None;
+        unit.rts.player = None;
         w.units_mut().insert(unit, false)
     });
     f.soldier_id = new_id;
-    assert_eq!(handle, reused.raw_u64());
+    assert_eq!(handle, reused);
     assert_ne!(old_id, new_id);
     assert!(crate::world::game_hooks::with_world(|w| crate::cp::read_unit_in(w, old_id, |_, _| ())).is_none());
     assert_eq!(
         crate::world::game_hooks::with_world(|w| crate::cp::read_unit_in(w, handle, |_, u| u.unit_id())).flatten(),
         Some(new_id),
     );
-    assert_eq!(unit_influence(handle), None, "no longer owned");
+    assert_eq!(unit_influence(Some(handle)), None, "no longer owned");
 }
 
 #[test]
@@ -115,10 +115,10 @@ fn influence_changes_capture_the_source_or_destination_before_the_table_write() 
     let set = |value| {
         crate::world::game_hooks::with_world_mut(|world| {
             let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
-            unit.rts.mTileX = 1;
-            unit.rts.mTileY = 3;
-            let class = unit.unit.mUnitClass.unwrap();
-            world.class_mut(class).unwrap().fields.mInfluence = value;
+            unit.rts.tile_x = 1;
+            unit.rts.tile_y = 3;
+            let class = unit.unit.unit_class.unwrap();
+            world.class_mut(class).unwrap().fields.influence = value;
         })
     };
     let read = |change: InfluenceChange| {
@@ -129,7 +129,7 @@ fn influence_changes_capture_the_source_or_destination_before_the_table_write() 
     };
     let mut table = EeCpInfluence::new(18, 9, 2);
     set(17);
-    let handle = f.soldier_addr as u64;
+    let handle = f.soldier_addr;
     assert!(
         !crate::world::game_hooks::with_world_mut(|world| InfluenceChange::Place.apply_in(world, handle)),
         "no published influence table"
@@ -158,18 +158,18 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
     let mut world = crate::World::new();
     let id = PlayerId::new(5).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.mPlayerID = 5;
+    player.rts.player_id = 5;
     world.set_player(id, player);
     let mut observer = Box::new(Player::new());
-    observer.rts.mPlayerID = 1;
-    observer.saved.mEnemies[5] = 1;
+    observer.rts.player_id = 1;
+    observer.saved.enemies[5] = 1;
     world.set_player(PlayerId::new(1).unwrap(), observer);
     let class = ClassId::new(2);
     let mut row = UnitClass::new();
-    row.fields.mInfluence = 7;
+    row.fields.influence = 7;
     world.unit_classes_mut().insert(class, row);
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 18;
+    map.rts.size = 18;
     map.reserve_tiles(2);
     map.reset_grid(18 * 18);
     for x in [2, 11] {
@@ -179,13 +179,13 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
     map.init_unit_regions(6, 3);
     let map_handle = world.install_map(map);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.rts.mIsValid = true;
-    unit.rts.mPlayer = Some(id);
-    unit.unit.mUnitClass = Some(class);
-    unit.rts.mTile = Some(TilePos::new(2, 2));
-    unit.rts.mTileX = 2;
-    unit.rts.mTileY = 2;
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.is_valid = true;
+    unit.rts.player = Some(id);
+    unit.unit.unit_class = Some(class);
+    unit.rts.tile = Some(TilePos::new(2, 2));
+    unit.rts.tile_x = 2;
+    unit.rts.tile_y = 2;
     let (key, handle) = world.units_mut().insert(unit, false);
     let snapshot = |w: &mut crate::World| {
         EeCpInfluence::ensure_installed(w).unwrap();
@@ -197,7 +197,7 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
         values
     };
     assert_eq!(snapshot(&mut world), (0, 0));
-    world.units_mut().get_mut(key).unwrap().rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
+    world.units_mut().get_mut(key).unwrap().rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
     assert!(InfluenceChange::Place.apply_in(&mut world, handle));
     assert_eq!(snapshot(&mut world), (7, 0));
     let matches_placement =
@@ -207,8 +207,8 @@ fn standalone_rebuild_matches_movement_and_skips_unplaced_units() {
     assert!(!matches_placement(&world));
     assert!(InfluenceChange::Enter(11, 2).apply_in(&mut world, handle));
     let unit = world.units_mut().get_mut(key).unwrap();
-    unit.rts.mTileX = 11;
-    unit.rts.mTile = Some(TilePos::new(11, 2));
+    unit.rts.tile_x = 11;
+    unit.rts.tile = Some(TilePos::new(11, 2));
     assert_eq!(snapshot(&mut world), (0, 7));
     assert!(matches_placement(&world));
     world.map_mut().unwrap().init_unit_regions(6, 3);

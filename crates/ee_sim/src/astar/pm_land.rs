@@ -88,12 +88,12 @@ fn terrain(world: &World) -> Option<u64> {
     }
     let map = world.map()?;
     let cm = world.path_manager.as_ref()?.terrain.as_deref()?;
-    let size = map.rts.mSize;
+    let size = map.rts.size;
     if size <= 0 || (cm.width, cm.height) != (size as u32, size as u32) {
         return None;
     }
     let mut hash = Fnv::default();
-    for v in [size, map.rts.mL195608, map.rts.mL19560C, map.rts.mL195610, cm.checksum] {
+    for v in [size, map.rts.l195608, map.rts.l19560c, map.rts.l195610, cm.checksum] {
         hash.i32(v);
     }
     for x in 0..size {
@@ -124,42 +124,42 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
     }
     let key = world.units().id_of_handle(handle)?;
     let unit = world.units().get_live(key)?;
-    let class = unit.unit.mUnitClass?;
+    let class = unit.unit.unit_class?;
     let row = &world.class(class)?.fields;
-    if !unit.complex.mBoundedPathTiles.is_empty() {
+    if !unit.complex.bounded_path_tiles.is_empty() {
         return None;
     }
     let mut hash = Fnv::default();
     hash.u16(class.raw());
-    hash.u32(row.mUnitType);
-    hash.u32(row.mCategory as u32);
-    hash.f32(row.mInnerCollisionSphere);
-    hash.i32(unit.rts.mTileX);
-    hash.i32(unit.rts.mTileY);
-    hash.i32(unit.complex.mFormationRank);
+    hash.u32(row.unit_type);
+    hash.u32(row.category as u32);
+    hash.f32(row.inner_collision_sphere);
+    hash.i32(unit.rts.tile_x);
+    hash.i32(unit.rts.tile_y);
+    hash.i32(unit.complex.formation_rank);
     for i in 0..3 {
         hash.f32(unit.physical_model.location.m[i][3]);
     }
-    let stats = world.upgrade(unit.unit.mStats);
+    let stats = world.upgrade(unit.unit.stats);
     // Keep land fingerprints byte-compatible. Plain surface ships also
     // depend on the region grid, water state and epoch for blocker costs.
     // Submerged, air and mixed-domain walkers require different checks.
-    let machine = match row.mDomains {
+    let machine = match row.domains {
         Domains::LAND => 1,
         Domains::SEA
-            if row.mCategory == crate::unit_ids::EEUnitCategory::kUnitCategoryNaval
+            if row.category == crate::unit_ids::EEUnitCategory::kUnitCategoryNaval
                 && crate::units::cls_answers::can_move_on_terrain(row, stats.map(|s| &s.fields), 1) =>
         {
             let regions = world.map()?.unit_regions_ref()?;
             if regions.size() <= 0 {
                 return None;
             }
-            let owner = world.player(unit.rts.mPlayer?)?;
-            let epoch = owner.objects.mTechnologies.map_or(0, |tree| world.tech().tree_fields(tree).mCurrentEpoch);
-            hash.u8(row.mDomains.bits());
+            let owner = world.player(unit.rts.player?)?;
+            let epoch = owner.objects.technologies.map_or(0, |tree| world.tech().tree_fields(tree).current_epoch);
+            hash.u8(row.domains.bits());
             hash.i32(regions.size());
             hash.u32(regions.count().try_into().ok()?);
-            hash.i32(unit.complex.mWaterState);
+            hash.i32(unit.complex.water_state);
             hash.i32(epoch);
             2
         }
@@ -271,8 +271,8 @@ pub(crate) fn pending_walkers(world: &World) -> Result<BTreeSet<crate::ids::Save
         let unit = world.units().get(actor.key).ok_or(Error::Failed)?;
         if node.request.is_some()
             || node.graph_machine.is_some()
-            || unit.rts.mUnitID != node.unit
-            || unit.complex.mNumPathRequests == 0
+            || unit.rts.unit_id != node.unit
+            || unit.complex.num_path_requests == 0
             || unit.waypoints.is_none()
             || !walkers.insert(crate::ids::SavedUnitId::new(node.unit))
         {
@@ -306,11 +306,11 @@ pub(crate) fn capture(
         // binding to a land or sea machine. Other turn formats still need
         // every delivered route here, including those with no live search.
         let active = match pending {
-            Some(ids) => ids.contains(&crate::ids::SavedUnitId::new(unit.rts.mUnitID)),
-            None => unit.complex.mNumPathRequests != 0 || unit.waypoints.as_ref().is_some_and(|v| !v.is_empty()),
+            Some(ids) => ids.contains(&crate::ids::SavedUnitId::new(unit.rts.unit_id)),
+            None => unit.complex.num_path_requests != 0 || unit.waypoints.as_ref().is_some_and(|v| !v.is_empty()),
         };
         if active {
-            let id = unit.rts.mUnitID;
+            let id = unit.rts.unit_id;
             let walker = walker(world, id).ok_or(Error::Failed)?;
             if walker.key != key || roster.insert(id, walker).is_some() {
                 return Err(Error::Failed);
@@ -354,8 +354,8 @@ pub(crate) fn capture(
         let list = u.waypoints.as_deref().ok_or(Error::Failed)?;
         bytes.put(Item::U32(id));
         bytes.0.extend(walker.fingerprint.to_le_bytes());
-        bytes.put(Item::I32(u.complex.mNumPathRequests));
-        bytes.put(Item::Bool(u.complex.mIsPathDone));
+        bytes.put(Item::I32(u.complex.num_path_requests));
+        bytes.put(Item::Bool(u.complex.is_path_done));
         bytes.put(Item::U32(list.len() as u32));
         for i in 0..list.len() {
             let w = list.get(i).unwrap();
@@ -512,8 +512,8 @@ impl Prepared {
         }
         for route in self.routes.into_values() {
             let u = world.units_mut().get_mut(route.walker.key).unwrap();
-            u.complex.mNumPathRequests = route.count;
-            u.complex.mIsPathDone = route.done;
+            u.complex.num_path_requests = route.count;
+            u.complex.is_path_done = route.done;
             u.waypoints = Some(route.points);
         }
     }

@@ -81,13 +81,13 @@ fn the_condition_record_takes_the_stores_fields() {
         &mut i,
         2,
         UnitHandle::from_raw(0x100),
-        7,
+        EEUnitTriggerID::kTriggerNoMoreWaypoints,
         UnitHandle::from_raw(0x200),
         UnitHandle::from_raw(0x300),
     );
     let want = EeCombatConditionIn {
         kind: 2,
-        event: 7,
+        event: EEUnitTriggerID::kTriggerNoMoreWaypoints,
         unit_id: 41,
         goal_kind: 2,
         reload_timer: 1500,
@@ -129,9 +129,26 @@ fn the_condition_record_without_target_complex_class_or_players() {
     t.family = 9;
     w.combat_records.put_unit(t);
     let mut i = EeCombatConditionIn::default();
-    fill_condition(&w, &mut i, 1, UnitHandle::from_raw(0x110), 3, None, None);
-    assert_eq!(i, EeCombatConditionIn { kind: 1, event: 3, unit_id: 51, goal_kind: -1, ..Default::default() });
-    fill_condition(&w, &mut i, 1, UnitHandle::from_raw(0x110), 3, UnitHandle::from_raw(0x210), None);
+    fill_condition(&w, &mut i, 1, UnitHandle::from_raw(0x110), EEUnitTriggerID::kTriggerObstacleDetected, None, None);
+    assert_eq!(
+        i,
+        EeCombatConditionIn {
+            kind: 1,
+            event: EEUnitTriggerID::kTriggerObstacleDetected,
+            unit_id: 51,
+            goal_kind: -1,
+            ..Default::default()
+        }
+    );
+    fill_condition(
+        &w,
+        &mut i,
+        1,
+        UnitHandle::from_raw(0x110),
+        EEUnitTriggerID::kTriggerObstacleDetected,
+        UnitHandle::from_raw(0x210),
+        None,
+    );
     assert_eq!(i.has_target, 1);
     assert_eq!(i.target_id, 52);
     assert_eq!(i.target_complex, 0);
@@ -225,7 +242,15 @@ fn the_records_take_the_stats_tables_fields() {
     t.stats = StatsHandle::from_raw(0x7100);
     w.combat_records.put_unit(t);
     let mut i = EeCombatConditionIn::default();
-    fill_condition(&w, &mut i, 1, UnitHandle::from_raw(0x140), 3, UnitHandle::from_raw(0x240), None);
+    fill_condition(
+        &w,
+        &mut i,
+        1,
+        UnitHandle::from_raw(0x140),
+        EEUnitTriggerID::kTriggerObstacleDetected,
+        UnitHandle::from_raw(0x240),
+        None,
+    );
     assert_eq!((i.range, i.reload_time, i.fire_over_walls, i.flight_time_max), (7.25, 2400, 1, 900));
     // the `long`'s low 32 bits, as the C++'s cast
     assert_eq!((i.target_attack, i.target_max_hp), (3.0, 250));
@@ -238,7 +263,15 @@ fn the_records_take_the_stats_tables_fields() {
     // the target's own stats are the unit's here: max hit points 0x50
     t.stats = StatsHandle::from_raw(0x7000);
     w.combat_records.put_unit(t);
-    fill_condition(&w, &mut i, 1, UnitHandle::from_raw(0x140), 3, UnitHandle::from_raw(0x240), None);
+    fill_condition(
+        &w,
+        &mut i,
+        1,
+        UnitHandle::from_raw(0x140),
+        EEUnitTriggerID::kTriggerObstacleDetected,
+        UnitHandle::from_raw(0x240),
+        None,
+    );
     assert_eq!(i.target_max_hp, 0x50);
 }
 
@@ -251,7 +284,15 @@ fn no_stats_object_leaves_the_stats_fields_zero() {
     w.combat_records.put_unit(u);
     w.combat_records.put_unit(complex(UnitHandle::from_raw(0x250), 92, None));
     let mut i = EeCombatConditionIn::default();
-    fill_condition(&w, &mut i, 1, UnitHandle::from_raw(0x150), 3, UnitHandle::from_raw(0x250), None);
+    fill_condition(
+        &w,
+        &mut i,
+        1,
+        UnitHandle::from_raw(0x150),
+        EEUnitTriggerID::kTriggerObstacleDetected,
+        UnitHandle::from_raw(0x250),
+        None,
+    );
     assert_eq!((i.range, i.reload_time, i.fire_over_walls, i.flight_time_max), (0.0, 0, 0, 0));
     assert_eq!((i.target_attack, i.target_max_hp), (0.0, 0));
     let mut h = EeCombatHealWorkIn::default();
@@ -270,70 +311,70 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     let p1 = PlayerId::new(1).unwrap();
     let p2 = PlayerId::new(2).unwrap();
     let mut pl1 = Box::new(Player::new());
-    pl1.rts.mPlayerID = 1;
-    pl1.saved.mEnemies[2] = 1;
+    pl1.rts.player_id = 1;
+    pl1.saved.enemies[2] = 1;
     w.set_player(p1, pl1);
     let mut pl2 = Box::new(Player::new());
-    pl2.rts.mPlayerID = 2;
+    pl2.rts.player_id = 2;
     w.set_player(p2, pl2);
     let p1_handle = w.player_key(p1);
     let p2_handle = w.player_key(p2);
 
     let cid = ClassId::new(1);
     let mut cls = UnitClass::new();
-    cls.fields.mCategory = EEUnitCategory::kUnitCategoryHelicopter;
-    cls.fields.mUnitType = 0x2e6; // crusader
-    cls.fields.mDomains = Domains::AIR | Domains::LAND;
-    cls.fields.mIsLandBuildingClass = true;
-    cls.fields.mFamily = 11;
-    cls.fields.mCloakRadius = 4;
-    cls.fields.mIsWall = true;
-    cls.fields.mIsMelee = true;
-    cls.fields.mHealThreshold = 0.5;
+    cls.fields.category = EEUnitCategory::kUnitCategoryHelicopter;
+    cls.fields.unit_type = 0x2e6; // crusader
+    cls.fields.domains = Domains::AIR | Domains::LAND;
+    cls.fields.is_land_building_class = true;
+    cls.fields.family = 11;
+    cls.fields.cloak_radius = 4;
+    cls.fields.is_wall = true;
+    cls.fields.is_melee = true;
+    cls.fields.heal_threshold = 0.5;
     w.unit_classes_mut().insert(cid, cls);
 
     let mut upg = UnitClassUpgrade::new(Some(cid));
-    upg.fields.mRange = 8.5;
-    upg.fields.mAttack = 14.0;
-    upg.fields.mReloadTime = 1200;
-    upg.fields.mMaxHitPoints = 300;
-    upg.fields.mHealingPoints = 9;
-    upg.fields.mCanFireOverWalls = true;
+    upg.fields.range = 8.5;
+    upg.fields.attack = 14.0;
+    upg.fields.reload_time = 1200;
+    upg.fields.max_hit_points = 300;
+    upg.fields.healing_points = 9;
+    upg.fields.can_fire_over_walls = true;
     let stats_handle = w.register_upgrade(upg);
 
     let gid = w.goals_mut().alloc(2, true, 55);
 
     let mut unit1 = Box::new(Unit::new(true));
-    unit1.rts.mUnitID = 101;
-    unit1.rts.mPlayer = Some(p1);
-    unit1.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit1.rts.mTileX = 15;
-    unit1.rts.mTileY = 25;
-    unit1.unit.mHitPoints = 180;
-    unit1.unit.mUnitClass = Some(cid);
-    unit1.unit.mStats = Some(stats_handle);
-    unit1.complex.mIsBuilt = true;
-    unit1.complex.mIsCloakable = true;
-    unit1.complex.mIsCloaked = true;
-    unit1.complex.mGoalState = Some(gid);
-    unit1.complex.mReloadTimer = 450;
+    unit1.rts.unit_id = 101;
+    unit1.rts.player = Some(p1);
+    unit1.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit1.rts.tile_x = 15;
+    unit1.rts.tile_y = 25;
+    unit1.unit.hit_points = 180;
+    unit1.unit.unit_class = Some(cid);
+    unit1.unit.stats = Some(stats_handle);
+    unit1.complex.is_built = true;
+    unit1.complex.is_cloakable = true;
+    unit1.complex.is_cloaked = true;
+    unit1.complex.goal_state = Some(gid);
+    unit1.complex.reload_timer = 450;
     unit1.physical_model.location.m[0][3] = 3.25;
     unit1.physical_model.location.m[1][3] = -1.5;
     unit1.physical_model.location.m[2][3] = 0.75;
     let (uid1, u1_handle) = w.units_mut().insert(unit1, false);
-    w.units_mut().get_mut(uid1).unwrap().unit.mComplexUnit = Some(uid1);
+    w.units_mut().get_mut(uid1).unwrap().unit.complex_unit = Some(uid1);
 
     let mut unit2 = Box::new(Unit::new(true));
-    unit2.rts.mUnitID = 202;
-    unit2.rts.mPlayer = Some(p2);
-    unit2.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit2.rts.mTileX = 16;
-    unit2.rts.mTileY = 26;
-    unit2.unit.mHitPoints = 90;
-    unit2.unit.mUnitClass = Some(cid);
-    unit2.unit.mStats = Some(stats_handle);
+    unit2.rts.unit_id = 202;
+    unit2.rts.player = Some(p2);
+    unit2.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit2.rts.tile_x = 16;
+    unit2.rts.tile_y = 26;
+    unit2.unit.hit_points = 90;
+    unit2.unit.unit_class = Some(cid);
+    unit2.unit.stats = Some(stats_handle);
     let (uid2, u2_handle) = w.units_mut().insert(unit2, false);
-    w.units_mut().get_mut(uid2).unwrap().unit.mComplexUnit = Some(uid2);
+    w.units_mut().get_mut(uid2).unwrap().unit.complex_unit = Some(uid2);
 
     let r1 = unit_of_in(&w, Some(u1_handle)).expect("u1 record");
     assert_eq!((r1.id, r1.player, r1.goal_kind, r1.crusader), (101, p1_handle, 2, 1));
@@ -348,12 +389,20 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     assert_eq!(unit_stats_in(&w, Some(u1_handle)).unwrap().max_hit_points, 300);
 
     let mut cond = EeCombatConditionIn::default();
-    fill_condition(&w, &mut cond, 2, Some(u1_handle), 4, Some(u2_handle), Some(u2_handle));
+    fill_condition(
+        &w,
+        &mut cond,
+        2,
+        Some(u1_handle),
+        EEUnitTriggerID::kTriggerNoMoreWaypoints,
+        Some(u2_handle),
+        Some(u2_handle),
+    );
     assert_eq!((cond.unit_id, cond.target_id, cond.target_enemy, cond.target_enemy_of), (101, 202, 1, 0));
     assert_eq!((cond.range, cond.target_max_hp, cond.crusader), (8.5, 300, 1));
 
     // A snapshot must see a subsequent upgrade, and a removed upgrade must not be dereferenced.
-    w.upgrade_mut(stats_handle).unwrap().fields.mMaxHitPoints = 400;
+    w.upgrade_mut(stats_handle).unwrap().fields.max_hit_points = 400;
     assert_eq!(unit_stats_in(&w, Some(u1_handle)).unwrap().max_hit_points, 400);
     let live_unit = crate::world::UnitView::from_world_handle(&w, u1_handle).unwrap();
     assert_eq!(crate::combat::world_views::stats_in(&w, &live_unit).unwrap().max_hit_points(), 400);

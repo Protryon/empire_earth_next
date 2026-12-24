@@ -2,7 +2,7 @@
 //! indices in order. The victory condition each C++ `EETeam` holds keeps only its team's address, so the C++ mirror
 //! (`EEWorld::mTeams`, which the AI thread and the server read) is rebuilt from these lists after every change.
 //!
-//! The stances are read through `enemy(a, b)`: player `a`'s `mEnemies[b]` is not 0 (indices and player ids are
+//! The stances are read through `enemy(a, b)`: player `a`'s `enemies[b]` is not 0 (indices and player ids are
 //! the world's own: `GetPlayerID()` of player i is i).
 //!
 //! Determinism: vectors in the C++'s order; nothing hashes or sorts.
@@ -35,7 +35,7 @@ pub fn without(team: &[u32], player: u32) -> Vec<u32> {
 
 /// `EEWorld::AddTeam`: the team, after merging in every existing team none of whose players is at war with one of
 /// its players either way (the existing teams that merge leave their places), pushed at the end. `present(i)`:
-/// `mPlayers[i]` is not NULL.
+/// `players[i]` is not NULL.
 pub fn add_team(teams: &mut Teams, players: &[u32], present: &dyn Fn(u32) -> bool, enemy: &dyn Fn(u32, u32) -> bool) {
     let mut team = players.to_vec();
     let mut i = 0;
@@ -124,7 +124,7 @@ pub fn remove_player(teams: &mut Teams, player: u32, present: &dyn Fn(u32) -> bo
 }
 
 /// `EEWorld::RebuildTeams`' teams: one team per playing (not observing) player from 1, then an alliance for each
-/// pair of playing players allied one way (`i < j`, `mPlayers[i]`'s stance toward j), in order.
+/// pair of playing players allied one way (`i < j`, `players[i]`'s stance toward j), in order.
 pub fn rebuild(count: u32, observer: &dyn Fn(u32) -> bool, enemy: &dyn Fn(u32, u32) -> bool) -> Teams {
     let mut teams: Teams = (1..count).filter(|&i| !observer(i)).map(|i| vec![i]).collect();
     for i in 1..count {

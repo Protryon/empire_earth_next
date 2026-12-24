@@ -2,7 +2,7 @@
 //! of others, and units drawn as others.
 //!
 //! The traits follow from the purchased upgrades: they say which premade civilization the player has, and that one's
-//! tags say which traits. Only the replacements that were made are state (`EeGameCivFields::mReplacedUnits`), since
+//! tags say which traits. Only the replacements that were made are state (`EeGameCivFields::replaced_units`), since
 //! the player's technologies and units have changed with them. The changes to buttons, models and units go through the
 //! event engine, as the game's own technologies make them.
 //!
@@ -33,7 +33,7 @@ pub(crate) struct Drawn {
 
 /// The tags of a player: its premade civilization's, then what mods' handlers gave it.
 pub(crate) fn tags_of(mods: &CivilizationMods, player: &Player, given: Option<&Given>) -> Vec<String> {
-    let premade = mods.premade_of(player.civilization.mPurchasedUpgrades.as_slice());
+    let premade = mods.premade_of(player.civilization.purchased_upgrades.as_slice());
     let own = premade.map_or_else(Vec::new, |file| mods.tags_of(file));
     own.into_iter().chain(given.into_iter().flat_map(|g| &g.tags).cloned()).collect()
 }
@@ -46,7 +46,7 @@ pub(crate) fn traits_of<'a>(mods: &'a CivilizationMods, player: &Player, given: 
     }
     let tags = tags_of(mods, player, given);
     let bought = |level: i32| {
-        let mut upgrades = player.civilization.mPurchasedUpgrades.as_slice().iter();
+        let mut upgrades = player.civilization.purchased_upgrades.as_slice().iter();
         upgrades.any(|upgrade| (upgrade & LEVEL_MASK) as i32 == level)
     };
     let has = |t: &&Trait| {
@@ -59,7 +59,7 @@ pub(crate) fn traits_of<'a>(mods: &'a CivilizationMods, player: &Player, given: 
 
 /// The replacements that the player's traits and gifts ask for and that are not made: of each unit the first.
 fn wanted(mods: &CivilizationMods, player: &Player, given: Option<&Given>) -> Vec<ReplacedUnit> {
-    let done = &player.civilization.mReplacedUnits;
+    let done = &player.civilization.replaced_units;
     let of_traits = traits_of(mods, player, given).into_iter().flat_map(|t| &t.replacements);
     let of_traits = of_traits.map(|r| ReplacedUnit { old: r.old, new: r.new });
     let mut out: Vec<ReplacedUnit> = Vec::new();
@@ -98,14 +98,14 @@ impl crate::World {
 
     /// The units the player has in the place of others, in the order they were replaced.
     pub(crate) fn replaced_units(&self, player: impl crate::ids::PlayerKey) -> &[ReplacedUnit] {
-        self.player_by_handle(player).map_or(&[], |p| &p.civilization.mReplacedUnits)
+        self.player_by_handle(player).map_or(&[], |p| &p.civilization.replaced_units)
     }
 
     /// The technology that makes a unit class for a player: that of the unit it stands in for, else its own.
     pub fn technology_of(&self, player: Option<&Player>, class: &UnitClass) -> i32 {
-        let unit_type = class.fields.mUnitType as i32;
-        let made = player.and_then(|p| p.civilization.mReplacedUnits.iter().find(|r| r.new == unit_type));
-        made.and_then(|r| class_at(self, r.old)).unwrap_or(class).fields.mTechnology
+        let unit_type = class.fields.unit_type as i32;
+        let made = player.and_then(|p| p.civilization.replaced_units.iter().find(|r| r.new == unit_type));
+        made.and_then(|r| class_at(self, r.old)).unwrap_or(class).fields.technology
     }
 
     /// The classes a player's `tree` can make now with the node that makes each, by class. A class's node is the one
@@ -118,16 +118,16 @@ impl crate::World {
             let nodes = store.lists(epoch).into_iter().flat_map(|lists| lists.nodes.values());
             for &node in std::iter::once(&epoch).chain(nodes) {
                 // most nodes fail on their own flag, before their data is read
-                if !store.node(node).is_some_and(|n| n.fields.mIsAvailable) {
+                if !store.node(node).is_some_and(|n| n.fields.is_available) {
                     continue;
                 }
-                let Some(data) = store.node_data(node).map(|d| &d.fields).filter(|d| d.mMakesUnit) else { continue };
+                let Some(data) = store.node_data(node).map(|d| &d.fields).filter(|d| d.makes_unit) else { continue };
                 if !self.tech_available(node) || store.is_obsolete(node) {
                     continue;
                 }
-                let technology = class_at(self, data.mUnitClass).map(|c| self.technology_of(Some(player), c));
+                let technology = class_at(self, data.unit_class).map(|c| self.technology_of(Some(player), c));
                 if technology.is_some_and(|technology| store.tree_get(tree, technology) == Some(node)) {
-                    units.push((data.mUnitClass, node));
+                    units.push((data.unit_class, node));
                 }
             }
         }
@@ -142,11 +142,11 @@ impl crate::World {
         if looks.is_empty() {
             return None;
         }
-        let own = class_at(self, unit_type)?.fields.mScale;
+        let own = class_at(self, unit_type)?.fields.scale;
         let (model, scale) = match looks.into_iter().find(|l| l.epochs.contains(&epoch)).map(|l| l.model) {
             Some(LookModel::Unit(other)) => {
                 let class = class_at(self, other)?;
-                (class.links.mModel, class.fields.mScale)
+                (class.links.model, class.fields.scale)
             }
             Some(LookModel::Graphic(row)) => (GraphicObjectHandle::from_media_index(&self.data, row as u32), own),
             None => (None, own),
@@ -157,7 +157,7 @@ impl crate::World {
     /// The button that the player's traits give the technology that makes a unit type, in an epoch.
     pub(crate) fn shown_button(&self, player: &Player, unit_type: i32, epoch: i32) -> Option<i32> {
         let mods = &self.data.civilizations;
-        if let Some(made) = player.civilization.mReplacedUnits.iter().find(|r| r.new == unit_type) {
+        if let Some(made) = player.civilization.replaced_units.iter().find(|r| r.new == unit_type) {
             return declared(mods, *made)?.button;
         }
         looks_of(mods, player, self.given_to(player), unit_type).into_iter().find(|l| l.epochs.contains(&epoch))?.button
@@ -172,31 +172,31 @@ impl crate::World {
     }
 
     fn make_instead(&mut self, tree: TechTreeId, made: ReplacedUnit) -> Option<()> {
-        let (maker, own) = (class_at(self, made.old)?.fields.mTechnology, class_at(self, made.new)?.fields.mTechnology);
+        let (maker, own) = (class_at(self, made.old)?.fields.technology, class_at(self, made.new)?.fields.technology);
         let upgrade_name = declared(&self.data.civilizations, made).and_then(|r| r.upgrade_name);
         let node = self.tech().tree_get(tree, maker)?;
         let data = self.tech().node_data(node)?;
-        if !data.fields.mMakesUnit || data.fields.mUnitClass != made.old {
+        if !data.fields.makes_unit || data.fields.unit_class != made.old {
             return None;
         }
         let own = self.tech().tree_get(tree, own).filter(|&own| own != node);
         let price = own.and_then(|own| self.tech().node_data(own)).cloned();
         let store = self.tech_mut();
         let data = store.own_data(node);
-        data.fields.mUnitClass = made.new;
+        data.fields.unit_class = made.new;
         if let Some(TechNodeData { fields, classes, .. }) = price {
-            data.fields.mCosts = fields.mCosts;
-            data.fields.mCostResource = fields.mCostResource;
-            data.fields.mBuildTime = fields.mBuildTime;
-            data.fields.mNameID = fields.mNameID;
+            data.fields.costs = fields.costs;
+            data.fields.cost_resource = fields.cost_resource;
+            data.fields.build_time = fields.build_time;
+            data.fields.name_id = fields.name_id;
             data.classes.costs = classes.costs;
         }
         if let Some(own) = own {
-            store.fields_mut(own).mScenEditorObsoleted = true;
+            store.fields_mut(own).scen_editor_obsoleted = true;
         }
         if let Some(name) = upgrade_name {
             for upgrade in store.upgrades_into(tree, made.old) {
-                store.own_data(upgrade).fields.mNameID = name;
+                store.own_data(upgrade).fields.name_id = name;
             }
         }
         Some(())
@@ -207,12 +207,12 @@ impl TechStore {
     /// The technologies whose research turns units into this type and into nothing else.
     fn upgrades_into(&self, tree: TechTreeId, unit_type: i32) -> Vec<TechNodeId> {
         let is_upgrade = |node: &TechNodeId| {
-            let event = self.node_data(*node).map_or(0, |data| data.fields.mResearchedEvent);
+            let event = self.node_data(*node).map_or(0, |data| data.fields.researched_event);
             let Some(row) = self.events.event_by_id(event).filter(|_| event > 0) else { return false };
             let effects = row.effects.iter().filter_map(|&i| self.events.effect_by_index(i as u32));
             let mut into = effects
                 .filter(|e| e.kind() == Some(EETechEffectKind::kTechEffectConvertUnits))
-                .map(|e| e.mNewUnitClass)
+                .map(|e| e.new_unit_class)
                 .peekable();
             into.peek().is_some() && into.all(|new| new == unit_type)
         };
@@ -233,16 +233,16 @@ mod live {
     /// An effect that names nothing.
     fn effect() -> EeScenarioEvEffect {
         EeScenarioEvEffect {
-            mUnitClass: -1,
-            mNewUnitClass: -1,
-            mUnitSet: -1,
-            mMediaIndex: -1,
-            mTechnology: -1,
-            mAttribute: -1,
-            mSoundID: -1,
-            mButton: -1,
-            mAreaEffect: -1,
-            mRunOnLoad: 1,
+            unit_class: -1,
+            new_unit_class: -1,
+            unit_set: -1,
+            media_index: -1,
+            technology: -1,
+            attribute: -1,
+            sound_id: -1,
+            button: -1,
+            area_effect: -1,
+            run_on_load: 1,
             ..Default::default()
         }
     }
@@ -254,23 +254,19 @@ mod live {
         let Some(button) = world.shown_button(p, unit_type, epoch) else { return };
         let shown = active_tree(world, player)
             .and_then(|tree| world.tech().tree_get(tree, technology))
-            .and_then(|node| world.tech().fields(node).mButton);
+            .and_then(|node| world.tech().fields(node).button);
         if shown.is_some() && shown != ButtonHandle::from_index(&world.data, button) {
-            let e = EeScenarioEvEffect {
-                mTechnology: technology,
-                mButton: button,
-                mKind: EETechEffectKind::kTechEffectButton as i32,
-                ..effect()
-            };
+            let e =
+                EeScenarioEvEffect { technology, button, kind: EETechEffectKind::kTechEffectButton as i32, ..effect() };
             run_trait_effect(owner, player, e, epoch, world);
         }
     }
 
     fn epoch_of(world: &World, player: PlayerHandle) -> Option<i32> {
-        Some(world.tech().tree_fields(active_tree(world, player)?).mCurrentEpoch)
+        Some(world.tech().tree_fields(active_tree(world, player)?).current_epoch)
     }
 
-    /// The technology and its button, for a replacement that the player has (in `mReplacedUnits`) or has got now.
+    /// The technology and its button, for a replacement that the player has (in `replaced_units`) or has got now.
     fn replace(owner: &dyn GameWorld, player: PlayerHandle, made: ReplacedUnit, world: &mut World) -> bool {
         let Some((tree, epoch)) = active_tree(world, player).zip(epoch_of(world, player)) else {
             return false;
@@ -285,9 +281,9 @@ mod live {
     /// The player's units of the old type become units of the new one.
     pub(crate) fn convert_units(owner: &dyn GameWorld, player: PlayerHandle, units: ReplacedUnit, world: &mut World) {
         let e = EeScenarioEvEffect {
-            mUnitClass: units.old,
-            mNewUnitClass: units.new,
-            mKind: EETechEffectKind::kTechEffectConvertUnits as i32,
+            unit_class: units.old,
+            new_unit_class: units.new,
+            kind: EETechEffectKind::kTechEffectConvertUnits as i32,
             ..effect()
         };
         run_trait_effect(owner, player, e, 0, world);
@@ -305,7 +301,7 @@ mod live {
                 continue;
             }
             if let Some(p) = world.player_by_handle_mut(player) {
-                p.civilization.mReplacedUnits.push(made);
+                p.civilization.replaced_units.push(made);
             }
             let has = replace(owner, player, made, world);
             let why = if has { "" } else { " (no technology of the player makes it)" };

@@ -226,16 +226,16 @@ fn player_decisions<'a>(w: &'a crate::World, world: WorldView<'a>) -> Vec<Player
     for p in 1..world.num_players() as usize {
         let Some(player) = world.player_in(w, p) else { continue };
         let saved = &player.player().saved;
-        let trade: [i64; 5] = saved.mResourceTrade.map(|v| v as i64);
-        let caps: [i64; 7] = saved.mResourceCaps.map(|v| v as i64);
+        let trade: [i64; 5] = saved.resource_trade.map(|v| v as i64);
+        let caps: [i64; 7] = saved.resource_caps.map(|v| v as i64);
         let mut units = Vec::new();
         for u in player.units_in(w) {
             let Some(c) = u.complex_unit_in(w) else { continue };
-            let stats_h = c.unit_fields().mStats;
+            let stats_h = c.unit_fields().stats;
             let (Some(stats), Some(class)) = (StatsView::from_world_handle(w, stats_h), c.class_in(w)) else {
                 continue;
             };
-            let can = class.unit_class().fields.mCanDisband;
+            let can = class.unit_class().fields.can_disband;
             units.push((c.hit_points(), stats.max_hit_points(), can as u8));
         }
         players.push(PlayerDecisions { index: p as u32, trade, caps, units });

@@ -32,16 +32,16 @@ enum Focus {
 }
 
 fn read_focus(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> Option<Focus> {
-    let Some(complex) = unit.unit.mComplexUnit.and_then(|id| world.units().get(id)) else {
-        return Some(Focus::Tile(unit.rts.mTileX, unit.rts.mTileY));
+    let Some(complex) = unit.unit.complex_unit.and_then(|id| world.units().get(id)) else {
+        return Some(Focus::Tile(unit.rts.tile_x, unit.rts.tile_y));
     };
     let pm = &complex.physical_model;
-    let stats = world.upgrade(unit.unit.mStats)?;
+    let stats = world.upgrade(unit.unit.stats)?;
     Some(Focus::Model {
         model: pm.model.and_then(|id| world.graphics().models().info(id).cloned()),
         volumes: pm.built_volumes(),
         scale: pm.scale,
-        focus: stats.fields.mCameraFocus,
+        focus: stats.fields.camera_focus,
         location: pm.location,
     })
 }
@@ -89,19 +89,19 @@ fn set_world_camera(
     view: &ee_base::math::types::GeTransformation,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    if let Some(mid) = sim_world.world_record.mScenarioManager {
-        if sim_world.scenario().manager(mid).map(|mgr| mgr.fields.mIsMovingCamera).unwrap_or(false) {
+    if let Some(mid) = sim_world.world_record.scenario_manager {
+        if sim_world.scenario().manager(mid).map(|mgr| mgr.fields.is_moving_camera).unwrap_or(false) {
             return false;
         }
     }
     let direction = view.apply_vector(ee_base::math::types::GeVector { x: 0.0, y: 1.0, z: 0.0 });
     let yaw = ee_base::math::um::um_arctan2(-direction.x, direction.y);
     let pitch = ee_base::math::um::um_arccos(-direction.z) - 1.570_796_4_f32;
-    sim_world.rts_record.mTransformation = *view;
-    sim_world.rts_record.mLine.start = Ge3DPoint::new(view.x(), view.y(), view.z());
-    sim_world.rts_record.mLine.direction = direction;
-    sim_world.rts_record.mCameraYaw = yaw;
-    sim_world.rts_record.mCameraPitch = pitch;
+    sim_world.rts_record.transformation = *view;
+    sim_world.rts_record.line.start = Ge3DPoint::new(view.x(), view.y(), view.z());
+    sim_world.rts_record.line.direction = direction;
+    sim_world.rts_record.camera_yaw = yaw;
+    sim_world.rts_record.camera_pitch = pitch;
     true
 }
 

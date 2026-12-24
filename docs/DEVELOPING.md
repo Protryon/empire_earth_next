@@ -47,11 +47,12 @@ python -I tools/build_game.py --no-pgo         # without a profile
 
 **Profile-guided builds (Windows).** `--pgo` builds a simulator that counts what runs, plays eight seeded games with it
 (`tools/pgo.py`, `TRAINING`) and lets the compiler use the counts. The recording stays in the main checkout's
-`build/pgo`, shared by its worktrees, and every later release or `--test-profile` build uses the last one; the build
-prints which. Without a recording, or without an LLVM of rustc's major version, it prints the reason and builds plainly.
+`build/pgo`, shared by its worktrees, and a later release or `--test-profile` build uses the last one while the
+simulation's code is unchanged; the build prints which. Otherwise, and without an LLVM of rustc's major version, it prints
+the reason and builds plainly.
 
-- An old recording is safe: a function changed since then is built as without a profile, so the gain shrinks slowly.
-  Record again after large changes to the simulation.
+- A recording is used only while the simulation's code is the one it was recorded from. An old one is no use: rustc did
+  not finish the simulation with one a day of large changes old, and with a way around that nothing was left of the gain.
 - To compare the speed of two versions of the code, build both with `--no-pgo`: the changed functions of the newer one
   would have no counts, and it would look slower than it is.
 - The Windows release package (`.github/workflows/release.yml`) records its own profile. The Linux and macOS packages
@@ -295,7 +296,8 @@ The training games draw nothing. With the whole profile a drawn frame took 7.5% 
 **The scripted scenario editor gate**: `python -I tools/sim_editor.py` opens the scenario editor in EE-SIM, runs
 `tools/sim_editor/script.txt` (the editor's actions: maps, terrain, elevation, units, walls, gates, a quick save) and
 compares the world's digests with `tools/sim_editor/expected.txt` (`--update` rewrites it; the commands:
-`crates/ee_game/src/sim_driver/sed_steps.rs`). The harness's editor tour (`tools/harness/fixture_game.py --exercise editor`) opens it in the real game too.
+`crates/ee_game/src/sim_driver/sed_steps.rs`). The harness's editor tour (`tools/harness/fixture_game.py --exercise editor`) opens it in the real game too,
+and there quick saves areas and triggers, changes them and quick loads them back.
 
 **Several games a process.** `EE-SIM.exe --games FILE` (or `-`: stdin) plays one game a line, one after the other, in
 one process: the start-up is paid once, each game is left as a player leaves it (CancelGame, the post-game summary)

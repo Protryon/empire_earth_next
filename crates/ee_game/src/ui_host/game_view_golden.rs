@@ -40,7 +40,7 @@ struct Recorded {
     saved_main_form: bool,
     max_zoom: f32,
     hidden_mode: i32,
-    /// The loaded header's `mNumPlayers` (0 without one).
+    /// The loaded header's `num_players` (0 without one).
     header_players: u32,
     // 2: the session
     is_server: bool,
@@ -69,7 +69,7 @@ struct Recorded {
     speed_step: f32,
     speed_low: f32,
     speed_high: f32,
-    /// The manager's main game form's `mHotKeyMode` (0 without the form).
+    /// The manager's main game form's `hot_key_mode` (0 without the form).
     hot_key_mode: u32,
     // 4: a player
     present: bool,
@@ -239,13 +239,13 @@ impl Sample {
         let mut rts = ee_sim::records::EeRtsWorldFields::default();
         let mut fields = ee_sim::records::EeWorldFields::default();
         if let Some(v) = self.values.get(&3) {
-            fields.mCurrentPlayer = v.current;
-            fields.mUserPaused = v.user_paused;
-            fields.mTeamsLocked = v.teams_locked;
-            fields.mCheatsEnabled = v.cheats;
-            rts.mNumPlayers = v.players;
-            rts.mGameSpeed = v.game_speed;
-            if let Some(slot) = usize::try_from(v.current).ok().and_then(|i| rts.mPlayers.get_mut(i)) {
+            fields.current_player = v.current;
+            fields.user_paused = v.user_paused;
+            fields.teams_locked = v.teams_locked;
+            fields.cheats_enabled = v.cheats;
+            rts.num_players = v.players;
+            rts.game_speed = v.game_speed;
+            if let Some(slot) = usize::try_from(v.current).ok().and_then(|i| rts.players.get_mut(i)) {
                 *slot = ee_sim::ids::PlayerHandle::from_raw(v.has_player.into());
             }
         }

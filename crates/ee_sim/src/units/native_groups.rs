@@ -51,8 +51,8 @@ fn install(
     hotkeys: &[NativeGroup; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
 ) -> Result<(), &'static str> {
     let player = world.player(seat).ok_or("missing native selection player")?;
-    let active = player.objects.mActiveGroup.ok_or("missing native player group")?;
-    let keys = player.objects.mGroups;
+    let active = player.objects.active_group.ok_or("missing native player group")?;
+    let keys = player.objects.groups;
     let remembered = match selected_slot {
         None => HotKeyLink::None,
         Some(i) => {
@@ -87,13 +87,13 @@ fn install(
                 .player_key(owner)
                 .and_then(|owner| player_unit_in(world, owner, id.raw()))
                 .ok_or("missing native group member")?;
-            if unit.rts.mPlayer != Some(owner) || world.units().get_by_saved(id).and_then(|u| u.key()) != unit.key() {
+            if unit.rts.player != Some(owner) || world.units().get_by_saved(id).and_then(|u| u.key()) != unit.key() {
                 return Err("mismatched native group owner");
             }
-            // The live loader follows mComplexUnit and skips an absent link.
-            let Some(key) = unit.unit.mComplexUnit else { continue };
+            // The live loader follows complex_unit and skips an absent link.
+            let Some(key) = unit.unit.complex_unit else { continue };
             let target = world.units().get(key).ok_or("missing native complex member")?;
-            if !target.is_complex_alloc() || target.rts.mPlayer != Some(owner) {
+            if !target.is_complex_alloc() || target.rts.player != Some(owner) {
                 return Err("invalid native complex member");
             }
             if kind == GroupKind::Selected && !selected.insert(key) {
@@ -104,12 +104,12 @@ fn install(
             if kind == GroupKind::Saved {
                 // Load still holds a fraction until the later FinishLoad.
                 let mut fields = target.unit;
-                let stats = world.upgrade(fields.mStats).ok_or("missing native group stats")?;
-                if !f32::from_bits(fields.mHitPoints as u32).is_finite() {
+                let stats = world.upgrade(fields.stats).ok_or("missing native group stats")?;
+                if !f32::from_bits(fields.hit_points as u32).is_finite() {
                     return Err("invalid native member health");
                 }
-                finish_hit_points(&mut fields, stats.fields.mMaxHitPoints);
-                member.hit_points = i64::from(fields.mHitPoints);
+                finish_hit_points(&mut fields, stats.fields.max_hit_points);
+                member.hit_points = i64::from(fields.hit_points);
             }
             match MemberSource::Unit(unit_handle).prepare_resolved(world, world, handle, unit_handle, member) {
                 Ok(add) => {
@@ -160,16 +160,16 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         let class = ClassId::new(2);
         let mut stats = UnitClassUpgrade::new(Some(class));
-        stats.fields.mMaxHitPoints = 50;
-        unit.unit.mStats = Some(world.register_upgrade(stats));
-        unit.rts.mUnitID = id.raw();
-        unit.rts.mIsValid = true;
-        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mPlayer = Some(seat);
-        unit.unit.mUnitClass = Some(class);
-        unit.unit.mHitPoints = hp.to_bits() as i32;
+        stats.fields.max_hit_points = 50;
+        unit.unit.stats = Some(world.register_upgrade(stats));
+        unit.rts.unit_id = id.raw();
+        unit.rts.is_valid = true;
+        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.player = Some(seat);
+        unit.unit.unit_class = Some(class);
+        unit.unit.hit_points = hp.to_bits() as i32;
         let (key, handle) = world.units_mut().insert(unit, false);
-        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
         world.units_mut().register_saved_id(id, key);
         let bucket = &mut world.player_mut(seat).unwrap().buckets[number as usize];
         bucket.first = Some(handle);
@@ -186,7 +186,7 @@ mod tests {
         world.set_player(seat, Box::new(Player::new()));
         world.initialize_player_groups(seat);
         let [a, b] = [1, 2].map(|number| register(&mut world, seat, number, 1.));
-        let [first, second] = [a, b].map(|id| world.units().get_by_saved(id).unwrap().as_handle());
+        let [first, second] = [a, b].map(|id| world.units().get_by_saved(id).unwrap().key().unwrap());
         let mut path = go::SavedRequest { key: 17, ..Default::default() };
         path.request.r.id = 42;
         path.request.r.done = false;
@@ -201,8 +201,8 @@ mod tests {
         let player = world.player_key(seat).unwrap();
         let running = world.player_groups(player, go::GroupList::Running)[0];
         let pending = world.player_groups(player, go::GroupList::Pending)[0];
-        assert_eq!(world.groups().get(running).unwrap().units, crate::ids::UnitHandle::known([second, first]));
-        assert_eq!(world.groups().get(pending).unwrap().units, crate::ids::UnitHandle::known([first]));
+        assert_eq!(world.groups().get(running).unwrap().units, [second, first]);
+        assert_eq!(world.groups().get(pending).unwrap().units, [first]);
         assert_eq!(world.snapshot(first).active_group, Some(pending));
         assert_eq!(world.snapshot(second).active_group, Some(running));
         use crate::astar::request;
@@ -217,8 +217,8 @@ mod tests {
         let seat = PlayerId::new(1).unwrap();
         let other = PlayerId::new(2).unwrap();
         let mut class = UnitClass::new();
-        class.fields.mUnitType = 2;
-        class.fields.mKindFlags = UnitKinds::PRIEST;
+        class.fields.unit_type = 2;
+        class.fields.kind_flags = UnitKinds::PRIEST;
         world.unit_classes_mut().insert(ClassId::new(2), class);
         for owner in [seat, other] {
             world.set_player(owner, Box::new(Player::new()));
@@ -242,15 +242,15 @@ mod tests {
         hotkeys[19].members = vec![zero, own];
         install(&mut world, seat, &selection, Some(19), &hotkeys).unwrap();
         assert_eq!(world.units().holders(key), Some(3));
-        assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 0.001f32.to_bits() as i32);
+        assert_eq!(world.units().get(key).unwrap().unit.hit_points, 0.001f32.to_bits() as i32);
         assert!(world.groups().get(slots.selected.unwrap()).unwrap().units.is_empty());
-        world.player_mut(seat).unwrap().fields.mQueued.map.insert(5, (0., vec![1]));
+        world.player_mut(seat).unwrap().fields.queued.map.insert(5, (0., vec![1]));
         copy_selection(&mut world, seat).unwrap();
-        assert!(world.player(seat).unwrap().fields.mQueued.map.is_empty());
+        assert!(world.player(seat).unwrap().fields.queued.map.is_empty());
         assert_eq!(world.units().holders(key), Some(4));
         let hotkey = world.groups().get(slots.hot_keys[19].unwrap()).unwrap();
         assert_eq!(hotkey.units, crate::ids::UnitHandle::known([handles[1]]));
-        assert_eq!(formation_fields_in(&world, hotkey.formation).mType, 5);
+        assert_eq!(formation_fields_in(&world, hotkey.formation).kind, 5);
         for (raw, kind) in [(slots.active, 3), (slots.selected, 0)] {
             let group = world.groups().get(raw.unwrap()).unwrap();
             assert_eq!(group.units, crate::ids::UnitHandle::known(handles));
@@ -258,7 +258,7 @@ mod tests {
             assert_eq!(group.type_counts[&2], 3);
             assert_eq!(group.kind_flags, UnitKinds::PRIEST);
             assert!(group.needs_sort);
-            assert_eq!(formation_fields_in(&world, group.formation).mType, kind);
+            assert_eq!(formation_fields_in(&world, group.formation).kind, kind);
         }
         assert!(copy_selection(&mut world, seat).is_err());
         assert_eq!(world.units().holders(key), Some(4));

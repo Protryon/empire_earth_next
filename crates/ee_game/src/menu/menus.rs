@@ -182,7 +182,7 @@ pub enum CampaignField {
 #[cfg(test)]
 pub const EE_SCREENS_GAME_EXTERNAL_LOBBY: u32 = 2; // EEStartExternalLobby()
 #[cfg(test)]
-pub const EE_SCREENS_GAME_SINGLE: u32 = 4; // gGameState.mGameOptions.mIsMultiplayer = false
+pub const EE_SCREENS_GAME_SINGLE: u32 = 4; // gGameState.game_options.is_multiplayer = false
 #[cfg(test)]
 pub const EE_SCREENS_GAME_MULTI: u32 = 5; // ... = true
 #[cfg(test)]

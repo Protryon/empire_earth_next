@@ -68,7 +68,7 @@ impl super::step::UnitStep<'_> {
         let unit = units.get(id)?;
         Some(if holders != 0 {
             Release::Retained(inspect(units, unit))
-        } else if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        } else if unit.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
             Release::Complex(super::cu_life::PendingModelRelease::free_parts(self))
         } else {
             Release::Simple
@@ -77,7 +77,7 @@ impl super::step::UnitStep<'_> {
 }
 
 pub(super) fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionEntry {
-    EeUnitsProductionEntry { mTechnology: technology as i32, mFlag: i32::from(flag != 0) }
+    EeUnitsProductionEntry { technology: technology as i32, flag: i32::from(flag != 0) }
 }
 
 /// Fields shared between lookups by unit, class handle and class table slot.
@@ -114,36 +114,36 @@ pub enum ClassField {
 impl ClassField {
     fn get(self, cls: &crate::world::UnitClass) -> i64 {
         match self {
-            Self::Inactive => i64::from(cls.fields.mIsInactive),
-            Self::UnitType => i64::from(cls.fields.mUnitType as i32),
-            Self::UnsignedType => i64::from(cls.fields.mUnitType),
-            Self::Category => cls.fields.mCategory as i64,
+            Self::Inactive => i64::from(cls.fields.is_inactive),
+            Self::UnitType => i64::from(cls.fields.unit_type as i32),
+            Self::UnsignedType => i64::from(cls.fields.unit_type),
+            Self::Category => cls.fields.category as i64,
             Self::Circles => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::Airplane)),
             Self::UnloadsAnywhere => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::UnloadsAnywhere)),
             Self::TravelsBetweenPlanets => {
                 i64::from(cls.fields.has_role(ee_data::unit_roles::Role::TravelsBetweenPlanets))
             }
-            Self::AirTrafficType => i64::from(cls.fields.mAirTrafficType),
-            Self::HasDeathSpawn => i64::from(cls.links.mDeathSpawnClass.is_some()),
-            Self::HasRemains => i64::from(cls.links.mRemainsClass.is_some()),
-            Self::IsProjectile => i64::from(cls.fields.mIsProjectile),
-            Self::GarrisonCapacity => i64::from(cls.fields.mGarrisonCapacity),
-            Self::TileSize => i64::from(cls.fields.mTileSize),
-            Self::Domains => i64::from(cls.fields.mDomains.bits()),
-            Self::IsWall => i64::from(cls.fields.mIsWall),
-            Self::ShootsHigh => i64::from(cls.fields.mShootsHigh),
+            Self::AirTrafficType => i64::from(cls.fields.air_traffic_type),
+            Self::HasDeathSpawn => i64::from(cls.links.death_spawn_class.is_some()),
+            Self::HasRemains => i64::from(cls.links.remains_class.is_some()),
+            Self::IsProjectile => i64::from(cls.fields.is_projectile),
+            Self::GarrisonCapacity => i64::from(cls.fields.garrison_capacity),
+            Self::TileSize => i64::from(cls.fields.tile_size),
+            Self::Domains => i64::from(cls.fields.domains.bits()),
+            Self::IsWall => i64::from(cls.fields.is_wall),
+            Self::ShootsHigh => i64::from(cls.fields.shoots_high),
             #[cfg(test)]
-            Self::IsMelee => i64::from(cls.fields.mIsMelee),
-            Self::Family => i64::from(cls.fields.mFamily),
-            Self::Pitches => i64::from(cls.fields.mPitchesWithTerrain),
-            Self::Rolls => i64::from(cls.fields.mRollsWithTerrain),
-            Self::Weight => i64::from(cls.fields.mWeight),
+            Self::IsMelee => i64::from(cls.fields.is_melee),
+            Self::Family => i64::from(cls.fields.family),
+            Self::Pitches => i64::from(cls.fields.pitches_with_terrain),
+            Self::Rolls => i64::from(cls.fields.rolls_with_terrain),
+            Self::Weight => i64::from(cls.fields.weight),
             #[cfg(test)]
-            Self::Technology => i64::from(cls.fields.mTechnology),
+            Self::Technology => i64::from(cls.fields.technology),
             #[cfg(test)]
-            Self::AiKind => cls.fields.mAIKind.number().into(),
+            Self::AiKind => cls.fields.ai_kind.number().into(),
             Self::AirCategory => i64::from(matches!(
-                cls.fields.mCategory,
+                cls.fields.category,
                 EEUnitCategory::kUnitCategorySubmergedNaval | EEUnitCategory::kUnitCategorySeaAnimal
             )),
         }
@@ -287,22 +287,22 @@ impl LinkedUnit {
         let source = unit.into().get_in(units)?;
         let cx = &source.complex;
         let link = match self {
-            Self::PreviousPart => cx.mPreviousPart,
-            Self::NextPart => cx.mNextPart,
-            Self::PreviousNext => units.get(cx.mPreviousPart?)?.complex.mNextPart,
-            Self::LastAttacker => cx.mLastAttacker,
-            Self::Owner => cx.mOwner,
-            Self::Holder => cx.mHolder,
-            Self::Container => cx.mContainer,
-            Self::HomeBase => cx.mHomeBase,
-            Self::Mine => cx.mMine,
-            Self::Gathered => cx.mGatheredResource,
-            Self::Blocking => cx.mBlockingUnit,
-            Self::LastResource => cx.mLastResource,
-            Self::Cargo(index) => cx.mCargo[index],
+            Self::PreviousPart => cx.previous_part,
+            Self::NextPart => cx.next_part,
+            Self::PreviousNext => units.get(cx.previous_part?)?.complex.next_part,
+            Self::LastAttacker => cx.last_attacker,
+            Self::Owner => cx.owner,
+            Self::Holder => cx.holder,
+            Self::Container => cx.container,
+            Self::HomeBase => cx.home_base,
+            Self::Mine => cx.mine,
+            Self::Gathered => cx.gathered_resource,
+            Self::Blocking => cx.blocking_unit,
+            Self::LastResource => cx.last_resource,
+            Self::Cargo(index) => cx.cargo[index],
             Self::Passenger(saved) => return passenger(units, source, saved)?.1,
             #[cfg(test)]
-            Self::BuildTarget(index) => cx.mCitizenBuildQueue[index],
+            Self::BuildTarget(index) => cx.citizen_build_queue[index],
         };
         units.key_of(link?)
     }
@@ -330,7 +330,7 @@ impl RecordQuery for LinkedUnit {
 // Only placed players can participate in this lookup.
 fn stance(from: Option<&Player>, to: Option<&Player>) -> i64 {
     match (from, to) {
-        (Some(a), Some(b)) => i64::from(a.saved.mEnemies[b.raw_id() as usize]),
+        (Some(a), Some(b)) => i64::from(a.saved.enemies[b.raw_id() as usize]),
         _ => 0,
     }
 }
@@ -382,11 +382,11 @@ impl RecordQuery for LastAttack {
         use crate::world::GoalKind;
 
         let Some(source) = rec::unit_in(world, unit) else { return Threat::None };
-        let Some(attacker) = source.complex.mLastAttacker.and_then(|id| world.units().get(id)) else {
+        let Some(attacker) = source.complex.last_attacker.and_then(|id| world.units().get(id)) else {
             return Threat::None;
         };
         let Some(last) = attacker.key() else { return Threat::None };
-        let goal = super::goal_obj::GoalLink::read(world, attacker.complex.mGoalState);
+        let goal = super::goal_obj::GoalLink::read(world, attacker.complex.goal_state);
         let Some(record) = goal.record else { return Threat::Forget };
         if goal.is_kind(K::kGoalAttackUnit) {
             return match &record.state {
@@ -474,25 +474,25 @@ impl RecordQuery for FloatField {
     type Value = f32;
     fn resolve(self, world: &World, unit: Option<UnitHandle>) -> f32 {
         let Some(u) = rec::unit_in(world, unit) else { return 0.0 };
-        let class = || world.class(u.unit.mUnitClass?);
-        let stats = || world.upgrade(u.unit.mStats).map(|s| &s.fields);
+        let class = || world.class(u.unit.unit_class?);
+        let stats = || world.upgrade(u.unit.stats).map(|s| &s.fields);
         match self {
-            Self::Scale => stats().map_or(0.0, |s| s.mScale),
-            Self::InnerSphere => class().map_or(0.0, |c| c.fields.mInnerCollisionSphere),
-            Self::CruiseAltitude => class().map_or(0.0, |c| c.fields.mCruiseAltitude),
+            Self::Scale => stats().map_or(0.0, |s| s.scale),
+            Self::InnerSphere => class().map_or(0.0, |c| c.fields.inner_collision_sphere),
+            Self::CruiseAltitude => class().map_or(0.0, |c| c.fields.cruise_altitude),
             Self::ComplexScale => {
-                u.unit.mComplexUnit.and_then(|id| world.units().get(id)).map_or(0.0, |c| c.physical_model.scale)
+                u.unit.complex_unit.and_then(|id| world.units().get(id)).map_or(0.0, |c| c.physical_model.scale)
             }
-            Self::Growth => u.complex.mGrowth,
+            Self::Growth => u.complex.growth,
             #[cfg(test)]
-            Self::Radius => u.complex.mCollisionRadius,
-            Self::Range => stats().map_or(0.0, |s| s.mRange),
-            Self::Attack => stats().map_or(0.0, |s| s.mAttack),
-            Self::MaxVelocity => stats().map_or(0.0, |s| s.mMaxVelocity),
-            Self::AreaEffect => stats().map_or(0.0, |s| s.mAreaEffect),
-            Self::LineOfSight => stats().map_or(0.0, |s| s.mLineOfSight),
-            Self::InverseMaxVelocity => stats().map_or(0.0, |s| s.mInverseMaxVelocity),
-            Self::ConversionResistance => stats().map_or(0.0, |s| s.mConversionResistance),
+            Self::Radius => u.complex.collision_radius,
+            Self::Range => stats().map_or(0.0, |s| s.range),
+            Self::Attack => stats().map_or(0.0, |s| s.attack),
+            Self::MaxVelocity => stats().map_or(0.0, |s| s.max_velocity),
+            Self::AreaEffect => stats().map_or(0.0, |s| s.area_effect),
+            Self::LineOfSight => stats().map_or(0.0, |s| s.line_of_sight),
+            Self::InverseMaxVelocity => stats().map_or(0.0, |s| s.inverse_max_velocity),
+            Self::ConversionResistance => stats().map_or(0.0, |s| s.conversion_resistance),
         }
     }
 
@@ -571,11 +571,11 @@ impl Query {
             if other.is_some() {
                 world.unit_classes().by_handle(other)
             } else {
-                world.class(source()?.unit.mUnitClass?)
+                world.class(source()?.unit.unit_class?)
             }
         };
         let player =
-            |handle| rec::unit_in(world, handle).and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id));
+            |handle| rec::unit_in(world, handle).and_then(|u| u.rts.player).map_or(0, |id| world.player_handle(id));
         let units = world.units();
         match self {
             Self::WorldClearing => {
@@ -587,8 +587,8 @@ impl Query {
             Self::SetHasType(set) => {
                 let ty = units
                     .get_by_handle(handle)
-                    .and_then(|u| world.class(u.unit.mUnitClass?))
-                    .map_or(0, |c| c.fields.mUnitType);
+                    .and_then(|u| world.class(u.unit.unit_class?))
+                    .map_or(0, |c| c.fields.unit_type);
                 return i64::from(crate::app::unit_sets::contains_handle_in(world, set, ty));
             }
             Self::NumPlayers => {
@@ -598,7 +598,7 @@ impl Query {
                 let target = units.id_of_handle(other);
                 return units
                     .get_by_handle(handle)
-                    .and_then(|u| u.complex.mCitizenBuildQueue.iter().position(|&t| t == target))
+                    .and_then(|u| u.complex.citizen_build_queue.iter().position(|&t| t == target))
                     .map_or(-1, |i| i as i64);
             }
             Self::Class(field) => return selected(None).map_or(0, |cls| field.get(cls)),
@@ -624,9 +624,9 @@ impl Query {
             Self::AtcCargoRoom(other) => {
                 return selected(other)
                     .and_then(|cls| {
-                        let slot = usize::try_from(i64::from(cls.fields.mAirTrafficType) - 1).ok()?;
-                        let owner = world.player_by_handle(rec::player_key_in(world, source()?.rts.mPlayer))?;
-                        let control = owner.objects.mAirTraffic.get(slot).copied().flatten()?;
+                        let slot = usize::try_from(i64::from(cls.fields.air_traffic_type) - 1).ok()?;
+                        let owner = world.player_by_handle(rec::player_key_in(world, source()?.rts.player))?;
+                        let control = owner.objects.air_traffic.get(slot).copied().flatten()?;
                         let atc = world.atcs().get(control)?;
                         Some(i64::from(atc.max_cargo.wrapping_sub(atc.used_cargo)))
                     })
@@ -643,24 +643,24 @@ impl Query {
             };
         };
         let cx = &x.complex;
-        let complex = || x.unit.mComplexUnit.and_then(|id| units.get(id));
-        let stats = || world.upgrade(x.unit.mStats).map(|s| &s.fields);
-        let owner = || x.rts.mPlayer.and_then(|id| world.player(id));
-        let other_owner = |handle| world.player(rec::unit_in(world, handle)?.rts.mPlayer?);
+        let complex = || x.unit.complex_unit.and_then(|id| units.get(id));
+        let stats = || world.upgrade(x.unit.stats).map(|s| &s.fields);
+        let owner = || x.rts.player.and_then(|id| world.player(id));
+        let other_owner = |handle| world.player(rec::unit_in(world, handle)?.rts.player?);
         let explicit = |handle: Option<PlayerHandle>| world.player(world.player_id_of_addr(handle?)?);
         // Object/list queries also accept players staged during a load.
-        let registered = || owner().or_else(|| world.player_by_handle(world.player_key(x.rts.mPlayer?)));
+        let registered = || owner().or_else(|| world.player_by_handle(world.player_key(x.rts.player?)));
         #[cfg(test)]
         let lists = || registered()?.lists.as_deref();
         let classes = |other| {
-            let left = world.class(x.unit.mUnitClass?)?;
-            let right = world.class(rec::unit_in(world, other)?.unit.mUnitClass?)?;
+            let left = world.class(x.unit.unit_class?)?;
+            let right = world.class(rec::unit_in(world, other)?.unit.unit_class?)?;
             Some((left, right))
         };
         match self {
             Self::ComplexCommand => x
                 .unit
-                .mComplexUnit
+                .complex_unit
                 .and_then(|id| crate::world::UnitView::from_world_id(world, id))
                 .map_or(0, |x| i64::from(x.command_type())),
             Self::ComplexLocation(axis) => {
@@ -669,9 +669,9 @@ impl Query {
             #[cfg(test)]
             Self::ProjectileClass => x
                 .unit
-                .mUnitClass
+                .unit_class
                 .and_then(|id| world.class(id))
-                .and_then(|class| world.class(class.links.mProjectileClass?))
+                .and_then(|class| world.class(class.links.projectile_class?))
                 .map_or(0, |cls| cls.as_handle().raw_u64() as i64),
             Self::WorldClearing
             | Self::SetHasType(_)
@@ -696,15 +696,15 @@ impl Query {
                 let mine = owner();
                 i64::from(mine.is_some_and(|p| p.key() == handle) || stance(mine, explicit(handle)) == 0)
             }
-            Self::ComplexDisabled => i64::from(complex().is_some_and(|u| u.complex.mIsDisabled)),
+            Self::ComplexDisabled => i64::from(complex().is_some_and(|u| u.complex.is_disabled)),
             Self::ComplexProtected => i64::from(complex().is_some_and(|u| u.complex.is_in_a_spell())),
-            Self::HasComputer => i64::from(registered().is_some_and(|p| p.objects.mComputerPlayer.is_some())),
+            Self::HasComputer => i64::from(registered().is_some_and(|p| p.objects.computer_player.is_some())),
             Self::IsHuman => i64::from(registered().is_some_and(Player::is_human)),
             Self::Selected => {
                 let selected = owner().and_then(|p| {
-                    world.groups().get(p.objects.mSelectedGroup)
+                    world.groups().get(p.objects.selected_group)
                 });
-                let complex = x.unit.mComplexUnit.and_then(|id| units.key_of(id));
+                let complex = x.unit.complex_unit.and_then(|id| units.key_of(id));
                 i64::from(selected.zip(complex).is_some_and(|(group, complex)| group.units.contains(&complex)))
             }
             #[cfg(test)]
@@ -716,55 +716,55 @@ impl Query {
                 l.towns.get(index).copied().flatten().map_or(0, |town| town.raw_u64() as i64)
             }),
             Self::SamePlayer(other) => {
-                i64::from(player(other) == x.rts.mPlayer.map_or(0, |id| world.player_handle(id)))
+                i64::from(player(other) == x.rts.player.map_or(0, |id| world.player_handle(id)))
             }
             Self::SameType(other) => {
-                i64::from(classes(other).is_some_and(|(a, b)| a.fields.mUnitType == b.fields.mUnitType))
+                i64::from(classes(other).is_some_and(|(a, b)| a.fields.unit_type == b.fields.unit_type))
             }
             Self::SameTileSize(other) => {
-                i64::from(classes(other).is_some_and(|(a, b)| a.fields.mTileSize == b.fields.mTileSize))
+                i64::from(classes(other).is_some_and(|(a, b)| a.fields.tile_size == b.fields.tile_size))
             }
-            Self::VitalBuildings => owner().map_or(0, |p| i64::from(p.saved.mNumVitalBuildings)),
-            Self::Capitols => owner().map_or(0, |p| i64::from(p.saved.mNumCapitols)),
+            Self::VitalBuildings => owner().map_or(0, |p| i64::from(p.saved.num_vital_buildings)),
+            Self::Capitols => owner().map_or(0, |p| i64::from(p.saved.num_capitols)),
             #[cfg(test)]
-            Self::HeroesInProduction => owner().map_or(0, |p| i64::from(p.fields.mNumHeroesInProduction)),
+            Self::HeroesInProduction => owner().map_or(0, |p| i64::from(p.fields.num_heroes_in_production)),
             #[cfg(test)]
-            Self::HeroLimit => owner().map_or(0, |p| i64::from(p.fields.mHeroLimit)),
-            Self::JitManufacturing => owner().map_or(0, |p| i64::from(p.fields.mJITManufacturing)),
-            Self::InstantBuild => owner().map_or(0, |p| i64::from(p.fields.mInstantBuild)),
-            Self::PlayerId => owner().map_or(0, |p| i64::from(p.rts.mPlayerID)),
+            Self::HeroLimit => owner().map_or(0, |p| i64::from(p.fields.hero_limit)),
+            Self::JitManufacturing => owner().map_or(0, |p| i64::from(p.fields.jit_manufacturing)),
+            Self::InstantBuild => owner().map_or(0, |p| i64::from(p.fields.instant_build)),
+            Self::PlayerId => owner().map_or(0, |p| i64::from(p.rts.player_id)),
             #[cfg(test)]
-            Self::WeaponTag => i64::from(cx.mWeaponTagPoint),
-            Self::HasSound => i64::from(cx.mSound.is_some()),
+            Self::WeaponTag => i64::from(cx.weapon_tag_point),
+            Self::HasSound => i64::from(cx.sound.is_some()),
             #[cfg(test)]
-            Self::NoHealEffect => i64::from(cx.mHealEffect.mValue == u32::MAX),
+            Self::NoHealEffect => i64::from(cx.heal_effect.value == u32::MAX),
             #[cfg(test)]
-            Self::NoConversion => i64::from(cx.mConversionEffect.mValue == u32::MAX),
+            Self::NoConversion => i64::from(cx.conversion_effect.value == u32::MAX),
             #[cfg(test)]
-            Self::FireEffect => i64::from(cx.mFireEffect.mValue),
-            Self::HitPoints => i64::from(x.unit.mHitPoints),
-            Self::Built => i64::from(cx.mIsBuilt),
-            Self::Research => i64::from(cx.mCurrentResearch),
+            Self::FireEffect => i64::from(cx.fire_effect.value),
+            Self::HitPoints => i64::from(x.unit.hit_points),
+            Self::Built => i64::from(cx.is_built),
+            Self::Research => i64::from(cx.current_research),
             #[cfg(test)]
-            Self::PatrolGroup => cx.mPatrolGroup.map_or(0, PatrolGroupId::to_raw) as i64,
+            Self::PatrolGroup => cx.patrol_group.map_or(0, PatrolGroupId::to_raw) as i64,
             #[cfg(test)]
-            Self::Foundation => i64::from(cx.mIsFoundation),
+            Self::Foundation => i64::from(cx.is_foundation),
             #[cfg(test)]
-            Self::HasCommand => i64::from(cx.mCommand.is_some()),
+            Self::HasCommand => i64::from(cx.command.is_some()),
             #[cfg(test)]
-            Self::Animation => i64::from(cx.mAnimation),
-            Self::QueueSize => cx.mBuildQueue.len() as i64,
-            Self::QueueEmpty => i64::from(cx.mBuildQueue.is_empty()),
-            Self::FrontFlag => i64::from(cx.mBuildQueue[0].mFlag),
+            Self::Animation => i64::from(cx.animation),
+            Self::QueueSize => cx.build_queue.len() as i64,
+            Self::QueueEmpty => i64::from(cx.build_queue.is_empty()),
+            Self::FrontFlag => i64::from(cx.build_queue[0].flag),
             #[cfg(test)]
-            Self::BackTech => i64::from(cx.mBuildQueue.last().expect("nonempty production queue").mTechnology),
-            Self::CargoRoom => i64::from(cx.mCargoRoom),
-            Self::GarrisonCount => i64::from(cx.mGarrisonCount),
-            Self::GarrisonPopulation => i64::from(cx.mGarrisonPopulation),
-            Self::CargoCount => cx.mCargo.len() as i64,
-            Self::TileX => i64::from(x.rts.mTileX),
-            Self::TileY => i64::from(x.rts.mTileY),
-            Self::IdleOffMap => i64::from(cx.mGoalState.is_some_and(|id| {
+            Self::BackTech => i64::from(cx.build_queue.last().expect("nonempty production queue").technology),
+            Self::CargoRoom => i64::from(cx.cargo_room),
+            Self::GarrisonCount => i64::from(cx.garrison_count),
+            Self::GarrisonPopulation => i64::from(cx.garrison_population),
+            Self::CargoCount => cx.cargo.len() as i64,
+            Self::TileX => i64::from(x.rts.tile_x),
+            Self::TileY => i64::from(x.rts.tile_y),
+            Self::IdleOffMap => i64::from(cx.goal_state.is_some_and(|id| {
                 // A stale state still requires going idle. Only a live cast
                 // of this technology continues off map.
                 !world.goals().get(id).is_some_and(|g| {
@@ -772,47 +772,47 @@ impl Query {
                         && matches!(&g.state,crate::world::GoalKind::Calamity(c) if c.technology() == ee_data::known::tech::TELEPORT)
                 })
             })),
-            Self::Disabled => i64::from(cx.mIsDisabled),
-            Self::HasCloakTime => i64::from(cx.mCloaked > 0),
+            Self::Disabled => i64::from(cx.is_disabled),
+            Self::HasCloakTime => i64::from(cx.cloaked > 0),
             #[cfg(test)]
-            Self::CloakTime => i64::from(cx.mCloaked),
-            Self::Cloakable => i64::from(cx.mIsCloakable),
-            Self::Cloaked => i64::from(cx.mIsCloaked),
+            Self::CloakTime => i64::from(cx.cloaked),
+            Self::Cloakable => i64::from(cx.is_cloakable),
+            Self::Cloaked => i64::from(cx.is_cloaked),
             #[cfg(test)]
             Self::GatheredValid => i64::from(
-                cx.mGatheredResource.and_then(|id| units.get(id)).is_some_and(|resource| resource.rts.mIsValid),
+                cx.gathered_resource.and_then(|id| units.get(id)).is_some_and(|resource| resource.rts.is_valid),
             ),
             #[cfg(test)]
-            Self::HasClass => i64::from(x.unit.mUnitClass.is_some()),
+            Self::HasClass => i64::from(x.unit.unit_class.is_some()),
             #[cfg(test)]
-            Self::Collidable => i64::from(cx.mIsCollidable != 0),
-            Self::Deletable => i64::from(cx.mIsDeletable),
+            Self::Collidable => i64::from(cx.is_collidable != 0),
+            Self::Deletable => i64::from(cx.is_deletable),
             #[cfg(test)]
-            Self::HeldCount => cx.mHeldUnits.len() as i64,
+            Self::HeldCount => cx.held_units.len() as i64,
             #[cfg(test)]
-            Self::TargetCount => cx.mCitizenBuildQueue.len() as i64,
-            Self::UnitId => i64::from(x.rts.mUnitID as i32),
-            Self::TimesUpdated => complex().map_or(0, |u| i64::from(u.complex.mTimesUpdated)),
-            Self::HasActiveGroup => i64::from(complex().is_some_and(|u| u.complex.mActiveGroup.is_some())),
-            Self::Height => complex().map_or(0, |u| i64::from(u.complex.mHeight.to_bits())),
+            Self::TargetCount => cx.citizen_build_queue.len() as i64,
+            Self::UnitId => i64::from(x.rts.unit_id as i32),
+            Self::TimesUpdated => complex().map_or(0, |u| i64::from(u.complex.times_updated)),
+            Self::HasActiveGroup => i64::from(complex().is_some_and(|u| u.complex.active_group.is_some())),
+            Self::Height => complex().map_or(0, |u| i64::from(u.complex.height.to_bits())),
             #[cfg(test)]
-            Self::Valid => i64::from(x.rts.mIsValid),
-            Self::Planet => complex().map_or(0, |u| i64::from(u.complex.mPlanetID)),
-            Self::Technology(index) => i64::from(cx.mBuildQueue[index].mTechnology),
+            Self::Valid => i64::from(x.rts.is_valid),
+            Self::Planet => complex().map_or(0, |u| i64::from(u.complex.planet_id)),
+            Self::Technology(index) => i64::from(cx.build_queue[index].technology),
             Self::PassengerIndex(saved) => passenger(units, x, saved).map_or(-1, |(index, _)| index as i64),
             #[cfg(test)]
             Self::HeldByUnit(index) => i64::from(
-                cx.mHeldUnits[index]
+                cx.held_units[index]
                     .and_then(|id| units.get(id))
-                    .is_some_and(|held| held.complex.mHolder == rec::unit_id_in(world, handle)),
+                    .is_some_and(|held| held.complex.holder == rec::unit_id_in(world, handle)),
             ),
             Self::ContactMissing(other) => i64::from(!other.is_some_and(|other| x.has_contact(other))),
             Self::FindHeld(other) => {
                 let target = rec::unit_id_in(world, other);
-                cx.mHeldUnits.iter().position(|&held| held == target).map_or(-1, |i| i as i64)
+                cx.held_units.iter().position(|&held| held == target).map_or(-1, |i| i as i64)
             }
-            Self::FiresOverWalls => stats().map_or(0, |s| i64::from(s.mCanFireOverWalls)),
-            Self::MaxHitPoints => stats().map_or(0, |s| i64::from(s.mMaxHitPoints)),
+            Self::FiresOverWalls => stats().map_or(0, |s| i64::from(s.can_fire_over_walls)),
+            Self::MaxHitPoints => stats().map_or(0, |s| i64::from(s.max_hit_points)),
         }
     }
 }
@@ -935,8 +935,8 @@ pub(super) fn passenger(
     carrier: &crate::world::Unit,
     saved: i64,
 ) -> Option<(usize, Option<UnitHandle>)> {
-    carrier.complex.mCargo.iter().enumerate().find_map(|(i, &link)| {
-        let candidate = link.and_then(|id| units.get(id)).map_or(0, |u| i64::from(u.rts.mUnitID));
+    carrier.complex.cargo.iter().enumerate().find_map(|(i, &link)| {
+        let candidate = link.and_then(|id| units.get(id)).map_or(0, |u| i64::from(u.rts.unit_id));
         (candidate == saved).then(|| (i, link.and_then(|id| units.key_of(id))))
     })
 }
@@ -959,7 +959,7 @@ impl Change {
         }
         if let Self::PatrolGroup(route) = self {
             if let Some(unit) = id.and_then(|id| world.units_mut().get_mut(id)) {
-                unit.complex.mPatrolGroup = route;
+                unit.complex.patrol_group = route;
             }
             if let Some(route) = route {
                 world.patrol_groups_mut().get_mut(route).expect("live patrol group handle").retain();
@@ -977,7 +977,7 @@ impl Change {
         match self {
             Self::ReloadTimer { owner, timer } => {
                 if owner == Some(id) {
-                    world.units_mut().get_mut(id).expect("resolved unit").complex.mReloadTimer = timer;
+                    world.units_mut().get_mut(id).expect("resolved unit").complex.reload_timer = timer;
                 }
             }
             Self::MoveCoordinates(to) => {
@@ -985,35 +985,35 @@ impl Change {
                     return false;
                 };
                 crate::units::eu_body::set_moved_coordinates(unit, to);
-                let class = unit.unit.mUnitClass;
+                let class = unit.unit.unit_class;
                 return to.0 != crate::units::eu_body::OFF_MAP
                     && class.and_then(|id| world.class(id)).is_some_and(|c| {
                         let k = &c.fields;
-                        k.mIsObstacle && !k.mDomains.has(Domains::AIR) && !k.mIsProjectile && k.mMaxVelocity == 0.
+                        k.is_obstacle && !k.domains.has(Domains::AIR) && !k.is_projectile && k.max_velocity == 0.
                     });
             }
             Self::RestartSearch => {
                 let interval = world
                     .units()
                     .get(id)
-                    .and_then(|u| world.class(u.unit.mUnitClass?))
-                    .map_or(0, |cls| cls.fields.mTargetSearchInterval);
+                    .and_then(|u| world.class(u.unit.unit_class?))
+                    .map_or(0, |cls| cls.fields.target_search_interval);
                 let Some(u) = world.units_mut().get_mut(id) else { return false };
-                u.complex.mTargetSearchTimer = interval;
+                u.complex.target_search_timer = interval;
             }
             Self::ReleaseExiting(plane) => {
                 let units = world.units_mut();
                 let Some(airport) = units.get(id) else {
                     return false;
                 };
-                let exiting = airport.complex.mExitingUnitID;
-                if airport.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT || exiting == -1 {
+                let exiting = airport.complex.exiting_unit_id;
+                if airport.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT || exiting == -1 {
                     return false;
                 }
                 if passenger(units, airport, i64::from(exiting as u32)).and_then(|(_, handle)| handle) != plane {
                     return false;
                 }
-                units.get_mut(id).expect("live airport").complex.mExitingUnitID = -1;
+                units.get_mut(id).expect("live airport").complex.exiting_unit_id = -1;
                 return true;
             }
             Self::UnloadCargo { cargo, index } => {
@@ -1021,8 +1021,8 @@ impl Change {
                 let weight = Query::Class(ClassField::Weight).get(world, cargo) as i32;
                 if let Some(unit) = world.units_mut().get_mut(id) {
                     let cx = &mut unit.complex;
-                    cx.mCargo.remove(index);
-                    cx.mCargoRoom = cx.mCargoRoom.wrapping_add(weight);
+                    cx.cargo.remove(index);
+                    cx.cargo_room = cx.cargo_room.wrapping_add(weight);
                 }
                 return keep;
             }
@@ -1030,7 +1030,7 @@ impl Change {
                 let Some(unit) = world.units().get(id) else {
                     return false;
                 };
-                let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).and_then(|cls| cls.links.mBehavior);
+                let class = unit.unit.unit_class.and_then(|id| world.class(id)).and_then(|cls| cls.links.behavior);
                 let available = |id: &crate::ids::BehaviorId| {
                     crate::world::unit_fields::behavior_id_from_index(world, id.index()).is_some()
                 };
@@ -1038,19 +1038,19 @@ impl Change {
                     crate::units::cu_life::reset_behavior(has_class, class, available)
                 } else {
                     let human = Query::IsHuman.get(world, handle) != 0;
-                    crate::units::cu_life::inherited_behavior(unit.complex.mBehavior, human, class, available)
+                    crate::units::cu_life::inherited_behavior(unit.complex.behavior, human, class, available)
                 };
                 let Some(unit) = world.units_mut().get_mut(id) else {
                     return false;
                 };
-                unit.complex.mBehavior = behavior;
+                unit.complex.behavior = behavior;
                 if matches!(self, Self::ResetLinks { .. }) {
                     crate::units::cu_life::reset_links(&mut unit.complex);
                 }
             }
             Self::InitializeClass(handle) => {
                 let class = if handle.is_none() {
-                    world.units().get(id).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id))
+                    world.units().get(id).and_then(|u| u.unit.unit_class).and_then(|id| world.class(id))
                 } else {
                     world.unit_classes().by_handle(handle)
                 };
@@ -1062,9 +1062,9 @@ impl Change {
             }
             #[cfg(test)]
             Self::HeroesInProduction(value) => {
-                if let Some(pid) = world.units().get(id).and_then(|x| x.rts.mPlayer) {
+                if let Some(pid) = world.units().get(id).and_then(|x| x.rts.player) {
                     if let Some(player) = world.player_mut(pid) {
-                        player.fields.mNumHeroesInProduction = value;
+                        player.fields.num_heroes_in_production = value;
                     }
                 }
             }
@@ -1073,49 +1073,49 @@ impl Change {
                 let Some(x) = world.units_mut().get_mut(id) else { return false };
                 let cx = &mut x.complex;
                 match field {
-                    Link::Owner => cx.mOwner = link,
-                    Link::GatheredResource => cx.mGatheredResource = link,
-                    Link::PreviousPart => cx.mPreviousPart = link,
-                    Link::NextPart => cx.mNextPart = link,
-                    Link::BlockingUnit => cx.mBlockingUnit = link,
-                    Link::LastResource => cx.mLastResource = link,
-                    Link::Holder => cx.mHolder = link,
-                    Link::Mine => cx.mMine = link,
-                    Link::HomeBase => cx.mHomeBase = link,
+                    Link::Owner => cx.owner = link,
+                    Link::GatheredResource => cx.gathered_resource = link,
+                    Link::PreviousPart => cx.previous_part = link,
+                    Link::NextPart => cx.next_part = link,
+                    Link::BlockingUnit => cx.blocking_unit = link,
+                    Link::LastResource => cx.last_resource = link,
+                    Link::Holder => cx.holder = link,
+                    Link::Mine => cx.mine = link,
+                    Link::HomeBase => cx.home_base = link,
                     Link::LandAtHomeBase => {
-                        cx.mHomeBase = link;
-                        cx.mFlightTime = 0;
+                        cx.home_base = link;
+                        cx.flight_time = 0;
                     }
-                    Link::LastAttacker => cx.mLastAttacker = link,
-                    Link::Container => cx.mContainer = link,
+                    Link::LastAttacker => cx.last_attacker = link,
+                    Link::Container => cx.container = link,
                     Link::HoldByGrowth => {
                         // A held unit can refer back to the holder. Detach the
                         // list to allow shared access to every growth value.
-                        let mut held = std::mem::take(&mut cx.mHeldUnits);
+                        let mut held = std::mem::take(&mut cx.held_units);
                         held.push(link);
                         let growth = |item: Option<crate::ids::UnitId>| {
-                            item.and_then(|i| world.units().get(i)).map_or(0.0, |u| u.complex.mGrowth)
+                            item.and_then(|i| world.units().get(i)).map_or(0.0, |u| u.complex.growth)
                         };
                         crate::units::msvc_sort::sort_by(&mut held, |x, y| growth(*x) < growth(*y));
-                        world.units_mut().get_mut(id).expect("holder remains live during sort").complex.mHeldUnits =
+                        world.units_mut().get_mut(id).expect("holder remains live during sort").complex.held_units =
                             held;
                     }
-                    Link::AppendCargo => cx.mCargo.push(link),
-                    Link::CargoAt(index) => cx.mCargo[index] = link,
-                    Link::AppendTarget => cx.mCitizenBuildQueue.push(link),
-                    Link::PrependTarget => cx.mCitizenBuildQueue.insert(0, link),
+                    Link::AppendCargo => cx.cargo.push(link),
+                    Link::CargoAt(index) => cx.cargo[index] = link,
+                    Link::AppendTarget => cx.citizen_build_queue.push(link),
+                    Link::PrependTarget => cx.citizen_build_queue.insert(0, link),
                 }
             }
             Self::PreviousNext(set) => {
                 let units = world.units_mut();
-                if let Some(prev) = units.get(id).and_then(|x| x.complex.mPreviousPart).and_then(|id| units.get_mut(id))
+                if let Some(prev) = units.get(id).and_then(|x| x.complex.previous_part).and_then(|id| units.get_mut(id))
                 {
-                    prev.complex.mNextPart = set.then_some(id);
+                    prev.complex.next_part = set.then_some(id);
                 }
             }
             Self::Stop => {
-                let stats = world.units().get(id).and_then(|x| x.unit.mStats);
-                let bc = world.upgrade(stats).map_or(0.0, |s| s.fields.mBC);
+                let stats = world.units().get(id).and_then(|x| x.unit.stats);
+                let bc = world.upgrade(stats).map_or(0.0, |s| s.fields.bc);
                 if let Some(x) = world.units_mut().get_mut(id) {
                     crate::units::cu_inline::set_velocity(&mut x.complex, bc, 0.0);
                 }
@@ -1135,63 +1135,63 @@ impl Field {
     fn apply(self, record: &mut crate::world::Unit) -> bool {
         let cx = &mut record.complex;
         match self {
-            Self::Sound(value) => cx.mSound = value,
-            Self::TimeWarp => cx.mColor = ee_base::math::types::GeColor { red: 0.2, green: 0.2, blue: 1.0 },
-            Self::ClearHeal => cx.mHealEffect.mValue = u32::MAX,
-            Self::ClearConversion => cx.mConversionEffect.mValue = u32::MAX,
-            Self::ClearFire => cx.mFireEffect.mValue = 0,
+            Self::Sound(value) => cx.sound = value,
+            Self::TimeWarp => cx.color = ee_base::math::types::GeColor { red: 0.2, green: 0.2, blue: 1.0 },
+            Self::ClearHeal => cx.heal_effect.value = u32::MAX,
+            Self::ClearConversion => cx.conversion_effect.value = u32::MAX,
+            Self::ClearFire => cx.fire_effect.value = 0,
             #[cfg(test)]
-            Self::Invalidate => record.rts.mIsValid = false,
-            Self::ClearGoal => cx.mGoalState = None,
-            Self::ClearActiveGoal => cx.mActiveGoal = None,
-            Self::ClearAnimationTime => cx.mAnimationTime = 0,
-            Self::ClearShiftQueued => cx.mHasShiftQueuedBuild = false,
-            Self::ClearCloakedTime => cx.mCloaked = 0,
-            Self::ClearCloakable => cx.mIsCloakable = false,
-            Self::ClearCloaked => cx.mIsCloaked = false,
-            Self::ReplaceAffecting(kept) => cx.mAffectingAreaEffects = kept,
-            Self::ResetEffectCount => cx.mNumAreaEffects = 0,
-            Self::CountEffect => cx.mNumAreaEffects = cx.mNumAreaEffects.wrapping_add(1),
+            Self::Invalidate => record.rts.is_valid = false,
+            Self::ClearGoal => cx.goal_state = None,
+            Self::ClearActiveGoal => cx.active_goal = None,
+            Self::ClearAnimationTime => cx.animation_time = 0,
+            Self::ClearShiftQueued => cx.has_shift_queued_build = false,
+            Self::ClearCloakedTime => cx.cloaked = 0,
+            Self::ClearCloakable => cx.is_cloakable = false,
+            Self::ClearCloaked => cx.is_cloaked = false,
+            Self::ReplaceAffecting(kept) => cx.affecting_area_effects = kept,
+            Self::ResetEffectCount => cx.num_area_effects = 0,
+            Self::CountEffect => cx.num_area_effects = cx.num_area_effects.wrapping_add(1),
             Self::ClearGarrison => crate::units::u12a_small::clear_garrison(cx),
             Self::ClearCollision => crate::units::u12a_small::clear_collision_state(cx),
             #[cfg(test)]
-            Self::ClearHeld => cx.mHeldUnits.clear(),
-            Self::ClearBuildTargets => cx.mCitizenBuildQueue.clear(),
-            Self::ClearIgnored => cx.mIgnoredTargets.clear(),
-            Self::ClearQueue => cx.mBuildQueue.clear(),
+            Self::ClearHeld => cx.held_units.clear(),
+            Self::ClearBuildTargets => cx.citizen_build_queue.clear(),
+            Self::ClearIgnored => cx.ignored_targets.clear(),
+            Self::ClearQueue => cx.build_queue.clear(),
             Self::PopQueue => {
-                cx.mBuildQueue.pop().expect("nonempty production queue");
+                cx.build_queue.pop().expect("nonempty production queue");
             }
-            Self::Research(value) => cx.mCurrentResearch = value,
-            Self::Foundation(value) => cx.mIsFoundation = value,
-            Self::ProductionTime(value) => cx.mProductionTime = value,
-            Self::Animation(value) => cx.mAnimation = value,
-            Self::PauseAnimation(value) => cx.mIsAnimationPaused = value,
-            Self::CargoRoom(value) => cx.mCargoRoom = value,
-            Self::GarrisonCount(value) => cx.mGarrisonCount = value,
-            Self::GarrisonPopulation(value) => cx.mGarrisonPopulation = value,
-            Self::WaterState(value) => cx.mWaterState = value,
-            Self::Disabled(value) => cx.mIsDisabled = value,
-            Self::DisabledReason(value) => cx.mDisabledReason = value,
-            Self::CamouflageTimer(value) => cx.mCamouflageTimer = value,
-            Self::U32C(value) => cx.mU32C = value,
-            Self::Growth(value) => cx.mGrowth = value,
-            Self::CollisionRadius(value) => cx.mCollisionRadius = value,
-            Self::Tinted(value) => cx.mIsTinted = value,
-            Self::Built(value) => cx.mIsBuilt = value,
-            Self::Paid => cx.mIsPaidFor = true,
+            Self::Research(value) => cx.current_research = value,
+            Self::Foundation(value) => cx.is_foundation = value,
+            Self::ProductionTime(value) => cx.production_time = value,
+            Self::Animation(value) => cx.animation = value,
+            Self::PauseAnimation(value) => cx.is_animation_paused = value,
+            Self::CargoRoom(value) => cx.cargo_room = value,
+            Self::GarrisonCount(value) => cx.garrison_count = value,
+            Self::GarrisonPopulation(value) => cx.garrison_population = value,
+            Self::WaterState(value) => cx.water_state = value,
+            Self::Disabled(value) => cx.is_disabled = value,
+            Self::DisabledReason(value) => cx.disabled_reason = value,
+            Self::CamouflageTimer(value) => cx.camouflage_timer = value,
+            Self::U32C(value) => cx.u32c = value,
+            Self::Growth(value) => cx.growth = value,
+            Self::CollisionRadius(value) => cx.collision_radius = value,
+            Self::Tinted(value) => cx.is_tinted = value,
+            Self::Built(value) => cx.is_built = value,
+            Self::Paid => cx.is_paid_for = true,
             Self::RemoveHeld(value) => {
-                cx.mHeldUnits.remove(value);
+                cx.held_units.remove(value);
             }
             Self::RemoveTarget(value) => {
-                cx.mCitizenBuildQueue.remove(value);
+                cx.citizen_build_queue.remove(value);
             }
             Self::RemoveProduction(value) => {
-                cx.mBuildQueue.remove(value);
+                cx.build_queue.remove(value);
             }
-            Self::PrependProduction(value) => cx.mBuildQueue.insert(0, value),
-            Self::AppendProduction(value) => cx.mBuildQueue.push(value),
-            Self::QueueTechnology(index, tech) => cx.mBuildQueue[index].mTechnology = tech,
+            Self::PrependProduction(value) => cx.build_queue.insert(0, value),
+            Self::AppendProduction(value) => cx.build_queue.push(value),
+            Self::QueueTechnology(index, tech) => cx.build_queue[index].technology = tech,
             Self::AddContact(value) => record.add_contact_head(value),
             Self::RemoveContact(value) => return record.remove_contact(value),
         }
@@ -1799,10 +1799,10 @@ mod recording {
                     Field::RemoveTarget(x) => (Trace::SetRemoveTarget, 0, x as i64, 0),
                     Field::RemoveProduction(x) => (Trace::SetRemoveProduction, 0, x as i64, 0),
                     Field::PrependProduction(x) => {
-                        (Trace::SetPrependProduction, 0, i64::from(x.mTechnology), i64::from(x.mFlag))
+                        (Trace::SetPrependProduction, 0, i64::from(x.technology), i64::from(x.flag))
                     }
                     Field::AppendProduction(x) => {
-                        (Trace::SetAppendProduction, 0, i64::from(x.mTechnology), i64::from(x.mFlag))
+                        (Trace::SetAppendProduction, 0, i64::from(x.technology), i64::from(x.flag))
                     }
                     Field::QueueTechnology(x, y) => (Trace::SetQueueTechnology, 0, x as i64, i64::from(y)),
                     Field::AddContact(x) => (Trace::SetAddContact, x.raw_u64(), 0, 0),
@@ -1886,15 +1886,15 @@ mod tests {
     fn passenger_lookup_and_clearance_use_the_first_matching_unsigned_id() {
         let mut world = World::new();
         let mut passenger = Box::new(Unit::new(true));
-        passenger.rts.mUnitID = u32::MAX - 1;
+        passenger.rts.unit_id = u32::MAX - 1;
         let (pid, plane) = world.units_mut().insert(passenger, true);
         let mut other = Box::new(Unit::new(true));
-        other.rts.mUnitID = u32::MAX - 1;
+        other.rts.unit_id = u32::MAX - 1;
         let (other_id, other) = world.units_mut().insert(other, true);
         let mut airport = Box::new(Unit::new(true));
-        airport.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        airport.complex.mCargo = vec![None, Some(pid), Some(other_id)];
-        airport.complex.mExitingUnitID = -2;
+        airport.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        airport.complex.cargo = vec![None, Some(pid), Some(other_id)];
+        airport.complex.exiting_unit_id = -2;
         let (id, carrier) = world.units_mut().insert(airport, true);
         assert_eq!(Query::PassengerIndex(0).get(&world, carrier), 0);
         assert_eq!(Query::PassengerIndex(-2).get(&world, carrier), -1);
@@ -1902,9 +1902,9 @@ mod tests {
         assert_eq!(Query::PassengerIndex(saved).get(&world, carrier), 1);
         assert_eq!(LinkedUnit::Passenger(saved).get(&world, carrier), Some(plane));
         assert!(!Change::ReleaseExiting(Some(other)).apply(&mut world, Some(carrier)));
-        assert_eq!(world.units().get(id).unwrap().complex.mExitingUnitID, -2);
+        assert_eq!(world.units().get(id).unwrap().complex.exiting_unit_id, -2);
         assert!(Change::ReleaseExiting(Some(plane)).apply(&mut world, Some(carrier)));
-        assert_eq!(world.units().get(id).unwrap().complex.mExitingUnitID, -1);
+        assert_eq!(world.units().get(id).unwrap().complex.exiting_unit_id, -1);
     }
 
     #[test]
@@ -1912,27 +1912,27 @@ mod tests {
         let mut w = World::new();
         let class = crate::ids::ClassId::new(1);
         let mut item = crate::world::UnitClass::new();
-        item.fields.mWeight = 2;
+        item.fields.weight = 2;
         w.unit_classes_mut().insert(class, item);
         let mut cargo = Box::new(Unit::new(true));
-        cargo.unit.mUnitClass = Some(class);
+        cargo.unit.unit_class = Some(class);
         let (pid, peer) = w.units_mut().insert(cargo, true);
         let mut transport = Box::new(Unit::new(true));
-        transport.complex.mCargoRoom = 1;
-        transport.complex.mCargo = vec![Some(pid), None, Some(pid)];
+        transport.complex.cargo_room = 1;
+        transport.complex.cargo = vec![Some(pid), None, Some(pid)];
         let (id, holder) = w.units_mut().insert(transport, true);
         let unload = |index| Change::UnloadCargo { cargo: Some(peer), index };
         w.units_mut().set_holders(pid, 2);
         assert!(unload(2).apply(&mut w, Some(holder)));
         let cx = &w.units().get(id).unwrap().complex;
-        assert_eq!(cx.mCargo, [Some(pid), None]);
-        assert_eq!(cx.mCargoRoom, 3);
+        assert_eq!(cx.cargo, [Some(pid), None]);
+        assert_eq!(cx.cargo_room, 3);
         w.units_mut().set_holders(pid, 1);
-        w.units_mut().get_mut(id).unwrap().complex.mCargoRoom = i32::MAX;
+        w.units_mut().get_mut(id).unwrap().complex.cargo_room = i32::MAX;
         assert!(!unload(0).apply(&mut w, Some(holder)));
         let cx = &w.units().get(id).unwrap().complex;
-        assert_eq!(cx.mCargo, [None]);
-        assert_eq!(cx.mCargoRoom, i32::MIN + 1);
+        assert_eq!(cx.cargo, [None]);
+        assert_eq!(cx.cargo_room, i32::MIN + 1);
     }
 
     #[test]
@@ -1940,19 +1940,19 @@ mod tests {
         let mut w = World::new();
         let class = crate::ids::ClassId::new(1);
         let mut item = crate::world::UnitClass::new();
-        item.fields.mIsObstacle = true;
-        item.fields.mIsProjectile = false;
-        item.fields.mDomains = Domains::NONE;
-        item.fields.mMaxVelocity = 0.;
+        item.fields.is_obstacle = true;
+        item.fields.is_projectile = false;
+        item.fields.domains = Domains::NONE;
+        item.fields.max_velocity = 0.;
         w.unit_classes_mut().insert(class, item);
         let mut u = Box::new(Unit::new(true));
-        u.unit.mUnitClass = Some(class);
+        u.unit.unit_class = Some(class);
         let old = crate::ids::TilePos::new(4, 5);
-        u.rts.mTile = Some(old);
+        u.rts.tile = Some(old);
         let (id, handle) = w.units_mut().insert(u, true);
         assert!(Change::MoveCoordinates((9, 8)).apply(&mut w, Some(handle)));
         let u = w.units().get(id).unwrap();
-        assert_eq!((u.rts.mTileX, u.rts.mTileY, u.rts.mTile), (9, 8, Some(old)));
+        assert_eq!((u.rts.tile_x, u.rts.tile_y, u.rts.tile), (9, 8, Some(old)));
         assert!(!Change::MoveCoordinates((crate::units::eu_body::OFF_MAP, 0)).apply(&mut w, Some(handle)));
     }
 
@@ -1964,11 +1964,11 @@ mod tests {
         let (cid, member) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         let group = w.groups_mut().alloc(Default::default());
         w.groups_mut().get_mut(group).unwrap().units.push(member);
-        p.objects.mSelectedGroup = Some(group);
+        p.objects.selected_group = Some(group);
         w.set_player(pid, p);
         let mut source = Box::new(Unit::new(true));
-        source.rts.mPlayer = Some(pid);
-        source.unit.mComplexUnit = Some(cid);
+        source.rts.player = Some(pid);
+        source.unit.complex_unit = Some(cid);
         let (_, handle) = w.units_mut().insert(source, true);
         assert_eq!(Query::Selected.get(&w, handle), 1);
         w.groups_mut().remove(group);
@@ -1982,12 +1982,12 @@ mod tests {
         let mut w = World::new();
         let (id, holder) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         let (pid, peer) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-        w.units_mut().get_mut(id).unwrap().complex.mGrowth = 3.;
-        w.units_mut().get_mut(pid).unwrap().complex.mGrowth = 2.;
+        w.units_mut().get_mut(id).unwrap().complex.growth = 3.;
+        w.units_mut().get_mut(pid).unwrap().complex.growth = 2.;
         for target in [Some(holder), None, Some(peer)] {
             Change::Link(Link::HoldByGrowth, target).apply(&mut w, Some(holder));
         }
-        assert_eq!(w.units().get(id).unwrap().complex.mHeldUnits, [None, Some(pid), Some(id)]);
+        assert_eq!(w.units().get(id).unwrap().complex.held_units, [None, Some(pid), Some(id)]);
     }
 
     #[test]
@@ -1995,29 +1995,29 @@ mod tests {
         let mut world = World::new();
         let id = crate::ids::ClassId::new(1);
         let mut own = crate::world::UnitClass::new();
-        own.fields.mScale = 1.5;
-        own.fields.mIsDeletable = true;
+        own.fields.scale = 1.5;
+        own.fields.is_deletable = true;
         world.unit_classes_mut().insert(id, own);
         let mut other = crate::world::UnitClass::new();
-        other.fields.mScale = 2.0;
-        other.fields.mTransportCapacity = 6;
-        other.fields.mInnerCollisionSphere = 2.25;
-        other.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
-        other.fields.mIsDeletable = false;
+        other.fields.scale = 2.0;
+        other.fields.transport_capacity = 6;
+        other.fields.inner_collision_sphere = 2.25;
+        other.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
+        other.fields.is_deletable = false;
         let selected = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), other);
         let mut unit = Box::new(Unit::new(true));
-        unit.unit.mUnitClass = Some(id);
+        unit.unit.unit_class = Some(id);
         let (uid, source) = world.units_mut().insert(unit, true);
         Change::InitializeClass(Some(selected)).apply(&mut world, Some(source));
         let unit = world.units().get(uid).unwrap();
         assert_eq!(unit.physical_model.scale, 2.0);
-        assert!(unit.complex.mIsCitizen);
-        assert!(!unit.complex.mIsDeletable);
-        assert_eq!((unit.complex.mCargoRoom, unit.complex.mCollisionRadius), (6, 2.25));
+        assert!(unit.complex.is_citizen);
+        assert!(!unit.complex.is_deletable);
+        assert_eq!((unit.complex.cargo_room, unit.complex.collision_radius), (6, 2.25));
         Change::InitializeClass(None).apply(&mut world, Some(source));
         let unit = world.units().get(uid).unwrap();
         assert_eq!(unit.physical_model.scale, 1.5);
-        assert!(unit.complex.mIsDeletable);
+        assert!(unit.complex.is_deletable);
     }
 
     #[test]
@@ -2025,15 +2025,15 @@ mod tests {
         let mut world = World::new();
         let id = crate::ids::ClassId::new(2);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mUnitType = u32::MAX;
-        class.fields.mWeight = -7;
+        class.fields.unit_type = u32::MAX;
+        class.fields.weight = -7;
         let handle = world.unit_classes_mut().insert(id, class);
-        assert_eq!(Query::LookupClass(2).get(&world, 0) as u64, handle.raw_u64());
-        assert_eq!(Query::LookupClass(-1).get(&world, 0), 0);
-        assert_eq!(Query::SelectedClass(Some(handle), ClassField::Weight).get(&world, 0), -7);
-        assert_eq!(Query::SelectedClass(None, ClassField::Weight).get(&world, 0), 0);
+        assert_eq!(Query::LookupClass(2).get(&world, None::<UnitHandle>) as u64, handle.raw_u64());
+        assert_eq!(Query::LookupClass(-1).get(&world, None::<UnitHandle>), 0);
+        assert_eq!(Query::SelectedClass(Some(handle), ClassField::Weight).get(&world, None::<UnitHandle>), -7);
+        assert_eq!(Query::SelectedClass(None, ClassField::Weight).get(&world, None::<UnitHandle>), 0);
         let mut unit = Box::new(Unit::new(true));
-        unit.unit.mUnitClass = Some(id);
+        unit.unit.unit_class = Some(id);
         let (_, source) = world.units_mut().insert(unit, true);
         assert_eq!(Query::SelectedClass(None, ClassField::Weight).get(&world, source), -7);
         assert_eq!(Query::Class(ClassField::UnitType).get(&world, source), -1);
@@ -2046,7 +2046,7 @@ mod tests {
         let mut list = crate::tech::area_effect::EeAreaEffectList::default();
         list.items.push(crate::ids::AreaEffectHandle::from_raw(1).unwrap());
         Field::ReplaceAffecting(list.clone()).apply(&mut unit);
-        assert_eq!(unit.complex.mAffectingAreaEffects.items, list.items);
+        assert_eq!(unit.complex.affecting_area_effects.items, list.items);
     }
 
     #[test]
@@ -2055,11 +2055,11 @@ mod tests {
         let mut add = |slot: u8| {
             let id = crate::ids::PlayerId::new(slot).unwrap();
             let mut p = Box::new(Player::new());
-            p.rts.mPlayerID = u32::from(slot);
-            p.saved.mEnemies[2] = 7;
+            p.rts.player_id = u32::from(slot);
+            p.saved.enemies[2] = 7;
             world.set_player(id, p);
             let mut record = Box::new(Unit::new(true));
-            record.rts.mPlayer = Some(id);
+            record.rts.player = Some(id);
             let (_, unit) = world.units_mut().insert(record, true);
             (unit, world.player_handle(id), id)
         };
@@ -2077,7 +2077,7 @@ mod tests {
         world.take_player(second);
         assert_eq!(Query::Stance(Some(b)).get(&world, a), 0);
         assert_eq!(Query::Friend(PlayerHandle::from_u64(pb)).get(&world, a), 1);
-        assert_eq!(Query::Friend(PlayerHandle::from_u64(pa)).get(&world, 0), 1);
+        assert_eq!(Query::Friend(PlayerHandle::from_u64(pa)).get(&world, None::<UnitHandle>), 1);
     }
 
     #[test]
@@ -2088,14 +2088,14 @@ mod tests {
         linked.physical_model.location.m[2][3] = -22.5;
         let (id, _) = world.units_mut().insert(linked, true);
         let mut record = Box::new(Unit::new(false));
-        record.unit.mComplexUnit = Some(id);
+        record.unit.complex_unit = Some(id);
         let (_, unit) = world.units_mut().insert(record, false);
         assert_eq!(FloatField::ComplexScale.resolve(&world, Some(unit)).to_bits(), (-0.0f32).to_bits());
         assert_eq!(Query::ComplexLocation(2).get(&world, unit), i64::from((-22.5f32).to_bits()));
         world.units_mut().remove(id);
         assert_eq!(FloatField::ComplexScale.resolve(&world, Some(unit)), 0.0);
         assert_eq!(Query::ComplexLocation(2).get(&world, unit), 0);
-        assert_eq!(Query::BuildQueueIndex(Some(unit)).get(&world, 0), -1);
+        assert_eq!(Query::BuildQueueIndex(Some(unit)).get(&world, None::<UnitHandle>), -1);
         assert_eq!(SlotPlayer(u16::MAX).resolve(&world, None), None);
     }
 
@@ -2103,15 +2103,15 @@ mod tests {
     fn protection_reads_the_linked_complex_unit() {
         let mut world = World::new();
         let mut linked = Box::new(Unit::new(true));
-        linked.complex.mIsDisabled = true;
-        linked.complex.mDisabledReason = 0x1c;
+        linked.complex.is_disabled = true;
+        linked.complex.disabled_reason = 0x1c;
         let (id, _) = world.units_mut().insert(linked, true);
         let mut record = Box::new(Unit::new(false));
-        record.unit.mComplexUnit = Some(id);
+        record.unit.complex_unit = Some(id);
         let (_, unit) = world.units_mut().insert(record, false);
         assert_eq!(Query::ComplexDisabled.get(&world, unit), 1);
         assert_eq!(Query::ComplexProtected.get(&world, unit), 1);
-        world.units_mut().get_mut(id).unwrap().complex.mDisabledReason = 0;
+        world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0;
         assert_eq!(Query::ComplexProtected.get(&world, unit), 0);
     }
 
@@ -2119,15 +2119,15 @@ mod tests {
     fn stop_reads_the_velocity_floor_from_the_supplied_world() {
         let mut world = World::new();
         let mut upgrade = UnitClassUpgrade::new(None);
-        upgrade.fields.mBC = 3.5;
-        upgrade.fields.mRange = 9.25;
-        upgrade.fields.mLineOfSight = 13.;
-        upgrade.fields.mInverseMaxVelocity = 0.25;
-        upgrade.fields.mConversionResistance = 1.;
+        upgrade.fields.bc = 3.5;
+        upgrade.fields.range = 9.25;
+        upgrade.fields.line_of_sight = 13.;
+        upgrade.fields.inverse_max_velocity = 0.25;
+        upgrade.fields.conversion_resistance = 1.;
         let stats = world.register_upgrade(upgrade);
         let mut record = Box::new(Unit::new(true));
-        record.unit.mStats = Some(stats);
-        record.complex.mVelocity = 8.0;
+        record.unit.stats = Some(stats);
+        record.complex.velocity = 8.0;
         let (id, unit) = world.units_mut().insert(record, true);
         assert_eq!(FloatField::Range.resolve(&world, Some(unit)), 9.25);
         assert_eq!(FloatField::LineOfSight.resolve(&world, Some(unit)), 13.);
@@ -2135,10 +2135,10 @@ mod tests {
         assert_eq!(FloatField::ConversionResistance.resolve(&world, Some(unit)), 1.);
         Change::Stop.apply(&mut world, Some(unit));
         let cx = &world.units().get(id).unwrap().complex;
-        assert_eq!((cx.mVelocity, cx.mF21C), (0.0, 3.5));
+        assert_eq!((cx.velocity, cx.f21c), (0.0, 3.5));
         world.remove_upgrade(stats);
         Change::Stop.apply(&mut world, Some(unit));
-        assert_eq!(world.units().get(id).unwrap().complex.mF21C, 0.0);
+        assert_eq!(world.units().get(id).unwrap().complex.f21c, 0.0);
         assert_eq!(FloatField::Range.resolve(&world, Some(unit)), 0.0);
         assert_eq!(FloatField::LineOfSight.resolve(&world, Some(unit)), 0.);
         assert_eq!(FloatField::InverseMaxVelocity.resolve(&world, Some(unit)), 0.);
@@ -2183,13 +2183,13 @@ mod tests {
         let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         let mut step = UnitStep::new(&mut world, handle, false);
         step.change(Change::Field(Field::CargoRoom(7)));
-        assert_eq!(step.world.units().get(id).unwrap().complex.mCargoRoom, 7);
+        assert_eq!(step.world.units().get(id).unwrap().complex.cargo_room, 7);
         let unit = step.world.units_mut().remove(id).unwrap().unit;
         let (replacement, same_handle) = step.world.units_mut().insert(unit, true);
         assert_eq!(same_handle, handle);
         assert_ne!(replacement, id);
         step.change(Change::Field(Field::CargoRoom(11)));
-        assert_eq!(step.world.units().get(replacement).unwrap().complex.mCargoRoom, 7);
+        assert_eq!(step.world.units().get(replacement).unwrap().complex.cargo_room, 7);
     }
 
     #[test]
@@ -2197,16 +2197,16 @@ mod tests {
         use crate::units::step::UnitStep;
         let mut world = World::new();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.complex.mNumOrbitals = 1;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.complex.num_orbitals = 1;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().add_holder(key).unwrap();
         assert!(FinalRelease::from_step(UnitStep::retained(&mut world, key)).is_none());
-        assert_eq!(world.units().get(key).unwrap().complex.mNumOrbitals, 1);
+        assert_eq!(world.units().get(key).unwrap().complex.num_orbitals, 1);
         let last = FinalRelease::from_step(UnitStep::retained(&mut world, key)).unwrap();
         assert_eq!(last.unit, Some(handle));
         assert!(matches!(last.release, Release::Complex(model) if model.key==key));
-        assert_eq!(world.units().get(key).unwrap().complex.mNumOrbitals, 0);
+        assert_eq!(world.units().get(key).unwrap().complex.num_orbitals, 0);
         assert_eq!(world.units().holders(key), Some(1));
     }
 

@@ -11,9 +11,9 @@ use crate::lle::nemsg::NetMessage;
 /// Borrow only the live role's fast-selection IDs. The edit must not re-enter the session table.
 fn with_selection_ids<R>(edit: impl FnOnce(u8, &mut [u8; 16]) -> R) -> R {
     if super::net::global().is_server() {
-        super::session_objs::with_current_server(|t| edit(t.mFastSelectionID, &mut t.mFastSelection))
+        super::session_objs::with_current_server(|t| edit(t.fast_selection_id, &mut t.fast_selection))
     } else {
-        super::session_objs::with_current_client(|t| edit(t.mFastSelectionID, &mut t.mFastSelection))
+        super::session_objs::with_current_client(|t| edit(t.fast_selection_id, &mut t.fast_selection))
     }
 }
 
@@ -43,8 +43,8 @@ impl MsgHost for Network<'_> {
 
     fn executing_selection(&mut self) -> bool {
         let comms = super::net::global();
-        (comms.is_client() && super::session_objs::with_current_client(|t| t.mIsExecutingSelection))
-            || (comms.is_server() && super::session_objs::with_current_server(|t| t.mIsExecutingSelection))
+        (comms.is_client() && super::session_objs::with_current_client(|t| t.is_executing_selection))
+            || (comms.is_server() && super::session_objs::with_current_server(|t| t.is_executing_selection))
     }
     fn is_server(&mut self) -> bool {
         super::net::global().is_server()
@@ -53,10 +53,10 @@ impl MsgHost for Network<'_> {
         super::message::COLLISION_SPHERE_MODE
     }
     fn loaded_humans(&mut self) -> i16 {
-        i16::from(self.humans()) - i16::from(super::session_objs::with_current_server(|t| t.mNumDroppedLoaders))
+        i16::from(self.humans()) - i16::from(super::session_objs::with_current_server(|t| t.num_dropped_loaders))
     }
     fn load_responses(&mut self) -> u8 {
-        super::session_objs::with_current_server(|t| t.mNumLoadResponses)
+        super::session_objs::with_current_server(|t| t.num_load_responses)
     }
     fn humans(&mut self) -> u8 {
         super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8
@@ -71,7 +71,7 @@ impl MsgHost for Network<'_> {
         crate::gamecpp::map::local(sim_world)
     }
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> Option<ee_sim::ids::GroupId> {
-        super::records::try_with_player(player, |p| p.objects.mActiveGroup, sim_world)?
+        super::records::try_with_player(player, |p| p.objects.active_group, sim_world)?
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);
@@ -239,10 +239,10 @@ mod tests {
         const THEIRS: u32 = 0x0400_0001;
         for (index, slot) in [(2, 3), (4, 5)] {
             let mut player = Box::new(ee_sim::world::Player::new());
-            (player.rts.mPlayerID, player.rts.mSlot) = (index.into(), slot);
+            (player.rts.player_id, player.rts.slot) = (index.into(), slot);
             if index == 4 {
                 let mut unit = Box::new(ee_sim::world::Unit::new(false));
-                (unit.rts.mUnitID, unit.rts.mPlayer) = (THEIRS, ee_sim::ids::PlayerId::new(index));
+                (unit.rts.unit_id, unit.rts.player) = (THEIRS, ee_sim::ids::PlayerId::new(index));
                 let (_, handle) = world.units_mut().insert(unit, false);
                 (player.buckets[1].first, player.buckets[1].count) = (Some(handle), 1);
             }
@@ -274,7 +274,7 @@ mod tests {
         let mut player = Box::new(ee_sim::world::Player::new());
         let handle = world.name_player(&mut player);
         world.register_unplaced_player(player);
-        world.rts_record.mPlayers[1] = Some(handle);
+        world.rts_record.players[1] = Some(handle);
         assert_eq!(host.player(1, &world), Some(handle));
         for index in [-1, 0, 2, 17, 255, i64::from(i32::MAX)] {
             let player = host.player(index, &world);

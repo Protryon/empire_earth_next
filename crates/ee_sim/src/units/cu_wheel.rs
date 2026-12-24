@@ -11,12 +11,12 @@ const PI: f32 = std::f32::consts::PI;
 pub struct EeUnitsWheelIn {
     /// the wheel's `mAngle`
     pub angle: f32,
-    /// the unit's `mPhysicalModel.GetScale()` and the wheel's `mRadius`
+    /// the unit's `mPhysicalModel.GetScale()` and the wheel's `radius`
     pub scale: f32,
     pub radius: f32,
-    /// the unit's `mCurrentPhysicsAction`
+    /// the unit's `current_physics_action`
     pub mode: u32,
-    /// the unit's `mVelocity` and `mAngularVelocity.mYaw`
+    /// the unit's `velocity` and `angular_velocity.mYaw`
     pub speed: f32,
     pub yaw: f32,
     /// the unit's stats' `GetInverseMaxVelocity()`, `GetInverseMaxAngularVelocity()`, `GetMaxVelocity()`

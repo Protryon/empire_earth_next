@@ -55,7 +55,7 @@ impl Selection for Upgrade {
 }
 
 pub(super) fn tech_kind(world: &crate::World, player: &crate::world::Player, tech: i32) -> Option<EETechKind> {
-    let tree = player.objects.mTechnologies?;
+    let tree = player.objects.technologies?;
     let node = world.tech().tree_get(tree, tech)?;
     world.tech().node_data(node)?.fields.kind()
 }
@@ -65,21 +65,21 @@ pub(super) fn wonders(world: &crate::World, player: &crate::world::Player) -> Ve
     crate::world::PlayerView::from_player(player)
         .units_in(world)
         .filter_map(|u| {
-            let tech = u.class_in(world).map_or(0, |class| class.unit_class().fields.mTechnology);
+            let tech = u.class_in(world).map_or(0, |class| class.unit_class().fields.technology);
             (tech_kind(world, player, tech) == Some(EETechKind::kTechKindWonder)).then_some(u.key())
         })
         .collect()
 }
 
 pub(super) fn repairable(w: &crate::World, u: &crate::world::UnitView<'_>) -> bool {
-    let hp = u.unit_fields().mHitPoints;
+    let hp = u.unit_fields().hit_points;
     hp > 0
         && u.is_built()
-        && w.upgrade(u.unit_fields().mStats).is_some_and(|s| i64::from(hp) < s.fields.mMaxHitPoints as i64)
+        && w.upgrade(u.unit_fields().stats).is_some_and(|s| i64::from(hp) < s.fields.max_hit_points as i64)
 }
 
 pub(super) fn can_move_on(w: &crate::World, u: &crate::world::UnitView<'_>, terrain: i32) -> bool {
-    let stats = w.upgrade(u.unit_fields().mStats);
+    let stats = w.upgrade(u.unit_fields().stats);
     u.class_in(w).is_some_and(|c| {
         crate::units::cls_answers::can_move_on_terrain(&c.unit_class().fields, stats.map(|s| &s.fields), terrain)
     })

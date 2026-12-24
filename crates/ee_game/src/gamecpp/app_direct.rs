@@ -33,7 +33,7 @@ pub(crate) fn set_stance(
     );
 }
 
-/// `manager->mRust`'s `ClearEffects` (`mRust` is EEEffectManager's only member).
+/// `manager->mRust`'s `ClearEffects` (`rust` is EEEffectManager's only member).
 pub(crate) fn clear_effects(manager: P, sim_world: &mut ee_sim::World) {
     if let Some(m) = super::fx_world::manager_in(manager) {
         crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| m.clear(scope.token(), sim_world));
@@ -96,7 +96,7 @@ pub(crate) fn dump_models(owner: &crate::sim_world::WorldCell, file: &mut ee_bas
 pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
     super::database::data()
         .starting_resources(level)
-        .and_then(|row| row.mAmounts.get(index).copied())
+        .and_then(|row| row.amounts.get(index).copied())
         .map_or(0, i64::from)
 }
 
@@ -145,7 +145,7 @@ fn receiver_rate(
     worker: &crate::physics::EePhysicsObject,
 ) -> Option<u32> {
     if std::ptr::eq(session, worker.shared.as_ref()) {
-        Some(worker.rts.mTicksPerSecond.get())
+        Some(worker.rts.ticks_per_second.get())
     } else {
         None
     }
@@ -155,7 +155,7 @@ fn receiver_rate(
 fn stale_speed_input_cannot_take_a_replacement_workers_rate() {
     let old = ee_sim::World::new();
     let worker = crate::physics::EePhysicsObject::default();
-    worker.rts.mTicksPerSecond.set(16);
+    worker.rts.ticks_per_second.set(16);
     assert_eq!(receiver_rate(&old.shared, &worker), None);
     assert_eq!(receiver_rate(&worker.shared, &worker), Some(16));
 }
@@ -168,16 +168,16 @@ pub(crate) fn sound_sample(sound: ee_sim::ids::SoundObjectHandle) -> Option<ee_a
 /// `new EEARemovePlayer(player, exiting)`.
 pub(crate) fn remove_player_action(player: u8, exiting: bool) -> GameAction {
     GameAction::new_with(ActionKind::RemovePlayer, |f| {
-        f.mPlayer = player;
-        f.mIsExiting = exiting;
+        f.player = player;
+        f.is_exiting = exiting;
     })
 }
 
 /// `new EEABootClientFromCanceledGame(string id)`.
 pub(crate) fn boot_client_action(string_id: i32) -> GameAction {
     GameAction::new_with(ActionKind::Boot, |f| {
-        f.mStringID = string_id as i32;
-        f.mNoPop = false;
+        f.string_id = string_id as i32;
+        f.no_pop = false;
     })
 }
 

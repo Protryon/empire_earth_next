@@ -27,7 +27,7 @@ impl AcceptedStance {
 
     fn participants(&self, world: &World) -> Option<WorldStance> {
         let sender = accepted::sender(world, self.slot)?;
-        let ids = [sender.rts.mPlayerID, self.target];
+        let ids = [sender.rts.player_id, self.target];
         let roster = WorldView::from_world(world);
         let player = |id: u32| {
             let index = id as usize;

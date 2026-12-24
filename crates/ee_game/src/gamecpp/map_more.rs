@@ -182,8 +182,8 @@ pub fn set_cliff_texture(
         [cliff, 0, 0, 0, 0, 0],
         [1, 0, 0, 0],
         |sim_world| {
-            super::global_objects::edit_map(map, |m| m.fields.mU19565C = cliff as u32, sim_world);
-            let size = super::map::rts(map, sim_world).mSize;
+            super::global_objects::edit_map(map, |m| m.fields.u19565c = cliff as u32, sim_world);
+            let size = super::map::rts(map, sim_world).size;
             update_cliffs(owner, map, [0, size, 0, size], sim_world);
         },
         sim_world,
@@ -211,11 +211,11 @@ fn alloc_map_base(
     // The empty constructor sets the default before Initialize resets it.
     // The grid constructor installs its explicit terrain after Initialize.
     if terrain.is_none() {
-        map.fields.mU195650 = super::db_media::default_terrain() as u32;
+        map.fields.u195650 = super::db_media::default_terrain() as u32;
     }
     map_initialize(&mut map, &mut render);
     if let Some(terrain) = terrain {
-        map.fields.mU195650 = terrain as u32;
+        map.fields.u195650 = terrain as u32;
     }
     let (handle, session) = {
         let w = &mut *sim_world;
@@ -239,7 +239,7 @@ pub fn map_new(
 ) -> (MapHandle, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     let (map, session) = alloc_map_base(owner, Some(terrain), sim_world);
     create_map(owner, map, grid, sim_world);
-    sim_world.map_by_handle_mut(map).expect("newly installed map").fields.mU19565C =
+    sim_world.map_by_handle_mut(map).expect("newly installed map").fields.u19565c =
         super::db_media::first_cliff_terrain() as u32;
     (map, session)
 }
@@ -375,8 +375,8 @@ pub(crate) fn raise(
         raise,
     );
     let fields = &mut world.map_by_handle_mut(map).expect("terrain edit on installed map").rts;
-    fields.mL195600 = counters.mL195600;
-    fields.mL195604 = counters.mL195604;
+    fields.l195600 = counters.l195600;
+    fields.l195604 = counters.l195604;
 }
 
 // ---- Load and Save (ee_units map_save.rs over the records and the operations below)

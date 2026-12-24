@@ -307,7 +307,7 @@ mod tests {
         use crate::app::active_ffi::{active_record_ids_in, active_set_list_in};
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(false));
-        unit.rts.mUnitID = 123;
+        unit.rts.unit_id = 123;
         let (_, handle) = world.units_mut().insert(unit, false);
         world.unit_ids.register(7, Some(handle));
         active_set_list_in(&mut world, StepList::Activate, &[7, u32::MAX, 88, 7]);
@@ -493,11 +493,11 @@ mod tests {
         let editor_id = 0xe500_0023;
         let (parent, handle, part) = with_world_mut(|w| {
             let mut linked = Box::new(Unit::new(true));
-            linked.complex.mPower = 13;
-            linked.complex.mReloadTimer = 17;
+            linked.complex.power = 13;
+            linked.complex.reload_timer = 17;
             let (part, _) = w.units_mut().insert(linked, false);
             let mut unit = Box::new(Unit::new(false));
-            unit.unit.mComplexUnit = Some(part);
+            unit.unit.complex_unit = Some(part);
             let (parent, handle) = w.units_mut().insert(unit, false);
             w.unit_ids.register(editor_id, handle);
             (parent, handle, part)
@@ -509,13 +509,13 @@ mod tests {
         EditTarget::EditorUnit(editor_id).set_transform(matrix, sim_world).unwrap();
         with_world_mut(|w| {
             assert_eq!(ready_placed_unit(w, Some(handle)), None);
-            assert_eq!(w.units().get(part).unwrap().complex.mReloadTimer, 17);
-            w.units_mut().get_mut(parent).unwrap().rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
+            assert_eq!(w.units().get(part).unwrap().complex.reload_timer, 17);
+            w.units_mut().get_mut(parent).unwrap().rts.tile_node = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
             ready_placed_unit(w, Some(handle)).unwrap();
             let linked = w.units().get(part).unwrap();
             assert_eq!(linked.physical_model.location.m, matrix);
-            assert_eq!(linked.complex.mPower, 0); // absent stats
-            assert_eq!(linked.complex.mReloadTimer, 0);
+            assert_eq!(linked.complex.power, 0); // absent stats
+            assert_eq!(linked.complex.reload_timer, 0);
             assert_eq!(w.units().get(parent).unwrap().physical_model.location.m, direct);
             w.units_mut().remove(part);
         });

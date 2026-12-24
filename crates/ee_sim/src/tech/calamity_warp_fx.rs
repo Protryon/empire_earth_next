@@ -107,7 +107,7 @@ impl Visual {
                 } else {
                     let unit = world.units_mut().get_mut(target.id)?;
                     if tint {
-                        unit.complex.mIsTinted = true;
+                        unit.complex.is_tinted = true;
                     }
                     EffectPlace::Placed { at }
                 };
@@ -150,7 +150,7 @@ pub(super) fn launch(
 ) -> Option<u32> {
     let graphic_effect = class.effects[0];
     graphic_effect?;
-    Visual::Launch { caster: links.mCasterUnit, target: links.mTargetUnit }.run(owner, graphic_effect, sim_world)
+    Visual::Launch { caster: links.caster_unit, target: links.target_unit }.run(owner, graphic_effect, sim_world)
 }
 
 pub(super) enum Status {
@@ -161,7 +161,7 @@ pub(super) enum Status {
 
 pub(super) fn status(world: &crate::World, target: UnitKey, tint_due: bool) -> Status {
     let Some((id, unit)) = target.resolve(world) else { return Status::Dead };
-    if unit.unit.mHitPoints <= 0 {
+    if unit.unit.hit_points <= 0 {
         Status::Dead
     } else if tint_due {
         Status::Tint(Pose::read(world, id, unit, None))
@@ -214,7 +214,7 @@ pub(super) fn blink(world: &mut crate::World, id: UnitId) {
     const WARP: GeColor = GeColor { red: 0.484375, green: 0., blue: 0.734375 };
     const BLACK: GeColor = GeColor { red: 0., green: 0., blue: 0. };
     if let Some(unit) = world.units_mut().get_mut(id) {
-        let color = &mut unit.complex.mColor;
+        let color = &mut unit.complex.color;
         *color = if *color == WARP { BLACK } else { WARP };
     }
 }
@@ -252,7 +252,7 @@ mod tests {
             for output in batch {
                 match &output {
                     Output::ObserveOrder(OrderObservation::WarpTint) => {
-                        assert!(!sim_world.units().get(self.id).unwrap().complex.mIsTinted);
+                        assert!(!sim_world.units().get(self.id).unwrap().complex.is_tinted);
                     }
                     Output::Effect { reserved: None, .. } => {
                         // The return flash changes the model height before
@@ -279,42 +279,42 @@ mod tests {
                 world
                     .shared
                     .graphic_effects
-                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, None),
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { kind, ..Default::default() }, None),
             )
         };
         let class =
             ClassSnapshot { effects: [graphic(0x14), graphic(2), graphic(2), graphic(2)], ..Default::default() };
         let mut stats = UnitClassUpgrade::new(None);
-        stats.fields.mScale = 2.;
-        stats.fields.mMaxHitPoints = 100;
+        stats.fields.scale = 2.;
+        stats.fields.max_hit_points = 100;
         let mut head = Box::new(Unit::new(true));
-        head.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        head.unit.mStats = Some(world.register_upgrade(stats));
-        head.unit.mHitPoints = 50;
-        head.complex.mIsBuilt = false;
-        head.complex.mIsTinted = false;
+        head.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        head.unit.stats = Some(world.register_upgrade(stats));
+        head.unit.hit_points = 50;
+        head.complex.is_built = false;
+        head.complex.is_tinted = false;
         head.physical_model.location.m[0][3] = 8.;
         head.physical_model.location.m[1][3] = 3.;
         head.physical_model.location.m[2][3] = 4.;
         let (id, complex) = world.units_mut().insert(head, false);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         let mut part = Box::new(Unit::new(false));
-        part.unit.mComplexUnit = Some(id);
+        part.unit.complex_unit = Some(id);
         let (_, target) = world.units_mut().insert(part, false);
         let scene = Scene { id, store: WorldStore::new(world), outputs: Default::default() };
         let mut links = CalamityHead::empty().links;
-        links.mTargetUnit = Some(target);
-        links.mCasterUnit = Some(complex);
+        links.target_unit = Some(target);
+        links.caster_unit = Some(complex);
         let at = Ge3DPoint::new(8., 3., 8.2);
         let arrival_pose = |at| scene.store.inspect(|w| Pose::read(w, id, w.units().get(id).unwrap(), Some(at)));
-        let color = || scene.store.inspect(|world| world.units().get(id).unwrap().complex.mColor);
+        let color = || scene.store.inspect(|world| world.units().get(id).unwrap().complex.color);
         let status = |target, due| scene.store.inspect(|w| super::status(w, target, due));
         assert!(matches!(status(UnitKey::ComplexOf(Some(target)), false), Status::Alive));
         let mut missing = links;
-        missing.mCasterUnit = None;
+        missing.caster_unit = None;
         assert_eq!(scene.store.update(|sim_world| launch(&scene, &missing, &class, sim_world)), None);
-        missing.mCasterUnit = links.mCasterUnit;
-        missing.mTargetUnit = None;
+        missing.caster_unit = links.caster_unit;
+        missing.target_unit = None;
         assert_eq!(scene.store.update(|sim_world| launch(&scene, &missing, &class, sim_world)), Some(0));
         assert!(matches!(status(UnitKey::ComplexOf(None), true), Status::Dead));
         crate::app::capture::tests::recorded_on("warp", scene.store.shared().recording.clone(), |_| {
@@ -325,7 +325,7 @@ mod tests {
             assert_eq!(scene.store.update(|sim_world| launch(&scene, &links, &class, sim_world)), Some(1));
             let Status::Tint(pose) = status(UnitKey::ComplexOf(Some(target)), true) else { panic!("live tint target") };
             assert_eq!(scene.store.update(|sim_world| tint(&scene, pose, &class, sim_world)), Some(2));
-            assert!(scene.store.inspect(|world| world.units().get(id).unwrap().complex.mIsTinted));
+            assert!(scene.store.inspect(|world| world.units().get(id).unwrap().complex.is_tinted));
             scene.store.update(|sim_world| super::super::calamity_warp::observed_blink(&mut step, sim_world));
             assert_eq!(color(), GeColor { red: 0.484375, green: 0., blue: 0.734375 });
             scene.store.update(|sim_world| super::super::calamity_warp::observed_blink(&mut step, sim_world));

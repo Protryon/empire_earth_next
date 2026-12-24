@@ -5,6 +5,7 @@
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -70,19 +71,19 @@ impl World {
         player: u64,
         f: impl FnOnce(&mut EeUnitsUnitClassFields),
     ) -> UnitHandle {
-        let mut class = EeUnitsUnitClassFields { mUnitType: unit_type as _, mTileSize: 1, ..Default::default() };
-        class.mInnerCollisionSphere = 0.5;
+        let mut class = EeUnitsUnitClassFields { unit_type: unit_type as _, tile_size: 1, ..Default::default() };
+        class.inner_collision_sphere = 0.5;
         f(&mut class);
         let id = self.units.len() as u64 + 1;
         self.units.push(Unit {
             rts: Box::new(EeUnitsRtsUnitFields {
-                mTileX: x as _,
-                mTileY: y as _,
-                mUnitID: (id * 10) as _,
-                mIsValid: true,
+                tile_x: x as _,
+                tile_y: y as _,
+                unit_id: (id * 10) as _,
+                is_valid: true,
                 ..Default::default()
             }),
-            unit: Box::new(EeUnitsUnitFields { mHitPoints: 10, ..Default::default() }),
+            unit: Box::new(EeUnitsUnitFields { hit_points: 10, ..Default::default() }),
             cx: Box::default(),
             class: Box::new(class),
             player,
@@ -267,7 +268,7 @@ impl UuHost for World {
             class_obj: class_of(obj.unwrap()),
             complex: obj,
             player: PlayerHandle::from_u64(u.player),
-            tile: Some(tile_handle(u.rts.mTileX as i32, u.rts.mTileY as i32)),
+            tile: Some(tile_handle(u.rts.tile_x as i32, u.rts.tile_y as i32)),
             player_id: u.player as i32,
             on_map: u8::from(self.off_map != obj),
             location: u.location,
@@ -277,7 +278,7 @@ impl UuHost for World {
         }
     }
     fn class_of_type(&mut self, unit_type: i32, _sim_world: &crate::World) -> EeUnitsUuClass {
-        match self.units.iter().position(|u| u.class.mUnitType as i32 == unit_type) {
+        match self.units.iter().position(|u| u.class.unit_type as i32 == unit_type) {
             Some(i) => EeUnitsUuClass {
                 obj: UnitClassHandle::from_u64((i as u64 + 1) * 0x100 + 1),
                 fields: *self.units[i].class,
@@ -417,7 +418,7 @@ impl WorldSearch for World {
         crate::units::uu_world::spacing_candidates([x, y], 4, |rx, ry, units| {
             units.extend(
                 (0..self.units.len())
-                    .filter(|&i| self.units[i].rts.mTileX as i32 / 4 == rx && self.units[i].rts.mTileY as i32 / 4 == ry)
+                    .filter(|&i| self.units[i].rts.tile_x as i32 / 4 == rx && self.units[i].rts.tile_y as i32 / 4 == ry)
                     .map(|i| UnitHandle::fixture((i + 1) * 0x100)),
             );
         })
@@ -484,7 +485,7 @@ impl UuWorld for World {
     ) -> Option<UnitHandle> {
         assert!(matches!(placement, WallPlacement::Foundation));
         self.acts.push(format!("piece {x} {y} {corner}"));
-        Some(self.add(x, y, 0x60, PlayerHandle::opt_u64(player), |c| c.mIsWall = true))
+        Some(self.add(x, y, 0x60, PlayerHandle::opt_u64(player), |c| c.is_wall = true))
     }
 
     type DepositTarget = UnitHandle;
@@ -498,8 +499,8 @@ impl UuWorld for World {
             self.acts.push(format!("statistic {series} {amount}"));
         }
         let u = &mut self.units[h_of(unit.unwrap())];
-        if u.unit.mResourceAmount != 0 {
-            u.unit.mResourceAmount = 0;
+        if u.unit.resource_amount != 0 {
+            u.unit.resource_amount = 0;
         }
     }
 }
@@ -508,7 +509,7 @@ impl UuWorld for World {
 fn a_submarine_dives_to_its_depth_above_the_seabed() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(8, 8);
-    let sub = w.add(2, 3, 9, 1, |c| c.mCruiseAltitude = 1.5);
+    let sub = w.add(2, 3, 9, 1, |c| c.cruise_altitude = 1.5);
     // its disc of tiles (0.5 + 1 around (2.5, 3.5)); the highest mesh point under them
     let map = w.map(sim_world);
     let ground = seabed_under(&mut w, Some(sub), map, 2.5, 3.5, sim_world);
@@ -518,7 +519,7 @@ fn a_submarine_dives_to_its_depth_above_the_seabed() {
     assert_eq!(adjust_dive_depth(&mut w, Some(sub), map, [2.5, 3.5, 0.5], sim_world), -0.4);
     assert_eq!(adjust_dive_depth(&mut w, Some(sub), map, [2.5, 3.5, 1.0], sim_world), 0.995);
     // off the mesh: 0
-    let edge = w.add(7, 7, 9, 1, |c| c.mCruiseAltitude = 1.0);
+    let edge = w.add(7, 7, 9, 1, |c| c.cruise_altitude = 1.0);
     assert_eq!(seabed_under(&mut w, Some(edge), map, 7.5, 7.5, sim_world), 0.0);
     assert_eq!(w.placement_reads, 0, "depth checks stay on the borrowed terrain");
 }
@@ -548,7 +549,7 @@ fn the_selection_bounds_follow_the_terrain_filter() {
 #[test]
 fn the_radius_and_the_angle_from_north_follow_the_facing() {
     let mut w = World::new(8, 8);
-    let a = w.add(4, 4, 1, 1, |c| c.mInnerCollisionSphere = 2.0);
+    let a = w.add(4, 4, 1, 1, |c| c.inner_collision_sphere = 2.0);
     let ahead = w.add(4, 6, 1, 1, |_| {});
     let side = w.add(6, 4, 1, 1, |_| {});
     // facing north: a unit straight north sees it end on (the full radius); one to the side a tenth
@@ -610,7 +611,7 @@ fn the_escape_point_flees_the_widest_gap() {
 
 fn footprint_map() -> Box<crate::world::Map> {
     let mut map = Box::new(crate::world::Map::new(1.0));
-    map.rts.mSize = 2;
+    map.rts.size = 2;
     map.reserve_tiles(4);
     map.reset_grid(4);
     for x in 0..2 {
@@ -682,16 +683,16 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     world.install_map(map);
     let class = crate::ids::ClassId::new(4);
     let mut tree = crate::world::UnitClass::new();
-    tree.fields.mCategory =
+    tree.fields.category =
         (0..).map_while(EEUnitCategory::from_id).find(|&c| class_kinds_of(c).is(ClassKinds::AMBIENT)).unwrap();
-    tree.fields.mIsDeletable = true;
-    tree.fields.mUnitType = 0;
+    tree.fields.is_deletable = true;
+    tree.fields.unit_type = 0;
     world.unit_classes_mut().insert(class, tree);
     let plant = |world: &mut crate::World, x: i64, y: i64| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        u.unit.mUnitClass = Some(class);
-        u.unit.mResourceAmount = 25;
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        u.unit.unit_class = Some(class);
+        u.unit.resource_amount = 25;
         let (id, handle) = world.units_mut().insert(u, true);
         world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(handle);
         (id, handle)
@@ -699,27 +700,27 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     let (first, tree) = plant(&mut world, 0, 0);
     let building = crate::ids::ClassId::new(5);
     let mut c = crate::world::UnitClass::new();
-    c.fields.mTileSize = 2;
-    c.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
+    c.fields.tile_size = 2;
+    c.fields.category = EEUnitCategory::kUnitCategoryBuilding;
     world.unit_classes_mut().insert(building, c);
     let (id, fort) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units_mut().get_mut(id).unwrap();
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.rts.mTileX = 0;
-    unit.rts.mTileY = 0;
-    unit.rts.mTileNode = Some(id);
-    unit.unit.mUnitClass = Some(building);
-    unit.unit.mComplexUnit = Some(id);
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.tile_x = 0;
+    unit.rts.tile_y = 0;
+    unit.rts.tile_node = Some(id);
+    unit.unit.unit_class = Some(building);
+    unit.unit.complex_unit = Some(id);
     let fort_view = UuView(unit_record(&world, Some(fort)));
     let mut scan = BuildingClearance::begin(&mut world, fort_view, true).unwrap();
     assert_eq!(world.map().unwrap().unit_regions_ref().unwrap().region(1, 1).unwrap(), &[Some(fort)]);
     assert_eq!(scan.next_removal(&mut world), Some(Some(tree)));
-    assert_eq!(world.units().get(first).unwrap().unit.mResourceAmount, 0);
+    assert_eq!(world.units().get(first).unwrap().unit.resource_amount, 0);
     let (_, same_tile) = plant(&mut world, 0, 0);
     let (_, later_tile) = plant(&mut world, 1, 1);
     assert_eq!(scan.next_removal(&mut world), Some(Some(later_tile)));
     assert_eq!(scan.next_removal(&mut world), None);
-    assert_eq!(world.units().get_by_handle(same_tile).unwrap().unit.mResourceAmount, 25);
+    assert_eq!(world.units().get_by_handle(same_tile).unwrap().unit.resource_amount, 25);
     assert!(BuildingClearance::begin(&mut world, fort_view, false).is_none());
     assert!(world.map().unwrap().unit_regions_ref().unwrap().region(1, 1).unwrap().is_empty());
 }
@@ -735,16 +736,16 @@ fn clearance_uses_the_replacement_footprint_but_records_the_source_tile() {
     world.set_player(player, owner);
 
     let mut old = Box::new(crate::world::Unit::new(true));
-    old.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    old.rts.mTileX = 2;
-    old.rts.mTileY = 3;
+    old.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    old.rts.tile_x = 2;
+    old.rts.tile_y = 3;
     let (_, source) = world.units_mut().insert(old, false);
     let mut new = Box::new(crate::world::Unit::new(true));
-    new.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    new.rts.mTileX = 6;
-    new.rts.mTileY = 9;
-    new.rts.mPlayer = Some(player);
-    new.unit.mUnitClass = Some(id);
+    new.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    new.rts.tile_x = 6;
+    new.rts.tile_y = 9;
+    new.rts.player = Some(player);
+    new.unit.unit_class = Some(id);
     let (_, replacement) = world.units_mut().insert(new, false);
 
     assert_eq!(
@@ -775,12 +776,12 @@ fn clearance_uses_the_replacement_footprint_but_records_the_source_tile() {
 #[test]
 fn the_units_on_a_site_step_aside_unless_busy_or_hostile() {
     let mut w = World::new(8, 8);
-    let class_unit = w.add(0, 0, 0x60, 1, |c| c.mTileSize = 2);
+    let class_unit = w.add(0, 0, 0x60, 1, |c| c.tile_size = 2);
     let idle = w.add(3, 3, 1, 1, |_| {});
     let busy = w.add(4, 3, 1, 1, |_| {});
     w.units[h_of(busy)].command = 1;
     let enemy = w.add(3, 4, 1, 2, |_| {});
-    let flier = w.add(4, 4, 1, 1, |c| c.mCanFly = true);
+    let flier = w.add(4, 4, 1, 1, |c| c.can_fly = true);
     w.units[h_of(flier)].location[2] = 3.0;
     // the class's square around (4, 4): tiles 3..5
     let mut site = SiteClearance::new(&mut w, None, (class_of(class_unit), PlayerHandle::from_raw(1), [4, 4]), false);
@@ -796,7 +797,7 @@ fn the_units_on_a_site_step_aside_unless_busy_or_hostile() {
 #[test]
 fn movement_resumes_with_live_commands_but_the_original_tile_roster() {
     let mut w = World::new(8, 8);
-    let class = w.add(0, 0, 0x60, 1, |c| c.mTileSize = 2);
+    let class = w.add(0, 0, 0x60, 1, |c| c.tile_size = 2);
     let first = w.add(3, 3, 1, 1, |_| {});
     let waiting = w.add(3, 3, 1, 1, |_| {});
     let mut site = SiteClearance::new(&mut w, None, (class_of(class), PlayerHandle::from_raw(1), [4, 4]), false);
@@ -859,8 +860,8 @@ fn wall_resumes_with_the_price_decision_and_live_terrain() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(8, 8);
     let class = w.add(0, 7, 0x60, 1, |c| {
-        c.mIsWall = true;
-        c.mTerrainTypes[0] = true;
+        c.is_wall = true;
+        c.terrain_types[0] = true;
     });
     let wall = WallClass::read(&mut w, class_of(class));
     let mut plan = WallPlan::new(&mut w, [1.2, 2.0], [4.9, 2.0], wall, PlayerHandle::from_raw(1), true, sim_world);
@@ -869,7 +870,7 @@ fn wall_resumes_with_the_price_decision_and_live_terrain() {
     assert!(matches!(plan.next(&mut w, true, sim_world), Some(WallAction::CheckCost(_))));
     plan.priced(true);
     // A callback places a wall on the second tile during output delivery.
-    w.add(3, 2, 0x60, 1, |c| c.mIsWall = true);
+    w.add(3, 2, 0x60, 1, |c| c.is_wall = true);
     assert!(matches!(plan.next(&mut w, true, sim_world), Some(WallAction::Shape(..))));
     assert!(plan.next(&mut w, true, sim_world).is_none());
 }
@@ -879,8 +880,8 @@ fn a_planned_wall_places_its_pieces_and_reshapes_the_old() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(8, 8);
     let class = w.add(0, 7, 0x60, 1, |c| {
-        c.mIsWall = true;
-        c.mTerrainTypes[0] = true;
+        c.is_wall = true;
+        c.terrain_types[0] = true;
     });
     let mut out = Vec::new();
     let wall = WallClass::read(&mut w, class_of(class));
@@ -904,7 +905,7 @@ fn a_wall_on_the_line_blocks_it() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(8, 8);
     assert_eq!(line_blocked(&mut w, 1, 1, 5, 1, sim_world), (false, Some(None), 4, 1));
-    let wall = Some(w.add(3, 1, 0x60, 1, |c| c.mIsWall = true));
+    let wall = Some(w.add(3, 1, 0x60, 1, |c| c.is_wall = true));
     // bare: one tile up, above the start's height
     assert_eq!(tile_top_above(&mut w, 3, 1, 0.5, true, sim_world), (true, wall));
     assert_eq!(tile_top_above(&mut w, 3, 1, 0.5, false, sim_world), (true, wall));
@@ -969,52 +970,52 @@ fn deposit_uses_the_current_owner_and_keeps_the_load_until_after_tracing() {
     let mut world = crate::World::new();
     let player = crate::ids::PlayerId::new(1).unwrap();
     let mut owner = Box::new(crate::world::Player::new());
-    owner.rts.mPlayerID = 1;
-    owner.saved.mResourceCaps[2] = 0;
+    owner.rts.player_id = 1;
+    owner.saved.resource_caps[2] = 0;
     let handle = world.name_player(&mut owner);
     world.set_player(player, owner);
     let (_, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.mResourceType = 1;
-    unit.unit.mResourceAmount = 9;
+    unit.unit.resource_type = 1;
+    unit.unit.resource_amount = 9;
     let (id, carrier) = world.units_mut().insert(unit, false);
     let credit = DepositCredit { amount: 13, carried: 9, near: false, bonus: 0., series: 0 };
     // These records can change between planning and applying the credit.
-    world.units_mut().get_by_handle_mut(container).unwrap().rts.mPlayer = Some(player);
-    world.units_mut().get_by_handle_mut(carrier).unwrap().unit.mResourceType = 2;
+    world.units_mut().get_by_handle_mut(container).unwrap().rts.player = Some(player);
+    world.units_mut().get_by_handle_mut(carrier).unwrap().unit.resource_type = 2;
     assert_eq!(credit.credit(&mut world, Some(container), Some(carrier)), (Some(handle), 2));
-    assert_eq!(world.player_by_handle(handle).unwrap().saved.mResourceCaps[2], 13);
-    assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 9);
+    assert_eq!(world.player_by_handle(handle).unwrap().saved.resource_caps[2], 13);
+    assert_eq!(world.units().get(id).unwrap().unit.resource_amount, 9);
     credit.finish(&mut world, Some(container), Some(carrier));
-    assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 0);
+    assert_eq!(world.units().get(id).unwrap().unit.resource_amount, 0);
 }
 
 #[test]
 fn a_deposit_near_a_garrisoned_town_gains_its_bonus() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(8, 8);
-    let town = w.add(1, 1, UU_TYPE_TOWN_CENTER as u32, 1, |c| {
-        c.mGarrisonCapacity = 5;
-        c.mGarrisonBonus = 0.1;
+    let town = w.add(1, 1, known::unit::B_TOWN_CENTER as u32, 1, |c| {
+        c.garrison_capacity = 5;
+        c.garrison_bonus = 0.1;
     });
-    w.add(7, 7, UU_TYPE_SETTLEMENT as u32, 1, |c| {
-        c.mGarrisonCapacity = 2;
-        c.mGarrisonBonus = 0.05;
+    w.add(7, 7, known::unit::B_SETTLEMENT as u32, 1, |c| {
+        c.garrison_capacity = 2;
+        c.garrison_bonus = 0.05;
     });
-    w.add(7, 6, UU_TYPE_CAPITOL as u32, 1, |c| c.mGarrisonBonus = 0.2);
-    w.units[h_of(town)].cx.mGarrisonCount = 4;
+    w.add(7, 6, known::unit::B_CAPITOL as u32, 1, |c| c.garrison_bonus = 0.2);
+    w.units[h_of(town)].cx.garrison_count = 4;
     let miner = w.add(2, 2, 1, 1, |_| {});
-    w.units[h_of(miner)].unit.mResourceType = UU_RESOURCE_GOLD as _;
-    w.units[h_of(miner)].unit.mResourceAmount = 10;
+    w.units[h_of(miner)].unit.resource_type = UU_RESOURCE_GOLD as _;
+    w.units[h_of(miner)].unit.resource_amount = 10;
     w.add(3, 3, 3, 0, |_| {}); // the miner's site (the mock's last resource)
     let load = UuView(w.unit(Some(miner), sim_world));
     let deposit = deposit_load(&mut w, Some(miner), Some(town), load, sim_world);
     assert!(w.acts.is_empty());
-    assert_eq!(w.units[h_of(miner)].unit.mResourceAmount, 10);
+    assert_eq!(w.units[h_of(miner)].unit.resource_amount, 10);
     apply_deposit(&mut w, Some(miner), Some(town), deposit, sim_world);
     // 15 carried after the factor; levels 2 (settlement) and 2 (town centre): bonus 0.3, 15 * 1.3 = 19.5 -> 20
     assert_eq!(w.acts, vec!["effect 3", "resource 20 10 true 0.3", "statistic 9 20"]);
-    assert_eq!(w.units[h_of(miner)].unit.mResourceAmount, 0);
+    assert_eq!(w.units[h_of(miner)].unit.resource_amount, 0);
 }
 
 #[test]
@@ -1022,9 +1023,9 @@ fn the_editor_places_away_from_the_edges_and_other_units() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(12, 12);
     let flag = w.add(0, 11, 0x50, 1, |c| {
-        c.mTerrainTypes[0] = true;
-        c.mIsComplex = 1;
-        c.mInnerCollisionSphere = 1.0;
+        c.terrain_types[0] = true;
+        c.is_complex = 1;
+        c.inner_collision_sphere = 1.0;
     });
     let _ = flag;
     let can_place = |w: &mut World, ty, at, position| {
@@ -1117,7 +1118,7 @@ fn submarine_placement_resolves_the_part_while_motion_uses_the_supplied_unit() {
     let (key, parent) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let (part, complex) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     assert_eq!(Dive::Placement(Some(parent)).unit(&world), None);
-    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(part);
+    world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(part);
     assert_eq!(Dive::Placement(Some(parent)).unit(&world), Some(complex));
     assert_eq!(Dive::Motion(Some(complex)).unit(&world), Some(complex));
 }

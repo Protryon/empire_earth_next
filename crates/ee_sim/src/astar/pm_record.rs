@@ -1,4 +1,4 @@
-//! The path manager's request record (`EEPathManager`'s `mHistory`, `mRegions` and their two prune timers), whole:
+//! The path manager's request record (`EEPathManager`'s `history`, `mRegions` and their two prune timers), whole:
 //! `AddHistory`, the history walk of `SetGraphRevs`, `PruneHistory`, `PruneRegions`' choice, `FreeRegions`, the prune
 //! schedule of `UpdatePaths`, and the record's part of `SaveRunningState` / `LoadRunningState` (save 0.256's layout,
 //! unchanged). It is the Rust path manager's (pm.rs), which also cancels the stranded units' paths and tells their

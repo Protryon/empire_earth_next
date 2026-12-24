@@ -66,7 +66,7 @@ impl GateCheck {
                 (None, None) => self == Self::Wall,
                 _ => false,
             };
-        Gate { hit_points: gate.hit_points(), side_part, closed, friendly, locked: gate.complex_fields().mIsLocked }
+        Gate { hit_points: gate.hit_points(), side_part, closed, friendly, locked: gate.complex_fields().is_locked }
     }
 
     /// Walk the live sub-sector in reverse tile order without copying its sparse array.
@@ -109,25 +109,25 @@ mod tests {
         let mut world = crate::World::new();
         let owner = PlayerId::new(2).unwrap();
         let mut enemy = Box::new(Player::new());
-        enemy.rts.mPlayerID = 2;
-        enemy.saved.mEnemies[1] = 1;
+        enemy.rts.player_id = 2;
+        enemy.saved.enemies[1] = 1;
         world.set_player(owner, enemy);
         let mut me = Box::new(Player::new());
-        me.rts.mPlayerID = 1;
+        me.rts.player_id = 1;
         world.set_player(PlayerId::new(1).unwrap(), me);
         let class = ClassId::new(1);
         let mut gate_class = UnitClass::new();
-        gate_class.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
+        gate_class.fields.category = EEUnitCategory::kUnitCategoryGate;
         world.unit_classes_mut().insert(class, gate_class);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mPlayer = Some(owner);
-        unit.unit.mUnitClass = Some(class);
-        unit.unit.mHitPoints = 10;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.player = Some(owner);
+        unit.unit.unit_class = Some(class);
+        unit.unit.hit_points = 10;
         let (id, handle) = world.units_mut().insert(unit, false);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         let mut map = Box::new(Map::new(1.0));
-        map.rts.mSize = 2;
+        map.rts.size = 2;
         map.reserve_tiles(1);
         map.reset_grid(4);
         let (tile, _) = map.take_next_tile(0.0).unwrap();
@@ -141,9 +141,9 @@ mod tests {
         };
         assert!(allows(&world, GateCheck::Path));
         assert!(!allows(&world, GateCheck::Wall));
-        world.player_mut(owner).unwrap().saved.mEnemies[1] = 0;
+        world.player_mut(owner).unwrap().saved.enemies[1] = 0;
         assert!(allows(&world, GateCheck::Wall));
-        world.units_mut().get_mut(id).unwrap().complex.mIsLocked = true;
+        world.units_mut().get_mut(id).unwrap().complex.is_locked = true;
         assert!(!allows(&world, GateCheck::Wall));
         assert!(allows(&world, GateCheck::Path));
     }

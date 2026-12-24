@@ -87,7 +87,7 @@ pub fn configure(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
 fn write_checksums(path: &str, every: u32, owner: &crate::sim_world::WorldCell) -> std::io::Result<()> {
     let file = Mutex::new(std::fs::File::create(path)?);
     let hook = move |owner: &crate::sim_world::WorldCell, world: &mut ee_sim::World| {
-        if !world.saved_physics().mNumTicksDone.is_multiple_of(every) {
+        if !world.saved_physics().num_ticks_done.is_multiple_of(every) {
             return;
         }
         if let Some(sums) = crate::sim_driver::dump::checksum(owner, world) {
@@ -286,15 +286,15 @@ fn telemetry(
     for i in 0..players.min(17) as usize {
         let Some(p) = header.and_then(|h| h.of(sim_world).in_arena(sim_world).player(i)) else { continue };
         let saved = &p.player().saved;
-        let s: [i32; 7] = saved.mResourceCaps;
+        let s: [i32; 7] = saved.resource_caps;
         out.push_str(&format!(
             "player {i} observer {} result {} population {} victory {} civ {} {} stock {}/{}/{}/{}/{}\n",
             i32::from(p.observer()),
-            saved.mGameResult,
-            saved.mPopulationCount,
-            saved.mEndOfGameCount,
-            i32::from(saved.mCivilizationLocked),
-            i32::from(saved.mCivilizationChosen),
+            saved.game_result,
+            saved.population_count,
+            saved.end_of_game_count,
+            i32::from(saved.civilization_locked),
+            i32::from(saved.civilization_chosen),
             s[2],
             s[3],
             s[4],
@@ -680,7 +680,7 @@ fn execute(
         // `wound <form> <unit id> <hit points>`: this instance alone changes the unit, so a network game's ends differ
         let id = u32::try_from(b).ok().and_then(|id| sim_world.units().id_by_saved(ee_sim::ids::SavedUnitId::new(id)));
         if let Some(unit) = id.and_then(|id| sim_world.units_mut().get_mut(id)).filter(|_| c <= 1_000_000) {
-            unit.unit.mHitPoints = c as i32;
+            unit.unit.hit_points = c as i32;
             result = "wounded";
         }
     } else if op == "camera" && five && on_form && b <= 10_000_000 && c <= 10_000_000 {

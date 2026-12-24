@@ -4,7 +4,7 @@
 //! list. Each generation attempt borrows its own game adapter and player slice.
 //!
 //! The state moved from the C++ struct field for field: the grids, the players, the teams, the lists a script builds,
-//! the scalar block (`EeRmapScriptScalars`, the twin of the struct's block from `mMapSize`), the rings and the flat
+//! the scalar block (`EeRmapScriptScalars`, the twin of the struct's block from `map_size`), the rings and the flat
 //! area. A generator step sees what `Default.cpp`'s adapter handed it (a copy of the state as `Map`) and keeps what
 //! the adapter copied back (the seeds, the team player count, the four grids, the players, the team positions, the
 //! objects, the features, the clump circles and the player order); a game pass reads the state through the same
@@ -114,7 +114,7 @@ pub struct RandomMap {
     pub ring: Ring,
     pub neutral_ring: Ring,
     pub moon_ring: Ring,
-    /// the block from `mMapSize` to `mIsSpaceMap`
+    /// the block from `map_size` to `mIsSpaceMap`
     pub sc: EeRmapScriptScalars,
     /// BuildPlayerOrder's order (the adapter's globals, reset by every script read)
     pub player_order: Vec<i32>,
@@ -376,7 +376,7 @@ impl StartPoint {
     pub fn publish(self, world: &mut crate::World) -> [f32; 3] {
         if let Some(flags) = self.characteristics {
             if let Some(active) = world.map_mut() {
-                active.fields.mMapCharacteristics = flags;
+                active.fields.map_characteristics = flags;
             }
         }
         views::start_location(world.map_by_handle(self.installed), self.position)
@@ -826,7 +826,7 @@ impl RandomMap {
             self.tile_unit = 0.;
             return GridLayout::default();
         };
-        self.tile_unit = map.rts.mF1955F4;
+        self.tile_unit = map.rts.f1955f4;
         GridLayout::capture(map)
     }
 
@@ -1377,9 +1377,9 @@ mod tests {
         let mut arena = crate::World::new();
         arena.unit_classes_mut().insert(crate::ids::ClassId::new(0), crate::world::UnitClass::new());
         let mut map = Box::new(crate::world::Map::new(1.0));
-        map.rts.mSize = 2;
-        map.rts.mL195610 = 7;
-        map.rts.mL195614 = 8;
+        map.rts.size = 2;
+        map.rts.l195610 = 7;
+        map.rts.l195614 = 8;
         map.reserve_tiles(1);
         map.reset_grid(4);
         let (i, _) = map.take_next_tile(1.0).unwrap();
@@ -1413,7 +1413,7 @@ mod tests {
         assert_eq!(start(None, Some(17)), [1.5, 1.5, 1.0]);
         assert_eq!(start(None, None), [1.5, 1.5, 1.0]);
         let removed = owner.update(|w| w.remove_map(other)).unwrap();
-        assert_eq!(removed.fields.mMapCharacteristics, 17);
+        assert_eq!(removed.fields.map_characteristics, 17);
         set_height().unwrap();
         assert_eq!(owner.update(|sim_world| host.tile(1, 1, sim_world)).unwrap().height, 7.5);
         assert!(owner.update(|sim_world| host.tile(u32::MAX, 0, sim_world)).is_none());
@@ -1447,10 +1447,10 @@ mod tests {
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.0));
         map.terrain.create_flat_mesh(2, 2);
-        map.rts.mSize = 4;
-        map.rts.mL195608 = 1;
-        map.rts.mL19560C = 8;
-        map.rts.mL195610 = 7;
+        map.rts.size = 4;
+        map.rts.l195608 = 1;
+        map.rts.l19560c = 8;
+        map.rts.l195610 = 7;
         map.reserve_tiles(4);
         map.reset_grid(16);
         for x in 0..4 {
@@ -1477,10 +1477,10 @@ mod tests {
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.0));
         map.terrain.create_flat_mesh(4, 4);
-        map.rts.mSize = 8;
-        map.rts.mL195608 = 1;
-        map.rts.mL19560C = 16;
-        map.rts.mL195610 = 15;
+        map.rts.size = 8;
+        map.rts.l195608 = 1;
+        map.rts.l19560c = 16;
+        map.rts.l195610 = 15;
         map.reserve_tiles(6);
         map.reset_grid(64);
         // the types 2 and 3 are plain land types of the terrain table

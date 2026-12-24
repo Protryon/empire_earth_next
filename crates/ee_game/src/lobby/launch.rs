@@ -12,8 +12,8 @@
 //! (`Options::file_name`). The host picks the file in the staging room (`game_files`: the list, and a saved game's
 //! seats as the original's `EELobbySetupSavedGame` set them, so room slot `i` is the saved game's player `i`).
 //!
-//! port: a computer slot's AI and own difficulty go to its game player (`mEngine`, `mComputerDifficulty`), and the
-//! room's Lock Difficulty to the game's options (`mLockDifficulty`).
+//! port: a computer slot's AI and own difficulty go to its game player (`engine`, `computer_difficulty`), and the
+//! room's Lock Difficulty to the game's options (`lock_difficulty`).
 //!
 //! Not carried, as the game has nowhere to put them:
 //! - civilizations: a game player record (`EEGameOptionsPlayer`) has no civilization; the game's own civilization
@@ -296,7 +296,7 @@ pub(crate) mod session {
 
     /// The default network adapter for the session's sockets.
     fn default_adapter() {
-        gobj::with_settings_mut(|settings| settings.mNetworkAdapter = 0);
+        gobj::with_settings_mut(|settings| settings.network_adapter = 0);
     }
 
     /// Any network object deleted (a new one is made for the session).
@@ -319,17 +319,17 @@ pub(crate) mod session {
             sim_world,
         );
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |options| {
-            options.mIsMultiplayer = true;
-            options.mCheatCodes = false;
+            options.is_multiplayer = true;
+            options.cheat_codes = false;
         });
         fill();
     }
 
     fn fill_options(o: &Options, sim_world: &ee_sim::World) {
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |options| {
-            options.mLoadType = o.load_type;
+            options.load_type = o.load_type;
             if let Some(size) = o.map_size {
-                options.mMapSize = size;
+                options.map_size = size;
             }
         });
         // a game file's name is the map type, else a random map generator's
@@ -342,22 +342,22 @@ pub(crate) mod session {
             }
         }
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |options| {
-            options.mResources = o.resources;
-            options.mEpochStart = o.epoch_start;
-            options.mEpochEnd = o.epoch_end;
-            options.mVariant = o.variant;
-            options.mDifficulty = o.difficulty;
+            options.resources = o.resources;
+            options.epoch_start = o.epoch_start;
+            options.epoch_end = o.epoch_end;
+            options.variant = o.variant;
+            options.difficulty = o.difficulty;
             if let Some(speed) = o.speed {
-                options.mGameSpeed = speed;
+                options.game_speed = speed;
             }
-            options.mUnitLimit = o.unit_limit;
-            options.mWondersForVictory = o.wonders;
-            options.mRevealMap = o.reveal_map;
-            options.mAllowCustomCivs = o.custom_civs;
-            options.mLockTeams = o.lock_teams;
-            options.mLockSpeed = o.lock_speed;
-            options.mVictory = o.victory;
-            options.mLockDifficulty = o.lock_difficulty;
+            options.unit_limit = o.unit_limit;
+            options.wonders_for_victory = o.wonders;
+            options.reveal_map = o.reveal_map;
+            options.allow_custom_civs = o.custom_civs;
+            options.lock_teams = o.lock_teams;
+            options.lock_speed = o.lock_speed;
+            options.victory = o.victory;
+            options.lock_difficulty = o.lock_difficulty;
         });
     }
 
@@ -370,24 +370,24 @@ pub(crate) mod session {
                 *fields = crate::app::game_options::player_default();
                 fields.set_kind(player.kind);
                 if player.kind != PlayerKind::Closed {
-                    fields.mIsReady = false;
-                    fields.mB36 = false;
+                    fields.is_ready = false;
+                    fields.b36 = false;
                     if let Some(color) = player.color {
-                        fields.mColor = color;
+                        fields.color = color;
                     }
                     if let Some(team) = player.team {
-                        fields.mTeam = team;
-                        fields.mStartingCitizens = citizens;
+                        fields.team = team;
+                        fields.starting_citizens = citizens;
                     }
                 }
                 if player.kind == PlayerKind::Computer {
-                    fields.mEngine = player.engine;
-                    fields.mComputerDifficulty = player.computer_difficulty;
+                    fields.engine = player.engine;
+                    fields.computer_difficulty = player.computer_difficulty;
                 }
-                fields.mSlot = index as u32;
-                fields.mIsLocal = player.is_local;
+                fields.slot = index as u32;
+                fields.is_local = player.is_local;
                 if file {
-                    fields.mLoadedType = player.kind as i32;
+                    fields.loaded_type = player.kind as i32;
                 }
             });
             crate::gamecpp::wstr::assign(gobj::opt_player_name(slot), player.name.as_bytes());
@@ -475,7 +475,7 @@ pub(crate) mod session {
     pub(crate) fn all_connected(sim_world: &ee_sim::World) -> bool {
         (0..super::GAME_PLAYERS as u32).all(|index| {
             let player = options_player(gobj::opt_slot(lobby_options_ptr(&sim_world.shared), index));
-            !matches!(player.mType, 1 | 2) || player.mIsReady
+            !matches!(player.kind, 1 | 2) || player.is_ready
         })
     }
 
@@ -495,7 +495,7 @@ pub(crate) mod session {
         crate::editor::es_direct::server_set_load_responses(false);
         let humans = (0..super::GAME_PLAYERS as u32)
             .filter(|&index| {
-                matches!(options_player(gobj::opt_slot(lobby_options_ptr(&sim_world.shared), index)).mType, 1 | 2)
+                matches!(options_player(gobj::opt_slot(lobby_options_ptr(&sim_world.shared), index)).kind, 1 | 2)
             })
             .count() as u8;
         net.sv_set(EeNetSvSet::Ping, 0);

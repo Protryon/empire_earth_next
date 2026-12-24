@@ -19,23 +19,23 @@ use crate::astar::modifiers::TERRAIN_SHALLOW_WATER;
 pub struct EeTileUnit {
     /// the class's resource type is wood
     pub wood: bool,
-    /// `mResourceAmount > 0`
+    /// `resource_amount > 0`
     pub has_amount: bool,
-    /// the class's `mBlocksTile`
+    /// the class's `blocks_tile`
     pub blocks: bool,
     /// the class's category is the gate's
     pub gate: bool,
-    /// the class's `mIsWall`
+    /// the class's `is_wall`
     pub wall: bool,
     /// `IsFoundation()`
     pub foundation: bool,
-    /// `mHitPoints > 0`
+    /// `hit_points > 0`
     pub alive: bool,
     /// a dock or navy yard (`CreatePathAreaKind`'s water body test)
     pub dock: bool,
     /// a space dock, space turret or orbital space station (its space region test)
     pub space_dock: bool,
-    /// `mUnitID`
+    /// `unit_id`
     pub id: i32,
 }
 

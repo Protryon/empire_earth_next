@@ -116,22 +116,22 @@ impl Boarding {
         let product = product?;
         let producer = crate::units::rec::unit_and_class_in(world, unit);
         let base = producer.and_then(|(_, class)| class);
-        let category = product.fields.mCategory;
+        let category = product.fields.category;
         let missile = category == EEUnitCategory::kUnitCategoryMissile
-            && base.is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_CP_MISSILE_BASE);
+            && base.is_some_and(|c| c.fields.unit_type == UNIT_TYPE_CP_MISSILE_BASE);
         if !missile
             && !crate::units::cls_dispatch::is_aircraft(product)
             && category != EEUnitCategory::kUnitCategoryProjectile
         {
             return None;
         }
-        let traffic = product.fields.mAirTrafficType;
+        let traffic = product.fields.air_traffic_type;
         Some(if traffic != 0 {
             Self::Airport(TrafficLoad::read(world, unit, traffic))
         } else {
             Self::Local {
-                capacity: base.map_or(0, |c| c.fields.mTransportCapacity),
-                room: producer.map_or(0, |(u, _)| u.complex.mCargoRoom),
+                capacity: base.map_or(0, |c| c.fields.transport_capacity),
+                room: producer.map_or(0, |(u, _)| u.complex.cargo_room),
             }
         })
     }
@@ -150,7 +150,7 @@ impl Orientation {
     fn read(world: &crate::World, class: Option<UnitClassHandle>, first: Option<GoalId>) -> Self {
         let Some(first) = first else { return Self::None };
         let airport =
-            world.unit_classes().by_handle(class).is_some_and(|c| i64::from(c.fields.mUnitType) == UNIT_TYPE_AIRPORT);
+            world.unit_classes().by_handle(class).is_some_and(|c| i64::from(c.fields.unit_type) == UNIT_TYPE_AIRPORT);
         if !airport || super::goal_obj::goal_kind_at_in(world, first) != GOAL_ATTACK_UNIT {
             return Self::Goal { first, face: !airport };
         }
@@ -162,7 +162,7 @@ impl Orientation {
         };
         let complex = super::rec::complex_of(world, Some(target));
         let container = super::rec::unit_in(world, complex)
-            .and_then(|u| u.complex.mContainer)
+            .and_then(|u| u.complex.container)
             .and_then(|id| world.units().key_of(id));
         Self::Attack(super::unit_geom::position_of_in(world, container.unwrap_or(target)))
     }
@@ -201,9 +201,9 @@ impl ProductionSite {
     fn read(world: &crate::World, producer: UnitQueries, made: Option<UnitClassHandle>) -> Self {
         let target = producer.resolve(world);
         Self {
-            domains: world.unit_classes().by_handle(made).map_or(Domains::NONE, |c| c.fields.mDomains),
-            tile: target.unit().map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]),
-            size: world.unit_classes().by_handle(producer.class).map_or(0, |c| c.fields.mTileSize),
+            domains: world.unit_classes().by_handle(made).map_or(Domains::NONE, |c| c.fields.domains),
+            tile: target.unit().map_or([0; 2], |u| [u.rts.tile_x, u.rts.tile_y]),
+            size: world.unit_classes().by_handle(producer.class).map_or(0, |c| c.fields.tile_size),
             human: target.owner().is_some_and(crate::world::Player::is_human),
         }
     }
@@ -227,7 +227,7 @@ impl ProductionRoute {
     ) -> Option<Self> {
         let unit = producer.unit;
         let product = world.unit_classes().by_handle(made);
-        let weight = product.map_or(0, |c| c.fields.mWeight);
+        let weight = product.map_or(0, |c| c.fields.weight);
         if population.wrapping_add(weight) > limit {
             return None;
         }
@@ -236,9 +236,9 @@ impl ProductionRoute {
             return fits.then_some(Self::Aboard);
         }
         let target = producer.resolve(world);
-        let base = target.unit().and_then(|u| world.class(u.unit.mUnitClass?));
-        let queue = if product.is_some_and(|c| i64::from(c.fields.mFamily) == FAMILY_HELICOPTER)
-            && base.is_none_or(|c| c.fields.mUnitType != UNIT_TYPE_NAVY_YARD)
+        let base = target.unit().and_then(|u| world.class(u.unit.unit_class?));
+        let queue = if product.is_some_and(|c| i64::from(c.fields.family) == FAMILY_HELICOPTER)
+            && base.is_none_or(|c| c.fields.unit_type != UNIT_TYPE_NAVY_YARD)
         {
             2
         } else {
@@ -273,7 +273,7 @@ impl Inheritance {
             }),
             GOAL_LOAD_GARRISON => {
                 if crate::units::rec::unit_and_class_in(world, created)
-                    .is_some_and(|(_, class)| class.is_some_and(|c| c.fields.mCanGarrison))
+                    .is_some_and(|(_, class)| class.is_some_and(|c| c.fields.can_garrison))
                 {
                     return Self::Board(queued);
                 }
@@ -344,14 +344,14 @@ impl SpawnAlignment {
             let align = match self {
                 Self::Ship => {
                     *self = Self::Flight;
-                    world.unit_classes().by_handle(product.class).is_some_and(|c| c.fields.mDomains.has(Domains::SEA))
+                    world.unit_classes().by_handle(product.class).is_some_and(|c| c.fields.domains.has(Domains::SEA))
                 }
                 Self::Flight => {
                     *self = Self::Done;
                     world
                         .unit_classes()
                         .by_handle_or_pending(product.class)
-                        .is_some_and(|c| crate::units::cls_dispatch::flies_over(c.fields.mCategory, c.fields.mDomains))
+                        .is_some_and(|c| crate::units::cls_dispatch::flies_over(c.fields.category, c.fields.domains))
                 }
                 Self::Done => return None,
             };
@@ -591,8 +591,8 @@ pub fn produce_unit<H: Production + ?Sized>(
 /// rally orders. This is a launch decision, so Stop and move remain final.
 fn default_fishing_order(world: &mut crate::World, created: Option<UnitHandle>) -> Option<GoalId> {
     let (boat, class) = rec::unit_and_class_in(world, created)?;
-    if class?.fields.mCategory != EEUnitCategory::kUnitCategoryNavalCitizen
-        || !world.player(boat.rts.mPlayer?)?.is_human()
+    if class?.fields.category != EEUnitCategory::kUnitCategoryNavalCitizen
+        || !world.player(boat.rts.player?)?.is_human()
         || !boat.owned_goal_queue(0)?.is_empty()
     {
         return None;
@@ -627,7 +627,7 @@ impl QueueStep {
         if let Some(goal) = queued {
             return Self::Test(goal, goal_obj::GoalRecord::in_world(world, goal).prepare(goal, GoalAction::Suits).2);
         }
-        let goal = rec::unit_in(world, created).and_then(|u| u.complex.mGoalState);
+        let goal = rec::unit_in(world, created).and_then(|u| u.complex.goal_state);
         if goal.is_none() {
             return Self::Assign(Inheritance::Finished(None));
         }
@@ -644,7 +644,7 @@ pub(crate) mod game {
         let (GOAL_LOAD_GARRISON, crate::world::GoalKind::Load(manifest)) = (source.kind, &source.state) else {
             return None;
         };
-        let active = rec::unit_in(world, manifest.container())?.complex.mActiveGoal?;
+        let active = rec::unit_in(world, manifest.container())?.complex.active_goal?;
         let order = goal_obj::GoalRecord::in_world(world, active);
         (order.base?.kind == GOAL_LOAD_GARRISON).then(|| order.prepare(Some(active), GoalAction::LoadAddUnit).2)
     }
@@ -656,7 +656,7 @@ pub(crate) mod game {
     ) -> Option<Option<UnitHandle>> {
         let (_, class) = rec::unit_and_class_in(world, created)?;
         if !matches!(
-            class?.fields.mCategory,
+            class?.fields.category,
             EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
         ) {
             return None;
@@ -664,7 +664,7 @@ pub(crate) mod game {
         let crate::world::GoalKind::AttackUnit(attack) = order.kind? else { return None };
         let target = attack.target;
         let record = rec::unit_in(world, target)?;
-        let tile = (i64::from(record.rts.mTileX), i64::from(record.rts.mTileY));
+        let tile = (i64::from(record.rts.tile_x), i64::from(record.rts.tile_y));
         crate::units::eu_body::gather_class_in(world, (created, target), tile, (false, true))?;
         Some(target)
     }
@@ -684,7 +684,7 @@ pub(crate) mod game {
     ) -> Option<FindPlacement> {
         use crate::units::uu::PlacementReader;
         let view = &mut crate::units::uu_cases::View(world);
-        let from = rec::unit_in(view.0, created).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
+        let from = rec::unit_in(view.0, created).map_or([0; 2], |u| [u.rts.tile_x, u.rts.tile_y]);
         let capture = crate::units::uu_line::CombatCapture::new(&view.0.shared.recording);
         let line = crate::units::uu_line::tile_line_recorded(
             crate::app::capture_record::Record::commit,
@@ -701,7 +701,7 @@ pub(crate) mod game {
         })?;
         let radius = rec::unit_and_class_in(view.0, created)
             .and_then(|(_, class)| class)
-            .map_or(0., |class| class.fields.mOuterCollisionSphere);
+            .map_or(0., |class| class.fields.outer_collision_sphere);
         let origin = rec::unit_in(view.0, producer).map_or([0.; 3], |u| {
             let m = &u.physical_model.location.m;
             [m[0][3], m[1][3], m[2][3]]
@@ -925,9 +925,10 @@ pub(crate) mod game {
             use crate::units::eu_more::UnitRecords;
             self.records.records(
                 |world| {
-                    let player = rec::player_key_in(world, producer.resolve(world).unit().and_then(|u| u.rts.mPlayer));
+                    let player = rec::player_key_in(world, producer.resolve(world).unit().and_then(|u| u.rts.player));
                     // Production records any computer cap recount before population.
-                    // The original grants one extra slot for every product.
+                    // One extra slot for every product, as the original's EEPlayer. Its computer player had 50 for
+                    // citizens while it filled a garrison or a fortress was due (docs/progress/base-class-calls.md).
                     let limit = crate::cp::player_game::production_limit(world, player).wrapping_add(1);
                     let population = crate::units::player_econ::game::population_in(
                         world,
@@ -965,7 +966,7 @@ pub(crate) mod game {
                     let (_, class) = rec::unit_and_class_in(world, carrier)?;
                     class?
                         .fields
-                        .mIsParatrooperBomber
+                        .is_paratrooper_bomber
                         .then(|| crate::units::uca_air::CarrierLoad::read(world, carrier, -1))
                 },
                 sim_world,

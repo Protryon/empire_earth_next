@@ -178,6 +178,18 @@ impl Plain for Option<crate::unit_ids::EEUnitCategory> {
     }
 }
 
+/// A trigger by its number. A number of no trigger reads as the invalid one.
+impl Plain for crate::unit_ids::EEUnitTriggerID {
+    const WIRE_SIZE: usize = 4;
+
+    fn read_le(r: &mut &[u8]) -> Self {
+        Self::from_id(u32::read_le(r)).unwrap_or_default()
+    }
+    fn write_le(&self, out: &mut Vec<u8>) {
+        (*self as u32).write_le(out);
+    }
+}
+
 plain_case!(crate::combat::impact::ImpactKind:
     ProjectileGround, ProjectileWater, MissileGround, MissileWater, TorpedoGround; else TorpedoGround);
 plain_case!(crate::combat::impact::ImpactGoal: None, Ground, Water; else None);

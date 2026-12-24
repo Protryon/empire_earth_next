@@ -32,27 +32,27 @@ impl Attachment {
     fn expired(&mut self, world: &mut crate::World, unit: UnitId, graphic: GraphicEffectId, tick: EffectTick) -> bool {
         let Some(owner) = world.units().get(unit) else { return true };
         match self {
-            Self::Glow => owner.unit.mHitPoints == 0,
+            Self::Glow => owner.unit.hit_points == 0,
             Self::Farm => {
-                owner.unit.mHitPoints <= 0
+                owner.unit.hit_points <= 0
                     && !owner
                         .rts
-                        .mTile
+                        .tile
                         .and_then(|pos| world.map()?.tile_at_pos(pos))
                         .is_some_and(|tile| crate::units::dm_body::has_tile_image(world, tile, owner))
             }
             Self::Damage { finished, children } => {
                 use super::damage::{Action, DamageTick};
                 let mut damaged = owner;
-                if owner.rts.mTileNode.is_some() {
-                    let mut next = owner.unit.mComplexUnit;
+                if owner.rts.tile_node.is_some() {
+                    let mut next = owner.unit.complex_unit;
                     for _ in 0..world.units().len() {
                         let Some(part) = next.and_then(|id| world.units().get(id)) else { break };
                         damaged = part;
-                        next = part.complex.mPreviousPart;
+                        next = part.complex.previous_part;
                     }
                 }
-                let Some(param2) = world.shared.graphic_effects.read(graphic, |row| row.fields.mParam2) else {
+                let Some(param2) = world.shared.graphic_effects.read(graphic, |row| row.fields.param2) else {
                     return true;
                 };
                 // We need only the transition to zero damage tags. Any
@@ -61,8 +61,8 @@ impl Attachment {
                 let damage = DamageTick {
                     has_unit: true,
                     tag_count: 1,
-                    hit_points: damaged.unit.mHitPoints,
-                    max_hit_points: world.upgrade(damaged.unit.mStats).map_or(0, |s| s.fields.mMaxHitPoints),
+                    hit_points: damaged.unit.hit_points,
+                    max_hit_points: world.upgrade(damaged.unit.stats).map_or(0, |s| s.fields.max_hit_points),
                     param2,
                     has_linked2: !children.secondary.is_empty(),
                     hidden: false,
@@ -87,20 +87,20 @@ impl Attachment {
                 let Some(fields) = world.shared.graphic_effects.read(graphic, |row| row.fields) else {
                     return true;
                 };
-                let complex = owner.unit.mComplexUnit.and_then(|id| world.units().get(id));
+                let complex = owner.unit.complex_unit.and_then(|id| world.units().get(id));
                 let unit = super::emitter::EmitterUnit {
                     has_unit: true,
                     complex: complex.is_some(),
                     dead: complex
                         .and_then(|c| crate::world::UnitView::from_world_handle(world, c.key()))
                         .is_some_and(|c| c.command_type() == crate::unit_ids::EEUnitActionID::kActionDead as u32),
-                    hit_points: complex.unwrap_or(owner).unit.mHitPoints,
+                    hit_points: complex.unwrap_or(owner).unit.hit_points,
                     ..Default::default()
                 };
                 let mut emitter = super::emitter::Emitter { time: *time, ..Default::default() };
                 emitter.begin(tick.tick_seconds);
                 *time = emitter.time;
-                unit.expired(*time, fields.mDuration, fields.mFlag2, fields.mEndsWithUnitOrDuration)
+                unit.expired(*time, fields.duration, fields.flag2, fields.ends_with_unit_or_duration)
             }
             Self::Particle { age, last_time, duration } => {
                 let mut particle = super::particle::Particle {
@@ -264,14 +264,14 @@ impl crate::World {
                 let Some((kind, duration)) = self
                     .shared
                     .graphic_effects
-                    .read(request.graphic_effect, |row| (row.fields.mKind, row.fields.mDuration))
+                    .read(request.graphic_effect, |row| (row.fields.kind, row.fields.duration))
                 else {
                     return;
                 };
                 let attachment = match kind {
                     0xd => Attachment::Glow,
                     0x29 => Attachment::Farm,
-                    0x2e => Attachment::Particle { age: 0., last_time: self.saved_physics().mGameClock, duration },
+                    0x2e => Attachment::Particle { age: 0., last_time: self.saved_physics().game_clock, duration },
                     0x3a => Attachment::Emitter { time: 0. },
                     0x3e => Attachment::Damage { finished: false, children: Default::default() },
                     _ => return,

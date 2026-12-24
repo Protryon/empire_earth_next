@@ -41,7 +41,7 @@ pub(in crate::iced_ui) fn run(world: &mut ee_sim::World) {
     let can_open = (top.is_some() || over_a_form) && top != Some(ScreenId::Splash) && !in_lobby;
     let opens = screens.open && !is_up && can_open;
     let closes = !screens.open && in_front;
-    let holds = screens.open && screens.pauses && world.world_record.mGameScreenActive;
+    let holds = screens.open && screens.pauses && world.world_record.game_screen_active;
     if opens || closes || holds != held {
         let _world = WorldReadGuard::acquire();
         if opens {
@@ -90,7 +90,7 @@ pub(super) fn act(action: Action, world: &mut ee_sim::World) {
             let c = &made().controls[control];
             let presses = matches!(c.kind, ControlKind::Button { .. } | ControlKind::CheckBox | ControlKind::Radio);
             if did == Did::Press && presses && !c.sound.is_empty() {
-                mailbox(|m| m.sound_cache.play_ui_sound(&c.sound));
+                super::super::theme::play_ui_sound(&c.sound);
             }
             presentation::did(world, control, did);
         }

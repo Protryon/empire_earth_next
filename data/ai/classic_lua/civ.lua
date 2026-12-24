@@ -119,6 +119,10 @@ function M.epoch_pressure_k(view, memory)
     return pressure < 0 and 0 or pressure
 end
 
+local function has_epoch_producer()
+    return #R.of_type(C.town_center) > 0 or #R.of_type(C.capitol) > 0
+end
+
 -- AttemptEpochAdvance: once the advance time (less the personality's early start) has come: the cheapest SOL
 -- buildings when the next epoch's SOL is short, else the obsolete requests dropped and the epoch researched (held a
 -- minute while ahead of every human with the catchup cheat)
@@ -167,7 +171,7 @@ local function attempt_advance(view, memory)
             RS.research_cheapest(view, memory, missing)
             civ.sol_requested = true
         end
-    else
+    elseif has_epoch_producer() then
         civ.sol_requested = false
         U.drop_obsolete(view, memory, nxt)
         B.drop_obsolete(view, memory, nxt)
@@ -737,8 +741,12 @@ function M.update(view, memory)
         civ.schedule_advance = false
     end
     catch_up(view, memory)
-    -- the epoch's producer lost (UnitLost: the advance rescheduled): no town centre or capitol stands
-    if civ.advancing and #R.of_type(C.town_center) == 0 and #R.of_type(C.capitol) == 0 then
+    -- An unpaid advance survives loss of the town. The research pass
+    -- can start it at a new producer without reserving its cost again.
+    -- Only a paid order went away with the last producer.
+    if memory.rs and memory.rs.pending == view.epoch + 1 then
+        civ.advancing = true
+    elseif civ.advancing and not has_epoch_producer() then
         civ.advancing = false
         civ.schedule_advance = true
     end

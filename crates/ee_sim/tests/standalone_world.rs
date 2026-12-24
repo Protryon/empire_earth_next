@@ -89,7 +89,7 @@ fn tests_that_watch_draws() {}
 #[test]
 fn optional_probes_do_not_create_an_implicit_world() {
     let read = ee_sim::world::WorldRead::unpublished();
-    assert!(read.with_unit(1, |_| ()).is_none());
+    assert!(read.with_unit(ee_sim::ids::UnitHandle::from_u64(1).unwrap(), |_| ()).is_none());
     assert!(read.with_unit(ee_sim::ids::SavedUnitId::new(7), |_| ()).is_none());
     assert!(ee_sim::world::GroupView::of(&read, ee_sim::ids::GroupId::from_raw(1 << 32).unwrap()).is_none());
     assert!(read.header().is_none());
@@ -144,12 +144,12 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
         owner.update(|world| {
             world.note_tick();
             let mut saved = world.physics_snapshot(None);
-            saved.mCurrentTick += 1;
-            saved.mGameTime += elapsed;
+            saved.current_tick += 1;
+            saved.game_time += elapsed;
             world.install_legacy_physics(saved);
             let clock = world.published_physics().unwrap();
             let draw = world.draw_int(0, 1000);
-            (world.tick_count(), clock.mCurrentTick, clock.mGameTime, draw, world.gameplay_seed())
+            (world.tick_count(), clock.current_tick, clock.game_time, draw, world.gameplay_seed())
         })
     }
 
@@ -166,7 +166,7 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
         });
         step(&other, elapsed * 2);
     }
-    assert_eq!(other.inspect(|world| world.saved_physics()).mGameTime, 1250);
+    assert_eq!(other.inspect(|world| world.saved_physics()).game_time, 1250);
 }
 
 #[test]
@@ -211,9 +211,9 @@ fn standalone_worlds_keep_tech_pricing_and_unit_lookups_isolated_without_hooks()
             let tree = world.tech_mut().new_tree();
             let node = world.tech_mut().new_node(false);
             let data = world.tech_mut().new_data();
-            world.tech_mut().fields_mut(node).mTree = Some(tree);
-            world.tech_mut().fields_mut(node).mData = Some(data);
-            world.tech_mut().node_data_mut(node).unwrap().fields.mCosts[2] = food_cost;
+            world.tech_mut().fields_mut(node).tree = Some(tree);
+            world.tech_mut().fields_mut(node).data = Some(data);
+            world.tech_mut().node_data_mut(node).unwrap().fields.costs[2] = food_cost;
             node
         })
     };
@@ -255,25 +255,25 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     let setup = |owner: &WorldStore, unit_type: u32| {
         owner.update(|w| {
             let mut cls = UnitClass::new();
-            cls.fields.mUnitType = unit_type;
+            cls.fields.unit_type = unit_type;
             let cls_handle = w.unit_classes_mut().insert(ClassId::new(1), cls);
             let pid = PlayerId::new(1).unwrap();
             let tree = w.tech_mut().new_tree();
-            w.tech_mut().tree_fields_mut(tree).mCurrentEpoch = unit_type as i32;
+            w.tech_mut().tree_fields_mut(tree).current_epoch = unit_type as i32;
             let mut pl = Box::new(Player::new());
-            pl.rts.mPlayerID = 1;
-            pl.objects.mTechnologies = Some(tree);
+            pl.rts.player_id = 1;
+            pl.objects.technologies = Some(tree);
             let pl_handle = w.name_player(&mut pl);
             w.set_player(pid, pl);
             let mut u = Box::new(ee_sim::world::Unit::new(true));
-            u.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            u.rts.mPlayer = Some(pid);
-            u.unit.mHitPoints = 100;
-            u.unit.mUnitClass = Some(ClassId::new(1));
-            u.complex.mIsCommandable = true;
+            u.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.player = Some(pid);
+            u.unit.hit_points = 100;
+            u.unit.unit_class = Some(ClassId::new(1));
+            u.complex.is_commandable = true;
             u.physical_model.location.m[0][3] = unit_type as f32;
             let (uid, unit_handle) = w.units_mut().insert(u, true);
-            w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
+            w.units_mut().get_mut(uid).unwrap().unit.complex_unit = Some(uid);
             {
                 let rec = ee_sim::astar::world_view::install_manager(w);
                 rec.width = 4;
@@ -304,8 +304,8 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     first.update(|w| w.player_by_handle_mut(player_a).unwrap().lists = None);
     assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 0);
 
-    assert_eq!(first.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 111);
-    assert_eq!(second.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 222);
+    assert_eq!(first.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.unit_type), 111);
+    assert_eq!(second.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.unit_type), 222);
     assert!(first.inspect(|w| ClassRef::Handle(Some(cls_b)).resolve(w).is_none()));
     assert!(second.inspect(|w| ClassRef::Handle(Some(cls_a)).resolve(w).is_none()));
 
@@ -372,8 +372,8 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     second.update(|sim_world| {
         ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, Some(unit_b), sim_world)
     });
-    assert_eq!(first.inspect(|w| w.player_by_handle(player_a).unwrap().objects.mSelectedViewedUnit), Some(unit_a));
-    assert_eq!(second.inspect(|w| w.player_by_handle(player_b).unwrap().objects.mSelectedViewedUnit), Some(unit_b));
+    assert_eq!(first.inspect(|w| w.player_by_handle(player_a).unwrap().objects.selected_viewed_unit), Some(unit_a));
+    assert_eq!(second.inspect(|w| w.player_by_handle(player_b).unwrap().objects.selected_viewed_unit), Some(unit_b));
     first.update(|sim_world| {
         ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, None, sim_world)
     });
@@ -395,17 +395,17 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     let tree_a = first.update(|world| {
         let s = world.tech_mut();
         let t = s.new_tree();
-        s.tree_fields_mut(t).mCurrentEpoch = 7;
+        s.tree_fields_mut(t).current_epoch = 7;
         t
     });
     let tree_b = second.update(|world| {
         let s = world.tech_mut();
         let t = s.new_tree();
-        s.tree_fields_mut(t).mCurrentEpoch = 11;
+        s.tree_fields_mut(t).current_epoch = 11;
         t
     });
-    assert_eq!(first.inspect(|world| world.tech().tree_fields(tree_a).mCurrentEpoch), 7);
-    assert_eq!(second.inspect(|world| world.tech().tree_fields(tree_b).mCurrentEpoch), 11);
+    assert_eq!(first.inspect(|world| world.tech().tree_fields(tree_a).current_epoch), 7);
+    assert_eq!(second.inspect(|world| world.tech().tree_fields(tree_b).current_epoch), 11);
 
     // Equal image handles in different worlds must retire independently.
     let dm_a = first.update(|w| w.register_doppelganger(Default::default()));
@@ -489,11 +489,11 @@ mod goals {
     fn add_unit(owner: &WorldStore, id: u32, x: f32) -> UnitHandle {
         owner.update(|w| {
             let mut unit = Box::new(ee_sim::world::Unit::new(true));
-            unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mUnitID = id;
+            unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.unit_id = id;
             unit.physical_model.location.m[0][3] = x;
             let (key, handle) = w.units_mut().insert(unit, true);
-            w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            w.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             handle
         })
     }
@@ -583,7 +583,7 @@ fn standalone_effects_need_no_renderer_and_remain_local() {
     assert_eq!(answer, EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE });
     assert!(first.update(World::take_outputs).is_none());
     first.shared().graphic_effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
-        fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 2, ..Default::default() },
+        fields: ee_data::tables::EeDataGraphicEffectFields { kind: 2, ..Default::default() },
         object: None,
         linked: [0; 3],
     })]);
@@ -740,14 +740,14 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
         restore_simulation(owner);
         support_session::update(owner, |w| {
             let mut saved = w.physics_snapshot(None);
-            saved.mCurrentTick += 1;
+            saved.current_tick += 1;
             w.install_legacy_physics(saved);
             w.request_replant(unit);
             let draw = w.draw_int(0, 1000);
             w.improvement_rejected(draw.to_le_bytes().to_vec());
         });
         support_session::update(owner, |w| w.request_replant(unit + 1));
-        support_session::inspect(owner, |w| (w.saved_physics().mCurrentTick, w.gameplay_seed()))
+        support_session::inspect(owner, |w| (w.saved_physics().current_tick, w.gameplay_seed()))
     }
 
     let live = Connected::default();
@@ -788,8 +788,8 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
         store.update(|world| world.finish_physics_tick(start.wrapping_add(13)));
         (
             tick.clock_ms.to_bits(),
-            saved.mGameTime,
-            saved.mTickRandom,
+            saved.game_time,
+            saved.tick_random,
             store.inspect(|world| world.gameplay_seed()),
             [angle, direction.x, direction.y, direction.z].map(f32::to_bits),
         )
@@ -799,7 +799,7 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
     live.update(|world| {
         world.set_physics_rate(16, 1.0);
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
-            mTicksToProcess: 9,
+            ticks_to_process: 9,
             ..world.saved_physics()
         })
     });
@@ -821,10 +821,10 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
         assert_eq!(run(&replay, yaw, 5000 + i * 200), tick);
         yaw = f32::from_bits(tick.4[0]);
     }
-    assert_eq!(live.inspect(|world| world.saved_physics()).mNumTicksDone, 9);
+    assert_eq!(live.inspect(|world| world.saved_physics()).num_ticks_done, 9);
     assert_ne!(
-        live.inspect(|world| world.saved_physics()).mTickStartTime,
-        replay.inspect(|world| world.saved_physics()).mTickStartTime
+        live.inspect(|world| world.saved_physics()).tick_start_time,
+        replay.inspect(|world| world.saved_physics()).tick_start_time
     );
     assert_eq!(live.inspect(|world| world.gameplay_seed()), replay.inspect(|world| world.gameplay_seed()));
 }
@@ -857,15 +857,15 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
     let group = store.update(|world| {
         let class = ClassId::new(1);
         let mut granary = UnitClass::new();
-        granary.fields.mUnitType = 0x34;
+        granary.fields.unit_type = 0x34;
         world.unit_classes_mut().insert(class, granary);
         let mut record = Box::new(Unit::new(true));
-        record.rts.mPlayer = Some(slot);
-        record.rts.mUnitID = farm.raw();
-        record.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
-        record.unit.mUnitClass = Some(class);
+        record.rts.player = Some(slot);
+        record.rts.unit_id = farm.raw();
+        record.rts.tile_node = Some(UnitId::from_parts(1, u32::MAX));
+        record.unit.unit_class = Some(class);
         let (key, handle) = world.units_mut().insert(record, false);
-        world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+        world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
         let mut player = Box::new(Player::new());
         player.lists = Some(Box::default());
         player.buckets[7].first = Some(handle);

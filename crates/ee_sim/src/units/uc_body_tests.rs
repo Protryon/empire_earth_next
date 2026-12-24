@@ -408,13 +408,13 @@ fn heal_step_drops_path_even_when_patient_has_moved_out_of_range() {
         GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal { target: Some(handle), ..Default::default() }),
     );
     let mut healer = Box::new(Unit::new(true));
-    healer.complex.mGoalState = Some(goal);
+    healer.complex.goal_state = Some(goal);
     let (id, unit) = world.units_mut().insert(healer, false);
     assert_eq!(UnitStep::new(&mut world, unit, false).begin_heal(), Some(goal));
     world.units_mut().get_mut(target).unwrap().physical_model.location.m[0][3] = 10.;
-    world.units_mut().get_mut(id).unwrap().complex.mCollisionResolutionCount = 3.;
+    world.units_mut().get_mut(id).unwrap().complex.collision_resolution_count = 3.;
     assert_eq!(UnitStep::new(&mut world, unit, false).begin_heal(), None);
-    assert_eq!(world.units().get(id).unwrap().complex.mCollisionResolutionCount, 0.);
+    assert_eq!(world.units().get(id).unwrap().complex.collision_resolution_count, 0.);
 }
 
 #[test]
@@ -551,7 +551,12 @@ fn voice_adjustment_precedes_the_command_and_decay_read() {
         .with_count(21)
         .with_number(42);
     assert_eq!(
-        h.finish_tick(1.into(), Some(Some(UnitClassHandle::fixture(100))), Some(CommandTick::Body), sim_world),
+        h.finish_tick(
+            UnitHandle::fixture(1).into(),
+            Some(Some(UnitClassHandle::fixture(100))),
+            Some(CommandTick::Body),
+            sim_world
+        ),
         ACTION_UNIT_ROTTING
     );
     assert_eq!(h.adjusted.len(), 1);
@@ -572,22 +577,22 @@ fn the_sound_is_refreshed_on_its_ticks() {
     let sim_world = &mut crate::World::new();
     let base = || Mock { playing: Some(9), ..Default::default() }.with_count(21).with_number(42);
     let mut h = base();
-    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::fixture(1), sim_world);
     assert_eq!(h.audio_view_checks, 0, "42 and 21 agree mod 21");
     assert_eq!(h.queries, [(100, 1, 80)]);
     assert_eq!(h.adjusted, [(1, [0.5, 0., 0.])]);
     let mut h = base().with_count(22);
-    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::fixture(1), sim_world);
     assert_eq!((h.audio_view_checks, h.audio_samples), (0, 0), "not this unit's tick");
     let mut h = base().with_count(24);
-    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::fixture(1), sim_world);
     assert_eq!((h.audio_view_checks, h.audio_samples), (1, 0), "offscreen");
     h.audible = true;
     h.playing = Some(7);
-    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::fixture(1), sim_world);
     assert_eq!(h.queries, [(100, 1, 70)]);
     h.playing = None;
-    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), 1, sim_world);
+    refresh_sound(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::fixture(1), sim_world);
     assert_eq!(h.audio_view_checks, 2, "inactive voices skip the camera test");
 }
 
@@ -623,16 +628,16 @@ fn edits_resolve_the_live_class_and_stats_each_time() {
     let mut world = crate::World::new();
     let class = ClassId::new(1);
     let mut base = UnitClass::new();
-    base.fields.mAmmunition = 8;
-    base.fields.mHealDelay = 2.5;
-    base.links.mBehavior = Some(BehaviorId::new(3));
+    base.fields.ammunition = 8;
+    base.fields.heal_delay = 2.5;
+    base.links.behavior = Some(BehaviorId::new(3));
     let class_handle = world.unit_classes_mut().insert(class, base);
     let mut stats = UnitClassUpgrade::new(Some(class));
-    stats.fields.mMaxHitPoints = 50;
+    stats.fields.max_hit_points = 50;
     let stats = world.register_upgrade(stats);
     let mut unit = Box::new(Unit::new(true));
-    unit.unit.mStats = Some(stats);
-    unit.unit.mUnitClass = Some(class);
+    unit.unit.stats = Some(stats);
+    unit.unit.unit_class = Some(class);
     let (id, handle) = world.units_mut().insert(unit, false);
     for change in [
         UnitEdit::HealDelayFrom(Some(class_handle)),
@@ -642,11 +647,11 @@ fn edits_resolve_the_live_class_and_stats_each_time() {
         change.apply_in(&mut world, handle).unwrap();
     }
     let fields = &world.units().get(id).unwrap().complex;
-    assert_eq!((fields.mHealSearchTimer, fields.mLastHitPoints, fields.mAmmunition), (2.5, 50, 8));
-    assert_eq!(fields.mBehavior, Some(BehaviorId::new(3)));
-    world.unit_classes_mut().get_mut(class).unwrap().links.mBehavior = None;
+    assert_eq!((fields.heal_search_timer, fields.last_hit_points, fields.ammunition), (2.5, 50, 8));
+    assert_eq!(fields.behavior, Some(BehaviorId::new(3)));
+    world.unit_classes_mut().get_mut(class).unwrap().links.behavior = None;
     UnitEdit::RestoreBehavior.apply_in(&mut world, handle).unwrap();
-    assert!(world.units().get(id).unwrap().complex.mBehavior.is_none());
+    assert!(world.units().get(id).unwrap().complex.behavior.is_none());
     world.remove_upgrade(stats).unwrap();
     assert_eq!(UnitEdit::RememberMaxHitPoints.apply_in(&mut world, handle), None);
     world.units_mut().remove(id).unwrap();
@@ -657,19 +662,19 @@ fn edits_resolve_the_live_class_and_stats_each_time() {
 fn a_gate_edit_sets_both_fields_and_height_preserves_negative_zero() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.complex.mHeight = -0.0;
+    unit.complex.height = -0.0;
     let (id, handle) = world.units_mut().insert(unit, false);
-    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
     crate::units::ucb_gate::WallFacing::Highlight(3)
         .apply(crate::units::step::UnitStep::new(&mut world, handle, false))
         .unwrap();
     UnitEdit::Height(0.0).apply_in(&mut world, handle).unwrap();
     let fields = &world.units().get(id).unwrap().complex;
-    assert!(fields.mIsTinted);
-    assert_eq!(fields.mGateDirection, 3);
-    assert_eq!(fields.mHeight.to_bits(), (-0.0f32).to_bits());
+    assert!(fields.is_tinted);
+    assert_eq!(fields.gate_direction, 3);
+    assert_eq!(fields.height.to_bits(), (-0.0f32).to_bits());
     UnitEdit::FlightHeight(0.0).apply_in(&mut world, handle).unwrap();
-    assert_eq!(world.units().get(id).unwrap().complex.mHeight.to_bits(), 0f32.to_bits());
+    assert_eq!(world.units().get(id).unwrap().complex.height.to_bits(), 0f32.to_bits());
 }
 
 #[test]
@@ -678,89 +683,89 @@ fn class_edits_use_the_supplied_world_and_leave_unassigned_amounts_alone() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut base = crate::world::UnitClass::new();
-    base.fields.mResourceAmount = 47;
-    base.fields.mCruiseAltitude = 4.0;
-    base.fields.mMissileDelayTime = 123;
+    base.fields.resource_amount = 47;
+    base.fields.cruise_altitude = 4.0;
+    base.fields.missile_delay_time = 123;
     let source = world.unit_classes_mut().insert(class, base);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.mResourceAmount = 18;
-    unit.complex.mLauncherClass = Some(class);
+    unit.unit.resource_amount = 18;
+    unit.complex.launcher_class = Some(class);
     let (id, handle) = world.units_mut().insert(unit, false);
     UnitEdit::ResourceFrom(Some(source)).apply_in(&mut world, handle).unwrap();
-    assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 18);
-    world.unit_classes_mut().get_mut(class).unwrap().fields.mResourceType = 2;
+    assert_eq!(world.units().get(id).unwrap().unit.resource_amount, 18);
+    world.unit_classes_mut().get_mut(class).unwrap().fields.resource_type = 2;
     for edit in [UnitEdit::ResourceFrom(Some(source)), UnitEdit::RaiseToCruise(Some(source)), UnitEdit::LaunchTimers] {
         edit.apply_in(&mut world, handle).unwrap();
     }
     EditTarget::Direct(Some(handle)).edit(&mut world, UnitEdit::LaunchYaw(-0.0), sim_world).unwrap();
     let u = world.units().get(id).unwrap();
-    assert_eq!(u.complex.mLaunchYaw.to_bits(), (-0.0_f32).to_bits());
-    assert_eq!((u.unit.mResourceType, u.unit.mResourceAmount), (2, 47));
-    assert_eq!((u.complex.mHeight, u.complex.mFlightTime, u.complex.mCloaked), (4.0, 123, 300_000));
-    world.units_mut().get_mut(id).unwrap().complex.mHeight = 7.0;
+    assert_eq!(u.complex.launch_yaw.to_bits(), (-0.0_f32).to_bits());
+    assert_eq!((u.unit.resource_type, u.unit.resource_amount), (2, 47));
+    assert_eq!((u.complex.height, u.complex.flight_time, u.complex.cloaked), (4.0, 123, 300_000));
+    world.units_mut().get_mut(id).unwrap().complex.height = 7.0;
     UnitEdit::RaiseToCruise(Some(source)).apply_in(&mut world, handle).unwrap();
-    assert_eq!(world.units().get(id).unwrap().complex.mHeight, 7.0);
+    assert_eq!(world.units().get(id).unwrap().complex.height, 7.0);
 }
 
 #[test]
 fn frame_and_contact_edits_keep_equal_signed_zeros() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.complex.mAnimationFraction = -0.0;
-    unit.complex.mInitialContactLocation.x = -0.0;
-    unit.complex.mInitialContactHeading = 1.25;
+    unit.complex.animation_fraction = -0.0;
+    unit.complex.initial_contact_location.x = -0.0;
+    unit.complex.initial_contact_heading = 1.25;
     let (id, handle) = world.units_mut().insert(unit, false);
     UnitEdit::AnimationFrame { next: 4, fraction: 0.0 }.apply_in(&mut world, handle).unwrap();
     UnitEdit::StartContact.apply_in(&mut world, handle).unwrap();
     let c = &world.units().get(id).unwrap().complex;
-    assert_eq!(c.mNextFrame, 4);
-    assert_eq!(c.mAnimationFraction.to_bits(), (-0.0f32).to_bits());
-    assert_eq!(c.mInitialContactLocation.x.to_bits(), (-0.0f32).to_bits());
-    assert_eq!(c.mInitialContactHeading, 0.0);
+    assert_eq!(c.next_frame, 4);
+    assert_eq!(c.animation_fraction.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(c.initial_contact_location.x.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(c.initial_contact_heading, 0.0);
     world.units_mut().get_mut(id).unwrap().physical_model.location.m[1][3] = 3.75;
     UnitEdit::StartContact.apply_in(&mut world, handle).unwrap();
-    assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.y, 3.75);
+    assert_eq!(world.units().get(id).unwrap().complex.initial_contact_location.y, 3.75);
 }
 
 #[test]
 fn tick_snapshot_filters_only_living_disabled_or_stationary_foundations() {
     let mut u = crate::world::Unit::new(true);
-    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    u.rts.mTileX = -10000;
-    u.unit.mHitPoints = 10;
+    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.tile_x = -10000;
+    u.unit.hit_points = 10;
     u.physical_model.frame = 4;
-    u.complex.mIsFoundation = true;
-    u.complex.mCurrentPhysicsAction = 0;
+    u.complex.is_foundation = true;
+    u.complex.current_physics_action = 0;
     let standing = UnitTick::read(&u);
-    u.complex.mCurrentPhysicsAction = 2;
+    u.complex.current_physics_action = 2;
     u.physical_model.frame = 5;
     assert!(standing.skip_armed());
     assert_eq!(standing.frame, 4);
     assert!(!standing.on_map);
     assert!(!UnitTick::read(&u).skip_armed());
-    u.complex.mIsDisabled = true;
+    u.complex.is_disabled = true;
     assert!(UnitTick::read(&u).skip_armed());
-    u.unit.mHitPoints = 0;
+    u.unit.hit_points = 0;
     assert!(!UnitTick::read(&u).skip_armed());
 }
 
 #[test]
 fn animal_and_priest_tick_retains_frame_and_health_before_physics() {
     let mut u = crate::world::Unit::new(true);
-    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    u.rts.mTileX = 9;
+    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.tile_x = 9;
     u.physical_model.frame = 6;
-    u.unit.mHitPoints = 80;
-    u.complex.mLastHitPoints = 90;
+    u.unit.hit_points = 80;
+    u.complex.last_hit_points = 90;
     let start = UnitTick::read_and_remember(&mut u);
     u.physical_model.frame = 7;
-    u.unit.mHitPoints = 75;
-    u.rts.mTileX = -10000;
+    u.unit.hit_points = 75;
+    u.rts.tile_x = -10000;
     assert_eq!(start.frame, 6);
     assert!(start.on_map);
-    assert_eq!(u.complex.mLastHitPoints, 80);
+    assert_eq!(u.complex.last_hit_points, 80);
     assert!(!UnitTick::read_and_remember(&mut u).on_map);
-    assert_eq!(u.complex.mLastHitPoints, 75);
+    assert_eq!(u.complex.last_hit_points, 75);
 }
 
 #[test]
@@ -768,34 +773,34 @@ fn remembered_physics_uses_the_dispatch_class_and_requires_a_live_tile() {
     use crate::units::step::UnitStep;
     let mut w = crate::World::new();
     let mut class = crate::world::UnitClass::new();
-    class.links.mPhysicsModel = Some(crate::units::pm::Kind::Airplane);
+    class.links.physics_model = Some(crate::units::pm::Kind::Airplane);
     let active = w.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let passive = crate::ids::ClassId::new(2);
     w.unit_classes_mut().insert(passive, crate::world::UnitClass::new());
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.unit.mUnitClass = Some(passive);
-    u.rts.mTileX = 0;
+    u.unit.unit_class = Some(passive);
+    u.rts.tile_x = 0;
     u.physical_model.frame = 6;
-    u.unit.mHitPoints = 80;
+    u.unit.hit_points = 80;
     let (id, handle) = w.units_mut().insert(u, true);
     assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(Some(active), TickStart::Armed), Some((6, true)));
     let u = w.units_mut().get_mut(id).unwrap();
-    assert_ne!(u.complex.mLastHitPoints, 80);
-    u.complex.mIsDisabled = true;
+    assert_ne!(u.complex.last_hit_points, 80);
+    u.complex.is_disabled = true;
     assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(Some(active), TickStart::Armed), None);
     assert_eq!(
         UnitStep::new(&mut w, handle, false).start_tick(Some(active), TickStart::RememberHealth),
         Some((6, true))
     );
     let u = w.units_mut().get_mut(id).unwrap();
-    assert_eq!(u.complex.mLastHitPoints, 80);
-    u.rts.mTileX = -10000;
-    u.unit.mHitPoints = 70;
+    assert_eq!(u.complex.last_hit_points, 80);
+    u.rts.tile_x = -10000;
+    u.unit.hit_points = 70;
     assert_eq!(
         UnitStep::new(&mut w, handle, false).start_tick(Some(active), TickStart::RememberHealth),
         Some((6, false))
     );
-    assert_eq!(w.units().get(id).unwrap().complex.mLastHitPoints, 70);
+    assert_eq!(w.units().get(id).unwrap().complex.last_hit_points, 70);
     w.units_mut().remove(id);
     assert_eq!(
         UnitStep::new(&mut w, handle, false).start_tick(Some(active), TickStart::RememberHealth),
@@ -809,24 +814,24 @@ fn production_samples_the_owners_instant_build_before_callbacks() {
     let mut w = crate::World::new();
     let pid = crate::ids::PlayerId::new(2).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.fields.mInstantBuild = true;
+    player.fields.instant_build = true;
     w.set_player(pid, player);
     let mut u = crate::world::Unit::new(true);
-    u.unit.mHitPoints = 5;
-    u.complex.mProductionTime = 23;
-    u.rts.mPlayer = Some(pid);
+    u.unit.hit_points = 5;
+    u.complex.production_time = 23;
+    u.rts.player = Some(pid);
     let (key, unit) = w.units_mut().insert(Box::new(u), true);
     let ProductionTick::Expired(plan) = ProductionTick::begin(&mut w, Some(unit)) else { panic!("instant order") };
     assert_eq!(plan.player, w.player_key(pid));
-    assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 23);
-    w.player_mut(pid).unwrap().fields.mInstantBuild = false;
+    assert_eq!(w.units().get(key).unwrap().complex.production_time, 23);
+    w.player_mut(pid).unwrap().fields.instant_build = false;
     assert!(matches!(ProductionTick::begin(&mut w, Some(unit)), ProductionTick::Running));
-    assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 22);
-    w.units_mut().get_mut(key).unwrap().complex.mIsDisabled = true;
+    assert_eq!(w.units().get(key).unwrap().complex.production_time, 22);
+    w.units_mut().get_mut(key).unwrap().complex.is_disabled = true;
     assert!(matches!(ProductionTick::begin(&mut w, Some(unit)), ProductionTick::Disabled));
-    w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+    w.units_mut().get_mut(key).unwrap().unit.hit_points = 0;
     assert!(matches!(ProductionTick::begin(&mut w, Some(unit)), ProductionTick::Running));
-    assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 22);
+    assert_eq!(w.units().get(key).unwrap().complex.production_time, 22);
 }
 
 #[test]
@@ -836,10 +841,10 @@ fn editor_edits_resolve_the_parent_and_part_in_the_supplied_session() {
     let session = |effect| {
         let mut world = crate::World::new();
         let mut linked = Box::new(crate::world::Unit::new(true));
-        linked.complex.mFireEffect.mValue = effect;
+        linked.complex.fire_effect.value = effect;
         let (part, _) = world.units_mut().insert(linked, false);
         let mut parent = Box::new(crate::world::Unit::new(false));
-        parent.unit.mComplexUnit = Some(part);
+        parent.unit.complex_unit = Some(part);
         let (_, handle) = world.units_mut().insert(parent, false);
         world.unit_ids.register(editor_id, Some(handle));
         (world, part)
@@ -847,8 +852,8 @@ fn editor_edits_resolve_the_parent_and_part_in_the_supplied_session() {
     let (old, old_part) = session(7);
     let (mut live, live_part) = session(11);
     EditTarget::EditorUnit(editor_id).edit(&mut live, UnitEdit::FireEffect(21), sim_world).unwrap();
-    assert_eq!(live.units().get(live_part).unwrap().complex.mFireEffect.mValue, 21);
-    assert_eq!(old.units().get(old_part).unwrap().complex.mFireEffect.mValue, 7);
+    assert_eq!(live.units().get(live_part).unwrap().complex.fire_effect.value, 21);
+    assert_eq!(old.units().get(old_part).unwrap().complex.fire_effect.value, 7);
 }
 
 #[test]
@@ -857,7 +862,7 @@ fn goal_edits_keep_optional_slots_and_replace_the_load() {
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let record = world.units_mut().get_mut(id).unwrap();
-    record.unit.mResourceAmount = 7;
+    record.unit.resource_amount = 7;
     for edit in [
         UnitEdit::Formation { slot: Some(12), rank: 3 },
         UnitEdit::Formation { slot: None, rank: -1 },
@@ -867,9 +872,9 @@ fn goal_edits_keep_optional_slots_and_replace_the_load() {
         EditTarget::Direct(Some(unit)).edit(&mut world, edit, sim_world).unwrap();
     }
     let record = world.units().get(id).unwrap();
-    assert_eq!((record.complex.mFormationSlot, record.complex.mFormationRank), (12, -1));
-    assert_eq!((record.unit.mResourceType, record.unit.mResourceAmount), (91, 0));
-    assert!(record.complex.mIsSpecialAttack);
+    assert_eq!((record.complex.formation_slot, record.complex.formation_rank), (12, -1));
+    assert_eq!((record.unit.resource_type, record.unit.resource_amount), (91, 0));
+    assert!(record.complex.is_special_attack);
 }
 
 #[test]
@@ -878,27 +883,27 @@ fn refueling_keeps_flight_stats_independent_of_the_dispatch_class() {
     use crate::world::{Unit, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
     let mut airframe = UnitClass::new();
-    airframe.fields.mAmmunition = 12;
+    airframe.fields.ammunition = 12;
     let class = world.unit_classes_mut().insert(ClassId::new(4), airframe);
     let mut upgrade = UnitClassUpgrade::new(Some(ClassId::new(2)));
-    upgrade.fields.mFlightTime = 80;
+    upgrade.fields.flight_time = 80;
     let stats = world.register_upgrade(upgrade);
     let mut unit = Box::new(Unit::new(true));
-    unit.complex.mFlightTime = 7;
+    unit.complex.flight_time = 7;
     let (id, handle) = world.units_mut().insert(unit, false);
     UnitEdit::Refuel(Some(class)).apply_in(&mut world, handle).unwrap();
     let unit = world.units_mut().get_mut(id).unwrap();
-    assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (7, 12));
-    unit.unit.mStats = Some(stats);
-    unit.complex.mAmmunition = 3;
-    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mIsParatrooperBomber = true;
+    assert_eq!((unit.complex.flight_time, unit.complex.ammunition), (7, 12));
+    unit.unit.stats = Some(stats);
+    unit.complex.ammunition = 3;
+    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.is_paratrooper_bomber = true;
     UnitEdit::Refuel(Some(class)).apply_in(&mut world, handle).unwrap();
     let unit = world.units().get(id).unwrap();
-    assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (80, 3));
-    world.upgrade_mut(stats).unwrap().fields.mFlightTime = -1;
+    assert_eq!((unit.complex.flight_time, unit.complex.ammunition), (80, 3));
+    world.upgrade_mut(stats).unwrap().fields.flight_time = -1;
     UnitEdit::Refuel(None).apply_in(&mut world, handle).unwrap();
     let unit = world.units().get(id).unwrap();
-    assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (-1, 3));
+    assert_eq!((unit.complex.flight_time, unit.complex.ammunition), (-1, 3));
 }
 
 #[test]
@@ -928,14 +933,14 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
     let (unit, part) = host.action_owner().update(|world| {
         let class = crate::ids::ClassId::new(1);
         let mut wall = crate::world::UnitClass::new();
-        wall.fields.mIsWall = true;
-        wall.fields.mCanFly = true;
+        wall.fields.is_wall = true;
+        wall.fields.can_fly = true;
         world.unit_classes_mut().insert(class, wall);
         let (id, part) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.unit.mUnitClass = Some(class);
-        u.complex.mNextPart = Some(id);
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.unit_class = Some(class);
+        u.complex.next_part = Some(id);
         (world.units_mut().insert(u, false).1, part)
     });
 
@@ -945,12 +950,12 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
     host.action_owner().update(|w| {
         assert!(ActionAnimation::Dying.begin(&mut UnitStep::for_tick(w, unit)).is_none());
         let wall = w.units().get_by_handle(unit).unwrap();
-        assert_eq!(wall.complex.mCurrentPhysicsAction, 2);
-        assert!(!wall.complex.mIsCommandable);
+        assert_eq!(wall.complex.current_physics_action, 2);
+        assert!(!wall.complex.is_commandable);
         copy_rot_time(w, Some(unit), 17);
     });
     let linked_time =
-        || host.action_owner().inspect(|w| w.units().get_by_handle(part).unwrap().complex.mRottingAwayTime);
+        || host.action_owner().inspect(|w| w.units().get_by_handle(part).unwrap().complex.rotting_away_time);
     assert_eq!(linked_time(), 17);
 
     other.action_owner().update(|w| {
@@ -964,10 +969,10 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
     host.action_owner().update(|w| {
         w.goals_mut().enable_fixture_orders();
         let u = w.units_mut().get_by_handle_mut(unit).unwrap();
-        u.complex.mCurrentPhysicsAction = 2;
-        u.rts.mTileX = 9;
-        u.rts.mTileY = 4;
-        u.complex.mHeight = 8.;
+        u.complex.current_physics_action = 2;
+        u.rts.tile_x = 9;
+        u.rts.tile_y = 4;
+        u.complex.height = 8.;
     });
     let crate::units::uc_create::CentreMove::Assign(goal) =
         host.action_owner().update(|world| UnitStep::for_tick(world, unit).centre_move())
@@ -975,7 +980,7 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
         panic!("expected a fresh movement goal");
     };
     host.action_owner().inspect(|w| {
-        assert_eq!(w.units().get_by_handle(unit).unwrap().complex.mCurrentPhysicsAction, 0);
+        assert_eq!(w.units().get_by_handle(unit).unwrap().complex.current_physics_action, 0);
         let move_to = crate::units::location::movement_in(w, goal);
         assert_eq!(move_to.location, [9.5, 4.5, 8.]);
         assert!(move_to.forced_move);
@@ -986,47 +991,47 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
 fn linked_rot_time_and_class_loadout_use_live_records() {
     let mut world = crate::World::new();
     let mut class = crate::world::UnitClass::new();
-    class.fields.mAmmunition = 7;
+    class.fields.ammunition = 7;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let (head, unit) = add();
     let (middle, _) = add();
     let (tail, _) = add();
-    world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(middle);
-    world.units_mut().get_mut(middle).unwrap().complex.mNextPart = Some(tail);
+    world.units_mut().get_mut(head).unwrap().complex.next_part = Some(middle);
+    world.units_mut().get_mut(middle).unwrap().complex.next_part = Some(tail);
     copy_rot_time(&mut world, Some(unit), 313);
     for id in [middle, tail] {
-        assert_eq!(world.units().get(id).unwrap().complex.mRottingAwayTime, 313);
+        assert_eq!(world.units().get(id).unwrap().complex.rotting_away_time, 313);
     }
     crate::units::step::UnitStep::new(&mut world, unit, false).initialize_loadout(Some(class));
-    assert_eq!(world.units().get(head).unwrap().complex.mAmmunition, 7);
+    assert_eq!(world.units().get(head).unwrap().complex.ammunition, 7);
 }
 
 #[test]
 fn health_restoration_reads_the_units_current_upgrade() {
     let mut world = crate::World::new();
     let mut class = crate::world::UnitClass::new();
-    class.fields.mHealDelay = 4.5;
-    class.fields.mAmmunition = 17;
+    class.fields.heal_delay = 4.5;
+    class.fields.ammunition = 17;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let mut record = Box::new(crate::world::Unit::new(true));
-    record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    record.unit.mHitPoints = 3;
+    record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    record.unit.hit_points = 3;
     let (id, unit) = world.units_mut().insert(record, false);
     assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_health(Some(class)).is_none());
-    assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 3);
+    assert_eq!(world.units().get(id).unwrap().unit.hit_points, 3);
     let mut stats = crate::world::unit_class_upgrade::UnitClassUpgrade::new(None);
-    stats.fields.mMaxHitPoints = 71;
+    stats.fields.max_hit_points = 71;
     let stats = Some(world.register_upgrade(stats));
-    world.units_mut().get_mut(id).unwrap().unit.mStats = stats;
+    world.units_mut().get_mut(id).unwrap().unit.stats = stats;
     assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_health(Some(class)).is_none());
     let row = world.units().get(id).unwrap();
-    assert_eq!(row.unit.mHitPoints, 71);
-    assert_eq!(row.complex.mHealSearchTimer, 4.5);
-    assert_ne!(row.complex.mAmmunition, 17);
-    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mAmmunition = 31;
+    assert_eq!(row.unit.hit_points, 71);
+    assert_eq!(row.complex.heal_search_timer, 4.5);
+    assert_ne!(row.complex.ammunition, 17);
+    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.ammunition = 31;
     crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_loadout(Some(class));
-    assert_eq!(world.units().get(id).unwrap().complex.mAmmunition, 31);
+    assert_eq!(world.units().get(id).unwrap().complex.ammunition, 31);
 }
 
 #[test]
@@ -1034,11 +1039,11 @@ fn creation_uses_the_current_producers_gameplay_id() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
     let slot = crate::ids::PlayerId::new(2).unwrap();
-    unit.rts.mPlayer = Some(slot);
+    unit.rts.player = Some(slot);
     let (_, handle) = world.units_mut().insert(unit, true);
     assert_eq!(spawn_owner_in(&world, Some(handle)), None);
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.mPlayerID = 7;
+    player.rts.player_id = 7;
     world.set_player(slot, player);
     assert_eq!(spawn_owner_in(&world, Some(handle)), Some(7));
 }
@@ -1048,7 +1053,7 @@ fn placement_reads_height_from_the_installed_map_before_publication() {
     let mut world = crate::World::new();
     assert!(placement_tile(&world, [1, 1]).is_none());
     let mut map = Box::new(crate::world::Map::new(1.0));
-    map.rts.mSize = 2;
+    map.rts.size = 2;
     map.reserve_tiles(1);
     map.reset_grid(4);
     let (id, _) = map.take_next_tile(-2.5).unwrap();
@@ -1064,7 +1069,7 @@ fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
     use crate::world::graphic_effects::EffectRow;
     let mut world = crate::World::new();
     let row = EffectRow {
-        fields: ee_data::tables::EeDataGraphicEffectFields { mTime1: 75, ..Default::default() },
+        fields: ee_data::tables::EeDataGraphicEffectFields { time1: 75, ..Default::default() },
         object: None,
         linked: [0; 3],
     };
@@ -1074,9 +1079,9 @@ fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     assert!(emit_trail_if_due(&mut world, Some(handle), Some(unit)));
     assert_eq!(world.take_outputs().unwrap().len(), 1);
-    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mTrailEffect = effect;
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.trail_effect = effect;
     UnitEdit::ResetTrailFrom(Some(handle)).apply_in(&mut world, unit).unwrap();
-    assert_eq!(world.units().get(id).unwrap().complex.mTrailEffectTimer, 75);
+    assert_eq!(world.units().get(id).unwrap().complex.trail_effect_timer, 75);
     assert!(!emit_trail_if_due(&mut world, Some(handle), Some(unit)));
     assert!(world.take_outputs().is_none());
 }
@@ -1089,20 +1094,20 @@ fn absent_heal_graphic_keeps_the_handle_but_an_unsupported_kind_clears_it() {
     let class = crate::ids::ClassId::new(1);
     let handle = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let mut healer = Box::new(crate::world::Unit::new(true));
-    healer.unit.mUnitClass = Some(class);
-    healer.complex.mHealEffect.mValue = 42;
+    healer.unit.unit_class = Some(class);
+    healer.complex.heal_effect.value = 42;
     let (key, unit) = world.units_mut().insert(healer, false);
     UnitStep::for_tick(&mut world, unit).install_heal_effect(GoalId::fixture(1));
-    assert_eq!(world.units().get(key).unwrap().complex.mHealEffect.mValue, 42);
+    assert_eq!(world.units().get(key).unwrap().complex.heal_effect.value, 42);
     world.shared.graphic_effects.replace(vec![Some(EffectRow {
-        fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x11, ..Default::default() },
+        fields: ee_data::tables::EeDataGraphicEffectFields { kind: 0x11, ..Default::default() },
         object: None,
         linked: [0; 3],
     })]);
     let effect = world.shared.graphic_effects.id(0);
-    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mHealEffect = effect;
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.heal_effect = effect;
     UnitStep::for_tick(&mut world, unit).install_heal_effect(GoalId::fixture(1));
-    assert_eq!(world.units().get(key).unwrap().complex.mHealEffect.mValue, 0);
+    assert_eq!(world.units().get(key).unwrap().complex.heal_effect.value, 0);
 }
 
 #[test]
@@ -1110,13 +1115,13 @@ fn standalone_production_pauses_only_for_the_active_cinematic_manager() {
     use crate::units::game_over::OfflineVictory;
     let mut world = crate::World::new();
     let mut building = Box::new(crate::world::Unit::new(true));
-    building.unit.mHitPoints = 100;
-    building.complex.mIsDisabled = false;
-    building.complex.mProductionTime = 2000;
+    building.unit.hit_points = 100;
+    building.complex.is_disabled = false;
+    building.complex.production_time = 2000;
     let (id, handle) = world.units_mut().insert(building, false);
     let tick = |world: &mut crate::World| {
         assert!(matches!(ProductionTick::begin(world, Some(handle)), ProductionTick::Running));
-        world.units().get(id).unwrap().complex.mProductionTime
+        world.units().get(id).unwrap().complex.production_time
     };
 
     // A staged live clock cannot advance the building at its saved rate.

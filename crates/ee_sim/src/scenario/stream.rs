@@ -143,15 +143,15 @@ impl<F: ScenarioFile> EeScenarioStream<'_, F> {
         let text = match self.target {
             StreamTarget::Element(id) => self.store.element_mut(id).and_then(|e| e.string_mut(which)),
             StreamTarget::Manager(id, _) => self.store.manager_mut(id).and_then(|m| match which {
-                SavedText::ExportName => Some(&mut m.data.mExportFileName),
-                SavedText::LastChat => Some(&mut m.data.mLastChatText),
+                SavedText::ExportName => Some(&mut m.data.export_file_name),
+                SavedText::LastChat => Some(&mut m.data.last_chat_text),
                 _ => None,
             }),
             StreamTarget::Message(id, index) => self.store.manager_mut(id).and_then(|m| {
                 let message = &mut m.messages.items[index];
                 match which {
-                    SavedText::Text => Some(&mut message.mText),
-                    SavedText::Sound => Some(&mut message.mSound),
+                    SavedText::Text => Some(&mut message.text),
+                    SavedText::Sound => Some(&mut message.sound),
                     _ => None,
                 }
             }),
@@ -166,13 +166,13 @@ impl<F: ScenarioFile> EeScenarioStream<'_, F> {
 
     fn message(&mut self, index: usize, save: bool) -> i32 {
         let id = self.manager_id();
-        let fields = self.store.manager(id).expect("live manager").messages.items[index].mFields;
+        let fields = self.store.manager(id).expect("live manager").messages.items[index].fields;
         let mut n = save::MessageNumbers {
-            scroll_speed: fields.mScrollSpeed,
-            unit_type: fields.mUnitType,
-            duration: fields.mDuration,
-            unit_id: fields.mUnitID,
-            cinematic: fields.mIsCinematic,
+            scroll_speed: fields.scroll_speed,
+            unit_type: fields.unit_type,
+            duration: fields.duration,
+            unit_id: fields.unit_id,
+            cinematic: fields.is_cinematic,
         };
         let (major, minor) = self.version;
         let mut child = EeScenarioStream {
@@ -183,12 +183,12 @@ impl<F: ScenarioFile> EeScenarioStream<'_, F> {
         };
         let result = save::message_io(&mut child, &mut n, major, minor, save);
         if !save {
-            let fields = &mut self.store.manager_mut(id).expect("live manager").messages.items[index].mFields;
-            fields.mScrollSpeed = n.scroll_speed;
-            fields.mUnitType = n.unit_type;
-            fields.mDuration = n.duration;
-            fields.mUnitID = n.unit_id;
-            fields.mIsCinematic = n.cinematic;
+            let fields = &mut self.store.manager_mut(id).expect("live manager").messages.items[index].fields;
+            fields.scroll_speed = n.scroll_speed;
+            fields.unit_type = n.unit_type;
+            fields.duration = n.duration;
+            fields.unit_id = n.unit_id;
+            fields.is_cinematic = n.cinematic;
         }
         result
     }
@@ -295,34 +295,34 @@ pub(super) fn record_io_in(
     let element = stream.store.element(id).expect("live scenario element");
     match kind {
         ScenarioElementKind::Conditions => {
-            let mut fields = element.as_condition().expect("live condition").mFields;
+            let mut fields = element.as_condition().expect("live condition").fields;
             if save {
                 return save::condition_save(&mut stream, &fields);
             }
             let result = save::condition_load(&mut stream, &mut fields);
-            stream.store.element_mut(id).unwrap().as_condition_mut().unwrap().mFields = fields;
+            stream.store.element_mut(id).unwrap().as_condition_mut().unwrap().fields = fields;
             result
         }
         ScenarioElementKind::Effects | ScenarioElementKind::Pending => {
-            let mut fields = element.as_effect().expect("live effect").mFields;
+            let mut fields = element.as_effect().expect("live effect").fields;
             if save {
                 return save::effect_save(&mut stream, &fields, major, minor);
             }
             let result = save::effect_load(&mut stream, &mut fields, major, minor);
-            stream.store.element_mut(id).unwrap().as_effect_mut().unwrap().mFields = fields;
+            stream.store.element_mut(id).unwrap().as_effect_mut().unwrap().fields = fields;
             result
         }
         ScenarioElementKind::Objects => {
-            let mut fields = element.as_object().expect("live object").mFields;
+            let mut fields = element.as_object().expect("live object").fields;
             if save {
                 return save::object_save(&mut stream, &fields, minor);
             }
             let result = save::object_load(&mut stream, &mut fields, major, minor);
-            stream.store.element_mut(id).unwrap().as_object_mut().unwrap().mFields = fields;
+            stream.store.element_mut(id).unwrap().as_object_mut().unwrap().fields = fields;
             result
         }
         ScenarioElementKind::Triggers => {
-            let mut fields = element.as_trigger().expect("live trigger").mFields;
+            let mut fields = element.as_trigger().expect("live trigger").fields;
             if save {
                 let entries = |slot| {
                     (0..stream.store.entry_count(id, slot))
@@ -334,14 +334,14 @@ pub(super) fn record_io_in(
                 return save::trigger_save(&mut stream, &fields, &conditions, &effects);
             }
             let result = save::trigger_load(&mut stream, &mut fields);
-            stream.store.element_mut(id).unwrap().as_trigger_mut().unwrap().mFields = fields;
+            stream.store.element_mut(id).unwrap().as_trigger_mut().unwrap().fields = fields;
             result
         }
         ScenarioElementKind::Areas => {
-            let mut fields = element.as_area().expect("live area").mFields.save_record();
+            let mut fields = element.as_area().expect("live area").fields.save_record();
             let result =
                 if save { save::area_save(&mut stream, &fields) } else { save::area_load(&mut stream, &mut fields) };
-            stream.store.element_mut(id).unwrap().as_area_mut().unwrap().mFields.store_save_record(&fields);
+            stream.store.element_mut(id).unwrap().as_area_mut().unwrap().fields.store_save_record(&fields);
             result
         }
     }
@@ -418,7 +418,7 @@ impl<F: ScenarioFile> Stream for EeScenarioStream<'_, F> {
                     .store
                     .element(id)
                     .and_then(|e| e.as_condition())
-                    .is_some_and(|c| c.mFields.is(ConditionKind::Object) && c.mFields.mObjectIndex == 0),
+                    .is_some_and(|c| c.fields.is(ConditionKind::Object) && c.fields.object_index == 0),
                 ScenarioElementKind::Pending => matches!(self.target, StreamTarget::Manager(_, LoadSource::SavedGame)),
                 _ => true,
             };
@@ -821,9 +821,9 @@ mod tests {
         scenario_file(false, |s, mid| {
             {
                 let mgr = s.store.manager_mut(mid).unwrap();
-                mgr.media_strings.mAftermath.assign_str("A");
-                mgr.media_strings.mHints.assign_str("H");
-                mgr.media_strings.mMapFile.assign_str("X");
+                mgr.media_strings.aftermath.assign_str("A");
+                mgr.media_strings.hints.assign_str("H");
+                mgr.media_strings.map_file.assign_str("X");
             }
             assert_eq!(s.media(true), 0);
             let mut expected = vec![2, 0, 0, 0, b'A', 0, 2, 0, 0, 0, b'H', 0];
@@ -837,14 +837,14 @@ mod tests {
             let mut media = super::super::elements::EESMMediaStrings::new();
             assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
             assert_eq!(media_io(&mut media, s.file, false), 0);
-            assert_eq!(media.mAftermath.bytes(), b"A");
-            assert_eq!(media.mHints.bytes(), b"H");
-            assert_eq!(media.mMapFile.bytes(), b"X");
+            assert_eq!(media.aftermath.bytes(), b"A");
+            assert_eq!(media.hints.bytes(), b"H");
+            assert_eq!(media.map_file.bytes(), b"X");
             media.destroy();
-            s.store.manager_mut(mid).unwrap().media_strings.mHints.assign_str("changed");
+            s.store.manager_mut(mid).unwrap().media_strings.hints.assign_str("changed");
             assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
             assert_eq!(s.media(false), 0);
-            assert_eq!(s.store.manager(mid).unwrap().media_strings.mHints.bytes(), b"H");
+            assert_eq!(s.store.manager(mid).unwrap().media_strings.hints.bytes(), b"H");
         });
     }
 
@@ -860,15 +860,15 @@ mod tests {
                     let id = store.new_element(kind);
                     if kind == Conditions {
                         let c = store.element_mut(id).unwrap().as_condition_mut().unwrap();
-                        c.mFields.mType = super::super::kinds::ConditionKind::Object.code();
-                        c.mFields.mObjectIndex = 0;
+                        c.fields.kind = super::super::kinds::ConditionKind::Object.code();
+                        c.fields.object_index = 0;
                     } else if kind == Triggers {
                         use super::super::trigger_members::TriggerList;
                         {
                             let t = store.element_mut(id).unwrap().as_trigger_mut().unwrap();
-                            t.mName.assign_str("start");
-                            t.mText.assign_str("objective");
-                            t.mFields.mID = 37;
+                            t.name.assign_str("start");
+                            t.text.assign_str("objective");
+                            t.fields.id = 37;
                         }
                         let mut entries = store.trigger_entries(id);
                         entries.set_condition(0, true, 8);
@@ -887,9 +887,9 @@ mod tests {
                     let loaded = store.manager(mid).unwrap().lists.list(kind)[0];
                     use super::super::trigger_members::TriggerList;
                     let tr = store.element(loaded).unwrap().as_trigger().unwrap();
-                    assert_eq!(tr.mName.bytes(), b"start");
-                    assert_eq!(tr.mText.bytes(), b"objective");
-                    assert_eq!(tr.mFields.mID, 37);
+                    assert_eq!(tr.name.bytes(), b"start");
+                    assert_eq!(tr.text.bytes(), b"objective");
+                    assert_eq!(tr.fields.id, 37);
                     assert_eq!(
                         store.trigger_entry(loaded, TriggerList::Conditions, 0),
                         EeScenarioEntry { first: 1, value: 8, op: 0 }
@@ -912,9 +912,9 @@ mod tests {
                 let m = s.store.manager_mut(mid).unwrap();
                 m.messages.resize(1);
                 let msg = &mut m.messages.as_mut_slice()[0];
-                msg.mText.assign_str("dialog");
-                msg.mFields.mUnitType = 97;
-                msg.mFields.mIsCinematic = true;
+                msg.text.assign_str("dialog");
+                msg.fields.unit_type = 97;
+                msg.fields.is_cinematic = true;
             }
             assert_eq!(s.messages(true), 0);
             assert_eq!(s.file.as_file_mut().set_position(0, 0, false), Ok(()));
@@ -925,10 +925,10 @@ mod tests {
             assert_ne!(s.messages(false), 0);
             let msgs = &s.store.manager(mid).unwrap().messages.items;
             assert_eq!(msgs.len(), 3);
-            assert_eq!(msgs[0].mText.bytes(), b"dialog");
-            assert_eq!(msgs[0].mFields.mUnitType, 97);
-            assert!(msgs[0].mFields.mIsCinematic);
-            assert_eq!(msgs[2].mFields.mScrollSpeed, -1);
+            assert_eq!(msgs[0].text.bytes(), b"dialog");
+            assert_eq!(msgs[0].fields.unit_type, 97);
+            assert!(msgs[0].fields.is_cinematic);
+            assert_eq!(msgs[2].fields.scroll_speed, -1);
         });
     }
 
@@ -942,14 +942,14 @@ mod tests {
         let manager = source.manager_mut(id).unwrap();
         manager.lists.list_mut(Effects).push(effect);
         manager.lists.list_mut(Pending).push(pending);
-        manager.fields.mTime = 120.5;
-        manager.fields.mTriggerTimer = 45.;
+        manager.fields.time = 120.5;
+        manager.fields.trigger_timer = 45.;
         manager.timed.add(1, 150, true);
         manager.timed.add(0, 150, false);
         let timed = manager.timed.entries.clone();
         manager.messages.resize(1);
-        manager.messages.items[0].mText.assign_str("Rivière");
-        manager.media_strings.mHints.assign_str("cross");
+        manager.messages.items[0].text.assign_str("Rivière");
+        manager.media_strings.hints.assign_str("cross");
         let bytes = manager_save_bytes(&mut source, id).unwrap();
         drop(source);
 
@@ -961,9 +961,9 @@ mod tests {
         assert_eq!(loaded.lists.list(Effects).len(), 2);
         assert_eq!(loaded.lists.list(Pending).len(), 1);
         assert_eq!(loaded.timed.entries, timed);
-        assert_eq!((loaded.fields.mTime, loaded.fields.mTriggerTimer), (120.5, 45.));
-        assert_eq!(loaded.messages.items[0].mText.bytes(), "Rivière".as_bytes());
-        assert_eq!(loaded.media_strings.mHints.bytes(), b"cross");
+        assert_eq!((loaded.fields.time, loaded.fields.trigger_timer), (120.5, 45.));
+        assert_eq!(loaded.messages.items[0].text.bytes(), "Rivière".as_bytes());
+        assert_eq!(loaded.media_strings.hints.bytes(), b"cross");
         assert_eq!(manager_save_bytes(&mut store, saved).unwrap(), bytes);
     }
 
@@ -998,16 +998,16 @@ mod tests {
             super::super::lists::reset(s.store, mid, Some(mid));
             let object = s.store.new_element(Objects);
             let obj = s.store.element_mut(object).unwrap().as_object_mut().unwrap();
-            obj.mName.assign_str("ships");
-            obj.mUnits.items = vec![7, 13];
+            obj.name.assign_str("ships");
+            obj.units.items = vec![7, 13];
             let manager = s.store.manager_mut(mid).unwrap();
             manager.lists.list_mut(Objects).push(object);
             manager.timed.add(3, 88, true);
-            manager.fields.mTime = 29.;
+            manager.fields.time = 29.;
             manager.messages.resize(1);
-            manager.messages.items[0].mSound.assign_str("voice");
-            manager.data.mLastChatText.assign_str("done");
-            manager.media_strings.mInstructions.assign_str("sail");
+            manager.messages.items[0].sound.assign_str("voice");
+            manager.data.last_chat_text.assign_str("done");
+            manager.media_strings.instructions.assign_str("sail");
             s.version = crate::save_versions::CURRENT;
             let bytes = manager_save_bytes(s.store, mid).unwrap();
             assert_eq!(manager_save_in(s.store, mid, s.file, s.version), 0);
@@ -1021,17 +1021,17 @@ mod tests {
             super::super::lists::reset(s.store, copy, Some(copy));
             assert_eq!(manager_load_in(s.store, copy, s.file, s.version, LoadSource::SavedGame), 0);
             let manager = s.store.manager(copy).unwrap();
-            assert_eq!(manager.fields.mTime, 29.);
+            assert_eq!(manager.fields.time, 29.);
             assert_eq!(manager.timed.entries, s.store.manager(mid).unwrap().timed.entries);
-            assert_eq!(manager.messages.items[0].mSound.bytes(), b"voice");
-            assert_eq!(manager.data.mLastChatText.bytes(), b"done");
-            assert_eq!(manager.media_strings.mInstructions.bytes(), b"sail");
+            assert_eq!(manager.messages.items[0].sound.bytes(), b"voice");
+            assert_eq!(manager.data.last_chat_text.bytes(), b"done");
+            assert_eq!(manager.media_strings.instructions.bytes(), b"sail");
             let objects = manager.lists.list(Objects);
             assert_eq!(objects.len(), 2);
             assert_ne!(objects[1], object);
             let object = s.store.element(objects[1]).unwrap().as_object().unwrap();
-            assert_eq!(object.mName.bytes(), b"ships");
-            assert_eq!(object.mUnits.items, [7, 13]);
+            assert_eq!(object.name.bytes(), b"ships");
+            assert_eq!(object.units.items, [7, 13]);
             s.store.remove_manager(copy);
         });
     }
@@ -1069,8 +1069,8 @@ mod tests {
             assert_ne!(manager_load_in(s.store, mid, s.file, s.version, LoadSource::SavedGame), 0);
             let entries = &s.store.manager(mid).unwrap().timed.entries;
             assert_eq!(entries.len(), 1);
-            assert_eq!((entries[0].mEffectIndex, entries[0].mTime), (9, 500));
-            assert!(entries[0].mIsInCinematic);
+            assert_eq!((entries[0].effect_index, entries[0].time), (9, 500));
+            assert!(entries[0].is_in_cinematic);
         });
     }
 

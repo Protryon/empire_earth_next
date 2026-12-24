@@ -18,7 +18,7 @@ pub struct ScheduledEffect {
 impl ScheduledEffect {
     pub(super) fn read(store: &ScenarioStore, id: ScenarioElementId) -> Self {
         let effect = store.element(id).and_then(|e| e.as_effect()).expect("live effect");
-        let action = super::effect::Action::read(&effect.mFields, effect.mFileName.bytes(), effect.mMessage.bytes());
+        let action = super::effect::Action::read(&effect.fields, effect.file_name.bytes(), effect.message.bytes());
         Self { id, action }
     }
 }
@@ -43,13 +43,13 @@ impl PendingReplay {
         use super::lists::ScenarioElementKind::Pending;
         let m = store.manager_mut(self.manager)?;
         let slots = self.slots.get_or_insert_with(|| {
-            m.fields.mTriggerTimer = super::round::TRIGGER_INTERVAL;
+            m.fields.trigger_timer = super::round::TRIGGER_INTERVAL;
             0..m.lists.list(Pending).len()
         });
         if let Some(id) = slots.find_map(|i| m.lists.list(Pending).get(i).copied()) {
             return Some(id);
         }
-        m.fields.mB234 = false;
+        m.fields.b234 = false;
         None
     }
 }
@@ -81,8 +81,8 @@ pub(super) fn set_timed_has_run(
     manager.timed.set_has_run(index, flag);
 }
 
-/// `MoveCameraToStart`: the camera one step from the line's start towards the scenario's start (`mStartX`,
-/// `mStartY`), the step `(mZoom + 0.5) * gSideScrollSpeed`.
+/// `MoveCameraToStart`: the camera one step from the line's start towards the scenario's start (`start_x`,
+/// `start_y`), the step `(zoom + 0.5) * gSideScrollSpeed`.
 pub fn move_camera_to_start(
     fields: &mut super::manager::EeScenarioManagerFields,
     mut at: [f32; 2],
