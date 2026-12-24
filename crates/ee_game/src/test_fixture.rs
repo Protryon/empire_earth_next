@@ -16,7 +16,6 @@ const K_ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
 /// `kModifierShift` (lle_enums.h).
 const K_MODIFIER_SHIFT: i64 = 1;
 
-/// cbindgen:ignore
 mod sys {
 
     pub(crate) use ee_sim::combat::goal_objects::ground_target_point_for;

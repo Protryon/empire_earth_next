@@ -218,7 +218,6 @@ pub(crate) fn new_physics(
     worker
 }
 
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
     pub(super) fn blink_game_options() {

@@ -109,7 +109,6 @@ pub mod group_host;
 pub mod group_obj;
 #[cfg(test)]
 mod group_obj_tests;
-/// cbindgen:ignore
 pub mod group_sweep;
 mod grp_fwd_view;
 pub mod hack;
@@ -230,7 +229,6 @@ pub mod unit_calls;
 pub mod unit_class_fields;
 pub mod unit_fields;
 /// (its export is declared in ee/RTSUnit.h; its imports are ee_render's)
-/// cbindgen:ignore
 pub mod unit_file;
 pub mod unit_geom;
 pub mod unit_load;

@@ -13,7 +13,6 @@ use super::more::EeAiUnitsTuning;
 use super::*;
 use crate::world::UnitView;
 
-/// cbindgen:ignore
 mod k {
     pub(super) const ACTION_WAIT_FOR_SITE: u32 = 4012;
     pub(super) const CATEGORY_WATER: i32 = 2;

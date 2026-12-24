@@ -352,7 +352,6 @@ pub fn init_defaults() {
 }
 
 // The renderer's and the mixer's settings.
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
 

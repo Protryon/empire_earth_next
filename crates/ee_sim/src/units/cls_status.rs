@@ -24,7 +24,6 @@ use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use std::ops::ControlFlow::{self, Break, Continue};
 
 /// The USTM kinds (ee/EEUnitStore.h `kUnitStep*`) and the capitol's unit type.
-/// cbindgen:ignore
 mod k {
     pub const STEP_POWER: u32 = 4;
     pub const STEP_CAMOUFLAGE: u32 = 7;

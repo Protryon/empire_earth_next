@@ -29,7 +29,6 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, floor_unsigned, lrintf, um_arctan2};
 
 /// The C++ enums the bodies test.
-/// cbindgen:ignore
 pub mod k {
     pub const MV_GOAL_LOCATION: i32 = 1;
     pub const MV_GOAL_ATTACK_UNIT: i32 = 2;

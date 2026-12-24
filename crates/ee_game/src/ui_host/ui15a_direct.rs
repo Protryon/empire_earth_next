@@ -33,7 +33,6 @@ use crate::ui_host::game_cpp::{EditorKey, EeScreensShimLongOut, EeScreensShimOut
 use crate::ui_host::scratch::WideSlot as S;
 use crate::ui_host::str_direct;
 
-/// cbindgen:ignore
 mod sys {
 
     pub(crate) use crate::gamecpp::ghost_preview::{preview_at, preview_gate_at};

@@ -15,7 +15,6 @@ fn data_present() -> (bool, String) {
     (present, root)
 }
 
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
 
@@ -226,7 +225,6 @@ pub fn menu_width() -> u32 {
 
 /// EEMenuHeight (likewise): the menus' height, the game window's up to 768 (the menus' controls are laid out for
 /// 1024x768; they keep its height and take the window's aspect ratio).
-/// cbindgen:ignore
 #[cfg_attr(windows, expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(windows, export_name = "?EEMenuHeight@@YAKXZ")]
 #[cfg_attr(not(windows), expect(unsafe_code, reason = "legacy harness symbol"))]

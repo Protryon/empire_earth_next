@@ -10,11 +10,9 @@ pub mod appended;
 pub mod camera_targets;
 pub mod check;
 /// The C++ classes the game core's records point to (opaque).
-/// cbindgen:ignore
 pub mod effect_store;
 pub mod effects;
 pub mod environment;
-/// cbindgen:ignore
 pub mod game_hooks;
 pub mod game_log;
 pub mod goal;

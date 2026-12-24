@@ -8,7 +8,6 @@ use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_data::unit_roles::Role;
 
 /// The C++ enums the answers test.
-/// cbindgen:ignore
 mod k {
     pub const T_CITIZEN: u64 = ee_data::known::unit::CITIZEN as u64;
     pub const T_BARRACKS: u64 = ee_data::known::unit::B_BARRACKS as u64;

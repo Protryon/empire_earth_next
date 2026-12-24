@@ -414,7 +414,6 @@ pub fn ee_gamecpp_entry_parse_command_line(
 }
 
 /// The platform's window system and paths.
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod run_sys {
 
@@ -423,7 +422,6 @@ mod run_sys {
 }
 
 /// The tests run no platform: a call is a bug of the test.
-/// cbindgen:ignore
 #[cfg(test)]
 #[allow(non_snake_case)]
 mod run_sys {

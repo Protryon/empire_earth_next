@@ -211,8 +211,6 @@ pub fn init(sim_world: &mut ee_sim::World) {
 ///
 /// # Safety
 /// `player` must be a live `EEPlayer` pointer.
-///
-/// cbindgen:ignore
 #[cfg_attr(all(windows, target_arch = "x86_64"), expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
 #[inline(never)]
@@ -1404,7 +1402,6 @@ mod tests {
 
 /// The Rust bodies the world calls directly (were Empire Earth.cpp's one-call cases). The tests run none of them (as
 /// the host's cases: a call there is a bug of the test).
-/// cbindgen:ignore
 pub(crate) mod direct {
     pub fn apply_pending(
         owner: &crate::sim_world::WorldCell,

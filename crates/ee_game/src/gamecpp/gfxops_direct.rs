@@ -41,7 +41,6 @@ mod stubs {
     }
 }
 
-/// cbindgen:ignore
 #[cfg(not(test))]
 mod imp {
     use super::super::rast;

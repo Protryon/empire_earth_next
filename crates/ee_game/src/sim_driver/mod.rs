@@ -35,7 +35,6 @@ pub mod sed_host;
 pub mod sed_run;
 pub mod sed_steps;
 pub mod sim_host;
-/// cbindgen:ignore
 pub mod stdio;
 mod unit_sweep;
 

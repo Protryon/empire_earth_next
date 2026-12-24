@@ -47,7 +47,6 @@ pub enum WallPlacement<'a> {
 }
 
 /// The values the bodies test (the C++ enums').
-/// cbindgen:ignore
 pub mod k2 {
     pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
     pub const UU_FAMILY_ANIMAL: u32 = 0x11;

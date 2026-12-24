@@ -23,7 +23,6 @@ use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{lrintf, um_arctan2, um_cos, um_sin, um_tan};
 
 /// `kActionTakeoff`, `kActionBrake`, the Sp15 space fighter's unit type, the approach's angle (`kLandableAngle`)
-/// cbindgen:ignore
 mod k {
     pub const ACTION_TAKEOFF: i32 = 1000;
     pub const ACTION_BRAKE: i32 = 1014;

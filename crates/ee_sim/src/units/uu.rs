@@ -32,7 +32,6 @@ use ee_base::math::um::{floor, um_arctan2};
 use ee_data::unit_roles::Role;
 
 /// The unit types, categories, families, movement bits and terrains the bodies test (the C++ enums' values).
-/// cbindgen:ignore
 pub mod k {
     pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
     pub const UU_TYPE_GRANARY: u32 = ee_data::known::unit::B_GRANARY as u32;
@@ -227,7 +226,6 @@ pub struct EeUnitsUuClass {
 }
 
 /// A unit class record's members.
-/// cbindgen:ignore
 #[derive(Clone, Copy, Debug)]
 pub struct UuClassView(pub EeUnitsUnitClassFields, pub Option<UnitClassHandle>);
 
@@ -286,7 +284,6 @@ impl UuClassView {
 }
 
 /// A unit's plain members, read in place.
-/// cbindgen:ignore
 #[derive(Clone, Copy, Debug)]
 pub struct UuView(pub EeUnitsUuUnit);
 

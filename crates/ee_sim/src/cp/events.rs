@@ -25,7 +25,6 @@ use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, P
 use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD, CP_RESOURCE_IRON};
 use super::player_ops::Domain;
 
-/// cbindgen:ignore
 pub(crate) mod names {
     pub(crate) const CP_RESOURCE_STONE: i32 = 4;
     pub(crate) const CP_TECH_NONE: i32 = 100000;

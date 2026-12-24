@@ -2262,7 +2262,6 @@ const _: () = assert!(core::mem::size_of::<EeDataCpBehavior>() == 56);
 pub const EE_DATA_CP_BEHAVIORS: usize = 129;
 /// Computer player behaviour record ids (the `gCPBehaviors` index = the record's `index`): the one the C++ reads; every
 /// record's name is its `id` in data/db/dbcpbehavior.csv.
-/// cbindgen:enum-class=false
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(non_camel_case_types, clippy::enum_variant_names)]

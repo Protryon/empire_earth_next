@@ -5,7 +5,6 @@ use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeTransformation, 
 use ee_base::math::um::{um_arctan, um_cos, um_sin, um_tan};
 
 /// `GEViewport` (sizeof 0x288): the C++ class derives from it (lle/GEViewport.h), so C++ names its fields.
-/// cbindgen:field-names=[mOrthographicRectangle, mViewRectangle, mFrontPlane, mRearPlane, mLeftPlane, mRightPlane, mTopPlane, mBottomPlane, mCamera, mCameraInverse, mOrthographicDenormalization, mPerspectiveDenormalization, mOrthographicProjection, mPerspectiveProjection, mCameraLookAtVector, mOrthographicScale, mOrthographicDepthScale, mOrthographicDepthOffset, mPerspectiveScale, mPerspectiveDepthScale, mPerspectiveDepthOffset, mAspectRatio, mAspectRatioMultiplier, mFieldOfView, mFieldOfViewMultiplier, mFrontClippingDistance, mHalfHeight, mHalfWidth, mRearClippingDistance, mXCenter, mYCenter, mYClippingPlane, mNearDepth, mFarDepth]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GeViewport {

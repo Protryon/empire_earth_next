@@ -100,7 +100,6 @@ pub mod msg_capture;
 pub mod camera_host;
 pub mod cheats;
 pub(crate) mod rmap_host;
-/// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod scenario_host;
 pub(crate) mod scenario_text;
@@ -112,12 +111,9 @@ pub mod weather;
 //
 
 // ---- round 10, lane E: the entry, the start screen, the test drivers
-/// cbindgen:ignore
 pub mod saved_games;
-/// cbindgen:ignore
 pub mod start_screen;
 pub(crate) mod status;
-/// cbindgen:ignore
 pub mod world_stats;
 //
 //
@@ -181,10 +177,8 @@ mod texture_pack_scan_tests;
 
 // ---- round 12, fork D: the Empire Earth directory (EECore11OpB)
 //
-/// cbindgen:ignore
 pub mod posix_main;
 pub mod teams;
-/// cbindgen:ignore
 pub mod window_pump;
 //
 
