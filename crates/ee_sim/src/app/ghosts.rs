@@ -184,8 +184,7 @@ pub fn create_in(w: &mut crate::World, kind: usize, player: Option<crate::ids::P
     let mut obj = crate::units::obj_fields::GhostObj { preview_owned: true, ..Default::default() };
     obj.reset();
     obj.fields.mUnitClass = w.unit_classes().handle_at(kind).and_then(|h| w.unit_classes().id_of_handle(h));
-    obj.fields.mPlayer =
-        crate::units::player_objects::HumanPlayerHandle::from_raw(crate::ids::PlayerHandle::opt_raw(player));
+    obj.fields.mPlayer = player;
     w.register_ghost(obj)
 }
 
@@ -299,7 +298,7 @@ mod tests {
         let slots = [id];
         let list = Window { world: &world, count: 1, slots: &slots };
         assert!(list.mining_site().1);
-        assert_eq!(list.blocking_inputs([0, 0]), Some((None, crate::ids::TileHandle::from_u64(tile), 1)));
+        assert_eq!(list.blocking_inputs([0, 0]), Some((None, tile, 1)));
         assert_eq!(list.blocking_inputs([0, 1]), Some((None, None, 1)));
         let unit = UnitHandle::from_u64(handle).unwrap();
         assert!(world.map_mut().unwrap().tile_mut(0, 0).unwrap().remove_unit_raw(unit));

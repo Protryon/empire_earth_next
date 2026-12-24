@@ -781,12 +781,10 @@ pub(crate) mod game {
                 type Value = Option<audio::Cue>;
                 fn resolve(self, world: &crate::World, producer: Option<UnitHandle>) -> Self::Value {
                     let local = crate::units::cu_view::LocalOwnership.resolve(world, producer);
-                    (local.owner == local.viewer).then(|| audio::UnitCue::Creation.resolve(world, self.0))
+                    audio::UnitCue::Creation.resolve(world, self.0).filter(|_| local.owner == local.viewer)
                 }
             }
-            if let Some(cue) =
-                LocalCreation(created).live_in(self.records.owner, producer, sim_world).filter(|cue| cue.handle != 0)
-            {
+            if let Some(cue) = LocalCreation(created).live_in(self.records.owner, producer, sim_world) {
                 cue.play(self.records.owner, Playback::DefaultVolume, sim_world);
             }
         }

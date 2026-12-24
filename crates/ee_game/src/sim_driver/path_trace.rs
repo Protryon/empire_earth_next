@@ -126,7 +126,7 @@ impl Trace {
                             "{id},{x},{y},{handle},{tx},{ty},{domain},{},{},{},{},{},{},{terrain},{passable},{wx},{wy},{},{},{},{}",
                             player.id(),
                             class.unit_type(),
-                            u.active_group_handle(),
+                            u.active_group_id().map_or(0, |id| id.to_raw()),
                             cx.mCollisionState,
                             cx.mNumPathRequests,
                             cx.mVelocity,
@@ -150,7 +150,7 @@ impl Trace {
                         u.active_goal_in(world).map_or(0, |g| g.0),
                         u.command_type(),
                         u.complex_fields().mCurrentPhysicsAction,
-                        u.active_group_handle()
+                        u.active_group_id().map_or(0, |id| id.to_raw())
                     )?;
                 }
             }

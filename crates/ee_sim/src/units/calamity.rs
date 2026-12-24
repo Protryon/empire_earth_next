@@ -502,18 +502,6 @@ pub fn debug_line(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::
     host.append(&format!("cc: {source},{target},{},{},{}", c.x, c.y, c.technology));
 }
 
-/// `GetDebugText`: the target's class name, the tile and the technology.
-pub fn debug_text(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::World) {
-    let c = state(host, goal, sim_world);
-    host.append("Casting Calamity");
-    if let Held::Object(t) = c.target {
-        host.append("Cast On Unit: ");
-        host.append_class_name(t, sim_world);
-        host.append("\n");
-    }
-    host.append(&format!("Calamity Location/Type: ({},{}) - Type:{}", c.x, c.y, c.technology));
-}
-
 /// `Save`'s part after the base goal's: the source's and target's ids (-1: none), the tile, the technology; the first
 /// failing status.
 pub fn save(goal: GoalId, host: &mut dyn CalamityHost, sim_world: &crate::World) -> i32 {
@@ -648,12 +636,10 @@ pub fn body(
             let (source, target) = args.units();
             create(goal, source, target, io.i[0] as i32, io.i[1] as i32, io.i[2] as i32, host, sim_world);
         }
-        (GoalAction::CalamityNewEmpty, _) => put(host, goal, EMPTY, sim_world),
         (GoalAction::Destroy, _) => destroy(goal, host, sim_world),
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
         (GoalAction::DebugLine, _) => debug_line(goal, host, sim_world),
-        (GoalAction::DebugText, _) => debug_text(goal, host, sim_world),
         (GoalAction::StartAction, _) => return ACTION_REACQUIRE_GOAL,
         (GoalAction::SetOwner, unit) => set_owner(goal, unit, host, sim_world),
         (GoalAction::Step, Some(unit)) => step(goal, unit, host, sim_world),
@@ -897,9 +883,6 @@ mod tests {
         }
         fn append(&mut self, t: &str) {
             self.text.push_str(t);
-        }
-        fn append_class_name(&mut self, u: UnitHandle, _sim_world: &crate::World) {
-            self.text.push_str(&format!("class of {u:x}"));
         }
     }
 
@@ -1234,11 +1217,7 @@ mod tests {
         );
         w.text.clear();
         debug_line(goal, &mut w, sim_world);
-        debug_text(goal, &mut w, sim_world);
-        assert_eq!(
-            w.text,
-            "cc: 51,68,3,4,1085Casting CalamityCast On Unit: class of 4400\nCalamity Location/Type: (3,4) - Type:1085"
-        );
+        assert_eq!(w.text, "cc: 51,68,3,4,1085");
         assert_eq!(body(GoalAction::StartAction, goal, GoalArgs::None, &mut io, &mut w, sim_world), 5001);
         w.log.clear();
         body(

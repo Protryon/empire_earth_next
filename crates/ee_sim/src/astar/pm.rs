@@ -3896,9 +3896,7 @@ impl PathManager {
                 for (i, p) in self.pending.iter().enumerate().rev() {
                     let Some(unit) = super::pm_host::saved_unit(world, p.unit) else { continue };
                     let origin = PathOrigin::Pending { to: (p.x, p.y) };
-                    if let Some((input, missing)) =
-                        UnitStart::prepare(UnitStep::for_tick(world, unit.raw_u64()), origin)
-                    {
+                    if let Some((input, missing)) = UnitStart::prepare(UnitStep::for_tick(world, unit), origin) {
                         return Some(CallPlan::Unit {
                             input,
                             options: PathOptions::RESUME,

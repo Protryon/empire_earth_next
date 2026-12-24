@@ -20,7 +20,7 @@ fn world() -> (crate::World, crate::ids::PlayerHandle, TechTreeId) {
         class.fields.mUnitType = unit_type;
         class.fields.mTechnology = MAKES + unit_type as i32;
         class.fields.mScale = 1. + unit_type as f32;
-        class.links.mModel = crate::world::unit_class_fields::GraphicObjectHandle::from_raw(900 + unit_type as usize);
+        class.links.mModel = crate::ids::GraphicObjectHandle::from_raw(900 + unit_type as usize);
         world.unit_classes_mut().insert(ClassId::new(unit_type as u16), class);
     }
     let effect = |to| EeScenarioEvEffect {
@@ -170,7 +170,7 @@ fn a_look_gives_its_model_and_size_in_its_epochs() {
     let drawn = |world: &crate::World, unit_type, epoch| {
         world
             .drawn_as(world.player_by_handle(player).unwrap(), unit_type, epoch)
-            .map(|d| (d.model.map(std::num::NonZeroUsize::get), d.scale))
+            .map(|d| (d.model.map(crate::ids::GraphicObjectHandle::raw), d.scale))
     };
     assert_eq!(drawn(&world, BOW, 2), Some((Some(900 + GUARD as usize), 1. + GUARD as f32)));
     // out of them the unit is drawn as itself, at its own size
@@ -189,8 +189,7 @@ fn a_look_gives_its_model_and_size_in_its_epochs() {
 #[test]
 fn the_computers_may_train_the_new_unit_by_the_old_technology_and_pay_it_once() {
     let (mut world, player, tree) = world();
-    world.tech_mut().tree_fields_mut(tree).mPlayer =
-        crate::units::player_objects::HumanPlayerHandle::from_raw(player.raw());
+    world.tech_mut().tree_fields_mut(tree).mPlayer = Some(player);
     let maker = |world: &crate::World, unit_type| world.tech().tree_get(tree, MAKES + unit_type).unwrap();
     for unit_type in [SWORD, GUARD] {
         let node = maker(&world, unit_type);

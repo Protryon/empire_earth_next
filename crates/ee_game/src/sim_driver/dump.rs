@@ -126,7 +126,7 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
     let link = u.tile_node.unwrap_or_default();
     put!(
         u.reference_count,
-        r.mTileNode.map_or(0, |h| h.raw()),
+        r.mTileNode.map_or(0, |id| id.to_raw()),
         r.mNext.map_or(0, |id| id.to_raw()),
         r.mPrevious.map_or(0, |id| id.to_raw()),
         u8::from(r.mTile.is_some()),

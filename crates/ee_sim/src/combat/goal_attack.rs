@@ -13,7 +13,7 @@ use super::leaves::FiringPoint;
 use crate::app::minimap::OFF_MAP;
 #[cfg(test)]
 use crate::combat::goal_objects::goal_drop;
-use crate::combat::goal_objects::{set_goal_kind_for, GoalHost};
+use crate::combat::goal_objects::GoalHost;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 #[cfg(test)]
@@ -58,13 +58,14 @@ pub fn attack_of_for(
     super::goal_objects::read_goal(owner, goal, |r| r.attack(), sim_world)
 }
 
+#[cfg(test)]
 pub(crate) fn put(
     owner: &dyn crate::world::game_hooks::GameWorld,
     goal: Option<GoalId>,
     a: EeCombatAttackGoal,
     sim_world: &mut crate::World,
 ) {
-    set_goal_kind_for(owner, goal, GoalKind::AttackUnit(a), sim_world);
+    crate::combat::goal_objects::set_goal_kind_for(owner, goal, GoalKind::AttackUnit(a), sim_world);
 }
 
 pub(super) fn tile(world: &crate::World, unit: Option<UnitHandle>) -> [i32; 2] {
@@ -156,6 +157,7 @@ pub(crate) fn create_in(
 }
 
 /// The empty goal of the load (`EEUGAttackUnit(inArg)`: no target, no sidestep; the rest as the load reads it).
+#[cfg(test)]
 pub fn create_empty(
     owner: &dyn crate::world::game_hooks::GameWorld,
     goal: Option<GoalId>,
@@ -327,7 +329,7 @@ impl UpdateDestination {
             UnitStep::retained(w, key).reserve_destination(self.location.map(f32::from_bits));
         }
         let grouped =
-            crate::world::UnitView::from_world_handle(w, self.unit).is_some_and(|u| u.active_group_handle() != 0);
+            crate::world::UnitView::from_world_handle(w, self.unit).is_some_and(|u| u.active_group_id().is_some());
         GoalRecord::in_world(w, self.goal).observe(
             self.unit,
             a.target,

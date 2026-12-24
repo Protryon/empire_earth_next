@@ -6,6 +6,7 @@ use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::UnitHandle;
 use crate::tech_consts::EEAreaEffectKind;
 use crate::units::{cu_world, player_units::Roster, rec::MapSource, UnitMembership};
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::World;
 use ee_base::math::{types::Ge2DPoint, um::floor};
 
@@ -36,7 +37,7 @@ pub(super) fn tiles(world: &World, step: &UnitSpell<'_>) -> Vec<[i32; 2]> {
 #[derive(Debug, PartialEq)]
 enum Action {
     Infect(UnitHandle),
-    ShowImmunity { unit: UnitHandle, graphic: u64 },
+    ShowImmunity { unit: UnitHandle, graphic: GraphicEffectId },
 }
 
 fn next(
@@ -54,8 +55,8 @@ fn next(
         if class.kind == Some(Calamity::kCalamityLeprosy) {
             if class.cast.blocked_by_immunity {
                 match cu_world::immunity_graphic_in(world, row) {
-                    Some(0) => continue,
-                    Some(graphic) => return Some(Action::ShowImmunity { unit, graphic: graphic as u64 }),
+                    Some(None) => continue,
+                    Some(Some(graphic)) => return Some(Action::ShowImmunity { unit, graphic }),
                     None => {}
                 }
             }
@@ -89,7 +90,7 @@ fn admit(world: &mut World, step: &UnitSpell<'_>, units: &mut Vec<UnitHandle>) -
         match action {
             Action::ShowImmunity { unit, graphic } => {
                 let place = EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 };
-                world.emit_effect(EffectRequest { graphic_effect: graphic, place });
+                world.emit_effect(EffectRequest { graphic_effect: Some(graphic), place });
                 return Some(Spread::Immunity);
             }
             Action::Infect(unit) => {
@@ -126,7 +127,7 @@ mod tests {
     use super::*;
     use crate::{
         app::unit_sets::{DbUnitSet, ReplaceSets},
-        ids::{AreaGraphicHandle, PlayerId},
+        ids::PlayerId,
         tech::area_effect::{EeAreaEffectCount, EeAreaEffectData, EeAreaEffectFields},
         world::{game_hooks::GameSession, heads::AreaEffectHead, view_tests::FakeWorld, Player, Unit, WorldView},
     };
@@ -254,11 +255,9 @@ mod tests {
         let mut class = ClassSnapshot { kind: Some(Calamity::kCalamityLeprosy), ..Default::default() };
         class.cast.blocked_by_immunity = true;
         assert_eq!(next(&world, &class, Some(caster), &mut vec![unit]), None);
-        world.area_effects.replace_graphic(effect, AreaGraphicHandle::from_raw(91));
-        assert_eq!(
-            next(&world, &class, Some(caster), &mut vec![unit]),
-            Some(Action::ShowImmunity { unit, graphic: 91 })
-        );
+        let graphic = GraphicEffectId::from_handle(91).unwrap();
+        world.area_effects.replace_graphic(effect, Some(graphic));
+        assert_eq!(next(&world, &class, Some(caster), &mut vec![unit]), Some(Action::ShowImmunity { unit, graphic }));
         class.cast.blocked_by_immunity = false;
         assert_eq!(next(&world, &class, Some(caster), &mut vec![unit, caster]), Some(Action::Infect(caster)));
         assert_eq!(next(&world, &class, Some(caster), &mut vec![unit]), Some(Action::Infect(unit)));

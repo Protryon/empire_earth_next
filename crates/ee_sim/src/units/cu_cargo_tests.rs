@@ -655,8 +655,8 @@ fn admission_uses_the_borrowed_cargo_and_host_records() {
 fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
     use crate::ids::{ClassId, PlayerId};
     use crate::units::cu_records::RecordQuery;
+    use crate::units::obj_fields::ImageLink;
     use crate::units::player_lists::EeUnitsOffMapInfo;
-    use crate::units::player_objects::RtsUnitHandle;
     let mut world = crate::World::new();
     let owner = PlayerId::new(1).unwrap();
     let mut cargo = Box::new(crate::world::Unit::new(true));
@@ -666,7 +666,7 @@ fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
     let mut player = Box::new(crate::world::Player::new());
     player.lists = Some(Box::default());
     player.lists.as_mut().unwrap().off_map =
-        vec![EeUnitsOffMapInfo { mUnit: RtsUnitHandle::from_raw(cargo as usize), ..Default::default() }; 2];
+        vec![EeUnitsOffMapInfo { mUnit: ImageLink::to(UnitHandle::from_u64(cargo)), ..Default::default() }; 2];
     world.set_player(owner, player);
     let key = ClassId::new(1);
     let mut class = crate::world::UnitClass::new();

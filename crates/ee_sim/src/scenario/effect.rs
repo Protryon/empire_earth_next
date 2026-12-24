@@ -561,7 +561,7 @@ fn set_units_owner<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wor
         let id = unit_at(h, e.mObject, i, sim_world);
         let target = unit(h, id, sim_world);
         if target.hit_points > 0 {
-            let farm = target.unit_type == known::unit::B_FARM as i32;
+            let farm = target.unit_type == known::unit::B_FARM;
             units.push((farm, target.id, id));
         }
     }
@@ -772,7 +772,7 @@ pub fn script_camera<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_w
         let units: Vec<i64> = (0..n).map(|i| unit_at(h, e.mLocationObject, i, sim_world)).collect();
         let mut all = true;
         for &id in &units {
-            if unit(h, id, sim_world).unit_type != known::unit::X_CAMERA_OBJECT as i32 {
+            if unit(h, id, sim_world).unit_type != known::unit::X_CAMERA_OBJECT {
                 all = false;
             }
         }

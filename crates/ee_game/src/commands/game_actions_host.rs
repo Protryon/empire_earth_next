@@ -407,7 +407,7 @@ pub(super) fn migration_player(player: Option<ee_sim::world::PlayerView<'_>>, cu
     MigrationPlayer {
         slot: p.rts.mSlot,
         behind_firewall: p.fields.mBehindFirewall,
-        human: !p.objects.mHumanPlayer.is_null(),
+        human: p.objects.mHumanPlayer.is_some(),
         current,
     }
 }
@@ -609,7 +609,7 @@ mod tests {
         }
         world.install_map(map);
 
-        let tile = TileHandle::from_u64(key).unwrap();
+        let tile = key.unwrap();
         assert_eq!(remembered(tile, &world).len(), 2);
         for (slot, viewer) in [(0, 11), (1, 22)] {
             assert_eq!(remembered_by(tile, slot, &world), PlayerHandle::from_raw(viewer));

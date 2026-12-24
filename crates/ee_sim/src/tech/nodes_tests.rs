@@ -968,10 +968,8 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     use crate::tech::civilization::UpgradeBudget;
     use crate::tech::pricing::PreparedCost;
     use crate::tech::tech_ids::DatabaseEntry;
-    use crate::units::player_objects::HumanPlayerHandle;
     use crate::units::player_save::SaveCtx;
     use crate::world::game_hooks::{GameWorld, WorldAccess};
-    use crate::world::unit_class_fields::ButtonHandle;
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
     use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
     use std::sync::Mutex;
@@ -1011,7 +1009,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
                         ..Default::default()
                     },
                     classes: Vec::new(),
-                    button: ButtonHandle::NONE,
+                    button: None,
                 },
             );
             if epoch_id == 0 {
@@ -1036,7 +1034,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
                             ..Default::default()
                         },
                         classes: vec![1, 2],
-                        button: ButtonHandle::NONE,
+                        button: None,
                     },
                 );
                 store.index_database_node(epoch, 0, node);
@@ -1069,7 +1067,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
             pl.rts.mPlayerID = 1;
             pl.fields.mJITManufacturing = false;
             pl.civilization.mAvailablePoints = points;
-            pl.objects.upgrades = vec![0, up_handle.raw_u64()];
+            pl.objects.upgrades = vec![None, Some(up_handle)];
             pl.objects.mTechnologies = Some(tree);
             (pl, tree)
         };
@@ -1084,7 +1082,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         let staged_handle = world.register_unplaced_player(staged_box);
         let tf = world.tech_mut().tree_fields_mut(staged_tree);
         tf.mPlayerIndex = 1;
-        tf.mPlayer = HumanPlayerHandle::from_raw(staged_handle.raw());
+        tf.mPlayer = Some(staged_handle);
 
         let key = |handle| crate::ids::PlayerHandle::from_u64(handle).unwrap();
         (key(live_handle.raw_u64()), live_tree, key(staged_handle.raw_u64()), staged_tree)
@@ -1183,7 +1181,6 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
     use crate::tech::tech_ids::DatabaseEntry;
     use crate::units::tech_cases::{technology_available, Completion};
     use crate::world::game_hooks::{GameWorld, WorldAccess};
-    use crate::world::unit_class_fields::ButtonHandle;
     use crate::world::{Player, PlayerView, Unit, UnitClass};
     use std::sync::Mutex;
 
@@ -1228,7 +1225,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
                         ..Default::default()
                     },
                     classes: Vec::new(),
-                    button: ButtonHandle::NONE,
+                    button: None,
                 },
             );
             if epoch_id == 0 {
@@ -1247,7 +1244,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
                                 ..Default::default()
                             },
                             classes: vec![1],
-                            button: ButtonHandle::NONE,
+                            button: None,
                         },
                     );
                     store.index_database_node(epoch, 0, node);
@@ -1270,7 +1267,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
                             ..Default::default()
                         },
                         classes: vec![1],
-                        button: ButtonHandle::NONE,
+                        button: None,
                     },
                 );
                 store.index_database_node(epoch, epoch_id as i32, late);

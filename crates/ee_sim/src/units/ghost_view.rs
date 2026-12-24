@@ -1,7 +1,7 @@
 //! Copy only owned placement data before invoking game services.
+use crate::ids::{GhostId, UnitClassHandle};
 #[cfg(not(test))]
-use crate::ids::UnitHandle;
-use crate::ids::{GhostId, PlayerHandle, UnitClassHandle};
+use crate::ids::{PlayerHandle, UnitHandle};
 
 use super::ghost_body::*;
 use super::obj_fields::{GhostKey, GhostView};
@@ -39,7 +39,7 @@ impl Placement {
     fn from_view(view: GhostView<'_>) -> Self {
         let GhostView { world: w, ghost: o, class } = view;
         let f = &o.fields;
-        let player = PlayerHandle::from_raw(f.mPlayer.raw());
+        let player = f.mPlayer;
         let owner = w.player_by_handle(player);
         let upgrade = class.and_then(|c| owner?.objects.upgrades.get(c.kind as u32 as usize).copied());
         Self {
@@ -50,7 +50,7 @@ impl Placement {
             player_id: owner.map(|p| p.raw_id()),
             free_camera: w.shared.camera.free(),
             placeable: f.mCanPlace,
-            model: upgrade.and_then(|h| w.upgrade(h)).map(|u| u.model_handle()),
+            model: upgrade.and_then(|h| w.upgrade(h)).and_then(|u| u.links.mModel),
         }
     }
 }
@@ -213,7 +213,7 @@ mod live {
 mod tests {
     use super::*;
 
-    use crate::units::{obj_fields::GhostObj, player_objects::HumanPlayerHandle};
+    use crate::units::obj_fields::GhostObj;
 
     #[test]
     fn invalid_ghost_has_no_placement() {
@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn animation_uses_the_owners_upgrade_for_the_unit_type() {
-        use crate::world::unit_class_fields::GraphicObjectHandle;
+        use crate::ids::GraphicObjectHandle;
         use crate::world::{Player, UnitClass, UnitClassUpgrade};
         let mut world = World::new();
         let id = crate::ids::ClassId::new(3);
@@ -253,15 +253,15 @@ mod tests {
         let stats = world.register_upgrade(upgrade);
         let mut owner = Box::new(Player::new());
         owner.rts.mPlayerID = 12;
-        owner.objects.upgrades = vec![0, stats.raw_u64()];
+        owner.objects.upgrades = vec![None, Some(stats)];
         let handle = world.register_unplaced_player(owner);
         let id = world.register_ghost(GhostObj::default());
         let cid = world.unit_classes().id_of_handle(class);
         world.ghost_mut(id).unwrap().fields.mUnitClass = cid;
         assert!(Placement::read(&world, id).unwrap().model.is_none());
-        world.ghost_mut(id).unwrap().fields.mPlayer = HumanPlayerHandle::from_raw(handle.raw());
+        world.ghost_mut(id).unwrap().fields.mPlayer = Some(handle);
         let p = Placement::read(&world, id).unwrap();
-        assert_eq!(p.model, Some(47));
+        assert_eq!(p.model, GraphicObjectHandle::from_raw(47));
         assert_eq!(p.player_id, Some(12));
         assert_eq!(p.player, Some(handle));
         assert_eq!(p.class.kind, 1);

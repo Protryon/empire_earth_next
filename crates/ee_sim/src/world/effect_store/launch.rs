@@ -2,6 +2,7 @@
 //! graphic tags. Resolve these after attachment and before the launch event.
 use crate::combat::captured::effect_weapon_point;
 use crate::combat::geometry::{EeCombatWeaponIn, WeaponPointKind};
+use crate::ids::GraphicObjectHandle;
 use crate::world::UnitView;
 use ee_base::math::types::Ge3DPoint;
 
@@ -21,12 +22,12 @@ pub enum WeaponSite {
 
 /// Only a foundation itself uses its owner's graphic. A simple unit linked
 /// to a complex foundation still uses its own upgrade model.
-fn model(world: &crate::World, unit: &UnitView<'_>) -> usize {
+fn model(world: &crate::World, unit: &UnitView<'_>) -> Option<GraphicObjectHandle> {
     if unit.is_complex() && unit.complex_fields().mIsFoundation {
         let class = unit.unit_fields().mUnitClass.and_then(|id| world.class(id));
-        return crate::units::uu_body::foundation_graphic(world, unit.player_id(), class).raw();
+        return crate::units::uu_body::foundation_graphic(world, unit.player_id(), class);
     }
-    unit.stats().map_or(0, |stats| stats.links().mModel.raw())
+    unit.stats()?.links().mModel
 }
 
 /// Attack points are selected by game time, independently of both RNGs.
@@ -51,7 +52,7 @@ pub fn weapon_point(world: &crate::World, unit: &UnitView<'_>, site: WeaponSite)
         ..Default::default()
     };
     let graphic = model(world, unit);
-    let mounts = world.graphics().weapons(graphic as u64, animation);
+    let mounts = world.graphics().weapons(graphic, animation);
     let tagged = !mounts.is_empty();
     let chain = if tagged {
         let chain = mounts.chain(index, shooter.model_frame() as u32).expect("weapon tag for active animation");
@@ -94,7 +95,7 @@ mod tests {
         EffectEntry,
     };
     use crate::world::graphic_effects::GraphicKind;
-    use crate::world::{unit_class_fields::GraphicObjectHandle, Unit, UnitClassUpgrade};
+    use crate::world::{Unit, UnitClassUpgrade};
     use ee_base::math::types::{Ge3DLine, GeTransformation, GeVector};
 
     fn install_model(world: &mut crate::World, geometry: crate::geom::graphic::GraphicGeometry) -> Option<StatsHandle> {
@@ -104,7 +105,7 @@ mod tests {
         let handle = table.push_with_geometry(row, geometry);
         world.install_graphics(table);
         let mut stats = UnitClassUpgrade::new(None);
-        stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+        stats.links.mModel = handle;
         Some(world.register_upgrade(stats))
     }
 
@@ -160,12 +161,12 @@ mod tests {
             None,
             Some(EffectRow {
                 fields: EeDataGraphicEffectFields { mKind: 0x40, mDuration: 10, ..Default::default() },
-                object: 0,
+                object: None,
                 linked: [0; 3],
             }),
         ]);
         let request = EffectRequest {
-            graphic_effect: table.get(1) as u64,
+            graphic_effect: table.id(1),
             place: EffectPlace::BetweenUnits { from: Some(from.key()), to: Some(to.key()) },
         };
         let launch =
@@ -207,7 +208,7 @@ mod tests {
         let handle = table.push_with_geometry(graphic, geometry);
         world.install_graphics(table);
         let mut stats = UnitClassUpgrade::new(None);
-        stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+        stats.links.mModel = handle;
         let stats = Some(world.register_upgrade(stats));
         let [from, to] = [1., 11.].map(|y| {
             let mut unit = Box::new(Unit::new(true));
@@ -252,12 +253,12 @@ mod tests {
             None,
             Some(EffectRow {
                 fields: EeDataGraphicEffectFields { mKind: 0x21, mDuration: 50_000, ..Default::default() },
-                object: 0,
+                object: None,
                 linked: [2, 0, 0],
             }),
-            Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
+            Some(EffectRow { fields: Default::default(), object: None, linked: [0; 3] }),
         ]);
-        let graphic_effect = table.get(1) as u64;
+        let graphic_effect = table.id(1);
         let impact = table.id(2).unwrap();
         let request = EffectRequest {
             graphic_effect,

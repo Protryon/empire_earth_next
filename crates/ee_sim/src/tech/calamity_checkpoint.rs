@@ -83,7 +83,7 @@ impl CalamityCheckpoint {
         let rows = world.calamity_classes.rows();
         let active = &world.active_casts.active;
         let ids = UnitsById::read(world);
-        let link = |unit: Option<UnitHandle>| unit.map(|unit| ids.saved(world, unit.raw_u64())).transpose();
+        let link = |unit: Option<UnitHandle>| unit.map(|unit| ids.saved(world, unit)).transpose();
         let mut checkpoint = Self { next_helper_id: world.contagions.next_id, ..Self::default() };
         let mut slots = BTreeMap::new();
         for record in active.iter() {
@@ -122,7 +122,7 @@ impl CalamityCheckpoint {
             }
             let cast = helper.calamity.and_then(|cast| slots.get(&cast));
             let order = *cast.ok_or(Error::InvalidHelper(helper.fields.mHelperID))?;
-            let units = helper.units.iter().map(|&unit| ids.saved(world, unit.raw_u64())).collect::<Result<_, _>>()?;
+            let units = helper.units.iter().map(|&unit| ids.saved(world, unit)).collect::<Result<_, _>>()?;
             checkpoint.helpers.push(SavedContagion { order, fields: helper.fields, units });
         }
         checkpoint.validate()?;

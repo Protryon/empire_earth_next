@@ -353,10 +353,7 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     fn area_effect(&mut self, area_type: i32, at: Ge2DPoint, player: u32) -> bool {
         let Some(kind) = ee_sim::tech_consts::EEAreaEffectKind::from_id(area_type as u32) else { return false };
         self.unit.with_views(self.world, |views| {
-            let exclude = views
-                .source()
-                .and_then(|u| u.complex_unit_in(views.world))
-                .and_then(|complex| ee_sim::ids::AreaOwnerHandle::from_raw(complex.handle() as usize));
+            let exclude = views.source().and_then(|u| u.complex_unit_in(views.world)).map(|complex| complex.key());
             views
                 .world
                 .area_effects

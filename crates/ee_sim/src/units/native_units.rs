@@ -6,7 +6,7 @@ use super::{
     NativeSetup, Phase,
 };
 use crate::{
-    ids::{ActionHandle, PlayerId, SavedUnitId},
+    ids::{PlayerId, SavedUnitId},
     save_versions::LoadSource,
     units::{
         cu_life,
@@ -51,12 +51,12 @@ impl NativeSetup {
                 }
                 let unit = self.world.units().get_by_saved(base.id).ok_or("missing native model owner")?;
                 let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
-                let graphic = crate::units::uu_body::linked_graphic(&self.world, unit, class).raw();
+                let graphic = crate::units::uu_body::linked_graphic(&self.world, unit, class);
                 let mounts = self.world.graphics().lookup(graphic).map(|row| row.turret_mounts().len());
                 let source = if unit.complex.mIsFoundation {
                     ModelSource::Foundation
                 } else {
-                    ModelSource::Part(graphic as u64, unit.complex.mAnimation as usize)
+                    ModelSource::Part(graphic, unit.complex.mAnimation as usize)
                 };
                 let target = source.resolve(&self.world, unit.key()).ok_or("missing native model target")?;
                 let (id, placement) = target.replace();
@@ -102,7 +102,7 @@ impl NativeSetup {
         let mut sights = Vec::new();
         for entry in super::super::placed_units(&self.world) {
             let unit = entry.ok_or("missing native sight source")?;
-            if let Some(sight) = PreparedSight::complex(&self.world, unit.as_handle(), None) {
+            if let Some(sight) = PreparedSight::complex(&self.world, unit.key(), None) {
                 sights.push(sight);
             }
         }
@@ -259,9 +259,9 @@ fn allocate(
     let mut command = None;
     if let Some(cx) = complex {
         let find = |id: u32| script::class_action(world, class, id as i32);
-        match unit_load::saved_action(cx.action, |id| find(id) != 0) {
+        match unit_load::saved_action(cx.action, |id| find(id).is_some()) {
             Some(action) => {
-                command = ActionHandle::from_u64(find(action as u32));
+                command = find(action as u32);
                 if command.is_none() {
                     return Err("missing native idle action");
                 }

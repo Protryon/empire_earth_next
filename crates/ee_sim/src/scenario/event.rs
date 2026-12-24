@@ -11,8 +11,7 @@
 // the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, StatsHandle, TechNodeId, UnitClassHandle, UnitHandle};
-use std::num::NonZeroUsize;
+use crate::ids::{PlayerHandle, SoundObjectHandle, StatsHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use std::os::raw::c_uchar;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -20,6 +19,7 @@ use std::sync::{
 };
 
 use crate::app::capture_record::Record;
+use crate::ids::{ButtonHandle, GraphicObjectHandle};
 use crate::tech::effects::{
     self, EeTechAttributeOp, EeTechEffectHandler, EeTechEffectValues, EeTechUnitView, EeTechUnitWalk,
 };
@@ -28,7 +28,7 @@ use crate::tech::tree::ResearchResult;
 use crate::tech_tree_ids::{EETechEffectKind, EETechKind};
 use crate::units::cu_life::AnimationProgress;
 use crate::units::player::PlayerQuery;
-use crate::units::upgrade_media::MediaSlot;
+use crate::units::upgrade_media::{MediaLink, SoundSlot};
 use crate::world::player_fields::EeUnitsPlayerFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -188,8 +188,8 @@ impl ClassMedia {
 pub struct EventMedia {
     pub target: ClassMedia,
     pub upgrade: StatsHandle,
-    pub old_model: u64,
-    pub model: Option<NonZeroUsize>,
+    pub old_model: Option<GraphicObjectHandle>,
+    pub model: Option<GraphicObjectHandle>,
     /// The size its units are drawn at from now on (`None`: as before).
     pub scale: Option<f32>,
 }
@@ -215,7 +215,7 @@ impl crate::units::player::PlayerQuery for MediaTarget<'_> {
         if !latest.read(world, Some(player)) {
             return None;
         }
-        let model = NonZeroUsize::new(world.data().media_handle(self.effect.mMediaIndex as u32 as usize));
+        let model = GraphicObjectHandle::from_media_index(world.data(), self.effect.mMediaIndex as u32);
         let epoch = world.tech().epoch_of(self.id);
         EventMedia::of(
             world,
@@ -233,12 +233,11 @@ impl EventMedia {
         world: &crate::World,
         player: PlayerHandle,
         class: EventClass,
-        model: Option<NonZeroUsize>,
+        model: Option<GraphicObjectHandle>,
         epoch: Option<i32>,
     ) -> Option<Self> {
-        let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(class.unit_type as usize)?;
-        let upgrade = StatsHandle::from_u64(upgrade)?;
-        let old_model = world.upgrade(upgrade).map_or(0, |u| u.model_handle());
+        let upgrade = (*world.player_by_handle(player)?.objects.upgrades.get(class.unit_type as usize)?)?;
+        let old_model = world.upgrade(upgrade).and_then(|u| u.links.mModel);
         let owner = world.player_by_handle(player)?;
         let drawn = epoch.and_then(|epoch| world.drawn_as(owner, class.unit_type as i32, epoch));
         let model = drawn.and_then(|drawn| drawn.model).or(model);
@@ -346,7 +345,7 @@ pub trait EventRoster {
         attached: Option<PlayerHandle>,
         published: Option<Option<PlayerHandle>>,
     ) -> Option<Option<PlayerHandle>>;
-    fn button_asset(&self, index: u32) -> Option<NonZeroUsize>;
+    fn button_asset(&self, index: u32) -> Option<ButtonHandle>;
     fn tree_node(&self, player: PlayerHandle, technology: i32) -> Option<TechNodeId>;
     /// The button that a trait of the player's civilization gives a technology, at an event of technology `id`.
     fn trait_button(&self, _player: PlayerHandle, _node: TechNodeId, _id: i32) -> Option<i32> {
@@ -381,11 +380,11 @@ pub struct GroupClass {
 }
 
 impl EventRoster for crate::World {
-    fn button_asset(&self, index: u32) -> Option<NonZeroUsize> {
+    fn button_asset(&self, index: u32) -> Option<ButtonHandle> {
         if self.native_restore {
             return None;
         }
-        NonZeroUsize::new(self.data.button_handle(index as usize))
+        ButtonHandle::from_raw(self.data.button_handle(index as usize))
     }
     fn attribute_classes(&self, player: PlayerHandle, e: &EeScenarioEvEffect) -> Vec<Option<UnitClassHandle>> {
         // An absent explicit class still has a null entry unless a set replaces it.
@@ -640,14 +639,14 @@ pub trait EventEffects {
     fn sight(&mut self, unit: UnitHandle, on: bool, sim_world: &mut crate::World);
     fn set_flight(&mut self, unit: UnitHandle, value: i32, sim_world: &mut crate::World);
     fn set_hit_points(&mut self, unit: UnitHandle, value: i32, sim_world: &mut crate::World);
-    fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize, sim_world: &mut crate::World);
+    fn class_media(&mut self, upgrade: StatsHandle, link: MediaLink, sim_world: &mut crate::World);
     fn refresh_group(&mut self, group: usize, sim_world: &mut crate::World);
     fn background(&mut self, sim_world: &mut crate::World);
     fn swap_graphic(
         &mut self,
         progress: AnimationProgress,
-        old: u64,
-        model: NonZeroUsize,
+        old: Option<GraphicObjectHandle>,
+        model: GraphicObjectHandle,
         sim_world: &mut crate::World,
     );
     fn obsolete(&mut self, target: TreeTarget<i32>, sim_world: &mut crate::World);
@@ -720,8 +719,8 @@ enum EventAction {
     UnitModel(PlayerHandle, EventMedia),
     RefreshBackground,
     Research(TreeTarget<TechNodeId>),
-    Button { player: PlayerHandle, asset: NonZeroUsize, target: Option<ClassMedia> },
-    UnitSound(EventMedia, NonZeroUsize),
+    Button { player: PlayerHandle, asset: ButtonHandle, target: Option<ClassMedia> },
+    UnitSound(EventMedia, SoundObjectHandle),
     Convert,
 }
 
@@ -939,8 +938,8 @@ pub trait EvHost: EventEffects {
 /// Scenario edits share one borrow of the upgrade, player, class and
 /// unit-set tables. Effects that invoke gameplay code finish this borrow first.
 pub trait EventEdits {
-    fn sound_handle(&self, index: i32) -> Option<NonZeroUsize>;
-    fn queue_sound(&mut self, sound: NonZeroUsize);
+    fn sound_handle(&self, index: i32) -> Option<SoundObjectHandle>;
+    fn queue_sound(&mut self, sound: SoundObjectHandle);
     /// Changes the button of a technology. Answers the class it makes, as the player has it.
     fn set_button(&mut self, node: TechNodeId, player: PlayerHandle, index: u32) -> Option<ClassMedia>;
     fn set_tree_media(&mut self, player: PlayerHandle, media: i32);
@@ -971,23 +970,23 @@ impl ClassTarget {
         if index >= world.unit_classes().len() {
             return None;
         }
-        StatsHandle::from_u64(*world.player_by_handle(self.player)?.objects.upgrades.get(index)?)
+        *world.player_by_handle(self.player)?.objects.upgrades.get(index)?
     }
 }
 
 impl EventEdits for crate::World {
-    fn sound_handle(&self, index: i32) -> Option<NonZeroUsize> {
+    fn sound_handle(&self, index: i32) -> Option<SoundObjectHandle> {
         if self.native_restore {
             return None;
         }
-        NonZeroUsize::new(self.shared.sounds.handle(index as u32))
+        self.shared.sounds.handle(index as u32)
     }
-    fn queue_sound(&mut self, sound: NonZeroUsize) {
+    fn queue_sound(&mut self, sound: SoundObjectHandle) {
         self.scenario_sound(sound);
     }
     fn set_button(&mut self, node: TechNodeId, player: PlayerHandle, index: u32) -> Option<ClassMedia> {
         let new = self.data.button_handle(index as usize);
-        self.tech_mut().fields_mut(node).mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new);
+        self.tech_mut().fields_mut(node).mButton = ButtonHandle::from_raw(new);
         let id = self.tech().node_data(node).expect("live node data").fields.mUnitClass as u32;
         self.unit_classes().at(id as usize).map(|class| ClassMedia::read(self, player, class.into()))
     }
@@ -1013,7 +1012,7 @@ impl EventEdits for crate::World {
         let fields = self.unit_classes().by_handle(class).map(|c| c.fields).unwrap_or_default();
         let slot =
             self.player_by_handle(player).and_then(|p| p.objects.upgrades.get(fields.mUnitType as usize)).copied();
-        (fields, slot.and_then(StatsHandle::from_u64))
+        (fields, slot.flatten())
     }
     fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32) {
         let unit_type = self
@@ -1058,7 +1057,7 @@ impl EventEdits for crate::World {
         }
         // Restore the last replacement even if there is no next unit.
         if let Some(unit) = walk.restore.take() {
-            crate::units::uc_body::UnitEdit::RestoreBehavior.apply_in(self, unit.raw_u64());
+            crate::units::uc_body::UnitEdit::RestoreBehavior.apply_in(self, unit);
         }
         walk.units.next().map(|u| (u, EventUnit::read(self, u)))
     }
@@ -1213,14 +1212,14 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     fn button(
         &mut self,
         p: PlayerHandle,
-        button: NonZeroUsize,
+        button: ButtonHandle,
         target: Option<ClassMedia>,
         sim_world: &mut crate::World,
     ) -> i32 {
         if let Some(target) = target {
             let class = target.class.handle;
             if let Some(slot) = target.active {
-                self.h.class_media(slot, MediaSlot::Button, button, sim_world);
+                self.h.class_media(slot, MediaLink::Button(button), sim_world);
             }
             if !self.h.loading(sim_world) && Some(p) == self.h.current_player(sim_world) {
                 let target = GroupClass { player: p, class };
@@ -1240,7 +1239,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let EventMedia { target, upgrade, old_model: old, model: Some(model), scale } = media else { return 9 };
         let class = target.class.handle;
         if let Some(slot) = target.active {
-            self.h.class_media(slot, MediaSlot::Model, model, sim_world);
+            self.h.class_media(slot, MediaLink::Model(model), sim_world);
         }
         let mut walk = RosterWalk::Linked { player: p, previous: None };
         while let Some(progress) =
@@ -1259,22 +1258,22 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         &mut self,
         e: &EeScenarioEvEffect,
         media: EventMedia,
-        sound: NonZeroUsize,
+        sound: SoundObjectHandle,
         sim_world: &mut crate::World,
     ) -> i32 {
         use EETechEffectKind as Kind;
         let EventMedia { target, .. } = media;
         let slot = match e.kind() {
-            Some(Kind::kTechEffectAcknowledgeSound) => MediaSlot::AcknowledgeFirst,
-            Some(Kind::kTechEffectCreationSound) => MediaSlot::Creation,
-            Some(Kind::kTechEffectDeathSound) => MediaSlot::Death,
-            Some(Kind::kTechEffectSelectionSound) => MediaSlot::SelectionFirst,
-            Some(Kind::kTechEffectAcknowledgeSound2) => MediaSlot::AcknowledgeSecond,
-            Some(Kind::kTechEffectSelectionSound2) => MediaSlot::SelectionSecond,
+            Some(Kind::kTechEffectAcknowledgeSound) => SoundSlot::AcknowledgeFirst,
+            Some(Kind::kTechEffectCreationSound) => SoundSlot::Creation,
+            Some(Kind::kTechEffectDeathSound) => SoundSlot::Death,
+            Some(Kind::kTechEffectSelectionSound) => SoundSlot::SelectionFirst,
+            Some(Kind::kTechEffectAcknowledgeSound2) => SoundSlot::AcknowledgeSecond,
+            Some(Kind::kTechEffectSelectionSound2) => SoundSlot::SelectionSecond,
             _ => return 0,
         };
         if let Some(upgrade) = target.active {
-            self.h.class_media(upgrade, slot, sound, sim_world);
+            self.h.class_media(upgrade, MediaLink::Sound(slot, sound), sim_world);
         }
         0
     }
@@ -2185,7 +2184,7 @@ pub(crate) fn set_model(
 ) {
     let class = sim_world.unit_classes().at(unit_type as u32 as usize).map(EventClass::from);
     let media = class.and_then(|class| EventMedia::of(sim_world, player, class, None, Some(epoch)));
-    if let Some(media) = media.filter(|m| m.model.is_some_and(|model| model.get() as u64 != m.old_model)) {
+    if let Some(media) = media.filter(|m| m.model.is_some() && m.model != m.old_model) {
         trait_host(owner, sim_world, |ev, world| ev.unit_model(player, media, world));
     }
 }

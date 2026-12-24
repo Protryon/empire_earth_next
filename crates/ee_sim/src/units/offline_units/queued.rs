@@ -10,7 +10,7 @@ use crate::combat::{
     goal_objects::GroundGoal,
 };
 use crate::{
-    ids::{SavedUnitId, UnitHandle},
+    ids::SavedUnitId,
     units::{
         build::GOAL_BUILD_REPAIR,
         gather::GOAL_GATHER,
@@ -260,7 +260,7 @@ impl QueuedGoals {
                                 return Err("unresolved unload carrier");
                             };
                             Body::Unload {
-                                carrier: ids.saved(world, handle.raw_u64()).map_err(|_| "missing unload carrier")?,
+                                carrier: ids.saved(world, handle).map_err(|_| "missing unload carrier")?,
                                 tiles: [g.unload, g.first, g.destination],
                                 range: g.range,
                             }
@@ -268,7 +268,7 @@ impl QueuedGoals {
                         (GoalKind::Gather(g), GOAL_GATHER) => Body::Gather(GatherOrder::capture(world, ids, *g)?),
                         (GoalKind::AttackGround(g), GOAL_ATTACK_GROUND) => Body::Ground(*g),
                         (GoalKind::Heal(g), GOAL_HEAL_UNIT) => Body::Heal {
-                            target: ids.saved(world, UnitHandle::opt_u64(g.target)).map_err(|_| "missing patient")?,
+                            target: ids.saved(world, g.target).map_err(|_| "missing patient")?,
                             location: g.location,
                             elapsed: g.elapsed,
                         },

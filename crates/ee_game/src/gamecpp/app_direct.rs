@@ -159,9 +159,7 @@ fn stale_speed_input_cannot_take_a_replacement_workers_rate() {
 }
 
 /// An `EESoundObject`'s `GetSampleID()`.
-pub(crate) fn sound_sample(
-    sound: ee_sim::world::unit_class_fields::SoundObjectHandle,
-) -> Option<ee_audio::sound::managerobj::SampleId> {
+pub(crate) fn sound_sample(sound: ee_sim::ids::SoundObjectHandle) -> Option<ee_audio::sound::managerobj::SampleId> {
     crate::preload_media::sound_sample_id(sound)
 }
 

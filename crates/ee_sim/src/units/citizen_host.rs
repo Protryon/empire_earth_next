@@ -17,7 +17,7 @@ fn tile_of(world: &crate::World, u: UnitHandle) -> (i32, i32) {
 
 pub(super) struct Arena<W>(pub(super) W);
 impl<W: Deref<Target = crate::World>> Arena<W> {
-    fn tile_record(&self, handle: u64) -> Option<&crate::world::Tile> {
+    fn tile_record(&self, handle: crate::ids::TileHandle) -> Option<&crate::world::Tile> {
         let map = self.0.map_for_tile(handle)?;
         map.tile_by_array_index(map.array_index_of_handle(handle)? as usize)
     }
@@ -50,16 +50,16 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
         let map = crate::astar::world_view::search_map_in(&self.0);
         map.dimensions.expect("the continent manager is registered")
     }
-    fn tile(&mut self, x: i32, y: i32) -> u64 {
-        self.0.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))).map_or(0, |t| t.as_handle())
+    fn tile(&mut self, x: i32, y: i32) -> Option<crate::ids::TileHandle> {
+        self.0.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))).and_then(crate::world::Tile::key)
     }
-    fn tile_units(&mut self, tile: u64) -> Vec<UnitHandle> {
+    fn tile_units(&mut self, tile: crate::ids::TileHandle) -> Vec<UnitHandle> {
         self.tile_record(tile).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
     }
-    fn tile_terrain(&mut self, tile: u64) -> i32 {
+    fn tile_terrain(&mut self, tile: crate::ids::TileHandle) -> i32 {
         self.tile_record(tile).map(|v| v.terrain_type()).unwrap_or(0)
     }
-    fn tile_height(&mut self, tile: u64) -> f32 {
+    fn tile_height(&mut self, tile: crate::ids::TileHandle) -> f32 {
         self.tile_record(tile).map(|v| v.height()).unwrap_or(0.0)
     }
     fn distance_2d(&mut self, u: UnitHandle, x: f32, y: f32) -> f32 {

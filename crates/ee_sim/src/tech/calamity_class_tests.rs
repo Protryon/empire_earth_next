@@ -1,5 +1,6 @@
 use super::*;
 use crate::tech::calamity_cast::{EeCalamityCast, EeCalamityCastMode};
+use crate::world::graphic_effects::GraphicEffectId;
 
 fn data(class_enum: Calamity) -> EeCalamityData {
     EeCalamityData { mClassEnum: class_enum as i32, ..EeCalamityData::default() }
@@ -116,14 +117,14 @@ fn logic_bomb_snapshot_matches_unsigned_mark_and_disable_times() {
 
 #[test]
 fn contagion_snapshots_keep_constructor_inputs_and_graphic_links_without_a_game_functor() {
-    let (e2, e3) = (0x20, 0x30);
+    let (e2, e3) = (GraphicEffectId::from_handle(0x20), GraphicEffectId::from_handle(0x30));
     for (class, flags, graphics) in [
-        (Calamity::kCalamityFire, 4, [e2, 0, 0]),
-        (Calamity::kCalamityPlague, 1, [0; 3]),
-        (Calamity::kCalamityLeprosy, 2, [0; 3]),
-        (Calamity::kCalamityAreaEffect, 0, [0, e2, e3]),
-        (Calamity::kCalamityAEExtraDamage, 0x40, [0; 3]),
-        (Calamity::kCalamityAEMindControl, 0x80, [e3 as usize, 0, 0]),
+        (Calamity::kCalamityFire, 4, [e2, None, None]),
+        (Calamity::kCalamityPlague, 1, [None; 3]),
+        (Calamity::kCalamityLeprosy, 2, [None; 3]),
+        (Calamity::kCalamityAreaEffect, 0, [None, e2, e3]),
+        (Calamity::kCalamityAEExtraDamage, 0x40, [None; 3]),
+        (Calamity::kCalamityAEMindControl, 0x80, [e3, None, None]),
     ] {
         for blocked in [false, true] {
             let row = EeCalamityData {
@@ -369,28 +370,28 @@ fn the_functors() {
 #[test]
 fn the_media_steps_keep_each_class_order() {
     use ClassAsset::*;
+    let effects = [1, 2, 3, 4].map(GraphicEffectId::from_handle);
+    let [e1, e2, e3, e4] = effects.map(|effect| Effect(effect.unwrap()));
+    let [s1, s2] = [5, 6].map(crate::ids::SoundObjectHandle::fixture);
     let snapshot = |kind| ClassSnapshot {
         kind: Some(kind),
-        effects: [1, 2, 3, 4],
-        sounds: [5, 6],
+        effects,
+        sounds: [Some(s1), Some(s2)],
         unit_class: 7,
         ..Default::default()
     };
     let assets = |kind| snapshot(kind).assets().collect::<Vec<_>>();
     let release = |kind| snapshot(kind).releases();
-    assert_eq!(assets(Calamity::kCalamityEarthquake), [Effect(2), Effect(1), Sound(5)]);
-    assert_eq!(assets(Calamity::kCalamityMorale), [Effect(1), Sound(5), Sound(6)]);
-    assert_eq!(assets(Calamity::kCalamityTeleport), [Effect(2), Effect(1), Sound(5), Sound(6)]);
-    assert_eq!(assets(Calamity::kCalamityHurricane), [Effect(2), Effect(3), Sound(5), Unit(7), Buttons(7)]);
-    assert_eq!(assets(Calamity::kCalamityMeteorStorm), [Sound(5), Unit(7)]);
-    assert_eq!(
-        assets(Calamity::kCalamityVolcano),
-        [Effect(1), Effect(2), Effect(3), Effect(4), Sound(5), Unit(7), Buttons(7)]
-    );
+    assert_eq!(assets(Calamity::kCalamityEarthquake), [e2, e1, Sound(s1)]);
+    assert_eq!(assets(Calamity::kCalamityMorale), [e1, Sound(s1), Sound(s2)]);
+    assert_eq!(assets(Calamity::kCalamityTeleport), [e2, e1, Sound(s1), Sound(s2)]);
+    assert_eq!(assets(Calamity::kCalamityHurricane), [e2, e3, Sound(s1), Unit(7), Buttons(7)]);
+    assert_eq!(assets(Calamity::kCalamityMeteorStorm), [Sound(s1), Unit(7)]);
+    assert_eq!(assets(Calamity::kCalamityVolcano), [e1, e2, e3, e4, Sound(s1), Unit(7), Buttons(7)]);
     assert!(assets(Calamity::kCalamityLineOfSight).is_empty());
     assert_eq!(release(Calamity::kCalamityMeteorStorm), None);
     assert_eq!(release(Calamity::kCalamityHurricane), None);
-    assert_eq!(release(Calamity::kCalamityVolcano), Some(Release::Sample(5)));
+    assert_eq!(release(Calamity::kCalamityVolcano), Some(Release::Sample(s1)));
     assert_eq!(release(Calamity::kCalamityFire), Some(Release::Functor));
     assert_eq!(release(Calamity::kCalamityAEMindControl), Some(Release::Functor));
 }

@@ -270,13 +270,10 @@ fn object_order<H: EffectHost>(
     let finish = if destination.land_building && destination.damaged {
         h.group_spread(tx as i32, ty as i32, sim_world);
         GroupFinish::Repair(target as u32)
-    } else if destination.drop_site
-        || target_type == known::unit::B_DOCK as i32
-        || target_type == known::unit::B_NAVY_YARD as i32
-    {
+    } else if destination.drop_site || target_type == known::unit::B_DOCK || target_type == known::unit::B_NAVY_YARD {
         h.group_dropoff(target as u32, sim_world);
         GroupFinish::Dropoff
-    } else if target_type == known::unit::PATHPOINT as i32 {
+    } else if target_type == known::unit::PATHPOINT {
         h.group_patrol_point(target as u32, sim_world);
         GroupFinish::PatrolPoint
     } else {

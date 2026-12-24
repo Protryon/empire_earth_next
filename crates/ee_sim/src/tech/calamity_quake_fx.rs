@@ -2,6 +2,7 @@
 //! projection affects presentation only and never controls a random draw.
 
 use super::calamity_record::{DisasterStep, OrderMedia, OrderObservation};
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::{
     units::rec::UnitKey,
     world::{
@@ -26,12 +27,12 @@ fn set_area(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) {
 pub(super) fn launch(
     world: &mut crate::World,
     links: &super::calamity_record::EeCalamityLinks,
-    graphic_effect: u64,
+    graphic_effect: Option<GraphicEffectId>,
 ) -> Option<Ge3DPoint> {
     let (_, unit) = UnitKey::ComplexOf(links.mCasterUnit).resolve(world)?;
     let t = &unit.physical_model.location;
     let from = Ge3DPoint::new(t.x(), t.y(), t.z());
-    if graphic_effect != 0 {
+    if graphic_effect.is_some() {
         let to = links.mTargetLocation;
         world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Between { from, to } });
     }
@@ -69,7 +70,7 @@ pub(super) fn cracks(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) 
         transform.rotate(yaw, 0., 0.);
         let offset = transform.apply_vector(GeVector::new(0., radius, 0.));
         let to = Ge3DPoint::new(from.x + offset.x, offset.y + from.y, 0.);
-        if graphic_effect != 0 {
+        if graphic_effect.is_some() {
             MediaRequest::effect(EffectRequest { graphic_effect, place: EffectPlace::Between { from, to } })
                 .submit(step.owner, sim_world);
         }
@@ -141,7 +142,7 @@ mod tests {
         travel(step, from, sim_world);
     }
 
-    fn beam(graphic_effect: u64, from: Ge3DPoint, to: Ge3DPoint) -> Output {
+    fn beam(graphic_effect: Option<GraphicEffectId>, from: Ge3DPoint, to: Ge3DPoint) -> Output {
         Output::Effect {
             request: EffectRequest { graphic_effect, place: EffectPlace::Between { from, to } },
             reserved: None,
@@ -161,7 +162,12 @@ mod tests {
         part.unit.mComplexUnit = Some(id);
         let (_, caster) = world.units_mut().insert_unit(part, false);
         let store = WorldStore::new(world);
-        let class = ClassSnapshot { effects: [11, 12, 0, 0], radius: 3., quake_source_speed: 2., ..Default::default() };
+        let class = ClassSnapshot {
+            effects: [11, 12, 0, 0].map(GraphicEffectId::from_handle),
+            radius: 3.,
+            quake_source_speed: 2.,
+            ..Default::default()
+        };
         let mut links = CalamityHead::empty().links;
         links.mCasterUnit = Some(caster);
         let to = Ge3DPoint::new(7., 5., 2.);
@@ -170,7 +176,10 @@ mod tests {
         source(&mut step, sim_world);
         assert_eq!(step.fields.mFloatPlaceHolder2, 2.5);
         assert_eq!(step.links.mRectangle, GeRectangle { left: 4., right: 10., top: 2., bottom: 8. });
-        assert_eq!(store.update(World::take_outputs).unwrap(), [beam(12, Ge3DPoint::new(4., 5., 6.), to)]);
+        assert_eq!(
+            store.update(World::take_outputs).unwrap(),
+            [beam(GraphicEffectId::from_handle(12), Ge3DPoint::new(4., 5., 6.), to)]
+        );
         step.links.mCasterUnit = None;
         source(&mut step, sim_world);
         assert_eq!(step.fields.mFloatPlaceHolder2, 0.);
@@ -194,7 +203,10 @@ mod tests {
                 &self.store
             }
             fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
-                assert_eq!(batch, [beam(12, Ge3DPoint::default(), Ge3DPoint::new(0., 6., 8.))]);
+                assert_eq!(
+                    batch,
+                    [beam(GraphicEffectId::from_handle(12), Ge3DPoint::default(), Ge3DPoint::new(0., 6., 8.))]
+                );
                 {
                     let world = &mut *sim_world;
                     {
@@ -209,7 +221,11 @@ mod tests {
         unit.unit.mComplexUnit = Some(key);
         crate::units::pm::set_position(&mut unit.physical_model.location, Ge3DPoint::default());
         let scene = Retire { store: WorldStore::new(world), key };
-        let class = ClassSnapshot { effects: [0, 12, 0, 0], quake_source_speed: 2., ..Default::default() };
+        let class = ClassSnapshot {
+            effects: [0, 12, 0, 0].map(GraphicEffectId::from_handle),
+            quake_source_speed: 2.,
+            ..Default::default()
+        };
         let mut links = CalamityHead::empty().links;
         links.mCasterUnit = Some(caster);
         links.mTargetLocation = Ge3DPoint::new(0., 6., 8.);
@@ -242,7 +258,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let scene = Scene { store: WorldStore::new(World::new()), outputs: Default::default() };
         let class = ClassSnapshot {
-            effects: [15, 0, 0, 0],
+            effects: [15, 0, 0, 0].map(GraphicEffectId::from_handle),
             radius: 4.,
             crack_count: 2,
             quake_shake_interval: 0.5,
@@ -273,7 +289,7 @@ mod tests {
             let radius = random.generate() - 0.5 + 4.;
             rotation.rotate((random.generate() * 0.5 - 0.25) * PI + PI, 0., 0.);
             let d = rotation.apply_vector(GeVector::new(0., radius, 0.));
-            beam(15, from, Ge3DPoint::new(from.x + d.x, from.y + d.y, 0.))
+            beam(GraphicEffectId::from_handle(15), from, Ge3DPoint::new(from.x + d.x, from.y + d.y, 0.))
         };
         let first = crack();
         let second = crack();

@@ -311,12 +311,9 @@ fn selection_copy_resumes_the_original_pair_and_reads_fresh_members() {
     world.set_player(slot, Box::new(Player::new()));
     world.initialize_player_groups(slot);
     let links = &world.player(slot).unwrap().objects;
-    let (active, selected) = (
-        links.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw),
-        links.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw),
-    );
+    let (active, selected) = (links.mActiveGroup, links.mSelectedGroup);
     let (old, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-    world.groups_mut().get_raw_mut(selected).unwrap().units.push(UnitHandle::from_u64(handle).unwrap());
+    world.groups_mut().get_mut(selected).unwrap().units.push(UnitHandle::from_u64(handle).unwrap());
     let mut pending = None;
     assert!(Transition::new(&mut world, id, None).copy_selection(1, &mut pending).is_some());
     assert!(pending.is_some());
@@ -327,13 +324,13 @@ fn selection_copy_resumes_the_original_pair_and_reads_fresh_members() {
     // the already selected pair, reading the source after that callback.
     world.units_mut().remove(old);
     let (added, member) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-    world.groups_mut().get_raw_mut(active).unwrap().units.push(UnitHandle::from_u64(member).unwrap());
+    world.groups_mut().get_mut(active).unwrap().units.push(UnitHandle::from_u64(member).unwrap());
     let _previous = world.set_player(slot, Box::new(Player::new()));
     world.initialize_player_groups(slot);
     assert!(Transition::new(&mut world, id, None).copy_selection(1, &mut pending).is_none());
     assert!(pending.is_none());
-    assert_eq!(world.groups().get_raw(selected).unwrap().units, UnitHandle::known([member]));
+    assert_eq!(world.groups().get(selected).unwrap().units, UnitHandle::known([member]));
     assert_eq!(world.units().holders(added), Some(2));
-    let next = world.player(slot).unwrap().objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw);
-    assert!(world.groups().get_raw(next).unwrap().units.is_empty());
+    let next = world.player(slot).unwrap().objects.mSelectedGroup;
+    assert!(world.groups().get(next).unwrap().units.is_empty());
 }

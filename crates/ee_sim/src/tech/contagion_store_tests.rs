@@ -2,6 +2,7 @@ use super::*;
 use crate::ids::{CastHandle, ContagionFunctorHandle, UnitHandle};
 use crate::tech::contagion_save::ContagionNumber;
 use crate::world::game_hooks::WorldStore;
+use crate::world::graphic_effects::GraphicEffectId;
 
 #[test]
 fn unit_snapshot_distinguishes_a_part_from_its_complex_owner() {
@@ -552,7 +553,6 @@ fn held_distance_uses_the_complex_link_and_handles_missing_units() {
 
 #[test]
 fn immunity_records_the_block_before_emitting_a_unit_effect() {
-    use crate::ids::AreaGraphicHandle;
     use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks};
     use crate::tech_consts::EEAreaEffectKind;
     use crate::world::effects::{EffectPlace, EffectRequest};
@@ -569,7 +569,7 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
                 mKind: Some(EEAreaEffectKind::kAreaEffectCalamityImmunity),
                 ..Default::default()
             },
-            EeAreaEffectTemplateLinks { mGraphicEffect: AreaGraphicHandle::from_raw(77), ..Default::default() },
+            EeAreaEffectTemplateLinks { mGraphicEffect: GraphicEffectId::from_handle(77), ..Default::default() },
         );
         let effect = world.area_effects.effects.insert(AreaEffectHead {
             template: Some(template.clone().into()),
@@ -584,7 +584,7 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
         arena.update(crate::World::take_outputs).unwrap(),
         [Output::Effect {
             request: EffectRequest {
-                graphic_effect: 77,
+                graphic_effect: GraphicEffectId::from_handle(77),
                 place: EffectPlace::Unit { unit: Some(u[0]), keeps_unit: false, tag_point: 0, goal_index: 0 }
             },
             reserved: None,

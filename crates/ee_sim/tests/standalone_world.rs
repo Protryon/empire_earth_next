@@ -606,16 +606,19 @@ fn standalone_effects_need_no_renderer_and_remain_local() {
     let first = WorldStore::default();
     let second = WorldStore::default();
     let owner = &first;
-    let request = EffectRequest { graphic_effect: 17, place: EffectPlace::Placed { at: Default::default() } };
+    let request = EffectRequest {
+        graphic_effect: ee_sim::world::graphic_effects::GraphicEffectId::from_handle(17),
+        place: EffectPlace::Placed { at: Default::default() },
+    };
     let answer = owner.update(|w| w.create_effect(request));
     assert_eq!(answer, EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE });
     assert!(first.update(World::take_outputs).is_none());
     first.shared().graphic_effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 2, ..Default::default() },
-        object: 0,
+        object: None,
         linked: [0; 3],
     })]);
-    let request = EffectRequest { graphic_effect: first.shared().graphic_effects.get(0) as u64, ..request };
+    let request = EffectRequest { graphic_effect: first.shared().graphic_effects.id(0), ..request };
     let answer = owner.update(|w| w.create_effect(request));
     assert_eq!(answer, EffectCreated { result: 0, handle: EffectHandle(1) });
     owner.update(|w| w.destroy_effect(answer.handle));
@@ -876,7 +879,7 @@ fn empty_world_flush_needs_only_the_initial_borrow() {
 }
 
 fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::SavedUnitId, ee_sim::ids::GroupId) {
-    use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, TileNodeHandle};
+    use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitId};
     use ee_sim::units::group_obj::EeUnitsPlayerGroups;
     use ee_sim::world::{Group, GroupKind, Player, Unit, UnitClass};
 
@@ -890,7 +893,7 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
         let mut record = Box::new(Unit::new(true));
         record.rts.mPlayer = Some(slot);
         record.rts.mUnitID = farm.raw();
-        record.rts.mTileNode = TileNodeHandle::from_u64(1);
+        record.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
         record.unit.mUnitClass = Some(class);
         let (key, handle) = world.units_mut().insert_unit(record, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);

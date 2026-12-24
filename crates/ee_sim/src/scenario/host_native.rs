@@ -79,12 +79,11 @@ impl ChangeHost for LiveChange<'_> {
         );
     }
     fn queue_load(&mut self, cx: Option<UnitHandle>, sim_world: &mut crate::World) {
-        let cx = UnitHandle::opt_u64(cx);
         let goal = gc::new_load_in(
             self.scene.owner(),
             crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8,
             false,
-            UnitHandle::from_u64(cx),
+            cx,
             &mut Vec::new(),
             sim_world,
         );

@@ -13,6 +13,7 @@ use crate::app::capture_record::Record;
 use crate::formations::capture::{replay_shape, shape_of, shape_words, Shape};
 use crate::formations::{EeFormationFrame, EeFormationSlot, Vec3};
 use crate::ids::{FormationHandle, UnitHandle, UnitHandleKey};
+use crate::world::group::HotKeyLink;
 use std::sync::Arc;
 
 /// `EEFormationSlot` (ee/EEFormation.h): the position, the unit and the heading.
@@ -352,8 +353,10 @@ pub(crate) fn replace_group_in(
     let next = replace_in(w, active.formation, source);
     w.groups_mut().get_mut(group).unwrap().formation = next;
     // Only a distinct saved group needs its own reference to the new formation.
-    if selection && saved != 0 && saved != group.to_raw() {
-        replace_group_in(w, crate::ids::GroupId::from_raw(saved).expect("saved group"), FormationSource::Shared(next));
+    if let HotKeyLink::Group(saved) = saved {
+        if selection && saved != group {
+            replace_group_in(w, saved, FormationSource::Shared(next));
+        }
     }
     next
 }
@@ -570,7 +573,7 @@ mod tests {
         use crate::world::Group;
         let mut w = crate::World::new();
         let saved = w.groups_mut().alloc(Group::default());
-        let active = w.groups_mut().alloc(Group { saved_group: saved.to_raw(), ..Default::default() });
+        let active = w.groups_mut().alloc(Group { saved_group: HotKeyLink::Group(saved), ..Default::default() });
         let original = replace_group_in(&mut w, saved, FormationSource::New(2));
         assert_eq!(replace_group_in(&mut w, active, FormationSource::FromGroup(saved)), original);
         assert_eq!(w.formations.entries[&original.unwrap()].references, 2);
@@ -591,7 +594,7 @@ mod tests {
         use crate::world::Group;
         let mut w = crate::World::new();
         let saved = w.groups_mut().alloc(Group::default());
-        let group = w.groups_mut().alloc(Group { saved_group: saved.to_raw(), ..Default::default() });
+        let group = w.groups_mut().alloc(Group { saved_group: HotKeyLink::Group(saved), ..Default::default() });
         let f = replace_group_in(&mut w, saved, FormationSource::New(0));
         let shared = FormationSource::Shared(f);
         assert_eq!(replace_group_in(&mut w, group, shared), f);
@@ -602,13 +605,13 @@ mod tests {
         assert!(!formation_fields_in(&w, next).mB5C);
         assert_eq!(w.groups().get(saved).unwrap().formation, next);
         assert_eq!(w.groups().get(group).unwrap().formation, next);
-        w.groups_mut().get_mut(group).unwrap().saved_group = 0;
+        w.groups_mut().get_mut(group).unwrap().saved_group = HotKeyLink::None;
         let other = replace_group_in(&mut w, group, FormationSource::Selection { kind: 2, b5c: true });
         assert_eq!(w.formations.entries[&next.unwrap()].references, 1);
         assert_eq!(w.formations.entries[&other.unwrap()].references, 1);
         assert_eq!(w.groups().get(saved).unwrap().formation, next);
         assert_eq!(w.groups().get(group).unwrap().formation, other);
-        w.groups_mut().get_mut(group).unwrap().saved_group = group.to_raw();
+        w.groups_mut().get_mut(group).unwrap().saved_group = HotKeyLink::Group(group);
         let own = replace_group_in(&mut w, group, FormationSource::Selection { kind: 4, b5c: true });
         assert_eq!(w.formations.entries[&own.unwrap()].references, 1);
         assert!(!w.formations.entries.contains_key(&other.unwrap()));

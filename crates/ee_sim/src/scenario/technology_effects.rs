@@ -478,7 +478,7 @@ mod tests {
         let (manager, published) = owner.update(|world| {
             header.rts.mPlayers[1] = Some(world.player_mut(slot).unwrap().handle());
             let manager = world.scenario_mut().new_manager();
-            header.fields.mScenarioManager = manager.to_raw() as usize;
+            header.fields.mScenarioManager = Some(manager);
             (manager, header.publish_in(world))
         });
         let pending = |world: &crate::World| {

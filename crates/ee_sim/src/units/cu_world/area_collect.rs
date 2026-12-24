@@ -1,10 +1,11 @@
 //! Collect generated effects immediately, in generated-list and target order.
 //! No borrowed unit or effect record may survive a graphics callback.
 
-use crate::ids::{AreaEffectHandle, AreaGraphicHandle, UnitHandle};
+use crate::ids::{AreaEffectHandle, UnitHandle};
 use crate::tech::area_effect::affects_cloak;
 use crate::tech::area_records::AreaEffects;
 use crate::tech_consts::EEAreaEffectKind;
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::unit::Units;
 use ee_base::math::types::Ge2DPoint;
 
@@ -27,7 +28,7 @@ impl Collection {
     /// Only the origin, largest radius, owner and original loop bound persist.
     /// Graphics callbacks can replace the generated list or disable its owner.
     fn read(world: &crate::World, unit: &crate::world::Unit, records: &AreaEffects) -> Option<(Self, usize)> {
-        let source = unit.as_handle();
+        let source = unit.key();
         let effects = unit.complex.mAreaEffects.items();
         if effects.is_empty() || !unit.complex.mIsBuilt {
             return None;
@@ -42,7 +43,7 @@ impl Collection {
         let player = unit.rts.mPlayer.and_then(|id| world.player(id)).map_or(0, |p| p.rts.mPlayerID as i32);
         let m = &unit.physical_model.location.m;
         let point = Ge2DPoint { x: m[0][3], y: m[1][3] };
-        Some((Self { source: UnitHandle::from_u64(source), radius, point, player }, effects.len()))
+        Some((Self { source, radius, point, player }, effects.len()))
     }
 
     fn generated(
@@ -53,7 +54,7 @@ impl Collection {
     ) -> Option<(AreaEffectHandle, Scope)> {
         let effect = *crate::units::rec::unit_in(world, source)?.complex.mAreaEffects.items.get(index)?;
         let fields = records.fields(effect);
-        if let Some(owner) = fields.mUnit.and_then(|owner| crate::units::rec::unit_in(world, owner.raw() as u64)) {
+        if let Some(owner) = fields.mUnit.and_then(|owner| crate::units::rec::unit_in(world, owner)) {
             if owner.complex.mIsDisabled && matches!(owner.complex.mDisabledReason, 0x1a | 0x1c) {
                 return None;
             }
@@ -104,7 +105,7 @@ impl Cursor {
         Some(Self { area, alive, effects: 0..count, nearby: None })
     }
 
-    pub(crate) fn advance(&mut self, world: &mut crate::World) -> Option<(Option<UnitHandle>, AreaGraphicHandle)> {
+    pub(crate) fn advance(&mut self, world: &mut crate::World) -> Option<(Option<UnitHandle>, GraphicEffectId)> {
         loop {
             if let Some((effect, scope, targets)) = &mut self.nearby {
                 for index in targets.by_ref() {
@@ -175,7 +176,7 @@ impl Scope {
         effect: AreaEffectHandle,
         source: Option<UnitHandle>,
         target: Option<UnitHandle>,
-    ) -> Option<AreaGraphicHandle> {
+    ) -> Option<GraphicEffectId> {
         let healing = self == Self::Nearby { healing: true };
         if healing && source == target {
             return None;
@@ -223,7 +224,7 @@ mod tests {
         unit.physical_model.location.m[0][3] = 7.;
         let (key, source) = w.units_mut().insert(unit, true);
         let (owner, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        records.effects.update(scaled, |r| r.fields.mUnit = crate::ids::AreaOwnerHandle::from_raw(handle as usize));
+        records.effects.update(scaled, |r| r.fields.mUnit = crate::ids::UnitHandle::from_raw(handle as usize));
         assert!(Collection::read(&w, w.units().get_by_handle(source).unwrap(), &records).is_none());
         w.units_mut().get_mut(key).unwrap().complex.mIsBuilt = true;
         assert_eq!(records.radius_in(&w, scaled), 0.);
@@ -349,7 +350,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let graphic = AreaGraphicHandle::from_raw(40).unwrap();
+        let graphic = GraphicEffectId::from_handle(40).unwrap();
         world.area_effects.replace_graphic(heal, Some(graphic));
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mMaxHitPoints = 10;
@@ -411,7 +412,7 @@ mod tests {
             scope.apply(&mut records, &mut units, heal, UnitHandle::from_u64(source), UnitHandle::from_u64(target)),
             None
         );
-        let graphic = AreaGraphicHandle::from_raw(40);
+        let graphic = GraphicEffectId::from_handle(40);
         records.replace_graphic(heal, graphic);
         assert_eq!(
             scope.apply(&mut records, &mut units, heal, UnitHandle::from_u64(source), UnitHandle::from_u64(target)),

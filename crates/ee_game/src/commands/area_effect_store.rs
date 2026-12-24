@@ -32,7 +32,7 @@ mod tests {
     fn affecting_template_resolves_the_live_graphic_and_kind() {
         let mut world = ee_sim::World::new();
         let kind = Some(EEAreaEffectKind::kAreaEffectCloaking);
-        for graphic in [None, ee_sim::ids::AreaGraphicHandle::from_raw(0x402)] {
+        for graphic in [None, ee_sim::world::graphic_effects::GraphicEffectId::from_handle(0x402)] {
             let template = world.shared.areas.template_from_parts(
                 EeAreaEffectTemplateFields { mKind: kind, ..Default::default() },
                 EeAreaEffectTemplateLinks { mGraphicEffect: graphic, ..Default::default() },

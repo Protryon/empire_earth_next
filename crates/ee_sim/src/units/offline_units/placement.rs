@@ -5,7 +5,7 @@
 //! tile list or combat region. A mapless chain records side zero.
 use super::{Row, UnitArchive};
 use crate::{
-    ids::{SavedUnitId, TileNodeHandle, TilePos},
+    ids::{SavedUnitId, TilePos},
     units::{
         kinds::{
             class_kinds_of, EE_CLASS_KIND_BUILDING, EE_CLASS_KIND_FORTRESS, EE_CLASS_KIND_MISSILE,
@@ -117,7 +117,7 @@ impl Placement {
             return Ok(None);
         }
         tile_only.sort_unstable();
-        let saved = |handle| ids.saved(world, handle).map_err(|_| "invalid placed unit");
+        let saved = |handle: crate::ids::UnitHandle| ids.saved(world, handle).map_err(|_| "invalid placed unit");
         let (side, region_size) = world.map().map(dimensions).transpose()?.unwrap_or_default();
         let mut chain = Vec::new();
         let mut prev = Before::Head;
@@ -126,7 +126,7 @@ impl Placement {
             let unit = world.units().get(key).ok_or("broken unit chain")?;
             let link = unit.tile_node.ok_or("missing chain node")?;
             let handle = unit.key().ok_or("broken unit chain")?;
-            let id = saved(handle.raw_u64())?;
+            let id = saved(handle)?;
             if !placed.remove(&id) || link.prev != Some(prev) {
                 return Err("duplicate, foreign or mislinked placed unit");
             }
@@ -155,26 +155,20 @@ impl Placement {
         let mut occupied = BTreeSet::new();
         for i in 0..map.grid_len() {
             let Some(tile) = map.tile_by_grid_index(i).filter(|t| !t.is_units_empty()) else { continue };
-            if !occupied.insert(tile.as_handle()) {
+            if !occupied.insert(tile.key()) {
                 return Err("aliased unit tile");
             }
-            tiles.insert(i, tile.units().iter().map(|unit| saved(unit.raw_u64())).collect::<Result<_, _>>()?);
+            tiles.insert(i, tile.units().iter().copied().map(saved).collect::<Result<_, _>>()?);
         }
-        if (0..map.tile_array_len()).any(|i| {
-            map.tile_by_array_index(i).is_some_and(|t| !t.is_units_empty() && !occupied.contains(&t.as_handle()))
-        }) {
+        if (0..map.tile_array_len())
+            .any(|i| map.tile_by_array_index(i).is_some_and(|t| !t.is_units_empty() && !occupied.contains(&t.key())))
+        {
             return Err("detached occupied tile");
         }
         if let Some(table) = map.unit_regions_ref() {
             for i in 0..table.count() {
                 let Some(list) = table.at(i).filter(|list| !list.is_empty()) else { continue };
-                let units = list.iter().map(|&h| {
-                    if h.is_none() {
-                        Ok(NO_COMPLEX)
-                    } else {
-                        saved(crate::ids::UnitHandle::opt_u64(h))
-                    }
-                });
+                let units = list.iter().map(|&h| h.map_or(Ok(NO_COMPLEX), saved));
                 regions.insert(i, units.collect::<Result<_, _>>()?);
             }
         }
@@ -354,10 +348,10 @@ impl Placement {
         let mut occupied = BTreeMap::new();
         for &i in self.tiles.keys() {
             let tile = map.tile_by_grid_index(i).ok_or("missing occupied tile")?;
-            occupied.insert(tile.as_handle(), i);
+            occupied.insert(tile.key(), i);
         }
         for i in 0..map.grid_len() {
-            if map.tile_by_grid_index(i).and_then(|t| occupied.get(&t.as_handle())).is_some_and(|&index| index != i) {
+            if map.tile_by_grid_index(i).and_then(|t| occupied.get(&t.key())).is_some_and(|&index| index != i) {
                 return Err("aliased destination tile");
             }
         }
@@ -370,7 +364,7 @@ impl Placement {
             let key = ids.resolve(id).expect("validated unit");
             let unit = world.units_mut().get_mut(key).expect("validated unit");
             unit.rts.mTile = tiled.then(|| TilePos::new(unit.rts.mTileX as u16, unit.rts.mTileY as u16));
-            unit.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
+            unit.rts.mTileNode = Some(key);
             unit.tile_node = Some(Default::default());
             let handle = unit.key().expect("validated handle");
             link_in(world, handle, previous);

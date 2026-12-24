@@ -946,7 +946,7 @@ pub fn footprint_visible_in(world: &crate::World, unit: Option<UnitHandle>, play
 pub(super) fn computer_escape_point(world: &crate::World, unit: Option<UnitHandle>) -> Option<[f32; 2]> {
     let reader = &mut super::uu_cases::View(world);
     let player = UnitView::from_world_handle(world, unit)?.player_in(world)?;
-    if player.computer_player_handle() == 0 {
+    if !player.has_computer_player() {
         return None;
     }
     let mut point = [0.; 2];
@@ -1526,7 +1526,7 @@ pub(crate) fn collect_matching(
             }
             RegionFilter::Morale { area, types, .. } => unit().is_some_and(|u| {
                 let Some(class) = u.class_in(world) else { return false };
-                u.player_in(world).map_or(0, |p| p.handle()) == PlayerHandle::opt_u64(owner)
+                u.player_in(world).map(|p| p.key()) == owner
                     && u.hit_points() as i32 > 0
                     && u.is_built()
                     && area.includes(u.tile_xy(), class.tile_size())

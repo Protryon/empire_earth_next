@@ -83,14 +83,13 @@ impl AttackActivity {
         if !self.counts(family) {
             return;
         }
-        let Some(player) =
-            UnitView::from_world_id(world, attacker).and_then(|u| u.player_in(world)).map(|p| p.handle())
+        let Some(player) = UnitView::from_world_id(world, attacker).and_then(|u| u.player_in(world)).map(|p| p.key())
         else {
             return;
         };
         crate::units::player::with_player_mut_in(
             world,
-            crate::units::player::PlayerLookup::SlotOf(PlayerHandle::from_u64(player)),
+            crate::units::player::PlayerLookup::SlotOf(Some(player)),
             |pl| {
                 if self == Self::End {
                     pl.fields.mNumAttacks = pl.fields.mNumAttacks.wrapping_sub(1);
@@ -147,9 +146,6 @@ pub trait GoalHost {
     // the actual goal and unit records.
     fn text_id(&mut self, _unit: Option<UnitHandle>, _world: &crate::World) -> u32 {
         0
-    }
-    fn text_tile(&mut self, _unit: Option<UnitHandle>) -> (i32, i32) {
-        (0, 0)
     }
     fn text_health(&mut self, _unit: Option<UnitHandle>) -> i32 {
         0
@@ -591,7 +587,7 @@ impl GoalMutation for GroundReservation {
         #[cfg(not(test))]
         let world = crate::units::step::UnitStep::for_tick(world, unit).reserve_destination(out.map(f32::from_bits));
         let grouped =
-            crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| u.active_group_handle() != 0);
+            crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| u.active_group_id().is_some());
         let capture = GoalRecord::in_world(world, goal).observe(
             unit,
             None,

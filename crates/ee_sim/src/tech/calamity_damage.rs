@@ -3,6 +3,7 @@
 
 use crate::ids::UnitHandle;
 use crate::units::{cls_dispatch, cu_inline, cu_world, player_units::Roster, UnitMembership};
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::World;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -14,7 +15,7 @@ struct Victim {
 #[derive(Debug, PartialEq)]
 enum Impact {
     Damage(Victim),
-    Immune { victim: Victim, graphic: u64 },
+    Immune { victim: Victim, graphic: Option<GraphicEffectId> },
 }
 
 fn impact(world: &World, unit: UnitHandle, blocked: bool) -> Option<Impact> {
@@ -22,7 +23,7 @@ fn impact(world: &World, unit: UnitHandle, blocked: bool) -> Option<Impact> {
     let victim = Victim { unit, id: row.rts.mUnitID };
     if blocked {
         if let Some(graphic) = cu_world::immunity_graphic_in(world, row) {
-            return Some(Impact::Immune { victim, graphic: graphic as u64 });
+            return Some(Impact::Immune { victim, graphic });
         }
     }
     Some(Impact::Damage(victim))
@@ -126,7 +127,7 @@ impl QuakeHits {
         while let Some(unit) = self.units.pop() {
             let Some(outcome) = quake_target(world, unit, continent, blocked) else { continue };
             let protected = match outcome {
-                Impact::Immune { graphic, .. } if graphic != 0 || capture => {
+                Impact::Immune { graphic, .. } if graphic.is_some() || capture => {
                     self.after_immunity = Some(unit);
                     return Some(outcome);
                 }
@@ -286,7 +287,7 @@ mod live {
                         OrderObservation::Strike(id)
                     }
                     Strike::Impact(Impact::Immune { victim, graphic: effect }) => {
-                        if effect != 0 {
+                        if effect.is_some() {
                             let place = EffectPlace::Unit {
                                 unit: Some(victim.unit),
                                 keeps_unit: false,
@@ -426,7 +427,7 @@ mod tests {
         });
         world.units_mut().get_mut(part).unwrap().complex.mAffectingAreaEffects.items.push(effect);
         let victim = Victim { unit, id: 2 };
-        assert_eq!(impact(&world, unit, true), Some(Impact::Immune { victim, graphic: 0 }));
+        assert_eq!(impact(&world, unit, true), Some(Impact::Immune { victim, graphic: None }));
         assert_eq!(impact(&world, unit, false), Some(Impact::Damage(victim)));
         let class_id = ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
@@ -440,7 +441,7 @@ mod tests {
         // in the same read that finds the carrier.
         assert_eq!(wave().next(&world, 0, true, false), Some(Impact::Damage(Victim { unit: carrier, id: 1 })));
         let mut reported = wave();
-        assert_eq!(reported.next(&world, 0, true, true), Some(Impact::Immune { victim, graphic: 0 }));
+        assert_eq!(reported.next(&world, 0, true, true), Some(Impact::Immune { victim, graphic: None }));
         // A callback links the part before its admission check.
         world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(part);
         world.units_mut().get_mut(part).unwrap().complex.mPreviousPart = Some(head);

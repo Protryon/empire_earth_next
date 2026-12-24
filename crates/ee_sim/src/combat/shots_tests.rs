@@ -1,9 +1,10 @@
 use super::*;
 use crate::ids::GoalId;
+use crate::world::graphic_effects::GraphicEffectId;
 
 #[derive(Debug, PartialEq)]
 enum Event {
-    Splash(u64, [f32; 3]),
+    Splash(GraphicEffectId, [f32; 3]),
     Place([f32; 3], bool),
     DeathEffect,
     Sound,
@@ -98,7 +99,7 @@ impl Shot<'_> {
         match effect {
             Some(ImpactEffect::Splash { graphic, at }) => self.events.push(Splash(graphic, at)),
             Some(ImpactEffect::Death { graphic, at, project }) => {
-                assert_eq!(graphic, self.impact.death);
+                assert_eq!(Some(graphic), self.impact.death);
                 self.events.push(Place(at, project));
                 self.events.push(DeathEffect);
             }
@@ -233,7 +234,12 @@ fn a_projectile_hit_on_land() {
     let mut m = Shot::new(EEUnitActionID::kActionHitTarget);
     m.state.location = [3.5, 4.5, 0.5];
     m.state.goal = Some(EEUnitGoalKind::kGoalAttackUnit);
-    m.impact = Impact { tile_height: 1., death: 8, position: m.state.location, ..Default::default() };
+    m.impact = Impact {
+        tile_height: 1.,
+        death: GraphicEffectId::from_handle(8),
+        position: m.state.location,
+        ..Default::default()
+    };
     m.death_sound = true;
     m.sight = 2.;
     m.remains = true;
@@ -273,13 +279,18 @@ fn a_splash_uses_the_waterline_but_cargo_uses_the_original_tile() {
     m.state.location = [7.75, 2.25, -0.5];
     m.state.goal = Some(EEUnitGoalKind::kGoalAttackGround);
     m.state.unit_type = TYPE_PARACHUTE_BOMB;
-    m.impact = Impact { tile_height: -1., splash: 10, death: 11, position: m.state.location };
+    m.impact = Impact {
+        tile_height: -1.,
+        splash: GraphicEffectId::from_handle(10),
+        death: GraphicEffectId::from_handle(11),
+        position: m.state.location,
+    };
     m.cargo = 2;
     m.run(projectile_action);
     assert_eq!(
         m.events,
         [
-            Splash(10, [7.75, 2.25, 0.]),
+            Splash(GraphicEffectId::from_handle(10).unwrap(), [7.75, 2.25, 0.]),
             PhysicsAction(2),
             Animation(4),
             DropPath,

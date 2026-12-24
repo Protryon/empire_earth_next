@@ -117,9 +117,9 @@ fn start_height<H: LfHost + ?Sized>(
             let complex = source.and_then(|u| w.units().get(u.unit.mComplexUnit?));
             let weapon = (!bare).then(|| {
                 let model = h.model(w, source);
-                let (handle, slot, frame, index, scale) = complex.map_or((0, 0, 0, 0, 1.), |u| {
+                let (handle, slot, frame, index, scale) = complex.map_or((None, 0, 0, 0, 1.), |u| {
                     (
-                        u.as_handle(),
+                        u.key(),
                         u.complex.mAnimation as usize,
                         u.physical_model.frame,
                         u.complex.mWeaponTagPoint as usize,
@@ -360,9 +360,6 @@ pub(crate) mod game {
             model.box_top(animation, frame)
         }
         fn sound_frame(&mut self, model: &Self::Model) -> u32 {
-            if model.handle == 0 {
-                return 0;
-            }
             model.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[0])
         }
         fn commit(&mut self, record: &Record) {

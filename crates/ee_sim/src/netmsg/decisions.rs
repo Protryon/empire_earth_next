@@ -231,7 +231,7 @@ fn player_decisions<'a>(w: &'a crate::World, world: WorldView<'a>) -> Vec<Player
         let mut units = Vec::new();
         for u in player.units_in(w) {
             let Some(c) = u.complex_unit_in(w) else { continue };
-            let stats_h = crate::ids::StatsHandle::opt_raw(c.unit_fields().mStats) as u64;
+            let stats_h = c.unit_fields().mStats;
             let (Some(stats), Some(class)) = (StatsView::from_world_handle(w, stats_h), c.class_in(w)) else {
                 continue;
             };

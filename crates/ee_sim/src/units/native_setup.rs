@@ -430,7 +430,9 @@ impl NativePlayerState {
             let (upgrade, table, data) = world.upgrade_with_data_mut(link).ok_or("missing native upgrade")?;
             let classes = upgrade.linked_classes(table);
             let base = classes.0.ok_or("unbound native upgrade")?;
-            input.check_levels(data.upgrade_by_addr(base.links.mImprovements.raw()).map_or(0, |row| row.mMaxLevel))?;
+            input.check_levels(
+                base.links.mImprovements.and_then(|table| table.fields(data)).map_or(0, |row| row.mMaxLevel),
+            )?;
             upgrade.name_mut().assign_bytes(&input.name);
             upgrade.levels = input.levels;
             // As in Load, discard the saved price and recalculate it using the matched class data.

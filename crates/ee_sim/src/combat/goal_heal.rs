@@ -15,7 +15,7 @@
 //! `RepairPointers` the goal has no target but the saved id. Determinism: plain copies; the work's arithmetic is shots.rs's
 //! `heal_work` (the original's `Work` already called it).
 
-use crate::combat::goal_objects::{set_goal_kind_for, GoalCapture, GoalHost};
+use crate::combat::goal_objects::{GoalCapture, GoalHost};
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::goal_obj::{read_goal, GoalFile, GoalMutation, GoalRecord};
@@ -68,13 +68,14 @@ pub(crate) fn has_heal_state(
     super::goal_objects::read_goal(owner, goal, |r| matches!(r.kind, Some(GoalKind::Heal(_))), sim_world)
 }
 
+#[cfg(test)]
 fn put(
     owner: &dyn crate::world::game_hooks::GameWorld,
     goal: Option<GoalId>,
     x: EeCombatHealGoal,
     sim_world: &mut crate::World,
 ) {
-    set_goal_kind_for(owner, goal, GoalKind::Heal(x), sim_world);
+    crate::combat::goal_objects::set_goal_kind_for(owner, goal, GoalKind::Heal(x), sim_world);
 }
 
 fn position(w: &crate::World, unit: Option<UnitHandle>) -> [u32; 3] {
@@ -133,6 +134,7 @@ pub fn create<H: GoalHost>(h: &mut H, goal: Option<GoalId>, target: Option<UnitH
 }
 
 /// `EEUGHealUnit(inArg)`: the load's empty goal (no target, the location 0, 0, 0).
+#[cfg(test)]
 pub fn create_empty(
     owner: &dyn crate::world::game_hooks::GameWorld,
     goal: Option<GoalId>,

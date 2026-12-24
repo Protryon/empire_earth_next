@@ -20,9 +20,8 @@ use crate::input::mouse_modes::MouseMode;
 use crate::menu::file_archive::ArchiveKey;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::ManagerKey;
-use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, TechNodeId, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SoundObjectHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use ee_sim::tech::calamity_class::TargetKind;
-use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
 /// A borrow of the caller's bytes, including any embedded NULs.
 #[derive(Clone, Copy)]
@@ -571,9 +570,9 @@ impl ShimRet for Option<ee_audio::sound::managerobj::SoundManagerId> {
 
 /// The fake's answer is the key's number (0: none).
 #[cfg(test)]
-impl ShimRet for SoundObjectHandle {
+impl ShimRet for Option<SoundObjectHandle> {
     fn from_fake(v: i64) -> Self {
-        Self::from_raw(v as usize)
+        SoundObjectHandle::from_raw(v as usize)
     }
 }
 impl ShimRet for Option<GameWindow> {
@@ -850,10 +849,10 @@ shims! {
     Cpp for Ffi;
     // EEScreens.cpp's (game_calls.rs)
     fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) = cpp_direct::set_game_view;
-    fn sound_object(id: u32) -> SoundObjectHandle = ui15a_direct::sound_object;
+    fn sound_object(id: u32) -> Option<SoundObjectHandle> = ui15a_direct::sound_object;
     fn sound_load_media(sound: SoundObjectHandle) = ui15a_direct::sound_load_media;
     fn sound_play(sound: SoundObjectHandle) = ui15a_direct::sound_play;
-    fn sound_hot_key_alarm() -> SoundObjectHandle = ui15a_direct::sound_hot_key_alarm;
+    fn sound_hot_key_alarm() -> Option<SoundObjectHandle> = ui15a_direct::sound_hot_key_alarm;
     fn game_window() -> Option<GameWindow> = obj_direct::game_window;
     fn settings_window_mode() -> u32 = es_direct::settings_window_mode;
     fn window_set_fixed_size(window: GameWindow, fixed: i32) = es_direct::window_set_fixed_size;

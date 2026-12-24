@@ -1,4 +1,5 @@
 use super::*;
+use crate::world::graphic_effects::GraphicEffectId;
 
 /// A sound the game gave the record.
 fn node(number: usize) -> Option<SoundNode> {
@@ -571,11 +572,13 @@ fn location_binding_needs_no_live_target_after_loading_media() {
     map.set_grid_slot(0, 0, Some(slot));
     world.install_map(map);
     let sound = Arc::new(SoundRecord::new(Default::default()));
-    world.shared.sounds.replace([(7, Arc::downgrade(&sound), b"quake.wav".as_slice())].into_iter());
+    world.shared.sounds.replace(
+        [(crate::ids::SoundObjectHandle::fixture(7), Arc::downgrade(&sound), b"quake.wav".as_slice())].into_iter(),
+    );
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
         kind: Some(Calamity::kCalamityEarthquake),
         handle: Some(CalamityClassHandle::fixture(1)),
-        sounds: [7, 0],
+        sounds: [crate::ids::SoundObjectHandle::from_raw(7), None],
         ..Default::default()
     })]);
     let order = CastOrder { class: 0, caster: u32::MAX, player: 0, target: CastTarget::Location(0, 0) };
@@ -983,14 +986,15 @@ fn drop_launch_uses_the_original_target_position_without_reserving_a_handle() {
     let at = Ge3DPoint::new(4., 7., 0.);
     let mut links = CalamityHead::empty().links;
     links.mTargetLocation = at;
+    let graphic = GraphicEffectId::from_handle(151);
     // With no caster or no launch effect the positional sound still plays at the origin.
-    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, 151, false, sim_world)), Ge3DPoint::default());
+    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, graphic, false, sim_world)), Ge3DPoint::default());
     links.mCasterUnit = Some(caster);
-    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, 0, false, sim_world)), Ge3DPoint::default());
+    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, None, false, sim_world)), Ge3DPoint::default());
     assert!(owner.update(crate::World::take_outputs).is_none());
-    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, 151, false, sim_world)), at);
+    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, graphic, false, sim_world)), at);
     let place = EffectPlace::UnitToPoint { unit: Some(caster), at, goal_index: 0 };
-    let request = EffectRequest { graphic_effect: 151, place };
+    let request = EffectRequest { graphic_effect: graphic, place };
     assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
     assert_eq!(links.mEffectHandle.mValue, 0);
 }
@@ -1002,8 +1006,8 @@ fn restored_cloak_keeps_its_age_and_media_when_earlier_orders_are_removed() {
         kind: Some(Calamity::kCalamityCloaking),
         handle: Some(CalamityClassHandle::fixture(23)),
         lifetime: 750.,
-        effects: [84, 0, 0, 0],
-        sounds: [12, 0],
+        effects: [84, 0, 0, 0].map(GraphicEffectId::from_handle),
+        sounds: [crate::ids::SoundObjectHandle::from_raw(12), None],
         ..Default::default()
     };
     classes.replace_classes(vec![Some(class)]);
@@ -1237,16 +1241,17 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mHitPoints = 10;
     unit.rts.mTileX = 7;
-    let graphic = world
-        .shared
-        .graphic_effects
-        .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x14, ..Default::default() }, 0)
-        as u64;
+    let graphic = Some(
+        world
+            .shared
+            .graphic_effects
+            .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x14, ..Default::default() }, None),
+    );
     let db = world.shared.environment.calamities.clone();
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
         kind: Some(Calamity::kCalamityLogicBomb),
         handle: Some(CalamityClassHandle::fixture(1)),
-        effects: [graphic, 0, 0, 0],
+        effects: [graphic, None, None, None],
         ..Default::default()
     })]);
     let start = CalamityStart {
@@ -1337,16 +1342,17 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
     let mut unit = Box::new(Unit::new(false));
     unit.unit.mComplexUnit = Some(first);
     let (part, target) = world.units_mut().insert_unit(unit, false);
-    let graphic = world
-        .shared
-        .graphic_effects
-        .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 2, ..Default::default() }, 0)
-        as u64;
+    let graphic = Some(
+        world
+            .shared
+            .graphic_effects
+            .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 2, ..Default::default() }, None),
+    );
     let db = world.shared.environment.calamities.clone();
     let class = ClassSnapshot {
         handle: Some(CalamityClassHandle::fixture(1)),
         kind: Some(Calamity::kCalamityLogicBomb),
-        effects: [0, graphic, graphic, 0],
+        effects: [None, graphic, graphic, None],
         lifetime: 100.,
         bomb_time2: 5,
         bomb_time3: 10,
@@ -1405,7 +1411,11 @@ fn quiet_bombs_and_warps_share_the_tick_edit_until_the_next_sound() {
         lifetime: 100.,
         ..Default::default()
     };
-    let audible = ClassSnapshot { handle: Some(CalamityClassHandle::fixture(12)), sounds: [9, 0], ..bomb };
+    let audible = ClassSnapshot {
+        handle: Some(CalamityClassHandle::fixture(12)),
+        sounds: [crate::ids::SoundObjectHandle::from_raw(9), None],
+        ..bomb
+    };
     world.calamity_classes.replace_classes(vec![Some(bomb), Some(warp), Some(audible)]);
     for class in [bomb, warp, bomb, audible] {
         let mut head = Box::new(CalamityHead::empty());
@@ -1956,8 +1966,8 @@ fn a_loaded_cast_keeps_its_dead_caster_from_the_saves_ghosts() {
     unit_class.fields.mUnitType = 3;
     unit_class.fields.mIsComplex = 1;
     world.unit_classes_mut().insert(ClassId::new(3), unit_class);
-    player.objects.upgrades.resize(4, 0);
-    player.objects.upgrades[3] = world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(3)))).raw_u64();
+    player.objects.upgrades.resize(4, None);
+    player.objects.upgrades[3] = Some(world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(3)))));
     let mut header = FakeWorld::default();
     header.rts.mNumPlayers = 2;
     header.rts.mPlayers[1] = Some(world.name_player(&mut player));

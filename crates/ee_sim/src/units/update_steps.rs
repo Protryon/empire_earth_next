@@ -85,7 +85,7 @@ impl<'w> LiveTick<'w> {
     }
 
     fn stats(&self) -> Option<&EeUnitsUnitClassUpgradeFields> {
-        Some(&self.world.upgrade(self.unit()?.unit.mStats?.raw_u64())?.fields)
+        Some(&self.world.upgrade(self.unit()?.unit.mStats?)?.fields)
     }
 
     /// The dispatching class, for a unit that has a class of its own.

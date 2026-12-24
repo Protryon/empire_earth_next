@@ -27,7 +27,7 @@ pub(super) fn finish_start(step: &mut UnitSpell<'_>, launch: fx::Launch, sim_wor
     match launch {
         fx::Launch::Targeted(false) => return false,
         fx::Launch::Targeted(true) => {
-            if step.class.kind == Some(Calamity::kCalamityFire) && step.class.sounds[0] != 0 {
+            if step.class.kind == Some(Calamity::kCalamityFire) && step.class.sounds[0].is_some() {
                 sound.emit(owner, sim_world);
             }
         }
@@ -43,7 +43,7 @@ pub(super) fn finish_start(step: &mut UnitSpell<'_>, launch: fx::Launch, sim_wor
                 };
                 step.links.mEffectHandle.mValue = effect;
                 step.commit(sim_world);
-                if step.class.sounds[0] != 0 {
+                if step.class.sounds[0].is_some() {
                     sound.emit(owner, sim_world);
                 }
             } else {
@@ -135,13 +135,13 @@ impl Disease {
         let handle = step.handle;
         let sound =
             |sim_world: &mut crate::World| OrderMedia::UpdateSound { handle, secondary: false }.emit(owner, sim_world);
-        if class.kind == Some(Calamity::kCalamityFire) && class.sounds[0] != 0 {
+        if class.kind == Some(Calamity::kCalamityFire) && class.sounds[0].is_some() {
             sound(sim_world);
         }
         let area_sound = matches!(
             class.kind,
             Some(Calamity::kCalamityAreaEffect | Calamity::kCalamityAEExtraDamage | Calamity::kCalamityAEMindControl)
-        ) && class.sounds[0] != 0;
+        ) && class.sounds[0].is_some();
         let age = super::calamity::update_time_alive(step.fields.mTimeAlive, elapsed, class.lifetime);
         let phase = match class.kind.and_then(|kind| ticking_helper(kind, &step.fields)) {
             Some(id) => Phase::Helper(id),

@@ -499,7 +499,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             (placement, &target)
         {
             self.world.emit_effect(EffectRequest {
-                graphic_effect: graphic.handle() as u64,
+                graphic_effect: Some(graphic),
                 place: EffectPlace::Unit { unit: Some(*unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
             });
             Some(GraphicTarget::IconQueued)
@@ -565,7 +565,7 @@ pub(super) fn graphic_kind(
     table: &crate::world::graphic_effects::GraphicEffects,
     graphic: GraphicEffectId,
 ) -> GraphicKind {
-    let kind = table.active_fields(graphic.handle() as u64).map_or(0, |f| f.mKind);
+    let kind = table.active_fields(graphic).map_or(0, |f| f.mKind);
     GraphicKind::from_id(kind)
 }
 
@@ -946,7 +946,7 @@ pub(super) fn placement_source(
     let (x, y) = unit.tile_xy();
     let (x, y) = (x as i32, y as i32);
     match mode {
-        0 => PlacementSource::Radius(x, y, line_of_sight(world, crate::ids::UnitHandle::opt_u64(handle))),
+        0 => PlacementSource::Radius(x, y, line_of_sight(world, handle)),
         1 => PlacementSource::Radius(x, y, unit.stats().map_or(0., |stats| stats.range())),
         2 => PlacementSource::Adjacent(x, y, unit.class_in(world).map_or(0, |class| class.tile_size() as i32)),
         _ => PlacementSource::Clear,
@@ -955,7 +955,7 @@ pub(super) fn placement_source(
 
 /// The unit of a saved ID in the players of a retained view.
 pub(super) fn published_manager(view: Option<WorldView<'_>>) -> Option<crate::ids::ScenarioManagerId> {
-    crate::ids::ScenarioManagerId::from_raw(view?.fields().get().mScenarioManager as usize as u64)
+    view?.fields().get().mScenarioManager
 }
 
 /// A snapshot source for the published scenario. The retained view selects
@@ -976,7 +976,7 @@ impl<'a> ScenarioRecords<'a> {
         PlayerChoice::read(kind, view.map_or(0, |view| view.num_players() as u32), |slot, human| {
             view.and_then(|view| view.player(slot as usize)).is_some_and(|p| {
                 if human {
-                    !p.player().objects.mHumanPlayer.is_null()
+                    p.player().objects.mHumanPlayer.is_some()
                 } else {
                     p.has_computer_player()
                 }
@@ -1013,8 +1013,11 @@ impl<'a> ScenarioRecords<'a> {
 
     /// The manager is sampled before checksums and other callbacks. Those
     /// callbacks may publish a different manager before this read.
-    pub(super) fn capture_lists(&self, manager: u64) -> super::store::ScenarioLists<'a> {
-        super::store::ScenarioLists::new(self.world.scenario(), crate::ids::ScenarioManagerId::from_raw(manager))
+    pub(super) fn capture_lists(
+        &self,
+        manager: Option<crate::ids::ScenarioManagerId>,
+    ) -> super::store::ScenarioLists<'a> {
+        super::store::ScenarioLists::new(self.world.scenario(), manager)
     }
 
     pub(super) fn object_selection(
@@ -1058,7 +1061,7 @@ impl<'a> ScenarioRecords<'a> {
 
     pub(super) fn capture_effect(
         &self,
-        manager: u64,
+        manager: Option<crate::ids::ScenarioManagerId>,
         record: &mut crate::app::capture_record::Record,
         effect: &super::fields::EeScenarioEffectFields,
         scene: ScenarioContext<'_>,

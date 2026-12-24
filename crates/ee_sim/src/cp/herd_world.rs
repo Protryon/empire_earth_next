@@ -16,7 +16,7 @@ mod k {
     pub(super) const ACTION_INITIAL_ATTACK_STATE: i64 = 2016;
     pub(super) const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 }
-use crate::ids::{AreaRef, HerdHandle, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaRef, HerdHandle, UnitClassHandle, UnitHandle};
 use k::*;
 
 /// What the herd's unit filter reads of a unit.
@@ -117,9 +117,7 @@ impl PreySearch {
             .handle_in(world)
             .or_else(|| fields.mLists.units.first().and_then(|&id| SavedMember(id).handle_in(world)));
         let mut herds = Vec::new();
-        if let Some(owner) =
-            PlayerHandle::from_u64(fields.mPlayer).and_then(|p| super::Owner::Installed(p).select_in(world))
-        {
+        if let Some(owner) = fields.mPlayer.live().and_then(|p| super::Owner::Installed(p).select_in(world)) {
             let p = crate::world::PlayerView::from_player(owner);
             for &handle in p.herds().iter().rev() {
                 if handle == hunter {
@@ -297,8 +295,8 @@ impl<'a> PlayerMutation for TargetSearch<'a> {
                 {
                     return Break((Targets::Keep, Measurements::default()));
                 }
-                let old = old.as_handle();
-                (region, crate::units::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(old)))
+                let old = old.key();
+                (region, crate::units::FinalRelease::take(world, old))
             }
             Self::Resume(region) => (region, None),
         };
@@ -513,7 +511,9 @@ fn restore_link(world: &mut crate::World, saved: u32, herd: Option<HerdHandle>) 
 /// The unit holder increment and the herd link have no callbacks. Restore
 /// in reverse order, retaining the leader's separate reference last.
 pub(super) fn restore_roster(world: &mut crate::World, herd: Option<HerdHandle>, f: &mut super::herd::EeHerdFields) {
-    f.mPlayer = super::Owner::Slot(f.mPlayer as u32).select_in(world).map_or(0, |p| p.as_handle());
+    f.mPlayer = crate::units::obj_fields::ImageLink::to(
+        super::Owner::Slot(f.mPlayer.saved()).select_in(world).and_then(|p| p.key()),
+    );
     f.mAnimal = world.data().animal_handle(f.mAnimal as i32);
     let animal = world.data().animal_fields(f.mAnimal);
     if let Some(a) = animal {
@@ -675,7 +675,7 @@ fn exit_state_in(world: &crate::World, unit: Option<UnitHandle>) -> super::herd:
     if !placed(x, y) {
         return ExitState::Outside;
     }
-    let leaving = crate::units::goals::with_queue_in(world, UnitHandle::opt_u64(unit), 0, |q| {
+    let leaving = crate::units::goals::with_queue_in(world, unit, 0, |q| {
         q.goals.iter().rev().any(|&goal| {
             if goal.is_none()
                 || crate::units::goal_obj::goal_kind_at_in(world, goal) != crate::units::location::GOAL_LOCATION
@@ -1185,7 +1185,6 @@ pub mod game {
                 )
                 .unwrap_or(false);
             if let Some(handle) = handle.filter(|_| ok) {
-                let handle = handle.raw_u64();
                 let owner = self.owner;
                 crate::units::goals::set_goal(
                     handle,
@@ -1197,11 +1196,11 @@ pub mod game {
                 );
                 crate::units::cu_body::start_action(
                     &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    crate::ids::UnitHandle::from_u64(handle),
+                    Some(handle),
                     action,
                     sim_world,
                 );
-                crate::units::uck_kinds::game::current_action(owner, UnitHandle::from_u64(handle), false, sim_world);
+                crate::units::uck_kinds::game::current_action(owner, Some(handle), false, sim_world);
                 return true;
             }
             if goal.is_some() {
@@ -1280,10 +1279,9 @@ pub mod game {
             self.ctx.data.animal_handle(index)
         }
         fn flee(&mut self, u: UnitHandle, sim_world: &mut crate::World) {
-            let raw = u.raw_u64();
             let class =
-                self.with_unit(Some(u), |w, _| crate::units::rec::unit_class_handle_in(w, raw), sim_world).flatten();
-            crate::units::cls_move_host::ee_units_mv_flee(self.owner, class, UnitHandle::from_u64(raw), sim_world);
+                self.with_unit(Some(u), |w, _| crate::units::rec::unit_class_handle_in(w, u), sim_world).flatten();
+            crate::units::cls_move_host::ee_units_mv_flee(self.owner, class, Some(u), sim_world);
         }
         fn can_damage(&mut self, unit: UnitHandle, ammo: i32, sim_world: &crate::World) -> bool {
             self.read_unit(unit, |w, u| vulnerable(w, u, ammo), sim_world).unwrap_or(false)
@@ -1784,7 +1782,7 @@ mod tests {
         let mut player = Box::new(crate::world::Player::new());
         player.lists.get_or_insert_default().herds = vec![Some(prey)];
         let fields = crate::cp::herd::EeHerdFields {
-            mPlayer: w.name_player(&mut player).raw_u64(),
+            mPlayer: crate::units::obj_fields::ImageLink::Live(w.name_player(&mut player)),
             mLeader: 8,
             mTarget: 7,
             mAnimalID: 1,
@@ -2073,7 +2071,7 @@ mod tests {
         assert!(herd.mIsActive);
         assert_eq!(herd.mLists.units, [17]);
         assert_eq!((herd.mLeader, herd.mTarget, herd.mNumYoung, herd.mContinent), (17, 17, 1, 4));
-        assert_eq!(herd.mPlayer, world.player_handle(slot));
+        assert_eq!(herd.mPlayer, crate::units::obj_fields::ImageLink::to(world.player_key(slot)));
         assert_eq!(world.units().holders(key), Some(before + 3));
         assert_eq!(world.units().get(key).unwrap().complex.mHerd, Some(area));
     }
@@ -2086,10 +2084,15 @@ mod tests {
         let mut data = ee_data::tables::SimulationData::default();
         data.animals.push((ee_data::tables::EeDataAnimalFields { mHerdRadius: 9, ..Default::default() }, 0));
         world.install_data(std::sync::Arc::new(data));
-        let mut f = crate::cp::herd::EeHerdFields { mPlayer: 2, mAnimal: 0, mLeader: 42, ..Default::default() };
+        let mut f = crate::cp::herd::EeHerdFields {
+            mPlayer: crate::units::obj_fields::ImageLink::Saved(2),
+            mAnimal: 0,
+            mLeader: 42,
+            ..Default::default()
+        };
         f.mLists.units = vec![42, u32::MAX, 13];
         restore_roster(&mut world, Some(HerdHandle::fixture(37)), &mut f);
-        assert_eq!(f.mPlayer, world.player_handle(slot));
+        assert_eq!(f.mPlayer, crate::units::obj_fields::ImageLink::to(world.player_key(slot)));
         assert_eq!((f.mAnimal, f.mRadiusSquared, f.mLeader), (1, 81, u32::MAX));
         assert!(f.mLists.units.is_empty());
     }

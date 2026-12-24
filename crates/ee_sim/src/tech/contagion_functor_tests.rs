@@ -1,4 +1,5 @@
 use super::*;
+use crate::world::graphic_effects::GraphicEffectId;
 
 fn class() -> EeCalamityClassFields {
     EeCalamityClassFields {
@@ -143,12 +144,11 @@ fn functor_periods_carry_the_remainder_into_the_next_update() {
 #[test]
 fn borrowed_infection_preserves_effect_order_and_defers_flag_changes() {
     use crate::world::outputs::Output;
-    use crate::world::unit_class_fields::GraphicEffectHandle;
     let mut world = World::new();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.links.mPlagueEffect = GraphicEffectHandle::from_raw(71);
-    class.links.mBattleCryEffect = GraphicEffectHandle::from_raw(72);
+    class.links.mPlagueEffect = GraphicEffectId::from_handle(71);
+    class.links.mBattleCryEffect = GraphicEffectId::from_handle(72);
     world.unit_classes_mut().insert(class_id, class);
     let mut u = Box::new(crate::world::Unit::new(true));
     u.unit.mUnitClass = Some(class_id);
@@ -164,7 +164,8 @@ fn borrowed_infection_preserves_effect_order_and_defers_flag_changes() {
     let cast = Cast { caster: Some(unit), ..Default::default() };
     assert_eq!(functor.infect_in(&mut world, victim, unit, cast), AfterEffect::Done);
     assert_eq!(functor.infect_in(&mut world, victim, unit, Cast::default()), AfterEffect::Morale);
-    let effect = |graphic| Output::Effect { request: unit_effect(unit, graphic), reserved: None };
+    let effect =
+        |graphic| Output::Effect { request: unit_effect(unit, GraphicEffectId::from_handle(graphic)), reserved: None };
     assert_eq!(world.take_outputs().unwrap(), [effect(71), effect(72)]);
     assert_eq!(victim.finish_in(UnitStep::retained(&mut world, victim.key), AfterEffect::Plague), None);
     assert!(!world.units().get(id).unwrap().complex.mIsDeletable);
@@ -192,11 +193,11 @@ fn fire_reads_live_health_and_skips_a_second_ignition() {
     world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     world.shared.graphic_effects.replace(vec![Some(crate::world::graphic_effects::EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3e, ..Default::default() },
-        object: 0,
+        object: None,
         linked: [0; 3],
     })]);
-    let graphic = world.shared.graphic_effects.get(0);
-    let fire = ContagionFunctor { fields, effects: [graphic, 0, 0] };
+    let graphic = world.shared.graphic_effects.id(0);
+    let fire = ContagionFunctor { fields, effects: [graphic, None, None] };
     let after = fire.infect_in(&mut world, victim, unit, Cast::default());
     assert_eq!(after, AfterEffect::Fire { damage: 20, reserved: Some(EffectHandle(1)) });
     let cx = &world.units().get(id).unwrap().complex;
@@ -231,13 +232,16 @@ fn area_tick_uses_live_attack_and_drops_damage_if_the_victim_is_removed_during_d
     let (id, unit) = world.units_mut().insert_unit(u, false);
     let fields =
         EeContagionFunctorFields { mKind: FunctorKind::AreaEffect, mUpdates: 2, mDamage: 3, ..Default::default() };
-    let area = ContagionFunctor { fields, effects: [0, 0, 83] };
+    let area = ContagionFunctor { fields, effects: [None, None, GraphicEffectId::from_handle(83)] };
     let victim = Victim::read(&world, unit.raw_u64()).unwrap();
     let Tick { victim, after } = area.tick_in(&mut world, unit, victim).unwrap();
     assert_eq!(after, AfterEffect::TickDamage(9));
     assert_eq!(
         world.take_outputs().unwrap(),
-        [crate::world::outputs::Output::Effect { request: unit_effect(unit, 83), reserved: None }]
+        [crate::world::outputs::Output::Effect {
+            request: unit_effect(unit, GraphicEffectId::from_handle(83)),
+            reserved: None
+        }]
     );
     world.units_mut().remove(id);
     world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
@@ -278,7 +282,7 @@ fn silent_plague_finishes_in_place_but_visible_hits_wait_for_delivery() {
     assert_eq!(pending.victim.key, key);
     assert!(matches!(pending.pause,Pause::Command(FollowUp::Hit {unit: target, damage:7}) if target == unit));
 
-    world.emit_effect(unit_effect(unit, 83));
+    world.emit_effect(unit_effect(unit, GraphicEffectId::from_handle(83)));
     let pending = plague.apply_step(UnitStep::for_tick(&mut world, unit)).unwrap();
     assert!(matches!(pending.pause, Pause::Delivery(AfterEffect::TickDamage(7))));
 }

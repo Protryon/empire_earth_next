@@ -158,7 +158,7 @@ mod tests {
     use super::*;
     use crate::ids::UnitHandle;
     use crate::{
-        ids::{ClassId, PlayerId, TileNodeHandle},
+        ids::{ClassId, PlayerId, UnitId},
         world::{outputs::Output, Group, Player, Unit, UnitClass},
     };
 
@@ -173,7 +173,7 @@ mod tests {
         unit.rts.mUnitID = id;
         unit.rts.mPlayer = Some(player);
         unit.unit.mUnitClass = Some(class);
-        unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+        unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
         let (key, handle) = world.units_mut().insert_unit(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         let bucket = &mut world.player_mut(player).unwrap().buckets[id as usize & 0x7f];

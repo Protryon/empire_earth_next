@@ -178,7 +178,7 @@ impl PlayerUnitScan for SweepUnits {
             }
             let c = u.complex_unit_in(sim_world).expect("a placed unit's complex unit");
             let source = Endpoint {
-                handle: UnitHandle::from_u64(u.handle()),
+                handle: Some(u.key()),
                 position: effect_reads::try_unit_position_in(sim_world, &u),
                 location: effect_reads::physical(&c).location,
             };
@@ -209,7 +209,7 @@ pub fn sweep(m: &EeGfxEffectManager, world: &ee_sim::world::WorldRead, sim_world
     let mut armed = None;
     for (source, anim, weapon) in candidates {
         let model = graphic(m.units(), source.handle, sim_world);
-        if model.is_null() {
+        if model.is_none() {
             continue;
         }
         if let Some(list) = Gobj::of(session.graphics.active(), model).as_ref().and_then(|g| g.weapon_tags(anim)) {

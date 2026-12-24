@@ -972,7 +972,7 @@ pub(crate) fn mf_media_old_load(rec: &mut FormCallHead) {
     let media = media_row(id as u32);
     rec.o.mOldMedia = media
 }
-pub(crate) fn sound_unload_media(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
+pub(crate) fn sound_unload_media(sound: ee_sim::ids::SoundObjectHandle) {
     crate::preload_media::sound_unload_media(sound);
 }
 
@@ -1306,7 +1306,7 @@ pub(crate) fn update_selection(
                         |a| crate::ui_host::ui15a_direct::select_visible_type(owner, a, unit, mode as i64, sim_world),
                     );
                 }
-                crate::gamecpp::unit_dereference(owner, unit.raw(), sim_world);
+                crate::gamecpp::unit_dereference(owner, unit, sim_world);
             }
         }
         Gesture::Box(_, rect) => {

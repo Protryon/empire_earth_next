@@ -893,7 +893,7 @@ mod tests {
                             mParam5: 0.25,
                             ..Default::default()
                         },
-                        object: 0,
+                        object: None,
                         linked: [0; 3],
                     }),
                 ]);

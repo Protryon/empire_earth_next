@@ -2775,7 +2775,7 @@ impl BuildOrder {
                         return Some(Repair { worker, target, finished: None });
                     }
                 }
-                let finished = super::goals::QueuePass::begin_finished(queue.world, UnitHandle::opt_u64(worker));
+                let finished = super::goals::QueuePass::begin_finished(queue.world, worker);
                 Some(Repair { worker, target, finished: Some(finished) })
             }
             BuildAction::Prioritize => {
@@ -2811,7 +2811,7 @@ impl BuildOrder {
                 action = BuildAction::AfterDelivery;
                 continue;
             };
-            pass.resume(h.world_owner(), UnitHandle::opt_u64(worker), callback, sim_world);
+            pass.resume(h.world_owner(), worker, callback, sim_world);
             interrupt_worker(h, worker, sim_world);
             action = BuildAction::Prioritize;
         }

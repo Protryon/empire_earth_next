@@ -174,7 +174,7 @@ mod live {
                     Self::Apply(pass, cursor) => {
                         loop {
                             if let Some((target, graphic)) = cursor.as_mut().and_then(|c| c.advance(world)) {
-                                world.emit_effect(host_fwd::unit_request(target, graphic.raw() as u64, false));
+                                world.emit_effect(host_fwd::unit_request(target, Some(graphic), false));
                                 return Some(Callback::Publish);
                             }
                             let Some(unit) = pass.next(world) else { break };
@@ -261,7 +261,7 @@ mod tests {
 
     #[test]
     fn healing_yields_for_selection_then_rechecks_the_effects_and_health() {
-        use crate::ids::{PlayerId, TileNodeHandle};
+        use crate::ids::{PlayerId, UnitId};
         use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields};
         use crate::world::heads::AreaEffectHead;
 
@@ -275,7 +275,7 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mStats = Some(world.register_upgrade(stats));
         unit.unit.mHitPoints = 10;
-        unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+        unit.rts.mTileNode = Some(UnitId::from_parts(1, u32::MAX));
         unit.rts.mPlayer = Some(slot);
         let (id, handle) = world.units_mut().insert_unit(unit, false);
         let group = world.groups_mut().alloc(Default::default());

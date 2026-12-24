@@ -185,9 +185,7 @@ impl ImpactRequest {
             input.has_goal = i32::from(goal.is_some());
             input.goal_kind = i32::from(super::goal_obj::goal_kind_at_in(world, goal));
             input.shell_hole = i32::from(
-                actor
-                    .and_then(|u| world.class(u.unit.mUnitClass?))
-                    .is_some_and(|c| !c.links.mShellHoleEffect.is_null()),
+                actor.and_then(|u| world.class(u.unit.mUnitClass?)).is_some_and(|c| c.links.mShellHoleEffect.is_some()),
             );
         }
         let request = Self { class, unit, input, trace: FormulaTrace::for_session(&world.shared) };
@@ -331,7 +329,7 @@ impl<'a> ImpactSite<'a> {
     fn same_tile(&self, x: i32, y: i32) -> bool {
         let Some(map) = &self.map else { return false };
         // Two null tile pointers also compared equal in the off-map case.
-        self.unit.tile().map(|t| t.handle()) == map.tile(x.into(), y.into()).map(|t| t.handle())
+        self.unit.tile().map(|t| t.key()) == map.tile(x.into(), y.into()).map(|t| t.key())
     }
 }
 
