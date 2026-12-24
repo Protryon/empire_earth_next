@@ -1,7 +1,7 @@
 //! Drag state shared by the object editor, world picker and selection outline.
 //! Click and lasso actions are dispatched only after dropping the editor lock.
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
-use ee_render::gfx::select;
+use ee_render::view::select;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Button {

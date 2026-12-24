@@ -15,12 +15,12 @@
 
 use ee_base::math::types::GeVector;
 
-use crate::gfx::capture::{ground_circle, object_place, object_scale, sway_fraction, GroundHeights, SwayClock};
-use crate::gfx::effects::EeGfxColor;
-use crate::gfx::scene::{
+use crate::frame::capture::{ground_circle, object_place, object_scale, sway_fraction, GroundHeights, SwayClock};
+use crate::frame::scene::{
     daylight, letterbox, start_fade, start_letterbox, step, step_clocks, EeGfxDaylightTables, EeGfxSceneClocks,
     EeGfxSceneFade,
 };
+use crate::gfx::effects::EeGfxColor;
 
 const GOLDEN: &str = include_str!("golden_scene.txt");
 

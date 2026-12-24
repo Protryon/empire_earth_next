@@ -24,7 +24,7 @@ use ee_base::math::um::floor_unsigned;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::terrain::view::{edge_planes, GeTmRow};
 
-use crate::gfx::camera::*;
+use crate::view::camera_math::*;
 
 const GOLDEN: &str = include_str!("golden_camera.txt");
 
@@ -577,7 +577,7 @@ impl World {
             self.cam.zoom,
             self.g.free_camera,
             self.g.far_rear,
-            crate::gfx::camera::REAR_NORMAL,
+            crate::view::camera_math::REAR_NORMAL,
         );
         self.vp.set_front_clipping_distance(r.front);
         self.vp.set_rear_clipping_distance(r.rear);

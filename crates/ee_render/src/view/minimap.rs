@@ -13,7 +13,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DLine, GeRectangle, GeTransformation, G
 use ee_base::math::um::{lrintf, um_arctan2};
 use ee_sim::geom::viewport::GeViewport;
 
-use crate::gfx::pick::screen_ray;
+use crate::view::pick::screen_ray;
 
 /// `kMiniMapSize`, `kMiniMapLast`: the mini map's texture is 128 pixels square.
 pub(crate) const MINI_MAP_SIZE: f32 = 128.0;
