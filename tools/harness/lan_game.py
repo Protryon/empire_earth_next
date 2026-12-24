@@ -19,8 +19,8 @@ With --mods DIR both ends run with the mods in DIR (those with DefaultOn=1). --j
 host only: the run passes when the join is refused with a message. --host-only-mods is the same for cosmetic mods, with
 which the game must be joined and stay in step.
 With --leave-launch back|dissolve|close: the joiner stops answering before the launch, so the host waits for it, and
-the host leaves: the lobby by Back, the game by Dissolve Game, or the program by its window's close. The launch must be
-given up and must not go on past its 90 s; after Back the lobby is opened again and a random map is played.
+the host leaves: its game by Dissolve Game, then also the lobby by Back, or the program by its window's close. The launch
+must be given up and must not go on past its 90 s; after Back the lobby is opened again and a random map is played.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
 Both the summary and the resumed LAN lobby must draw before the run passes (the joiner back on the LAN page, out of
 the game).
@@ -996,11 +996,10 @@ def leave_launch(a, host, joiner, summary):
             if code:
                 raise RuntimeError(f'the game ended with exit code {code} after its window was closed')
             return
-        if a.leave_launch == 'dissolve':
-            host.iclick('ws_leave', 'Dissolve Game')
-            host.wait_net(lambda s: s['ingame'] == 0, 'the host out of its game', 30)
-        else:
-            host.iclick('ws_lan', 'the LAN tab')
+        # the room's tabs do nothing: its host leaves the lobby by dissolving the game first
+        host.iclick('ws_leave', 'Dissolve Game')
+        host.wait_net(lambda s: s['ingame'] == 0, 'the host out of its game', 30)
+        if a.leave_launch == 'back':
             host.iclick('lan_back', 'Back')
             host.wait(lambda s: s['form'] == MAIN, 'the main menu', 60)
             host.wait_lobby(lambda s: not s['open'], 'the lobby closed', 30)
