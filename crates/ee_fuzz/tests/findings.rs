@@ -5,7 +5,6 @@
 //!
 //! Each input runs in a child process (most of these end it), which may hold 1 GiB.
 
-use ee_data::known;
 use ee_fuzz::{find, known, runner};
 use std::process::Command;
 
