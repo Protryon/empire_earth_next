@@ -4,6 +4,7 @@
 
 use super::goals::QueueEntry;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::unit_ids::{AiKind, EEUnitCategory};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 use ee_data::unit_roles::{Role, Roles};
@@ -37,12 +38,6 @@ const ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
 const GOAL_LOCATION: i32 = 1;
 const GOAL_UNLOAD_TRANSPORT: i32 = 8;
 pub(super) const GOAL_GATHER: i32 = 6;
-#[cfg(test)]
-const CATEGORY_AIRPLANE: u32 = 3;
-#[cfg(test)]
-const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
-const CATEGORY_LAND_CITIZEN: u32 = 6;
-const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 #[cfg(test)]
@@ -52,9 +47,6 @@ const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as 
 const TERRAIN_SPACE: i32 = 12;
 const RESOURCE_WOOD: u32 = 3;
 const FAMILY_ANIMAL: u32 = 0x11;
-/// `kAIKindAircraftCarrier`, `kAIKindSpaceCarrier` (the class's `mAIKind`)
-const AG_AI_KIND_AIRCRAFT_CARRIER: u32 = 0xf;
-const AG_AI_KIND_SPACE_CARRIER: u32 = 0x27;
 
 /// LayOutFormation's constants (0x446ce8, 0x446cec, 0x446cf0)
 const FULL_SLOT_SIZE: f32 = 1.0;
@@ -87,10 +79,10 @@ pub struct EeUnitsAgUnit {
     pub is_built: u8,
     pub detached: u8,
     // the class's
-    pub category: u32,
+    pub category: EEUnitCategory,
     pub unit_type: u32,
     pub set_roles: Option<Roles>,
-    pub ai_kind: u32,
+    pub ai_kind: AiKind,
     pub family: u32,
     pub tile_size: i32,
     pub air_traffic_type: i32,
@@ -116,16 +108,17 @@ pub struct EeUnitsAgUnit {
 
 impl EeUnitsAgUnit {
     fn has_role(&self, role: Role) -> bool {
-        role.is_of(self.set_roles, self.unit_type as i32, self.category)
+        role.is_of(self.set_roles, self.unit_type as i32, self.category as u32)
     }
     fn flies(&self) -> bool {
         self.has_role(Role::Airplane)
     }
     fn citizen(&self) -> bool {
-        self.category == CATEGORY_LAND_CITIZEN || self.category == CATEGORY_NAVAL_CITIZEN
+        self.category == EEUnitCategory::kUnitCategoryLandCitizen
+            || self.category == EEUnitCategory::kUnitCategoryNavalCitizen
     }
     fn carrier(&self) -> bool {
-        self.ai_kind == AG_AI_KIND_AIRCRAFT_CARRIER || self.ai_kind == AG_AI_KIND_SPACE_CARRIER
+        matches!(self.ai_kind, AiKind::AIRCRAFT_CARRIER | AiKind::SPACE_CARRIER)
     }
     /// `mVelocity == 0 || mTile->GetHeight() == location z`
     fn landed(&self) -> bool {

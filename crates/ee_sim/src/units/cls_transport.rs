@@ -19,7 +19,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitHandle};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::EeUnitsUuUnit;
@@ -30,11 +30,6 @@ use ee_base::math::um::{floor, floor_unsigned};
 /// The categories, unit types, terrains, movement bits and continent categories the bodies test (the C++ enums).
 /// cbindgen:ignore
 pub mod k {
-    pub const TR_CATEGORY_LAND_TRANSPORT: u32 = 0x10;
-    pub const TR_CATEGORY_HELICOPTER_TRANSPORT: u32 = 0x11;
-    pub const TR_CATEGORY_NAVAL_TRANSPORT: u32 = 0x12;
-    pub const TR_CATEGORY_FORTRESS: u32 = 0x1d;
-    pub const TR_CATEGORY_SPACE_TRANSPORT: u32 = 0x21;
     pub const TR_TYPE_SIEGE_TOWER: u32 = ee_data::known::unit::SIEGE04_TOWER as u32;
     pub const TR_TYPE_HEAVY_SIEGE_TOWER: u32 = ee_data::known::unit::SIEGE06_HEAVY_TOWER as u32;
     pub const TR_TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
@@ -140,8 +135,8 @@ impl Cls {
     fn f(&self) -> &EeUnitsUnitClassFields {
         &self.0
     }
-    pub fn category(&self) -> u32 {
-        self.f().mCategory as u32
+    pub fn category(&self) -> EEUnitCategory {
+        self.f().mCategory
     }
     pub fn unit_type(&self) -> u32 {
         self.f().mUnitType as u32
@@ -308,7 +303,7 @@ pub fn meeting_tiles<H: TransportMap + ?Sized>(
         return;
     }
     let kind = Un(h.unit(transport)).class().category();
-    if kind == TR_CATEGORY_NAVAL_TRANSPORT || kind == TR_CATEGORY_SPACE_TRANSPORT {
+    if kind == EEUnitCategory::kUnitCategoryNavalTransport || kind == EEUnitCategory::kUnitCategorySpaceTransport {
         *io_unit = *io_transport;
     } else {
         *io_unit = Un(h.unit(unit)).tile();
@@ -320,11 +315,11 @@ fn transport_can_carry<H: TransportMap + ?Sized>(h: &mut H, cls: Cls, cargo: Opt
     let c = Un(h.unit(cargo)).class();
     let f = c.f();
     match cls.category() {
-        TR_CATEGORY_LAND_TRANSPORT => c.flag(&f.mCanEnterLandTransports),
-        TR_CATEGORY_HELICOPTER_TRANSPORT => c.flag(&f.mCanEnterAirTransports),
-        TR_CATEGORY_NAVAL_TRANSPORT => c.flag(&f.mCanEnterSeaTransports),
-        TR_CATEGORY_SPACE_TRANSPORT => c.flag(&f.mCanEnterSpaceTransports),
-        TR_CATEGORY_FORTRESS => c.flag(&f.mCanEnterFortresses),
+        EEUnitCategory::kUnitCategoryLandTransport => c.flag(&f.mCanEnterLandTransports),
+        EEUnitCategory::kUnitCategoryHelicopterTransport => c.flag(&f.mCanEnterAirTransports),
+        EEUnitCategory::kUnitCategoryNavalTransport => c.flag(&f.mCanEnterSeaTransports),
+        EEUnitCategory::kUnitCategorySpaceTransport => c.flag(&f.mCanEnterSpaceTransports),
+        EEUnitCategory::kUnitCategoryFortress => c.flag(&f.mCanEnterFortresses),
         _ => false,
     }
 }
@@ -580,7 +575,8 @@ impl Trial {
             let from = map.continent_id(unload[0], unload[1]);
             let to = map.continent_id(destination[0], destination[1]);
             if from == to {
-                let at = if (cls.category() == TR_CATEGORY_LAND_TRANSPORT || cls.category() == TR_CATEGORY_FORTRESS)
+                let at = if (cls.category() == EEUnitCategory::kUnitCategoryLandTransport
+                    || cls.category() == EEUnitCategory::kUnitCategoryFortress)
                     && transport.is_some()
                 {
                     Un(map.unit(transport)).tile()
@@ -668,9 +664,9 @@ fn unload_tile_open<H: TransportMap + ?Sized>(
     let category = t.class().category();
     if restrict {
         let terrain = h.tile_terrain(tile);
-        if (category != TR_CATEGORY_NAVAL_TRANSPORT
+        if (category != EEUnitCategory::kUnitCategoryNavalTransport
             || (terrain != TR_TERRAIN_DEEP_WATER && terrain != TR_TERRAIN_SHALLOW_WATER))
-            && (category != TR_CATEGORY_SPACE_TRANSPORT || terrain != TR_TERRAIN_SPACE)
+            && (category != EEUnitCategory::kUnitCategorySpaceTransport || terrain != TR_TERRAIN_SPACE)
         {
             return false;
         }

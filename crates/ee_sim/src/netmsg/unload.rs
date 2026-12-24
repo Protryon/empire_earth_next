@@ -163,7 +163,7 @@ mod tests {
         world.set_player(owner, Box::new(Player::new()));
         let class = ClassId::new(1);
         let mut row = UnitClass::new();
-        row.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryFortress as u32;
+        row.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryFortress;
         world.unit_classes_mut().insert(class, row);
         let (transport, _) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);

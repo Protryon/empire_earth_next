@@ -2,6 +2,7 @@
 
 use super::unit_queries::DispatchClass;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::*;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -152,7 +153,7 @@ pub(super) const SURFACE_SHIPS: ClassKinds =
 /// Apply the ground rules to a resolved class. Both the renderer and simulation
 /// provide a terrain sampler, used only for submerged objects.
 pub fn project_ground(
-    category: u32,
+    category: EEUnitCategory,
     unit_type: u32,
     cruise: f32,
     p: &mut [f32; 3],

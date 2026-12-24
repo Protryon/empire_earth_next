@@ -9,6 +9,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
@@ -35,8 +36,6 @@ const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 const UNIT_TYPE_CAMERA_OBJECT: i64 = ee_data::known::unit::X_CAMERA_OBJECT as i64;
-const CATEGORY_NAVAL_BUILDING: i64 = 0x15;
-const CATEGORY_SPACE_BUILDING: i64 = 0x20;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
 /// the yaws of the four map quarters (kQuarterYaws; the exiting unit's by its base's facing)
@@ -61,7 +60,7 @@ pub struct Exit {
     id: u32,
     traffic: i32,
     facing: u32,
-    category: i64,
+    category: Option<EEUnitCategory>,
     unit_type: i64,
 }
 
@@ -445,7 +444,7 @@ impl Exit {
             id: u.complex.mExitingUnitID as u32,
             traffic: class.map_or(0, |c| c.fields.mAirTrafficType),
             facing: u.complex.mFacing as u32,
-            category: class.map_or(0, |c| i64::from(c.fields.mCategory)),
+            category: class.map(|c| c.fields.mCategory),
             unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
         }
     }
@@ -488,7 +487,10 @@ impl ReleaseOrders {
     }
 
     fn for_passenger(exit: Exit, p: Passenger, first: impl FnOnce(usize) -> Option<GoalId>) -> Self {
-        let carrier = matches!(exit.category, CATEGORY_NAVAL_BUILDING | CATEGORY_SPACE_BUILDING) && exit.traffic != 0;
+        let carrier = matches!(
+            exit.category,
+            Some(EEUnitCategory::kUnitCategoryNavalBuilding | EEUnitCategory::kUnitCategorySpaceBuilding)
+        ) && exit.traffic != 0;
         let queue = if carrier {
             1
         } else if exit.unit_type == UNIT_TYPE_NAVY_YARD {

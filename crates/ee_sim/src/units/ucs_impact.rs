@@ -3,6 +3,7 @@
 use crate::combat::captured::FormulaTrace;
 use crate::combat::impact::*;
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::rec;
 use crate::units::uc_body::PlacementHost;
 use ee_base::math::types::GeTransformation;
@@ -29,8 +30,8 @@ impl<'a> ImpactTarget<'a> {
     fn summary(&self) -> EeCombatImpactTarget {
         let origin = |handle| super::rec::unit_in(self.world, handle).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
         let class = super::rec::unit_and_class_in(self.world, self.target).and_then(|(_, class)| class);
-        let building = class
-            .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize) || c.fields.mIsWall);
+        let building =
+            class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory) || c.fields.mIsWall);
         EeCombatImpactTarget {
             building: i32::from(building),
             tile: origin(self.target),
@@ -176,7 +177,12 @@ impl ImpactRequest {
                 input = ImpactSite::for_order(world, unit).expect("a live unit").projectile();
                 input.kind = ImpactKind::ProjectileGround;
             }
-            input.bomb = i32::from(world.unit_classes().by_handle(class).is_some_and(|c| c.fields.mCategory == 11));
+            input.bomb = i32::from(
+                world
+                    .unit_classes()
+                    .by_handle(class)
+                    .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryBomb),
+            );
         } else {
             return None;
         }

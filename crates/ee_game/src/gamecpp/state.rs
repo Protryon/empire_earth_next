@@ -59,7 +59,7 @@ fn couldnt_open(err: P, file: P) {
 }
 
 fn res_string_verify(dst: P, id_line: (u32, u32)) {
-    if wstr::resource(dst, id_line.0) != 0 {
+    if !wstr::resource(dst, id_line.0) {
         ee_base::error::verify("Empire Earth.cpp", id_line.1, "GetString == keseOK");
     }
 }

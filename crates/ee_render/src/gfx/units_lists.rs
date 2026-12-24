@@ -78,7 +78,7 @@ fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a ListUnit) -> EeGfx
         sub_model_offset_scale: u.sub_model_offset_scale,
         fog_scale: u.fog_scale,
         inner_collision_sphere: unit.inner_collision_sphere,
-        category: u.category as i32,
+        category: u.category,
         command_type: u.command_type as i32,
         animation: u.animation as i32,
         current_frame: u.current_frame as u32,

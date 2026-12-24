@@ -32,7 +32,7 @@ fn definitions_after(serial: u32, name: &[u8], kind: u32, trigger: bool) -> Worl
     }
     script.actions.insert(kind as i32, action);
     let mut class = UnitClass::new();
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient;
     class.links.mAIScript = Some(script.install(&mut world, name));
     world.unit_classes_mut().insert(CLASS, class);
     world
@@ -150,7 +150,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
             let script = commands.install(world, b"linked");
             let class = world.class_mut(CLASS).unwrap();
             class.fields.mIsComplex = 1;
-            class.fields.mCategory = category as u32;
+            class.fields.mCategory = category;
             class.fields.mDomains = domain;
             class.links.mAIScript = Some(script);
             if let Some(model) = model {
@@ -169,7 +169,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
             cx.mAngularVelocity.yaw = 0.5;
         }
         if model.is_some() {
-            cx.mIsCitizen = category as u32 == kUnitCategoryNavalCitizen as u32;
+            cx.mIsCitizen = category == kUnitCategoryNavalCitizen;
             cx.mCollisionRadius = 0.25;
             cx.mAnimationTime = 875;
             cx.mUnitVariables = vec![0, 10, 2];
@@ -234,7 +234,7 @@ fn impacted_projectile_rebinds_its_unit_rotting_countdown() {
     use ee_sim::units::pm;
     fn projectile(mut world: World) -> World {
         let shot = world.class_mut(CLASS).unwrap();
-        shot.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile as u32;
+        shot.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
         shot.fields.mUnitType = 98;
         shot.fields.mIsComplex = 1;
         shot.fields.mIsProjectile = true;

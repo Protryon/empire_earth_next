@@ -27,6 +27,7 @@ use crate::ui_runtime::ui_objects::ManagerKey;
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind, SlotField};
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SoundObjectHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use ee_sim::tech::calamity_class::TargetKind;
+use ee_sim::unit_ids::UnitKinds;
 
 /// A borrow of the caller's bytes, including any embedded NULs.
 #[derive(Clone, Copy)]
@@ -174,6 +175,14 @@ impl ShimArg for PointerShape {}
 impl ShimRet for PointerShape {
     fn from_fake(v: i64) -> Self {
         Self::from_slot(v as u32).unwrap()
+    }
+}
+#[cfg(test)]
+impl ShimArg for UnitKinds {}
+#[cfg(test)]
+impl ShimRet for UnitKinds {
+    fn from_fake(v: i64) -> Self {
+        Self::from_bits(v as u32)
     }
 }
 #[cfg(test)]
@@ -441,6 +450,14 @@ rets!(u8, u32, i32, u64, i64, usize, isize, f32);
 impl ShimRet for Option<FormKey> {
     fn from_fake(v: i64) -> Self {
         FormKey::from_word(v as usize)
+    }
+}
+
+/// The fake's answer is the category's number.
+#[cfg(test)]
+impl ShimRet for ee_sim::unit_ids::EEUnitCategory {
+    fn from_fake(v: i64) -> Self {
+        Self::from_id(v as u32).unwrap_or_default()
     }
 }
 
@@ -1317,7 +1334,7 @@ shims! {
     @sim_world: &ee_sim::World; fn sbt_unit_cloaked(unit: UnitHandle) -> bool = ui14a_direct::sbt_unit_cloaked;
     @sim_world: &ee_sim::World; fn sbt_unit_is_priest(unit: UnitHandle) -> bool = ui14a_direct::sbt_unit_is_priest;
     @sim_world: &ee_sim::World; fn sbt_conversion_cost(unit: UnitHandle) -> i64 = ui15a_direct::sbt_conversion_cost;
-    @sim_world: &ee_sim::World; fn sbt_first_category(rec: &FormCallHead) -> i64 = ui14a_direct::sbt_first_category;
+    @sim_world: &ee_sim::World; fn sbt_first_category(rec: &FormCallHead) -> ee_sim::unit_ids::EEUnitCategory = ui14a_direct::sbt_first_category;
     @sim_world: &ee_sim::World; fn sbt_first_type(rec: &FormCallHead) -> i64 = ui14a_direct::sbt_first_type;
     @sim_world: &ee_sim::World; fn sbt_send_unload(rec: &FormCallHead) = ui14a_direct::sbt_send_unload;
     @sim_world: &ee_sim::World; fn sbt_game_resources() -> i64 = uit_direct::sbt_game_resources;
@@ -1725,9 +1742,9 @@ shims! {
     @sim_world: &ee_sim::World; fn cur_t_tile_x(ctx: &CursorRead) -> i32 = ui14a_direct::cur_t_tile_x;
     @sim_world: &ee_sim::World; fn cur_t_tile_y(ctx: &CursorRead) -> i32 = ui14a_direct::cur_t_tile_y;
     @sim_world: &ee_sim::World; fn cur_t_tile_height(ctx: &CursorRead) -> f32 = ui14a_direct::cur_t_tile_height;
-    @sim_world: &ee_sim::World; fn cur_can_gather(ctx: &CursorRead, flags: u32) -> bool = ui15a_direct::cur_can_gather;
+    @sim_world: &ee_sim::World; fn cur_can_gather(ctx: &CursorRead, kinds: UnitKinds) -> bool = ui15a_direct::cur_can_gather;
     @sim_world: &mut ee_sim::World; fn cur_convert(ctx: &CursorRead, index: u32) -> (bool, Option<bool>) = ui15a_direct::cur_convert;
-    @sim_world: &ee_sim::World; fn cur_flags(ctx: &CursorRead) -> i32 = uit_direct::cur_flags;
+    @sim_world: &ee_sim::World; fn cur_flags(ctx: &CursorRead) -> UnitKinds = uit_direct::cur_flags;
     fn cur_in_view() -> bool = obj_direct::cur_in_view;
     @sim_world: &mut ee_sim::World; fn cur_release(ctx: &CursorRead) = obj_direct::cur_release;
     @sim_world: &ee_sim::World; fn cur_seen(ctx: &CursorRead) -> bool = ui15a_direct::cur_seen;

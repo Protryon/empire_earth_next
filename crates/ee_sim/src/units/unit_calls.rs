@@ -22,7 +22,7 @@ pub(crate) fn unit_is_passable_by(
     let Some(class) = class else { return false };
     let class = &class.fields;
     !class.mBlocksTile
-        || (unit.unit.mHitPoints == 0 && class.mCategory != EEUnitCategory::kUnitCategoryResource as u32)
+        || (unit.unit.mHitPoints == 0 && class.mCategory != EEUnitCategory::kUnitCategoryResource)
         || (class.mResourceType == EEResourceType::kResourceWood as i32
             && crate::world::UnitView::from_world_handle(world, other)
                 .and_then(|o| o.stats())

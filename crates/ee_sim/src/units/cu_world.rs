@@ -11,7 +11,7 @@ use crate::astar::cm_query::PathRegion;
 use crate::ids::{GoalId, PlayerHandle, TownHandle, UnitHandle};
 use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
 use crate::tech::area_records::AreaLinks;
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_body::*;
 use crate::units::cu_life::*;
 use crate::units::cu_records::{Change, ClassField, Field, FinalRelease, FloatField, Link, LinkedUnit, Query};
@@ -19,10 +19,6 @@ use crate::units::rec::UnitRef;
 use crate::world::graphic_effects::GraphicEffectId;
 use std::ops::ControlFlow;
 
-/// `kUnitCategoryGate`, `kUnitCategoryProjectile`, `kUnitCategoryBomb`
-const CATEGORY_GATE: i64 = 0x19;
-const CATEGORY_PROJECTILE: i64 = 9;
-const CATEGORY_BOMB: i64 = 0xb;
 /// `kActionClosed`
 const ACTION_CLOSED: i64 = 15001;
 /// `kUnitTypeX04TrojanHorse`, the space types that keep their planet, `kUnitTypeSp15SpaceFighter`
@@ -339,14 +335,14 @@ pub(super) fn is_passable_by(
     if unit.unit.mHitPoints <= 0 {
         return true;
     }
-    if i64::from(class.fields.mCategory) != CATEGORY_GATE {
+    if class.fields.mCategory != EEUnitCategory::kUnitCategoryGate {
         return !class.fields.mBlocksTile || unit.complex.mIsFoundation;
     }
     let mut carrier = unit;
     while let Some(previous) = carrier.complex.mPreviousPart.and_then(|id| world.units().get(id)) {
         carrier = previous;
     }
-    if carrier.complex.mIsDisabled && !matches!(carrier.complex.mDisabledReason, 0x1a | 0x1c) {
+    if carrier.complex.mIsDisabled && !carrier.complex.is_in_a_spell() {
         return false;
     }
     let handle = unit.key();
@@ -492,8 +488,11 @@ fn ballistic(mut read: impl FnMut(Query) -> i64) -> bool {
     let projectile = read(Query::ProjectileClass) as u64;
     projectile != 0
         && matches!(
-            read(Query::SelectedClass(crate::ids::UnitClassHandle::from_u64(projectile), ClassField::Category)),
-            CATEGORY_PROJECTILE | CATEGORY_BOMB
+            EEUnitCategory::from_id(read(Query::SelectedClass(
+                crate::ids::UnitClassHandle::from_u64(projectile),
+                ClassField::Category
+            )) as u32),
+            Some(EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb)
         )
 }
 
@@ -521,7 +520,9 @@ impl TileReach {
         }
         let (x, y) = (x as i32, y as i32);
         let projectile = class.and_then(|c| world.class(c.links.mProjectileClass?));
-        if projectile.is_some_and(|c| matches!(i64::from(c.fields.mCategory), CATEGORY_PROJECTILE | CATEGORY_BOMB)) {
+        if projectile.is_some_and(|c| {
+            matches!(c.fields.mCategory, EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb)
+        }) {
             let point = world
                 .map()
                 .and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)))

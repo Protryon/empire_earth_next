@@ -5,6 +5,7 @@
 //! draw is the host's one `GetRandom(0.75f, 1.25f)`.
 
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::cls_condition::{Member, Owner};
 use ee_base::math::um::{floor, lrintf};
 
@@ -48,16 +49,13 @@ const GOAL_ATTACK_UNIT: u8 = 2;
 const GOAL_BUILD_REPAIR: u8 = 4;
 const GOAL_PATROL: u8 = 9;
 const GOAL_EXPLORE: u8 = 10;
-const CATEGORY_LAND_CITIZEN: u32 = 6;
-const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
-const CATEGORY_BUILDING_PRIEST: u32 = 0x1e;
 const ACTION_MOVE_TO_REPAIR_SITE: i32 = 8017;
 
 /// Current motion sampled after the wait draw, before any collision count reset.
 #[derive(Default, Clone, Copy)]
 pub struct Motion {
     pub melee: bool,
-    pub category: u32,
+    pub category: Option<EEUnitCategory>,
     pub velocity: f32,
     pub collisions: f32,
 }
@@ -189,7 +187,7 @@ trait TargetInput {
     fn current_goal(&mut self, unit: UnitHandle) -> Option<(u8, bool)>;
     fn is_land_building(&mut self, target: UnitHandle) -> bool;
     fn attack_of(&mut self, target: UnitHandle) -> f32;
-    fn category(&mut self, unit: UnitHandle) -> u32;
+    fn category(&mut self, unit: UnitHandle) -> Option<EEUnitCategory>;
     fn as_complex(&mut self, target: UnitHandle) -> Option<UnitHandle>;
 
     fn allocate_attack(&mut self, unit: UnitHandle, target: UnitHandle) -> GoalId;
@@ -200,7 +198,7 @@ trait TargetInput {
         {
             return TargetDecision::Ignore;
         }
-        if self.category(unit) == CATEGORY_BUILDING_PRIEST {
+        if self.category(unit) == Some(EEUnitCategory::kUnitCategoryBuildingPriest) {
             if let Some(other) = self.as_complex(target) {
                 return TargetDecision::Convert(other);
             }
@@ -223,14 +221,14 @@ impl TargetInput for crate::World {
     fn is_land_building(&mut self, target: UnitHandle) -> bool {
         crate::units::rec::unit_and_class_in(self, target)
             .and_then(|(_, c)| c)
-            .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
+            .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory))
     }
     fn attack_of(&mut self, target: UnitHandle) -> f32 {
         use crate::units::cu_records::RecordQuery;
         crate::units::cu_records::FloatField::Attack.resolve(self, Some(target))
     }
-    fn category(&mut self, unit: UnitHandle) -> u32 {
-        crate::units::rec::unit_and_class_in(self, unit).and_then(|(_, c)| c).map_or(0, |c| c.fields.mCategory)
+    fn category(&mut self, unit: UnitHandle) -> Option<EEUnitCategory> {
+        crate::units::rec::unit_and_class_in(self, unit).and_then(|(_, c)| c).map(|c| c.fields.mCategory)
     }
     fn as_complex(&mut self, target: UnitHandle) -> Option<UnitHandle> {
         super::rec::unit_in(self, target)
@@ -370,7 +368,7 @@ impl super::step::UnitStep<'_> {
         let cls = u.unit.mUnitClass.and_then(|id| self.world.class(id));
         let motion = Motion {
             melee: cls.is_some_and(|c| c.fields.mIsMelee),
-            category: cls.map_or(0, |c| c.fields.mCategory),
+            category: cls.map(|c| c.fields.mCategory),
             velocity: u.complex.mVelocity,
             collisions: u.complex.mCollisionResolutionCount,
         };
@@ -395,8 +393,10 @@ impl Motion {
         let mut wait = lrintf(random * scale as f32) as u32;
         if self.melee && self.velocity > 0.0 && kind == GOAL_ATTACK_UNIT {
             wait = lrintf(wait as f32 * SHORT_WAIT) as u32;
-        } else if matches!(self.category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
-            && self.velocity > 0.0
+        } else if matches!(
+            self.category,
+            Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+        ) && self.velocity > 0.0
             && kind == GOAL_BUILD_REPAIR
         {
             wait = lrintf(wait as f32 * LONG_WAIT) as u32;

@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use std::collections::VecDeque;
 #[derive(Default)]
 struct Mock {
@@ -407,7 +408,7 @@ fn target_search_uses_the_live_unit_and_class_in_the_supplied_world() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(4);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = 2;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
     class.fields.mUnitType = 1;
     world.unit_classes_mut().insert(id, class);
     let mut unit = Box::new(crate::world::Unit::new(true));

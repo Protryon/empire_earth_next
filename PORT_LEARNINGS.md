@@ -49061,6 +49061,16 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **An order's sender is not always the one who wants it.** Before a check reads the sender, list every place that sends
   the message, the simulation's outputs as well as the interface (`Output::ProposeReplant` is the only one that does).
 
+## A deleted constant left its `#[cfg(test)]` on the next item (2026-12-24)
+
+- **Seen:** a script removed copied constants. In eight files the attribute above one of them stayed and moved to the
+  next constant or function. Where it was `#[cfg(test)]`, the build failed; `#[cfg(not(test))]` on a test module would
+  have removed the tests without a word.
+- **Fix:** put the attributes back by hand. A search of `git diff -U3` for an attribute followed by a removed line finds
+  them.
+- **When a script deletes or inserts an item,** treat the attributes and the doc comment above it as part of it, and
+  compare the number of tests before and after.
+
 ## Rewriting 700 calls by the compiler's messages: what looked done and was not (2026-12-24)
 
 - **Seen:** `Units::insert` gave a number, and `insert_unit` beside it the handle. One function was left, and a script
@@ -49072,3 +49082,25 @@ first, its stack walk can fault again before ASan can resolve the original acces
   when the crates below it compile.
 - **How to see that no test was weakened:** compare the number literals, the `assert`s and the `#[test]` lines of each
   changed hunk before and after. Here eight hunks differed, each a 0 for "no unit" that is `None` now.
+
+## The mouse stood still in live runs: the test driver held the World over a file (2026-12-23)
+
+- **Seen:** under Xvfb the drawn pointer sometimes stopped for 0.3 to 0.7 s, in bursts, also in the main menu.
+- **Why:** the fixture's poll thread wrote and renamed `ui-state.txt` while it had the World. The UI thread takes the World
+  before every input event. On a busy disk a rename takes that long. A stack of all threads during a stall showed it.
+- **Fix:** the poll reads its command before it takes the World, and writes the state after. A player's game has no
+  such thread.
+- **Not every late event is a stall.** The time of a line in `game.log` is the time of a disk write, too. Judge by the
+  picture, and take the threads' stacks during a stall before naming a lock (`tools/harness/mouse_stalls.py`).
+
+## Two network tests that compiled and had never run since (2026-12-24)
+
+- **Seen:** the network messages became values, where a number 0 had been "no message". Every crate compiled and the number
+  of tests was the same. The first real run, a day later, failed two tests of `ee_net` and two of the editor.
+- **Why:** the conversion of the tests made real messages of the zeros. The queues' replay passed one where the original
+  passed NULL, and a test server's keep-alives (all 0) woke the joining client before each new try. The editor's tests
+  read a log by position, behind the entry of a lock that was gone.
+- **Fix:** 0 is no message in both tests again, and the log is read from its new first entry. The game's code was right.
+- **A count of tests says nothing about their result.** Run the tests of every crate a slice changes, with their results
+  in the report, before the next slice builds on it.
+- **When a type loses its "none",** look for every 0 in the tests' own hosts and records, not only in the code.

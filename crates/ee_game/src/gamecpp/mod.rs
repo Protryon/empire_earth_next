@@ -242,7 +242,7 @@ pub(crate) fn message_show(title: &std::ffi::CStr, text: &std::ffi::CStr, flags:
 }
 pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(not(test))]
-    let _ = crate::rts::graphics::request_pause(!resume);
+    crate::rts::graphics::request_pause(!resume);
     #[cfg(test)]
     let _ = resume;
 }
@@ -398,13 +398,11 @@ pub(crate) fn comm_delete(detach: bool) {
 }
 
 /// Deletes the graphics object.
-pub(crate) fn gfx_delete(sim_world: &mut ee_sim::World) {
+pub(crate) fn gfx_delete(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
-    {
-        if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
-            crate::rts::graphics::destruct_direct(graphics, sim_world);
-        }
-    }
+    crate::rts::graphics::destruct_direct(owner, sim_world);
+    #[cfg(test)]
+    let _ = (owner, sim_world);
 }
 
 /// Computes sound attenuation/pan/pitch at `at` for `volume`.

@@ -29,8 +29,8 @@ pub fn saved_games_wanted(name: &[u8]) -> bool {
 }
 
 /// The one-line verdict after "Beginning conversion of file ...".
-pub fn saved_games_verdict(status: i64) -> &'static str {
-    if status == 0 {
+pub fn saved_games_verdict(converted: bool) -> &'static str {
+    if converted {
         "success!\n"
     } else {
         "failed!\n"
@@ -56,17 +56,14 @@ fn convert(
     file: &[u8],
     new_file: &[u8],
     world: &mut ReleasedWorld<'_>,
-) -> i64 {
+) -> ee_base::fs::Result<()> {
     // EELoadSavedGameFile(file, true, false, directory, 0)
-    let result = super::persist_save::reload_from_directory(file, false, directory, world, owner) as i64;
-    if result != 0 {
-        return result;
-    }
+    super::persist_save::reload_from_directory(file, false, directory, world, owner)?;
     world.command(|sim_world| {
         super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera).set_changed();
         super::camera_host::update(owner, session, 1., sim_world);
         // SaveGame(new_file, TMGetTime(), directory)
-        super::persist_save::save_game(owner, new_file, current_time() as u32, directory, sim_world) as i64
+        super::persist_save::save_game(owner, new_file, current_time() as u32, directory, sim_world)
     })
 }
 
@@ -104,9 +101,9 @@ fn folder(
         puts(log, &line);
         let mut updated = b"UPDATED ".to_vec();
         updated.extend_from_slice(&name);
-        let status = convert(owner, session, directory, &name, &updated, world);
-        puts(log, saved_games_verdict(status).as_bytes());
-        if status == 0 {
+        let converted = convert(owner, session, directory, &name, &updated, world).is_ok();
+        puts(log, saved_games_verdict(converted).as_bytes());
+        if converted {
             let mut original = TempSpec::startup();
             original.0.directory.append_bytes(directory);
             original.0.file.assign_bytes(&name);
@@ -157,8 +154,8 @@ mod tests {
         assert!(saved_games_wanted(b"my game.ees"));
         assert!(saved_games_wanted(b"x UPDATED y.ees"));
         assert!(!saved_games_wanted(b"UPDATED my game.ees"));
-        assert_eq!(saved_games_verdict(0), "success!\n");
-        assert_eq!(saved_games_verdict(-3), "failed!\n");
+        assert_eq!(saved_games_verdict(true), "success!\n");
+        assert_eq!(saved_games_verdict(false), "failed!\n");
     }
 
     #[test]

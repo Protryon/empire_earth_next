@@ -166,10 +166,10 @@ pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> 
         ScenarioRead::ClassExists(a) => Some(class(a, |_| 1).unwrap_or_default()),
         ScenarioRead::ClassTileSize(a) => Some(class(a, |k| i64::from(k.mTileSize)).unwrap_or_default()),
         ScenarioRead::ClassSelectable(a) => Some(class(a, |k| i64::from(k.mIsScenarioSelectable)).unwrap_or_default()),
-        ScenarioRead::ClassCategory(a) => class(a, |k| i64::from(k.mCategory)),
+        ScenarioRead::ClassCategory(a) => class(a, |k| k.mCategory as i64),
         ScenarioRead::ClassEpoch(a) => class(a, |k| i64::from(k.mEpoch)),
         ScenarioRead::ClassFamily(a) => class(a, |k| i64::from(k.mFamily)),
-        ScenarioRead::ClassAiKind(a) => class(a, |k| i64::from(k.mAIKind)),
+        ScenarioRead::ClassAiKind(a) => class(a, |k| k.mAIKind.number().into()),
         ScenarioRead::ClassType(a) => class(a, |k| i64::from(k.mUnitType as i32)),
         ScenarioRead::CategoryInSet(category, set) => {
             Some(i64::from(contains_in(world, set as u32 as usize, category as u32)))

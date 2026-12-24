@@ -12,6 +12,7 @@ use crate::renderer::scene_state::ShadingSource;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
+use ee_sim::unit_ids::EEUnitCategory;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
@@ -25,8 +26,6 @@ use crate::renderer::built_models::ModelCounts;
 const SHADOW_HEIGHT: f32 = 0.01;
 /// `kShadowFade`: a unit's shadow shrinks by this per unit of height (.rdata 0x4413e8).
 const SHADOW_FADE: f32 = 0.1;
-/// `kUnitCategorySubmergedNaval`: casts no shadow.
-const CATEGORY_SUBMERGED_NAVAL: i32 = 0xa;
 
 /// One placed object's shadow (`EERenderLists::mShadows2`: its texture key and `EERenderShadow`).
 #[derive(Clone, Copy, Debug)]
@@ -51,7 +50,7 @@ pub struct EeGfxUnitShadow {
     /// `mSource->mShadowTexture`
     pub texture: EeGfxTexture,
     /// `mCategory`
-    pub category: i32,
+    pub category: EEUnitCategory,
     /// `mShadowScale` (drawn when positive)
     pub shadow_scale: f32,
     /// `mGroundZ`
@@ -167,7 +166,7 @@ pub fn draw_unit_shadows(
     let mut t = GeTransformation::IDENTITY;
     for u in units {
         let casts = u.shadow_scale > 0.0;
-        if u.category == CATEGORY_SUBMERGED_NAVAL || !casts {
+        if u.category == EEUnitCategory::kUnitCategorySubmergedNaval || !casts {
             continue;
         }
         let m = &u.transformation.m;
@@ -223,7 +222,7 @@ mod tests {
             transformation: t,
             model: EeGfxModel::NULL,
             texture: EeGfxTexture::NONE,
-            category: 1,
+            category: EEUnitCategory::kUnitCategoryResource,
             shadow_scale: 0.5,
             ground_z: ground,
             scale: 2.0,
@@ -266,7 +265,7 @@ mod tests {
     fn submerged_units_and_units_over_space_cast_none() {
         let mut x = LogRaster::default();
         let mut sub = unit(0.0, 0.0);
-        sub.category = CATEGORY_SUBMERGED_NAVAL;
+        sub.category = EEUnitCategory::kUnitCategorySubmergedNaval;
         x.drawn(true, |l| {
             draw_unit_shadows(l, EeGfxModel::NULL, &[sub, unit(0.0, 0.0)], |_| true);
             0

@@ -2,7 +2,7 @@
 //! properties and stable identities cross the checkpoint boundary.
 use ee_sim::ids::PlayerHandle;
 use ee_sim::ids::UnitHandle;
-use ee_sim::unit_ids::Domains;
+use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, StatsHandle, UnitId},
     units::{
@@ -335,7 +335,7 @@ fn restore_keeps_chain_tile_and_region_order_with_new_handles() {
 fn building_regions_cover_the_class_square_across_terrain_holes() {
     fn building(world: &mut World, width: i32) {
         let class = world.unit_classes_mut().get_mut(ClassId::new(5)).unwrap();
-        class.fields.mCategory = 2;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
         class.fields.mTileSize = width;
     }
 
@@ -629,7 +629,7 @@ fn resource_footprint_rebinds_tile_only_occupants_without_fabricating_regions() 
     fn setup(reverse: bool, size: i32) -> (World, [UnitId; 2]) {
         let (mut world, keys) = roster(reverse, false);
         let class = world.unit_classes_mut().get_mut(ClassId::new(5)).unwrap();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryResource as u32;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryResource;
         class.fields.mTileSize = size;
         let mut map = Box::new(ee_sim::world::Map::new(1.));
         map.rts.mSize = 4;
@@ -981,7 +981,7 @@ fn projectile_launches_rejoin_the_firing_unit_and_validate_the_original_class() 
     const LAUNCHER: ClassId = ClassId::new(6);
     fn definitions(world: &mut World) {
         let mut shot = UnitClass::new();
-        shot.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile as u32;
+        shot.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
         shot.fields.mIsComplex = 1;
         shot.fields.mIsProjectile = true;
         shot.fields.mAcceleration = 4.5;
@@ -1124,11 +1124,11 @@ fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holder
     const PLANE: ClassId = ClassId::new(6);
     fn setup(w: &mut World, used: i32) -> ee_sim::ids::AtcId {
         let base = &mut w.class_mut(BASE).unwrap().fields;
-        base.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
+        base.mCategory = EEUnitCategory::kUnitCategoryBuilding;
         base.mAirTrafficType = 1;
         base.mTransportCapacity = 5;
         let mut plane = UnitClass::new();
-        plane.fields.mCategory = EEUnitCategory::kUnitCategoryAirplane as u32;
+        plane.fields.mCategory = EEUnitCategory::kUnitCategoryAirplane;
         plane.fields.mIsComplex = 1;
         plane.fields.mUnitType = 92;
         plane.fields.mDomains = Domains::AIR;
@@ -1243,7 +1243,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
             (SHOT, EEUnitCategory::kUnitCategoryProjectile, true),
         ] {
             let mut class = UnitClass::new();
-            class.fields.mCategory = category as u32;
+            class.fields.mCategory = category;
             class.fields.mUnitType = id.raw() as u32;
             class.fields.mIsComplex = i32::from(complex);
             if complex {

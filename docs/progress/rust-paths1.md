@@ -95,6 +95,8 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 20. The numbered constants of `ee_game`'s `commands/` and `gamecpp/` are enums or the originals they copied: [typed-operations.md](typed-operations.md), twenty-first round.
 
+21. The save path of `ee_game` answers with `ee_base::fs::Result`, not a number: `PF_OK`, `PF_FAILED`, `PF_BEYOND_END`, `PS_NOT_LOADED`, `PP_NOT_LOADED` and the wrapper `Pf` are gone, and a save function takes the open `GameFile`. Where `ee_sim` still speaks in numbers, `Error::check` and `Error::code` translate, unknown numbers included.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.

@@ -767,7 +767,7 @@ fn register_citizen(store: &WorldStore) -> u64 {
         world.tech_mut().index_database_node(epoch, 0, citizen);
         let class = ClassId::new(17);
         let mut row = UnitClass::new();
-        row.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandCitizen as u32;
+        row.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandCitizen;
         row.fields.mUnitType = 17;
         world.unit_classes_mut().insert(class, row);
         let mut unit = Box::new(Unit::new(true));
@@ -1031,7 +1031,7 @@ fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
             }
             let class = world.units().get_by_handle(handle).unwrap().unit.mUnitClass.unwrap();
             let fields = &mut world.unit_classes_mut().get_mut(class).unwrap().fields;
-            fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryNaval as u32;
+            fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryNaval;
             fields.mDomains = Domains::SEA;
             fields.mTerrainTypes[0] = false;
             fields.mTerrainTypes[1] = true;

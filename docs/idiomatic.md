@@ -288,7 +288,7 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   is also `u32::MAX`). The server's out-of-sync sample (`server_direct.rs`) is left for the
   net owner. `uit_globals::conductor()` still answers the `gConductor` mixer as a `usize`.
 - Done: the [network](../crates/ee_net/src/net/ffi.rs) hosts are typed, one method per
-  operation. The messages' counts and sizes are asked of `QueueServices`. The
+  operation. A message is any type its host names (`QHost::Msg`), held by cloning it. The
   client's host is [`ClientServices`](../crates/ee_net/src/net/ffi_client.rs), the server's
   and its message manager's [`ServerServices`](../crates/ee_net/src/net/ffi_server.rs). The
   server answers the manager's calls on its own fields itself (`Back` implements

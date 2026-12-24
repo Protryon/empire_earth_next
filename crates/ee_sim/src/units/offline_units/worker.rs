@@ -5,7 +5,7 @@ use crate::unit_ids::Domains;
 use crate::{
     ids::ActionHandle,
     unit_ids::{EEUnitActionID, EEUnitCategory},
-    units::{hidden::EE_UNITS_HIDDEN_MOVED, pm, script},
+    units::{hidden::HiddenFlags, pm, script},
     world::{
         unit_fields::{EeUnitsComplexUnitFields as Fields, EeUnitsIgnoredTarget, EeUnitsTilePoint},
         Unit, UnitClass,
@@ -17,18 +17,6 @@ use ee_base::{
     math::types::{Ge3DPoint, GeOrientation, U2DPointFloat},
 };
 use ee_data::value_codecs::{orientation_load, orientation_save, point_3d_load, point_3d_save};
-
-const TRANSPORT: u32 = EEUnitCategory::kUnitCategoryLandTransport as u32;
-const AMBIENT: u32 = EEUnitCategory::kUnitCategoryAmbient as u32;
-const PROJECTILE: u32 = EEUnitCategory::kUnitCategoryProjectile as u32;
-const BUILDING: u32 = EEUnitCategory::kUnitCategoryBuilding as u32;
-const GATE: u32 = EEUnitCategory::kUnitCategoryGate as u32;
-const AIR_ANIMAL: u32 = EEUnitCategory::kUnitCategoryAirAnimal as u32;
-const PRIEST: u32 = EEUnitCategory::kUnitCategoryLandPriest as u32;
-const FISHER: u32 = EEUnitCategory::kUnitCategoryNavalCitizen as u32;
-const SHIP: u32 = EEUnitCategory::kUnitCategoryNaval as u32;
-const LAND: u32 = EEUnitCategory::kUnitCategoryLand as u32;
-const CITIZEN: u32 = EEUnitCategory::kUnitCategoryLandCitizen as u32;
 
 // The low two bits store the original variable count. Older workers only
 // used the high bit for their ship data.
@@ -118,14 +106,15 @@ impl Contact {
 // Units created by a scenario have motion fields before starting a
 // movement command. A newly allocated path point may also lack a command.
 fn unscripted(class: &UnitClass) -> bool {
-    class.fields.mUnitType == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 || class.fields.mCategory == LAND
+    class.fields.mUnitType == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
+        || class.fields.mCategory == EEUnitCategory::kUnitCategoryLand
 }
 
 fn supports(class: &UnitClass) -> bool {
     // Native patrol points have complex state and a registered idle command
     // even though the database row is ambient and has no physics model.
     if class.fields.mUnitType == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
-        return class.fields.mCategory == AMBIENT
+        return class.fields.mCategory == EEUnitCategory::kUnitCategoryAmbient
             && class.fields.mIsComplex == 0
             && class.links.mPhysicsModel.is_none();
     }
@@ -134,10 +123,17 @@ fn supports(class: &UnitClass) -> bool {
     }
     let physics = class.links.mPhysicsModel;
     match class.fields.mCategory {
-        PROJECTILE => physics == Some(pm::Kind::Projectile),
-        BUILDING | GATE => physics == Some(pm::Kind::Building),
-        SHIP | FISHER => class.fields.mDomains == Domains::SEA && physics == Some(pm::Kind::Naval),
-        CITIZEN | TRANSPORT | LAND | PRIEST => {
+        EEUnitCategory::kUnitCategoryProjectile => physics == Some(pm::Kind::Projectile),
+        EEUnitCategory::kUnitCategoryBuilding | EEUnitCategory::kUnitCategoryGate => {
+            physics == Some(pm::Kind::Building)
+        }
+        EEUnitCategory::kUnitCategoryNaval | EEUnitCategory::kUnitCategoryNavalCitizen => {
+            class.fields.mDomains == Domains::SEA && physics == Some(pm::Kind::Naval)
+        }
+        EEUnitCategory::kUnitCategoryLandCitizen
+        | EEUnitCategory::kUnitCategoryLandTransport
+        | EEUnitCategory::kUnitCategoryLand
+        | EEUnitCategory::kUnitCategoryLandPriest => {
             class.fields.mDomains.has(Domains::LAND) && physics == Some(pm::Kind::Land)
         }
         _ => super::flight::supports(class),
@@ -149,11 +145,11 @@ impl Worker {
         self.ship.as_ref().map(|s| s.bob_phase)
     }
 
-    pub(super) fn hidden_flags(&self) -> u8 {
+    pub(super) fn hidden_flags(&self) -> HiddenFlags {
         if self.moved {
-            EE_UNITS_HIDDEN_MOVED
+            HiddenFlags::MOVED
         } else {
-            0
+            HiddenFlags::default()
         }
     }
 
@@ -211,7 +207,7 @@ impl Worker {
             citizen: cx.mIsCitizen,
             heal_cleared: cx.mHealEffect.mValue == u32::MAX,
             conversion_cleared: cx.mConversionEffect.mValue == u32::MAX,
-            moved: u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed) & EE_UNITS_HIDDEN_MOVED != 0,
+            moved: u.hidden_flags.get().moved(),
             path_requests: cx.mNumPathRequests,
             ai_state: cx.mAIState,
             variables: cx.mUnitVariables.clone(),
@@ -223,7 +219,10 @@ impl Worker {
             angles: cx.mTurretAngles.clone(),
             ship: None,
         };
-        let ship = matches!(class.fields.mCategory, SHIP | FISHER);
+        let ship = matches!(
+            class.fields.mCategory,
+            EEUnitCategory::kUnitCategoryNaval | EEUnitCategory::kUnitCategoryNavalCitizen
+        );
         // An untouched ship already fits the legacy idle row.
         if value == Self::default()
             && (!ship || (cx.mWaterState == 0 && cx.mF220.to_bits() == 0 && cx.mExitingUnitID != -1))
@@ -240,20 +239,22 @@ impl Worker {
         Ok(Some(Box::new(value)))
     }
 
-    pub(super) fn accepts_class(&self, unit_type: u32, category: u32) -> bool {
-        if self.ship.is_some() != matches!(category, SHIP | FISHER) {
+    pub(super) fn accepts_class(&self, unit_type: u32, category: EEUnitCategory) -> bool {
+        if self.ship.is_some()
+            != matches!(category, EEUnitCategory::kUnitCategoryNaval | EEUnitCategory::kUnitCategoryNavalCitizen)
+        {
             return false;
         }
         if unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
             return self.ship.is_none()
                 && !self.citizen
-                && self
-                    .command
-                    .is_none_or(|(action, _)| category == AMBIENT && action == EEUnitActionID::kActionIdle as u32);
+                && self.command.is_none_or(|(action, _)| {
+                    category == EEUnitCategory::kUnitCategoryAmbient && action == EEUnitActionID::kActionIdle as u32
+                });
         }
         use EEUnitActionID::*;
         match category {
-            CITIZEN => self.command.is_none_or(|(kind, _)| {
+            EEUnitCategory::kUnitCategoryLandCitizen => self.command.is_none_or(|(kind, _)| {
                 ![
                     kActionUnloadTransport,
                     kActionDead,
@@ -271,13 +272,13 @@ impl Worker {
             }),
             // An impacted projectile can outlive its flight for the class's
             // UnitRotting countdown. Its motion record still belongs to the projectile.
-            PROJECTILE => {
+            EEUnitCategory::kUnitCategoryProjectile => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
                         [kActionAdvance, kActionUnitRotting, kActionDead].map(|id| id as u32).contains(&kind)
                     })
             }
-            FISHER => self.command.is_none_or(|(kind, _)| {
+            EEUnitCategory::kUnitCategoryNavalCitizen => self.command.is_none_or(|(kind, _)| {
                 [
                     kActionIdle,
                     kActionAdvance,
@@ -290,8 +291,10 @@ impl Worker {
                 .contains(&kind)
                     || Self::gather_action(kind)
             }),
-            BUILDING | PRIEST => !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionIdle as u32),
-            GATE => {
+            EEUnitCategory::kUnitCategoryBuilding | EEUnitCategory::kUnitCategoryLandPriest => {
+                !self.citizen && self.command.is_none_or(|(kind, _)| kind == kActionIdle as u32)
+            }
+            EEUnitCategory::kUnitCategoryGate => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
                         [kActionIdle, kActionClosed, kActionOpen, kActionOpening, kActionClosing]
@@ -299,33 +302,39 @@ impl Worker {
                             .any(|&action| action as u32 == kind)
                     })
             }
-            AIR_ANIMAL => {
+            EEUnitCategory::kUnitCategoryAirAnimal => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
                         [kActionIdle, kActionFly, kActionContinueToFly, kActionCircle].map(|a| a as u32).contains(&kind)
                     })
             }
-            LAND | TRANSPORT | SHIP => {
+            EEUnitCategory::kUnitCategoryLand
+            | EEUnitCategory::kUnitCategoryLandTransport
+            | EEUnitCategory::kUnitCategoryNaval => {
                 !self.citizen
                     && self.command.is_none_or(|(kind, _)| {
                         [kActionIdle, kActionAdvance, kActionPrepareToMove, kActionGetNextMoveWaypoint]
                             .into_iter()
                             .any(|id| id as u32 == kind)
-                            || (matches!(category, LAND | SHIP)
-                                && [
-                                    kActionGetNextPatrolPoint,
-                                    kActionResourcesRotting,
-                                    kActionResourcesDepleting,
-                                    kActionUnitRotting,
-                                    kActionWaitForReload,
-                                    kActionFaceEnemyUnit,
-                                    kActionLookForEnemies,
-                                    kActionTurnToUnitFacing,
-                                ]
-                                .iter()
-                                .any(|&action| action as u32 == kind))
-                            || (category == LAND && kind == kActionShouldIReturnToInitialContactLocation as u32)
-                            || (category == TRANSPORT && kind == kActionUnloadTransport as u32)
+                            || (matches!(
+                                category,
+                                EEUnitCategory::kUnitCategoryLand | EEUnitCategory::kUnitCategoryNaval
+                            ) && [
+                                kActionGetNextPatrolPoint,
+                                kActionResourcesRotting,
+                                kActionResourcesDepleting,
+                                kActionUnitRotting,
+                                kActionWaitForReload,
+                                kActionFaceEnemyUnit,
+                                kActionLookForEnemies,
+                                kActionTurnToUnitFacing,
+                            ]
+                            .iter()
+                            .any(|&action| action as u32 == kind))
+                            || (category == EEUnitCategory::kUnitCategoryLand
+                                && kind == kActionShouldIReturnToInitialContactLocation as u32)
+                            || (category == EEUnitCategory::kUnitCategoryLandTransport
+                                && kind == kActionUnloadTransport as u32)
                     })
             }
             kind if super::flight::domain(kind).is_some() => {
@@ -833,16 +842,18 @@ fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
     use EEUnitActionID::kActionGetNextPatrolPoint;
     let worker = Worker { command: Some((kActionGetNextPatrolPoint as u32, 1)), ..Default::default() };
     assert!(worker.validate().is_ok());
-    assert!(worker.accepts_class(31, LAND));
-    assert!(!worker.accepts_class(31, TRANSPORT));
-    assert!(!worker.accepts_class(crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32, LAND));
+    assert!(worker.accepts_class(31, EEUnitCategory::kUnitCategoryLand));
+    assert!(!worker.accepts_class(31, EEUnitCategory::kUnitCategoryLandTransport));
+    assert!(
+        !worker.accepts_class(crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32, EEUnitCategory::kUnitCategoryLand)
+    );
     assert!(!worker.accepts_goal(None));
     assert!(!worker.accepts_goal(Some(crate::units::rust_goal::GOAL_EXPLORE)));
     assert!(worker.accepts_goal(Some(crate::units::rust_goal::GOAL_PATROL)));
-    assert!(!worker.accepts_class(123, SHIP));
+    assert!(!worker.accepts_class(123, EEUnitCategory::kUnitCategoryNaval));
     let ship = Worker { ship: Some(ShipMotion { water_state: 1, bob_phase: 0.25 }), ..worker };
-    assert!(ship.accepts_class(123, SHIP));
-    assert!(!ship.accepts_class(123, LAND));
+    assert!(ship.accepts_class(123, EEUnitCategory::kUnitCategoryNaval));
+    assert!(!ship.accepts_class(123, EEUnitCategory::kUnitCategoryLand));
     assert!(!ship.accepts_goal(None));
 }
 
