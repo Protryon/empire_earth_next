@@ -452,11 +452,6 @@ impl GameWindow {
         display_size(false, false)
     }
 
-    /// The size in logical units of the display that shows the window.
-    pub fn display_logical_size(self) -> Option<(i32, i32)> {
-        display_size(false, true)
-    }
-
     /// The window for a graphics surface (None for a stale handle or the simulation's window). The surface keeps
     /// the OS window open while it holds it: drop it before [`destroy`](Self::destroy) for the window to close then.
     pub fn surface_window(self) -> Option<SurfaceWindow> {
@@ -536,7 +531,6 @@ mod tests {
         assert_eq!(GameWindow::current(), Some(window));
         assert_eq!(GameWindow::from_raw(window.to_raw()), Some(window));
         assert_eq!(primary_display_size(), Some(SIM_DISPLAY_SIZE));
-        assert_eq!(window.display_logical_size(), Some(SIM_DISPLAY_SIZE));
         window.set_fixed_size(true);
         window.set_size(320, 200);
         assert_eq!(window.client_size(), (800, 600));

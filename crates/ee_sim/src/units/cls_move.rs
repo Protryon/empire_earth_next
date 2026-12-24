@@ -19,6 +19,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
 use crate::combat::goal_attack::Sidestep;
+use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use crate::unit_ids::EEUnitActionID;
@@ -147,14 +148,13 @@ impl super::step::UnitStep<'_> {
         if let Some(motion) = self.motion() {
             motion.stop_for_collision();
         }
-        const RESOURCE_WOOD: u32 = 3;
         let link = super::goal_obj::GoalLink::read(self.world, goal);
         let wood = link.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather)
             && self
                 .world
                 .units()
                 .get_by_handle(link.gather_resource())
-                .is_some_and(|u| u.unit.resource_type == RESOURCE_WOOD);
+                .is_some_and(|u| u.unit.resource_type == ResourceType::WOOD);
         Ok(Some(if wood { EEUnitActionID::kActionFindNewResource } else { EEUnitActionID::kActionIdle }))
     }
 

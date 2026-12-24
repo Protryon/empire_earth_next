@@ -1,4 +1,5 @@
 //! Typed record operations. Only plain reads and stores run under the world borrow.
+use crate::game_ids::TerrainType;
 use crate::ids::{PatrolGroupId, PlayerHandle, SoundInstanceHandle, UnitHandle, UnitSetHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rec;
@@ -618,7 +619,9 @@ impl Query {
                 });
                 // The published map may differ from the active map during load.
                 return i64::from(
-                    rec::order_map(world).and_then(|map| map.tile(x, y)).is_some_and(|t| t.terrain_type() == 12),
+                    rec::order_map(world)
+                        .and_then(|map| map.tile(x, y))
+                        .is_some_and(|t| t.terrain_type() == TerrainType::SPACE),
                 );
             }
             Self::AtcCargoRoom(other) => {

@@ -402,7 +402,7 @@ pub(crate) mod session {
         set_player_name(&plan.name);
         default_adapter();
         delete_communications();
-        let network = ee_net::net::ffi_server::NetworkGame { adapter: 0 };
+        let network = ee_net::net::server_handle::NetworkGame { adapter: 0 };
         crate::gamecpp::session_objs::server_new(Some(network), 0, 0, world_cell);
         write_options(
             |lobby| {

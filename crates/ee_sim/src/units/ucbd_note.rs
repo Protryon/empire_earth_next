@@ -3,6 +3,7 @@
 //! ticks the kinds' counts go to stderr (`EE-UCBD-COUNT`). Nothing is noted unless the capture runs.
 
 use super::notes::{Call, CallNotes, Output};
+use crate::game_ids::ResourceType;
 use crate::ids::{UnitClassHandle, UnitHandle};
 
 /// "UCBD"
@@ -28,7 +29,7 @@ pub trait NoteWorld {
     /// the unit's `home_base` (0: none)
     fn home_base(&self, unit: Option<UnitHandle>) -> Option<UnitHandle>;
     /// the unit's `resource_amount` and `resource_type`
-    fn resource(&self, unit: Option<UnitHandle>) -> (i32, u32);
+    fn resource(&self, unit: Option<UnitHandle>) -> (i32, ResourceType);
 }
 
 /// Resolve all words for one phase from a single arena borrow. The caller
@@ -63,9 +64,9 @@ impl NoteWorld for crate::World {
     fn home_base(&self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
         self.units().key_of_opt(self.units().get_by_handle(unit)?.complex.home_base)
     }
-    fn resource(&self, unit: Option<UnitHandle>) -> (i32, u32) {
+    fn resource(&self, unit: Option<UnitHandle>) -> (i32, ResourceType) {
         crate::world::UnitView::from_world_handle(self, unit)
-            .map_or((0, 0), |u| (u.resource_amount() as i32, u.resource_type() as u32))
+            .map_or((0, ResourceType::NONE), |u| (u.resource_amount() as i32, u.resource_type()))
     }
 }
 
@@ -185,7 +186,7 @@ impl Note {
             return self;
         }
         let (amount, kind) = n.resource(unit);
-        self.i(i64::from(amount)).i(i64::from(kind))
+        self.i(i64::from(amount)).i(i64::from(kind.saved()))
     }
     /// Fold only after the body and its nested callbacks return.
     fn end(self, notes: &CallNotes<64>, tick: u32) -> Option<Output<64>> {

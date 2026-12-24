@@ -72,7 +72,7 @@ impl EeAStarCmRecord {
     pub(super) fn update_tile_values(&mut self, w: &mut crate::World, water: bool) {
         let size = self.width as i64;
         let count = (size.max(0) * size.max(0)) as usize;
-        let mut terrain = vec![0i32; count];
+        let mut terrain = vec![None; count];
         let mut weights = vec![0i32; if water { 0 } else { count }];
         cm_host::tile_inputs(w, size, &mut terrain, &mut weights);
         let points = |list: &[EeHullPoint]| -> Vec<TilePoint> {
@@ -121,7 +121,7 @@ impl EeAStarCmRecord {
             let mut y = rect.top;
             while y <= rect.bottom {
                 let pt = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
-                if cm_host::terrain_in(w, pt) >= 0 {
+                if cm_host::terrain_in(w, pt).is_some() {
                     let id = self.continent_id_at_in(w, pt);
                     let c = self.continent_of_id(id);
                     if let Some((cat, cid)) = objects::inspect_continent_in(w, c, |cr| (cr.category, cr.id)) {

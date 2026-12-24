@@ -293,7 +293,7 @@ pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::Wor
     loaded
 }
 
-/// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}))`.
+/// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(MSG_CLIENT_CONNECTION_REQUEST, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}))`.
 pub(crate) fn send_connection_request(name: EeScreensShimText) {
     let m = server_direct::connection_request(false, shim_bytes(name));
     es_direct::send_local(m);

@@ -2,7 +2,7 @@
 //! resolve the same wire positions against the roster at the point of execution.
 use super::{t, PlayerNotice, Record, SelectionEdit};
 use crate::ai::command_trade::{exchange_in, Exchange};
-use crate::game_ids::EEImprovementKind;
+use crate::game_ids::{EEImprovementKind, ResourceType};
 use crate::ids::{ClassId, GroupId, PlayerHandle, PlayerId, UnitHandle};
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
@@ -63,7 +63,7 @@ enum Order {
     ShiftMode(bool),
     Visibility,
     Report { first: i32, second: i32 },
-    Stock { index: usize, amount: u32, resource: i32, add: u8 },
+    Stock { index: usize, amount: u32, resource: ResourceType, add: u8 },
     Attack { slot: usize, defend: bool },
 }
 
@@ -82,7 +82,7 @@ impl AcceptedCommand {
             t::ADD_REMOVE_RESOURCES => Order::Stock {
                 index: record.i32(2) as usize,
                 amount: record.u32(1),
-                resource: record.i32(3),
+                resource: ResourceType::new(record.i32(3)),
                 add: record.u8(4),
             },
             t::ATTACK_PLAYERS => Order::Attack { slot: record.i32(1) as usize, defend: record.bool(2) },
@@ -138,7 +138,7 @@ impl AcceptedCommand {
                 } else {
                     world
                         .player_by_handle(player)
-                        .and_then(|p| p.saved.resource_caps.get(resource as usize))
+                        .and_then(|p| p.saved.resource_caps.get(resource.index()))
                         .copied()
                         .map_or(0, i64::from)
                 };
@@ -168,12 +168,12 @@ impl AcceptedCommand {
 }
 
 /// What `player`'s tribute form holds of `resource`; None for a number that names no resource of the store.
-fn tribute_held(player: &mut Player, resource: i32) -> Option<&mut u32> {
-    player.fields.tribute_held.get_mut(usize::try_from(resource).ok()?.checked_sub(2)?)
+fn tribute_held(player: &mut Player, resource: ResourceType) -> Option<&mut u32> {
+    player.fields.tribute_held.get_mut(usize::try_from(resource.stock_index()).ok()?)
 }
 
 /// The part of a tribute of `amount` that `from`'s form holds. It leaves the form with its fee.
-pub(super) fn pay_from_held(world: &mut World, from: PlayerHandle, resource: i32, amount: u32) -> u32 {
+pub(super) fn pay_from_held(world: &mut World, from: PlayerHandle, resource: ResourceType, amount: u32) -> u32 {
     let Some(player) = world.player_by_handle_mut(from) else { return 0 };
     let fee = player.fields.tribute_fee;
     let Some(held) = tribute_held(player, resource) else { return 0 };
@@ -240,9 +240,11 @@ impl LocalOrder {
             t::TOGGLE_COLLISION_DETECTION => {
                 Self::Collision(CollisionCommand { unit: record.i32(1), mode: record.i32(2) })
             }
-            t::EXCHANGE_RESOURCES => {
-                Self::Exchange(Exchange { sell: record.u8(1), resource: record.i32(2), bulk: record.bool(3) })
-            }
+            t::EXCHANGE_RESOURCES => Self::Exchange(Exchange {
+                sell: record.u8(1),
+                resource: ResourceType::new(record.i32(2)),
+                bulk: record.bool(3),
+            }),
             t::REMOVE_IMPROVEMENT => {
                 Self::RemoveImprovement { target: record.u32(1), kind: EEImprovementKind::from_id(record.u32(2)) }
             }

@@ -20,7 +20,7 @@ static MOUSE: std::sync::OnceLock<super::mouse::EeRtsMouseFields> = std::sync::O
 pub(crate) fn mouse_new() {
     MOUSE.get_or_init(|| super::mouse::initial_fields(ee_base::plat_winit::primary_display_size().unwrap_or_default()));
 }
-pub(crate) fn mouse_signals() -> Option<std::sync::Arc<ee_render::gfx::input_views::MouseSignals>> {
+pub(crate) fn mouse_signals() -> Option<std::sync::Arc<ee_render::view::cursor::MouseSignals>> {
     MOUSE.get().map(|mouse| mouse.signals.clone())
 }
 /// `gISMouse->Refresh()` and `gMouse->Update()`: the device's motion, buttons and wheel read, and the pointer moved.
