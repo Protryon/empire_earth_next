@@ -1605,7 +1605,9 @@ mod tests {
         src.areas_mut().continent_mut(handles[0]).unwrap().rec.lists_mut().neighbors_mut().push(Some(handles[0]));
         let bytes = write_regions_in(&src, &r);
         let mut dst = crate::World::new();
-        dst.install_map(Box::new(crate::world::Map::new(1.0)));
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.rts.size = 8;
+        dst.install_map(map);
         let mut loaded = EeAStarCmRecord::new();
         let (_, kept) = dst.areas_mut().alloc(T::Continents);
         loaded.tables_mut().tables[T::Continents as usize] = vec![None, Some(kept)];
