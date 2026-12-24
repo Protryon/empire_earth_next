@@ -8,6 +8,7 @@
 //! operations, `UMFloatToLong` as [`float_to_long`], the shuffles' draws through the C++ generator and the sorts with
 //! ties through the C++ `std::sort` ([`sort_by_key`]).
 
+use crate::game_ids::TerrainType;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
@@ -34,9 +35,6 @@ pub(crate) mod names {
     pub(crate) const CP_RESOURCE_FOOD: i32 = 2;
     pub(crate) const CP_RESOURCE_GOLD: i32 = 5;
     pub(crate) const CP_RESOURCE_IRON: i32 = 6;
-    pub(crate) const CP_TERRAIN_DEEP_WATER: i32 = 1;
-    pub(crate) const CP_TERRAIN_SHALLOW_WATER: i32 = 10;
-    pub(crate) const CP_TERRAIN_SPACE: i32 = 12;
     pub(crate) const CP_MAP_ISLANDS: u32 = 1;
     pub(crate) const CP_MAP_PLANETS: u32 = 4;
 
@@ -234,7 +232,7 @@ pub(super) fn collect_site_tiles(
     kind: i32,
     shore: SiteShore,
     mut ring: impl FnMut(Tile) -> Vec<Tile>,
-    terrain_at: impl Fn(Tile) -> Option<i32>,
+    terrain_at: impl Fn(Tile) -> Option<TerrainType>,
 ) {
     if shore == SiteShore::MissingTown {
         return;
@@ -252,8 +250,8 @@ pub(super) fn collect_site_tiles(
         let mut kept = Vec::with_capacity(tiles.len());
         for t in tiles {
             let ok = match terrain_at(t) {
-                Some(terrain) if kind == 2 => terrain == CP_TERRAIN_DEEP_WATER || terrain == CP_TERRAIN_SHALLOW_WATER,
-                Some(terrain) => terrain == CP_TERRAIN_SPACE,
+                Some(terrain) if kind == 2 => terrain.is_water(),
+                Some(terrain) => terrain == TerrainType::SPACE,
                 None => false,
             };
             if ok {
@@ -1524,7 +1522,7 @@ impl EeCpPlacementObj {
 
     /// Record the first live unit of each class. A transport starting at
     /// sea counts as seen but cannot establish the town before landing.
-    pub fn unit_added(&mut self, i: super::place_host::EeCpUnitInfo, terrain: Option<i32>) {
+    pub fn unit_added(&mut self, i: super::place_host::EeCpUnitInfo, terrain: Option<TerrainType>) {
         if i.has_class == 0
             || i.hit_points <= 0
             || matches!(
@@ -1540,7 +1538,7 @@ impl EeCpPlacementObj {
         }
         if self.town == [CP_NO_TILE; 2]
             && i.land_building == 0
-            && !matches!(terrain, Some(CP_TERRAIN_DEEP_WATER | CP_TERRAIN_SHALLOW_WATER))
+            && !matches!(terrain, Some(TerrainType::DEEP_WATER | TerrainType::SHALLOW_WATER))
         {
             self.town = i.tile;
         }

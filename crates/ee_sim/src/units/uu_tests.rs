@@ -3,6 +3,7 @@
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use std::collections::BTreeMap;
@@ -141,7 +142,7 @@ struct MockUnit {
 }
 
 /// A tile's terrain, height and units (an empty entry for a unit that is gone).
-type MockTile = (i32, f32, Vec<Option<UnitHandle>>);
+type MockTile = (TerrainType, f32, Vec<Option<UnitHandle>>);
 
 #[derive(Default)]
 struct Mock {
@@ -163,7 +164,7 @@ impl Mock {
         let mut m = Mock::default();
         for x in 0..w {
             for y in 0..h {
-                m.tiles.insert((x, y), (0, 0.0, Vec::new()));
+                m.tiles.insert((x, y), (TerrainType::LAND, 0.0, Vec::new()));
             }
         }
         m
@@ -230,7 +231,7 @@ impl SearchHost for Mock {
     }
     fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32, _sim_world: &crate::World) -> bool {
         if let Some(next) = self.block_once.take() {
-            self.tiles.get_mut(&next).unwrap().0 = 3;
+            self.tiles.get_mut(&next).unwrap().0 = TerrainType::new(3);
             return true;
         }
         false
@@ -294,7 +295,7 @@ impl SearchTerrain for Mock {
     fn citizen_flags(&mut self, _player: Option<PlayerHandle>) -> i32 {
         1
     }
-    fn surface(&mut self, tile: TileHandle) -> i32 {
+    fn surface(&mut self, tile: TileHandle) -> TerrainType {
         self.tile_terrain(tile)
     }
     fn flat_site(&mut self, [x, y]: Tile) -> bool {
@@ -316,7 +317,7 @@ impl SearchTerrain for Mock {
         self.position(obj)
     }
     fn crosses_trees(&mut self, actor: crate::units::unit_queries::UnitQueries) -> bool {
-        self.can_move_on_terrain(actor.class, actor.unit, 0xe)
+        self.can_move_on_terrain(actor.class, actor.unit, TerrainType::FOREST)
     }
 }
 
@@ -378,7 +379,7 @@ impl UuHost for Mock {
             None
         }
     }
-    fn tile_terrain(&mut self, tile: TileHandle) -> i32 {
+    fn tile_terrain(&mut self, tile: TileHandle) -> TerrainType {
         self.tiles[&tile_of(tile)].0
     }
     fn tile_height(&mut self, tile: TileHandle) -> f32 {
@@ -447,9 +448,9 @@ impl UuHost for Mock {
         &mut self,
         _class: Option<UnitClassHandle>,
         _unit: Option<UnitHandle>,
-        terrain: i32,
+        terrain: TerrainType,
     ) -> bool {
-        terrain == 0
+        terrain == TerrainType::LAND
     }
     fn continent_tile_flag(&mut self, _x: i32, _y: i32) -> i32 {
         0
@@ -706,7 +707,7 @@ fn units_stand_aside_or_block_as_their_owners_and_speeds_say() {
         &mut m,
         PlayerHandle::from_raw(1),
         40,
-        TileOccupancy { terrain: UU_TERRAIN_SPACE, units: Vec::new() }
+        TileOccupancy { terrain: TerrainType::SPACE, units: Vec::new() }
     ));
     assert!(is_tile_unblocked(
         &mut m,
@@ -725,7 +726,7 @@ fn a_unit_stands_on_free_land_and_finds_a_spot() {
     assert!(can_stand_on(&mut m, [3, 3], Some(me), sim_world));
     assert!(!can_stand_on(&mut m, [0, 3], Some(me), sim_world));
     assert!(!can_stand_on(&mut m, [9, 3], Some(me), sim_world));
-    m.tiles.get_mut(&(4, 4)).unwrap().0 = 3;
+    m.tiles.get_mut(&(4, 4)).unwrap().0 = TerrainType::new(3);
     assert!(!can_stand_on(&mut m, [4, 4], Some(me), sim_world));
     let other = m.add(3, 4, 51, 1, |_| {});
     assert!(!can_stand_on(&mut m, [3, 4], Some(me), sim_world));

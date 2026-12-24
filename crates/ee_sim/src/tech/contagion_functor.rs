@@ -310,7 +310,7 @@ impl ContagionFunctor {
                     .map()
                     .and_then(|map| {
                         let tile = map.tile(i64::from(floor(at.x)), i64::from(floor(at.y)))?;
-                        Some(if matches!(tile.terrain_type(), 1 | 10) { 0. } else { map.terrain.mesh_z(at.x, at.y) })
+                        Some(if tile.terrain_type().is_water() { 0. } else { map.terrain.mesh_z(at.x, at.y) })
                     })
                     .unwrap_or(0.);
                 world.emit_effect(EffectRequest {

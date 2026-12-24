@@ -2,13 +2,14 @@
 //! logged.
 
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::ids::TileHandle;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
 struct Mock {
     units: BTreeMap<u64, EeUnitsCzUnit>,
-    terrain: BTreeMap<(i32, i32), i32>,
+    terrain: BTreeMap<(i32, i32), TerrainType>,
     goals: BTreeMap<Option<GoalId>, (u64, u64, bool)>,
     walls: BTreeMap<Option<GoalId>, u32>,
     drop_sites: Vec<u64>,
@@ -87,8 +88,8 @@ impl CitizenRecords for Mock {
         }
         self.units.values().filter(|u| u.tile_x == x && u.tile_y == y && u.on_map != 0).filter_map(|u| u.obj).collect()
     }
-    fn tile_terrain(&mut self, tile: TileHandle) -> i32 {
-        *self.terrain.get(&tile_xy(tile)).unwrap_or(&0)
+    fn tile_terrain(&mut self, tile: TileHandle) -> TerrainType {
+        self.terrain.get(&tile_xy(tile)).copied().unwrap_or_default()
     }
     fn tile_height(&mut self, tile: TileHandle) -> f32 {
         tile_xy(tile).0 as f32 / 10.0
@@ -189,9 +190,9 @@ fn gather_point_is_the_nearest_free_ring_tile_else_the_corner() {
     // a farm and a foundation do not hold a tile; a cliff is dropped
     m.units.get_mut(&5).unwrap().unit_type = UNIT_TYPE_FARM;
     assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [11.5, 10.5, 1.1]);
-    m.terrain.insert((11, 10), TERRAIN_CLIFF);
-    m.terrain.insert((10, 11), TERRAIN_CLIFF);
-    m.terrain.insert((9, 10), TERRAIN_CLIFF);
+    m.terrain.insert((11, 10), TerrainType::CLIFF);
+    m.terrain.insert((10, 11), TerrainType::CLIFF);
+    m.terrain.insert((9, 10), TerrainType::CLIFF);
     assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [10.0, 10.0, 1.0]);
     // unit 5's ring from (12, 10): (12, 10) is the citizen's own tile (held), (11, 11) the nearest free one
     assert!(has_gather_point(&mut m, handle(1), handle(5)));
@@ -208,7 +209,7 @@ fn a_scouting_fishing_boat_can_use_a_school_surrounded_by_water() {
     m.put(2, 10, 10, |u| (u.family, u.category) = (FAMILY_FISH, EEUnitCategory::kUnitCategoryNaval));
     for x in 9..=11 {
         for y in 9..=11 {
-            m.terrain.insert((x, y), TERRAIN_DEEP_WATER);
+            m.terrain.insert((x, y), TerrainType::DEEP_WATER);
         }
     }
     assert!(has_gather_point(&mut m, handle(1), handle(2)));
@@ -220,10 +221,10 @@ fn a_scouting_fishing_boat_can_use_a_school_surrounded_by_water() {
 fn gather_point_adds_the_corners_for_a_non_gather_goal_on_water() {
     let mut m = Mock::default();
     m.put(1, 0, 0, |u| (u.goal_state, u.goal_kind) = (Some(GoalId::fixture(77)), GOAL_BUILD_REPAIR));
-    m.terrain.insert((10, 10), TERRAIN_DEEP_WATER);
-    m.terrain.insert((11, 10), TERRAIN_DEEP_WATER);
-    m.terrain.insert((9, 10), TERRAIN_DEEP_WATER);
-    m.terrain.insert((10, 11), TERRAIN_SHALLOW_WATER);
+    m.terrain.insert((10, 10), TerrainType::DEEP_WATER);
+    m.terrain.insert((11, 10), TerrainType::DEEP_WATER);
+    m.terrain.insert((9, 10), TerrainType::DEEP_WATER);
+    m.terrain.insert((10, 11), TerrainType::SHALLOW_WATER);
     // the corners (9, 9) and (11, 11) are land: the nearest to (0, 0) wins
     assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [9.5, 9.5, 0.9]);
     // a wall build drops the tiles of its own pieces

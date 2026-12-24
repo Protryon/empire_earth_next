@@ -1,6 +1,7 @@
 //! Restored micro and strategy scripts against the same installed seats. The
 //! simulator receives all Lua and reply bytes from memory.
 use ee_sim::game_ids::EECalamityEnum as Calamity;
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
@@ -1176,7 +1177,7 @@ fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero()
         map.reset_grid(1);
         let (tile, _) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(0, 0, Some(tile));
-        map.tile_mut(0, 0).unwrap().set_terrain_type(6);
+        map.tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::ROUGH_GRASS);
         world.install_map(map);
         install_resource(world);
     });
@@ -1791,7 +1792,7 @@ fn citizen_fixture(
             for x in 0..width {
                 let (tile, _) = map.take_next_tile(2.).unwrap();
                 map.set_grid_slot(x, y, Some(tile));
-                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(TerrainType::LAND);
             }
         }
         world.install_map(map);

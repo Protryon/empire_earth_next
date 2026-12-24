@@ -11,6 +11,7 @@
 // the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::TerrainType;
 use crate::ids::{PlayerHandle, SoundObjectHandle, StatsHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use std::os::raw::c_uchar;
 use std::sync::{
@@ -65,7 +66,7 @@ pub struct EeScenarioEvEffect {
     pub button: i32,
     /// +0x38 an EEAEManager index (kind 2)
     pub area_effect: i32,
-    pub terrain_type: i32,
+    pub terrain_type: TerrainType,
     pub unused2: i32,
     /// +0x44 (RunEffect 0x1ca7cf: while loading (gLoadingSavedGame) only effects with 1 run)
     pub run_on_load: c_uchar,
@@ -107,7 +108,7 @@ impl EeScenarioEvEffect {
             sound_id: i32_at(48),
             button: i32_at(52),
             area_effect: i32_at(56),
-            terrain_type: i32_at(60),
+            terrain_type: TerrainType::new(i32_at(60)),
             unused2: i32_at(64),
             run_on_load: b[68],
             unused3: b[69],

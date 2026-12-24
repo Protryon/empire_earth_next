@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use crate::units::hidden::HiddenFlags;
@@ -454,7 +455,7 @@ fn gathering_uses_the_current_target_and_player_records() {
     let (idx, _) = map.take_next_tile(0.0).unwrap();
     map.set_grid_slot(0, 0, Some(idx));
     let tile = map.tile_mut(0, 0).unwrap();
-    tile.set_terrain_type(0);
+    tile.set_terrain_type(TerrainType::LAND);
     tile.resize_visibility(1);
     tile.set_visibility_word(0, 1 << 16);
     world.install_map(map);
@@ -469,7 +470,7 @@ fn gathering_uses_the_current_target_and_player_records() {
     assert!(!visible_tree(&world), "hidden resource");
     world.player_mut(mine).unwrap().rts.sees_all = true;
     assert!(visible_tree(&world));
-    world.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(TERRAIN_DEEP_WATER as i32);
+    world.map_mut().unwrap().tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
     assert!(!land(&world, &resource));
 
     let ship = ClassId::new(3);

@@ -410,7 +410,7 @@ fn standing_tile(
     let occupancy = tile
         .map(|tile| {
             let units = tile.units_in(world).map(|u| u.map(|u| u.key())).collect();
-            uu::TileOccupancy { terrain: tile.terrain_type() as i32, units }
+            uu::TileOccupancy { terrain: tile.terrain_type(), units }
         })
         .unwrap_or_default();
     (occupancy, noted_player(world, player))

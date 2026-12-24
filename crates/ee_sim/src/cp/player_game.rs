@@ -11,10 +11,11 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast)]
 
-#[cfg(not(test))]
 use crate::ai::switches::AiCheats;
 use crate::ai::trace_line::scope;
 use crate::cp::Selection;
+#[cfg(not(test))]
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitActionID;
@@ -1751,7 +1752,7 @@ impl PlayerMutation for RestoreRoster {
                     ManagerLinks::Live => u.tile_in(world).map(|t| t.terrain_type()),
                     // The private arena has saved coordinates, but no
                     // intrusive tile links until placement completes.
-                    ManagerLinks::Staged => world.map()?.tile(x, y).map(|t| i64::from(t.terrain_type())),
+                    ManagerLinks::Staged => world.map()?.tile(x, y).map(|t| t.terrain_type()),
                 };
                 ops::stranded(
                     self.version,
@@ -1761,7 +1762,7 @@ impl PlayerMutation for RestoreRoster {
                     c.map_or(0, |c| c.unit_type()) as u32,
                     c.map_or(Domains::NONE, |c| c.domains()),
                     c.is_some_and(|c| c.unit_class().fields.is_projectile),
-                    || pw::can_move_on(world, &u, ops::TERRAIN_CLIFF as i32),
+                    || pw::can_move_on(world, &u, TerrainType::CLIFF),
                 )
                 .then(|| u.key())
             })

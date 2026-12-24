@@ -3,6 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::TerrainType;
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 
@@ -14,8 +15,6 @@ const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 /// `kResourceAny`, the resources' end
 const RESOURCE_ANY: i64 = 1;
 const RESOURCES_END: i64 = 7;
-/// `kTerrainDeepWater`
-const TERRAIN_DEEP_WATER: i64 = 1;
 
 /// Read together before any off-map, visibility or movement callback.
 #[derive(Default)]
@@ -553,7 +552,7 @@ fn can_gather(
         }
         Some(EEUnitCategory::kUnitCategoryLandCitizen) => {
             let tile = target.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos));
-            !tile.is_some_and(|t| i64::from(t.terrain_type()) == TERRAIN_DEEP_WATER)
+            !tile.is_some_and(|t| t.terrain_type() == TerrainType::DEEP_WATER)
                 && !matches!(
                     target_category,
                     Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)

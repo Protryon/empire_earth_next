@@ -2,6 +2,7 @@
 //! this round): `CanEnter`, `GetNumGoalQueues`, `SharesRallyPoint`, `SharesResearch`, `CanMoveOnTerrain`,
 //! `GetPassableFlags`. The C++ members are one-line calls of the entry points below, given the records' addresses.
 
+use crate::game_ids::TerrainType;
 use crate::unit_ids::{AiKind, EEUnitCategory};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
@@ -99,27 +100,27 @@ pub fn shares_research(c: &EeUnitsUnitClassFields, other: i64) -> bool {
 pub fn can_move_on_terrain(
     c: &EeUnitsUnitClassFields,
     stats: Option<&EeUnitsUnitClassUpgradeFields>,
-    terrain: i32,
+    terrain: TerrainType,
 ) -> bool {
     match stats {
-        Some(s) => (s.terrain_mask as u64 & u64::from(1u32 << terrain)) != 0,
-        None => c.terrain_types[terrain as usize],
+        Some(s) => (s.terrain_mask as u64 & u64::from(terrain.bit())) != 0,
+        None => c.terrain_types[terrain.index()],
     }
 }
 
 /// `EEUnitClass::GetPassableFlags(unit)`: land 4, cliff 1, water 2, space 8.
 pub fn passable_flags(c: &EeUnitsUnitClassFields, stats: Option<&EeUnitsUnitClassUpgradeFields>) -> i32 {
     let mut r = 0;
-    if can_move_on_terrain(c, stats, 0) {
+    if can_move_on_terrain(c, stats, TerrainType::LAND) {
         r = 4;
     }
-    if can_move_on_terrain(c, stats, 9) {
+    if can_move_on_terrain(c, stats, TerrainType::CLIFF) {
         r |= 1;
     }
-    if can_move_on_terrain(c, stats, 1) {
+    if can_move_on_terrain(c, stats, TerrainType::DEEP_WATER) {
         r |= 2;
     }
-    if can_move_on_terrain(c, stats, 0xc) {
+    if can_move_on_terrain(c, stats, TerrainType::SPACE) {
         r |= 8;
     }
     r
@@ -134,7 +135,7 @@ pub fn ee_units_cls_can_enter(c: &EeUnitsUnitClassFields, other: &EeUnitsUnitCla
 pub fn ee_units_cls_can_move_on_terrain(
     c: &EeUnitsUnitClassFields,
     stats: Option<&EeUnitsUnitClassUpgradeFields>,
-    terrain: i32,
+    terrain: TerrainType,
 ) -> u8 {
     u8::from(can_move_on_terrain(c, stats, terrain))
 }
@@ -198,7 +199,7 @@ mod tests {
         assert_eq!(passable_flags(&c, None), 12);
         let s = EeUnitsUnitClassUpgradeFields { terrain_mask: (1 << 9) | (1 << 1), ..Default::default() };
         assert_eq!(passable_flags(&c, Some(&s)), 3);
-        assert!(can_move_on_terrain(&c, Some(&s), 9));
-        assert!(!can_move_on_terrain(&c, Some(&s), 0));
+        assert!(can_move_on_terrain(&c, Some(&s), TerrainType::CLIFF));
+        assert!(!can_move_on_terrain(&c, Some(&s), TerrainType::LAND));
     }
 }

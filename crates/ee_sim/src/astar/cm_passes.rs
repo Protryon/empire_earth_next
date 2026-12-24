@@ -14,6 +14,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitCategory;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -56,7 +57,6 @@ const PATH_SPACE_REGION: i32 = 3;
 const PATH_NON_SPACE: i32 = 4;
 const TILE_FOREST: i32 = 4;
 const TILE_UNIT_OBSTACLE: i32 = 0xc;
-const TERRAIN_CLIFF: i32 = 9;
 const RESOURCE_WOOD: i64 = 3;
 const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
 const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
@@ -95,7 +95,7 @@ struct Pass {
 
 #[derive(Clone, Copy)]
 struct Terrain {
-    kind: i32,
+    kind: TerrainType,
     height: f32,
 }
 
@@ -441,7 +441,7 @@ impl TerrainScan {
                     }
                     let Some(tile) = tile else { continue };
                     let level = crate::astar::world_view::height_level(tile.height, p.step);
-                    if tile.kind == TERRAIN_CLIFF || level < 4 {
+                    if tile.kind == TerrainType::CLIFF || level < 4 {
                         continue;
                     }
                 } else {
@@ -451,7 +451,7 @@ impl TerrainScan {
                     let Some(tile) = tile else { continue };
                     self.fill.corners(crate::astar::path_area_kind::check_corners(
                         tile.kind,
-                        TERRAIN_CLIFF,
+                        TerrainType::CLIFF,
                         x,
                         y,
                         &p.edges,
@@ -530,7 +530,7 @@ impl Cm {
         }
         let mut ids = vec![0u16; size * size];
         let mut kinds = vec![0u8; size * size];
-        let mut terrain = vec![0i32; size * size];
+        let mut terrain = vec![None; size * size];
         let mut row = Vec::new();
         for x in 0..p.size {
             p.row_in(world, x, &mut row);
@@ -538,7 +538,7 @@ impl Cm {
                 let i = x as usize * size + y as usize;
                 ids[i] = fill.id(x, y) as u16;
                 kinds[i] = fill.f.extra_at(x, y) as u8;
-                terrain[i] = row[y as usize].map_or(-1, |t| t.kind);
+                terrain[i] = row[y as usize].map(|t| t.kind);
             }
         }
         let fill_tiles: Vec<crate::astar::continent_grid::FillTile> =
@@ -749,7 +749,7 @@ impl KindScan {
                 continue;
             }
             pf.fill.state().path_area.mode = *kind;
-            pf.fill.corners(crate::astar::path_area_kind::check_corners(terrain, 3, x, y, &edges));
+            pf.fill.corners(crate::astar::path_area_kind::check_corners(terrain, TerrainType::new(3), x, y, &edges));
             let run = pf.fill.run_in(world, cm, (x, y), p.size, None);
             if run.on() {
                 return Some(ScanCapture::Flood(run));
@@ -2659,7 +2659,7 @@ mod tests {
         map.reset_grid(4);
         let (index, _) = map.take_next_tile(-0.5).unwrap();
         map.set_grid_slot(0, 1, Some(index));
-        map.tile_mut(0, 1).unwrap().set_terrain_type(3);
+        map.tile_mut(0, 1).unwrap().set_terrain_type(TerrainType::new(3));
         let published = Some(owner.install_map(map));
         let handle = Some(owner.install_map(Box::new(crate::world::Map::new(1.))));
         let recording = owner.shared.recording.clone();
@@ -2679,7 +2679,7 @@ mod tests {
             pass.row_in(w, 0, &mut row);
             assert!(row[0].is_none());
             let cell = row[1].unwrap();
-            assert_eq!((cell.kind, cell.height), (3, -0.5));
+            assert_eq!((cell.kind, cell.height), (TerrainType::new(3), -0.5));
             assert!(pass.tile_in(w, 0, 1).is_some());
             w.map_by_handle_mut(published).unwrap().tile_mut(0, 1).unwrap().set_height(1.);
             pass.row_in(w, 0, &mut row);

@@ -11,6 +11,7 @@
 
 use super::place_capture;
 use crate::app::capture::Recording;
+use crate::game_ids::TerrainType;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
 use std::sync::Arc;
@@ -558,7 +559,6 @@ pub(crate) mod plce {
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
 pub(crate) const FAMILY_MINES: u32 = 0x16;
 pub(crate) const PL_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
-pub(crate) const TERRAIN_CLIFF: i64 = 9;
 pub(crate) const TECH_NONE: i32 = 100000;
 pub(crate) const GOAL_LOAD_TRANSPORT: u8 = 7;
 pub(crate) const GOAL_UNLOAD_TRANSPORT: u8 = 8;
@@ -733,7 +733,7 @@ pub(crate) fn stranded(
     version: (u32, u32),
     tile_x: i32,
     complex: bool,
-    terrain: Option<i64>,
+    terrain: Option<TerrainType>,
     unit_type: u32,
     domains: Domains,
     projectile: bool,
@@ -742,7 +742,7 @@ pub(crate) fn stranded(
     !crate::save_versions::EESaveHasTileTypes(version.0, version.1)
         && tile_x != -10000
         && complex
-        && terrain == Some(TERRAIN_CLIFF)
+        && terrain == Some(TerrainType::CLIFF)
         && unit_type != PL_TYPE_PATH_POINT
         && !domains.has(Domains::AIR | Domains::SEA)
         && !projectile
@@ -1207,20 +1207,20 @@ mod tests {
     fn the_stranded_test_asks_the_terrain_last() {
         let mut asked = false;
         let old = (0, 282);
-        assert!(stranded(old, 3, true, Some(9), 1, Domains::NONE, false, || {
+        assert!(stranded(old, 3, true, Some(TerrainType::CLIFF), 1, Domains::NONE, false, || {
             asked = true;
             false
         }));
         assert!(asked);
-        assert!(!stranded(old, -10000, true, Some(9), 1, Domains::NONE, false, || unreachable!()));
-        assert!(!stranded(old, 3, true, Some(9), 1, Domains::SEA, false, || unreachable!()));
-        assert!(!stranded(old, 3, true, Some(2), 1, Domains::NONE, false, || unreachable!()));
+        assert!(!stranded(old, -10000, true, Some(TerrainType::CLIFF), 1, Domains::NONE, false, || unreachable!()));
+        assert!(!stranded(old, 3, true, Some(TerrainType::CLIFF), 1, Domains::SEA, false, || unreachable!()));
+        assert!(!stranded(old, 3, true, Some(TerrainType::ROCK), 1, Domains::NONE, false, || unreachable!()));
     }
 
     /// A volcano that broke out on a cliff was killed by the load of its game.
     #[test]
     fn a_unit_on_a_saved_cliff_tile_is_not_stranded() {
-        assert!(!stranded((0, 283), 3, true, Some(9), 1, Domains::NONE, false, || unreachable!()));
+        assert!(!stranded((0, 283), 3, true, Some(TerrainType::CLIFF), 1, Domains::NONE, false, || unreachable!()));
     }
 
     #[test]

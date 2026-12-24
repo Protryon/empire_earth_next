@@ -10,6 +10,7 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::{cm_queries, objects};
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, PlayerHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::tech_consts::EEAreaEffectKind;
@@ -332,9 +333,8 @@ impl<'w> Terrain<'w> {
         Self { world, classes: world.unit_classes(), map: world.map() }
     }
 
-    pub fn terrain(&self, tile: [i32; 2]) -> Option<i32> {
-        let terrain = tile_in(self.map?, tile)?.terrain_type();
-        (terrain >= 0).then_some(terrain)
+    pub fn terrain(&self, tile: [i32; 2]) -> Option<TerrainType> {
+        Some(tile_in(self.map?, tile)?.terrain_type()).filter(|t| t.raw() >= 0)
     }
 
     pub(super) fn shore_tiles(self, continent: Option<AreaHandle>) -> Vec<Tile> {
@@ -407,7 +407,7 @@ mod game {
     impl<'w> Terrain<'w> {
         pub fn walkable(self, index: i32) -> impl Fn([i32; 2]) -> bool + 'w {
             let class = super::SiteClass(index).select_in(self.world);
-            move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.terrain_types[t as usize])
+            move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.terrain_types[t.index()])
         }
     }
 
@@ -757,11 +757,11 @@ mod tests {
         map.reserve_tiles(1);
         map.reset_grid(1);
         map.set_grid_slot(0, 0, Some(0));
-        map.tile_mut(0, 0).unwrap().set_terrain_type(7);
+        map.tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::new(7));
         w.install_map(map);
         let map = w.map().unwrap();
         let tile = tile_in(map, [0, 0]).unwrap();
-        assert_eq!(tile.terrain_type(), 7);
+        assert_eq!(tile.terrain_type(), TerrainType::new(7));
         assert!(tile.units().is_empty());
         assert!(tile_in(map, [-1, 0]).is_none());
     }

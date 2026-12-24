@@ -3,6 +3,7 @@
 //! original sort order. A callback can change the next member or its goals.
 
 use super::goals::QueueEntry;
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{AiKind, EEUnitCategory};
@@ -26,7 +27,6 @@ const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 const UNIT_TYPE_HURRICANE: u32 = ee_data::known::unit::HURRICANE as u32;
 #[cfg(test)]
 const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
-const TERRAIN_SPACE: i32 = 12;
 const RESOURCE_WOOD: u32 = 3;
 const FAMILY_ANIMAL: u32 = 0x11;
 
@@ -163,7 +163,7 @@ pub enum FormationStep {
 /// formation heading are refreshed after removing a held aircraft.
 #[derive(Default)]
 pub struct FormationScan {
-    tile: Option<(f32, i32)>,
+    tile: Option<(f32, TerrainType)>,
     held: Option<NewLocation>,
     start: u32,
 }
@@ -254,7 +254,7 @@ pub trait AgRecords {
     /// `gWorld.mMap->GetTile(x, y) != NULL`
     fn has_tile(&self, x: i32, y: i32) -> bool;
     /// the tile at the point (`UMFloorUnsigned` of x and y): its height and terrain, None for none
-    fn tile_at(&self, p: [f32; 3]) -> Option<(f32, i32)>;
+    fn tile_at(&self, p: [f32; 3]) -> Option<(f32, TerrainType)>;
     fn can_attack_class(&self, u: UnitHandle, class: Option<UnitClassHandle>) -> bool;
     /// `GetComplexUnit()->GetNumCargoUnits()`
     fn num_cargo(&self, u: UnitHandle) -> u32;
@@ -1718,7 +1718,7 @@ fn give_slot_goals<H: AgHost + ?Sized>(
     g: crate::ids::GroupId,
     gs: &EeUnitsAgGroup,
     slots: &[Slot],
-    tile: Option<(f32, i32)>,
+    tile: Option<(f32, TerrainType)>,
     sim_world: &mut crate::World,
 ) {
     let queued = gs.queued != 0;
@@ -1726,7 +1726,7 @@ fn give_slot_goals<H: AgHost + ?Sized>(
     let slot_count = slots.len() as f32;
     let on_water = match tile {
         None => true,
-        Some((height, terrain)) => height < 0.0 || terrain == TERRAIN_SPACE,
+        Some((height, terrain)) => height < 0.0 || terrain == TerrainType::SPACE,
     };
     let mut queued_units = Vec::new();
     let mut replaced = Vec::new();

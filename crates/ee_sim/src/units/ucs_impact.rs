@@ -110,7 +110,7 @@ impl ImpactHost for Terrain<'_> {
         crate::units::cls_answers::ee_units_cls_can_move_on_terrain(
             class.fields().get(),
             me.stats().map(|s| s.fields().get()),
-            tile.terrain_type() as i32,
+            tile.terrain_type(),
         ) != 0
     }
 }

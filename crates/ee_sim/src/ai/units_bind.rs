@@ -1898,7 +1898,7 @@ fn tile_info(l: LuaCtx<'_>, input: BindingWorld<'_>, test: bool) -> i32 {
         let details = explored.then(|| {
             let regions =
                 Areas::in_world(world).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))));
-            (regions, tile.terrain_type() as i32)
+            (regions, tile.terrain_type().raw())
         });
         Some((me.tile_seen(&tile), details))
     });

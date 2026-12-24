@@ -755,6 +755,7 @@ pub(super) fn install_tile_types(world: &mut ee_sim::World, map: Option<MapHandl
 mod tests {
     use super::*;
     use ee_sim::game_ids::EECalamityEnum as Calamity;
+    use ee_sim::game_ids::TerrainType;
 
     #[test]
     fn saved_tile_types_reach_the_staged_map_before_stranded_unit_checks() {
@@ -766,7 +767,7 @@ mod tests {
             m.reset_grid(1);
             let (i, _) = m.take_next_tile(0.0).unwrap();
             m.set_grid_slot(0, 0, Some(i));
-            m.tile_by_grid_index_mut(0).unwrap().set_terrain_type(9);
+            m.tile_by_grid_index_mut(0).unwrap().set_terrain_type(TerrainType::CLIFF);
             Some(world.install_map(m))
         };
         let staged = map();

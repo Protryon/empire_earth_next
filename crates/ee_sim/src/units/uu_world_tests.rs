@@ -3,6 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
@@ -166,7 +167,7 @@ impl SearchTerrain for World {
     fn citizen_flags(&mut self, _player: Option<PlayerHandle>) -> i32 {
         1
     }
-    fn surface(&mut self, tile: TileHandle) -> i32 {
+    fn surface(&mut self, tile: TileHandle) -> TerrainType {
         self.surfaces += 1;
         self.tile_terrain(tile)
     }
@@ -190,7 +191,7 @@ impl SearchTerrain for World {
         self.position(obj)
     }
     fn crosses_trees(&mut self, actor: crate::units::unit_queries::UnitQueries) -> bool {
-        self.can_move_on_terrain(actor.class, actor.unit, 0xe)
+        self.can_move_on_terrain(actor.class, actor.unit, TerrainType::FOREST)
     }
 }
 
@@ -234,8 +235,8 @@ impl UuHost for World {
             None
         }
     }
-    fn tile_terrain(&mut self, _tile: TileHandle) -> i32 {
-        0
+    fn tile_terrain(&mut self, _tile: TileHandle) -> TerrainType {
+        TerrainType::LAND
     }
     fn tile_height(&mut self, tile: TileHandle) -> f32 {
         self.heights.get(&tile_of(tile)).copied().unwrap_or(0.0)
@@ -298,9 +299,14 @@ impl UuHost for World {
     fn passable_by(&mut self, _obj: Option<UnitHandle>, _by: Option<UnitHandle>) -> bool {
         false
     }
-    fn can_move_on_terrain(&mut self, _class: Option<UnitClassHandle>, unit: Option<UnitHandle>, terrain: i32) -> bool {
+    fn can_move_on_terrain(
+        &mut self,
+        _class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        terrain: TerrainType,
+    ) -> bool {
         // the even units move on terrain 1
-        terrain == 1 && h_of(unit.unwrap()).is_multiple_of(2)
+        terrain == TerrainType::DEEP_WATER && h_of(unit.unwrap()).is_multiple_of(2)
     }
     fn continent_tile_flag(&mut self, _x: i32, _y: i32) -> i32 {
         0

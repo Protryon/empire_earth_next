@@ -2,10 +2,7 @@
 //! and update their own fill state. The search ends when the open list is empty.
 //! Costs and estimates are constant, with no step limit or node reopening.
 
-/// `EEMap.h`'s terrain types the fills test.
-pub(crate) const TERRAIN_DEEP_WATER: i32 = 1;
-pub(crate) const TERRAIN_CLIFF: i32 = 9;
-pub(crate) const TERRAIN_SPACE: i32 = 0xc;
+use crate::game_ids::TerrainType;
 
 /// `EEAIContinentCategory`.
 pub(crate) const CATEGORY_NONE: u8 = 0;
@@ -18,7 +15,7 @@ pub(crate) const CATEGORY_MAP_EDGE: u8 = 5;
 /// The view queries the flood goals make (`ee/EEAIAStarView.h`).
 pub trait View {
     fn has_tile(&mut self, x: i32, y: i32) -> bool;
-    fn terrain(&mut self, x: i32, y: i32) -> i32;
+    fn terrain(&mut self, x: i32, y: i32) -> TerrainType;
     fn is_edge(&mut self, x: i32, y: i32) -> bool;
     fn height_level(&mut self, x: i32, y: i32) -> i32;
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
@@ -43,16 +40,18 @@ pub fn continent_accept<V: View + ?Sized>(fill: &mut EeAStarContinentFill, view:
     }
     let terrain = view.terrain(x, y);
     let matched = match fill.kind {
-        CATEGORY_LAND => terrain != TERRAIN_DEEP_WATER && terrain != TERRAIN_CLIFF && terrain != TERRAIN_SPACE,
-        CATEGORY_WATER => terrain == TERRAIN_DEEP_WATER,
-        CATEGORY_SPACE => terrain == TERRAIN_SPACE,
-        CATEGORY_CLIFF => terrain == TERRAIN_CLIFF,
+        CATEGORY_LAND => {
+            terrain != TerrainType::DEEP_WATER && terrain != TerrainType::CLIFF && terrain != TerrainType::SPACE
+        }
+        CATEGORY_WATER => terrain == TerrainType::DEEP_WATER,
+        CATEGORY_SPACE => terrain == TerrainType::SPACE,
+        CATEGORY_CLIFF => terrain == TerrainType::CLIFF,
         CATEGORY_MAP_EDGE => view.is_edge(x, y),
         CATEGORY_NONE => {
             fill.kind = match terrain {
-                TERRAIN_DEEP_WATER => CATEGORY_WATER,
-                TERRAIN_CLIFF => CATEGORY_CLIFF,
-                TERRAIN_SPACE => CATEGORY_SPACE,
+                TerrainType::DEEP_WATER => CATEGORY_WATER,
+                TerrainType::CLIFF => CATEGORY_CLIFF,
+                TerrainType::SPACE => CATEGORY_SPACE,
                 _ => CATEGORY_LAND,
             };
             if view.is_edge(x, y) {
@@ -88,7 +87,7 @@ pub fn hill_accept<V: View + ?Sized>(fill: &mut EeAStarHillFill, view: &mut V, x
     }
     let level = view.height_level(x, y);
     let mut result = false;
-    if view.terrain(x, y) != TERRAIN_CLIFF && level >= 4 {
+    if view.terrain(x, y) != TerrainType::CLIFF && level >= 4 {
         if fill.continent_id != 0 {
             result = view.continent_id(x, y) == fill.continent_id;
         } else {

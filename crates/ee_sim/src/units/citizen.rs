@@ -2,6 +2,7 @@
 //! scan from one arena. Shuffle draws and the completion of a reachability
 //! query can reenter the simulation and execute outside that borrow.
 
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 
@@ -15,9 +16,6 @@ const UNIT_TYPE_DOCK: u32 = ee_data::known::unit::B_DOCK as u32;
 const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 const FAMILY_ANIMAL: u32 = 0x11;
 const FAMILY_FISH: u32 = 0x12;
-const TERRAIN_CLIFF: i32 = 9;
-const TERRAIN_DEEP_WATER: i32 = 1;
-const TERRAIN_SHALLOW_WATER: i32 = 10;
 const GOAL_GATHER: i32 = 6;
 const GOAL_BUILD_REPAIR: i32 = 4;
 /// the range from a farm to its drop site within which a citizen counts it the farm's (0x446fdc)
@@ -63,7 +61,7 @@ pub trait CitizenRecords {
     fn map_size(&mut self) -> (u32, u32);
     fn tile(&mut self, x: i32, y: i32) -> Option<crate::ids::TileHandle>;
     fn tile_units(&mut self, tile: crate::ids::TileHandle) -> Vec<UnitHandle>;
-    fn tile_terrain(&mut self, tile: crate::ids::TileHandle) -> i32;
+    fn tile_terrain(&mut self, tile: crate::ids::TileHandle) -> TerrainType;
     fn tile_height(&mut self, tile: crate::ids::TileHandle) -> f32;
     fn distance_2d(&mut self, u: UnitHandle, x: f32, y: f32) -> f32;
     fn tile_distance(&mut self, u: UnitHandle, center: UnitHandle) -> f32;
@@ -419,8 +417,8 @@ fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: crate::ids::TileHan
     false
 }
 
-fn is_water(terrain: i32) -> bool {
-    terrain == TERRAIN_DEEP_WATER || terrain == TERRAIN_SHALLOW_WATER
+fn is_water(terrain: TerrainType) -> bool {
+    terrain == TerrainType::DEEP_WATER || terrain == TerrainType::SHALLOW_WATER
 }
 
 /// `FindGatherPoint`: where the citizen gathers or builds at a footprint: the free tile nearest it (a farm's own
@@ -474,7 +472,7 @@ fn filter_tiles(r: &mut impl CitizenRecords, tiles: &mut Vec<CzTile>, avoid_wate
             return false;
         };
         let terrain = r.tile_terrain(tile);
-        terrain != TERRAIN_CLIFF && !(avoid_water && is_water(terrain))
+        terrain != TerrainType::CLIFF && !(avoid_water && is_water(terrain))
     });
 }
 

@@ -160,7 +160,7 @@ mod live {
         fn edit(&mut self, g: impl Into<obj_fields::GhostEdit>, edit: impl FnOnce(&mut GhostObj)) {
             g.into().apply(self, edit);
         }
-        fn terrain(&self, x: i64, y: i64) -> Option<i32> {
+        fn terrain(&self, x: i64, y: i64) -> Option<TerrainType> {
             self.map()?.tile(x, y).map(|t| t.terrain_type())
         }
         fn terrain_height(&self, x: i32, y: i32) -> f32 {

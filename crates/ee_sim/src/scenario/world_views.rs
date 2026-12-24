@@ -4,13 +4,13 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::TerrainType;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::graphic_effects::GraphicEffectId;
 
-use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
 use crate::scenario::effect::*;
 
 use crate::scenario::unit_change::*;
@@ -570,8 +570,8 @@ pub(super) fn graphic_kind(
     GraphicKind::from_id(kind)
 }
 
-pub(super) fn placement_point(x: i32, y: i32, height: f32, terrain: i32) -> ee_base::math::types::Ge3DPoint {
-    let water = terrain == kTerrainDeepWater as i32 || terrain == kTerrainShallowWater as i32;
+pub(super) fn placement_point(x: i32, y: i32, height: f32, terrain: TerrainType) -> ee_base::math::types::Ge3DPoint {
+    let water = terrain.is_water();
     ee_base::math::types::Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: if water { 0.0 } else { height } }
 }
 

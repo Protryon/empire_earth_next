@@ -1,5 +1,6 @@
 //! Replay accepted input records without network queues. Selection IDs and
 //! removal notices belong to the session. Gameplay edits must land in its World.
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader};
@@ -837,7 +838,7 @@ fn land_session_after(serial: u32) -> (Session, UnitHandle) {
             for x in 0..64 {
                 let (index, _) = map.take_next_tile(0.).unwrap();
                 map.set_grid_slot(x, y, Some(index));
-                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+                map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(TerrainType::LAND);
             }
         }
         world.install_map(map);
@@ -1004,7 +1005,7 @@ fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
             map.init_unit_regions(8, 8);
             for y in 0..64 {
                 for x in 0..64 {
-                    map.tile_mut(x, y).unwrap().set_terrain_type(1);
+                    map.tile_mut(x, y).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
                 }
             }
             let class = world.units().get_by_handle(handle).unwrap().unit.unit_class.unwrap();

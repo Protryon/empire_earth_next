@@ -104,10 +104,10 @@ impl Trace {
                         let terrain = world
                             .map()
                             .and_then(|m| m.tile(tx.floor() as i64, ty.floor() as i64))
-                            .map_or(-1, |tile| tile.terrain_type());
+                            .map(|tile| tile.terrain_type());
                         let stats = u.stats();
                         let fields = &class.unit_class().fields;
-                        let passable = if (0..32).contains(&terrain) && (terrain as usize) < fields.terrain_types.len()
+                        let passable = if let Some(terrain) = terrain.filter(|t| t.index() < fields.terrain_types.len())
                         {
                             i32::from(ee_sim::units::cls_answers::can_move_on_terrain(
                                 fields,
@@ -117,6 +117,7 @@ impl Trace {
                         } else {
                             -1
                         };
+                        let terrain = terrain.map_or(-1, |t| t.raw());
                         let path = world.units().get_by_handle(u.key()).and_then(|v| v.waypoints.as_deref());
                         let [wx, wy, _] = path.and_then(|p| p.path_start()).map_or([0.; 3], |p| p.0);
                         writeln!(
@@ -198,7 +199,7 @@ impl Fixture {
                 for y in 0..map.size() {
                     for x in 0..map.size() {
                         if let Some(tile) = map.tile(x, y) {
-                            writeln!(self.positions, "{x},{y},{},{}", tile.terrain_type(), tile.units().len())?;
+                            writeln!(self.positions, "{x},{y},{},{}", tile.terrain_type().raw(), tile.units().len())?;
                         }
                     }
                 }

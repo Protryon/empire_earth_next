@@ -1,6 +1,7 @@
 //! Actual timed object actions with an installed player, no published header
 //! and no game-side handler for effect evaluation or unit mutations.
 use ee_sim::game_ids::EECalamityEnum as Calamity;
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::CalamityClassHandle;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::Domains;
@@ -1615,13 +1616,13 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         _ => 0,
     };
     let terrain = if ship || id == 36 {
-        ee_sim::game_ids::EETerrainType::kTerrainDeepWater as usize
+        TerrainType::DEEP_WATER
     } else if space {
-        ee_sim::game_ids::EETerrainType::kTerrainSpace as usize
+        TerrainType::SPACE
     } else if structure {
-        3
+        TerrainType::new(3)
     } else {
-        0
+        TerrainType::LAND
     };
     let domain = if space {
         Domains::SPACE
@@ -1664,7 +1665,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             for x in left..left + span {
                 for y in top..top + span {
                     let tile = map.tile_mut(i64::from(x), i64::from(y)).unwrap();
-                    tile.set_terrain_type(terrain as i32);
+                    tile.set_terrain_type(terrain);
                     if id == 36 {
                         tile.set_height(-2.);
                         map.terrain.set_is_water(x as u32, y as u32, true);
@@ -1683,7 +1684,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             c.cruise_altitude = if space && !fighter { 0.4 } else { 2. };
             if space {
                 let map = world.map_mut().unwrap();
-                map.tile_mut(3, 4).unwrap().set_terrain_type(terrain as i32);
+                map.tile_mut(3, 4).unwrap().set_terrain_type(terrain);
                 map.terrain.set_is_space(3, 4, true);
             }
             if plane || fighter {
@@ -1700,7 +1701,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             };
             let map = world.map_mut().unwrap();
             let tile = map.tile_mut(3, 4).unwrap();
-            tile.set_terrain_type(terrain as i32);
+            tile.set_terrain_type(terrain);
             tile.set_height(-2.);
             map.terrain.set_is_water(3, 4, true);
             for y in 4..=5 {
@@ -1719,7 +1720,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             756 => 30,
             _ => 0,
         };
-        c.terrain_types[terrain] = true;
+        c.terrain_types[terrain.index()] = true;
         c.builds_on_elevation = !structure || matches!(id, 36 | 462 | 830);
         c.hit_points = hp;
         world.unit_classes_mut().insert(class_id, class);
@@ -1764,7 +1765,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             stats.fields.flight_time = 125;
         }
         if ship || air || space || structure {
-            stats.fields.terrain_mask = 1 << terrain;
+            stats.fields.terrain_mask = terrain.bit() as _;
         }
         stats.fields.scale = 1.;
         let upgrade = world.register_upgrade(stats);
@@ -1917,7 +1918,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             assert_eq!(world.atcs().get(atc).unwrap().used_cargo, 3);
         }
         if space {
-            assert_eq!(world.map().unwrap().tile(3, 4).unwrap().terrain_type(), terrain as i32);
+            assert_eq!(world.map().unwrap().tile(3, 4).unwrap().terrain_type(), terrain);
         }
         if ship {
             let pose = &unit.physical_model.location.m;
@@ -2040,7 +2041,7 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         let mut stats = UnitClassUpgrade::new(Some(class));
         stats.fields.max_hit_points = 100;
         if ship {
-            stats.fields.terrain_mask = 1 << ee_sim::game_ids::EETerrainType::kTerrainDeepWater as usize;
+            stats.fields.terrain_mask = TerrainType::DEEP_WATER.bit() as _;
         }
         stats.fields.scale = 1.;
         player.objects.upgrades.resize(class.index() + 1, None);
@@ -2966,7 +2967,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             for x in 0..8 {
                 for y in 0..8 {
                     let tile = map.tile_mut(x.into(), y.into()).unwrap();
-                    tile.set_terrain_type(ee_sim::game_ids::EETerrainType::kTerrainDeepWater as i32);
+                    tile.set_terrain_type(TerrainType::DEEP_WATER);
                     tile.set_height(-2.);
                     if map.terrain.is_valid_tile(x, y) {
                         map.terrain.set_is_water(x, y, true);

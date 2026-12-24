@@ -5,7 +5,6 @@
 use ee_render::gfx::effect_common::EeGfxStormHost;
 use ee_render::gfx::effect_obj::{EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EffectVisibility};
 use ee_render::gfx::effect_reads::EffectScope;
-use ee_sim::game_ids::EETerrainType;
 use ee_sim::ids::{GraphicObjectHandle, UnitHandle};
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use ee_sim::world::game_hooks::GameWorld;
@@ -66,10 +65,7 @@ pub(super) fn effects_2d() -> EeGfxEffectAnswers2D {
 
 pub(super) fn storms() -> EeGfxStormHost {
     EeGfxStormHost {
-        is_water: |world, x, y| {
-            let water = [EETerrainType::kTerrainDeepWater, EETerrainType::kTerrainShallowWater];
-            tile(world, x, y).is_some_and(|tile| water.iter().any(|&kind| tile.terrain_type() == kind as i64))
-        },
+        is_water: |world, x, y| tile(world, x, y).is_some_and(|tile| tile.terrain_type().is_water()),
         ground_z: |world, x, y| terrain(world).z(x as u32, y as u32),
     }
 }

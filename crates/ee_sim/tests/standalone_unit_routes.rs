@@ -1,4 +1,5 @@
 //! A completed path can resume without any live path manager or goal arena.
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
@@ -1941,7 +1942,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
             let (slot, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(x, 3, Some(slot));
             let tile = map.tile_mut(x as i64, 3).unwrap();
-            tile.set_terrain_type(1);
+            tile.set_terrain_type(TerrainType::DEEP_WATER);
             tile.set_ai_value(x as i8 - 3);
         }
         world.install_map(map);

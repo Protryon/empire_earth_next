@@ -312,7 +312,7 @@ impl<'w> Areas<'w> {
             }
             let Some(tile) = map.tile(tx as i64, ty as i64) else { continue };
             // explored, deep or shallow water
-            if !(tile.visibility(player) > 0 || sees_all) || !matches!(tile.terrain_type(), 1 | 10) {
+            if !(tile.visibility(player) > 0 || sees_all) || !tile.terrain_type().is_water() {
                 continue;
             }
             st.sites.push((d2(tx, ty, x, y), ty, tx));
@@ -335,6 +335,7 @@ pub(super) fn lookup(entries: &[Option<AreaHandle>], id: i64) -> Option<AreaHand
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::TerrainType;
 
     #[test]
     fn reserved_and_invalid_ids_are_not_continents() {
@@ -511,7 +512,12 @@ mod tests {
         map.rts.size = 2;
         map.reserve_tiles(4);
         map.reset_grid(4);
-        for (x, y, terrain) in [(0, 0, 0), (0, 1, 10), (1, 0, 1), (1, 1, 1)] {
+        for (x, y, terrain) in [
+            (0, 0, TerrainType::LAND),
+            (0, 1, TerrainType::SHALLOW_WATER),
+            (1, 0, TerrainType::DEEP_WATER),
+            (1, 1, TerrainType::DEEP_WATER),
+        ] {
             let (slot, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(x, y, Some(slot));
             let tile = map.tile_mut(x as i64, y as i64).unwrap();

@@ -23,6 +23,7 @@
 
 use super::contagion_functor::{ContagionFunctor, EeContagionFunctorFields};
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::game_ids::TerrainType;
 use crate::ids::{CalamityClassHandle, ContagionFunctorHandle};
 use crate::world::graphic_effects::GraphicEffectId;
 
@@ -310,7 +311,7 @@ impl ClassSnapshot {
             blocked_by_immunity: fields.is_blocked_by_immunity,
             ..Default::default()
         };
-        cast_fields(fields, &mut cast, 0xc); // kTerrainSpace
+        cast_fields(fields, &mut cast, TerrainType::SPACE);
         let functor = fields
             .class_enum
             .and_then(functor_kind)
@@ -1016,11 +1017,11 @@ pub fn targets_by_functor(class_enum: Calamity) -> bool {
 
 /// The location class's own fields of its `IsValidLocation` question (`EeCalamityCast`): the radius in tiles, the
 /// hurricane's water flag and map area, the meteor storm's space terrain (`space_terrain`, the C++'s
-/// `kTerrainSpace`); and the unit class it places (the hurricane's and the volcano's, else 0).
+/// `TerrainType::SPACE`); and the unit class it places (the hurricane's and the volcano's, else 0).
 pub fn cast_fields(
     fields: &EeCalamityClassFields,
     cast: &mut crate::tech::calamity_cast::EeCalamityCast,
-    space_terrain: i32,
+    space_terrain: TerrainType,
 ) -> i32 {
     match fields.class_enum {
         Some(

@@ -14,6 +14,7 @@
 // (`!(a > b)`) are kept as written: they differ from the flipped comparison for a NaN.
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
+use crate::game_ids::TerrainType;
 use crate::ids::{GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -341,9 +342,9 @@ pub fn selection_bounds<H: UuHost + ?Sized>(
                 let v = reader.record(Some(unit));
                 let actor = super::unit_queries::UnitQueries { unit: Some(unit), class: v.0.class_obj };
                 let include = match filter {
-                    1 => !reader.moves_on(actor, 1),
-                    2 => reader.moves_on(actor, 1),
-                    3 => reader.moves_on(actor, 0xc),
+                    1 => !reader.moves_on(actor, TerrainType::DEEP_WATER),
+                    2 => reader.moves_on(actor, TerrainType::DEEP_WATER),
+                    3 => reader.moves_on(actor, TerrainType::SPACE),
                     _ => true,
                 };
                 if include {

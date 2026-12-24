@@ -1,4 +1,5 @@
 //! Paid research survives rebuilding both the seat and the producing unit.
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::PlayerHandle;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::Domains;
@@ -161,7 +162,7 @@ fn training_ground(world: &mut World) {
         for x in 0..16 {
             let (tile, _) = map.take_next_tile(2.).unwrap();
             map.set_grid_slot(x, y, Some(tile));
-            map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(0);
+            map.tile_mut(x as i64, y as i64).unwrap().set_terrain_type(TerrainType::LAND);
         }
     }
     world.install_map(map);
@@ -438,7 +439,7 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
         let map = world.map_mut().unwrap();
         for y in 5..=8 {
             for x in 6..=9 {
-                map.tile_mut(x, y).unwrap().set_terrain_type(1);
+                map.tile_mut(x, y).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
             }
         }
     };
@@ -457,7 +458,7 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
     store.update(|world| {
         archive.restore(world).unwrap();
         // Opening a tile must not bypass the five-second production retry.
-        world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(0);
+        world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(TerrainType::LAND);
     });
     let producer = SavedUnitId::from_parts(slot, 7);
     let waiting = |world: &World, remaining| {
@@ -483,7 +484,7 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
     let (mut world, _) = definitions(&stock);
     training_ground(&mut world);
     block_exits(&mut world);
-    world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(0);
+    world.map_mut().unwrap().tile_mut(7, 5).unwrap().set_terrain_type(TerrainType::LAND);
     UnitArchive::decode(&units).unwrap().install(&mut world).unwrap();
     world.restore_clock(&clock).unwrap();
     waiting(&world, 3000);

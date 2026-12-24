@@ -3,6 +3,7 @@
 
 #![cfg(not(test))]
 
+use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::units::citizen::{CitizenRecords, CzTile, EeUnitsCzUnit, StorageRecords};
 use std::ops::Deref;
@@ -56,8 +57,8 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
     fn tile_units(&mut self, tile: crate::ids::TileHandle) -> Vec<UnitHandle> {
         self.tile_record(tile).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
     }
-    fn tile_terrain(&mut self, tile: crate::ids::TileHandle) -> i32 {
-        self.tile_record(tile).map(|v| v.terrain_type()).unwrap_or(0)
+    fn tile_terrain(&mut self, tile: crate::ids::TileHandle) -> TerrainType {
+        self.tile_record(tile).map(|v| v.terrain_type()).unwrap_or_default()
     }
     fn tile_height(&mut self, tile: crate::ids::TileHandle) -> f32 {
         self.tile_record(tile).map(|v| v.height()).unwrap_or(0.0)

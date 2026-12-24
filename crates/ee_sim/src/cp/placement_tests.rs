@@ -1,6 +1,7 @@
 //! The placement's unit tests over a fake world ([`Fake`]: land tiles, units, one continent, the threats and area
 //! effects a test sets), shared with `resource_center_tests`.
 
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
@@ -20,12 +21,12 @@ pub(crate) fn era(epoch: i32) -> Option<ee_data::era::Era> {
 }
 
 pub(crate) const SIZE: i32 = 40;
-pub(crate) const WATER: i32 = 1;
+pub(crate) const WATER: TerrainType = TerrainType::DEEP_WATER;
 
 /// A fake world: a `SIZE` square map (terrain 0, land, unless set), units (handle = index + 1, id = handle + 100),
 /// one land continent (id 1) and water continent 2, the centres (handle = 0x1000 + index).
 pub(crate) struct Fake {
-    pub terrain: Vec<i32>,
+    pub terrain: Vec<TerrainType>,
     pub units: Vec<EeCpUnitInfo>,
     pub own: Vec<UnitHandle>,
     pub town: Tile,
@@ -50,7 +51,7 @@ pub(crate) struct Fake {
 impl Default for Fake {
     fn default() -> Fake {
         Fake {
-            terrain: vec![0; (SIZE * SIZE) as usize],
+            terrain: vec![TerrainType::LAND; (SIZE * SIZE) as usize],
             units: Vec::new(),
             own: Vec::new(),
             town: [CP_NO_TILE, CP_NO_TILE],
@@ -73,10 +74,10 @@ impl Default for Fake {
 }
 
 impl Fake {
-    fn tile_terrain(&self, t: Tile) -> Option<i32> {
+    fn tile_terrain(&self, t: Tile) -> Option<TerrainType> {
         Fake::on_map(t).then(|| self.terrain[(t[1] * SIZE + t[0]) as usize])
     }
-    pub fn set(&mut self, t: Tile, terrain: i32) {
+    pub fn set(&mut self, t: Tile, terrain: TerrainType) {
         self.terrain[(t[1] * SIZE + t[0]) as usize] = terrain;
     }
     fn on_map(t: Tile) -> bool {
@@ -216,7 +217,7 @@ impl PlaceHost for Fake {
         })
     }
     fn border_open(&mut self, _builder: i32, tiles: &[Tile], site: bool) -> bool {
-        border_passes(tiles, site, |t| self.tile_terrain(t) == Some(0))
+        border_passes(tiles, site, |t| self.tile_terrain(t) == Some(TerrainType::LAND))
     }
     fn center_tile(&mut self, center: CenterHandle) -> Option<Tile> {
         let (units, main, _) = &self.centers[center.raw() - 0x1000];
@@ -241,7 +242,7 @@ impl PlaceHost for Fake {
                 }
                 let land = [[-1, 0], [1, 0], [0, -1], [0, 1]]
                     .iter()
-                    .any(|d| matches!(self.tile_terrain([x + d[0], y + d[1]]), Some(0)));
+                    .any(|d| matches!(self.tile_terrain([x + d[0], y + d[1]]), Some(TerrainType::LAND)));
                 if land {
                     out.push([x, y]);
                 }
@@ -260,7 +261,7 @@ impl PlaceHost for Fake {
     }
     fn tile_continent(&mut self, t: Tile) -> u16 {
         match self.tile_terrain(t) {
-            Some(0) => 1,
+            Some(TerrainType::LAND) => 1,
             Some(_) => 2,
             None => 0,
         }
@@ -294,7 +295,7 @@ impl PlaceHost for Fake {
         tiles: &mut std::slice::Iter<'_, Tile>,
     ) -> Option<Tile> {
         tiles.find_map(|&t| {
-            let land = self.tile_terrain(t) == Some(0);
+            let land = self.tile_terrain(t) == Some(TerrainType::LAND);
             let ([x, y], [w, h]) = block.footprint(
                 t,
                 size,
@@ -306,7 +307,7 @@ impl PlaceHost for Fake {
             )?;
             for tx in x..x + w {
                 for ty in y..y + h {
-                    if self.tile_terrain([tx, ty]) != Some(0) || self.occupied([tx, ty]) {
+                    if self.tile_terrain([tx, ty]) != Some(TerrainType::LAND) || self.occupied([tx, ty]) {
                         return None;
                     }
                 }
@@ -512,14 +513,14 @@ fn town_center_and_units_near() {
     let mut place = EeCpPlacementObj::new(PlayerHandle::fixture(42));
     let house = h.add(known::unit::B_HOUSE, [3, 3], true);
     h.record(house).land_building = 1;
-    place.unit_added(h.unit(house), Some(0));
+    place.unit_added(h.unit(house), Some(TerrainType::LAND));
     assert_eq!(place.town, [CP_NO_TILE, CP_NO_TILE]);
     let citizen = h.add(known::unit::CITIZEN, [8, 9], true);
-    place.unit_added(h.unit(citizen), Some(0));
+    place.unit_added(h.unit(citizen), Some(TerrainType::LAND));
     assert_eq!(place.town, [8, 9]);
     // a second class does not move it; a seen class is not asked again
     let other = h.add(0x50, [20, 20], true);
-    place.unit_added(h.unit(other), Some(0));
+    place.unit_added(h.unit(other), Some(TerrainType::LAND));
     assert_eq!(place.town, [8, 9]);
     assert_eq!(place.rust.types_seen.len(), 3);
     place.reset();
@@ -668,7 +669,7 @@ fn placement_snapshots_survive_arrival_restore_and_reset() {
     let mut current = Arc::new(EeCpPlacementObj::new(PlayerHandle::fixture(42)));
     let unit = EeCpUnitInfo { has_class: 1, hit_points: 1, unit_type: 12, tile: [8, 9], ..Default::default() };
     Arc::make_mut(&mut current).unit_added(unit, Some(WATER));
-    Arc::make_mut(&mut current).unit_added(unit, Some(0));
+    Arc::make_mut(&mut current).unit_added(unit, Some(TerrainType::LAND));
     assert_eq!(current.town, [CP_NO_TILE; 2]);
     let at_sea = current.clone();
     let live = Arc::make_mut(&mut current);
@@ -768,7 +769,7 @@ fn restored_sites_expand_the_original_shore_in_order_before_filtering() {
             rings.push(tile);
             vec![[2, 3], [5, 3]]
         },
-        |tile| if tile == [3, 3] { None } else { Some(CP_TERRAIN_DEEP_WATER) },
+        |tile| if tile == [3, 3] { None } else { Some(TerrainType::DEEP_WATER) },
     );
     assert_eq!(rings, shore);
     assert_eq!(sites.water_sites, [[2, 3], [4, 3], [5, 3]]);

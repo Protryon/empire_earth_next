@@ -1,4 +1,5 @@
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::units::uc_mock::Mock;
 
 #[test]
@@ -151,12 +152,12 @@ fn ripples_wait_on_land_and_count_on_water() {
     update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert!(h.wake_reads.is_empty());
     let mut h = Mock::default().on_tile(4).with_ms(100);
-    h.terrain = TERRAIN_DEEP_WATER;
+    h.terrain = TerrainType::DEEP_WATER;
     h.ripple_interval = [100, 1000];
     update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert!(h.edited(Some(UnitHandle::fixture(2)), UnitEdit::WakeTimer(100)));
     let mut h = Mock::default().on_tile(4).with_velocity(2.);
-    h.terrain = TERRAIN_SHALLOW_WATER;
+    h.terrain = TerrainType::SHALLOW_WATER;
     h.ripple_interval = [100, 1000];
     h.group_inverse = Some(0.25);
     h.wake = 550;
@@ -171,14 +172,14 @@ fn ripples_appear_only_under_water() {
     let mut h = Mock::default().visible().with_tile(8).at_height(-1.0);
     h.ripple_points = vec![[1., 2., -0.5], [3., 4., 0.], [5., 6., -0.25]];
     h.current_tile = 4;
-    h.terrain = TERRAIN_DEEP_WATER;
+    h.terrain = TerrainType::DEEP_WATER;
     update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert_eq!(h.tile_queries, [[1, 2], [3, 4], [5, 6]]);
     let graphic = crate::world::graphic_effects::GraphicEffectId::from_handle(1).unwrap();
     assert_eq!(h.ripple_emissions, [(graphic, [1., 2., -0.5]), (graphic, [5., 6., -0.25])]);
     let mut h = Mock { ripple_points: vec![[1., 2., -0.5]], ..Default::default() };
     h.current_tile = 4;
-    h.terrain = TERRAIN_DEEP_WATER;
+    h.terrain = TerrainType::DEEP_WATER;
     update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), crate::ids::UnitHandle::fixture(2), sim_world);
     assert!(h.transform_reads.is_empty());
 }
@@ -374,7 +375,7 @@ fn horse_weather_preserves_daylight_edges_and_distinguishes_snow_from_storms() {
     map.reset_grid(1);
     let (index, _) = map.take_next_tile(0.0).unwrap();
     map.set_grid_slot(0, 0, Some(index));
-    map.tile_mut(0, 0).unwrap().set_terrain_type(TERRAIN_SNOW);
+    map.tile_mut(0, 0).unwrap().set_terrain_type(TerrainType::SNOW);
     w.install_map(map);
     let mut unit = crate::world::Unit::new(true);
     unit.rts.tile_x = -2;

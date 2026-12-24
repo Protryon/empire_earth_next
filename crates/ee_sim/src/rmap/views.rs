@@ -5,6 +5,7 @@
 // c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
+use crate::game_ids::TerrainType;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::AiKind;
 #[cfg(test)]
@@ -117,7 +118,7 @@ pub(super) fn wall_site(
     map: &crate::world::Map,
     x: i64,
     y: i64,
-) -> Option<(i32, Option<Occupant>)> {
+) -> Option<(TerrainType, Option<Occupant>)> {
     let tile = map.tile(x, y)?;
     let occupied = tile.units().first().map(|&handle| {
         let Some(u) = world.units().get_by_handle(handle) else { return Occupant::default() };
@@ -153,8 +154,14 @@ mod tests {
             assert_eq!((dims.l195610, dims.l195614, dims.size), (7, 8, 2));
             assert_eq!(tile(grid, 1, 0), None);
             assert_eq!(tile(grid, -1, 0), None);
-            assert_eq!(tile(grid, 0, 0), Some(crate::rmap::game::EeRmapGameTile { terrain_type: 1, height: 0.0 }));
-            assert_eq!(tile(grid, 1, 1), Some(crate::rmap::game::EeRmapGameTile { terrain_type: 3, height: 1.0 }));
+            assert_eq!(
+                tile(grid, 0, 0),
+                Some(crate::rmap::game::EeRmapGameTile { terrain_type: TerrainType::DEEP_WATER, height: 0.0 })
+            );
+            assert_eq!(
+                tile(grid, 1, 1),
+                Some(crate::rmap::game::EeRmapGameTile { terrain_type: TerrainType::new(3), height: 1.0 })
+            );
             assert_eq!(start_location(installed, None), [1.5, 1.5, 1.0]);
             assert_eq!(start_location(installed, Some([0.6, 0.6])), [1.1, 1.1, 1.0]);
             assert_eq!(start_location(installed, Some([1.0, 0.0])), [1.5, 0.5, 0.0]);
@@ -168,7 +175,7 @@ mod tests {
             );
             let (_, tree_site) = wall_site(world, grid, 0, 0).unwrap();
             assert!(tree_site.is_some());
-            assert_eq!(wall_site(world, grid, 1, 1), Some((3, None)));
+            assert_eq!(wall_site(world, grid, 1, 1), Some((TerrainType::new(3), None)));
             let units = world.units();
             let soldier = units.get_by_handle(f.soldier_addr).unwrap();
             assert_eq!(Placement::read(units, soldier).complex, Some(f.soldier_addr));

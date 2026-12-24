@@ -388,19 +388,55 @@ pub enum EEAITileKind {
     kAITileForest = 4,
 }
 
-/// Tile terrain types (RTSTile::mTerrainType = dbterrain.dat record +0x78, plus the water kinds EETile::SetTerrainType derives from the height)
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EETerrainType {
-    /// EETile::SetTerrainType 0x5214bf: a tile below -0.75 elevation unit becomes 1; setrilo ai_astar.h '2 deep water for type 1'
-    kTerrainDeepWater = 1,
-    /// dbterrain.dat type 5 (+0x78) = Ice, Snow, Snow - Tufts/Grass Patches/Dirt Patches, Mars glaciers/polar cap; EEUnitClass 0x638ce7 shows the horse breath effect at night or on type 5 (provisional name)
-    kTerrainSnow = 5,
-    /// dbterrain.dat: the records of type 9 (+0x78) are exactly the cliff textures (Cliff, Cliffwinter, CliffRock); EEMap::UpdateCliffs sets 9 (setrilo rts_map.h)
-    kTerrainCliff = 9,
-    /// EETile::SetTerrainType 0x5214bf: a tile under water with fewer than 3 dry corners becomes 10 (3+ dry corners keep the land type); setrilo ai_continents.h 'a water tile (types 1, 10)', shallows join land continents (provisional name)
-    kTerrainShallowWater = 10,
-    /// dbterrain.dat: 'Space' is the only record of type 12 (+0x78); EETile::SetTerrainType 0x5214bf SetIsSpace(type == 12)
-    kTerrainSpace = 12,
+/// What the ground of a tile is made of: the type of its row in the terrain table, or the water that
+/// `EETile::SetTerrainType` derives from the height. A table may have types without a name here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TerrainType(i32);
+
+impl TerrainType {
+    /// How many types a class can list in `terrain_types`.
+    pub const COUNT: i32 = 17;
+    /// Grass, and what a class that moves on land moves on.
+    pub const LAND: Self = Self(0);
+    /// A tile more than 0.75 below the water.
+    pub const DEEP_WATER: Self = Self(1);
+    pub const ROCK: Self = Self(2);
+    pub const MUD: Self = Self(4);
+    /// Ice, snow and the glaciers of Mars: a horse's breath shows on it.
+    pub const SNOW: Self = Self(5);
+    pub const ROUGH_GRASS: Self = Self(6);
+    pub const PAVEMENT: Self = Self(8);
+    /// A tile too steep to walk on.
+    pub const CLIFF: Self = Self(9);
+    /// A tile under water with fewer than three dry corners. It belongs to the continent beside it.
+    pub const SHALLOW_WATER: Self = Self(10);
+    pub const SAND: Self = Self(11);
+    pub const SPACE: Self = Self(12);
+    /// No tile has it: a class or an upgrade that crosses forests moves on it.
+    pub const FOREST: Self = Self(14);
+
+    pub const fn new(raw: i32) -> Self {
+        Self(raw)
+    }
+
+    /// The number the terrain table, the map files and the damage tables use.
+    pub const fn raw(self) -> i32 {
+        self.0
+    }
+
+    /// Its place in a class's `terrain_types`.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    /// Its bit in an upgrade's `terrain_mask`.
+    pub const fn bit(self) -> u32 {
+        1 << (self.0 as u32 & 31)
+    }
+
+    pub const fn is_water(self) -> bool {
+        matches!(self, Self::DEEP_WATER | Self::SHALLOW_WATER)
+    }
 }
 
 with_from_id! {
@@ -465,7 +501,7 @@ mod tests {
         assert_eq!(EEAIContinentCategory::kContinentCategoryMapEdge as i32, 5);
         assert_eq!(EEAIPathKind::kAIPathNonSpace as i32, 4);
         assert_eq!(EEAITileKind::kAITileForest as i32, 4);
-        assert_eq!(EETerrainType::kTerrainSpace as i32, 12);
+        assert_eq!(TerrainType::SPACE.raw(), 12);
         assert_eq!(EEDamageForm::kDamageTrample as i32, 2);
     }
 

@@ -10,7 +10,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_base::fs::{FsFile, GameFile};
-use ee_sim::game_ids::EETerrainType;
+use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::TileHandle;
 
 use ee_sim::units::dm_body;
@@ -111,7 +111,7 @@ pub(super) fn tile_save(
 /// deep, else shallow water unless three of its corners are dry.
 pub fn tile_set_terrain_type(
     t: TileHandle,
-    kind: i32,
+    kind: TerrainType,
     x: i32,
     y: i32,
     m: ee_sim::ids::MapHandle,
@@ -124,11 +124,11 @@ pub fn tile_set_terrain_type(
         |map| {
             let tile_size = map.rts.f1955f4;
             let terrain = &mut map.terrain;
-            terrain.set_is_space(x as u32, y as u32, kind == EETerrainType::kTerrainSpace as i32);
+            terrain.set_is_space(x as u32, y as u32, kind == TerrainType::SPACE);
 
             if height < 0.0 {
                 if height < -(tile_size as f64 * 0.75) {
-                    kind = EETerrainType::kTerrainDeepWater as i32;
+                    kind = TerrainType::DEEP_WATER;
                 } else {
                     let mut count: i32 = 0;
                     for (cx, cy) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
@@ -137,12 +137,12 @@ pub fn tile_set_terrain_type(
                         }
                     }
                     if count < 3 {
-                        kind = EETerrainType::kTerrainShallowWater as i32;
+                        kind = TerrainType::SHALLOW_WATER;
                     }
                 }
             }
         },
         sim_world,
     );
-    super::map::tile_set_terrain_type(t, kind as i32, sim_world);
+    super::map::tile_set_terrain_type(t, kind, sim_world);
 }

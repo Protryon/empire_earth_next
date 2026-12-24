@@ -1,5 +1,6 @@
 //! The world channel's view answers over the world views' fake objects (world/view_tests.rs' fixture).
 
+use crate::game_ids::TerrainType;
 use crate::scenario::host::ScenarioRead;
 
 use super::*;
@@ -162,8 +163,11 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
         assert!(map.tile(0, 0).is_some());
         assert!(map.tile(1, 0).is_none());
         let water = map.tile(0, 0).unwrap();
-        assert_eq!(placement_point(0, 0, 2.5, water.terrain_type() as i32).z, 0.);
-        assert_eq!(placement_point(3, 4, 2.5, 0), ee_base::math::types::Ge3DPoint { x: 3.5, y: 4.5, z: 2.5 });
+        assert_eq!(placement_point(0, 0, 2.5, water.terrain_type()).z, 0.);
+        assert_eq!(
+            placement_point(3, 4, 2.5, TerrainType::LAND),
+            ee_base::math::types::Ge3DPoint { x: 3.5, y: 4.5, z: 2.5 }
+        );
         assert_eq!(map.tile(1, 1).unwrap().height(), 1.0);
     });
     assert_eq!(WorldView::fixture(&f.world).current_player_index(), 1);

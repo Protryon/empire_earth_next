@@ -1,6 +1,7 @@
 //! Terrain tests use the world map. Gate callbacks use a mock unit roster.
 
 use super::*;
+use crate::game_ids::TerrainType;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
@@ -143,11 +144,15 @@ fn installed_buildings_face_their_planet_center_in_space() {
 fn terrain_runs_count_until_the_terrain_changes() {
     let (_header, mut m) = grid(10);
     for x in 5..10 {
-        m.map_mut().unwrap().tile_mut(x, 4).unwrap().set_terrain_type(TERRAIN_DEEP_WATER);
+        m.map_mut().unwrap().tile_mut(x, 4).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
     }
-    assert_eq!(terrain_run(m.map(), 4, 4, 1, 0, 5, TERRAIN_DEEP_WATER), (true, 5));
-    assert_eq!(terrain_run(m.map(), 6, 4, 1, 0, 5, TERRAIN_DEEP_WATER), (false, 3), "the map ends");
-    assert_eq!(terrain_run(m.map(), 0, 0, -1, 0, 5, 0), (false, 0), "the unsigned coordinate wraps off the map");
+    assert_eq!(terrain_run(m.map(), 4, 4, 1, 0, 5, TerrainType::DEEP_WATER), (true, 5));
+    assert_eq!(terrain_run(m.map(), 6, 4, 1, 0, 5, TerrainType::DEEP_WATER), (false, 3), "the map ends");
+    assert_eq!(
+        terrain_run(m.map(), 0, 0, -1, 0, 5, TerrainType::LAND),
+        (false, 0),
+        "the unsigned coordinate wraps off the map"
+    );
 }
 
 #[test]
@@ -155,13 +160,13 @@ fn a_navy_yard_faces_the_water() {
     let (_header, mut m) = grid(20);
     // its quarter (0: +y) has no water; the next side (+x) has 5 tiles of it
     for x in 11..17 {
-        m.map_mut().unwrap().tile_mut(x, 2).unwrap().set_terrain_type(TERRAIN_DEEP_WATER);
+        m.map_mut().unwrap().tile_mut(x, 2).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
     }
     assert_eq!(navy_yard_facing(&m, 10, 2), 2);
     // no side has a full run: the longest
     let (_header, mut m) = grid(20);
-    m.map_mut().unwrap().tile_mut(9, 2).unwrap().set_terrain_type(TERRAIN_DEEP_WATER);
-    m.map_mut().unwrap().tile_mut(8, 2).unwrap().set_terrain_type(TERRAIN_DEEP_WATER);
+    m.map_mut().unwrap().tile_mut(9, 2).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
+    m.map_mut().unwrap().tile_mut(8, 2).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
     assert_eq!(navy_yard_facing(&m, 10, 2), 3);
 }
 
@@ -169,11 +174,11 @@ fn a_navy_yard_faces_the_water() {
 fn a_dock_faces_the_most_space() {
     let (_header, mut m) = grid(20);
     for y in 0..10 {
-        m.map_mut().unwrap().tile_mut(11, y).unwrap().set_terrain_type(TERRAIN_SPACE);
-        m.map_mut().unwrap().tile_mut(12, y).unwrap().set_terrain_type(TERRAIN_SPACE);
+        m.map_mut().unwrap().tile_mut(11, y).unwrap().set_terrain_type(TerrainType::SPACE);
+        m.map_mut().unwrap().tile_mut(12, y).unwrap().set_terrain_type(TerrainType::SPACE);
     }
     for x in 11..17 {
-        m.map_mut().unwrap().tile_mut(x, 5).unwrap().set_terrain_type(TERRAIN_SPACE);
+        m.map_mut().unwrap().tile_mut(x, 5).unwrap().set_terrain_type(TerrainType::SPACE);
     }
     assert_eq!(dock_facing(&m, 10, 5), 2);
 }
