@@ -162,8 +162,7 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
             None => -1,
             Some(gid) => i32::from(w.goals().get(gid).map_or(0, |g| g.kind)),
         };
-        let cmd = crate::ids::ActionHandle::opt_raw(u.complex.mCommand) as u64;
-        out.command = if cmd == 0 { 0 } else { crate::units::script::action_kind_in(&w.scripts, cmd).unwrap_or(0) };
+        out.command = crate::units::script::command_kind(w, u.complex.mCommand);
         let m = u.physical_model.location.m;
         out.location = [m[0][3].to_bits(), m[1][3].to_bits(), m[2][3].to_bits()];
         out.velocity = u.complex.mVelocity.to_bits();

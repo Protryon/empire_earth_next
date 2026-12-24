@@ -2,10 +2,10 @@
 //! Queries return owned values so changes to units and scripted callbacks
 //! can run without retaining an arena borrow.
 
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu_note::{Note, OpenNote};
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::outputs::Acquired;
-use crate::world::unit_class_fields::{GraphicEffectHandle, GraphicObjectHandle};
 use ee_data::unit_roles::{Role, Roles};
 
 // ---- the original's constants
@@ -98,7 +98,7 @@ pub(super) fn wall_state(
     let old = u.unit.mComplexUnit.and_then(|id| w.units().get(id));
     if i64::from(class.fields.mCategory) == CATEGORY_GATE {
         let command = old.and_then(|u| u.complex.mCommand);
-        let action = crate::units::script::action_kind_in(&w.scripts, crate::ids::ActionHandle::opt_u64(command));
+        let action = crate::units::script::action_kind_in(&w.scripts, command);
         Some(WallState::GateCommand(action.unwrap_or(0) as i32))
     } else if class.fields.mIsWall {
         Some(WallState::Animation(old.map_or(0, |u| u.complex.mAnimation as i32)))
@@ -244,10 +244,9 @@ impl AdaptationGrant {
             }
         };
         self.restore(world, purchased);
-        let viewer =
-            crate::world::WorldView::from_world(world).and_then(|v| v.current_player()).map_or(0, |p| p.handle());
+        let viewer = crate::world::WorldView::from_world(world).and_then(|v| v.current_player()).map(|p| p.key());
         let step = crate::units::step::UnitStep::for_tick(world, self.source);
-        if let Some((colour, name)) = self.sender(&step, PlayerHandle::from_u64(viewer)) {
+        if let Some((colour, name)) = self.sender(&step, viewer) {
             step.world.announce_adaptation(colour, name, acquired);
         }
         None
@@ -381,7 +380,7 @@ pub struct ClassSummary {
     pub(super) technology: i32,
     pub(super) wall: bool,
     tower: bool,
-    damage_effect: GraphicEffectHandle,
+    damage_effect: Option<GraphicEffectId>,
     set_roles: Option<Roles>,
 }
 
@@ -623,7 +622,7 @@ impl SiteData for crate::World {
     fn membership(&self, slot: usize, member: SavedMember) -> Option<Self::SavedGroup> {
         use super::group_obj::{contains, GroupRecords};
         let group = self.saved_group_at(member.player, slot as i64)?;
-        contains(self, group, UnitHandle::opt_u64(member.unit)).then_some(group)
+        contains(self, group, member.unit).then_some(group)
     }
 
     fn live_unit(&self, id: u32) -> Option<UnitHandle> {
@@ -667,8 +666,8 @@ impl SiteData for crate::World {
         index: i64,
     ) -> (Option<PlayerHandle>, Purchases, ClassSummary) {
         use crate::units::player::PlayerQuery;
-        let target = super::rec::order_player(self, index as usize).map_or(0, |p| p.handle());
-        let (player, purchases, class) = ConversionSource(unit).read(self, PlayerHandle::from_u64(target));
+        let target = super::rec::order_player(self, index as usize).map(|p| p.key());
+        let (player, purchases, class) = ConversionSource(unit).read(self, target);
         (player, purchases.unwrap_or_default(), class)
     }
     fn purchases(&self, player: Option<PlayerHandle>) -> Purchases {
@@ -839,12 +838,7 @@ pub trait UbHost {
         sim_world: &mut crate::World,
     ) -> Option<Option<UnitHandle>>;
     fn damage_pair(&self, transfer: DamageTransfer, sim_world: &crate::World) -> Option<DamageEffect>;
-    fn create_damage_effect(
-        &mut self,
-        unit: Option<UnitHandle>,
-        effect: GraphicEffectHandle,
-        sim_world: &mut crate::World,
-    );
+    fn create_damage_effect(&mut self, unit: Option<UnitHandle>, effect: GraphicEffectId, sim_world: &mut crate::World);
 }
 
 /// `UMCeil`: the nearest integer, one higher when that is below `value`
@@ -1061,7 +1055,7 @@ fn damage_effect<H: UbHost + ?Sized>(
 /// Resolve the replacement graphic and threshold before emitting an effect,
 /// so neither the class nor the unit arena is borrowed during delivery.
 pub struct DamageEffect {
-    graphic: GraphicEffectHandle,
+    graphic: GraphicEffectId,
     threshold: f32,
 }
 
@@ -1077,14 +1071,11 @@ impl DamageTransfer {
         self,
         class: impl Fn(Option<UnitHandle>) -> ClassSummary,
         built: impl FnOnce(Option<UnitHandle>) -> bool,
-    ) -> Option<(GraphicEffectHandle, GraphicEffectHandle)> {
+    ) -> Option<(GraphicEffectId, GraphicEffectId)> {
         let Self { unit, new, old } = self;
-        let source = class(unit).damage_effect;
-        if source.is_null() {
-            return None;
-        }
-        let target = class(new).damage_effect;
-        (!target.is_null() && old.is_some() && built(old)).then_some((source, target))
+        let source = class(unit).damage_effect?;
+        let target = class(new).damage_effect?;
+        (old.is_some() && built(old)).then_some((source, target))
     }
 }
 
@@ -1665,7 +1656,7 @@ pub(super) struct WonderHealth {
 }
 
 impl super::player::PlayerQuery for &mut WonderHealth {
-    type Output = Option<(u64, i64, f32)>;
+    type Output = Option<(Option<crate::ids::StatsHandle>, i64, f32)>;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         use super::player::WonderFactors;
         use super::player_upgrades::{UpgradeAt, UpgradeLink};
@@ -1706,7 +1697,7 @@ impl HealthBatch {
                 Self::Initial { player, next } => {
                     let item = super::player_upgrades::next_upgrade(world, *player, *next)?;
                     *next = item.index + 1;
-                    (*player, item.upgrade, i64::from(item.unit_type as i32), item.factor)
+                    (*player, Some(item.upgrade), i64::from(item.unit_type as i32), item.factor)
                 }
                 #[cfg(not(test))]
                 Self::Wonder { player, scan, add } => {
@@ -1785,7 +1776,7 @@ pub(crate) struct HealthUpgrade {
 impl HealthUpgrade {
     pub(crate) fn begin(
         world: &mut crate::World,
-        upgrade: u64,
+        upgrade: impl crate::ids::HandleKey<crate::ids::StatsHandle>,
         unit_type: i64,
         factor: f32,
         player: Option<PlayerHandle>,
@@ -1875,12 +1866,10 @@ pub fn foundation_graphic(
     world: &crate::World,
     owner: Option<crate::ids::PlayerId>,
     class: Option<&crate::world::UnitClass>,
-) -> GraphicObjectHandle {
+) -> Option<GraphicObjectHandle> {
     let kind = class.map_or(0, |c| i64::from(c.fields.mUnitType));
     if kind == UNIT_TYPE_ROBOTIC_FARM {
-        return world
-            .class(crate::ids::ClassId::new(UNIT_TYPE_SPACE_FALLOW_FARM as u16))
-            .map_or(GraphicObjectHandle::NONE, |c| c.links.mModel);
+        return world.class(crate::ids::ClassId::new(UNIT_TYPE_SPACE_FALLOW_FARM as u16))?.links.mModel;
     }
     let upgrade = if kind == UNIT_TYPE_AIRPORT {
         UNIT_TYPE_FOUNDATION_AIRPORT
@@ -1892,10 +1881,8 @@ pub fn foundation_graphic(
             _ => UNIT_TYPE_FOUNDATION6X6,
         }
     };
-    owner
-        .and_then(|id| world.player_by_handle(world.player_key(id)))
-        .and_then(|p| world.upgrade(*p.objects.upgrades.get(upgrade as usize)?))
-        .map_or(GraphicObjectHandle::NONE, |u| u.links.mModel)
+    let player = world.player_by_handle(world.player_key(owner?))?;
+    world.upgrade(*player.objects.upgrades.get(upgrade as usize)?)?.links.mModel
 }
 
 /// Model attachment and sound follow the complex link, but use the source
@@ -1904,11 +1891,11 @@ pub(crate) fn linked_graphic(
     world: &crate::World,
     unit: &crate::world::Unit,
     class: Option<&crate::world::UnitClass>,
-) -> GraphicObjectHandle {
+) -> Option<GraphicObjectHandle> {
     if unit.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|u| u.complex.mIsFoundation) {
         foundation_graphic(world, unit.rts.mPlayer, class)
     } else {
-        world.upgrade(unit.unit.mStats).map_or(GraphicObjectHandle::NONE, |u| u.links.mModel)
+        world.upgrade(unit.unit.mStats)?.links.mModel
     }
 }
 
@@ -2258,7 +2245,7 @@ pub mod game {
 
         fn drop_unsuited_goals(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
             crate::units::goals::drop_unsuited_goals(
-                UnitHandle::opt_u64(unit),
+                unit,
                 0,
                 &mut crate::units::goals::ScopedGoals(self.owner),
                 sim_world,
@@ -2422,16 +2409,12 @@ pub mod game {
         fn replace_research(&mut self, unit: Option<UnitHandle>, [old, new]: [i32; 2], sim_world: &mut crate::World) {
             use crate::units::rec::UnitKey;
             if let Some(complex) = self.read_site(
-                |w| {
-                    UnitKey::ComplexOf(unit)
-                        .resolve(w)
-                        .and_then(|(_, u)| (u.unit.mHitPoints > 0).then(|| u.as_handle()))
-                },
+                |w| UnitKey::ComplexOf(unit).resolve(w).and_then(|(_, u)| (u.unit.mHitPoints > 0).then(|| u.key())),
                 sim_world,
             ) {
                 crate::units::cu_cargo::replace_research(
                     &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                    UnitHandle::from_u64(complex),
+                    complex,
                     i64::from(old),
                     i64::from(new),
                     sim_world,
@@ -2468,16 +2451,16 @@ pub mod game {
                 },
                 sim_world,
             )?;
-            let threshold = effects.active_fields(source.raw() as u64).map_or(0., |f| f.mParam2);
+            let threshold = effects.active_fields(source).map_or(0., |f| f.mParam2);
             Some(DamageEffect { graphic: target, threshold })
         }
         fn create_damage_effect(
             &mut self,
             unit: Option<UnitHandle>,
-            effect: GraphicEffectHandle,
+            effect: GraphicEffectId,
             sim_world: &mut crate::World,
         ) {
-            crate::units::host_fwd::emit_unit_effect(self.owner, unit, effect.raw() as u64, false, sim_world);
+            crate::units::host_fwd::emit_unit_effect(self.owner, unit, Some(effect), false, sim_world);
         }
     }
 

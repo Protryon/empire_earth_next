@@ -105,7 +105,7 @@ pub fn add_center_offset<H: CuMoreHost + ?Sized>(
 pub(crate) struct EffectHeight {
     graphics: std::sync::Arc<crate::geom::graphic_store::GraphicTable>,
     models: std::sync::Arc<crate::geom::catalog::ModelCatalog>,
-    graphic: u64,
+    graphic: Option<crate::ids::GraphicObjectHandle>,
     animation: usize,
     frame: u32,
     location: GeTransformation,
@@ -116,9 +116,9 @@ pub(crate) struct EffectHeight {
 impl EffectHeight {
     pub(crate) fn read(world: &crate::World, unit: Option<UnitHandle>, record: Option<&crate::world::Unit>) -> Self {
         use super::cu_records::RecordQuery;
-        let graphic = record.map_or(0, |u| {
+        let graphic = record.and_then(|u| {
             let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-            super::uu_body::linked_graphic(world, u, class).raw() as u64
+            super::uu_body::linked_graphic(world, u, class)
         });
         let scale = FloatField::Scale.resolve(world, unit);
         let progress = (Query::Built.get(world, unit) == 0).then(|| {
@@ -304,7 +304,7 @@ fn turn_in_place(world: &crate::World, unit: &crate::world::Unit, target: Option
         tile.map(|corner| floor(corner + size as f32 * 0.5) as f32 + 0.5)
     } else if let Some(part) = target.unit.mComplexUnit {
         let model = &world.units().get(part)?.physical_model;
-        let graphic = super::uu_body::linked_graphic(world, target, class).raw() as u64;
+        let graphic = super::uu_body::linked_graphic(world, target, class);
         match world.graphics().top_point(graphic) {
             Some([x, y, z]) => {
                 let top = ee_base::math::types::Ge3DPoint::new(x * model.scale, y * model.scale, z);

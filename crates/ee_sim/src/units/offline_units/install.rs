@@ -153,7 +153,7 @@ impl UnitArchive {
                 units.set_holders(key, 0);
                 if complex {
                     let unit = units.get_mut(key).unwrap();
-                    unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+                    unit.rts.mTileNode = Some(key);
                     unit.tile_node = Some(Default::default());
                 }
                 world.unit_ids.register(id.raw(), handle);
@@ -252,6 +252,6 @@ impl Row {
         if stats.links.mUnitClass != Some(class.id) || stats.fields.mMaxHitPoints != max_hp {
             return Err("unit upgrade mismatch");
         }
-        StatsHandle::from_u64(handle).map(Some).ok_or("invalid unit upgrade")
+        Ok(handle)
     }
 }

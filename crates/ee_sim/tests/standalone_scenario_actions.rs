@@ -8,7 +8,7 @@ use ee_sim::{
         fields::EeScenarioEffectFields,
         lists::ScenarioElementKind::{Effects, Pending},
     },
-    units::{game_over::OfflineVictory, player_kind::EeUnitsPlayerKindTag, player_objects::HumanPlayerHandle},
+    units::{game_over::OfflineVictory, player_kind::EeUnitsPlayerKindTag},
     world::{game_hooks::WorldStore, Player},
     World,
 };
@@ -65,7 +65,7 @@ impl Session {
             tech.index_database_node(epoch, 0, node);
             tech.finish_database(tree, 1);
             let fields = tech.tree_fields_mut(tree);
-            fields.mPlayer = HumanPlayerHandle::from_raw(handle as usize);
+            fields.mPlayer = ee_sim::ids::PlayerHandle::from_raw(handle as usize);
             fields.mPlayerIndex = i32::from(slot.raw());
             fields.mEpochsBeforeWonders = 3;
             node
@@ -146,7 +146,7 @@ fn slot_linked_tree_grants_and_accounts_for_the_correct_player_without_terrain()
         let store = world.tech_mut();
         let tree = store.fields(node).mTree.unwrap();
         let fields = store.tree_fields_mut(tree);
-        fields.mPlayer = HumanPlayerHandle::NONE;
+        fields.mPlayer = None;
         fields.mPlayerIndex = 2;
         let epoch = fields.epoch(0).unwrap();
         store.node_data_mut(epoch).unwrap().fields.mBuildTime = 321;

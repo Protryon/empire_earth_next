@@ -45,8 +45,7 @@ impl PreparedSight {
         let footprint_visible = if hit_points > 0 && view.is_built() {
             false
         } else {
-            let current =
-                publication.view_in(world).and_then(|v| v.current_player_handle()).and_then(PlayerHandle::from_u64);
+            let current = publication.view_in(world).and_then(|v| v.current_player_key());
             player.is_some_and(|p| {
                 Some(p.key()) == current
                     || PlayerView::from_world_handle(world, current).is_some_and(|a| {
@@ -118,7 +117,7 @@ impl super::player::PlayerQuery for NextSharer<'_> {
 
 impl SightHost for OwnedGame<'_> {
     fn current_player(&mut self, world: &crate::World) -> Option<PlayerHandle> {
-        self.token.view_in(world)?.current_player_handle().and_then(PlayerHandle::from_u64)
+        self.token.view_in(world)?.current_player_key()
     }
     fn next_sharer(&mut self, building: &mut BuildingSight, sim_world: &crate::World) -> Option<(PlayerHandle, bool)> {
         let current = self.current_player(sim_world);
@@ -145,7 +144,7 @@ impl SightHost for OwnedGame<'_> {
     fn tile(&mut self, x: i32, y: i32, world: &crate::World) -> Option<TileHandle> {
         // `gWorld.mMap->GetTile(x, y)`
         let map = self.token.view_in(world)?.in_arena(world).map()?;
-        TileHandle::from_u64(map.tile(i64::from(x), i64::from(y))?.handle())
+        map.tile(i64::from(x), i64::from(y))?.key()
     }
     fn tile_sight(&mut self, on: bool, tile: Option<TileHandle>, player: PlayerHandle, sim_world: &mut crate::World) {
         // tile's `AddSight(player)` / `RemoveSight(player)` (kSightTileAdd, kSightTileRemove)
@@ -179,7 +178,7 @@ impl SightHost for OwnedGame<'_> {
         self.token.view_in(world).map_or(0, |w| w.num_players() as u32)
     }
     fn player_at(&mut self, i: u32, world: &crate::World) -> Option<PlayerHandle> {
-        PlayerHandle::from_u64(self.token.view_in(world)?.player_handle(i as usize)?)
+        self.token.view_in(world)?.player_key(i as usize)
     }
 }
 

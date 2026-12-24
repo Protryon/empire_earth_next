@@ -113,7 +113,7 @@ pub struct EeWorldFields {
     /// Preserve record offsets. World owns the live influence table.
     pub mReservedInfluenceTable: usize,
     /// "The Scenario Manager"
-    pub mScenarioManager: usize,
+    pub mScenarioManager: Option<crate::ids::ScenarioManagerId>,
     pub mEnvironmentManager: Option<crate::ids::EnvironmentHandle>,
     /// the saved calamities (its +0xc is the contagion manager)
     pub mCalamityHelper: Option<crate::ids::CalamityHelperHandle>,
@@ -176,7 +176,7 @@ pub struct EeWorldFields {
 pub struct EeGameStateFields {
     /// `Create`: new EEMap
     pub mMap: Option<crate::ids::MapHandle>,
-    pub mScenarioManager: usize,
+    pub mScenarioManager: Option<crate::ids::ScenarioManagerId>,
     pub mEnvironmentManager: Option<crate::ids::EnvironmentHandle>,
     pub mEffectManager: usize,
     pub mCalamityHelper: Option<crate::ids::CalamityHelperHandle>,
@@ -300,7 +300,7 @@ impl Default for EeGameStateFields {
     fn default() -> Self {
         Self {
             mMap: None,
-            mScenarioManager: 0,
+            mScenarioManager: None,
             mEnvironmentManager: None,
             mEffectManager: 0,
             mCalamityHelper: None,
@@ -353,7 +353,7 @@ impl Default for EeWorldFields {
             mReservedGhostLock: 0,
             mEffectManager: 0,
             mReservedInfluenceTable: 0,
-            mScenarioManager: 0,
+            mScenarioManager: None,
             mEnvironmentManager: None,
             mCalamityHelper: None,
             mUB30: [0; 10],
@@ -398,11 +398,12 @@ mod tests {
 
     #[test]
     fn the_records_are_plain_c_layouts() {
-        // the pointers first, then the 32-bit members (as the C++ compiles them on Windows: `long` is 32-bit)
+        // the links first, then the 32-bit members without a gap, in the original's order
         assert_eq!(std::mem::offset_of!(EeRtsWorldFields, mMap), 17 * std::mem::size_of::<usize>());
-        assert_eq!(std::mem::offset_of!(EeWorldFields, mUB30), 6 * std::mem::size_of::<usize>());
+        let first = std::mem::offset_of!(EeWorldFields, mUB30);
+        assert!(std::mem::offset_of!(EeWorldFields, mScenarioManager) < first);
         let l = std::mem::size_of::<i32>();
-        assert_eq!(std::mem::offset_of!(EeWorldFields, mSavedGameSpeed), 6 * std::mem::size_of::<usize>() + 13 * l);
-        assert_eq!(std::mem::offset_of!(EeWorldFields, mUB58), 6 * std::mem::size_of::<usize>() + 10 * l);
+        assert_eq!(std::mem::offset_of!(EeWorldFields, mSavedGameSpeed), first + 13 * l);
+        assert_eq!(std::mem::offset_of!(EeWorldFields, mUB58), first + 10 * l);
     }
 }

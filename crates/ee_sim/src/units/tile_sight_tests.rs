@@ -204,7 +204,7 @@ fn staged_owner_visibility_keeps_exploration_distinct_from_raw_tile_counts() {
     let tile = map.tile_mut(0, 0).unwrap();
     tile.resize_visibility(1);
     tile.set_visibility_word(0, (1 << 16) | 2);
-    let query = VisibleTile(TileHandle::from_u64(tile.as_handle()));
+    let query = VisibleTile(tile.key());
     w.install_map(map);
     let id = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());

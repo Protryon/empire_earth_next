@@ -418,7 +418,7 @@ pub fn lobby_copy_exists() -> bool {
 }
 
 pub fn sc_dsu_clear() {
-    set_debug_sound(ee_sim::world::unit_class_fields::SoundObjectHandle::NONE)
+    set_debug_sound(None)
 }
 
 pub fn sc_dsu_unit_clear() {
@@ -426,7 +426,7 @@ pub fn sc_dsu_unit_clear() {
 }
 
 pub fn sc_dsu_has_sound() -> bool {
-    !slots::kept().debug_sound.is_null()
+    slots::kept().debug_sound.is_some()
 }
 
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
@@ -545,7 +545,7 @@ pub fn uh_is_campaign(sim_world: &ee_sim::World) -> bool {
 
 /// `gWorld.mScenarioManager != NULL`.
 pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
-    sim_world.world_record.mScenarioManager != 0
+    sim_world.world_record.mScenarioManager.is_some()
 }
 
 // ---- the mixer's conductor, the rasterizers
@@ -1311,7 +1311,7 @@ fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeU
 }
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.
-fn set_debug_sound(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
+fn set_debug_sound(sound: Option<ee_sim::ids::SoundObjectHandle>) {
     slots::keep(|k| k.debug_sound = sound)
 }
 

@@ -360,8 +360,8 @@ impl super::step::UnitStep<'_> {
 /// Effect and audio delivery can change the class or retire the unit.
 /// Without them the resource edit and sight origin belong to the health edit.
 pub(super) enum DeathPhase<S = (u32, u32)> {
-    Effect(u64),
-    Sound { link: u64, class: Option<UnitClassHandle> },
+    Effect(crate::world::graphic_effects::GraphicEffectId),
+    Sound { link: crate::ids::SoundObjectHandle, class: Option<UnitClassHandle> },
     Ready { complex: bool, sight: Option<S> },
 }
 
@@ -370,11 +370,8 @@ impl super::step::UnitStep<'_> {
         super::eu_more::record::UnitEdit::HitPoints(0).apply_in(self.world, self.handle);
         let complex = super::rec::complex_of(self.world, self.handle).is_some();
         if killed && !complex {
-            let effect = super::rec::unit_and_class_in(self.world, self.handle)
-                .and_then(|(_, c)| c)
-                .map(|c| c.links.mDeathEffect)
-                .filter(|e| !e.is_null())
-                .map(|e| e.raw() as u64);
+            let effect =
+                super::rec::unit_and_class_in(self.world, self.handle).and_then(|(_, c)| c?.links.mDeathEffect);
             match effect {
                 Some(effect) => DeathPhase::Effect(effect),
                 None => self.death_sound(),
@@ -387,11 +384,10 @@ impl super::step::UnitStep<'_> {
     /// Resolve the cue after effects have been delivered. Without a sound
     /// there is no further callback before resource and sight changes.
     pub(super) fn death_sound(&mut self) -> DeathPhase {
-        let link = super::audio::UnitCue::Death.handle(self.world, self.handle);
-        if link == 0 {
-            DeathPhase::Ready { complex: false, sight: self.finish_death() }
-        } else {
+        if let Some(link) = super::audio::UnitCue::Death.handle(self.world, self.handle) {
             DeathPhase::Sound { link, class: super::rec::unit_class_handle_in(self.world, self.handle) }
+        } else {
+            DeathPhase::Ready { complex: false, sight: self.finish_death() }
         }
     }
 

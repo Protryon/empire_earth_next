@@ -111,13 +111,7 @@ impl AcceptedSelection {
                     return None;
                 }
                 // A patrol group may change when a point is selected.
-                selection.points = world
-                    .patrol_groups()
-                    .get(unit.complex.mPatrolGroup?)?
-                    .points()
-                    .iter()
-                    .map(|p| p.raw_u64())
-                    .collect();
+                selection.points = world.patrol_groups().get(unit.complex.mPatrolGroup?)?.points().to_vec();
             }
             _ => {}
         }
@@ -228,13 +222,7 @@ impl SelectionStep {
                     Edit::CreateSaved(_) => group_obj::assign(&mut groups, saved?, active?, sim_world),
                     Edit::Patrol(_) => {
                         for point in selection.points {
-                            if !selection::try_select_unit(
-                                &mut groups,
-                                player?,
-                                crate::ids::UnitHandle::from_u64(point)?,
-                                true,
-                                sim_world,
-                            ) {
+                            if !selection::try_select_unit(&mut groups, player?, point, true, sim_world) {
                                 break;
                             }
                         }
@@ -307,7 +295,7 @@ struct Selection {
     player: Option<PlayerHandle>,
     active: Option<crate::ids::GroupId>,
     saved: Option<crate::ids::GroupId>,
-    points: Vec<u64>,
+    points: Vec<crate::ids::UnitHandle>,
     unit: Option<UnitHandle>,
     passes: u32,
 }

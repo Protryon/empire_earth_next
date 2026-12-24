@@ -49,7 +49,7 @@ fn install(
                 || point.rts.mPlayer != Some(seat)
                 || !point.is_complex_alloc()
                 || point.unit.mUnitClass != Some(ClassId::new(EE_UNIT_TYPE_PATH_POINT as u16))
-                || world.units().get_by_saved(saved).map(|unit| unit.as_handle()) != Some(point.as_handle())
+                || world.units().get_by_saved(saved).and_then(|unit| unit.key()) != point.key()
                 || point.complex.mPatrolGroup.is_some()
                 || points.insert(raw, id).is_some()
             {

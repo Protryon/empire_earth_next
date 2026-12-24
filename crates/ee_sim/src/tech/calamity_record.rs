@@ -9,6 +9,7 @@
 
 #[path = "calamity_checkpoint.rs"]
 mod checkpoint;
+use crate::world::graphic_effects::GraphicEffectId;
 pub use checkpoint::{CalamityCheckpoint, CalamityCheckpointError, SavedCalamity, SavedContagion};
 
 use crate::units::audio::SoundNode;
@@ -355,7 +356,7 @@ impl CastAdmission {
             }
             (kind::DROP_OBJECT, None) => {
                 let at = links.launch_drop(owner, class.effects[0], capture, sim_world);
-                if class.sounds[0] != 0 {
+                if class.sounds[0].is_some() {
                     OrderMedia::StartAt { handle, at }.emit(owner, sim_world);
                 }
                 true
@@ -386,7 +387,7 @@ impl CastAdmission {
             }
             (_, Some(CastLaunch::Morale(effect))) => {
                 sim_world.active_casts.head_mut(handle).links.mEffectHandle.mValue = effect;
-                if class.sounds[0] != 0 {
+                if class.sounds[0].is_some() {
                     OrderMedia::StartSound { handle }.emit(owner, sim_world);
                 }
                 true
@@ -437,7 +438,7 @@ impl EeCalamityLinks {
     fn launch_drop(
         &self,
         owner: &dyn GameWorld,
-        graphic_effect: u64,
+        graphic_effect: Option<GraphicEffectId>,
         capture: bool,
         sim_world: &mut crate::World,
     ) -> Ge3DPoint {
@@ -445,7 +446,7 @@ impl EeCalamityLinks {
             effects::{EffectPlace, EffectRequest},
             outputs::MediaRequest,
         };
-        let Some(caster) = self.mCasterUnit.filter(|_| graphic_effect != 0) else { return Ge3DPoint::default() };
+        let Some(caster) = self.mCasterUnit.filter(|_| graphic_effect.is_some()) else { return Ge3DPoint::default() };
         let at = self.mTargetLocation;
         let place = EffectPlace::UnitToPoint { unit: Some(caster), at, goal_index: 0 };
         if capture {

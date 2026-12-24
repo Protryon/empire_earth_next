@@ -1076,6 +1076,28 @@ mod tests {
         hosted.stop();
     }
 
+    /// A saved game's waiting orders go out as the server's own, whatever slot they had when it was saved.
+    #[test]
+    fn restored_orders_carry_the_servers_slot() {
+        let received = Arc::new(Received::default());
+        let messages = MessageIo { make_fixed: |kind, _| Msg::from(kind), ..io() };
+        let server = server_with(&unused_plugin(), None, Box::new(received.clone()), messages);
+        let saved_by = |slot: Msg| super::super::server::OwnedMessage::new(slot << 8 | Msg::from(ORDER), |_| {});
+        server.live().unwrap().restore_local_inputs(vec![saved_by(3), saved_by(0xff)]);
+        assert_eq!(server.start_threads(), Ok(()));
+        assert_eq!(server.set_event(EeNetSvEvent::StartGame), Ok(()));
+        let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let orders =
+            || received.inputs.lock().unwrap().iter().filter(|input| input.0 == ORDER).copied().collect::<Vec<_>>();
+        while orders().len() < 2 {
+            assert!(std::time::Instant::now() < patience, "the first tick of the game takes them");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(server.stop_threads(), Ok(()));
+        assert_eq!(orders(), [(ORDER, 0xfe); 2]);
+        server.free();
+    }
+
     /// A client asks again while no answer comes, and the first one can be lost.
     #[test]
     fn a_second_request_to_join_is_answered_too() {

@@ -191,8 +191,8 @@ fn idle_units_install_only_after_the_entire_roster_and_upgrade_table_validate() 
         stats.fields.mMaxHitPoints = hp;
         let handle = world.register_upgrade(stats);
         let slots = &mut world.player_mut(human()).unwrap().objects.upgrades;
-        slots.resize(8, 0);
-        slots[7] = handle.raw_u64();
+        slots.resize(8, None);
+        slots[7] = Some(handle);
         Some(handle)
     };
     let mut source = World::new();
@@ -315,7 +315,7 @@ fn queued_improvements_resume_only_after_binding_the_correct_upgrade_classes() {
     use ee_sim::{ids::ClassId, world::UnitClassUpgrade};
     let bind = |world: &mut World, class| {
         let handle = world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(class))));
-        world.player_mut(human()).unwrap().objects.upgrades.push(handle.raw_u64());
+        world.player_mut(human()).unwrap().objects.upgrades.push(Some(handle));
     };
     let (source, server, _) = source();
     source.update(|world| {

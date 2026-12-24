@@ -1262,7 +1262,7 @@ fn free_farm_resolves_tile_link_and_worker_count_in_one_arena() {
     let (key, f) = world.units_mut().insert_unit(farm, true);
     let mut piece = Box::new(crate::world::Unit::new(false));
     piece.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    piece.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+    piece.rts.mTileNode = Some(key);
     piece.unit.mComplexUnit = Some(key);
     let (_, u) = world.units_mut().insert(piece, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);

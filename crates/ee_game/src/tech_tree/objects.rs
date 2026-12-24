@@ -59,7 +59,7 @@ pub(crate) fn nd(node: TechNodeId, sim_world: &ee_sim::World) -> EeTechNodeDataF
 /// The research command's icon.
 #[cfg(not(test))]
 pub(crate) fn button(node: TechNodeId, sim_world: &ee_sim::World) -> P {
-    nf(node, sim_world).mButton.raw()
+    ee_sim::ids::ButtonHandle::opt_raw(nf(node, sim_world).mButton)
 }
 
 /// `Get(id)`.

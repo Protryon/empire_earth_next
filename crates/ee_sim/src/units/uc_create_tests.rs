@@ -1,6 +1,7 @@
 use super::*;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::units::uc_mock::Mock;
+use crate::world::graphic_effects::GraphicEffectId;
 
 #[test]
 fn a_simple_unit_is_created_on_its_tile_and_queued() {
@@ -267,7 +268,7 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
         Mock::default().with_tile(1).allocating(UnitHandle::from_raw(90)).with_complex(UnitHandle::from_raw(91));
     h.projectile = Some(UnitClassHandle::fixture(30));
     h.attack_goal = Some(GoalId::fixture(92));
-    h.creation.creation_effect = 1;
+    h.creation.creation_effect = GraphicEffectId::from_handle(1);
     h.velocity = 2.5;
     launch_shot(
         &mut h,
@@ -279,7 +280,11 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
         sim_world,
     );
     assert_eq!(h.launch_tags, [TAG_CBLS]);
-    assert!(h.notices.contains(&CreationEvent::Attach { unit: UnitHandle::from_raw(90), effect: 1, keep: false }));
+    assert!(h.notices.contains(&CreationEvent::Attach {
+        unit: UnitHandle::from_raw(90),
+        effect: GraphicEffectId::from_handle(1).unwrap(),
+        keep: false
+    }));
     assert_eq!(h.assigned, [(91, GoalId::fixture(92))]);
     assert!(h.edits.iter().any(|(_, _, e)| matches!(e, UnitEdit::Velocity(2.5))));
     assert!(h.edits[..h.launches[0].0]
@@ -355,10 +360,14 @@ fn a_dying_unit_spawns_plays_and_stops() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { sound_params: [0.5, 0.25, 1.], ..Default::default() };
     h.death_audio = 7;
-    h.creation.death_effect = 8;
+    h.creation.death_effect = GraphicEffectId::from_handle(8);
     unit_died(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
     assert_eq!(h.death_calls, [(1, 2)]);
-    assert!(h.notices.contains(&CreationEvent::Attach { unit: UnitHandle::from_raw(2), effect: 8, keep: false }));
+    assert!(h.notices.contains(&CreationEvent::Attach {
+        unit: UnitHandle::from_raw(2),
+        effect: GraphicEffectId::from_handle(8).unwrap(),
+        keep: false
+    }));
     assert_eq!(h.sounds_played, [(7, [0.5, 0.25, 1.])]);
     assert_eq!(h.animations, [(2, 4)]);
     assert_eq!(h.path_drops, [(2, h.log.len(), h.edits.len())]);
@@ -370,7 +379,7 @@ fn an_icbm_dies_silently() {
     let mut h = Mock::default().unit_type(i64::from(UNIT_TYPE_CP_ICBM));
     h.wall = true;
     h.death_audio = 7;
-    h.creation.death_effect = 8;
+    h.creation.death_effect = GraphicEffectId::from_handle(8);
     unit_died(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), sim_world);
     assert!(h.sounds_played.is_empty() && h.notices.is_empty());
     assert!(h.animations.is_empty());
@@ -647,19 +656,21 @@ fn buffered_launches_never_retry_tile_selection_or_clear_a_new_special_attack() 
 
 #[test]
 fn a_death_effect_can_replace_the_sound_without_restarting_the_effect() {
-    use crate::world::{unit_class_fields::GraphicEffectHandle, Unit, UnitClass};
+    use crate::world::{Unit, UnitClass};
     let mut world = crate::World::new();
     let mut class = UnitClass::new();
-    class.links.mDeathEffect = GraphicEffectHandle::from_raw(41);
+    class.links.mDeathEffect = GraphicEffectId::from_handle(41);
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), class);
     let (key, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    assert!(matches!(DeathMedia::read(&world, Some(class), UnitHandle::from_u64(unit), false), DeathMedia::Effect(41)));
+    assert!(
+        matches!(DeathMedia::read(&world, Some(class), UnitHandle::from_u64(unit), false), DeathMedia::Effect(effect) if effect.handle() == 41)
+    );
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.links.mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_raw(55);
+    stats.links.mDeathSound = crate::ids::SoundObjectHandle::from_raw(55);
     let handle = world.register_upgrade(stats);
     world.units_mut().get_mut(key).unwrap().unit.mStats = Some(handle);
     assert!(
-        matches!(DeathMedia::read(&world,Some(class),UnitHandle::from_u64(unit),true),DeathMedia::Sound(cue,_) if cue.handle==55)
+        matches!(DeathMedia::read(&world,Some(class),UnitHandle::from_u64(unit),true),DeathMedia::Sound(cue,_) if cue.handle.raw()==55)
     );
     world.units_mut().get_mut(key).unwrap().unit.mStats = Default::default();
     assert!(matches!(DeathMedia::read(&world, Some(class), UnitHandle::from_u64(unit), true), DeathMedia::Done));
@@ -749,7 +760,7 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
     let start = w.units().holders(key).unwrap();
     let before = w.units().holders(other).unwrap();
     let mut record = crate::world::UnitClass::new();
-    record.links.mAttachedEffect = crate::world::unit_class_fields::GraphicEffectHandle::from_raw(55);
+    record.links.mAttachedEffect = GraphicEffectId::from_handle(55);
     let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(2), record);
     assert!(Publication::Pending { player, unit: UnitHandle::from_u64(unit) }.publish(&mut w, Some(class)).is_none());
     assert!(Publication::Place {
@@ -771,7 +782,7 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
         w.take_outputs().unwrap(),
         [Output::Effect {
             request: EffectRequest {
-                graphic_effect: 55,
+                graphic_effect: GraphicEffectId::from_handle(55),
                 place: EffectPlace::Unit {
                     unit: UnitHandle::from_u64(second),
                     keeps_unit: true,
@@ -935,7 +946,7 @@ fn death_spawn_reserves_its_ground_order_before_the_previous_owner_retires() {
 #[test]
 fn bomber_transfer_keeps_projectile_but_refreshes_effect_and_recipient() {
     use crate::ids::ClassId;
-    use crate::world::{unit_class_fields::GraphicEffectHandle, Unit, UnitClass};
+    use crate::world::{Unit, UnitClass};
 
     let mut world = crate::World::new();
     let bomber = ClassId::new(3);
@@ -963,7 +974,7 @@ fn bomber_transfer_keeps_projectile_but_refreshes_effect_and_recipient() {
 
     let links = &mut world.unit_classes_mut().by_handle_mut(class).unwrap().links;
     links.mProjectileClass = None;
-    links.mCreationEffect = GraphicEffectHandle::from_raw(9);
+    links.mCreationEffect = GraphicEffectId::from_handle(9);
     let (new, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(new);
     let ShotPlacement::Ready { projectile: actual, effect } =
@@ -971,7 +982,7 @@ fn bomber_transfer_keeps_projectile_but_refreshes_effect_and_recipient() {
     else {
         panic!("second passenger handoff")
     };
-    assert_eq!((actual, effect), (Some(projectile), 9));
+    assert_eq!((actual, effect), (Some(projectile), GraphicEffectId::from_handle(9)));
     assert_eq!(world.units().get(new).unwrap().physical_model.location.m, t.m);
     assert_ne!(world.units().get(id).unwrap().physical_model.location.m[0][3], 37.5);
 }

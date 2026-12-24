@@ -27,7 +27,7 @@ impl Parts {
             if peer.complex.mPreviousPart != Some(key) {
                 return Err("nonreciprocal next part");
             }
-            let target = ids.saved(world, peer.as_handle()).map_err(|_| "unregistered next part")?;
+            let target = ids.saved(world, peer.key()).map_err(|_| "unregistered next part")?;
             self.0.insert(id, target);
         }
         Ok(())

@@ -1231,12 +1231,7 @@ impl WorldCell {
                     crate::gamecpp::startup::load_sound(&path);
                 }
                 Output::ScenarioSound(sound) => {
-                    crate::preload_media::play_sound(
-                        ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(sound.get()),
-                        1.0,
-                        0.0,
-                        1.0,
-                    );
+                    crate::preload_media::play_sound(sound, 1.0, 0.0, 1.0);
                 }
                 Output::ShowEpochName => crate::tech_tree::host::show_epoch_name(),
                 Output::RefreshGroup => crate::ui_runtime::ui_objects::UiSignal::RefreshGroup.post(),

@@ -1,0 +1,46 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1424,4 +1424,22 @@
+ end
+
++-- The town bounds enclose its buildings. Their corners can fall
++-- outside the map. Keep both draws, including on a missing tile.
++local function guard_town(g, tw)
++    local x, y = ai.random(tw.l, tw.r), ai.random(tw.t, tw.b)
++    if not ai.tile(x, y) then
++        local tx, ty = tw.cx, tw.cy
++        if not ai.tile(tx, ty) then
++            -- The town id names one of its own or allied buildings.
++            local anchor = ai.unit(tw.id)
++            if anchor then tx, ty = anchor.x, anchor.y end
++        end
++        print(string.format("classic_lua army.station id=%d town=%d missing=%d,%d at=%d,%d",
++            g.id, tw.id, x, y, tx, ty))
++        x, y = tx, ty
++    end
++    set_place(g, "defend", x, y, GUARD_RADIUS, 0)
++end
++
+ local function rally_point(view)
+     return view.town_x, view.town_y
+@@ -1890,5 +1908,5 @@
+             add_to_package(memory, tw.id, g)
+             g.mission = 3
+-            set_place(g, "defend", ai.random(tw.l, tw.r), ai.random(tw.t, tw.b), GUARD_RADIUS, 0)
++            guard_town(g, tw)
+             return "town"
+         end
+@@ -2027,5 +2045,5 @@
+     if home ~= nil then
+         -- (CounterAttack's task: the town, in combat mode)
+-        set_place(g, "defend", ai.random(home.l, home.r), ai.random(home.t, home.b), GUARD_RADIUS, 0)
++        guard_town(g, home)
+         why = "aid"
+     elseif g.mission == 2 or g.mission == 0 then
+@@ -2306,5 +2324,5 @@
+         if tw ~= nil then
+             g.mission = 1
+-            set_place(g, "defend", ai.random(tw.l, tw.r), ai.random(tw.t, tw.b), GUARD_RADIUS, 0)
++            guard_town(g, tw)
+             why = "town"
+         end

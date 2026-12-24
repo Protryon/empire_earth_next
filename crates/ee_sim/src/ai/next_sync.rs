@@ -68,7 +68,7 @@ fn sync_players<'w>(
         }
         // Standalone computers own their records directly. A published
         // roster still follows its link, including a staged alias.
-        let cp = PlayerHandle::from_raw(p.objects.mComputerPlayer.raw());
+        let cp = p.objects.mComputerPlayer;
         let computer = if installed {
             p.computer()
         } else if cp.is_some() {
@@ -140,7 +140,6 @@ fn installed_checksum_follows_owned_computer_records_without_live_links() {
 
 #[test]
 fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
-    use crate::units::player_objects::ComputerPlayerHandle;
     use crate::world::player::Player;
     let mut world = crate::World::new();
     let mut ai = Box::new(Player::new_computer());
@@ -154,7 +153,7 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     cp.fields.lists_mut().centers.push(center);
     cp.fields.mIsStarted = true;
     let a = world.name_player(&mut ai);
-    ai.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(a.raw());
+    ai.objects.mComputerPlayer = Some(a);
     world.set_player(crate::ids::PlayerId::new(3).unwrap(), ai);
     let mut human = Box::new(Player::new());
     human.rts.mPlayerID = 1;
@@ -176,7 +175,7 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     assert_eq!(sync_state_in(&world, slots.iter().copied(), Some(&mut dump)), expected);
     assert_eq!(sync_state_in(&world, slots.into_iter(), None), expected);
     // A stale controller link must never redirect an AI turn to another seat.
-    world.player_by_handle_mut(a).unwrap().objects.mComputerPlayer = ComputerPlayerHandle::from_raw(b.raw());
+    world.player_by_handle_mut(a).unwrap().objects.mComputerPlayer = Some(b);
     let view = crate::world::WorldView::fixture(&published).in_arena(&world);
     assert!(computer_players(Some(view)).is_empty());
     assert_eq!(dump, b"AI 3 res=0,0,0,0,-1 popcap=12 danger=0 rc=0:1:0 started=1\nAI 1 res=0,0,0,0,5\n");

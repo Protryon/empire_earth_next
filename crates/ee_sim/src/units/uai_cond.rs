@@ -76,10 +76,8 @@ impl OwnerState {
             return Self::default();
         };
         let Some(player) = world.player_by_handle(world.player_key(id)) else { return Self::default() };
-        let flags = Owner {
-            computer: !player.objects.mComputerPlayer.is_null(),
-            human: !player.objects.mHumanPlayer.is_null(),
-        };
+        let flags =
+            Owner { computer: player.objects.mComputerPlayer.is_some(), human: player.objects.mHumanPlayer.is_some() };
         Self { flags, range: player.computer().map_or(0., |c| c.fields.mMaxAttackResponseRange) }
     }
     pub(super) fn response(self, default: impl FnOnce() -> f32) -> f32 {

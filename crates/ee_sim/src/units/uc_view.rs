@@ -1,25 +1,25 @@
 //! Shared effect and air traffic queries.
 
-use crate::world::unit_class_fields::GraphicEffectHandle;
+use crate::world::graphic_effects::GraphicEffectId;
 
 /// Keep the source catalog, not a row lock, across the velocity and detail checks.
 pub(crate) struct ClassEffect {
     catalog: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
-    pub(super) handle: GraphicEffectHandle,
+    pub(super) handle: Option<GraphicEffectId>,
 }
 
 impl ClassEffect {
-    pub(super) fn new(world: &crate::World, handle: GraphicEffectHandle) -> Self {
+    pub(super) fn new(world: &crate::World, handle: Option<GraphicEffectId>) -> Self {
         Self { catalog: world.shared.graphic_effects.clone(), handle }
     }
 
     #[cfg(not(test))]
     pub(super) fn linked(&self) -> bool {
-        !self.handle.is_null()
+        self.handle.is_some()
     }
 
     pub(super) fn fields(&self) -> ee_data::tables::EeDataGraphicEffectFields {
-        self.catalog.active_fields(self.handle.raw() as u64).unwrap_or_default()
+        self.catalog.active_fields(self.handle).unwrap_or_default()
     }
 
     pub(super) fn detailed(&self) -> bool {

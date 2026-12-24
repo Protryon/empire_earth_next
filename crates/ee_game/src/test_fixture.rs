@@ -31,8 +31,6 @@ pub fn fixture_direct(
     c: &mut EeFixtureCall,
     sim_world: &mut ee_sim::World,
 ) -> Option<i64> {
-    use ee_sim::units::goal_obj;
-
     use gc::records as rec;
     use EeFixtureOp as Op;
 
@@ -112,7 +110,9 @@ pub fn fixture_direct(
             rec::UnitKey::of(c.h as usize),
             |world, unit| {
                 let class = world.class(unit.unit.mUnitClass?)?;
-                Some(i64::from(ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT) != 0))
+                Some(i64::from(
+                    ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT).is_some(),
+                ))
             },
             sim_world,
         )
@@ -208,7 +208,7 @@ pub fn fixture_direct(
         Op::FxPointUnitOrTile => {
             let screen = Ge2DPoint { x: c.f[0], y: c.f[1] };
             let pick = gc::utilities::point_unit_or_tile(screen, true, sim_world);
-            c.h2 = pick.tile.map_or(0, |tile| tile.as_handle());
+            c.h2 = TileHandle::opt_u64(pick.tile.and_then(|tile| tile.key()));
             c.f[2] = pick.position.x;
             c.f[3] = pick.position.y;
             c.f[4] = pick.position.z;
@@ -219,20 +219,12 @@ pub fn fixture_direct(
         Op::FxGoalGatherResource => {
             UnitHandle::opt_u64(ee_sim::units::gather::gather_units_in(sim_world, GoalId::from_raw(c.h)).0) as i64
         }
-        Op::FxGoalPatrolTarget => goal_obj::invoke_in(
-            owner,
-            GoalId::from_raw(c.h),
-            ee_sim::units::rust_goal::GoalAction::PatrolTarget,
-            ee_sim::units::rust_goal::GoalArgs::None,
-            sim_world,
-        ),
-        Op::FxGoalPatrolGroup => goal_obj::invoke_in(
-            owner,
-            GoalId::from_raw(c.h),
-            ee_sim::units::rust_goal::GoalAction::PatrolGroup,
-            ee_sim::units::rust_goal::GoalArgs::None,
-            sim_world,
-        ),
+        Op::FxGoalPatrolTarget => {
+            UnitHandle::opt_u64(ee_sim::units::patrol::route_in(sim_world, GoalId::from_raw(c.h)).1) as i64
+        }
+        Op::FxGoalPatrolGroup => {
+            ee_sim::units::patrol::route_in(sim_world, GoalId::from_raw(c.h)).0.map_or(0, |group| group.to_raw() as i64)
+        }
         Op::FxGoalLocationAt => {
             if c.h == 0 {
                 c.f[0] = 0.0;
@@ -332,7 +324,7 @@ pub fn sim_direct(
         .map_or(-1, |kind| i64::from(kind as i32)),
         O::DmCxAffectingUnitId => {
             let Some(effect) = unit_effect(p, a[0], true, sim_world) else { return Some(0) };
-            let unit = ee_sim::ids::AreaOwnerHandle::opt_raw(effect.mUnit);
+            let unit = ee_sim::ids::UnitHandle::opt_raw(effect.mUnit);
             rec::try_with_unit_in(unit, |u| i64::from(u.rts.mUnitID), sim_world).unwrap_or(0)
         }
         O::DmCxAeCount => {

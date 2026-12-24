@@ -1239,3 +1239,178 @@ Check whether faster dispatch simply repeats a retreat,
 whether the AI still protects its own workers and advances
 and whether the opponent actually loses metal or workers.
 A higher number of dispatches does not justify adoption.
+
+## Does the dock count as a land defender?
+
+On 1595 P2 offset five, a frigate appeared at the same dock
+in every production report from minute 109.76 to 150,
+with one accepted order. This counts as a busy military
+queue even if no soldiers are in training. When the town
+could not buy its requested unit, it also often had a free
+archery building and enough to pay for a different class.
+
+Run two separate pilots on 1593 P1 and 1595 P2, offsets
+zero, five and ten, using the frozen controls from the
+[metal study](CLASSIC_METAL_SUPPLY.md). Start in Prehistoric,
+follow through minute 150 and extend one-sided timeouts.
+Keep both players on ordinary rules through Copper. Check
+Bronze, where 49 of 52 observations with an idle land
+force, a stronger threat and an affordable unrequested
+alternative occurred.
+
+* In `landguard` apply the existing emergency budget only
+  when no land soldier is in production or waiting. Keep
+  every other check including the income protection, soldier
+  threshold and pending request. Ignore a warship or other
+  non-soldier for this decision only.
+* In `standin` retain normal emergency purchases. After all
+  regular orders, when outmatched with fewer than four in
+  the army, no land soldier in production or waiting and
+  pending requests for land troops that the available
+  buildings and budget cannot fill, allow a different regular
+  soldier from an idle producer. Use the ordinary budget,
+  reserve food for two citizens and choose the lowest total
+  price, then class name. Leave the original request alone.
+  Allow at most one at a time and respect population limits.
+
+Check the order that actually changed and whether the
+waiting force, class and price fit the rule. Count threats,
+land strength, empty iron sites, citizen and military losses,
+the adjusted deposit lead and the timing of the next age.
+Separate the first ten minutes of exposure from the later
+outcome. A queued unit can still be blocked from emerging.
+If a rule fires and produces real improvements for the
+defenders, check it on fresh maps before adoption.
+
+## Follow the emergency purchases on other coasts
+
+In six ordinary games on two exposed maps, `landguard`
+issued just one extra order. The town lost 31 fewer
+citizens in the first ten minutes but had fewer soldiers
+and saw far less enemy pressure. That one result cannot
+show that the soldier saved them. `standin` acted in
+three games. In the ten minutes after the first purchase
+20 more citizens died. Later on there were 40 fewer
+reports without a soldier under threat. The eventual
+citizen toll was 38 lower across both maps.
+
+Test each Bronze rule unchanged on 1553–1560, with the
+same seat and four offsets as the early defense trials.
+Use ordinary Classic as control. These maps were set aside
+for defense studies and had no part in choosing either
+production rule. Use the last shared sample through 150
+minutes on each map. Extend one-sided timeouts. Require
+the new order and cost to match a payment. Compare the
+first ten minutes and the rest of the game, worker deaths
+and continued iron production, pressure, army strength,
+the cost of casualties, age arrivals and the lead in
+deposits after losses. Check whether one map or offset
+accounts for any improvement.
+
+## Stop buying replacements when the town is safe
+
+Across 1545–1552 the additional spending helped in the
+first ten minutes. With the original income projection
+the army paid for 947 soldiers through the new rule by the
+common cutoffs. Only 144 of those payments came with fewer
+than eight soldiers on hand. The town lost fewer workers
+early and more overall.
+
+Try two restrictions separately on the original projection.
+Keep the full age reserve, projected wait and two-citizen
+food check, ordinary relief, military queue check, unit
+requests, producer and ordinary docks. From Bronze
+through Middle, `eight` stops these extra purchases at
+eight soldiers. `pressure` stops whenever the detected
+threat is no stronger than the current army. Record army
+size, strength, threat, the troop and its payment.
+
+Start on 1546–1549, offsets zero and five. Include the
+heavy losses on 1546, the weaker military exchange on
+1548 and two other maps. Continue only rules which
+change orders. Complete the same eight maps and offsets
+as the broad spending rule before choosing a candidate.
+Use the ordinary player in the same seat, 150 minutes
+and paired timeout extensions. Track the same first ten
+minutes, troop strength, citizen losses on both sides,
+mine staffing, enemy pressure, advance payments, age
+timing and adjusted deposit lead. Another fresh test is
+needed for any promising change.
+
+## Separate ordinary attacks from raids under towers
+
+The [loss ledger](CLASSIC_TOWER_LOSSES.md) suggests two
+different questions. A released attack group may follow
+civilians past a tower even when it could fight that tower.
+A small group may also chase soldiers through that position.
+An order aimed at the tower can already be the right play,
+especially with siege or a large force.
+
+On ordinary land attacks, compare leaving covered workers
+and boats alone with looking for an exposed tower before a
+protected target. Keep soldiers within fighting range,
+ordinary open targets, siege, raids, defense groups, fleets
+and the dedicated town assault on their existing rules.
+Use the ordinary economy. First check 1548, 1549, 1551 and
+1552, draws 0, 5 and 10. The first three are selected for
+heavy losses. Include all offsets on the full eight maps
+before extrapolating a result. Track tower loss, kills,
+enemy economy, buildings destroyed, living troops, training
+and outcomes. A rule that avoids fighting altogether can
+improve the exchange rate while making the opponent stronger.
+
+Independently check the unconfirmed defense moves on
+1551, second seat, five draws. Instrument the actual return
+value, target and intermediate point. If the town rectangle
+can name a missing tile, keep both random draws and replace
+only such destinations. Repeat the original case, search
+for independent occurrences and check the guard's arrival.
+
+## Can a town guard actually reach its post?
+
+The [tower-loss audit](CLASSIC_TOWER_LOSSES.md) found 188
+moves without receipts from one 15-soldier guard on 1551.
+Logging the return value showed that every one failed with
+`bad_argument`. A random point inside a town's building
+bounds can be outside the playable map. Draw both
+coordinates as before. Replace only a missing tile with
+the centre of those bounds, falling back to a known
+building of the same town if the centre is missing.
+
+Replay 1551 +5, other assignments near map edges on
+1550 +5, 1553 +10, 1558 +1 and 1559 +1 and +10, and
+1548 +0. Count failed moves, first arrived samples,
+changes of assignment and changes in outcomes. Compare
+the original and new policy before any deployment with
+the ordinary draw across 1545–1560. Recheck the selected
+cases on the newer engine. Include saves around the actual
+intervention on 1551, 1559 and 1550. Use the selected games
+to test whether the groups can reach their assigned posts.
+
+## Why are land defenders repeating their orders?
+
+The six observer replays used for the
+[tower-loss audit](CLASSIC_TOWER_LOSSES.md) include
+3,558 accepted moves for at least three units that repeated
+a destination within 1.6 seconds. In 3,556 of them the
+caller was a land guard or pool group still marked as
+fighting. That state clears the waypoint timer on every
+step. A guard coming back from combat can keep reissuing a
+ten-second order every second.
+
+From Copper, use the existing Classic guard setting for
+ordinary games to resume movement after a fight. Compare
+all army and pool defenders (`march`) and the pool alone
+(`poolstep`). Look for changed command volume and return
+to posts on 1546, 1548, 1549 and 1551, draws 0, 5 and 10.
+No new station changes or emergency funding in either arm.
+Keep pre-Copper play identical. Count military and citizen
+losses, strength, deposits on both sides, ages and outcomes.
+
+On the first three completed maps `march` almost eliminated
+rapid repeats but lost more citizens. The army can treat
+the transition to moving as the cue to assign a new job.
+In `backpost`, require a returning land guard to get back to
+its post before that review. Use the same cases. Extend
+promising versions on the same eight training maps, then
+ask whether another eight maps support them.

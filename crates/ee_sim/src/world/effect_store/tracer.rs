@@ -409,9 +409,7 @@ impl ProjectileClock {
             0x21 | 0x26 => Some(Self::Shot(shot)),
             0x40 => Some(
                 graphic
-                    .and_then(|id| {
-                        table.read(id.handle(), |row| Self::beam(beam, &row.fields, row.linked_id(0).is_some()))
-                    })
+                    .and_then(|id| table.read(id, |row| Self::beam(beam, &row.fields, row.linked_id(0).is_some())))
                     .unwrap_or_else(|| Self::Beam(BeamClock::new(beam, &TracerTick::default()))),
             ),
             _ => None,

@@ -45,12 +45,15 @@ fn with_unit_class<R>(
 
 const GRAPHIC_EFFECT_LAND_RIPPLE: u32 = 13;
 
-fn class_effect(step: &super::step::UnitStep<'_>, slot: usize) -> u64 {
+fn class_effect(
+    step: &super::step::UnitStep<'_>,
+    slot: usize,
+) -> Option<crate::world::graphic_effects::GraphicEffectId> {
     step.key
         .and_then(|id| step.world.units().get(id))
         .and_then(|unit| unit.unit.mUnitClass)
         .and_then(|id| step.world.class(id))
-        .map_or(0, |class| class.effect_handle(slot))
+        .and_then(|class| class.links.effect_member(slot))
 }
 
 pub(super) enum SurfaceImpact {
@@ -83,7 +86,7 @@ impl SurfaceImpact {
                     unit.complex.mHasArrived = arrived;
                 }
                 if let Some(at) = ripple {
-                    let graphic_effect = step.world.shared.graphic_effects.get(GRAPHIC_EFFECT_LAND_RIPPLE) as u64;
+                    let graphic_effect = step.world.shared.graphic_effects.id(GRAPHIC_EFFECT_LAND_RIPPLE);
                     step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
                 }
                 return None;
@@ -123,7 +126,7 @@ impl SurfaceImpact {
             }
         };
         let graphic_effect = class_effect(&step, CLASS_EFFECT_SHELL_HOLE);
-        if graphic_effect != 0 {
+        if graphic_effect.is_some() {
             step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::ImpactDecal { at } });
         }
         None
@@ -288,9 +291,9 @@ impl PmHost for Game<'_> {
                     rolls_with_terrain: b(f.mRollsWithTerrain),
                     fires_broadside: b(f.mFiresBroadside),
                     is_melee: b(f.mIsMelee),
-                    has_splash_effect: b(class.effect_handle(CLASS_EFFECT_SPLASH) != 0),
-                    has_death_effect: b(class.effect_handle(CLASS_EFFECT_DEATH) != 0),
-                    has_shell_hole_effect: b(class.effect_handle(CLASS_EFFECT_SHELL_HOLE) != 0),
+                    has_splash_effect: b(class.links.effect_member(CLASS_EFFECT_SPLASH).is_some()),
+                    has_death_effect: b(class.links.effect_member(CLASS_EFFECT_DEATH).is_some()),
+                    has_shell_hole_effect: b(class.links.effect_member(CLASS_EFFECT_SHELL_HOLE).is_some()),
                     cruise_altitude: f.mCruiseAltitude,
                     slope_penalty: f.mSlopeSpeedPenalty,
                     bob_pitch: f.mBobPitch,
@@ -413,7 +416,7 @@ impl PmHost for Game<'_> {
             |world, unit, class| {
                 let has_parts = source == super::pm::TurnSource::Braking && {
                     let model = super::uu_body::linked_graphic(world, unit, class);
-                    world.graphics().turret_count(model.raw() as u64) > 0
+                    world.graphics().turret_count(model) > 0
                 };
                 super::pm::TurnSample {
                     input: pm_flight::turn_input_in(world, unit, class, facing),
