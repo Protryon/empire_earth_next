@@ -753,7 +753,7 @@ git grep -nP '\bunit_type: (i32|u32|usize|i64)\b' <commit> -- $F | wc -l
 |---|---:|---:|
 | `known::unit::X as ` a number | 535 | 0 |
 | `EEUnitTypeID` | 59 | 0 |
-| `unit_type`, `class_type`, `unit_kind` or `ty` declared as an integer | 475 | 198 |
+| `unit_type`, `class_type`, `unit_kind` or `ty` declared as an integer | 475 | 188 |
 
 ```
 git grep -hE 'known::unit::\w+ as ' <commit> -- crates | wc -l
@@ -772,7 +772,10 @@ All declared changes are for a number that is no class number: below 0, or above
 | An order to build with a technology that makes no unit type | Went on with class -1 | Finds no building |
 | A saved game with such a type for a class, a launch, a computer player's list or an upgrade | Read | Refused as malformed |
 | A type like that in a group's saved counts | Counted | Counts nothing |
+| A random map's object with such a number | Recorded as the number | Recorded as `u64::MAX`; makes no class, as before |
 | The checksum of the mods hashes the roles' text | | A different value for the same mods, so a machine with an older build differs |
+
+A comparison of every number in the change with the one that it replaced found one slip: the computer player's sites for temples read 60 as the hospital, and it is the university. A name for a bare number needs that check.
 
 ## Traps
 
