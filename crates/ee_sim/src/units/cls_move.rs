@@ -18,6 +18,7 @@
 // `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
+use crate::astar::kinds::MachineType;
 use crate::combat::goal_attack::Sidestep;
 use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
@@ -310,13 +311,13 @@ pub(super) fn detour_limit(domains: Domains, state: u16, remaining: usize) -> i3
     }
 }
 
-pub(super) fn bounded_kind(domains: Domains) -> i32 {
+pub(super) fn bounded_kind(domains: Domains) -> MachineType {
     if domains.has(Domains::SEA) {
-        2
+        MachineType::WATER
     } else if domains.has(Domains::SPACE) {
-        16
+        MachineType::SPACE
     } else {
-        1
+        MachineType::LAND
     }
 }
 

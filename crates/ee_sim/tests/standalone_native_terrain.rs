@@ -10,7 +10,7 @@ use ee_sim::ids::TechnologyId;
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
-use ee_sim::astar::kinds::{ContinentCategory, TileKind};
+use ee_sim::astar::kinds::{ContinentCategory, MachineType, TileKind};
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::PathRequestId;
@@ -996,7 +996,7 @@ fn issue(store: &WorldStore, from: (i32, i32), to: (i32, i32), permit_gates: boo
                 to,
                 player: 1,
                 flags: EePathAsgFlags { player: 1, flags },
-                kind: 1,
+                kind: MachineType::LAND,
                 revs: 2000,
                 modifier: None,
                 unlimited: false,

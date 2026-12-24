@@ -7,6 +7,7 @@
 #![allow(clippy::redundant_closure_call)]
 
 use super::group_obj::*;
+use crate::astar::kinds::MachineType;
 use crate::astar::{
     pm::{EePathRequestRecord, RequestRecord},
     request,
@@ -406,7 +407,7 @@ impl GroupHost for World {
             player,
             from,
             to,
-            kind: 1,
+            kind: MachineType::LAND,
             revs: -1,
             unlimited: false,
             modifier: None,

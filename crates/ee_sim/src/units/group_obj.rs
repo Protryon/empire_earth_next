@@ -5,6 +5,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::astar::kinds::MachineType;
 use crate::astar::request;
 use crate::formations::units::{self as formations, FormationSource};
 use crate::unit_ids::EEUnitActionID;
@@ -2368,7 +2369,7 @@ impl ClusterRequest {
             from: (self.from.0 as i32, self.from.1 as i32),
             to: (to.0 as i32, to.1 as i32),
             flags: request::EePathAsgFlags { player: 0, flags: self.flags.map(|b| b != 0) },
-            kind: 1,
+            kind: MachineType::LAND,
             revs: -1,
             modifier: None,
             unlimited: false,

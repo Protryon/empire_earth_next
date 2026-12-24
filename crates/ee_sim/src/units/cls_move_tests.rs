@@ -2,6 +2,7 @@
 //! records, waypoints and goals), each checked against the C++ body's statements worked by hand.
 
 use super::*;
+use crate::astar::kinds::MachineType;
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -430,7 +431,7 @@ impl MoveHost for Mock {
         _sim_world: &mut crate::World,
     ) -> Vec<Ge3DPoint> {
         let kind = bounded_kind(self.unit_class_fields(unit).domains);
-        self.say(format!("find {kind} {} {}", to[0], to[1]));
+        self.say(format!("find {} {} {}", kind.raw(), to[0], to[1]));
         if self.unreachable_join == Some(to) {
             return Vec::new();
         }
@@ -1127,9 +1128,9 @@ fn a_waypoint_uses_the_installed_tile_before_publication() {
 
 #[test]
 fn bounded_path_prefers_water_to_space_when_both_domains_are_set() {
-    assert_eq!(bounded_kind(Domains::SEA | Domains::SPACE), 2);
-    assert_eq!(bounded_kind(Domains::SPACE), 16);
-    assert_eq!(bounded_kind(Domains::LAND), 1);
+    assert_eq!(bounded_kind(Domains::SEA | Domains::SPACE), MachineType::WATER);
+    assert_eq!(bounded_kind(Domains::SPACE), MachineType::SPACE);
+    assert_eq!(bounded_kind(Domains::LAND), MachineType::LAND);
 }
 
 #[test]

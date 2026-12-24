@@ -1,7 +1,7 @@
 //! Replay accepted input records without network queues. Selection IDs and
 //! removal notices belong to the session. Gameplay edits must land in its World.
 use ee_data::known;
-use ee_sim::astar::kinds::{ContinentCategory, TileKind};
+use ee_sim::astar::kinds::{ContinentCategory, MachineType, TileKind};
 use ee_sim::game_ids::EEImprovementKind::{kImprovementArrowArmor, kImprovementHitPoints};
 use ee_sim::game_ids::{ResourceType, TerrainType};
 use ee_sim::ids::TechnologyId;
@@ -1142,7 +1142,7 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
                 to: (1, 63),
                 player: 1,
                 flags: EePathAsgFlags { player: 1, flags: [true; 17] },
-                kind: 1,
+                kind: MachineType::LAND,
                 revs: 500,
                 modifier: None,
                 unlimited: false,

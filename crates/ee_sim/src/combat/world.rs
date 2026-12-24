@@ -3,6 +3,8 @@
 
 use super::damage::{HitKind, HitResult};
 use crate::app::minimap::OFF_MAP;
+#[cfg(not(test))]
+use crate::astar::kinds::MachineType;
 use crate::astar::pm_entry::EePathWindow;
 use crate::combat::captured::CaptureBytes;
 use crate::combat::ceil;
@@ -696,7 +698,7 @@ impl AttackSearch {
                 path.from,
                 path.to,
                 path.window,
-                0xb,
+                MachineType::ATTACK,
                 path.limit,
                 Some(plan),
                 false,

@@ -1,7 +1,7 @@
 //! Use production registration and queue transfers. The temporary creator
 //! references are released before saving, leaving only roster and list holds.
 use ee_data::known;
-use ee_sim::astar::kinds::AreaType;
+use ee_sim::astar::kinds::{AreaType, MachineType};
 use ee_sim::ids::PathRequestId;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
@@ -568,7 +568,7 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
                 (0, 0),
                 (11, 11),
                 &EePathAsgFlags { player: 1, flags: [true; 17] },
-                1,
+                MachineType::LAND,
                 500,
                 None,
                 false,

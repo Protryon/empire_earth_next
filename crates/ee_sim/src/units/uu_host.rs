@@ -403,7 +403,7 @@ impl UuWorld for Session<'_> {
                 (from[0], from[1]),
                 (to[0], to[1]),
                 window,
-                0xb,
+                crate::astar::kinds::MachineType::ATTACK,
                 limit as i32,
                 modifier,
                 sim_world,

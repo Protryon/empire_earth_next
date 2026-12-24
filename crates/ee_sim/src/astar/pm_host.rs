@@ -8,6 +8,7 @@ use crate::astar::cm::EeAStarCmTable;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::graph::Obj;
 use crate::astar::graph_search::{GraphEnd, GraphWorld, SubSector};
+use crate::astar::kinds::MachineType;
 use crate::astar::path_search::TileWorld;
 use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
@@ -366,18 +367,18 @@ impl TileRequest {
         if graph != GraphAttempt::Skipped && waypoint_count != 0 {
             return None;
         }
-        let kind = unit.and_then(|id| UnitView::from_world_id(w, id)).map_or(0, |u| {
+        let kind = unit.and_then(|id| UnitView::from_world_id(w, id)).map_or(MachineType::NO_WALKER, |u| {
             if graph == GraphAttempt::Failed {
                 if let Some(at) = auto_waypoint(w, &u) {
                     to = (at[0] as i32, at[1] as i32);
                 }
             }
             if can_move_on_terrain(w, &u, TerrainType::DEEP_WATER) {
-                2
+                MachineType::WATER
             } else if can_move_on_terrain(w, &u, TerrainType::SPACE) {
-                0x10
+                MachineType::SPACE
             } else {
-                1
+                MachineType::LAND
             }
         });
         let history = unit.and_then(|id| Self::count_request(w, id)).map(|id| {
