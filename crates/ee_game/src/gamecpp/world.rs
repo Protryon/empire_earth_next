@@ -735,9 +735,9 @@ pub(crate) fn start_game(
     ee_sim::units::uu_cases::set_sight_updates_in(owner, true, sim_world);
     if loaded {
         let checksum = sim_world.staged_game.checksum.clone();
-        super::utilities::report_load_failure(c"Game loaded.", false, Some(&checksum), sim_world);
+        super::utilities::report_load_failure(c"Game loaded.", Some(&checksum), sim_world);
     } else {
-        super::utilities::report_load_failure(c"Game initialized.", false, None, sim_world);
+        super::utilities::report_load_failure(c"Game initialized.", None, sim_world);
     }
     if num_players(sim_world) as i64 != map_players(map(sim_world), sim_world) {
         super::map::map_set_player_count(

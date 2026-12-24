@@ -42,7 +42,9 @@ pub fn gfx_frame_starting(owner: &'static crate::sim_world::WorldCell, system: &
         }
     });
     engine_pass(system, g, RenderPass::FrameStarting);
-    super::world_read_lock(false);
+    if crate::sim_world::is_lock_ready() {
+        crate::sim_world::read_unlock();
+    }
 }
 
 /// EEGraphics::FrameDone: the frame finished.
