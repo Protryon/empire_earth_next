@@ -328,7 +328,7 @@ fn a_game_result_is_announced_once_for_another_player() {
     pl.saved.mGameResult = 0;
     let player = world.name_player(&mut pl);
     header.fields.mCurrentPlayer = 1;
-    header.rts.mPlayers[1] = player.raw();
+    header.rts.mPlayers[1] = Some(player);
     header.rts.mNumPlayers = 2;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(PlayerId::new(1).unwrap(), pl);
@@ -585,7 +585,7 @@ fn repatrol_follows_the_current_owner_and_retains_only_new_entries() {
         let mut pl = Box::new(crate::world::Player::new());
         pl.lists = Some(Box::default());
         let handle = world.register_unplaced_player(pl);
-        world.stage_player(slot, handle.raw());
+        world.stage_player(slot, handle);
         slot
     });
     let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
@@ -594,7 +594,7 @@ fn repatrol_follows_the_current_owner_and_retains_only_new_entries() {
         add_to_repatrol(&mut world, unit);
     }
     for slot in [first, second] {
-        let pl = world.player_by_handle(world.player_handle(slot)).unwrap();
+        let pl = world.player_by_handle(world.player_key(slot)).unwrap();
         assert_eq!(pl.lists.as_ref().unwrap().repatrol, [unit]);
     }
     assert_eq!(world.units().holders(id), Some(3));
@@ -607,11 +607,13 @@ fn editor_restores_epochs_only_for_an_installed_tree() {
     let tree = world.tech_mut().new_tree();
     pl.objects.mTechnologies = Some(tree);
     let player = world.register_unplaced_player(pl);
+    world.tech_mut().tree_fields_mut(tree).mPlayer =
+        crate::units::player_objects::HumanPlayerHandle::from_raw(player.raw());
     assert!(restore_epochs(&mut world, player, (2, 9)).is_none());
     world.install_player_from_handle(crate::ids::PlayerId::new(2).unwrap(), player);
     let (_, owner) = restore_epochs(&mut world, player, (2, 9)).unwrap();
     let fields = world.tech().tree_fields(tree);
-    assert_eq!(owner, fields.mPlayer.raw() as u64);
+    assert_eq!(owner, Some(player));
     assert_eq!((fields.mCurrentEpoch, fields.mStartEpoch, fields.mEndEpoch), (2, 2, 9));
 }
 

@@ -79,8 +79,6 @@ pub(super) fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionE
     EeUnitsProductionEntry { mTechnology: technology as i32, mFlag: i32::from(flag != 0) }
 }
 
-const CU_VIEW_CATEGORY_AIRPLANE: u32 = 3;
-const CU_VIEW_CATEGORY_PLANET_SPACESHIP: u32 = 34;
 const CU_VIEW_CATEGORY_SUBMERGED_NAVAL: u32 = 10;
 const CU_VIEW_CATEGORY_SEA_ANIMAL: u32 = 27;
 
@@ -92,6 +90,8 @@ pub enum ClassField {
     UnsignedType,
     Category,
     Circles,
+    UnloadsAnywhere,
+    TravelsBetweenPlanets,
     AirTrafficType,
     HasDeathSpawn,
     HasRemains,
@@ -120,8 +120,10 @@ impl ClassField {
             Self::UnitType => i64::from(cls.fields.mUnitType as i32),
             Self::UnsignedType => i64::from(cls.fields.mUnitType),
             Self::Category => i64::from(cls.fields.mCategory),
-            Self::Circles => {
-                i64::from(matches!(cls.fields.mCategory, CU_VIEW_CATEGORY_AIRPLANE | CU_VIEW_CATEGORY_PLANET_SPACESHIP))
+            Self::Circles => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::Airplane)),
+            Self::UnloadsAnywhere => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::UnloadsAnywhere)),
+            Self::TravelsBetweenPlanets => {
+                i64::from(cls.fields.has_role(ee_data::unit_roles::Role::TravelsBetweenPlanets))
             }
             Self::AirTrafficType => i64::from(cls.fields.mAirTrafficType),
             Self::HasDeathSpawn => i64::from(cls.links.mDeathSpawnClass.is_some()),
@@ -622,7 +624,7 @@ impl Query {
                 return selected(other)
                     .and_then(|cls| {
                         let slot = usize::try_from(i64::from(cls.fields.mAirTrafficType) - 1).ok()?;
-                        let owner = world.player_by_handle(rec::player_handle_in(world, source()?.rts.mPlayer))?;
+                        let owner = world.player_by_handle(rec::player_key_in(world, source()?.rts.mPlayer))?;
                         let control = owner.objects.mAirTraffic.get(slot).copied().flatten()?;
                         let atc = world.atcs().get(control)?;
                         Some(i64::from(atc.max_cargo.wrapping_sub(atc.used_cargo)))
@@ -644,9 +646,9 @@ impl Query {
         let stats = || world.upgrade(x.unit.mStats).map(|s| &s.fields);
         let owner = || x.rts.mPlayer.and_then(|id| world.player(id));
         let other_owner = |handle| world.player(rec::unit_in(world, handle)?.rts.mPlayer?);
-        let explicit = |handle: Option<PlayerHandle>| world.player(world.player_id_of_addr(handle?.raw())?);
+        let explicit = |handle: Option<PlayerHandle>| world.player(world.player_id_of_addr(handle?)?);
         // Object/list queries also accept players staged during a load.
-        let registered = || owner().or_else(|| world.player_by_handle(world.player_handle(x.rts.mPlayer?)));
+        let registered = || owner().or_else(|| world.player_by_handle(world.player_key(x.rts.mPlayer?)));
         #[cfg(test)]
         let lists = || registered()?.lists.as_deref();
         let classes = |other| {
@@ -1873,6 +1875,24 @@ mod tests {
         assert!(!remove().apply(&mut world, None));
         assert!(remove().apply(&mut world, UnitHandle::from_u64(source)));
         assert!(!remove().apply(&mut world, UnitHandle::from_u64(source)));
+    }
+
+    #[test]
+    fn a_contact_that_names_no_unit_changes_nothing() {
+        let mut world = World::new();
+        let (id, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (peer_id, peer) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        crate::units::cu_cargo::add_contact_in(&mut world, Some(unit), Some(peer));
+        let state = |world: &World| {
+            let holders = [id, peer_id].map(|id| world.units().holders(id));
+            (world.units().get(id).unwrap().contacts().to_vec(), holders)
+        };
+        let before = state(&world);
+        assert_eq!(before.0, [peer]);
+        crate::units::cu_cargo::add_contact_in(&mut world, Some(unit), None);
+        assert_eq!(state(&world), before);
+        assert!(!Change::Field(Field::RemoveContact(peer)).apply(&mut world, None));
+        assert_eq!(state(&world), before);
     }
 
     #[test]

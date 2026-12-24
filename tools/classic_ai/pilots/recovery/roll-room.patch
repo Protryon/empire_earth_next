@@ -1,0 +1,28 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1178,4 +1178,25 @@
+ end
+
++-- How many metal jobs could this town fill near home?
++function M.metal_jobs(memory, tx, ty)
++    local origin = {x=tx, y=ty}
++    local limit = T.b(memory, "mining_limit")
++    local assigned = ai.gatherers()
++    local jobs = {iron=0, gold=0}
++    for _, c in ipairs(memory.rm.centres) do
++        if c.active then
++            for _, id in ipairs(c.u) do
++                local u = M.unit(id)
++                if u and jobs[u.kind] and (u.amount or 0) > 0 and d2(u.x, u.y, tx, ty) <= 1600 then
++                    local n = assigned[id] or 0
++                    local open = patch_status(memory, origin, c, u, n, limit) == "open"
++                    jobs[u.kind] = jobs[u.kind] + (open and limit or math.min(n, limit))
++                end
++            end
++        end
++    end
++    return jobs
++end
++
+ -- Count land jobs separately from fishing boats. An occupied job still
+ -- counts during an alarm, but a lost worker leaves no opening at a

@@ -1212,7 +1212,7 @@ impl<'t> PlayerView<'t> {
     /// Resolve a published slot while a save is being loaded. Prefer an installed
     /// player, then validate the staged handle against the world's live players.
     pub fn from_slot_in(world: &'t crate::World, id: crate::ids::PlayerId) -> Option<Self> {
-        let player = world.player(id).or_else(|| world.player_by_handle(world.player_handle(id)))?;
+        let player = world.player(id).or_else(|| world.player_by_handle(world.player_key(id)))?;
         Some(Self::from_player(player))
     }
     /// Safe view of a player in `world` by its handle (`None` for 0 or an unknown handle).
@@ -1432,7 +1432,7 @@ impl<'t> WorldView<'t> {
     }
     /// Published identity only. Reading a handle never follows a pointer.
     pub fn player_key(&self, index: usize) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(self.records.rts().mPlayers.get(index).copied()?)
+        *self.records.rts().mPlayers.get(index)?
     }
     /// [`Self::player_key`] as an integer, for the callers that still pass one.
     pub fn player_handle(&self, index: usize) -> Option<u64> {
@@ -1446,7 +1446,7 @@ impl<'t> WorldView<'t> {
         self.current_player_key().map(PlayerHandle::raw_u64)
     }
     pub fn map_handle(&self) -> Option<MapHandle> {
-        MapHandle::from_raw(self.records.rts().mMap)
+        self.records.rts().mMap
     }
     /// `mGameSpeed`
     pub fn game_speed(&self) -> f32 {
@@ -1557,14 +1557,14 @@ impl<'t> ArenaView<'t> {
             .mPlayers
             .into_iter()
             .take(rts.get().mNumPlayers as usize)
-            .filter_map(move |p| PlayerView::from_world_handle(arena, p as u64))
+            .filter_map(move |player| PlayerView::from_world_handle(arena, player))
     }
     /// `mPlayers[index]` (None past the 17 slots or for an empty slot)
     pub fn player(&self, index: usize) -> Option<PlayerView<'t>> {
         if index >= EE_WORLD_PLAYER_SLOTS {
             return None;
         }
-        PlayerView::from_world_handle(self.arena, self.player_handle(index)?)
+        PlayerView::from_world_handle(self.arena, self.player_key(index)?)
     }
     /// `GetCurrentPlayer()`: `mPlayers[mCurrentPlayer]`
     pub fn current_player(&self) -> Option<PlayerView<'t>> {

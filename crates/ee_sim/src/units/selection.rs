@@ -623,9 +623,8 @@ impl Speaker {
                 p.fields.mLastAcknowledgementTime = now as i32;
             });
         }
-        let unit = UnitHandle::opt_u64(self.resolve(world));
-        crate::units::upgrade_media::GroupCue::Command { unit: UnitHandle::from_u64(unit), cue }
-            .queue_in(world, player.raw_u64());
+        let unit = self.resolve(world);
+        crate::units::upgrade_media::GroupCue::Command { unit, cue }.queue_in(world, player);
     }
 
     pub(super) fn play(self, h: &mut impl SelectionHost, player: PlayerHandle, sim_world: &mut crate::World) {
@@ -926,7 +925,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     let mut header = FakeWorld::default();
     header.fields.mCurrentPlayer = 1;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut pl).raw();
+    header.rts.mPlayers[1] = Some(world.name_player(&mut pl));
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(slot, pl);
 
@@ -973,17 +972,17 @@ fn view_replacement_preserves_the_group_and_releases_before_installing() {
     let player = world.register_unplaced_player(pl);
     let mut change = ViewReplacement::new(player, UnitHandle::from_u64(next));
     assert_eq!(change.advance(&mut world).unwrap_err().unit, UnitHandle::from_u64(old));
-    assert_eq!(world.viewed_unit(player.raw_u64()), UnitHandle::from_u64(old));
+    assert_eq!(world.viewed_unit(player), UnitHandle::from_u64(old));
     assert_eq!(world.units().holders(id), Some(1));
     // Destruction can replace the active group. The caller still needs the
     // original group for the remainder of its selection command.
     world.player_by_handle_mut(player).unwrap().objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(12, 1));
     assert_eq!(change.advance(&mut world).unwrap().unwrap().index(), 7);
-    assert_eq!(world.viewed_unit(player.raw_u64()), UnitHandle::from_u64(next));
+    assert_eq!(world.viewed_unit(player), UnitHandle::from_u64(next));
     assert_eq!(world.units().holders(id), Some(2));
     // A retained old view needs no destructor or second edit.
     assert_eq!(ViewReplacement::new(player, None).advance(&mut world).unwrap().unwrap().index(), 12);
-    assert_eq!(world.viewed_unit(player.raw_u64()), None);
+    assert_eq!(world.viewed_unit(player), None);
     assert_eq!(world.units().holders(id), Some(1));
 }
 

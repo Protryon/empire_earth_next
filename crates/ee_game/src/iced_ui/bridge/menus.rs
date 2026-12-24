@@ -141,6 +141,7 @@ pub(crate) fn read_opened(screen: ScreenId, sim_world: &mut ee_sim::World) -> Op
             OpenedTexts::LobbyStaging(Box::new(snap))
         }
         ScreenId::ModalDialog => OpenedTexts::ModalDialog(read_modal_dialog_snapshot()),
+        ScreenId::ModForm => OpenedTexts::ModForm(super::mod_form::opened()),
     }
 }
 
@@ -176,6 +177,8 @@ pub(crate) fn poll_screen(screen: ScreenId, sim_world: &mut ee_sim::World) {
                 m.updated_civ_builder = Some(Box::new(snap));
             }
         });
+    } else if screen == ScreenId::ModForm {
+        super::mod_form::poll();
     } else if screen == ScreenId::Hud {
         let snap = read_hud_snapshot(sim_world);
         mailbox(|m| {
@@ -363,7 +366,7 @@ fn read_lobby_internet_snapshot_live() -> super::super::lobby_internet::Snapshot
 }
 
 /// What the form of a model-backed screen did when the toolkit pushed it (its open event), now that it is pushed on
-/// the screen stack (`nav_push`, on the pusher's UI lock): the main menu's open (the editor and the lobby
+/// the screen stack (`nav_push`): the main menu's open (the editor and the lobby
 /// deleted; its labels and hot keys are its model's: `iced_ui::main_menu`), the single player screen's (the player
 /// name into its box). The open event the menus set on such a form goes nowhere: there is no form.
 #[cfg(not(test))]
@@ -456,7 +459,7 @@ fn run_menu_command(command: crate::menu::menus::MenuCommand, sim_world: &mut ee
     crate::menu::menus_ffi::MENUS.with(|state| crate::menu::menus::execute(&mut host, state, command, sim_world));
 }
 
-/// Front-end actions belong to model screens and run under the UI lock.
+/// Front-end actions belong to model screens.
 #[cfg(not(test))]
 pub(super) fn run_menu_action(action: MenuAction, sim_world: &mut ee_sim::World) {
     match action {
@@ -503,8 +506,7 @@ pub(super) fn run_menu_action(action: MenuAction, sim_world: &mut ee_sim::World)
             }
         }
         MenuAction::ModalDialog(act) => {
-            let toolkit = super::super::toolkit_stack();
-            if mailbox(|m| m.nav.modal_action(&toolkit, act)) {
+            if mailbox(|m| m.nav.modal_action(&m.world_forms, act)) {
                 crate::ui_runtime::ui_objects::UiSignal::CloseForm(None).post();
             }
         }

@@ -6,8 +6,9 @@
 //! model pass into the frame's colour and depth targets (`Pass::Shadows`), preserving exact depth-test, blend, fog,
 //! lighting, and instancing behaviour.
 
-use super::models::{Blend, Compare, Depth, Lighting, MeshData, ModelDraws, ModelState, ModelVertex};
+use super::models::{Blend, Depth, Lighting, MeshData, ModelDraws, ModelState, ModelVertex};
 use super::terrain::{Fog, TerrainSampler};
+use crate::gestate::{CompareFunction, CullMode};
 
 /// `kShadowHeight`: the shadows' lift above the ground plane (`gfx/shadows.rs`).
 pub const SHADOW_HEIGHT: f32 = 0.01;
@@ -76,9 +77,9 @@ pub fn shadow_state(fog: Option<Fog>, light_fade: f32) -> ModelState {
         vertex_color: false,
         fog,
         blend: Blend::Alpha,
-        depth: Depth { test: Some(Compare::LessEqual), write: false, range: (0.0, 1.0) },
-        alpha_test: Some((Compare::Greater, 0.0)),
-        culling: 0,
+        depth: Depth { test: Some(CompareFunction::LessEqual), write: false, range: (0.0, 1.0) },
+        alpha_test: Some((CompareFunction::Greater, 0.0)),
+        culling: CullMode::None,
         color_key: false,
         specular: false,
     }

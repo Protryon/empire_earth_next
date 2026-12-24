@@ -1,4 +1,4 @@
--- TEST ONLY: archers against melee, with and without kiting (docs/AI_LUA_UNITS.md §8, L2/L3). Needs EE_AI_TEST_SPAWN=1
+-- TEST ONLY: archers against melee, with and without kiting (docs/Ai/AI_LUA_UNITS.md §8, L2/L3). Needs EE_AI_TEST_SPAWN=1
 -- (ai.test_spawn, ai.test_town) and the test folder as EE_AI_SCRIPTS (sim_bench --ai-scripts tests/ai_units).
 --
 -- At 60 s the script puts 8 bowmen of its own 18 tiles from its town towards the idle human's town, and 8 clubmen

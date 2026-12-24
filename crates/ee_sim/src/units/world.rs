@@ -169,7 +169,7 @@ pub(super) fn footprint_clear(
     unit_type: i32,
     sim_world: &crate::World,
 ) -> bool {
-    if unit_type == ee_data::known::unit::B_FARM || unit_type == ee_data::known::unit::B_ROBOTIC_FARM {
+    if sim_world.type_has_role(ee_data::unit_roles::Role::Farm, unit_type) {
         return true;
     }
     let linked = gate_parts(h, target, sim_world);
@@ -479,7 +479,7 @@ pub struct Harvest {
 /// Resource and range sampled together before beginning a fish search.
 #[derive(Clone, Copy)]
 pub struct FishSearch {
-    pub(super) fish: u64,
+    pub(super) fish: UnitHandle,
     pub(super) kind: u32,
     pub(super) range: i32,
 }
@@ -492,7 +492,7 @@ pub enum NavalAction {
 
 impl NavalAction {
     pub(super) fn immediate(
-        resource: Option<UnitHandle>,
+        resource: UnitHandle,
         kind: i32,
         computer: bool,
         fish_search: impl FnOnce() -> (u32, i32),
@@ -501,7 +501,7 @@ impl NavalAction {
             UNIT_TYPE_FARM if computer => Some(Self::Idle),
             UNIT_TYPE_RES_FISH => {
                 let (kind, range) = fish_search();
-                Some(Self::FindFish(FishSearch { fish: UnitHandle::opt_u64(resource), kind, range }))
+                Some(Self::FindFish(FishSearch { fish: resource, kind, range }))
             }
             _ => None,
         }
@@ -776,7 +776,7 @@ pub fn naval_search(
         NavalAction::Idle => (0, None),
         NavalAction::FindFish(search) => {
             let found = h.find_fish(unit, search, sim_world);
-            if found.is_none() || found == UnitHandle::from_u64(search.fish) {
+            if found.is_none() || found == Some(search.fish) {
                 (2, None)
             } else {
                 (1, found)
@@ -866,17 +866,15 @@ mod gathering_tests {
         fn naval_start(&mut self, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) -> NavalAction {
             use crate::units::{build::BuildHost, rust_goal::GoalHost};
             let resource = crate::units::gather::gather_units(self.world_owner(), goal, sim_world).0;
-            if resource.is_none() {
-                return NavalAction::Idle;
-            }
-            let kind = self.build_unit(resource, sim_world).unit_type;
+            let Some(resource) = resource else { return NavalAction::Idle };
+            let kind = self.build_unit(Some(resource), sim_world).unit_type;
             if let Some(action) =
                 NavalAction::immediate(resource, kind, self.build_unit(Some(unit), sim_world).computer, || (0, 0))
             {
                 return action;
             }
             self.set_physics_action(unit, 4);
-            self.face_target(unit, resource, sim_world);
+            self.face_target(unit, Some(resource), sim_world);
             NavalAction::Wait(self.naval_random.generate())
         }
         fn can_fire_over_walls(&mut self, _unit: UnitHandle, _sim_world: &crate::World) -> bool {

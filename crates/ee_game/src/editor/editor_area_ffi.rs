@@ -93,7 +93,7 @@ impl AreaHost for Host {
     fn pick(&self, [x, y]: [f32; 2], sim_world: &ee_sim::World) -> Option<[i32; 2]> {
         let (tile, at) = map_more::pick_tile(map::map_in(sim_world), Ge2DPoint { x, y }, true, sim_world);
         let (x, y) = at.unwrap_or_default();
-        (tile != 0).then_some([x, y])
+        tile.map(|_| [x, y])
     }
     fn ground(&self, [x, y]: [f32; 2], sim_world: &ee_sim::World) -> [i32; 2] {
         let point = Ge2DPoint { x, y };

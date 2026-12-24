@@ -19,8 +19,8 @@ use crate::fs::memfile::MemoryBuffer;
 use crate::plat_sys::game_file::{self, win32, FindEntry, Search, Stream};
 
 /// `FSFileAccess`
-pub(crate) const FS_ACCESS_READ: u32 = 1;
-pub(crate) const FS_ACCESS_WRITE: u32 = 2;
+pub const FS_ACCESS_READ: u32 = 1;
+pub const FS_ACCESS_WRITE: u32 = 2;
 const FS_ACCESS_APPEND: u32 = 4;
 
 /// `PLAT_MAX_PATH`
@@ -1066,6 +1066,14 @@ impl TempSpec {
     pub fn startup() -> Self {
         let mut s = Self::new();
         s.0.init(startup_volume(), startup_directory());
+        s
+    }
+
+    /// [`Self::startup`] for the file `name` of `folder`, a path below the startup directory.
+    pub fn startup_file(folder: &[u8], name: &[u8]) -> Self {
+        let mut s = Self::startup();
+        s.0.directory.assign_bytes(&[startup_directory().bytes(), folder].concat());
+        s.0.file.assign_bytes(name);
         s
     }
 

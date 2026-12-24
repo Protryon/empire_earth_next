@@ -621,7 +621,6 @@ fn favorite_eligible(
     fields: &crate::world::unit_class_fields::EeUnitsUnitClassFields,
 ) -> bool {
     use crate::scenario::effect_types::Favorite;
-    const NOT_LAND: [u32; 22] = [0, 1, 2, 3, 4, 9, 10, 11, 12, 14, 17, 18, 19, 20, 21, 22, 24, 25, 31, 32, 33, 34];
     let moves = fields.mMaxVelocity > 0.;
     if fields.mIsProjectile || !moves {
         return false;
@@ -632,7 +631,7 @@ fn favorite_eligible(
         Favorite::Air => air && !fields.mIsLandBuildingClass && fields.mAttack > 0,
         Favorite::Land => {
             !sea && !fields.mIsLandBuildingClass
-                && !NOT_LAND.contains(&fields.mCategory)
+                && !fields.has_role(ee_data::unit_roles::Role::NotLandFavorite)
                 && (!air || crate::units::cls_dispatch::flies_over(fields.mCategory as usize, fields.mDomains))
         }
         Favorite::Sea => sea && fields.mAttack > 0,
@@ -696,6 +695,7 @@ pub(super) fn effect_unit_in(
         drop_site: class.is_some_and(|k| k.unit_class().fields.is_drop_site()),
         garrison: class.map_or(0, |k| k.unit_class().fields.mGarrisonCapacity),
         cargo: complex.map_or(0, |c| c.cargo_len()),
+        set_roles: class.and_then(|k| k.unit_class().fields.mSetRoles),
     })
 }
 
@@ -1258,14 +1258,10 @@ impl ScenarioEdit<'_, '_> {
             Change::AddTribute { received, resource, amount } => {
                 Tribute { resource, amount }.record_in(self.world, handle, received)
             }
-            Change::StatisticAdd(index, value) => {
-                series(PlayerHandle::opt_u64(handle), index).raise_in(self.world, value)
-            }
-            Change::StatisticSet(index, value) => {
-                series(PlayerHandle::opt_u64(handle), index).set_in(self.world, value)
-            }
+            Change::StatisticAdd(index, value) => series(handle, index).raise_in(self.world, value),
+            Change::StatisticSet(index, value) => series(handle, index).set_in(self.world, value),
             Change::Tribute { index, series: stat, delta, value } => {
-                series(PlayerHandle::opt_u64(handle), stat).raise_in(self.world, delta);
+                series(handle, stat).raise_in(self.world, delta);
                 if let Some(p) = self.attribute_player(slot) {
                     p.saved.mTributes[index] = value;
                 }

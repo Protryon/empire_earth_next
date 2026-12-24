@@ -36,12 +36,17 @@ struct World {
 }
 
 impl World {
-    fn node_at(&self, ptr: u64) -> &NodeRow {
-        &self.nodes[ptr as usize - 1]
+    fn node_at(&self, ptr: Option<crate::ids::TechNodeId>) -> &NodeRow {
+        &self.nodes[crate::ids::TechNodeId::tag(ptr) as usize - 1]
     }
     fn upgrade(&self, t: i64) -> Option<&UpgradeRow> {
         self.upgrades.iter().find(|u| u.0 == t)
     }
+}
+
+/// The node with this place in the test world's table, counted from 1.
+fn tree_node(place: u64) -> Option<crate::ids::TechNodeId> {
+    crate::ids::TechNodeId::tagged(place)
 }
 
 impl PlayerHost for World {
@@ -56,7 +61,7 @@ impl PlayerHost for World {
         self.hero_checks.push((living, orders));
         self.heroes
     }
-    fn can_afford(&mut self, _: u64, _: i32, _: i32) -> bool {
+    fn can_afford(&mut self, _: Option<crate::ids::TechNodeId>, _: i32, _: i32) -> bool {
         self.log.push("can afford".into());
         true
     }
@@ -113,10 +118,10 @@ impl PlayerHost for World {
         self.scenario
     }
 
-    fn node(&mut self, tech: i32) -> u64 {
-        self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as u64 + 1)
+    fn node(&mut self, tech: i32) -> Option<crate::ids::TechNodeId> {
+        self.nodes.iter().position(|n| n.0 == tech).and_then(|p| tree_node(p as u64 + 1))
     }
-    fn node_info(&mut self, node: u64) -> Node {
+    fn node_info(&mut self, node: Option<crate::ids::TechNodeId>) -> Node {
         let n = self.node_at(node);
         Node {
             makes_unit: n.1,
@@ -128,10 +133,10 @@ impl PlayerHost for World {
             has_producer: !n.7.is_empty(),
         }
     }
-    fn available(&mut self, node: u64) -> bool {
+    fn available(&mut self, node: Option<crate::ids::TechNodeId>) -> bool {
         self.node_at(node).6
     }
-    fn cost(&mut self, node: u64, resource: i32, _: i32) -> i32 {
+    fn cost(&mut self, node: Option<crate::ids::TechNodeId>, resource: i32, _: i32) -> i32 {
         self.log.push(format!("cost {} {}", self.node_at(node).0, resource));
         self.node_at(node).8[resource as usize]
     }
@@ -208,18 +213,18 @@ fn the_scaled_cost_adds_its_epsilon_and_truncates_and_metallurgy_pools_iron_and_
     let mut r = Run::new(World { nodes: vec![node(1000, [0, 0, 10, 0, 0, 50, 50])], scale: 1, ..Default::default() });
     r.caps([0, 0, 15, 0, 0, 30, 80]);
     // food 10 * 1.5 = 15 (+ 0.0001: 15); gold 75 > 30
-    assert!(!r.p(|p| p.can_afford_scaled(1, 0, 1.5, 1)));
+    assert!(!r.p(|p| p.can_afford_scaled(tree_node(1), 0, 1.5, 1)));
     // the costs asked in order, stopping at the gold
     assert_eq!(r.w.log, ["cost 1000 2", "cost 1000 3", "cost 1000 4", "cost 1000 5"]);
     r.w.metallurgy = true;
     r.w.log.clear();
     // gold short: iron 75 and gold 75 against 30 + 80 = 110 < 150, still short
-    assert!(!r.p(|p| p.can_afford_scaled(1, 0, 1.5, 1)));
+    assert!(!r.p(|p| p.can_afford_scaled(tree_node(1), 0, 1.5, 1)));
     assert_eq!(r.w.log[4..], ["cost 1000 6", "cost 1000 5"]);
     r.caps([0, 0, 15, 0, 0, 30, 130]);
-    assert!(r.p(|p| p.can_afford_scaled(1, 0, 1.5, 1)));
+    assert!(r.p(|p| p.can_afford_scaled(tree_node(1), 0, 1.5, 1)));
     // a count multiplies each scaled cost
-    assert!(!r.p(|p| p.can_afford_scaled(1, 0, 1.0, 2)));
+    assert!(!r.p(|p| p.can_afford_scaled(tree_node(1), 0, 1.0, 2)));
     assert_eq!(trunc_long(f32::NAN), i32::MIN);
     assert_eq!(trunc_long(-2.9), -2);
 }
@@ -233,14 +238,14 @@ fn a_single_resource_needs_the_required_statistic() {
     let mut r = Run::new(World { nodes: vec![n], scale: 1, ..Default::default() });
     r.caps([0, 0, 50, 0, 0, 0, 0]);
     // food covers its 40, but the statistic is 0 < 3
-    assert!(!r.p(|p| p.can_afford_single(1, 0, 1)));
+    assert!(!r.p(|p| p.can_afford_single(tree_node(1), 0, 1)));
     r.stats.set(0x18, 3, 1, 0);
-    assert!(r.p(|p| p.can_afford_single(1, 0, 1)));
+    assert!(r.p(|p| p.can_afford_single(tree_node(1), 0, 1)));
     // CanAfford: all resources (wood 40 > 0) fail, the single one holds
-    assert!(r.p(|p| p.can_afford(1, 0, 1)));
+    assert!(r.p(|p| p.can_afford(tree_node(1), 0, 1)));
     // no required value: never
     r.w.nodes[0].5 = 0;
-    assert!(!r.p(|p| p.can_afford_single(1, 0, 1)));
+    assert!(!r.p(|p| p.can_afford_single(tree_node(1), 0, 1)));
 }
 
 #[test]
@@ -253,7 +258,7 @@ fn pay_takes_the_single_resource_and_lowers_the_statistic() {
     let mut r = Run::new(World { nodes: vec![n], scale: 1, ..Default::default() });
     r.caps([0, 0, 50, 0, 0, 0, 0]);
     r.stats.set(0x18, 3, 1, 0);
-    r.p(|p| p.pay(1, 0, 0.5, sim_world));
+    r.p(|p| p.pay(tree_node(1), 0, 0.5, sim_world));
     assert_eq!(r.w.saved.borrow().mResourceCaps[2], 30);
     assert!(r.w.log.contains(&"lower 24 3".to_string()));
 }
@@ -263,16 +268,16 @@ fn pay_takes_every_resource_or_nothing_past_a_short_one_and_metallurgy_covers_go
     let sim_world = &mut crate::World::new();
     let mut r = Run::new(World { nodes: vec![node(1002, [0, 0, 10, 20, 0, 30, 0])], scale: 1, ..Default::default() });
     r.caps([0, 0, 100, 100, 0, 100, 100]);
-    r.p(|p| p.pay(1, 0, 1.0, sim_world));
+    r.p(|p| p.pay(tree_node(1), 0, 1.0, sim_world));
     assert_eq!(r.w.saved.borrow().mResourceCaps, [0, 0, 90, 80, 0, 70, 100]);
     // gold short (30 > 20): with metallurgy, gold 20 and iron 10
     r.caps([0, 0, 100, 100, 0, 20, 100]);
     r.w.metallurgy = true;
-    r.p(|p| p.pay(1, 0, 1.0, sim_world));
+    r.p(|p| p.pay(tree_node(1), 0, 1.0, sim_world));
     assert_eq!(r.w.saved.borrow().mResourceCaps, [0, 0, 90, 80, 0, 0, 90]);
     // wood short: nothing taken
     r.caps([0, 0, 100, 10, 0, 100, 100]);
-    r.p(|p| p.pay(1, 0, 1.0, sim_world));
+    r.p(|p| p.pay(tree_node(1), 0, 1.0, sim_world));
     assert_eq!(r.w.saved.borrow().mResourceCaps, [0, 0, 100, 10, 0, 100, 100]);
 }
 
@@ -336,7 +341,7 @@ fn production_preserves_the_kind_for_the_computer_filter() {
     let mut policy = World::default();
     for kind in [0, 5, 12] {
         let info = Node { kind, has_producer: true, ..Default::default() };
-        let candidate = Candidate::new(1, info, None, &Default::default(), &Default::default());
+        let candidate = Candidate::new(tree_node(1), info, None, &Default::default(), &Default::default());
         assert_eq!(candidate.check(&mut policy, None, 0, &mut None), Some(kind));
     }
 }
@@ -520,7 +525,7 @@ fn staged_handle_and_installed_slot_remain_distinct_during_reload() {
     let slot = PlayerLookup::SlotOf(Some(staged));
     let handle = PlayerLookup::Handle(Some(staged));
     assert!(slot.get(&world).is_none());
-    world.stage_player(id, staged.raw());
+    world.stage_player(id, staged);
     assert!(slot.get_mut(&mut world).is_none());
     handle.get_mut(&mut world).unwrap().rts.mPlayerID = 7;
     assert!(slot.get(&world).is_none());
@@ -538,7 +543,7 @@ fn equal_metals_debit_gold_first_and_refresh_iron_after_the_callback() {
     run.p(|p| {
         let metals = p.saved_ref(Metals::read);
         use super::payment::Ledger;
-        let price = Price { node: 0, unit_class: 0 };
+        let price = Price { node: None, unit_class: 0 };
         TestAccount { player: p, price }.take_gold_and_iron(30, metals);
     });
     assert_eq!(run.w.log, ["take 5 10", "take 6 12"]);
@@ -555,7 +560,7 @@ fn player_handle_follows_installation_only_in_its_own_world() {
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 1;
     let handle = world.register_unplaced_player(player);
-    world.stage_player(slot, handle.raw());
+    world.stage_player(slot, handle);
     let session = TestOwner(Mutex::new(world));
     let other = TestOwner(Mutex::new(crate::World::new()));
     let mut refs = refs_of(&session, Some(handle)).unwrap();
@@ -617,14 +622,13 @@ fn live_prices_use_class_costs_and_charge_the_required_statistic_once() {
         Session { world: std::sync::Mutex::new(world), reads: AtomicUsize::new(0), writes: AtomicUsize::new(0) };
     let refs = refs_of(&owner, Some(player)).unwrap();
     with_ref(&refs, |p| {
-        assert!(p.can_afford(node.to_raw(), 9, 1));
-        (&owner as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| p.pay(node.to_raw(), 9, 0.5, sim_world));
-        assert!(!p.can_afford_single(node.to_raw(), 9, 1));
+        assert!(p.can_afford(Some(node), 9, 1));
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| p.pay(Some(node), 9, 0.5, sim_world));
+        assert!(!p.can_afford_single(Some(node), 9, 1));
         // A failed reservation rechecks the current stock and statistic
         // inside the edit, without debiting either or opening a nested read.
         assert!(!(&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| p.try_pay(
-            node.to_raw(),
+            Some(node),
             9,
             sim_world
         )));

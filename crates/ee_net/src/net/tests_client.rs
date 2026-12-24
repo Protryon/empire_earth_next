@@ -15,11 +15,7 @@ use std::time::Duration;
 use crate::net::client::*;
 use crate::net::handles::NetError;
 use crate::net::qhost::*;
-use ee_base::fs;
 use ee_net_tcp::plugin::{status_code, ProtocolError};
-
-/// A file: the record's number.
-type File = usize;
 
 const GOLDEN: &str = include_str!("golden_client.txt");
 
@@ -125,7 +121,6 @@ impl Replay {
 impl QHost for Replay {
     type Event = usize;
     type Thread = usize;
-    type File = File;
     fn time(&self) -> u32 {
         self.num("0".into()) as u32
     }
@@ -150,7 +145,7 @@ impl QHost for Replay {
     fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
         recorded::wait(self.num(format!("8 e{e} {timeout}")))
     }
-    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<usize> {
+    fn thread_new(&self, kind: u32, _name: &str, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
@@ -189,42 +184,9 @@ impl QHost for Replay {
     fn msg_export_size(&self, _m: Msg) -> u32 {
         self.fail("the client exports through its own op".into())
     }
-    fn msg_export(&self, _m: Msg, _buf: &mut [u8]) -> u32 {
-        self.fail("the client exports through its own op".into())
-    }
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
         let Some(data) = data else { self.fail("no bytes".into()) };
         id(&self.op(format!("16 {}", hex(&data[..4]))))
-    }
-    fn deliver(&self, _from: Delivery, _m: Msg) {
-        self.fail("the client's queues deliver to the client".into())
-    }
-    fn send(&self, _m: Msg) -> Result<(), NetError> {
-        self.fail("the client's queues deliver to the client".into())
-    }
-    fn file_create(&self, _f: File) -> fs::Result<()> {
-        self.fail("no record file".into())
-    }
-    fn file_delete(&self, _f: File) -> fs::Result<()> {
-        self.fail("no record file".into())
-    }
-    fn file_open(&self, _f: File, _access: FileAccess) -> fs::Result<()> {
-        self.fail("no record file".into())
-    }
-    fn file_close(&self, _f: File) {
-        self.fail("no record file".into())
-    }
-    fn file_write(&self, _f: File, _data: &[u8]) -> fs::Result<()> {
-        self.fail("no record file".into())
-    }
-    fn file_write_u32(&self, _f: File, _value: u32) -> fs::Result<()> {
-        self.fail("no record file".into())
-    }
-    fn file_read_u32(&self, _f: File) -> fs::Result<u32> {
-        self.fail("no record file".into())
-    }
-    fn file_read(&self, _f: File, _buf: &mut [u8]) -> fs::Result<usize> {
-        self.fail("no record file".into())
     }
 }
 
@@ -428,13 +390,12 @@ fn replay(lines: Vec<String>) {
         if let Some(state) = line.strip_prefix("state ") {
             let c = client.as_ref().unwrap();
             let have = format!(
-                "{} {} {} {} c{} {}",
+                "{} {} {} {} c{}",
                 c.current_communications_tick(),
                 c.current_physics_tick(),
                 c.my_send_to_slot(),
                 c.num_connection_trys(),
-                c.connection().unwrap_or(0),
-                c.record_playback_mode()
+                c.connection().unwrap_or(0)
             );
             if have != state {
                 host.fail(format!("the client's state is `{have}`, the record's `{state}`"));
@@ -515,15 +476,6 @@ fn replay(lines: Vec<String>) {
                     "1" => c.set_current_physics_tick(v),
                     "2" => c.set_max_num_connection_trys(v),
                     _ => c.set_my_send_to_slot(v as u8),
-                }
-                expect_ret(&host, 0);
-            }
-            "playback" => {
-                let c = client.as_ref().unwrap();
-                if w[1] == "1" {
-                    c.rec().set_slow_playback();
-                } else {
-                    c.rec().set_normal_playback();
                 }
                 expect_ret(&host, 0);
             }

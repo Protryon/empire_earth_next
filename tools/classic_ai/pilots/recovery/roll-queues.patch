@@ -1,0 +1,37 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -191,5 +191,5 @@
+ end
+
+-function M.military_in_production_now(view)
++function M.military_in_production_now(view, jobs)
+     local n = 0
+     local ids = ai.units{category = "building", built = true}
+@@ -199,14 +199,23 @@
+     local cols = ai.get(ids, {"producing", "queued"})
+     local tree = M.tree(view)
+-    local function count(tid)
++    local function count(tid, producer, position)
+         local t = tid ~= nil and tree.byId ~= nil and tree.byId[tid] or nil
+         if t ~= nil and t.makes ~= nil and M.is_military_class(t.makes) then
+             n = n + 1
++            if jobs then
++                local c = R.class_of(t.makes)
++                local land = c.domain == "land" and c.category == "soldier"
++                local slot = (land and 1 or 3) + (position == 0 and 0 or 1)
++                jobs[slot] = jobs[slot] + 1
++                if position == 0 then
++                    jobs[#jobs+1] = producer .. ":" .. tid .. ":" .. (land and "land" or "other")
++                end
++            end
+         end
+     end
+     for k = 1, #ids do
+-        count(cols.producing[k])
+-        for _, q in ipairs(cols.queued[k] or {}) do
+-            count(q)
++        count(cols.producing[k], ids[k], 0)
++        for index, q in ipairs(cols.queued[k] or {}) do
++            count(q, ids[k], index)
+         end
+     end

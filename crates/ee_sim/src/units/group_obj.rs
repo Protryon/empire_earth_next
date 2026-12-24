@@ -16,6 +16,7 @@ use crate::units::save_prim::SaveIo;
 use crate::world::group::{Group, GroupKind};
 use crate::world::state::World;
 use crate::world::ui_posts::UiPost;
+use ee_data::unit_roles::{Role, Roles};
 use std::collections::BTreeMap;
 
 use crate::ids::{
@@ -213,6 +214,7 @@ pub struct GroupUnit {
     pub land_building: bool,
     pub domains: u8,
     pub melee: bool,
+    pub set_roles: Option<Roles>,
     pub stats: u64,
     pub max_hit_points: i64,
     pub range: f32,
@@ -831,8 +833,6 @@ const TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 const TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 /// `kUnitCategoryBuilding`, `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`
 const CATEGORY_BUILDING: i64 = 2;
-const CATEGORY_AIRPLANE: i64 = 3;
-const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
 /// `kMovementAir`
 const MOVEMENT_AIR: u8 = 1;
 /// `EESGUnitSorter`'s wounded share
@@ -1161,11 +1161,11 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x40), 16);
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x240), 25);
     world.groups_mut().remove(id);
-    let dump = PlayerGroups::in_world(&world, handle.raw_u64()).unwrap().dump();
+    let dump = PlayerGroups::in_world(&world, handle).unwrap().dump();
     assert_eq!(dump.selected, Some(Vec::new()));
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x200), 0);
     world.player_by_handle_mut(handle).unwrap().objects.mActiveGroup = Default::default();
-    assert_eq!(PlayerGroups::in_world(&world, handle.raw_u64()).unwrap().dump().selected, None);
+    assert_eq!(PlayerGroups::in_world(&world, handle).unwrap().dump().selected, None);
 }
 
 /// Wire IDs keep empty slots distinct from stale, nonzero handles.
@@ -1872,6 +1872,10 @@ pub enum FormationOrder {
 
 impl FormationOrder {
     pub(crate) fn apply_in(self, world: &mut World, player: PlayerHandle) {
+        // A type without a formation leaves the group in the one it has.
+        if matches!(self, Self::Network { kind, .. } if formations::Formation::new(kind).is_none()) {
+            return;
+        }
         GroupSetup::Order { player, order: self }.apply_in(world);
     }
 }
@@ -2570,8 +2574,7 @@ fn keep_member(kind: GroupKind, player: Option<PlayerHandle>, u: &GroupUnit) -> 
         GroupKind::Selected => {
             u.valid
                 || u.has_tile
-                || ((u.category == CATEGORY_AIRPLANE || u.category == CATEGORY_PLANET_SPACESHIP)
-                    && u.container.is_some())
+                || (Role::Airplane.is_of(u.set_roles, u.unit_type as i32, u.category as u32) && u.container.is_some())
         }
         GroupKind::Active => u.valid && u.hit_points > 0,
     }
@@ -2618,9 +2621,7 @@ fn first_invalid_in(world: &World, group: &Group, start: usize) -> Option<(usize
         let mut facts =
             GroupUnit { valid: unit.rts.mIsValid, hit_points: i64::from(unit.unit.mHitPoints), ..Default::default() };
         match group.kind {
-            GroupKind::Saved => {
-                facts.player = PlayerHandle::from_u64(crate::units::rec::player_handle_in(world, unit.rts.mPlayer))
-            }
+            GroupKind::Saved => facts.player = crate::units::rec::player_key_in(world, unit.rts.mPlayer),
             GroupKind::Selected if !facts.valid => {
                 facts.has_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
                 facts.category =
@@ -4489,6 +4490,20 @@ fn menu_and_network_formations_target_distinct_live_selections() {
     assert!(formations::formation_fields_in(&world, pending).mB5C);
     assert_eq!(formation_of_in(&world, slots.active.unwrap()), active);
     assert_eq!(formation_of_in(&world, saved.unwrap()), active);
+}
+
+#[test]
+fn an_order_without_a_formation_keeps_the_group_s() {
+    let mut world = World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let active = ResetGroups(player).apply_in(&mut world).active.unwrap();
+    FormationOrder::Network { kind: 5, b5c: true }.apply_in(&mut world, player);
+    let formation = formation_of_in(&world, active);
+    assert_eq!(formations::formation_fields_in(&world, formation).mType, 5);
+    for kind in [i32::MIN, -1, 8, i32::MAX] {
+        FormationOrder::Network { kind, b5c: false }.apply_in(&mut world, player);
+        assert_eq!(formation_of_in(&world, active), formation, "type {kind}");
+    }
 }
 
 #[test]

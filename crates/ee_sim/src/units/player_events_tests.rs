@@ -350,7 +350,7 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
     assert!(owner
         .inspect(|world| crate::units::player::with_player_in(world, p, |pl| pl.events.deferred.is_none()))
         .unwrap());
-    let mut player = owner.update(|w| w.take_player_by_addr(p.raw())).unwrap();
+    let mut player = owner.update(|w| w.take_player_by_addr(p)).unwrap();
     owner.update(|world| player.events.shutdown(world));
     assert!(player.events.events.is_none());
     assert!(player.events.channel.is_none());
@@ -592,7 +592,7 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
         map
     };
     let published = world.install_map(make_map());
-    header.rts.mMap = published.raw();
+    header.rts.mMap = Some(published);
     // The editor may install another map while the RTS game is still published.
     world.install_map(make_map());
     let [local, ally] = [1, 2].map(|id| {
@@ -607,8 +607,8 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
     });
     header.fields.mCurrentPlayer = 1;
     header.rts.mNumPlayers = 3;
-    header.rts.mPlayers[1] = local.raw();
-    header.rts.mPlayers[2] = ally.raw();
+    header.rts.mPlayers[1] = Some(local);
+    header.rts.mPlayers[2] = Some(ally);
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let store = WorldStore::new(world);
 

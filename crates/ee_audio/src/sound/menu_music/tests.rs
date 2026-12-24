@@ -43,7 +43,7 @@ struct World {
 
 /// The golden's node index (-1: none).
 fn node(i: Option<Node>) -> i64 {
-    i.map_or(-1, |n| n.0 as i64 - 1)
+    i.map_or(-1, |n| n.index() as i64)
 }
 
 /// The golden's sample id (-1: none).
@@ -143,7 +143,7 @@ impl MusicHost for World {
         self.sound.nodes.push(100);
         let n = self.sound.nodes.len();
         self.log.push(format!("  play {sample} {} = {}", h(volume), n - 1));
-        Some(Node(n))
+        Some(Node::at(n - 1))
     }
     fn set_parameters(&mut self, i: Node, volume: f32) {
         self.log.push(format!("  params {} {}", node(Some(i)), h(volume)));
@@ -227,7 +227,7 @@ fn replays_the_cpp_menu_music() {
             "remove-stop" => remove_and_stop_sound_instance(w),
             "instance" => {
                 let k: i64 = t[1].parse().unwrap();
-                set_sound_instance(w, if k < 0 { None } else { Some(Node((k + 1) as usize)) });
+                set_sound_instance(w, usize::try_from(k).ok().map(Node::at));
             }
             other => panic!("unknown line {other}"),
         }

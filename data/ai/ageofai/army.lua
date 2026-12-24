@@ -1,7 +1,7 @@
 -- Age of AI port, the army (upstream dll/ai/armies.c the force, stage.c the staging point, defence.c home_guard and
 -- muster, econ.c substitute_soldier; UPSTREAM has the map and the licence: GPL-3.0, Grille and the Age of AI
 -- contributors). require("ageofai.army"). The soldiers are ordered one by one through the per-unit interface
--- (docs/AI_LUA_UNITS.md) with lib.groups' state machine.
+-- (docs/Ai/AI_LUA_UNITS.md) with lib.groups' state machine.
 --
 -- THE FORCE: every land soldier is one force, ordered as one. Its home is the station (a bit behind the own tower
 -- nearest the front, else the base): a member idle away from it walks there. At the attack time the force takes

@@ -11,7 +11,8 @@ use crate::gamecpp::db_media::TerrainIndex;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::world_form::FormKey;
-use ee_base::fs::FileHandle;
+use ee_base::fs::spec::TempSpec;
+use ee_base::string_ids;
 use ee_base::util::fp;
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId};
 use queue::{Command, Inbox};
@@ -33,24 +34,24 @@ pub(crate) trait TextHost {
     /// The name typed on the Instructions page.
     fn typed_name(&mut self, form: Option<FormKey>) -> Vec<u8>;
     /// The file `name` of the scenarios' directory, not open yet.
-    fn new_file(&mut self, name: &[u8]) -> FileHandle;
-    fn delete_file(&mut self, file: FileHandle);
+    fn new_file(&mut self, name: &[u8]) -> TempSpec;
+    fn delete_file(&mut self, file: TempSpec);
     /// Whether the file opened.
-    fn open(&mut self, file: FileHandle, mode: OpenMode) -> bool;
-    fn close(&mut self, file: FileHandle);
+    fn open(&mut self, file: &mut TempSpec, mode: OpenMode) -> bool;
+    fn close(&mut self, file: &mut TempSpec);
     /// The next line, `None` at the end of the file.
-    fn read_line(&mut self, file: FileHandle) -> Option<Vec<u8>>;
+    fn read_line(&mut self, file: &mut TempSpec) -> Option<Vec<u8>>;
     /// Whether the version header was written.
-    fn write_header(&mut self, file: FileHandle) -> bool;
+    fn write_header(&mut self, file: &mut TempSpec) -> bool;
 
     /// The scenario's text to the file and back; whether it succeeded.
-    fn export_text(&mut self, file: FileHandle) -> bool;
-    fn import_text(&mut self, file: FileHandle, version: u32, validate: bool) -> bool;
+    fn export_text(&mut self, file: &mut TempSpec) -> bool;
+    fn import_text(&mut self, file: &mut TempSpec, version: u32, validate: bool) -> bool;
     /// What the last import that failed found.
     fn import_errors(&mut self) -> Vec<Vec<u8>>;
     /// Whether the scenario's text was last exported to another file, and the file remembered.
-    fn is_new_export_name(&mut self, file: FileHandle) -> bool;
-    fn set_export_name(&mut self, file: FileHandle);
+    fn is_new_export_name(&mut self, file: &mut TempSpec) -> bool;
+    fn set_export_name(&mut self, file: &mut TempSpec);
     /// The active tab's edits stored before an export, and the tab filled again after an import.
     fn store_group(&mut self);
     fn resume_group(&mut self);
@@ -71,13 +72,13 @@ impl Localization {
     pub(crate) fn run<H: TextHost + ?Sized>(&self, h: &mut H) {
         match self {
             Self::Export(name) => {
-                let file = h.new_file(name);
-                export(h, file);
+                let mut file = h.new_file(name);
+                export(h, &mut file);
                 h.delete_file(file);
             }
             Self::Import { file: name, validate } => {
-                let file = h.new_file(name);
-                import(h, file, name, *validate);
+                let mut file = h.new_file(name);
+                import(h, &mut file, name, *validate);
                 h.delete_file(file);
             }
         }
@@ -139,21 +140,6 @@ pub(crate) trait LoadHost {
 }
 
 // ---- the numbers
-/// The strings (ee/EEStringIDs.h; EESELoadThread.cpp asserts them).
-pub const EE_SCREENS_SELTX_IDS_LOADING_FOR_PLAYER: i64 = 30298;
-pub const EE_SCREENS_SELTX_IDS_LOADING_TERRAIN: i64 = 31527;
-pub const EE_SCREENS_SELTX_IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE: i64 = 10015;
-pub const EE_SCREENS_SELTX_IDS_REPLACE_FILE_ON_DISK: i64 = 10018;
-pub const EE_SCREENS_SELTX_IDS_FILE_NAME_NOT_FOUND: i64 = 10019;
-pub const EE_SCREENS_SELTX_IDS_FILE_ERROR: i64 = 10024;
-pub const EE_SCREENS_SELTX_IDS_FILE_EXPORTED_SUCCESSFULLY: i64 = 10025;
-pub const EE_SCREENS_SELTX_IDS_EXPORTED_FILE_NAME_HAS_CHANGED: i64 = 10026;
-pub const EE_SCREENS_SELTX_IDS_FILE_IMPORTED_SUCCESSFULLY: i64 = 10031;
-pub const EE_SCREENS_SELTX_IDS_IMPORTING_FILE_REPLACES_ALL_TEXT: i64 = 10032;
-pub const EE_SCREENS_SELTX_IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING: i64 = 10033;
-pub const EE_SCREENS_SELTX_IDS_LCL_FILE_HAS_INVALID_VERSION: i64 = 10057;
-/// The instructions screen's localization edit box (`kSEInstructionsLocalizationEditBox`).
-pub const EE_SCREENS_SELTX_LOCALIZATION_EDIT: i64 = 0x45b;
 /// A terrain type and the string of its name.
 #[derive(Clone, Copy, Debug)]
 pub struct TerrainMedia {
@@ -164,14 +150,14 @@ pub struct TerrainMedia {
 /// Values copied while holding the world read lock. No class borrow survives the unlock.
 #[derive(Default, Clone, Copy, Debug)]
 pub struct PlacementClass {
-    pub name_id: i64,
+    pub name_id: u32,
     pub unit_type: i32,
     pub land_building: bool,
 }
 
 /// `gResource->GetString(id, out)`: the string, or `out` left as it was when there is none.
-fn get_string(id: i64, out: &mut Vec<u8>) {
-    if let Some(s) = resource_string(id) {
+fn get_string(id: u32, out: &mut Vec<u8>) {
+    if let Some(s) = resource_string(i64::from(id)) {
         *out = s.to_vec();
     }
 }
@@ -275,8 +261,8 @@ fn terrain<H: LoadHost>(h: &mut H, index: u32) -> Option<TerrainMedia> {
 /// `Handle408`: a terrain type loaded, "Loading <terrain>" shown.
 fn load_terrain<H: LoadHost>(h: &mut H, index: u32) {
     let Some(media) = terrain(h, index) else { return };
-    let format = string(EE_SCREENS_SELTX_IDS_LOADING_TERRAIN);
-    let name = string(i64::from(media.name_id));
+    let format = string(string_ids::IDS_LOADING_TERRAIN);
+    let name = string(media.name_id as u32);
     h.show_progress(&c_format(&format, &[EeScreensSeltArg::Text(&name)]));
     h.terrain_mesh(media.terrain, true);
     h.show_progress(b"");
@@ -300,7 +286,7 @@ fn make_ghost<H: LoadHost>(h: &mut H, class: ClassId, slot: PlayerId) {
     let (mut format, mut name, mut text) = (Vec::new(), Vec::new(), Vec::new());
     let (class, player) = h.reading(|h| (h.class(class), h.player(slot)));
     let (Some(class), Some(player)) = (class, player) else { return };
-    get_string(EE_SCREENS_SELTX_IDS_LOADING_FOR_PLAYER, &mut format);
+    get_string(string_ids::IDS_LOADING_FOR_PLAYER, &mut format);
     get_string(class.name_id, &mut name);
     if !format.is_empty() {
         text = c_format(&format, &[EeScreensSeltArg::Text(&name), EeScreensSeltArg::Number(slot.raw().into())]);
@@ -324,7 +310,7 @@ fn reload_tech<H: LoadHost>(h: &mut H, slot: PlayerId, full: bool) {
 
 // ------------------------------------------------------------------------------------------- the text actions
 
-fn string(id: i64) -> Vec<u8> {
+fn string(id: u32) -> Vec<u8> {
     let mut s = Vec::new();
     get_string(id, &mut s);
     s
@@ -332,22 +318,22 @@ fn string(id: i64) -> Vec<u8> {
 
 /// `EESEIAExport::Virtual4`: the scenario's text written to the chosen file under its version header, the success
 /// (and a changed file name) or a file error shown.
-fn export<H: TextHost + ?Sized>(h: &mut H, file: FileHandle) {
+fn export<H: TextHost + ?Sized>(h: &mut H, file: &mut TempSpec) {
     let mut error = Vec::new();
     if h.open(file, OpenMode::Write) {
         h.store_group();
         if h.write_header(file) {
             if h.export_text(file) {
-                let mut text = string(EE_SCREENS_SELTX_IDS_FILE_EXPORTED_SUCCESSFULLY);
+                let mut text = string(string_ids::IDS_FILE_EXPORTED_SUCCESSFULLY);
                 if h.is_new_export_name(file) {
-                    get_string(EE_SCREENS_SELTX_IDS_EXPORTED_FILE_NAME_HAS_CHANGED, &mut error);
+                    get_string(string_ids::IDS_EXPORTED_FILE_NAME_HAS_CHANGED, &mut error);
                     text.push(b'\n');
                     text.extend_from_slice(&error);
                 }
                 h.set_export_name(file);
                 h.message(&text);
             } else {
-                get_string(EE_SCREENS_SELTX_IDS_FILE_ERROR, &mut error);
+                get_string(string_ids::IDS_FILE_ERROR, &mut error);
                 h.message(&error);
             }
             h.close(file);
@@ -355,7 +341,7 @@ fn export<H: TextHost + ?Sized>(h: &mut H, file: FileHandle) {
         }
         h.close(file);
     }
-    get_string(EE_SCREENS_SELTX_IDS_FILE_ERROR, &mut error);
+    get_string(string_ids::IDS_FILE_ERROR, &mut error);
     h.message(&error);
 }
 
@@ -363,7 +349,7 @@ fn export<H: TextHost + ?Sized>(h: &mut H, file: FileHandle) {
 fn chosen_name<H: TextHost + ?Sized>(h: &mut H, form: Option<FormKey>) -> Option<Vec<u8>> {
     let mut name = h.typed_name(form);
     if name.is_empty() {
-        h.message(&string(EE_SCREENS_SELTX_IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE));
+        h.message(&string(string_ids::IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE));
         return None;
     }
     name.extend_from_slice(b".lcl");
@@ -373,10 +359,10 @@ fn chosen_name<H: TextHost + ?Sized>(h: &mut H, form: Option<FormKey>) -> Option
 /// `EESEIEExport::ProcessEvent`: the export to `data\Scenarios\<name>.lcl`, asking first when the file exists.
 pub(crate) fn export_event<H: TextHost + ?Sized>(h: &mut H, form: Option<FormKey>) {
     let Some(name) = chosen_name(h, form) else { return };
-    let file = h.new_file(&name);
-    if h.open(file, OpenMode::Read) {
-        h.close(file);
-        h.ask(Localization::Export(name), &string(EE_SCREENS_SELTX_IDS_REPLACE_FILE_ON_DISK));
+    let mut file = h.new_file(&name);
+    if h.open(&mut file, OpenMode::Read) {
+        h.close(&mut file);
+        h.ask(Localization::Export(name), &string(string_ids::IDS_REPLACE_FILE_ON_DISK));
     } else {
         h.post(Localization::Export(name));
     }
@@ -386,13 +372,13 @@ pub(crate) fn export_event<H: TextHost + ?Sized>(h: &mut H, form: Option<FormKey
 /// `EESEIEImport::ProcessEvent`: asks to confirm the import of `data\Scenarios\<name>.lcl` (validating first).
 pub(crate) fn import_event<H: TextHost + ?Sized>(h: &mut H, form: Option<FormKey>) {
     let Some(name) = chosen_name(h, form) else { return };
-    let file = h.new_file(&name);
-    if h.open(file, OpenMode::Read) {
-        let question = string(EE_SCREENS_SELTX_IDS_IMPORTING_FILE_REPLACES_ALL_TEXT);
+    let mut file = h.new_file(&name);
+    if h.open(&mut file, OpenMode::Read) {
+        let question = string(string_ids::IDS_IMPORTING_FILE_REPLACES_ALL_TEXT);
         h.ask(Localization::Import { file: name, validate: true }, &question);
-        h.close(file);
+        h.close(&mut file);
     } else {
-        h.message(&string(EE_SCREENS_SELTX_IDS_FILE_NAME_NOT_FOUND));
+        h.message(&string(string_ids::IDS_FILE_NAME_NOT_FOUND));
     }
     h.delete_file(file);
 }
@@ -408,15 +394,15 @@ pub fn header_version(line: &[u8]) -> Option<u32> {
 
 /// `EESEIAImport::Virtual4`: the trigger text read from the file after its version header is checked; a validation
 /// run lists the errors and asks to import anyway; the file closed on every path.
-fn import<H: TextHost + ?Sized>(h: &mut H, file: FileHandle, name: &[u8], validate: bool) {
+fn import<H: TextHost + ?Sized>(h: &mut H, file: &mut TempSpec, name: &[u8], validate: bool) {
     let mut line = Vec::new();
     if h.open(file, OpenMode::Read) {
         line = h.read_line(file).unwrap_or_default();
         if let Some(version) = header_version(&line).filter(|&v| v <= EE_SCREENS_SELT_TEXT_VERSION) {
             if h.import_text(file, version, validate) {
-                h.message(&string(EE_SCREENS_SELTX_IDS_FILE_IMPORTED_SUCCESSFULLY));
+                h.message(&string(string_ids::IDS_FILE_IMPORTED_SUCCESSFULLY));
             } else if validate {
-                get_string(EE_SCREENS_SELTX_IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING, &mut line);
+                get_string(string_ids::IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING, &mut line);
                 line.extend_from_slice(b"\n\n");
                 for error in h.import_errors() {
                     line.extend_from_slice(&error);
@@ -428,9 +414,9 @@ fn import<H: TextHost + ?Sized>(h: &mut H, file: FileHandle, name: &[u8], valida
             h.close(file);
             return;
         }
-        get_string(EE_SCREENS_SELTX_IDS_LCL_FILE_HAS_INVALID_VERSION, &mut line);
+        get_string(string_ids::IDS_LCL_FILE_HAS_INVALID_VERSION, &mut line);
     } else {
-        get_string(EE_SCREENS_SELTX_IDS_FILE_ERROR, &mut line);
+        get_string(string_ids::IDS_FILE_ERROR, &mut line);
     }
     h.close(file);
     h.message(&line);

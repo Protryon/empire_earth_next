@@ -73,6 +73,7 @@ mod live {
             u.land_building = c.land_building();
             u.domains = f.mDomains;
             u.melee = f.mIsMelee;
+            u.set_roles = f.mSetRoles;
         }
         if let Some(s) = v.stats() {
             let f = &s.upgrade().fields;
@@ -161,9 +162,7 @@ mod live {
             let header = *view.rts().get();
             // During reload the published slots can differ from the installed
             // arena. Keep empty slots, which also have two saved list lengths.
-            (0..header.mNumPlayers as usize)
-                .map(|i| header.mPlayers.get(i).and_then(|&p| PlayerHandle::from_raw(p as usize)))
-                .collect()
+            (0..header.mNumPlayers as usize).map(|i| *header.mPlayers.get(i)?).collect()
         }
         fn player_groups(&self, player: impl PlayerKey, list: go::GroupList) -> &[crate::ids::GroupId] {
             self.player_by_handle(player)

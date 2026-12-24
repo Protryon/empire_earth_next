@@ -68,6 +68,9 @@ def parse_telemetry(text):
                 t['camera'] = dict(x=float(p[1]), y=float(p[2]), z=float(p[3]), tx=float(p[5]), ty=float(p[6]),
                                    zoom=float(p[8]), mode=int(p[10]), valid=int(p[12]), valid_target=int(p[13]),
                                    size=int(p[15]))
+            elif p[:1] == ['mouse'] and len(p) == 6:
+                # "mouse <x> <y> tile <x> <y>": the game's own pointer in the window, and the tile under it
+                t['mouse'] = dict(x=float(p[1]), y=float(p[2]), tile=(int(p[4]), int(p[5])))
         except (IndexError, ValueError):
             pass
     return t
@@ -1020,8 +1023,9 @@ def _command(g, text, verdicts, what, timeout=20):
 
 
 def hold_key(g, form, name, ms):
-    """A key held ms milliseconds through the fixture's key command (a key down, then up, through
-    ISHandleEvent, the entry the window layer feeds a real key press to)."""
+    """A key held ms milliseconds through the fixture's key command (a key down, then up, in the
+    window's own queue, where a real press goes: the screen on top has it before the game)."""
+    focus_game(g)   # a window without the focus has its keyboard suspended
     _command(g, f'key {form} {DIK[name]} {ms}', ('key-pressed',), f'key {name}')
     time.sleep(ms / 1000)
 
@@ -1200,10 +1204,13 @@ def game_log(directory):
     """The newest game log (Logs/game-*.log, EE-GAME lines; ee/EEGameLog.h) in directory -> summary dict or None:
     the start options, each player's kind/civ/personality, its last sample (pop, army, buildings, epoch) and the end."""
     logs = sorted(pathlib.Path(directory).glob('game-*.log'), key=lambda p: (p.stat().st_mtime_ns, p.name))
-    if not logs:
-        return None
-    out = dict(file=str(logs[-1]), start=None, players={}, last_sample={}, end=None, epochs={})
-    for line in logs[-1].read_text(encoding='latin-1', errors='replace').splitlines():
+    return game_log_of(logs[-1]) if logs else None
+
+
+def game_log_of(path):
+    """The summary of one game log (game_log)."""
+    out = dict(file=str(path), start=None, players={}, last_sample={}, end=None, epochs={})
+    for line in path.read_text(encoding='latin-1', errors='replace').splitlines():
         m = GAME_LINE.match(line)
         if not m:
             continue

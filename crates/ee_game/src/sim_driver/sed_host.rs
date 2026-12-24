@@ -123,13 +123,13 @@ mod live {
     }
 
     #[cfg(not(test))]
-    fn triggers() -> Option<std::sync::Arc<crate::editor::editor_tscreen_ffi::TriggerPages>> {
+    fn triggers() -> Option<std::rc::Rc<crate::editor::editor_tscreen_ffi::TriggerPages>> {
         groups::trigger_tab(tab(EditorPage::Triggers)?)
     }
 
-    pub(crate) fn sub_selection(page: u32) -> (i32, bool) {
+    pub(crate) fn sub_selection(page: crate::editor::editor_tsubs::TriggerSubScreen) -> (i32, bool) {
         fwd!({
-            let (entry, valid) = triggers().and_then(|tab| tab.sub(page as usize)).unwrap_or_default();
+            let (entry, valid) = triggers().map(|tab| tab.sub(page)).unwrap_or_default();
             (entry as i32, valid)
         })
     }
@@ -150,13 +150,13 @@ mod live {
         })
     }
 
-    pub(crate) fn refresh_trigger_page(page: u32, world: &mut ee_sim::World) {
+    pub(crate) fn refresh_trigger_page(page: crate::editor::editor_tsubs::TriggerSubScreen, world: &mut ee_sim::World) {
         fwd!(if let Some(tab) = triggers() {
-            tab.page_event(page as usize, crate::editor::editor_tsubs::PageEvent::Refresh, world);
+            tab.page_event(page, crate::editor::editor_tsubs::PageEvent::Refresh, world);
         })
     }
 
-    pub(crate) fn unit_tab() -> Option<std::sync::Arc<crate::editor::editor_unit::UnitTab>> {
+    pub(crate) fn unit_tab() -> Option<std::rc::Rc<crate::editor::editor_unit::UnitTab>> {
         fwd!(tab(EditorPage::Units).and_then(groups::unit_tab))
     }
 
@@ -175,7 +175,7 @@ mod live {
     ) -> Option<crate::editor::editor_whole::SewActionRef> {
         crate::gamecpp::game_actions_cpp_host::with_fields(action.handle(), |fields| fields.mAction.clone()).flatten()
     }
-    pub(crate) fn terrain_tab() -> Option<std::sync::Arc<crate::editor::editor_terrain::TerrainTab>> {
+    pub(crate) fn terrain_tab() -> Option<std::rc::Rc<crate::editor::editor_terrain::TerrainTab>> {
         fwd!(crate::editor::editor_terrain_ffi::active_tab())
     }
     pub(crate) fn pick_terrain(row: u32, colour: bool, sim_world: &mut ee_sim::World) {
@@ -184,11 +184,11 @@ mod live {
     pub(crate) fn terrain_mode(mode: crate::editor::editor_terrain::TerrainPaintMode) {
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.terrain.mode = mode))
     }
-    pub(crate) fn edit_map(id: u32, value: String) {
-        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().edit(id, value)))
+    pub(crate) fn edit_map(edit: crate::editor::editor_map::MapEdit, value: String) {
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().edit(edit, value)))
     }
-    pub(crate) fn pick_map(id: u32, row: usize) {
-        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().pick(id, row)))
+    pub(crate) fn pick_map(choice: crate::editor::editor_map::MapChoice, row: usize) {
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().pick(choice, row)))
     }
     pub(crate) fn select_map_mode(mode: crate::editor::editor_map::MapMode) {
         fwd!(crate::editor::editor_form_ffi::select_map_mode(super::editor(), mode))
@@ -232,8 +232,8 @@ mod live {
         fwd!(crate::editor::editor_form_ffi::choose_player(line, sim_world))
     }
 
-    pub(crate) fn toggle_diplomacy(control: u32) {
-        fwd!(crate::editor::editor_form_ffi::toggle_diplomacy(super::editor(), control))
+    pub(crate) fn toggle_diplomacy(pair: crate::editor::editor_players::PlayerPair) {
+        fwd!(crate::editor::editor_form_ffi::toggle_diplomacy(super::editor(), pair))
     }
 
     pub(crate) fn choose_player_count(line: usize, sim_world: &mut ee_sim::World) {
@@ -279,7 +279,7 @@ mod live {
         #[cfg(not(test))]
         {
             use crate::ui_host::ui15a_direct::{sh_editor_selected, sh_editor_selected_count};
-            (0..sh_editor_selected_count())
+            (0..sh_editor_selected_count(sim_world))
                 .map(move |i| ee_sim::ids::UnitHandle::opt_raw(sh_editor_selected(i, sim_world)))
         }
         #[cfg(test)]
@@ -360,7 +360,7 @@ fn direct(
     let manager = || ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id");
     let r = match op {
         // the world, the brush (the Rust bodies the C++ forwarded to)
-        O::WorldMap => gc::map::map_in(sim_world) as i64,
+        O::WorldMap => ee_sim::ids::MapHandle::opt_u64(gc::map::map_in(sim_world)) as i64,
         O::NodeUnitPlayer => ee_sim::ids::PlayerHandle::opt_raw(gc::records::owner_of(p, sim_world)) as i64,
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
         O::SmObjectIndex => {
@@ -662,14 +662,11 @@ pub(crate) fn game_option(word: &str) -> Option<u32> {
     }
 }
 
-pub(crate) fn diplomacy_control(word: &str) -> Option<u32> {
+pub(crate) fn diplomacy_pair(word: &str) -> Option<crate::editor::editor_players::PlayerPair> {
     use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
-        Some(n) => editor_snapshot().diplomacy.control_at(strtoul_0(n)),
-        None => {
-            let id = strtoul_0(word);
-            crate::editor::editor_players::DiplomacyGrid::position(id).map(|_| id)
-        }
+        Some(n) => editor_snapshot().diplomacy.pair_at(strtoul_0(n)),
+        None => crate::editor::editor_players::PlayerPair::by_id(strtoul_0(word)),
     }
 }
 

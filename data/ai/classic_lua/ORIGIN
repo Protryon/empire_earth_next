@@ -1,6 +1,6 @@
 Classic (Lua): a port of the classic computer player (src/Empire Earth/AI Thread/, the C++ classic of this
-repository, the "classic" engine of the lobby) to the per-unit Lua interface (docs/AI_LUA_UNITS.md). Its manifest
-entry is `classic_lua` (ai/ais.json). docs/AI_RESEARCH.md Â§8.39 has the benches.
+repository, the "classic" engine of the lobby) to the per-unit Lua interface (docs/Ai/AI_LUA_UNITS.md). Its manifest
+entry is `classic_lua` (ai/ais.json). docs/Ai/AI_RESEARCH.md Â§8.39 has the benches.
 
 What is ported: the decisions (what to train, build and research and when; the gatherer split; the epoch timer; the
 building counts; the resource centres' claims; the attack timer, the targets and the groups' tasks), with the C++
@@ -9,7 +9,7 @@ combat, the units' own goals (the gather/return loop, auto-acquire), the product
 in the engine. The C++ classic is the reference, including this repository's changes to it (the `balanced`
 personality's rules behind aipersonalities.yaml switches); the `classic` personality switches them off.
 
-Personality and difficulty: ai.tuning() (a query added for this port, docs/AI_LUA_UNITS.md Â§11) returns what the C++
+Personality and difficulty: ai.tuning() (a query added for this port, docs/Ai/AI_LUA_UNITS.md Â§11) returns what the C++
 classic reads for the seat: the personality as EECPPersonality picks it (aipersonalities.yaml `assign`, the TEST ONLY
 EE_AI_PERSONALITY override, the EE_AI_EXP experiment switches folded in), the difficulty, the cheats on
 (gameoptions.yaml ai_cheats, EE_AI_CHEATS), the map's kind and every dbcpbehavior value EEComputerPlayer::Init copies.
@@ -33,6 +33,10 @@ units a script holds, and every citizen of this seat is held, so militia.lua por
 danger = false}). The engine's naval flight stays enabled for units on its roster. It skips detached boats.
 From Stone, militia.lua can move the script's attacked fishing boat toward an existing guard tower that
 outranges its attacker. econ.lua lets that move finish before assigning fish again.
+In the Prehistoric land opening, spears.lua checks for a stalled launch in Stone. If the only fishing
+boat has been gathering near its dock during three minutes of boat production with population room,
+it gets one explore order. econ.lua waits until the three-minute mark plus fifteen seconds before
+assigning it again. See docs/Ai/CLASSIC_DOCK_OPPOSITE.md.
 
 Per-file map (C++ file -> module). PORTED / PARTLY (what is missing) / ENGINE / NOT STARTED.
 
@@ -82,7 +86,7 @@ Per-file map (C++ file -> module). PORTED / PARTLY (what is missing) / ENGINE / 
                 GetWantedCitizens (with max_citizen_share on the original path). On ordinary land maps, the demand
                 planner hires for accessible jobs and twelve spare citizens. The population share caps the total,
                 including boats. Both paid citizen types count before trimming pending requests. See
-                docs/CLASSIC_WORKFORCE.md for the matching food plan. DEVIATIONS: the units in production are the producers'
+                docs/Ai/CLASSIC_WORKFORCE.md for the matching food plan. DEVIATIONS: the units in production are the producers'
                 queue lengths; the transports'
                 priority (ChooseTransportClass) is not ported (the navy stage); BalanceProduction is not ported.
   EECPBuildManager.cpp
@@ -274,7 +278,9 @@ Per-file map (C++ file -> module). PORTED / PARTLY (what is missing) / ENGINE / 
                 ai.forest_point), a hill within 35 tiles 35% (ai.hill_point), a choke point of the land by guard_chokepoint_percentage (ai.choke_point), a threatened
                 town by guard_town_percentage, a random point of the group's land). DEVIATIONS: the towns are
                 EEPlayer::AddUnitToTown's clusters of the own land buildings (16 tiles' reach), the hull their
-                bounding box (EETown's convex hull); a defence task reaches 12 tiles round its place (18 at a threat point). NOT STARTED:
+                bounding box (EETown's convex hull). If the two random coordinates name a missing tile, the
+                guard takes the box centre or the town's representative building (docs/Ai/CLASSIC_GUARD_POSTS.md).
+                A defence task reaches 12 tiles round its place (18 at a threat point). NOT STARTED:
                 the adjacent continents' step of the ladder. CheckRaids / Retaliate: PORTED (army.lua check_raids:
                 every 80 s once the first attack has started, fewer land buildings - no walls or farms, the queued
                 counted - than bonzai_attack_level: every group and a new one at a random enemy's most valuable
@@ -329,7 +335,7 @@ DEVIATION (fog) at the start: the C++ classic's forest finder and resource centr
 what is explored (a town centre's few tiles at the start), so an idle citizen with nothing known to gather explores
 (econ.lua) until the finders know a resource.
 
-Interface additions for this port (docs/AI_LUA_UNITS.md Â§11): ai.tuning(), ai.techs{epoch, id}, ai.epoch(n),
+Interface additions for this port (docs/Ai/AI_LUA_UNITS.md Â§11): ai.tuning(), ai.techs{epoch, id}, ai.epoch(n),
 ai.find_site's `margin` and `far` options, ai.water_sites (the dock sites), ai.area / ai.area_point (the
 continent manager's areas: AssignSeaTask), ai.tuning's map tiles (water, land, space, the largest sea: GetDomainShare),
 ai.enemy_near with the manifest's sees_all (HasEnemyNear), ai.garrison_fill with its fills_garrison (FillGarrison),

@@ -16,7 +16,7 @@ use ee_render::gfx::effect_confirm::EeGfxConfirmGoal;
 use ee_render::gfx::effect_glow::EeGfxGlowArea;
 use ee_render::gfx::effect_obj::{set_transformation_for, EeGfxEffectAsk, SoundNode};
 use ee_render::gfx::effect_sprite::EeGfx2DPoint;
-use ee_render::gfx::effect_state::{EeGfxDamagedTick, EeGfxEffectRecord};
+use ee_render::gfx::effect_state::{EeGfxDamagedTick, EeGfxEffectRecord, OpResult};
 use ee_render::gfx::effect_volcano::{EeGfxVolcanoMesh, EeGfxVolcanoShape};
 use ee_render::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
 use ee_render::gfx::effects::EeGfxColor;
@@ -93,6 +93,16 @@ fn tile(world: &ee_sim::World, x: i32, y: i32) -> Option<ee_sim::world::TileView
     ee_sim::world::WorldView::from_world(world)?.map()?.tile(i64::from(x as u32), i64::from(y as u32))
 }
 
+/// The sound engine's node an effect holds.
+fn node_of(held: SoundNode) -> Node {
+    Node::new(held.0)
+}
+
+/// The node as an effect's record holds it.
+fn held_by_effect(node: Node) -> SoundNode {
+    SoundNode(node.number())
+}
+
 /// `PlayAnimationSound(at, object, 0, sound, frame, start)`: a referenced node.
 fn play_animation_sound(
     at: &Ge3DPoint,
@@ -102,9 +112,8 @@ fn play_animation_sound(
     start: bool,
     sim_world: &ee_sim::World,
 ) -> Option<SoundNode> {
-    let held = sound.map_or(0, |node| node.0.get());
-    let node = super::utilities::play_animation_sound(at, object.raw(), 0, held, frame, start, sim_world);
-    std::num::NonZeroUsize::new(node).map(SoundNode)
+    let held = sound.map(node_of);
+    super::utilities::play_animation_sound(at, object.raw(), 0, held, frame, start, sim_world).map(held_by_effect)
 }
 
 /// The effect's sound slot replaced by a node (referenced), then the slot's reference dropped (`EESetEffectSound`,
@@ -112,14 +121,14 @@ fn play_animation_sound(
 fn set_sound(slot: &mut Option<SoundNode>, sound: Option<SoundNode>) {
     if sound != *slot {
         if let Some(old) = std::mem::replace(slot, sound) {
-            Node(old.0.get()).dereference();
+            node_of(old).dereference();
         }
         if let Some(new) = sound {
-            Node(new.0.get()).reference();
+            node_of(new).reference();
         }
     }
     if let Some(node) = *slot {
-        Node(node.0.get()).dereference();
+        node_of(node).dereference();
     }
 }
 
@@ -142,7 +151,7 @@ fn rain_sound_level(r: &EeGfxEffectRecord, sound: Option<SoundNode>, volume: f32
         v = EE_GFX_RAIN_FADE_SHARE * v;
     }
     if let Some(sm) = ee_audio::sound::managerobj::current() {
-        let _ = sm.node_set_parameters(Node(sound.0.get()), v, pan, pitch);
+        let _ = sm.node_set_parameters(node_of(sound), v, pan, pitch);
     }
 }
 
@@ -262,7 +271,7 @@ fn volcano_build(
     record: &mut EeGfxEffectRecord,
     mesh: &mut EeGfxVolcanoMesh,
     world: &ee_sim::World,
-) -> i32 {
+) -> OpResult {
     let height_scale = token.graphic(ask.head().graphic_effect).fields().mSize;
     let area = record.volcano.area;
     let sizes = ee_render::gfx::volcano::sizes(area.right - area.left);
@@ -270,9 +279,9 @@ fn volcano_build(
     let row = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
     let loaded = super::db_media::data_picture("textures\\Volcano.png", row);
     // BuildModel returns the lookup's status, and none for a picture that does not decode (its volcano is black, flat)
-    let not_found = ee_base::fs::Error::NotFound.code();
-    let result = if loaded == Err(not_found) { not_found } else { 0 };
-    crate::gamecpp::gameops_direct::verify(result == 0, 238);
+    let not_found = ee_base::fs::Error::NotFound;
+    let result = if loaded == Err(not_found.code()) { Err(not_found.into()) } else { Ok(()) };
+    crate::gamecpp::gameops_direct::verify(result.is_ok(), 238);
     let pixels = loaded.unwrap_or_default();
     ee_render::gfx::volcano::image(height_scale, sizes.side, &pixels, row, &mut colors, &mut mesh.heights);
     let mut vertices = vec![EeGfxMeshVertex::default(); sizes.vertices as u32 as usize];
@@ -298,7 +307,7 @@ fn volcano_build(
         radius = bound;
     }
     record.bounding_radius = radius;
-    mesh.due = Some(EeGfxVolcanoShape { vertices, triangles, textured: result == 0 });
+    mesh.due = Some(EeGfxVolcanoShape { vertices, triangles, textured: result.is_ok() });
     result
 }
 
@@ -325,12 +334,11 @@ fn farm_doppelganger_any(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> bool {
     ee_sim::units::dm_body::has_tile_image(world, tile, unit)
 }
 
-/// The current player's doppelganger of the farm: 1 built, 0 not, -1 none (or the free camera, or a player who sees
-/// everything).
-fn farm_doppelganger(ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> i32 {
-    let Some(unit) = ask.head().unit.id() else { return -1 };
+/// Whether the current player's doppelganger of the farm is built (none without one: the free camera, or a player who
+/// sees everything).
+fn farm_doppelganger(ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> Option<bool> {
+    let unit = ask.head().unit.id()?;
     read_unit_in(super::records::UnitKey::Id(unit), ee_sim::units::dm_body::remembered_built, sim_world)
-        .map_or(-1, i32::from)
 }
 
 /// The farm's draw opacity (Fn23CEE2).
@@ -363,7 +371,7 @@ fn storm_sample(id: u32) -> Option<Option<SoundNode>> {
     let node = ee_audio::sound::managerobj::current()
         .zip(sample)
         .and_then(|(sm, sample)| sm.play_node(sample, fields.mVolume, 0.0, 1.0, fields.mLooping));
-    Some(node.and_then(|node| std::num::NonZeroUsize::new(node.0)).map(SoundNode))
+    Some(node.map(held_by_effect))
 }
 
 /// The rain's sounds (EEE3DRain::StartSounds, 0xf8195): the loop at the start or after a load, the thunder `rumble`
@@ -696,7 +704,7 @@ fn ground_at(world: &ee_sim::World, at: &Ge3DPoint) -> Option<Ge3DPoint> {
 
 /// A sound node stopped and dereferenced.
 pub(super) fn sound_release(node: SoundNode) {
-    let node = Node(node.0.get());
+    let node = node_of(node);
     if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.stop_node(node, false);
     }
@@ -904,8 +912,8 @@ mod tests {
             let map = world.install_map(map);
             let player = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
             world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), player);
-            let mut rts = ee_sim::records::EeRtsWorldFields { mMap: map.raw(), mNumPlayers: 2, ..Default::default() };
-            rts.mPlayers[1] = player.raw_u64() as _;
+            let mut rts = ee_sim::records::EeRtsWorldFields { mMap: Some(map), mNumPlayers: 2, ..Default::default() };
+            rts.mPlayers[1] = Some(player);
             let fields = ee_sim::records::EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
             GameSession::publish(
                 world,
@@ -917,7 +925,7 @@ mod tests {
             let graphic = GraphicEffectId::from_handle(session.graphic_effects.fixture(fields, object));
             let at = Ge3DPoint::new(1.5, 1.5, 0.0);
             let site = if kind == 0x2a { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };
-            let made = fx_world::create(graphic, site, world).handle.expect("an effect");
+            let made = fx_world::create(graphic, site, world).expect("an effect");
             let manager = fx_world::current(world).unwrap();
             for _ in 0..2 {
                 let tick = fx_world::with_display(world.effect_tick(), world);

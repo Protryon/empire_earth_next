@@ -3,8 +3,8 @@
 //! each method answered from its recorded call.
 
 use crate::hud::main_form::{
-    ChatHost, ClockMode, ControlGroup, FormAction, FormHost, HeldUnit, HotKeyMode, MainPanel, MessageSound, Picked,
-    Retired, StatusHost,
+    ChatHost, ClockMode, ControlGroup, FormAction, FormHost, HeldUnit, HotKeyMode, MainPanel, Picked, Retired,
+    StatusHost,
 };
 use crate::hud::main_form::{FormHotKey, HudControl, CHAT_LINES, EE_SCREENS_MF_ERROR_LINES};
 use crate::hud::resource::Resource;
@@ -13,6 +13,7 @@ use crate::input::camera::CameraEvent;
 use crate::input::mouse_modes::*;
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
+use ee_audio::sound::managerobj::SampleId;
 use ee_sim::game_ids::EESoundID;
 use ee_sim::World;
 
@@ -369,6 +370,12 @@ impl<T: Trace> FormHost for T {
                 let [width, height] = self.size(1);
                 self.dirty([0.0, view[3], width as f32, height as f32]);
             }
+            Retired::SetAllControlsDirty => {
+                self.a(Op::AllDirty, 0);
+            }
+            Retired::RedrawAll => {
+                self.a(Op::RedrawAll, 0);
+            }
             Retired::DamageWindow => {
                 let [width, height] = self.size(1);
                 self.dirty([0.0, 0.0, width as f32, height as f32]);
@@ -548,12 +555,6 @@ impl<T: Trace> FormHost for T {
     fn is_visible(&mut self) -> bool {
         self.t(Op::FormVisible)
     }
-    fn redraw_controls(&mut self) {
-        self.a(Op::AllDirty, 0);
-    }
-    fn redraw_all(&mut self) {
-        self.a(Op::RedrawAll, 0);
-    }
     fn force_ui_update(&mut self) {
         self.a(Op::ForceUiUpdate, 0);
     }
@@ -683,8 +684,8 @@ impl<T: Trace> FormHost for T {
     fn play_sound(&mut self, sound: EESoundID) {
         self.a(Op::PlaySound, sound as i64);
     }
-    fn play_time(&mut self, sample: u32) -> i32 {
-        self.a(Op::PlayTime, sample.into()) as i32
+    fn play_time(&mut self, sample: SampleId) -> i32 {
+        self.a(Op::PlayTime, sample.raw().into()) as i32
     }
     fn has_message_text(&mut self) -> bool {
         self.t(Op::InfoHasText)
@@ -701,9 +702,9 @@ impl<T: Trace> FormHost for T {
     fn show_message_portrait(&mut self, _: &mut World) {
         self.a(Op::InfoPortrait, 0);
     }
-    fn load_message_sound(&mut self) -> MessageSound {
+    fn load_message_sound(&mut self) -> Option<SampleId> {
         let [sample, length] = self.io(Op::InfoSound, 0, 0, Io::default()).n.map(|v| v as u32);
-        MessageSound { sample, length }
+        SampleId::from_raw(sample).filter(|_| length != u32::MAX)
     }
     fn message_duration(&mut self) -> u32 {
         self.a(Op::InfoDuration, 0) as u32
@@ -1060,8 +1061,8 @@ impl<T: Trace> MouseHost for T {
     fn ghost_can_place(&mut self, ghost: u32, _: &mut World) -> bool {
         self.ab(Op::MdGhost, ghost.into(), 0) != 0
     }
-    fn ghost_type(&mut self, ghost: u32, _: &mut World) -> u32 {
-        self.ab(Op::MdGhost, ghost.into(), 1) as u32
+    fn ghost_is_farm(&mut self, ghost: u32, _: &mut World) -> bool {
+        ee_data::unit_roles::Role::Farm.is_given(self.ab(Op::MdGhost, ghost.into(), 1) as i32, 0)
     }
     fn ghost_tile(&mut self, ghost: u32, _: &mut World) -> [i64; 2] {
         [self.ab(Op::MdGhost, ghost.into(), 2), self.ab(Op::MdGhost, ghost.into(), 3)]

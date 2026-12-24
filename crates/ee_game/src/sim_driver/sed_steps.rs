@@ -1,12 +1,17 @@
 //! TEST ONLY: the scripted scenario editor's steps (EE-SIM.exe --editor-script; was EESimEditor.cpp's
 //! `EESimEditorStep`): one script line's command built and run as a step on the UI thread (the host's
-//! `ee_simcpp_sed_run`: an action of its own in the UI thread's action queue, so under the UI copy lock and the
+//! `ee_simcpp_sed_run`: an action of its own in the UI thread's action queue, so under the
 //! world's write lock, as every editor action runs, then a marker; the clock pinned by step). The language is
 //! [`super::editor`]'s; the C++ objects are reached through [`super::sed_host`].
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 #[cfg(not(test))]
 use crate::editor::editor_groups::EditorPage;
+use crate::editor::editor_instructions::{MediaFile, TextField};
+use crate::editor::editor_map::{MapChoice, MapEdit, MapLevel, MapRow};
+use crate::editor::editor_players::options::GameOptions;
+#[cfg(not(test))]
+use crate::editor::editor_players::SliderField;
 use crate::gamecpp as gc;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use std::sync::Mutex;
@@ -24,6 +29,7 @@ use super::sed_digest::{self as d, g, head_of, rect_text};
 use super::sed_host::{self as x, h, hf, hs, ht, EeSimDriverSed as O};
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_tscreen::TriggerCommand;
+use crate::editor::editor_tsubs::TriggerSubScreen;
 use crate::editor::editor_whole::SewKind;
 #[cfg(not(test))]
 use crate::editor::editor_whole::{SewGate, SewWall};
@@ -85,13 +91,11 @@ fn trigger_slider(word: &str, effect_start: Option<u32>) -> Option<TriggerSlider
 }
 
 /// The former trigger tab radios occupied logical indices 98..=102.
-fn trigger_radio(word: &str) -> Option<u32> {
-    use crate::editor::editor_tscreen::EE_SCREENS_SETS_TAB_FIRST;
-    let page = match word.strip_prefix('%') {
-        Some(index) => strtoul_0(index).checked_sub(98)?,
-        None => strtoul_0(word).checked_sub(EE_SCREENS_SETS_TAB_FIRST)?,
-    };
-    (page < 5).then_some(page)
+fn trigger_radio(word: &str) -> Option<TriggerSubScreen> {
+    match word.strip_prefix('%') {
+        Some(index) => TriggerSubScreen::ALL.get(strtoul_0(index).checked_sub(98)? as usize).copied(),
+        None => TriggerSubScreen::from_tab_control(strtoul_0(word)),
+    }
 }
 
 /// Scripts use the index of the old radio control or its control id.
@@ -111,42 +115,55 @@ fn object_radio(word: &str) -> Option<crate::editor::editor_object::ObjectMode> 
     }
 }
 
+/// What a script word addresses on the Instructions tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InstructionControl {
+    Text(TextField),
+    Media(MediaFile),
+    Import,
+    Export,
+}
+
 /// The Instructions controls retain their original script indices. Hints and History share the retail id 0x457.
-fn instruction_control(word: &str, first: u32) -> Option<u32> {
-    use crate::editor::editor_instructions::{HISTORY, LOCALIZATION};
+fn instruction_control(word: &str, first: u32) -> Option<InstructionControl> {
     use ee_render::cformat::strtoul_0;
+    use InstructionControl::{Export, Import, Media, Text};
     if let Some(index) = word.strip_prefix('%') {
         return Some(match strtoul_0(index).checked_sub(first)? {
-            7 => 0x453,
-            8 => 0x455,
-            9 => 0x457,
-            10 => HISTORY,
-            11 => 0x44d,
-            12 => 0x44f,
-            13 => 0x451,
-            14 => 0x458,
-            15 => 0x459,
-            17 => LOCALIZATION,
+            7 => Text(TextField::Instructions),
+            8 => Text(TextField::Aftermath),
+            9 => Text(TextField::Hints),
+            10 => Text(TextField::History),
+            11 => Media(MediaFile::Map),
+            12 => Media(MediaFile::Movie),
+            13 => Media(MediaFile::Sound),
+            14 => Import,
+            15 => Export,
+            17 => Text(TextField::Localization),
             _ => return None,
         });
     }
     match strtoul_0(word) {
-        id @ (0x453 | 0x455 | 0x457 | HISTORY | LOCALIZATION | 0x44d | 0x44f | 0x451 | 0x458 | 0x459) => Some(id),
-        _ => None,
+        0x458 => Some(Import),
+        0x459 => Some(Export),
+        id => TextField::by_id(id).map(Text).or_else(|| MediaFile::by_id(id).map(Media)),
     }
 }
 
 #[test]
 fn instructions_script_addresses_are_relative_to_the_tab() {
-    assert_eq!(instruction_control("0x453", 896), Some(0x453));
-    assert_eq!(instruction_control("0x455", 896), Some(0x455));
+    use InstructionControl::{Export, Media, Text};
+    assert_eq!(instruction_control("0x453", 896), Some(Text(TextField::Instructions)));
+    assert_eq!(instruction_control("0x455", 896), Some(Text(TextField::Aftermath)));
+    assert_eq!(instruction_control("0x44f", 896), Some(Media(MediaFile::Movie)));
+    assert_eq!(instruction_control("0x459", 896), Some(Export));
     assert_eq!(instruction_control("%889", 896), None);
-    assert_eq!(instruction_control("%889", 880), Some(0x457));
-    assert_eq!(instruction_control("%906", 896), Some(crate::editor::editor_instructions::HISTORY));
+    assert_eq!(instruction_control("%889", 880), Some(Text(TextField::Hints)));
+    assert_eq!(instruction_control("%906", 896), Some(Text(TextField::History)));
 }
 
 #[cfg(not(test))]
-fn instruction_id(word: &str) -> Option<u32> {
+fn instruction_word(word: &str) -> Option<InstructionControl> {
     instruction_control(word, super::sed_host::editor_snapshot().instructions.first_index)
 }
 
@@ -253,12 +270,8 @@ fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
 
 /// A tile's height, 0 off the map.
 fn tile_height(tx: i32, ty: i32, sim_world: &ee_sim::World) -> f32 {
-    let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
-    if tile != 0 {
-        crate::gamecpp::map::tile_height(tile, sim_world)
-    } else {
-        0.0
-    }
+    crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world)
+        .map_or(0.0, |tile| crate::gamecpp::map::tile_height(tile, sim_world))
 }
 
 /// `sscanf(text, "%ld,%ld")`: both numbers.
@@ -293,7 +306,7 @@ pub fn two_longs(text: &str) -> Option<(i32, i32)> {
 pub fn unit_ref(owner: &'static crate::sim_world::WorldCell, word: &str, sim_world: &mut ee_sim::World) -> u32 {
     let Some(rest) = word.strip_prefix('@') else { return strtoul_0(word) as u32 };
     let Some((tx, ty)) = two_longs(rest) else { return 0xffff_ffff };
-    if sim_world.rts_record.mMap == 0 {
+    if sim_world.rts_record.mMap.is_none() {
         return 0xffff_ffff;
     }
     let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
@@ -332,10 +345,7 @@ fn put_ghosts(
             continue;
         };
         // Keep the recorded farm-slot calculation outside the arena borrow.
-        let [gx, gy] = if [ee_data::known::unit::B_FARM, ee_data::known::unit::B_ROBOTIC_FARM]
-            .contains(&(class.kind as i32))
-            && multiple
-        {
+        let [gx, gy] = if class.has_role(ee_data::unit_roles::Role::Farm) && multiple {
             let slot = ee_sim::units::uu_ffi::slot_tile(sim_world, [tx, ty], i as i32);
             ({
                 let world = &mut *sim_world;
@@ -352,7 +362,7 @@ fn put_ghosts(
         let py = gy as f32 + half;
         let mut pz = 0.0f32;
         if h(owner, O::MapGetTile, 0, &[gx as i64, gy as i64], sim_world) != 0 {
-            let map = h(owner, O::WorldMap, 0, &[], sim_world) as usize;
+            let map = crate::gamecpp::map::map_in(sim_world);
             // the tile under the point exists
             pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py), sim_world);
             if pz < 0.0 {
@@ -493,10 +503,11 @@ fn unit_summary(
         | (u8::from(state.placing_gate) << 2)
         | (u8::from(state.gate_held) << 3);
     let under = under.map_or(-1, |unit| unit.raw() as i32);
-    format!(
-        "  unit tab flags={flags} under={under} list={}/{}/{} angle={angle:.4} ghosts={ghosts}",
-        state.type_mode, state.sort_mode, state.layer
-    )
+    // a list never filled had a palette, sort and owner past the last ones
+    let (palette, sort, owner) = state
+        .listed
+        .map_or((6, 3, 2), |(palette, filters)| (palette as i32, filters.sort as i32, i32::from(!filters.world)));
+    format!("  unit tab flags={flags} under={under} list={palette}/{sort}/{owner} angle={angle:.4} ghosts={ghosts}")
 }
 
 type Code<'a> = Box<dyn FnOnce(&mut Vec<String>, &mut ee_sim::World) + 'a>;
@@ -761,13 +772,13 @@ fn with_command(
         "elevfile" => Box::new(|out, _| {
             // elevfile NAME W H WCUT WDEPTH LHEIGHT LCUT | elevfile -
             if w1 == "-" {
-                return x::pick_map(0x75, 0);
+                return x::pick_map(MapChoice::ElevationFile, 0);
             }
             write_elevation_file(w1, l(2), l(3));
             let found = x::select_elevation_file(w1);
-            // kSEMapWaterCutoff, kSEMapWaterDepth, kSEMapLandHeight, kSEMapLandCutoff
-            for (i, id) in [0x7d, 0x7c, 0x79, 0x78].into_iter().enumerate() {
-                x::edit_map(id, l(4 + i).to_string());
+            let levels = [MapLevel::WaterCutoff, MapLevel::WaterDepth, MapLevel::LandHeight, MapLevel::LandCutoff];
+            for (i, level) in levels.into_iter().enumerate() {
+                x::edit_map(MapEdit::Level(level), l(4 + i).to_string());
             }
             out.push(format!("  elevation file {w1} {}", if found { "listed" } else { "missing" }));
         }),
@@ -837,8 +848,8 @@ fn with_command(
                 }
                 if let Some(id) = x::game_option(w1) {
                     return crate::editor::editor_form_ffi::update_model(x::editor(), |model| {
-                        if let Some(check) = model.game_options.check(id) {
-                            *check = l(2) != 0;
+                        if let Some(rule) = GameOptions::rule_by_id(id) {
+                            *model.game_options.check(rule) = l(2) != 0;
                         }
                     });
                 }
@@ -901,15 +912,19 @@ fn with_command(
             out.push("editorsave".into());
             d::file_digest(target().0, &ht(target().0, O::EditorSaveName, 0, 0, sim_world), out, sim_world);
         }),
-        "trigger" => {
-            Box::new(|_, sim_world| x::trigger_call(TriggerCommand::ShowTab((0x7d0 + l(1)) as u32), sim_world))
-        }
+        "trigger" => Box::new(|_, sim_world| {
+            if let Some(&page) = TriggerSubScreen::ALL.get(l(1) as usize) {
+                x::trigger_call(TriggerCommand::ShowTab(page), sim_world);
+            }
+        }),
         "newentry" => Box::new(|_, sim_world| x::trigger_call(TriggerCommand::NewEntry, sim_world)),
         "ctype" => Box::new(|_, sim_world| {
             #[cfg(not(test))]
             crate::editor::editor_tabsx::select_trigger_type(
                 x::editor(),
-                crate::editor::editor_subscreens::TypeChoice::Condition(l(1) as u32),
+                crate::editor::editor_subscreens::TypeChoice::Condition(
+                    ee_sim::scenario::kinds::ConditionKind::from_code(l(1) as u32).unwrap_or_default(),
+                ),
                 sim_world,
             );
         }),
@@ -917,7 +932,9 @@ fn with_command(
             #[cfg(not(test))]
             crate::editor::editor_tabsx::select_trigger_type(
                 x::editor(),
-                crate::editor::editor_subscreens::TypeChoice::Effect(l(1) as u32),
+                crate::editor::editor_subscreens::TypeChoice::Effect(
+                    ee_sim::scenario::kinds::EffectKind::from_code(l(1) as u32).unwrap_or_default(),
+                ),
                 sim_world,
             );
             #[cfg(not(test))]
@@ -1086,7 +1103,7 @@ fn with_command(
                 }
             }
         }),
-        "crefresh" => Box::new(|_, sim_world| x::refresh_trigger_page(1, sim_world)),
+        "crefresh" => Box::new(|_, sim_world| x::refresh_trigger_page(TriggerSubScreen::Conditions, sim_world)),
         "conditionstate" => Box::new(|out, sim_world| d::condition_state(target().0, out, sim_world)),
         "areaset" | "areapoint" => Box::new(|_, sim_world| {
             // areaset AREA L T R B | areapoint AREA X Y: a scenario area's rectangle or anchor set (EESMArea::
@@ -1134,7 +1151,7 @@ fn with_command(
             out.push(format!("  export '{}'", ht(target().0, O::SmExportFileName, m, 0, sim_world)));
         }),
         "seed" => Box::new(|out, _| out.push(format!("  seed {}", gc::records::user_interface().seed() as i64 as i32))),
-        "erefresh" => Box::new(|_, sim_world| x::refresh_trigger_page(2, sim_world)),
+        "erefresh" => Box::new(|_, sim_world| x::refresh_trigger_page(TriggerSubScreen::Effects, sim_world)),
         "effectstate" => Box::new(|out, sim_world| d::effect_state(target().0, out, sim_world)),
         "ui" => Box::new(|out, _| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_, sim_world| {
@@ -1173,8 +1190,8 @@ fn with_command(
                     x::player_row_id(w1).filter(|&id| crate::editor::editor_players::citizens_row(id).is_some())
                 }) {
                     return crate::editor::editor_form_ffi::update_model(x::editor(), |model| {
-                        if let Some(slider) = model.player_slider(id) {
-                            slider.set(l(2) as i32);
+                        if let Some(field) = SliderField::by_id(id) {
+                            model.player_slider(field).set(l(2) as i32);
                         }
                     });
                 }
@@ -1207,11 +1224,8 @@ fn with_command(
                     return;
                 }
                 if let Some(page) = trigger_radio(w1) {
-                    if x::editor_snapshot().trigger_screen != Some(page as usize) {
-                        x::trigger_call(
-                            TriggerCommand::ShowTab(crate::editor::editor_tscreen::EE_SCREENS_SETS_TAB_FIRST + page),
-                            sim_world,
-                        );
+                    if x::editor_snapshot().trigger_screen != Some(page) {
+                        x::trigger_call(TriggerCommand::ShowTab(page), sim_world);
                     }
                     return;
                 }
@@ -1305,15 +1319,11 @@ fn with_command(
             if let ("radio", Some(crate::editor::editor_terrain::TerrainRow::Radio(mode))) = (c, x::terrain_row(w1)) {
                 return x::terrain_mode(mode);
             }
-            if let Some(row) = x::map_row(w1) {
-                if c == "combo" {
-                    return x::pick_map(row.id, l(2) as usize);
-                }
-                if c == "radio" {
-                    if let Some(mode) = crate::editor::editor_map::MapMode::from_radio(row.id) {
-                        return x::select_map_mode(mode);
-                    }
-                }
+            match (c, x::map_row(w1)) {
+                ("combo", Some(MapRow::Choice(choice))) => return x::pick_map(choice, l(2) as usize),
+                ("combo", Some(_)) => return,
+                ("radio", Some(MapRow::Mode(mode))) => return x::select_map_mode(mode),
+                _ => {}
             }
             match (c, x::elevation_row(w1)) {
                 ("radio", Some(ElevationRow::Radio(tool))) => return x::select_elevation_tool(tool),
@@ -1334,7 +1344,7 @@ fn with_command(
                 use crate::editor::editor_players::PlayerIdentity;
                 if let Some(slot) = editor.object_selection.slot {
                     if word.strip_prefix('%').map_or_else(
-                        || strtoul_0(word) == crate::editor::editor_object::EE_SCREENS_SEOB_SELECT_UNITS,
+                        || strtoul_0(word) == crate::editor::editor_object::SELECT_UNITS,
                         |i| strtoul_0(i) == slot,
                     ) {
                         out.push(format!("  {word} mode={}", u8::from(editor.object_selection.active())));
@@ -1414,15 +1424,14 @@ fn with_command(
                     let shown = id == 0x3f1 || editor.cargo.shown;
                     let mut line = format!("  {word} mode={}", u8::from(shown));
                     if id == 0x3f3 {
-                        line +=
-                            &format!(" '{}'", d::editor_string(crate::editor::editor_unit::EE_SCREENS_SEUN_IDS_CARGO));
+                        line += &format!(" '{}'", d::editor_string(ee_base::string_ids::IDS_CARGO));
                     }
                     out.push(line);
                     continue;
                 }
                 if let Some(id) = x::game_option(word) {
                     let mut line = format!("  {word} mode=1");
-                    if !crate::editor::editor_players::options::CHECKS.contains(&id) {
+                    if GameOptions::rule_by_id(id).is_none() {
                         if let Some(label) =
                             editor.game_options.label(id, editor.player_counts.count(), d::editor_string)
                         {
@@ -1442,10 +1451,8 @@ fn with_command(
                     out.push(format!("  {word} mode={} '{label}'", u8::from(shown)));
                     continue;
                 }
-                if let Some(control) = x::diplomacy_control(word) {
-                    let count = x::editor_snapshot().player_counts.count();
-                    let shown = crate::editor::editor_players::DiplomacyGrid::position(control)
-                        .is_some_and(|(_, col)| col <= count);
+                if let Some(pair) = x::diplomacy_pair(word) {
+                    let shown = pair.col() <= x::editor_snapshot().player_counts.count();
                     out.push(format!("  {word} mode={}", u8::from(shown)));
                     continue;
                 }
@@ -1516,8 +1523,8 @@ fn with_command(
                 if let Some(row) = x::map_row(word) {
                     let m = x::editor_snapshot();
                     let mut line = format!("  {word} mode={}", u8::from(row.visible(&m.map, m.map_mode)));
-                    if row.kind == crate::editor::editor_map::MapKind::Label {
-                        line += &format!(" '{}'", m.map.text(row.id, &mut d::editor_string));
+                    if matches!(row, MapRow::ChoiceLabel(_) | MapRow::LevelLabel(_) | MapRow::DrawnSeed) {
+                        line += &format!(" '{}'", m.map.text(row, &mut d::editor_string));
                     }
                     out.push(line);
                     continue;
@@ -1638,10 +1645,12 @@ fn with_command(
             let w2 = w.get(2).map_or("", |s| s.as_str());
             let text = if w2 == "-" { "" } else { w2 };
             #[cfg(not(test))]
-            if let Some(id) = instruction_id(w1) {
-                crate::editor::editor_form_ffi::update_model(x::editor(), |m| {
-                    m.instructions_mut().edit(id, text.as_bytes().to_vec());
-                });
+            if let Some(control) = instruction_word(w1) {
+                if let InstructionControl::Text(field) = control {
+                    crate::editor::editor_form_ffi::update_model(x::editor(), |m| {
+                        m.instructions_mut().edit(field, text.as_bytes().to_vec());
+                    });
+                }
                 return;
             }
             #[cfg(not(test))]
@@ -1722,17 +1731,17 @@ fn with_command(
                 crate::editor::editor_form_ffi::set_trigger_text(strtoul_0(w1) == 0x963, text.as_bytes());
                 return;
             }
-            if let Some(row) = x::map_row(w1) {
-                x::edit_map(row.id, text.to_owned());
+            if let Some(MapRow::Edit(edit)) = x::map_row(w1) {
+                x::edit_map(edit, text.to_owned());
             }
         }),
         "buttonup" => Box::new(|_, sim_world| {
             #[cfg(not(test))]
-            match instruction_id(w1) {
-                Some(0x458) => {
+            match instruction_word(w1) {
+                Some(InstructionControl::Import) => {
                     return crate::editor::editor_instructions_ffi::import_localization(x::editor(), sim_world)
                 }
-                Some(0x459) => {
+                Some(InstructionControl::Export) => {
                     return crate::editor::editor_instructions_ffi::export_localization(x::editor(), sim_world)
                 }
                 _ => {}
@@ -1755,13 +1764,14 @@ fn with_command(
             #[cfg(not(test))]
             if let Some(id) = x::game_option(w1) {
                 return crate::editor::editor_form_ffi::update_model(x::editor(), |model| {
-                    if let Some(check) = model.game_options.check(id) {
+                    if let Some(rule) = GameOptions::rule_by_id(id) {
+                        let check = model.game_options.check(rule);
                         *check = !*check;
                     }
                 });
             }
-            if let Some(control) = x::diplomacy_control(w1) {
-                return x::toggle_diplomacy(control);
+            if let Some(pair) = x::diplomacy_pair(w1) {
+                return x::toggle_diplomacy(pair);
             }
             if let Some(arrow) = x::tech_arrow(w1) {
                 // The script sends only ButtonUp. Single transfers start on ButtonDown.
@@ -1786,7 +1796,7 @@ fn with_command(
             if let Some(palette) = x::unit_palette(w1) {
                 return x::check_palette(palette);
             }
-            if x::map_row(w1).is_some_and(|r| r.kind == crate::editor::editor_map::MapKind::Create) {
+            if x::map_row(w1) == Some(MapRow::Create) {
                 x::create_map(sim_world);
             }
         }),
@@ -1802,9 +1812,9 @@ fn with_command(
                 return x::pick_epoch(field, l(2) as u32);
             }
             #[cfg(not(test))]
-            if let Some(i) = instruction_id(w1).and_then(crate::editor::editor_instructions::media_index) {
+            if let Some(InstructionControl::Media(file)) = instruction_word(w1) {
                 return crate::editor::editor_form_ffi::update_model(x::editor(), |m| {
-                    m.instructions_mut().files[i].pick(l(2) as usize);
+                    m.instructions_mut().files[file as usize].pick(l(2) as usize);
                 });
             }
             if x::player_selector(w1) {
@@ -1813,9 +1823,12 @@ fn with_command(
             if x::max_players(w1) {
                 return x::choose_player_count(l(2) as usize, sim_world);
             }
-            if let Some(row) = x::map_row(w1) {
-                x::pick_map(row.id, l(2) as usize);
-                #[cfg(not(test))]
+            let map_row = x::map_row(w1);
+            if let Some(MapRow::Choice(choice)) = map_row {
+                x::pick_map(choice, l(2) as usize);
+            }
+            #[cfg(not(test))]
+            if map_row.is_some() {
                 return;
             }
             #[cfg(not(test))]
@@ -1854,10 +1867,10 @@ fn with_command(
                     Some(index @ 128..=137) => 0x9ce + index - 128,
                     _ => strtoul_0(w1),
                 };
-                if matches!(id, 0x9ce..=0x9d1|0x9d4..=0x9d7) {
-                    let edit = crate::editor::editor_trigger::ClauseEdit::Select(id, l(2) as u32);
+                use crate::editor::editor_trigger::ClauseEdit;
+                if let Some(edit) = ClauseEdit::from_combo(id, l(2) as u32) {
                     crate::editor::editor_form_ffi::edit_clause(edit.clone(), sim_world);
-                    if matches!(id, 0x9d0 | 0x9d1 | 0x9d6 | 0x9d7) {
+                    if matches!(edit, ClauseEdit::Operator(..)) {
                         crate::editor::editor_form_ffi::edit_clause(edit, sim_world);
                     }
                 }
@@ -1865,17 +1878,17 @@ fn with_command(
         }),
         "enter" => Box::new(|_, sim_world| {
             #[cfg(not(test))]
-            if let Some(id) = instruction_id(w1) {
+            if let Some(control) = instruction_word(w1) {
                 // SetText and Load place the caret at the start, where a multiline Enter inserts a newline.
-                crate::editor::editor_form_ffi::update_model(x::editor(), |m| {
-                    if id != crate::editor::editor_instructions::LOCALIZATION {
-                        if let Some(bytes) = m.instructions.field(id) {
-                            let mut value = bytes.to_vec();
+                if let InstructionControl::Text(field) = control {
+                    crate::editor::editor_form_ffi::update_model(x::editor(), |m| {
+                        if field != TextField::Localization {
+                            let mut value = m.instructions.field(field).to_vec();
                             value.insert(0, b'\n');
-                            m.instructions_mut().edit(id, value);
+                            m.instructions_mut().edit(field, value);
                         }
-                    }
-                });
+                    });
+                }
                 return;
             }
             #[cfg(not(test))]
@@ -1938,7 +1951,7 @@ fn with_command(
                 {
                     crate::editor::scenario_editor_ffi::dispatch(
                         x::editor(),
-                        crate::editor::scenario_editor::EE_SCREENS_SE_CENTER_CAMERA_ON_AREA,
+                        crate::editor::scenario_editor::ScenarioEvent::CenterCameraOnArea,
                         sim_world,
                     );
                 }
@@ -1947,7 +1960,7 @@ fn with_command(
         "tscreenstate" => Box::new(|out, sim_world| {
             // the trigger tab's list, open sub-screen and the sub-screens' selections
             let state = x::editor_snapshot();
-            let screen = state.trigger_screen.unwrap_or(0);
+            let screen = state.trigger_screen.unwrap_or_default() as u32;
             let entries = state.trigger_entries;
             let n = entries.names.len();
             let mut line = format!(
@@ -1961,8 +1974,9 @@ fn with_command(
                 Some(v) => line += &format!(" selected {v}"),
                 None => line += " none",
             }
-            for k in 0..5u32 {
-                let (selection, has) = x::sub_selection(k);
+            for page in TriggerSubScreen::ALL {
+                let k = page as u32;
+                let (selection, has) = x::sub_selection(page);
                 line += &format!(" s{k}={selection}{}", if has { "+" } else { "-" });
             }
             out.push(line);
@@ -2137,9 +2151,9 @@ mod tests {
 
     #[test]
     fn scripted_trigger_page_and_list_selection_match_the_retired_controls() {
-        for page in 0..5 {
-            assert_eq!(trigger_radio(&format!("%{}", 98 + page)), Some(page));
-            assert_eq!(trigger_radio(&format!("{:#x}", 0x7d0 + page)), Some(page));
+        for page in TriggerSubScreen::ALL {
+            assert_eq!(trigger_radio(&format!("%{}", 98 + page as u32)), Some(page));
+            assert_eq!(trigger_radio(&format!("{:#x}", 0x7d0 + page as u32)), Some(page));
         }
         for word in ["%97", "%103", "0x7cf", "0x7d5"] {
             assert_eq!(trigger_radio(word), None);
@@ -2171,14 +2185,14 @@ mod tests {
 
     #[test]
     fn unit_summary_keeps_replay_flag_order_and_precision() {
-        use crate::editor::editor_unit::UnitState;
-        let state =
-            UnitState { placing: true, placing_gate: true, type_mode: 2, sort_mode: 1, layer: 3, ..Default::default() };
-        assert_eq!(unit_summary(state, None, 1.25, 2), "  unit tab flags=5 under=-1 list=2/1/3 angle=1.2500 ghosts=2");
+        use crate::editor::editor_unit::{UnitFilters, UnitPalette, UnitSort, UnitState};
+        let listed = Some((UnitPalette::Naval, UnitFilters { world: true, sort: UnitSort::Epoch }));
+        let state = UnitState { placing: true, placing_gate: true, listed, ..Default::default() };
+        assert_eq!(unit_summary(state, None, 1.25, 2), "  unit tab flags=5 under=-1 list=2/1/0 angle=1.2500 ghosts=2");
         let state = UnitState { placing_wall: true, gate_held: true, ..Default::default() };
         assert_eq!(
             unit_summary(state, Some(SavedUnitId::new(8)), 0., 0),
-            "  unit tab flags=10 under=8 list=0/0/0 angle=0.0000 ghosts=0"
+            "  unit tab flags=10 under=8 list=6/3/2 angle=0.0000 ghosts=0"
         );
     }
 

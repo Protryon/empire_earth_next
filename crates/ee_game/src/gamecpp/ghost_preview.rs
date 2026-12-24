@@ -93,8 +93,7 @@ impl GhostHost for Preview<'_> {
     }
 
     fn ground(&mut self, sim_world: &ee_sim::World) -> (bool, [f32; 3]) {
-        let pick =
-            super::utilities::point_unit_or_tile_on(sim_world.rts_record.mMap as usize, self.screen, true, sim_world);
+        let pick = super::utilities::point_unit_or_tile_on(sim_world.rts_record.mMap, self.screen, true, sim_world);
         let point = pick.position;
         (pick.hit, [point.x, point.y, point.z])
     }
@@ -104,7 +103,17 @@ impl GhostHost for Preview<'_> {
     }
 
     fn cursor_tile(&self, sim_world: &ee_sim::World) -> [i32; 2] {
-        super::utilities::point_tile_xy_on(sim_world.rts_record.mMap as usize, self.screen, true, sim_world).position
+        super::utilities::point_tile_xy_on(sim_world.rts_record.mMap, self.screen, true, sim_world).position
+    }
+
+    #[cfg(not(test))]
+    fn has_judge(&self, sim_world: &ee_sim::World) -> bool {
+        crate::mods::editor::asks_can_place(sim_world)
+    }
+    #[cfg(not(test))]
+    fn judge(&mut self, p: Placement, sim_world: &ee_sim::World) -> bool {
+        let player = sim_world.script_player(p.player);
+        crate::mods::editor::can_place(sim_world, p.class.kind as i32, player, p.tile, p.placeable)
     }
 }
 
@@ -147,4 +156,23 @@ pub(crate) fn fill_ghost_square(
     sim_world: &mut ee_sim::World,
 ) {
     fill_square(&mut footprint(owner, &session.ghost_units), ghost, sim_world);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ee_sim::units::{ghost_body::GhostRecords, ghost_make};
+
+    #[test]
+    fn a_class_the_world_does_not_have_gets_no_ghost() {
+        let owner = crate::sim_world::WorldCell::isolated();
+        let preview = GhostPreview::default();
+        let world = &mut World::new();
+        let host = &mut footprint(&owner, &preview);
+        let count = |world: &World| world.parts::<0>(0).0;
+        ghost_make::create(host, i64::from(ee_data::known::unit::B_AIRPORT), None, 0., false, world);
+        assert_eq!(count(world), 0);
+        ghost_make::create_gate(host, 0., None, None, world);
+        assert_eq!(count(world), 0);
+    }
 }

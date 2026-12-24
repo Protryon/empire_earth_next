@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PlayerHandle, TechNodeId, UnitHandle};
 use crate::units::player::Node;
 use crate::units::player_stats::EeUnitsPlayerStats;
 
@@ -145,11 +145,11 @@ impl PlayerHost for World {
             0
         }
     }
-    fn node(&mut self, tech: i32) -> u64 {
-        self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as u64 + 1)
+    fn node(&mut self, tech: i32) -> Option<TechNodeId> {
+        self.nodes.iter().position(|n| n.0 == tech).and_then(|p| TechNodeId::tagged(p as u64 + 1))
     }
-    fn node_info(&mut self, node: u64) -> Node {
-        let n = self.nodes[node as usize - 1];
+    fn node_info(&mut self, node: Option<TechNodeId>) -> Node {
+        let n = self.nodes[TechNodeId::tag(node) as usize - 1];
         Node::for_test(n.1, n.2)
     }
     fn citizen_contains(&mut self, unit_type: u32) -> bool {
@@ -171,7 +171,7 @@ impl PlayerHost for World {
         if u.complex.is_some() && u.built && self.players > 0 {
             self.log.push(format!("research {tech}"));
         }
-        if self.node(tech) != 0 {
+        if self.node(tech).is_some() {
             self.log.push(format!("available {tech} false"));
         }
     }
@@ -206,11 +206,9 @@ impl PlayerHost for World {
     fn upgrade_type(&mut self, slot: usize) -> Option<Option<u32>> {
         self.upgrades.get(slot).map(|&v| u32::try_from(v).ok())
     }
-    fn unit_node(&mut self, u: UnitHandle) -> u64 {
-        self.order.first().map_or(0, |_| {
-            let tech = self.units[u.raw() - 1].technology;
-            self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as u64 + 1)
-        })
+    fn unit_node(&mut self, u: UnitHandle) -> Option<TechNodeId> {
+        self.order.first()?;
+        self.node(self.units[u.raw() - 1].technology)
     }
     fn play_state(&mut self) -> crate::units::player::PlayState {
         self.state
@@ -722,7 +720,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     let mut header = FakeWorld::default();
     header.fields.mCurrentPlayer = 1;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut pl).raw();
+    header.rts.mPlayers[1] = Some(world.name_player(&mut pl));
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
     assert!(FreeUnitPower::Tick.advance(&mut world, player).is_none());
@@ -892,7 +890,7 @@ fn pending_entries_are_reloaded_after_each_add() {
         assert_eq!(UnitQuery::Pending { player: Some(player), index: 2 }.resolve(w), UnitHandle::from_u64(13));
         assert_eq!(UnitQuery::Pending { player: Some(player), index: 3 }.resolve(w), None);
     });
-    owner.update(|w| drop(w.take_player_by_addr(player.raw())));
+    owner.update(|w| drop(w.take_player_by_addr(player)));
 }
 
 #[test]
@@ -930,7 +928,7 @@ fn pending_groups_and_units_transition_together_but_callbacks_may_append() {
     });
     visit_pending(owner, player.raw_u64(), add, |_, _| panic!("no units queued"));
     owner.update(|w| {
-        let p = w.take_player_by_addr(player.raw()).unwrap();
+        let p = w.take_player_by_addr(player).unwrap();
         let groups = p.group_lists.as_ref().unwrap();
         assert_eq!(groups.running, [crate::ids::GroupId::from_parts(20, 1), crate::ids::GroupId::from_parts(21, 1)]);
         assert!(groups.pending.is_empty());
@@ -1232,7 +1230,7 @@ fn deferred_owner_follows_staged_installed_and_removed_players() {
     player.rts.mPlayerID = 7;
     player.lists = Some(Box::<EeUnitsPlayerLists>::default());
     let staged = world.register_unplaced_player(player);
-    world.stage_player(slot, staged.raw());
+    world.stage_player(slot, staged);
     assert_eq!(source().resolve_key(&world), Some(staged));
     assert_eq!(query.resolve(&world).owner().unwrap().raw_id(), 7);
     assert_eq!(queue_kill_in(&mut world, source(), handle, false), Some(()));

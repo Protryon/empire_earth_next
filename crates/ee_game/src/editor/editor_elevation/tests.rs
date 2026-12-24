@@ -43,18 +43,18 @@ fn elevation_tools_keep_separate_ranges_and_hide_both_for_paths() {
     let mut state = ElevationState::default();
     assert_eq!(state.label(), 0);
     assert_eq!(state.thumb(), [297, 678, 316, 697]);
-    state.drag(0x9d, 670);
+    state.drag(ElevationTool::Hills, 670);
     assert_eq!((state.value(), state.label()), (32, 8));
-    state.select(ElevationTool::from_radio(0x97).unwrap());
+    state.select(ElevationTool::Cliffs);
     assert_eq!((state.value(), state.label()), (10, 0));
-    state.drag(0xa2, 666);
+    state.drag(ElevationTool::Cliffs, 666);
     assert_eq!((state.value(), state.label()), (7, 12));
-    state.page(0xa2, 638);
+    state.page(ElevationTool::Cliffs, 638);
     assert_eq!(state.label(), 16);
-    state.drag(0xa2, 999);
+    state.drag(ElevationTool::Cliffs, 999);
     assert_eq!(state.value(), 16);
     state.select(ElevationTool::CliffPaths);
-    state.drag(0xa2, 640);
+    state.drag(ElevationTool::Cliffs, 640);
     state.select(ElevationTool::Cliffs);
     assert_eq!(state.value(), 16);
     state.select(ElevationTool::Hills);
@@ -66,6 +66,6 @@ fn canvas_slot_precedes_the_elevation_toolbar_without_allocating_a_control() {
     let model = crate::editor::editor_form::SharedEditorModel::default();
     let mut index = 38;
     ElevationTab::mount(FormKey::from_word(0x50).unwrap(), &model, &mut index);
-    assert_eq!(model.lock().elevation_start, Some(39));
+    assert_eq!(model.edit().elevation_start, Some(39));
     assert_eq!(index, 47);
 }

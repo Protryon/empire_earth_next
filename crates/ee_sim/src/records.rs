@@ -82,10 +82,10 @@ use ee_base::math::types as m;
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeRtsWorldFields {
-    /// the players by index (`mNumPlayers` used; the rest 0)
-    pub mPlayers: [usize; 17],
+    /// the players by index (`mNumPlayers` used)
+    pub mPlayers: [Option<crate::ids::PlayerHandle>; 17],
     /// the installed map's handle (0: none)
-    pub mMap: usize,
+    pub mMap: Option<crate::ids::MapHandle>,
     /// 1.0 (EEPWorldHelper's "TheGameSpeed")
     pub mGameSpeed: f32,
     pub mCameraYaw: f32,
@@ -175,7 +175,7 @@ pub struct EeWorldFields {
 #[derive(Clone, Copy, Debug)]
 pub struct EeGameStateFields {
     /// `Create`: new EEMap
-    pub mMap: usize,
+    pub mMap: Option<crate::ids::MapHandle>,
     pub mScenarioManager: usize,
     pub mEnvironmentManager: Option<crate::ids::EnvironmentHandle>,
     pub mEffectManager: usize,
@@ -299,7 +299,7 @@ impl Default for EeGameStateFields {
     /// All zero (no objects made).
     fn default() -> Self {
         Self {
-            mMap: 0,
+            mMap: None,
             mScenarioManager: 0,
             mEnvironmentManager: None,
             mEffectManager: 0,
@@ -332,8 +332,8 @@ impl Default for EeRtsWorldFields {
     /// All zero (no players, no map).
     fn default() -> Self {
         Self {
-            mPlayers: [0; 17],
-            mMap: 0,
+            mPlayers: [None; 17],
+            mMap: None,
             mGameSpeed: 0.0,
             mCameraYaw: 0.0,
             mCameraPitch: 0.0,

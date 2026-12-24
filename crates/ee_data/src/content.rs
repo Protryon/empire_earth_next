@@ -881,6 +881,9 @@ impl Content {
                     } else {
                         number(f.name, f.ty, v, w)?
                     };
+                    if let Some(least) = t.least_of(f.name).filter(|&least| (x as i32) < least) {
+                        fail!(w, ": ", f.name, " must be at least ", i64::from(least));
+                    }
                     put_le(buf, off, x, size);
                 } else {
                     let v = g.get(f.name);
@@ -1427,6 +1430,19 @@ mod tests {
         assert!(split_column(b"x[]").is_none());
         assert!(split_column(b"x[a]").is_none());
         assert!(split_column(b"[1]").is_none());
+    }
+
+    #[test]
+    fn a_class_stands_on_at_least_one_tile() {
+        let compile = |size: &str| {
+            let objects = format!("row,id,mTileSize\n0,hut,1\n1,farm,{size}\n");
+            content_of(&[("dbobjects", &objects)]).compile(table("dbobjects"))
+        };
+        for size in ["0", "-1", ""] {
+            let e = err_text(compile(size));
+            assert!(e.contains("dbobjects line 3 (id farm): mTileSize must be at least 1"), "{size}: {e}");
+        }
+        assert!(compile("1").is_ok());
     }
 
     #[test]

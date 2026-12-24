@@ -5,9 +5,6 @@ use super::atc::*;
 use super::rec;
 use crate::ids::{SavedUnitId, UnitId};
 
-const CATEGORY_AIRPLANE: u64 = 3;
-const CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
-
 use crate::world::game_hooks::GameWorld;
 pub(super) struct Planes;
 
@@ -85,7 +82,7 @@ impl PlaneRecords for Planes {
     }
     fn is_aircraft(&self, world: &crate::World, unit: UnitId) -> bool {
         complex(world, unit).is_some_and(|u| {
-            u.class().is_some_and(|c| matches!(c.category(), CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP))
+            u.class().is_some_and(|c| c.unit_class().fields.has_role(ee_data::unit_roles::Role::Airplane))
         })
     }
     fn unit_id(&self, world: &crate::World, unit: UnitId) -> u32 {
@@ -260,7 +257,7 @@ mod tests {
             (&Fixture as &dyn GameWorld).update(|sim_world| airport.release(&Fixture, sim_world));
         }
         crate::world::game_hooks::with_world_mut(|world| {
-            let owner = world.take_player_by_addr(player.raw()).unwrap();
+            let owner = world.take_player_by_addr(player).unwrap();
             assert_eq!(owner.objects.mAirTraffic[0], None);
         });
         assert_eq!(with_atc(p, |a| a.slot_count()), None);

@@ -233,10 +233,7 @@ pub(crate) mod game {
             units
         }
         fn player(&mut self, unit: Option<UnitHandle>) -> Option<PlayerHandle> {
-            PlayerHandle::from_u64(rec::player_handle_in(
-                self.0,
-                rec::unit_in(self.0, unit).and_then(|u| u.rts.mPlayer),
-            ))
+            rec::player_key_in(self.0, rec::unit_in(self.0, unit).and_then(|u| u.rts.mPlayer))
         }
         fn accepts_wood(&mut self, unit: Option<UnitHandle>) -> bool {
             if !rec::unit_and_class_in(self.0, unit)

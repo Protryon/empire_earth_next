@@ -10,7 +10,7 @@ use crate::fixture::host::{EeFixtureCall, EeFixtureOp};
 use crate::gamecpp as gc;
 use crate::sim_driver::sed_host::EeSimDriverSed;
 use crate::sim_driver::sim_ops::EeSimDriverSim;
-use ee_sim::ids::{GoalId, PlayerHandle, UnitHandle};
+use ee_sim::ids::{GoalId, PlayerHandle, TileHandle, UnitHandle};
 
 /// `kActionGetNextPatrolPoint` (unit_ids.h).
 const K_ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
@@ -84,7 +84,7 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(gc::map::Sight::capture(gc::map::local(sim_world), sim_world).seen(c.h as usize, sim_world))
+            i64::from(gc::map::Sight::capture(gc::map::local(sim_world), sim_world).seen(c.h, sim_world))
         }
         Op::CanDelete => {
             if c.h == 0 {
@@ -119,7 +119,7 @@ pub fn fixture_direct(
         .unwrap_or(0),
         Op::FxShiftModifier => K_MODIFIER_SHIFT,
         Op::FxMapSize => {
-            if sim_world.rts_record.mMap == 0 {
+            if sim_world.rts_record.mMap.is_none() {
                 0
             } else {
                 rec::world_map_rts(sim_world).mSize as i64
@@ -292,7 +292,7 @@ pub(super) fn ally(
 ) {
     let Some(other) = PlayerHandle::from_raw(other) else { return };
     let Some(refs) = ee_sim::units::player::refs_of(owner, PlayerHandle::from_u64(player as u64)) else { return };
-    let has_map = sim_world.rts_record.mMap != 0;
+    let has_map = sim_world.rts_record.mMap.is_some();
     ee_sim::units::player_diplomacy::set_stance(
         owner,
         &refs,
@@ -312,7 +312,11 @@ pub(super) fn class_step(
     if class == 0 || unit == 0 {
         return;
     }
-    let kind = gc::records::with_class(class, |rec| rec.links.mPhysicsModel, sim_world);
+    let kind = gc::records::with_class(
+        ee_sim::ids::UnitClassHandle::from_raw(class),
+        |rec| rec.links.mPhysicsModel,
+        sim_world,
+    );
     if let Some((kind, unit)) = kind.zip(sim_world.units().id_of_handle(unit as u64)) {
         sys::ee_units_pm_step0(owner, kind, unit, sim_world);
     }
@@ -493,9 +497,12 @@ pub fn sed_direct(
             }
             0
         }
-        O::MapGetTile => {
-            gc::map::map_tile(gc::map::map_in(sim_world), a[0] as i32 as i64, a[1] as i32 as i64, sim_world) as i64
-        }
+        O::MapGetTile => TileHandle::opt_u64(gc::map::map_tile(
+            gc::map::map_in(sim_world),
+            a[0] as i32 as i64,
+            a[1] as i32 as i64,
+            sim_world,
+        )) as i64,
         O::OptionsPlayerColor | O::OptionsPlayerB36 => {
             // The digest uses zero-based slots, while player_mut expects a one-based player ID.
             let Some(id) = i32::try_from(a[0]).ok().and_then(|i| i.checked_add(1)) else { return Some(0) };

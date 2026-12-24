@@ -6,11 +6,9 @@
 //! disjoint from even game message IDs. No message ID is a memory address.
 //! The last release destroys the record matching its type. Exported bytes stay in Rust vectors.
 
-use ee_base::fs::{self, FileHandle, FsFile, FsWrite};
 use ee_net::msgid::{NEMessageID, NESlot};
 use ee_net::net::ffi::{MessageIo, QueueServices};
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_net::net::qhost::FileAccess;
 use ee_sim::netmsg::ffi::{ee_netmsg_message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
 use ee_sim::netmsg::ne_records::{ee_netmsg_ne_type, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
 use ee_sim::netmsg::records::{ee_netmsg_record_flags, EE_NETMSG_RECORD_PAUSED};
@@ -89,6 +87,14 @@ pub(crate) fn set_slot(m: usize, originating: bool, slot: u8) {
     } else {
         with_header(m, |h| h.for_specific_slot = slot);
     }
+}
+
+/// The message came over the connection `slot`: what it says itself of its sender and of who runs it is not read.
+pub(crate) fn set_from_client(m: usize, slot: u8) {
+    with_header(m, |h| {
+        h.originating_slot = slot;
+        h.for_specific_slot = ee_sim::netmsg::session::client_destination(h.message_type);
+    });
 }
 
 /// `EEGameMessageCast(m) != NULL`: a game type's message (an `EEMRecord`).
@@ -251,9 +257,6 @@ pub(crate) fn message_io(recording: std::sync::Arc<ee_sim::app::capture::Recordi
         make_fixed,
         wait_id: s2aw_id,
         player_input: super::netrecord::player_input,
-        file_write: |mut file, data| file.write_bytes(data),
-        file_read: |mut file, buf| file.read_bytes(buf),
-        file_read_u32: |mut file| file.read_u32(),
     }
 }
 
@@ -292,7 +295,7 @@ pub fn export_msg_bytes(msg: usize) -> Vec<u8> {
     })
 }
 
-/// The queues' messages and record files; their clocks, events and threads are the engine's own.
+/// The client's and the server's messages; their clocks, events and threads are the engine's own.
 pub(crate) struct GameQueue;
 
 impl QueueServices for GameQueue {
@@ -305,21 +308,6 @@ impl QueueServices for GameQueue {
     fn msg_export_size(&self, m: usize) -> u32 {
         export_size(m)
     }
-    fn file_create(&self, f: FileHandle) -> fs::Result<()> {
-        f.create()
-    }
-    fn file_delete(&self, f: FileHandle) -> fs::Result<()> {
-        f.delete()
-    }
-    fn file_open(&self, f: FileHandle, access: FileAccess) -> fs::Result<()> {
-        f.open(access.bits())
-    }
-    fn file_close(&self, f: FileHandle) {
-        let _ = f.close();
-    }
-    fn file_write_u32(&self, mut f: FileHandle, value: u32) -> fs::Result<()> {
-        f.write_u32(value)
-    }
 }
 
 #[cfg(test)]
@@ -330,6 +318,26 @@ mod tests {
 
     fn queue() -> QueueAdapter {
         QueueAdapter { services: Box::new(GameQueue), io: message_io(Default::default()) }
+    }
+
+    /// What the message says of its sender and of who runs it does not count, alone or inside the answer to a tick.
+    #[test]
+    fn a_client_s_message_names_neither_its_sender_nor_who_runs_it() {
+        for (message_type, runs) in [(0x4d, 0xff), (0x7d, 0xff), (0x39, 0xff), (0x7e, 0xfe), (0x98, 0xfe), (0x9a, 0xfe)]
+        {
+            for named in [0xfe, 0xff, 0, 1, 5] {
+                // (the engine's own request to pause, and the game's messages)
+                let m = match message_type {
+                    0x39 => (queue().io.make_fixed)(message_type, &[]),
+                    _ => crate::gamecpp::mrecord::new_record(message_type, &[]),
+                };
+                set_slot(m, true, named);
+                set_slot(m, false, named);
+                set_from_client(m, 2);
+                assert_eq!((originating_slot(m), for_specific_slot(m)), (2, runs), "{message_type:#x}");
+                release(m);
+            }
+        }
     }
 
     #[test]
@@ -348,18 +356,12 @@ mod tests {
     }
 
     #[test]
-    fn queue_export_returns_the_full_size_even_for_short_destinations() {
+    fn an_exported_message_imports_as_a_new_one() {
         let q = queue();
         let original = (q.io.make_fixed)(0x21, &[]);
         let wire = (q.io.export)(original);
         assert_eq!(wire, [0, 0x21, 0xff, 0xff]);
-        for capacity in 0..=wire.len() + 1 {
-            let mut bytes = vec![0x55; capacity + 1];
-            assert_eq!(q.msg_export(original, &mut bytes[..capacity]), wire.len() as u32);
-            let n = capacity.min(wire.len());
-            assert_eq!(bytes[..n], wire[..n]);
-            assert!(bytes[n..].iter().all(|&b| b == 0x55));
-        }
+        assert_eq!(q.msg_export_size(original), wire.len() as u32);
         q.msg_dereference(original);
         assert_eq!(q.msg_from_bytes(None), 0);
         assert_eq!(q.msg_from_bytes(Some(&[])), 0);
@@ -367,20 +369,5 @@ mod tests {
         assert_ne!(copy, 0);
         assert_eq!((q.io.export)(copy), wire);
         q.msg_dereference(copy);
-    }
-
-    #[test]
-    fn a_record_file_reads_back_what_was_written() {
-        let q = queue();
-        let file = crate::gamecpp::persistent::MemFile::new(32, 1);
-        assert_eq!(q.file_write_u32(file.handle(), 0x12345678), Ok(()));
-        assert_eq!((q.io.file_write)(file.handle(), b"abc"), Ok(3));
-        assert_eq!(file.handle().length(), Ok(7));
-        crate::gamecpp::mem_file_rewind(file.handle());
-        assert_eq!(q.file_read_u32(file.handle()), Ok(0x12345678));
-        let mut out = [0; 3];
-        assert_eq!(q.file_read(file.handle(), &mut out), Ok(out.len()));
-        assert_eq!(&out, b"abc");
-        assert!((q.io.file_read)(file.handle(), &mut out).is_err());
     }
 }

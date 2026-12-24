@@ -129,7 +129,7 @@ pub mod ro_lists;
 pub mod ro_misc;
 pub mod ro_models;
 pub mod ro_raster;
-mod texture_layers;
+pub(crate) mod texture_layers;
 //
 //
 
@@ -237,33 +237,8 @@ pub(crate) fn unit_dereference(
     ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, u.key(), sim_world)
 }
 
-enum HostCmd<'a> {
-    FwriteBytes(FileHandle, &'a [u8]),
-    #[cfg(not(test))]
-    UiEditorClearSelection,
-    MessageShow(&'a std::ffi::CStr, &'a std::ffi::CStr, u32),
-}
-
-fn exec_host(cmd: HostCmd<'_>, sim_world: &mut ee_sim::World) -> isize {
-    match cmd {
-        HostCmd::FwriteBytes(file, bytes) => file.with(|f| f.spec_mut().write_stream(bytes)) as isize,
-        #[cfg(not(test))]
-        HostCmd::UiEditorClearSelection => {
-            crate::editor::editor_form_ffi::run_form_command(
-                crate::editor::editor_form::FormCommand::ClearSelection,
-                sim_world,
-            );
-            0
-        }
-        HostCmd::MessageShow(title, text, flags) => {
-            ee_base::plat_core::message::show_message(title, text, flags);
-            0
-        }
-    }
-}
-
-pub(crate) fn message_show(title: &std::ffi::CStr, text: &std::ffi::CStr, flags: u32, sim_world: &mut ee_sim::World) {
-    exec_host(HostCmd::MessageShow(title, text, flags), sim_world);
+pub(crate) fn message_show(title: &std::ffi::CStr, text: &std::ffi::CStr, flags: u32, _: &mut ee_sim::World) {
+    ee_base::plat_core::message::show_message(title, text, flags);
 }
 pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(not(test))]
@@ -287,16 +262,6 @@ pub(crate) fn with_mem_bytes<R>(p: FileHandle, read: impl FnOnce(&[u8]) -> R) ->
     p.with(|file| read(file.as_memory().expect("a memory file").state().contents()))
 }
 
-/// Whether the scenario editor brush highlight is shown.
-pub(crate) fn brush_highlight_shown() -> bool {
-    #[cfg(not(test))]
-    {
-        crate::editor::editor_form_ffi::editor_snapshot().brush.shown
-    }
-    #[cfg(test)]
-    false
-}
-
 /// Sets player `pl`'s color and shade color from the player color table at `color_index`.
 pub(crate) fn set_player_color(pl: PlayerHandle, color_index: usize, sim_world: &mut ee_sim::World) {
     let c = database::data().player_color(color_index, 0);
@@ -311,9 +276,9 @@ pub(crate) fn set_player_color(pl: PlayerHandle, color_index: usize, sim_world: 
 }
 
 /// Writes `bytes` to the `FOpen` stream of a live `FSFileSpec*` (`fwrite`).
-pub(crate) fn fwrite_bytes(file: FileHandle, bytes: &[u8], sim_world: &mut ee_sim::World) {
+pub(crate) fn fwrite_bytes(file: FileHandle, bytes: &[u8], _: &mut ee_sim::World) {
     if !file.is_null() && !bytes.is_empty() {
-        exec_host(HostCmd::FwriteBytes(file, bytes), sim_world);
+        file.with(|f| f.spec_mut().write_stream(bytes));
     }
 }
 
@@ -437,10 +402,14 @@ pub(crate) fn entry_client_start_threads() {
 }
 
 /// Replaces `world.mMap`, deleting any previous map.
-pub(crate) fn world_set_map(owner: &crate::sim_world::WorldCell, w: P, map: P, sim_world: &mut ee_sim::World) {
+pub(crate) fn world_set_map(
+    owner: &crate::sim_world::WorldCell,
+    w: P,
+    map: Option<ee_sim::ids::MapHandle>,
+    sim_world: &mut ee_sim::World,
+) {
     let _ = w;
-    let old = sim_world.rts_record.mMap as P;
-    if old != 0 {
+    if let Some(old) = sim_world.rts_record.mMap {
         app_direct_ops::st_delete_map(owner, old, sim_world);
     }
     sim_world.rts_record.mMap = map;
@@ -778,12 +747,18 @@ pub(crate) fn delete_ui_manager(sim_world: &mut ee_sim::World) {
     }
 }
 
-/// Clears the scenario editor selection if active.
-pub(crate) fn ui_editor_clear_selection(sim_world: &mut ee_sim::World) {
+/// The scenario editor's selection cleared, before the world its units are in goes. The editor belongs to the UI
+/// thread: a thread that loads a world only lets go of the units, and the UI thread hides their panels.
+pub(crate) fn ui_editor_clear_selection(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
-    {
-        exec_host(HostCmd::UiEditorClearSelection, sim_world);
+    if ee_base::ts::on_pump_thread() {
+        crate::editor::editor_form_ffi::clear_selection(sim_world);
+    } else {
+        crate::editor::editor_form_host::release_selection(owner, sim_world);
+        crate::ui_runtime::ui_objects::UiSignal::EditorSelectionGone.post();
     }
+    #[cfg(test)]
+    let _ = (owner, sim_world);
 }
 
 /// Sets a player's civilization name from the text at `name` and marks it modified.

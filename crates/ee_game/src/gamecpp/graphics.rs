@@ -1,5 +1,5 @@
 //! The graphics thread object's own bodies (was EEGraphics.cpp): the frame's start and end under the world lock of
-//! the frame lock mode, the game's graphics messages and the screenshot's file. The object's
+//! the mode of the World's lock in a frame, the game's graphics messages and the screenshot's file. The object's
 //! members are the graphics thread's own value (rts graphics.rs `GraphicsWorker`); the engine's
 //! bodies are called directly; each other C++ call is a case of EEGraphics.cpp's `EEGraphicsOp`.
 //!
@@ -10,7 +10,7 @@
 use crate::rts::graphics::GraphicsWorker;
 
 use super::P;
-use crate::rts::render_objects::RenderPass;
+use crate::rts::render_objects::{RenderObject, RenderPass};
 use ee_render::gfx::game_scene::SceneChange;
 use ee_render::renderer::system::System;
 
@@ -23,18 +23,15 @@ fn engine_pass(system: &mut System, g: &mut GraphicsWorker, which: RenderPass) {
 }
 
 /// EEGraphics::FrameStarting: the frame's data copied under the world lock
-/// (the read lock and the UI's for modes 0 and 1, the write lock for 2 and 3; 1 and 3 keep it until FrameDone).
+/// (the read lock for modes 0 and 1, the write lock for 2 and 3; 1 and 3 keep it until FrameDone).
 #[cfg(not(test))]
 pub fn try_lock_frame(g: &GraphicsWorker) -> bool {
     let mode = g.lock_mode;
     if mode == 0 || mode == 1 {
-        // UI commands can own the writer while updating the frame. Never
-        // wait here with the other lock held. Return to the message pump.
-        let Some(frame) = crate::frame::FrameGuard::try_hold() else { return false };
+        // Whoever has the World may wait for the graphics thread. Never wait here: return to the message pump.
         if crate::sim_world::is_lock_ready() && !crate::sim_world::try_read_lock() {
             return false;
         }
-        std::mem::forget(frame); // released in FrameStarting or FrameDone
     } else {
         super::world_write_lock(true);
     }
@@ -53,13 +50,16 @@ pub fn ee_gamecpp_gfx_frame_starting(
     camera.set_scene_current(false);
     camera.set_lists_current(false);
     owner.inspect(std::panic::Location::caller(), |sim_world| {
-        super::ro_views::take_render_snapshot(system, &mut g.frame, sim_world)
+        super::ro_views::take_render_snapshot(system, &mut g.frame, sim_world);
+        // (a frame with a world in it is told of as its clocks go on)
+        if !g.mRenderObjects.contains(&(RenderObject::GroundShadows as u8)) {
+            crate::mods::presentation::menu_frame(sim_world);
+        }
     });
     engine_pass(system, g, RenderPass::FrameStarting);
     let mode = g.lock_mode;
     if mode == 0 {
         super::world_read_lock(false);
-        crate::frame::leave();
     } else if mode == 2 {
         super::world_write_lock(false);
     }
@@ -71,7 +71,6 @@ pub fn ee_gamecpp_gfx_frame_done(system: &mut System, g: &mut GraphicsWorker) {
     let mode = g.lock_mode;
     if mode == 1 {
         super::world_read_lock(false);
-        crate::frame::leave();
     } else if mode == 3 {
         super::world_write_lock(false);
     }
@@ -144,7 +143,6 @@ pub fn ee_gamecpp_gfx_handle_message(
                 post_again(message, p1);
             }
         }
-        0x50b => crate::frame::request_redraw(),
         RESET_SCENE => g.scene_changes.push(SceneChange::Reset),
         MESSAGE_SCREENSHOT | MESSAGE_SCREENSHOT_WITHOUT_INTERFACE => {
             let interface = message == MESSAGE_SCREENSHOT;

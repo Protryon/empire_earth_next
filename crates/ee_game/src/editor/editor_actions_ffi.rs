@@ -32,8 +32,9 @@ impl Host<'_> {
     }
 }
 
-fn map(world: &World) -> usize {
-    world.rts_record.mMap
+/// The map a session edits.
+fn map(world: &World) -> ee_sim::ids::MapHandle {
+    world.rts_record.mMap.expect("installed map")
 }
 
 /// Remove a unit as the bulldozer and the deletion do: a resource emptied first, killed, taken from its player.
@@ -57,7 +58,7 @@ fn kill(owner: &WorldCell, unit: Option<UnitHandle>, world: &mut World) {
 
 impl SeaHost for Host<'_> {
     fn has_tile(&self, [x, y]: [i32; 2], world: &World) -> bool {
-        crate::gamecpp::map::map_tile(map(world), x as i64, y as i64, world) != 0
+        crate::gamecpp::map::map_tile(world.rts_record.mMap, x as i64, y as i64, world).is_some()
     }
     fn point_height(&self, [x, y]: [i32; 2], world: &World) -> Option<f32> {
         let (x, y) = (x as u32, y as u32);
@@ -94,9 +95,19 @@ impl SeaHost for Host<'_> {
     }
     fn paint(&mut self, r: SeaRect, t: i32, x: i32, world: &mut World) {
         let area = [r.left, r.right, r.top, r.bottom];
-        crate::gamecpp::map_more::paint_rect(self.owner(), map(world), area, t, x, world);
+        let mut left_out = std::collections::BTreeSet::new();
+        if crate::mods::editor::asks_paint_tile(world) {
+            let tiles = (r.bottom..=r.top).rev().flat_map(|y| (r.left..=r.right).map(move |x| [x, y]));
+            let refused =
+                |tile: &[i32; 2]| self.has_tile(*tile, world) && !crate::mods::editor::paints_tile(world, *tile);
+            left_out.extend(tiles.filter(refused));
+        }
+        crate::gamecpp::map_more::paint_rect(self.owner(), map(world), area, t, x, &left_out, world);
     }
     fn plant(&mut self, class: ClassId, tile: [i32; 2], world: &mut World) {
+        if crate::mods::editor::asks_paint_tile(world) && !crate::mods::editor::paints_tile(world, tile) {
+            return;
+        }
         let player = player_in(world, 0);
         if ee_sim::units::uu_ffi::can_build_at(self.owner(), player, class.raw().into(), tile, false, world) {
             let player = crate::gamecpp::player_id(player, world) as i32;
@@ -127,7 +138,7 @@ impl SeaHost for Host<'_> {
     }
     fn tile_units(&mut self, x: i32, y: i32, world: &mut World) -> Vec<(UnitId, bool)> {
         let tile = world
-            .map_by_handle(crate::gamecpp::map::map_in(world) as u64)
+            .map_by_handle(crate::gamecpp::map::map_in(world))
             .and_then(|map| map.tile(x.into(), y.into()))
             .map(|tile| tile.unit_snapshot())
             .unwrap_or_default();
@@ -163,8 +174,8 @@ impl PaintRef {
 pub(crate) struct Selection<'a>(pub &'a WorldCell);
 
 impl SelectionHost for Selection<'_> {
-    fn selected_count(&self) -> usize {
-        editor_form_ffi::selected_unit_count() as usize
+    fn selected_count(&self, world: &World) -> usize {
+        world.editor.selected.len()
     }
     fn selected(&self, index: usize, world: &World) -> Option<UnitId> {
         world.units().id_of_handle(editor_form_ffi::selected_unit(index as u32, world)?.raw_u64())

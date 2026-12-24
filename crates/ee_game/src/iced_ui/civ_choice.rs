@@ -4,6 +4,7 @@
 //! `civilization::civ_choice`, whose model (`CivChoiceForm`) the screen draws: the form is model-backed (no toolkit
 //! form 35).
 
+use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, KeyShortcuts, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::keyboard::key::Named;
 use iced_core::{Border, Color, Length, Size};
@@ -13,22 +14,17 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::civilization::civ_choice::CivChoiceEvent;
-use crate::civilization::civ_list::{self, TOKEN_CATEGORY, TOKEN_NAME, TOKEN_UPGRADE, TOKEN_VALUE};
-use crate::civilization::civ_whole::IDS_SPECIAL_POWERS;
+use crate::civilization::civ_list::{CivilizationLine, UpgradeLine};
+use ee_base::string_ids::IDS_SPECIAL_POWERS;
 
 /// Form ID (`dbuiforms.csv`, `predefined_civ_form`).
 pub const FORM_CIV_CHOICE: u32 = 35;
-/// Toolkit control indices (`dbuicontrols.csv`, form 35).
+/// The controls' indices: keys of `dbuicontrols.csv` (form 35), which has their places and fonts.
 pub const CTL_CANCEL: u32 = 0;
 pub const CTL_OK: u32 = 1;
 pub const CTL_CIV_LIST: u32 = 3;
 pub const CTL_STATS_LIST: u32 = 4;
 pub const CTL_LOADING_LABEL: u32 = 5;
-
-/// String IDs (`dbuicontrols.csv`).
-const IDS_CANCEL: u32 = 6023;
-const IDS_OK: u32 = 7021;
-const IDS_TITLE: u32 = 31841;
 
 /// Fractional rectangles from `dbuicontrols.csv`.
 pub(crate) const RECT_BTN_CANCEL: [f32; 4] = [0.46307886, 0.73288816, 0.8135169, 0.7679466];
@@ -58,10 +54,10 @@ const LIST_HOVER_BG: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.45);
 /// Leading indent for upgrade/civ rows (`civ_list::INDENT`, 7 spaces).
 const ROW_INDENT: &str = "       ";
 
-/// One parsed row of an `EECBUIListBox` on form 35 (civilizations list or stats/upgrades list).
+/// One row of an `EECBUIListBox` on form 35 (civilizations list or stats/upgrades list).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ListRow {
-    /// Category / era header line (`<category>/0/Category` or `<category>/<cost>/Category`).
+    /// Category / era heading.
     Header { text: String, bold: bool },
     /// Indented item line (civilization name or upgrade/power bonus).
     Item { line: usize, text: String },
@@ -70,44 +66,52 @@ pub enum ListRow {
 /// Read-only host surface for building a [`Snapshot`] of form 35 on the UI thread (testable with a mock host).
 pub trait CivChoiceUiHost {
     fn string(&mut self, id: u32) -> String;
-    /// Returns `(raw_lines, selected_index)` from `predefined_list_box` (control index 3).
-    fn civ_list(&mut self) -> (Vec<Vec<u8>>, Option<usize>);
-    /// Returns raw lines from `predefined_civ_stats_list_box` (control index 4).
-    fn stats_list(&mut self) -> Vec<Vec<u8>>;
+    /// The lines and the selected one of `predefined_list_box` (control index 3).
+    fn civ_list(&mut self) -> (Vec<CivilizationLine>, Option<usize>);
+    /// The lines of `predefined_civ_stats_list_box` (control index 4).
+    fn stats_list(&mut self) -> Vec<UpgradeLine>;
     /// Returns whether `level` (`upgrade_id & 0xffff`) is a Special Power (`EE_SCREENS_CBW_IS_POWER_LEVEL`).
     fn is_power_level(&mut self, level: u32) -> bool;
     fn is_visible(&mut self, control: u32) -> bool;
     fn label_text(&mut self, control: u32) -> String;
 }
 
-/// Parses raw `'/'`-separated `EECBUIListBox` lines into display rows as the toolkit's `EECBUIListBox::DrawTextA`
-/// drew them.
-pub fn parse_list_rows(host: &mut impl CivChoiceUiHost, raw_lines: &[Vec<u8>], special_powers: &str) -> Vec<ListRow> {
-    let mut rows = Vec::with_capacity(raw_lines.len());
-    for (idx, line) in raw_lines.iter().enumerate() {
-        if civ_list::is_upgrade_line(line) {
-            let name =
-                civ_list::token(line, TOKEN_NAME).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-            let mut value = civ_list::token(line, TOKEN_VALUE)
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-                .unwrap_or_default();
-            if !value.is_empty() {
-                value.push(' ');
-            }
-            if let Some(u) = civ_list::number(line, TOKEN_UPGRADE) {
-                if host.is_power_level(u & 0xffff) {
-                    value.clear();
-                }
-            }
-            let text = format!("{ROW_INDENT}{value}{name}");
-            rows.push(ListRow::Item { line: idx, text });
-        } else if let Some(cat_bytes) = civ_list::token(line, TOKEN_CATEGORY) {
-            let text = String::from_utf8_lossy(&cat_bytes).into_owned();
-            let bold = !special_powers.is_empty() && text == special_powers;
-            rows.push(ListRow::Header { text, bold });
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// The civilizations as the toolkit's `EECBUIListBox::DrawTextA` drew them: two spaces stand for the value that an
+/// upgrade's line has.
+fn civilization_rows(lines: &[CivilizationLine], special_powers: &str) -> Vec<ListRow> {
+    let row = |(line, entry): (usize, &CivilizationLine)| match entry {
+        CivilizationLine::Era(name) => heading(name, special_powers),
+        CivilizationLine::Civilization(name) => ListRow::Item { line, text: format!("{ROW_INDENT}  {}", text(name)) },
+    };
+    lines.iter().enumerate().map(row).collect()
+}
+
+/// A civilization's upgrades as that list drew them, a special power without its value.
+fn upgrade_rows(host: &mut impl CivChoiceUiHost, lines: &[UpgradeLine], special_powers: &str) -> Vec<ListRow> {
+    let mut row = |(line, entry): (usize, &UpgradeLine)| match entry {
+        UpgradeLine::Category { name, .. } => heading(name, special_powers),
+        UpgradeLine::Upgrade(entry) => {
+            let (name, value) = (text(&entry.name), text(&entry.value));
+            let is_power = host.is_power_level(entry.upgrade & 0xffff);
+            let text = if is_power || value.is_empty() {
+                format!("{ROW_INDENT}{name}")
+            } else {
+                format!("{ROW_INDENT}{value} {name}")
+            };
+            ListRow::Item { line, text }
         }
-    }
-    rows
+    };
+    lines.iter().enumerate().map(&mut row).collect()
+}
+
+fn heading(name: &[u8], special_powers: &str) -> ListRow {
+    let text = text(name);
+    let bold = !special_powers.is_empty() && text == special_powers;
+    ListRow::Header { text, bold }
 }
 
 /// Messages produced by the Civilization Choice widgets.
@@ -146,10 +150,10 @@ pub struct Snapshot {
 impl Snapshot {
     /// Reads localized labels, civilization entries, and stats list from `host`.
     pub fn read(host: &mut impl CivChoiceUiHost) -> Snapshot {
-        let title = host.string(IDS_TITLE);
-        let ok_label = host.string(IDS_OK);
-        let cancel_label = host.string(IDS_CANCEL);
-        let special = host.string(IDS_SPECIAL_POWERS as u32);
+        let title = host.string(string_ids::IDS_CHOOSE_CIVILIZATION);
+        let ok_label = host.string(string_ids::IDS_MENU_OK);
+        let cancel_label = host.string(string_ids::IDS_ACTION_BUTTON_HELP_CANCEL);
+        let special = host.string(IDS_SPECIAL_POWERS);
         let show_cancel = host.is_visible(CTL_CANCEL);
         let loading_text = if host.is_visible(CTL_LOADING_LABEL) {
             let t = host.label_text(CTL_LOADING_LABEL);
@@ -161,12 +165,12 @@ impl Snapshot {
         } else {
             None
         };
-        let (raw_civs, selected) = host.civ_list();
-        let civs = parse_list_rows(host, &raw_civs, &special);
+        let (civs, selected) = host.civ_list();
+        let civs = civilization_rows(&civs, &special);
         let selected =
             selected.filter(|&sel| civs.iter().any(|r| matches!(r, ListRow::Item { line, .. } if *line == sel)));
-        let raw_stats = host.stats_list();
-        let stats = parse_list_rows(host, &raw_stats, &special);
+        let stats = host.stats_list();
+        let stats = upgrade_rows(host, &stats, &special);
 
         Snapshot { title, ok_label, cancel_label, show_cancel, loading_text, civs, selected, stats }
     }

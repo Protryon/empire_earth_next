@@ -380,6 +380,9 @@ impl Message<'_> {
     ) -> Result<Option<Work>, ()> {
         let slot = self.slot;
         let record = Record::new(self.kind, &mut self.fields);
+        if !super::is_for_its_sender(world, slot, &record) {
+            return Ok(None);
+        }
         match accepted_edit(slot, &record, self.list, || false) {
             Some(AcceptedEdit::Speed(speed)) => speed.apply_in(world, rules.ticks_per_second),
             Some(AcceptedEdit::Replant(order)) => return Ok(order.into_pass().advance(world).map(Work::Unit)),
@@ -438,6 +441,9 @@ impl Message<'_> {
                     return Ok(super::UnitPass::Members(pass).advance(world).and_then(Work::unit));
                 }
                 if let Some(order) = decode_order(&record, self.kind) {
+                    if !order.is_near() {
+                        return Ok(None);
+                    }
                     return Ok(order
                         .route(&record)
                         .resolve(world, slot)

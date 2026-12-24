@@ -23,7 +23,11 @@ impl ActionHost for Host {
 
     fn run(&mut self, action: Action, session: &SharedWorld, sim_world: &mut ee_sim::World) {
         game::with_fields(action, |r| {
-            crate::commands::game_actions_ffi::run(self.0.expect("action session"), r, session, sim_world)
+            let told = crate::mods::editor::action_begins(r, sim_world);
+            crate::commands::game_actions_ffi::run(self.0.expect("action session"), r, session, sim_world);
+            if let Some(kind) = told {
+                crate::mods::editor::action_ends(kind, sim_world);
+            }
         })
         .expect("running an unavailable game action");
     }
@@ -77,7 +81,7 @@ pub(crate) fn post_minimap(action: MinimapAction) {
     ACTIONS.post_minimap(action);
 }
 
-/// `EEUserInterface::ProcessActions`: runs the queued actions under the UI copy lock and the world's write lock.
+/// `EEUserInterface::ProcessActions`: runs the queued actions under the world's write lock.
 pub(crate) fn process(
     owner: &'static crate::sim_world::WorldCell,
     session: &SharedWorld,

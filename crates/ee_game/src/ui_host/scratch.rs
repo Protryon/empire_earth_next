@@ -20,20 +20,6 @@ impl WideSlot {
     pub(crate) const COUNT: usize = Self::kScratchShimMessage as usize + 1;
 }
 
-#[cfg(not(test))]
-#[allow(non_camel_case_types, clippy::enum_variant_names)]
-#[derive(Clone, Copy)]
-pub(crate) enum SpecSlot {
-    kScratchCampaignEditorDirectory,
-    kScratchTextDirectory,
-    kScratchCEMDelete,
-    kScratchScenario,
-}
-#[cfg(not(test))]
-impl SpecSlot {
-    pub(crate) const COUNT: usize = Self::kScratchScenario as usize + 1;
-}
-
 #[cfg(test)]
 mod tests {
     use super::WideSlot::*;

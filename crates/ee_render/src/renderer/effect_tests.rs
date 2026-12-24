@@ -5,12 +5,13 @@
 use super::capture;
 use super::effect_pass::EffectPass;
 use super::effects::*;
-use super::models::{AddressMode, Blend, Compare, Depth, Lighting, ModelState, StageOp};
+use super::models::{AddressMode, Blend, Depth, Lighting, ModelState, StageOp};
 use super::sky_tests::{clear_depth, pixel};
 use super::targets::FrameTargets;
 use super::terrain::Fog;
 use super::test_gpu;
 use super::textures::TextureLibrary;
+use crate::gestate::{CompareFunction, CullMode};
 
 const IDENTITY: [[f32; 4]; 4] =
     [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
@@ -30,9 +31,9 @@ fn effect_state(blend: Blend, fog: Option<Fog>, alpha_ref: f32) -> ModelState {
         vertex_color: true,
         fog,
         blend,
-        depth: Depth { test: Some(Compare::LessEqual), write: false, range: (0.0, 1.0) },
-        alpha_test: Some((Compare::Greater, alpha_ref)),
-        culling: 0,
+        depth: Depth { test: Some(CompareFunction::LessEqual), write: false, range: (0.0, 1.0) },
+        alpha_test: Some((CompareFunction::Greater, alpha_ref)),
+        culling: CullMode::None,
         color_key: false,
         specular: false,
     }
@@ -211,7 +212,7 @@ fn batch_uniform_words_packs_ambient_fog_and_alpha_test() {
     assert_eq!(f32::from_bits(words[40]), 10.0); // fog start
     assert_eq!(f32::from_bits(words[41]), 30.0); // fog end
     assert_eq!(f32::from_bits(words[42]), 1.0); // fog on
-    assert_eq!(words[49], Compare::Greater.code());
+    assert_eq!(words[49], CompareFunction::Greater.shader_code());
     assert_eq!(f32::from_bits(words[50]), 64.0);
     // color_mode = Modulate (0), alpha_mode = Diffuse (1 << 2 = 4), textured = 0
     assert_eq!(words[51], 4);

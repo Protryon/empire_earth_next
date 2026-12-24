@@ -93,8 +93,9 @@ impl<T: Numbered> ButtonHost for T {
     fn node_kind(&mut self, _: &World) -> i32 {
         self.o(NODE_KIND) as i32
     }
-    fn node_class(&mut self, _: &World) -> i64 {
-        self.o(NODE_CLASS)
+    fn node_class(&mut self, _: &World) -> Option<ClassId> {
+        // the recording has 0 or -1 for none
+        u16::try_from(self.o(NODE_CLASS)).ok().filter(|&class| class > 0).map(ClassId::new)
     }
     fn node_makes_unit(&mut self, _: &World) -> bool {
         self.o(34) != 0
@@ -114,23 +115,23 @@ impl<T: Numbered> ButtonHost for T {
     fn calamity_cost(&mut self, calamity: u32, _: &World) -> i32 {
         self.a(55, calamity.into()) as i32
     }
-    fn class_present(&mut self, class: i64, _: &World) -> bool {
-        self.a(CLASS_PRESENT, class) != 0
+    fn class_present(&mut self, class: ClassId, _: &World) -> bool {
+        self.a(CLASS_PRESENT, class.raw().into()) != 0
     }
-    fn class_is_land_building(&mut self, class: i64, _: &World) -> bool {
-        self.a(CLASS_LAND_BUILDING, class) != 0
+    fn class_is_land_building(&mut self, class: ClassId, _: &World) -> bool {
+        self.a(CLASS_LAND_BUILDING, class.raw().into()) != 0
     }
-    fn class_is_gate(&mut self, class: i64, _: &World) -> bool {
-        self.a(33, class) != 0
+    fn class_is_gate(&mut self, class: ClassId, _: &World) -> bool {
+        self.a(33, class.raw().into()) != 0
     }
-    fn class_upgrade_named(&mut self, class: i64, _: &World) -> bool {
-        self.a(73, class) != 0
+    fn class_upgrade_named(&mut self, class: ClassId, _: &World) -> bool {
+        self.a(73, class.raw().into()) != 0
     }
-    fn class_population(&mut self, class: i64, _: &World) -> i32 {
-        self.a(74, class) as i32
+    fn class_population(&mut self, class: ClassId, _: &World) -> i32 {
+        self.a(74, class.raw().into()) as i32
     }
-    fn class_name_id(&mut self, class: i64, _: &World) -> i64 {
-        self.a(75, class)
+    fn class_name_id(&mut self, class: ClassId, _: &World) -> i64 {
+        self.a(75, class.raw().into())
     }
     fn group_count(&mut self, _: &World) -> Option<u32> {
         let count = self.o(5);
@@ -221,7 +222,7 @@ impl<T: Numbered> ButtonHost for T {
             HelpText::String(id) => (1, id),
             HelpText::ObjectHotKey => (2, 0),
             HelpText::NodeHotKey => (3, 0),
-            HelpText::UpgradeName(class) => (4, class),
+            HelpText::UpgradeName(class) => (4, class.raw().into()),
             HelpText::Cost => (5, 0),
         };
         let argument = RECORDED_RESOURCES

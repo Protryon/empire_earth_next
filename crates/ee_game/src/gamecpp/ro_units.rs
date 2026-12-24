@@ -120,10 +120,10 @@ pub fn ee_gamecpp_ru_draw(
         objects0: &[],
         objects1: &[],
         selected_objects: &[],
-        selected_unit: 0,
-        selected_object: 0,
+        selected_unit: None,
+        selected_object: None,
         ghosts: &[],
-        debug_unit: 0,
+        debug_unit: None,
         debug_text: &[],
         draw_effects: &ru_units_effects,
         models: super::ro_models::held::scene_models,
@@ -162,7 +162,7 @@ mod tests {
         // an unfilled frame has none of its pools' entries used
         let mut lists = super::super::ro_lists::FrameLists::default();
         let f = lists.view(None);
-        let lens = (f.units.len(), f.shadows.len(), f.ghosts.len(), f.lines.len(), f.picked_ids.len());
-        assert_eq!(lens, (0, 0, 0, 0, 0));
+        let lens = (f.units.len(), f.objects.len(), f.ghosts.len(), f.lines.len());
+        assert_eq!(lens, (0, 0, 0, 0));
     }
 }

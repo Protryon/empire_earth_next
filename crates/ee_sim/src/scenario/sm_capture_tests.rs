@@ -776,7 +776,7 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
         (handle, manager, pending)
     });
     let mut header = Box::<crate::world::view_tests::FakeWorld>::default();
-    header.rts.mPlayers[2] = handle.raw();
+    header.rts.mPlayers[2] = Some(handle);
     let mut table =
         Table { manager: manager.to_raw(), seed: 91, header: Some(header.publish_installed()), ..Default::default() };
     crate::scenario::world_views::fixture_scene(None)
@@ -793,7 +793,7 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
     ));
     drop(table);
     write_world(|world| {
-        world.take_player_by_addr(handle.raw());
+        world.take_player_by_addr(handle);
         world.scenario_mut().remove_manager(manager);
         world.scenario_mut().remove_element(pending);
     });

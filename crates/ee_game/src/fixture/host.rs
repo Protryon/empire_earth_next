@@ -223,12 +223,6 @@ pub(super) fn world_ready() -> bool {
     CONFIGURED.load(Ordering::Acquire) && crate::sim_world::is_lock_ready()
 }
 
-/// The UI's copy lock taken for the closure's time.
-pub fn with_ui_lock<T>(f: impl FnOnce() -> T) -> T {
-    let _frame = crate::frame::FrameGuard::hold();
-    f()
-}
-
 pub const EE_FIXTURE_STATE_PHYSICS: i64 = 1;
 pub const EE_FIXTURE_STATE_MAP: i64 = 2;
 pub const EE_FIXTURE_STATE_LOCK: i64 = 4;
@@ -247,7 +241,7 @@ pub fn state(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim
         let (map, lock_ready) = crate::sim_driver::sim_host::world_map_and_lock(sim_world);
         let keyboard = crate::input::input_direct::ui_has_keyboard();
         bit(fixture_owner.try_physics().is_some(), EE_FIXTURE_STATE_PHYSICS)
-            | bit(map != 0, EE_FIXTURE_STATE_MAP)
+            | bit(map.is_some(), EE_FIXTURE_STATE_MAP)
             | bit(lock_ready, EE_FIXTURE_STATE_LOCK)
             | bit(crate::rts::mouse::present(), EE_FIXTURE_STATE_MOUSE)
             | bit(keyboard, EE_FIXTURE_STATE_KEYBOARD)
@@ -305,7 +299,7 @@ pub fn mouse_set(
 }
 
 pub fn ui_update() {
-    crate::ui_runtime::world_stack::request_input_update();
+    crate::ui_runtime::ui_objects::request_input_update();
 }
 
 pub fn sleep_ms(ms: u64) {

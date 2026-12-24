@@ -2,11 +2,12 @@
 //! the channels, priority, instance count), the channel table, the paused queue, the one-shot sounds and the random
 //! start offsets of looping sounds.
 //!
-//! An instance node (`SESMInstanceNode`, pooled and reference counted, held by units, unit classes and effects) and a
+//! An instance node (`SESMInstanceNode`, pooled and reference counted, held by calamities, effects and the ambient sounds) and a
 //! sample (the mixer's) are handles here, read and written through [`Host`], and the nodes' reference counts change
 //! only through it. `managerobj.rs` holds the manager's lock around every call; nothing in [`Host`] reaches the manager.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
 
 use ee_base::random::{float_to_long, URandom};
 
@@ -70,17 +71,28 @@ pub fn result_code(r: Result<(), SoundError>) -> i32 {
     r.map_or_else(SoundError::code, |()| OK)
 }
 
-/// An `SESMInstanceNode` handle (non-zero).
+/// An `SESMInstanceNode`: a slot of the engine's node pool, counted from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Node(pub usize);
+pub struct Node(NonZeroUsize);
 
 impl Node {
-    /// The node a game record holds as a raw value (0: none).
-    pub const fn from_raw(raw: usize) -> Option<Node> {
-        match raw {
-            0 => None,
-            raw => Some(Node(raw)),
-        }
+    /// The node a record outside the sound engine names by its number.
+    pub const fn new(number: NonZeroUsize) -> Node {
+        Node(number)
+    }
+
+    /// Its number, for a record that cannot name the type.
+    pub const fn number(self) -> NonZeroUsize {
+        self.0
+    }
+
+    /// The node in the pool's slot `index`.
+    pub(crate) fn at(index: usize) -> Node {
+        Node(NonZeroUsize::MIN.saturating_add(index))
+    }
+
+    pub(crate) fn index(self) -> usize {
+        self.0.get() - 1
     }
 }
 
@@ -118,6 +130,11 @@ impl InstanceId {
             u32::MAX => None,
             raw => Some(InstanceId(raw)),
         }
+    }
+
+    /// The one after it: 0 again where the number would read as none.
+    fn next(self) -> Self {
+        InstanceId(if self.0 == u32::MAX - 1 { 0 } else { self.0 + 1 })
     }
 
     pub const fn raw(self) -> u32 {
@@ -268,9 +285,23 @@ pub struct SoundManager {
     pub paused_instances: BTreeMap<InstanceId, Node>,
     pub category_count: u32,
     pub available_channels: u32,
-    pub next_instance_id: u32,
+    pub next_instance_id: InstanceId,
     /// What became of the plays since the last [`SoundManager::take_stats`] (`EE_SOUND_STATS`).
     pub stats: PlayStats,
+    /// What became of each sample's plays, by its number, since the manager was made.
+    pub counts: Vec<PlayCounts>,
+}
+
+/// What became of one sample's plays. A silent one is not asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayCounts {
+    pub asked: u32,
+    pub played: u32,
+    /// Played in the place of another of the sample, or of its category, at their limit.
+    pub replaced: u32,
+    /// Looping, and waiting for a channel.
+    pub paused: u32,
+    pub dropped: u32,
 }
 
 /// The outcomes of [`SoundManager::play`].
@@ -310,8 +341,9 @@ impl SoundManager {
             paused_instances: BTreeMap::new(),
             category_count,
             available_channels,
-            next_instance_id: 0,
+            next_instance_id: InstanceId(0),
             stats: PlayStats::default(),
+            counts: Vec::new(),
         };
         for i in 0..category_count {
             m.set_category_percentage(CategoryId(i), 1.0);
@@ -556,10 +588,8 @@ impl SoundManager {
 
     /// The next instance's id.
     fn take_instance_id(&mut self) -> InstanceId {
-        // (starts again at 0 where the number would read as none)
-        let id = InstanceId::from_raw(self.next_instance_id).unwrap_or(InstanceId(0));
-        self.next_instance_id = id.0 + 1;
-        id
+        let next = self.next_instance_id.next();
+        std::mem::replace(&mut self.next_instance_id, next)
     }
 
     /// `AddNewSampleToPausedQueue`: pauses a free instance of the sample as looping or, without one, queues a new
@@ -734,7 +764,7 @@ impl SoundManager {
         if self.instances(sample_id).is_none() || (volume == 0.0 && !looping) {
             return None;
         }
-        let mut node = None;
+        let (mut node, mut replaces) = (None, false);
         if self.number_of_instances(h, sample_id) >= self.max_instances(sample_id)
             || self.number_of_category_instances(h, sample_id) >= self.max_category_instances(h, sample_id)
         {
@@ -763,14 +793,36 @@ impl SoundManager {
             };
             if let Some(channel) = channel {
                 node = self.really_play_it(h, channel, sample_id, volume, pan, pitch, looping);
+                replaces = true;
             }
         }
+        let place = sample_id.index();
+        if self.counts.len() <= place {
+            self.counts.resize(place + 1, PlayCounts::default());
+        }
+        let counts = &mut self.counts[place];
+        counts.asked += 1;
         match node {
-            Some(n) if h.node(n).place == Place::Paused => self.stats.queued += 1,
-            Some(_) => self.stats.started += 1,
-            None => self.stats.dropped += 1,
+            Some(n) if h.node(n).place == Place::Paused => {
+                self.stats.queued += 1;
+                counts.paused += 1;
+            }
+            Some(_) => {
+                self.stats.started += 1;
+                *(if replaces { &mut counts.replaced } else { &mut counts.played }) += 1;
+            }
+            None => {
+                self.stats.dropped += 1;
+                counts.dropped += 1;
+            }
         }
         node
+    }
+
+    /// Each sample that was asked for with its counts.
+    pub fn play_counts(&self) -> impl Iterator<Item = (SampleId, PlayCounts)> + '_ {
+        let asked = self.counts.iter().enumerate().filter(|(_, counts)| counts.asked > 0);
+        asked.map(|(place, counts)| (SampleId(place as u32), *counts))
     }
 
     /// The play outcomes since the last call, and a fresh count.
@@ -1381,6 +1433,8 @@ mod tests {
         // a silent one-shot is not played at all
         assert!(m.play(&mut h, s, 0.0, 0.0, 1.0, false).is_none());
         assert!(m.play(&mut h, SampleId(9), 1.0, 0.0, 1.0, false).is_none());
+        let counts = PlayCounts { asked: 3, played: 2, replaced: 1, paused: 0, dropped: 0 };
+        assert_eq!(m.play_counts().collect::<Vec<_>>(), [(s, counts)]);
     }
 
     #[test]
@@ -1395,6 +1449,8 @@ mod tests {
         assert!(h.node(b).sample.is_some());
         assert_eq!(m.paused, vec![b]);
         assert_eq!(m.paused_instances.get(&h.node(b).instance_id.unwrap()), Some(&b));
+        let counts = PlayCounts { asked: 1, paused: 1, ..Default::default() };
+        assert!(m.play_counts().any(|of| of == (t, counts)));
         // the one-shot ends: the scavenger frees its channel and starts the looping sound there
         h.set_state(h.channel_of(h.node(a).sample.unwrap()).unwrap(), ChannelState::Idle);
         m.scavenge(&mut h, false);
@@ -1448,7 +1504,7 @@ mod tests {
         assert_eq!(SampleId::from_raw(0).map(SampleId::raw), Some(0));
         assert_eq!(InstanceId::from_raw(7).map(InstanceId::raw), Some(7));
         let mut m = SoundManager::new(1, 1);
-        m.next_instance_id = u32::MAX - 1;
+        m.next_instance_id = InstanceId(u32::MAX - 1);
         let ids: Vec<u32> = (0..3).map(|_| m.take_instance_id().raw()).collect();
         assert_eq!(ids, [u32::MAX - 1, 0, 1], "never the engine's none");
     }

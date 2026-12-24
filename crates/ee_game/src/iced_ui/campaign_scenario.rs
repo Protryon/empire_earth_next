@@ -3,6 +3,7 @@
 //! combo box, optional campaign progress line, and gold Start Game / Back buttons. All interactions dispatch
 //! through `menu::scenario_screens`.
 
+use ee_base::string_ids;
 use ee_iced::{ButtonSkin, ComboSkin, Element, ProbeWrap, SkinnedButton, SkinnedCombo, UiRenderer};
 use iced_core::{Border, Color, Length, Rectangle, Size};
 use iced_widget::{button, column, container, image, scrollable, Space, Stack};
@@ -32,16 +33,9 @@ pub(crate) fn control_event(control: u32) -> Option<CampaignEvent> {
     }
 }
 
-/// String IDs (`dbuicontrols.csv` & `menu::scenario_screens`).
-const IDS_TITLE_FALLBACK: u32 = 7056;
-const IDS_SELECT_SCENARIO: u32 = 7090;
-const IDS_SCENARIO_INTRO: u32 = 7098;
-const IDS_DIFFICULTY: u32 = 30279;
-const IDS_DIFFICULTIES: [u32; 3] = [30269, 30248, 30270];
-const IDS_START: u32 = 7079;
-const IDS_BACK: u32 = 7063;
-const IDS_NO_DESCRIPTION: u32 = 7124;
-const IDS_CAMPAIGN_COMPLETED: u32 = 31806;
+/// The three difficulties' names.
+const IDS_DIFFICULTIES: [u32; 3] =
+    [string_ids::IDS_LOBBY_EASY, string_ids::IDS_LOBBY_MEDIUM, string_ids::IDS_LOBBY_HARD];
 
 /// Fractional rectangles from `dbuicontrols.csv`.
 const RECT_TITLE: [f32; 4] = [0.21309873, 0.02607562, 0.78299123, 0.0821382];
@@ -125,13 +119,13 @@ impl Snapshot {
     /// Read game state and localized labels outside the navigation lock.
     pub(crate) fn read(host: &mut impl CampaignView, sim_world: &mut ee_sim::World) -> Snapshot {
         let mut string = |id: u32| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
-        let title = string(IDS_TITLE_FALLBACK);
-        let select_label = string(IDS_SELECT_SCENARIO);
-        let intro_label = string(IDS_SCENARIO_INTRO);
-        let difficulty_label = string(IDS_DIFFICULTY);
-        let start_label = string(IDS_START);
-        let back_label = string(IDS_BACK);
-        let no_description = string(IDS_NO_DESCRIPTION);
+        let title = string(string_ids::IDS_MENU_PLAY_CAMPAIGN);
+        let select_label = string(string_ids::IDS_SCENARIOS_IN_CAMPAIGN);
+        let intro_label = string(string_ids::IDS_CAMPAIGN_INFORMATION);
+        let difficulty_label = string(string_ids::IDS_LOBBY_DIFFICULTY_LEVEL);
+        let start_label = string(string_ids::IDS_MENU_START);
+        let back_label = string(string_ids::IDS_BACK);
+        let no_description = string(string_ids::IDS_NO_DESCRIPTION_PROVIDED);
         let difficulties: Vec<String> = IDS_DIFFICULTIES.iter().map(|&id| string(id)).collect();
         drop(string);
 
@@ -147,7 +141,7 @@ impl Snapshot {
             if done == 0 || total == 0 {
                 String::new()
             } else if done >= total {
-                String::from_utf8_lossy(&host.string(IDS_CAMPAIGN_COMPLETED, sim_world)).into_owned()
+                String::from_utf8_lossy(&host.string(string_ids::IDS_CAMPAIGN_COMPLETED, sim_world)).into_owned()
             } else {
                 String::from_utf8_lossy(&host.progress(done, total)).into_owned()
             }

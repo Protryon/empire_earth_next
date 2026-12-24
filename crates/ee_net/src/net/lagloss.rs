@@ -25,7 +25,7 @@ use parking_lot::ReentrantMutex;
 
 const LOSS_SCALE: f32 = 99.0;
 
-pub struct LagLoss<H: QHost> {
+pub struct LagLoss<H: LagHost> {
     pub host: H,
     lock: ReentrantMutex<()>,
     /// (release time, message), sorted by time
@@ -46,7 +46,7 @@ pub struct LagLoss<H: QHost> {
     flush_on_disable: AtomicBool,
 }
 
-impl<H: QHost> LagLoss<H> {
+impl<H: LagHost> LagLoss<H> {
     /// The constructor: lag and loss off, the series seeded with the clock (as stored: a 0 stays 0).
     pub fn new(host: H) -> Self {
         let seed = host.time();
@@ -131,7 +131,7 @@ impl<H: QHost> LagLoss<H> {
         self.new_event(&self.thread_finished);
         let (me, lost) = (Arc::clone(self), Arc::clone(self));
         let lost = move || [&lost.thread_started, &lost.thread_finished].into_iter().for_each(|e| e.set(&lost.host));
-        self.thread.put(self.host.thread_new(THREAD_LAG, thread_body(move || me.lag_thread(), lost)));
+        self.thread.put(self.host.thread_new(THREAD_LAG, "CommLagLoss", thread_body(move || me.lag_thread(), lost)));
         self.thread_started.wait(&self.host, WAIT_INFINITE);
         self.thread.with(|t| self.host.thread_name(t, "CommLagLoss"));
     }
@@ -162,7 +162,7 @@ impl<H: QHost> LagLoss<H> {
         // `process` never queues a NULL message (the original's destructor would have dereferenced it)
         if m != 0 {
             self.host.msg_reference(m);
-            self.host.deliver(Delivery::Received, m);
+            self.host.received(m);
             self.host.msg_dereference(m);
         }
         true
@@ -237,7 +237,7 @@ impl<H: QHost> LagLoss<H> {
             }
             self.queue_changed.set(&self.host);
         } else {
-            self.host.deliver(Delivery::Received, m);
+            self.host.received(m);
         }
     }
 

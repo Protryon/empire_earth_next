@@ -28,6 +28,7 @@ use crate::world::{ClassView, UnitView};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_base::math::um::{floor, um_arctan2};
+use ee_data::unit_roles::Role;
 
 /// The unit types, categories, families, movement bits and terrains the bodies test (the C++ enums' values).
 /// cbindgen:ignore
@@ -1334,6 +1335,10 @@ pub fn resource_spots(h: &mut dyn PlacementReader, unit: UuView, map: Option<Map
 pub fn farm_drop_sites(h: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<UnitHandle>) -> bool {
     let cls = unit.class();
     let size = cls.tile_size();
+    // The steps below are one footprint wide. Without a farm, or for a class without a size, they would never end.
+    if size <= 0 {
+        return false;
+    }
     let (x, y) = (unit.tile_x(), unit.tile_y());
     let mut tiles = Vec::new();
     let mut dx = -size;
@@ -1420,7 +1425,7 @@ pub(super) fn available_farm(
     users: impl FnOnce(Option<UnitHandle>) -> u32,
 ) -> Option<UnitHandle> {
     let ty = complex.class().unit_type();
-    if !matches!(ty, UU_TYPE_FARM | UU_TYPE_ROBOTIC_FARM) || complex.hit_points() <= 0 || complex.0.player != player {
+    if !complex.class().fields().has_role(Role::Farm) || complex.hit_points() <= 0 || complex.0.player != player {
         return None;
     }
     let free = !free_only
@@ -2109,7 +2114,7 @@ pub(super) fn place_on_tile(
             j += 1;
             let other = h.record(Some(u));
             let oc = other.class();
-            if oc.unit_type() == UU_TYPE_FARM || oc.unit_type() == UU_TYPE_ROBOTIC_FARM {
+            if oc.fields().has_role(Role::Farm) {
                 continue;
             }
             if other.hit_points() > 0

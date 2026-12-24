@@ -1,0 +1,39 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -979,4 +979,30 @@
+
+ -- AssignGatherers: every 10 s
++-- Don't let land assignments stall an eligible fishing order.
++local function extra_boat(view, memory, records, idle, available)
++    if not memory.spears or view.era ~= ERA.copper or available > 0 or view.boats == 0 then return end
++    local rm = R.state(memory)
++    local short = rm.wanted.food - #rm.lists.food
++    if view.time < rm.next_fish_boat or (idle > 0 and short > 0) then return end
++    local boat = T.fishing_boat_class(view.era)
++    local price = U().cost(boat).wood or 0
++    if price <= 0 or view.stock.wood < 4 * price or U().is_requested(memory, boat)
++        or U().in_production(view, boat) then return end
++    local want = M.coast_boats_wanted(view, memory)
++    if want <= view.boats or #ai.units{type = C.dock, built = true} == 0 then return end
++    for _, id in ipairs(rm.lists.food) do
++        local u = records[id]
++        if u and u.category == "boat" and u.action == "gather" and u.target and not u.waiting then
++            request_boats(view, memory)
++            if U().is_requested(memory, boat) then
++                rm.next_fish_boat = view.time + 30000
++                print(string.format("classic_lua dock.extra have=%d want=%d idle=%d short=%d wood=%d price=%d working=%d",
++                    view.boats, want, idle, short, view.stock.wood, price, id))
++            end
++            return
++        end
++    end
++end
++
+ local function assign_gatherers(view, memory)
+     release_boats(view, memory)
+@@ -1044,4 +1070,5 @@
+         require("classic_lua.spears").home(view, memory, ids, records, idle)
+     end
++    extra_boat(view, memory, records, #idle, #boats)
+     local function take()
+         return table.remove(idle, 1)

@@ -1,0 +1,22 @@
+--- a/classic_lua/explore.lua
++++ b/classic_lua/explore.lua
+@@ -140,11 +140,13 @@
+     if not here or not home or home.continent <= 0 or here.continent ~= home.continent then return false end
+     local skip = ex.last_goal and {ex.last_goal} or {}
+-    local x, y
++    local x, y, best
+     for _ = 1, 4 do
+-        x, y = ai.unexplored(tx, ty, {land = home.continent, grid = 8, skip = skip})
+-        if not x or (x - tx) * (x - tx) + (y - ty) * (y - ty) > 40 * 40 then return false end
+-        if not R.danger_at(memory, x, y) and not R.enemy_near(x, y) then break end
+-        skip[#skip + 1] = {x, y}
+-        x = nil
++        local a, b = ai.unexplored(tx, ty, {land = home.continent, grid = 8, skip = skip})
++        if not a or R.d2(a, b, tx, ty) > 40 * 40 then break end
++        local score = R.d2(a, b, tx, ty) + R.d2(a, b, u.x, u.y)
++        if (not best or score < best) and not R.danger_at(memory, a, b) and not R.enemy_near(a, b) then
++            x, y, best = a, b, score
++        end
++        skip[#skip + 1] = {a, b}
+     end
+     if not x then return false end

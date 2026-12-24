@@ -29,9 +29,9 @@ impl UnitEdit {
     pub(in crate::units) fn apply_in(self, w: &mut crate::World, unit: impl Into<rec::UnitRef>) {
         // Stage the new owner before assigning the slot, even during a reload.
         let owner = if let Self::Player(Some(handle)) = self {
-            w.player_id_of_addr(handle.raw()).or_else(|| {
+            w.player_id_of_addr(handle).or_else(|| {
                 let id = w.player_by_handle(handle)?.player_id()?;
-                w.stage_player(id, handle.raw());
+                w.stage_player(id, handle);
                 Some(id)
             })
         } else {
@@ -56,7 +56,7 @@ impl UnitEdit {
                 u.unit.mHitPoints = points;
                 let Some(id) = u.unit.mComplexUnit else { return };
                 let Some(class) = w.units().get(id).and_then(|cx| cx.unit.mUnitClass) else { return };
-                let airborne = w.class(class).is_some_and(|c| matches!(c.fields.mCategory, 3 | 0x22));
+                let airborne = w.class(class).is_some_and(|c| c.fields.has_role(ee_data::unit_roles::Role::Airplane));
                 let cx = &mut w.units_mut().get_mut(id).expect("resolved complex unit").complex;
                 cx.mTargetSearchTimer = 0;
                 if airborne && cx.mAmmunition > 0 && points == 1 {
@@ -276,13 +276,7 @@ mod eu_world_tests {
         SurvivedHit(1).apply_in(&mut world_b, unit_b);
         assert_eq!(world_a.units().get(id_a).unwrap().complex.mFlightTime, 0);
         assert_eq!(world_b.units().get(id_b).unwrap().complex.mFlightTime, 500);
-        assert_eq!(
-            rec::player_handle_in(&world_a, world_a.units().get(id_a).unwrap().rts.mPlayer),
-            player_handle_a.raw_u64()
-        );
-        assert_eq!(
-            rec::player_handle_in(&world_b, world_b.units().get(id_b).unwrap().rts.mPlayer),
-            player_handle_b.raw_u64()
-        );
+        assert_eq!(rec::player_key_in(&world_a, world_a.units().get(id_a).unwrap().rts.mPlayer), Some(player_handle_a));
+        assert_eq!(rec::player_key_in(&world_b, world_b.units().get(id_b).unwrap().rts.mPlayer), Some(player_handle_b));
     }
 }

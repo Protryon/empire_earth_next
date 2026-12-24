@@ -6,6 +6,7 @@ use super::goals::QueueEntry;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
+use ee_data::unit_roles::{Role, Roles};
 
 #[path = "ag_marker.rs"]
 mod marker;
@@ -36,16 +37,17 @@ const ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
 const GOAL_LOCATION: i32 = 1;
 const GOAL_UNLOAD_TRANSPORT: i32 = 8;
 pub(super) const GOAL_GATHER: i32 = 6;
+#[cfg(test)]
 const CATEGORY_AIRPLANE: u32 = 3;
+#[cfg(test)]
 const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
 const CATEGORY_LAND_CITIZEN: u32 = 6;
 const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
+#[cfg(test)]
 const UNIT_TYPE_HURRICANE: u32 = ee_data::known::unit::HURRICANE as u32;
-const UNIT_TYPE_ANTI_MATTER_STORM: u32 = ee_data::known::unit::ANTI_MATTER_STORM as u32;
-const UNIT_TYPE_BALLOON09_HOT_AIR_BALLOON: u32 = ee_data::known::unit::A_BALLOON09_HOT_AIR_BALLOON as u32;
-const UNIT_TYPE_BALLOON10_OBSERVATION_BALLOON: u32 = ee_data::known::unit::A_BALLOON10_OBSERVATION_BALLOON as u32;
+#[cfg(test)]
 const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
 const TERRAIN_SPACE: i32 = 12;
 const RESOURCE_WOOD: u32 = 3;
@@ -92,6 +94,7 @@ pub struct EeUnitsAgUnit {
     // the class's
     pub category: u32,
     pub unit_type: u32,
+    pub set_roles: Option<Roles>,
     pub ai_kind: u32,
     pub family: u32,
     pub tile_size: i32,
@@ -117,8 +120,11 @@ pub struct EeUnitsAgUnit {
 }
 
 impl EeUnitsAgUnit {
+    fn has_role(&self, role: Role) -> bool {
+        role.is_of(self.set_roles, self.unit_type as i32, self.category)
+    }
     fn flies(&self) -> bool {
-        self.category == CATEGORY_AIRPLANE || self.category == CATEGORY_PLANET_SPACESHIP
+        self.has_role(Role::Airplane)
     }
     fn citizen(&self) -> bool {
         self.category == CATEGORY_LAND_CITIZEN || self.category == CATEGORY_NAVAL_CITIZEN
@@ -259,7 +265,7 @@ impl NewLocation {
 pub trait AgRecords {
     fn live_handle(&self, id: u32) -> Option<UnitHandle>;
     /// The handle of the technology node, 0 for none, and the target.
-    fn cast_target(&self, order: CastOrder) -> (u64, Option<UnitHandle>);
+    fn cast_target(&self, order: CastOrder) -> (Option<crate::ids::TechNodeId>, Option<UnitHandle>);
 
     fn group(&self, g: crate::ids::GroupId) -> EeUnitsAgGroup;
     fn group_unit(&self, g: crate::ids::GroupId, i: u32) -> Option<UnitHandle>;
@@ -286,7 +292,11 @@ pub trait AgRecords {
     fn tile_units(&self, x: i32, y: i32) -> Vec<UnitHandle>;
     fn passable_by(&self, obj: UnitHandle, by: UnitHandle) -> bool;
     /// `GetPower() >= calamity->GetCost() && node->Contains(class type)`
-    fn can_cast(&self, u: UnitHandle, spell: (Option<crate::ids::CalamityClassHandle>, u64)) -> bool;
+    fn can_cast(
+        &self,
+        u: UnitHandle,
+        spell: (Option<crate::ids::CalamityClassHandle>, Option<crate::ids::TechNodeId>),
+    ) -> bool;
     fn location_fields(&self, goal: Option<GoalId>) -> LocationFields;
     /// `GetB1C()`
     fn goal_b1c(&self, goal: Option<GoalId>) -> bool;
@@ -596,18 +606,10 @@ enum Filter {
 }
 
 fn attacker(s: &EeUnitsAgUnit) -> bool {
-    let t = s.unit_type;
     s.commandable != 0
         && s.hit_points > 0
         && s.is_built != 0
-        && (s.attack != 0.0
-            || s.air_traffic_type != 0
-            || t == UNIT_TYPE_HURRICANE
-            || t == UNIT_TYPE_ANTI_MATTER_STORM
-            || t == UNIT_TYPE_BALLOON09_HOT_AIR_BALLOON
-            || t == UNIT_TYPE_BALLOON10_OBSERVATION_BALLOON
-            || s.is_priest != 0
-            || t == UNIT_TYPE_CP_MISSILE_BASE)
+        && (s.attack != 0.0 || s.air_traffic_type != 0 || s.has_role(Role::CountsAsAttacker) || s.is_priest != 0)
 }
 
 fn mobile(s: &EeUnitsAgUnit) -> bool {
@@ -672,7 +674,7 @@ impl FilterWalk {
                         } else {
                             let attacks = s.unit_type == UNIT_TYPE_AIRPORT
                                 || s.carrier()
-                                || s.unit_type == UNIT_TYPE_CP_MISSILE_BASE
+                                || s.has_role(Role::StoresMissiles)
                                 || r.can_attack_class(unit, t.class_obj);
                             let slow = s.range > s.line_of_sight;
                             if attacks && !slow {
@@ -835,7 +837,7 @@ pub enum SplitRoute {
 }
 
 pub struct SplitGroups {
-    cast: Option<(u64, Option<UnitHandle>)>,
+    cast: Option<(Option<crate::ids::TechNodeId>, Option<UnitHandle>)>,
     pub(super) parent: crate::ids::GroupId,
     moving: Option<crate::ids::GroupId>,
     attacking: Option<crate::ids::GroupId>,

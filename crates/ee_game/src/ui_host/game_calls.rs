@@ -11,6 +11,7 @@ use crate::ui_host::game_cpp::{
 };
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::FormKey;
+use ee_audio::sound::managerobj::InstanceId;
 use ee_base::fs::FileHandle;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
@@ -84,16 +85,6 @@ fn in_folder(file: Vec<u8>, folder: &[u8]) -> Vec<u8> {
     }
 }
 
-/// A file spec's file name (a new spec filled by `fill`, then deleted).
-fn spec_file<C: Cpp + ?Sized>(c: &mut C, fill: impl FnOnce(&mut C, FileHandle)) -> Vec<u8> {
-    let spec = c.spec_new();
-    fill(c, spec);
-    let mut file = Vec::new();
-    c.spec_file(spec, Out::of(&mut file));
-    c.spec_delete(spec);
-    file
-}
-
 /// The campaign's background image (a file of Scenarios, below the scenario prefix) given to `show` when the data
 /// path has it (the model owns it); the
 /// found spec deleted after.
@@ -115,9 +106,8 @@ pub(crate) fn campaign_backdrop<C: Cpp + ?Sized>(c: &mut C, show: impl FnOnce(&m
 /// The scenario intro's map picture's file (`GetMap`'s, below Scenarios unless it names the folder):
 /// the intro's backdrop, the scenario model owns it.
 pub(crate) fn intro_map_file<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {
-    let file = spec_file(c, |c, spec| {
-        c.intro_get_map(spec);
-    });
+    let mut file = Vec::new();
+    c.intro_get_map(Out::of(&mut file));
     in_folder(file, b"Scenarios\\")
 }
 
@@ -217,18 +207,12 @@ pub(crate) fn si_set_flag<C: Cpp + ?Sized>(c: &mut C, flag: IntroFlag, enabled: 
 }
 
 /// The briefing sound once (below Sounds\ unless its file names the folder): its instance.
-pub(crate) fn si_play_sound<C: Cpp + ?Sized>(c: &mut C, last: Option<u32>) -> Option<u32> {
-    // the sound manager's number for no instance
-    const NO_SOUND: u32 = u32::MAX;
-    let file = spec_file(c, |c, spec| {
-        c.intro_get_sound(spec);
-    });
+pub(crate) fn si_play_sound<C: Cpp + ?Sized>(c: &mut C) -> Option<InstanceId> {
+    let mut file = Vec::new();
+    c.intro_get_sound(Out::of(&mut file));
     let file = in_folder(file, b"Sounds\\");
     c.sound_set_latency(500);
-    let (mut sample, mut id): (u32, u32) = (0, last.unwrap_or(NO_SOUND));
-    c.load_sound(Text::of(&file), OutUL::of(&mut sample), OutUL::of(&mut id));
-    c.sound_register_one_shot(sample, id);
-    (id != NO_SOUND).then_some(id)
+    c.play_file_once(Text::of(&file))
 }
 
 pub(crate) fn si_start_game<C: Cpp + ?Sized>(

@@ -82,7 +82,7 @@ pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_s
     vec![
         SaveChunk::Checksum(checksum),
         SaveChunk::Seed(ui.seed()),
-        SavedObject::Map(super::map::map_in(sim_world)).borrowed(ui.owner),
+        SavedObject::Map(super::map::map_in(sim_world).expect("a saved game has a map")).borrowed(ui.owner),
         SaveChunk::Camera(camera),
         SavedObject::Scenario(fields.mScenarioManager as P).borrowed(ui.owner),
         SavedObject::Effects(fields.mEffectManager as P).borrowed(ui.owner),
@@ -497,7 +497,7 @@ fn reload_into_game(
             );
             sim_world.world_record.mLoadingSavedGame = false;
         } else if sim_world.staged_game.fields.mIsLoadedGame && crate::ui_runtime::ui_objects::editor_form().is_some() {
-            super::ui_editor_clear_selection(sim_world);
+            super::ui_editor_clear_selection(owner, sim_world);
         }
         launch
     });
@@ -646,16 +646,42 @@ enum SaveError {
     Corrupt,
 }
 
+fn tell_other_content(message: P, ids: &[String]) {
+    super::wstr::resource(message, PS_IDS_FILE_NEEDS_OTHER_CONTENT);
+    let text = String::from_utf8_lossy(&super::wstr::bytes(message)).replace("%s", &id_list(ids));
+    super::wstr::assign(message, text.as_bytes());
+    ee_base::error::debug_out(format!("EE load failure: {text}\n").as_bytes());
+}
+
+/// The mods the file was made with that do not run now.
+fn missing_mods(header: &super::persist_parts::Header, sim_world: &ee_sim::World) -> Vec<String> {
+    header.read(|f| f.mRows.missing_mods(sim_world.tech().rows()))
+}
+
+/// Why a file that [`validate`] found whole did not load: the mods it misses, one of which may have brought a computer
+/// player that is in the game. False when it misses none.
+pub(super) fn tell_missing_mods(file: FileHandle, message: P, sim_world: &ee_sim::World) -> bool {
+    Pf(file).close();
+    let header = super::persist_parts::Header::new(sim_world);
+    let mut memory = super::persistent::MemFile::new(1000, 1);
+    let read = Pf(file).open(PS_READ) == PF_OK
+        && memory.load(file) == PF_OK
+        && super::persist_parts::load_save_header(&header, &mut memory, sim_world) == PF_OK;
+    Pf(file).close();
+    let mods = if read { missing_mods(&header, sim_world) } else { Vec::new() };
+    if !mods.is_empty() {
+        tell_other_content(message, &mods);
+    }
+    !mods.is_empty()
+}
+
 /// Keep localization and the fallback for missing resources at the UI boundary.
 pub(crate) fn validate(file: FileHandle, message: P, sim_world: &ee_sim::World) -> bool {
     super::wstr::assign(message, b"");
     let Err(error) = validate_file(file, sim_world) else { return true };
     let resource = match &error {
         SaveError::OtherContent(ids) => {
-            super::wstr::resource(message, PS_IDS_FILE_NEEDS_OTHER_CONTENT);
-            let text = String::from_utf8_lossy(&super::wstr::bytes(message)).replace("%s", &id_list(ids));
-            super::wstr::assign(message, text.as_bytes());
-            ee_base::error::debug_out(format!("EE load failure: {text}\n").as_bytes());
+            tell_other_content(message, ids);
             return false;
         }
         SaveError::Open => PS_IDS_FILE_COULDNT_BE_OPENED,
@@ -708,9 +734,7 @@ fn validate_file(file: FileHandle, sim_world: &ee_sim::World) -> Result<(), Save
     }
     let misplaced = misplaced_rows(&header, sim_world);
     if !misplaced.is_empty() {
-        let running = &sim_world.tech().rows().mods;
-        let mods: Vec<String> =
-            header.read(|f| f.mRows.mods.iter().filter(|m| !running.contains(m)).cloned().collect());
+        let mods = missing_mods(&header, sim_world);
         return Err(SaveError::OtherContent(if mods.is_empty() { misplaced } else { mods }));
     }
     let tags = header.tags();
@@ -904,11 +928,7 @@ fn restore_persistents(
     }
     let staged = sim_world.staged_game.fields;
     if let Some(types) = tile_types {
-        super::persist_world::install_tile_types(
-            sim_world,
-            ee_sim::ids::MapHandle::from_raw(staged.mMap as usize),
-            types,
-        );
+        super::persist_world::install_tile_types(sim_world, staged.mMap, types);
     }
     if let Some(weather) = staged.mEnvironmentManager {
         super::weather::restore_geometry(owner, weather, staged.mEffectManager, sim_world);
@@ -924,9 +944,10 @@ fn restore_object(
 ) {
     match chunk.object {
         SavedObject::Map(object) => {
-            let old = sim_world.staged_game.fields.mMap as P;
-            super::app_direct_ops::st_delete_map(owner, old, sim_world);
-            sim_world.staged_game.fields.mMap = object;
+            if let Some(old) = sim_world.staged_game.fields.mMap {
+                super::app_direct_ops::st_delete_map(owner, old, sim_world);
+            }
+            sim_world.staged_game.fields.mMap = Some(object);
         }
         SavedObject::Scenario(object) => set_scenario(object, sim_world),
         SavedObject::Effects(object) => {
@@ -959,10 +980,7 @@ fn restore_object(
 
 /// `EEGameState::SetDefaultMapCenter`: the camera centred on the middle of the map, if there is one.
 fn default_map_center(sim_world: &mut ee_sim::World) {
-    let map = sim_world.staged_game.fields.mMap as P;
-    if map == 0 {
-        return;
-    }
+    let Some(map) = sim_world.staged_game.fields.mMap else { return };
     let mut center = {
         // SAFETY: the live map's record
         let r = super::map::rts(map, sim_world);
@@ -1009,9 +1027,8 @@ fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee
     }
 }
 
-/// Reads `(mType, mMediaAction, mFileName)` tuples for all effects in a saved scenario file's `PS_TAG_SCENARIO`
-/// chunk without allocating a persistent object or touching `World`.
-pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<Vec<(i32, i32, Vec<u8>)>, i32> {
+/// The sound file names of a saved scenario file's effects that play a sound or send a dialogue, without allocating a persistent object or touching `World`.
+pub fn scenario_effect_sounds(name: &[u8], sim_world: &ee_sim::World) -> Result<Vec<Vec<u8>>, i32> {
     let header = super::persist_parts::Header::new(sim_world);
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let name = if name.contains(&0) { &[] } else { name };
@@ -1020,7 +1037,7 @@ pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<V
         Some(Err(error)) => (i64::from(error.code()), None),
         None => (i64::from(ee_base::fs::Error::NotFound.code()), None),
     };
-    let mut effects = None;
+    let mut sounds = None;
     if let Some(found) = found {
         r = Pf(found).open(PS_READ);
         if r == PF_OK {
@@ -1034,8 +1051,8 @@ pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<V
                     if r == PF_OK {
                         let (cmaj, cmin) = (chunk.0.major, chunk.0.minor);
                         if let Some(payload) = chunk.0.payload_mut() {
-                            match ee_sim::scenario::save::scan_manager_effects(payload, cmaj, cmin) {
-                                Ok(list) => effects = Some(list),
+                            match ee_sim::scenario::save::scan_effect_sounds(payload, cmaj, cmin) {
+                                Ok(list) => sounds = Some(list),
                                 Err(err) => r = i64::from(err),
                             }
                         } else {
@@ -1049,7 +1066,7 @@ pub fn load_scenario_effects(name: &[u8], sim_world: &ee_sim::World) -> Result<V
         }
         super::file_spec_delete(found);
     }
-    match (r, effects) {
+    match (r, sounds) {
         (r, Some(list)) if r == PF_OK => Ok(list),
         (r, None) if r == PF_OK => Ok(Vec::new()),
         (r, _) => Err(r as i32),

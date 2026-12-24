@@ -169,7 +169,7 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     world.set_player(crate::ids::PlayerId::new(0).unwrap(), Box::new(Player::new()));
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), owner);
     record.rts.mNumPlayers = 2;
-    record.rts.mPlayers[1] = world.player_by_handle(player).unwrap().as_handle() as usize;
+    record.rts.mPlayers[1] = Some(world.player_by_handle(player).unwrap().handle());
     crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&record).fixture_records());
     assert_eq!(restore_all(&mut world, player, (1, 1)), 3);
     let centers = &world.player_by_handle(player).unwrap().computer().unwrap().fields.lists().centers;

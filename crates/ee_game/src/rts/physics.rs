@@ -181,7 +181,6 @@ ee_base::seam! {
     fn message_dereference(message: usize) = rust::message_dereference;
     fn sim_server() -> Option<ServerHandle> = rust::sim_server;
     fn sim_communications_tick(server: ServerHandle) = rust::sim_communications_tick;
-    fn after_tick_hook() -> Option<fn(&crate::sim_world::WorldCell, &mut ee_sim::World)> = rust::after_tick_hook;
     fn cts_processed() -> u32 = rust::cts_processed;
     fn current_ct() -> u32 = rust::current_ct;
     fn read_ulong(file: usize, out: Out<u32>) -> i32 = rust::read_ulong;
@@ -213,13 +212,6 @@ pub(crate) mod rust {
     pub fn sim_communications_tick(server: ServerHandle) {
         // (a freed server has no tick to send)
         server.sim_communications_tick().ok();
-    }
-    // EE-SIM installs this once when dumping ticks or checking finite values.
-    pub(crate) static AFTER_TICK: std::sync::OnceLock<fn(&crate::sim_world::WorldCell, &mut ee_sim::World)> =
-        std::sync::OnceLock::new();
-
-    pub fn after_tick_hook() -> Option<fn(&crate::sim_world::WorldCell, &mut ee_sim::World)> {
-        AFTER_TICK.get().copied()
     }
     pub fn cts_processed() -> u32 {
         crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed) as u32
@@ -262,7 +254,6 @@ pub trait PhysicsPlat {
     fn thread_new(&mut self, slot: &mut Option<Arc<MessageThread>>, worker: Arc<EePhysicsObject>) -> i32;
     fn thread_free(&mut self, thread: Option<Arc<MessageThread>>);
     fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: ee_base::ts::ThreadPriority) -> i32;
-    fn thread_set_name(&mut self, thread: Option<&MessageThread>, name: &[u8]);
     fn thread_receive(
         &mut self,
         thread: Option<&MessageThread>,
@@ -403,7 +394,6 @@ pub fn construct<P: PhysicsPlat>(
     let r = p.thread_set_priority(thread.as_deref(), priority);
     p.verify(r == OK, 82, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
     p.event_wait(f.mThreadCreated.get().as_deref(), u32::MAX);
-    p.thread_set_name(thread.as_deref(), b"Physics");
     f.mServerMessageQueueLock.set(Some(Arc::default()));
     let made = f.mServerMessageQueueLock.is_some();
     p.verify(made, 91, b"TSScheduler::CreateCriticalSection(this->mServerMessageQueueLock) == keseOK");
@@ -632,6 +622,9 @@ fn tick_once<C: TickDriver>(c: &mut C, receiver: &Physics, scope: &WorldScope) {
     c.tick(receiver, scope);
     let count = &receiver.worker().rts.mTicksRun;
     count.set(count.get().wrapping_add(1));
+    if let Some(owner) = scope.owner {
+        owner.after_tick();
+    }
 }
 
 /// `RTSPhysics::Main`: the simulation thread. Handles its messages and, while the timer runs, ticks the game (at
@@ -671,11 +664,6 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
                 let scope = c.tick_scope(physics);
                 tick_once(c, receiver, &scope);
                 c.draw_minimap(physics, &mut map);
-                if let Some(hook) = c.after_tick_hook() {
-                    if let Some(owner) = scope.owner {
-                        owner.command(|world| hook(owner, world));
-                    }
-                }
                 let more = c.ticks_to_process(physics) > 0 && running() && !stop();
                 if !more {
                     p.sim_after_tick(physics, &mut map);
@@ -791,6 +779,7 @@ impl PhysicsPlat for Plat {
     }
     fn thread_new(&mut self, slot: &mut Option<Arc<MessageThread>>, worker: Arc<EePhysicsObject>) -> i32 {
         let spawned = ee_base::ts::SCHEDULER.spawn_with(
+            "simulation",
             0,
             |thread| *slot = Some(Arc::clone(thread)),
             move || {
@@ -814,9 +803,6 @@ impl PhysicsPlat for Plat {
     fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: ee_base::ts::ThreadPriority) -> i32 {
         thread.expect("live physics thread").set_priority(priority);
         OK
-    }
-    fn thread_set_name(&mut self, thread: Option<&MessageThread>, name: &[u8]) {
-        thread.expect("live physics thread").set_name(&String::from_utf8_lossy(name));
     }
     fn thread_receive(
         &mut self,
@@ -996,10 +982,6 @@ mod tests {
             self.note(format!("priority({p:?})"));
             0
         }
-        fn thread_set_name(&mut self, _t: Option<&MessageThread>, name: &[u8]) {
-            assert_eq!(name, b"Physics");
-            self.note("name".into());
-        }
         fn thread_receive(&mut self, _t: Option<&MessageThread>, m: &mut u32, _a: &mut usize, _b: &mut usize) -> i32 {
             let (r, msg) = if self.receives.is_empty() { (1, 0) } else { self.receives.remove(0) };
             *m = msg;
@@ -1102,7 +1084,7 @@ mod tests {
             log.borrow().join(" "),
             "plat:event_new(true) plat:event_new(true) plat:event_new(true) plat:event_new(false) plat:timer_stop \
              plat:timer_event plat:timer_interval(1000) plat:thread_new plat:priority(Highest) \
-             plat:event_wait(4294967295) plat:name"
+             plat:event_wait(4294967295)"
         );
         assert_eq!(f.mGraphics.load(Ordering::Relaxed), 8);
         assert!(f.mTimer.get().is_some_and(|t| Arc::ptr_eq(&t, &timer)));
@@ -1348,7 +1330,6 @@ mod tests {
             message_dereference(message: usize);
             sim_server() -> Option<ServerHandle>;
             sim_communications_tick(server: ServerHandle);
-            after_tick_hook() -> Option<fn(&crate::sim_world::WorldCell, &mut ee_sim::World)>;
             cts_processed() -> u32;
             current_ct() -> u32;
             read_ulong(file: usize, out: Out<u32>) -> i32;

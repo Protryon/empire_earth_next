@@ -296,25 +296,33 @@ impl UnitHandle {
     }
 }
 
-impl GoalId {
-    /// A key no arena hands out, for test hosts that never store the goal. It resolves to nothing, like a stale key.
-    #[cfg(test)]
-    pub(crate) const fn fixture(tag: u32) -> Self {
-        Self::from_parts(tag, u32::MAX)
-    }
+/// The numbers that a test host's scripted trace holds for a key.
+#[cfg(test)]
+macro_rules! trace_tags {
+    ($($name:ident),+) => {
+        $(
+            impl $name {
+                /// A key no arena hands out, for test hosts that never store the object. It resolves to nothing, like a
+                /// stale key.
+                pub(crate) const fn fixture(tag: u32) -> Self {
+                    Self::from_parts(tag, u32::MAX)
+                }
 
-    /// The number a test host's trace holds for a goal: the fixture's tag, 0 for no goal.
-    #[cfg(test)]
-    pub(crate) fn tag(goal: impl Into<Option<Self>>) -> u64 {
-        goal.into().map_or(0, |goal| u64::from(goal.index()))
-    }
+                /// The number a test host's trace holds for a key: the fixture's tag, 0 for no key.
+                pub(crate) fn tag(key: impl Into<Option<Self>>) -> u64 {
+                    key.into().map_or(0, |key| u64::from(key.index()))
+                }
 
-    /// The fixture a test trace's number stands for; 0 is no goal.
-    #[cfg(test)]
-    pub(crate) fn tagged(tag: u64) -> Option<Self> {
-        (tag != 0).then(|| Self::fixture(u32::try_from(tag).expect("a fixture tag has 32 bits")))
-    }
+                /// The fixture a test trace's number stands for; 0 is no key.
+                pub(crate) fn tagged(tag: u64) -> Option<Self> {
+                    (tag != 0).then(|| Self::fixture(u32::try_from(tag).expect("a fixture tag has 32 bits")))
+                }
+            }
+        )+
+    };
 }
+#[cfg(test)]
+trace_tags!(GoalId, PatrolGroupId, TechNodeId);
 
 macro_rules! define_opaque_handle {
     ($($(#[$meta:meta])* $name:ident $(= $kind:ident)?;)*) => {
@@ -465,8 +473,8 @@ impl UnitHandle {
     }
 }
 
-/// What a player lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted
-/// passes on. The integer forms go with the last `player: u64`.
+/// What a player lookup takes: a handle, a handle that may be missing, or the integer that code of the game crate not
+/// yet converted passes on. `ee_sim` itself passes handles only.
 pub trait PlayerKey: Copy {
     fn key(self) -> Option<PlayerHandle>;
 }

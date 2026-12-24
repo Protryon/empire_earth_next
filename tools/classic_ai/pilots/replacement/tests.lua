@@ -6,7 +6,7 @@ package.loaded["classic_lua.tune"] = T
 local R = dofile(root .. "resource.lua")
 package.loaded["classic_lua.resource"] = R
 package.loaded["classic_lua.civ"] = {}
-local U = dofile(assert(arg[1], "pass the candidate units.lua (docs/CLASSIC_REPLACEMENT_TESTS.md)"))
+local U = dofile(assert(arg[1], "pass the candidate units.lua (docs/Ai/CLASSIC_REPLACEMENT_TESTS.md)"))
 local MINUTES = 8
 
 local function resources(food, iron, gold)

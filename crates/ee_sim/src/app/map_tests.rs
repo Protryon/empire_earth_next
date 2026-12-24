@@ -196,7 +196,7 @@ fn paint_terrain_types_the_tile_and_paints_its_lower_left_neighbours() {
 #[test]
 fn paint_terrain_rect_paints_top_down_then_colours() {
     let mut m = Mock::new();
-    map::paint_terrain_rect(&mut m, &dims(), 0, 1, 1, 0, 3, 4);
+    map::paint_terrain_rect(&mut m, &dims(), 0, 1, 1, 0, 3, 4, &Default::default());
     assert_eq!(m.log, vec!["tex 0 1 13 true", "tex 1 1 13 true", "tex 0 0 13 true", "tex 1 0 13 true"]);
     assert!(m.terrain_type[..2].iter().all(|&t| t == 23));
     assert!(m.colors.values().all(|&s| s == 104));
@@ -290,7 +290,7 @@ fn checksum_sums_a_window_and_advances_the_cursor() {
     assert_eq!(bytes, capture::record_bytes(u32::from_le_bytes(*b"MAPK"), &payload));
     assert_eq!(world.map().unwrap().fields.mChecksumCursor, 64);
     let mut published = crate::world::view_tests::FakeWorld::default();
-    published.rts.mMap = live.raw();
+    published.rts.mMap = Some(live);
     crate::world::game_hooks::GameSession::publish(
         &mut world,
         crate::world::WorldView::fixture(&published).fixture_records(),

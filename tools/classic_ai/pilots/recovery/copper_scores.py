@@ -11,6 +11,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import copper_orders
 import copper_roll
 import hospital_orders
 import local_bank as bank
@@ -36,7 +37,7 @@ class Run:
     arm: str
     offset: int
     seconds: int
-    roll_ms: int
+    roll_ms: int | None
     draws: tuple
     game: tuple
     rolled: str
@@ -80,7 +81,12 @@ def same(seen, key, value, path):
 
 def favorite(lines, focus, roll_ms, seat, seed, offset, seen, path):
     """Validate the selected favorite and the shared suffix following two favorite rolls."""
-    messages = [line for line in lines if "rng.land " in line or "rng.align " in line]
+    messages, costs = [], []
+    for line in lines:
+        if "rng.land " in line or "rng.align " in line:
+            messages.append(line)
+        if "rng.price " in line:
+            costs.append(line)
     prefix = rf"EE-AI {roll_ms} p{seat} next next.print classic_lua rng\."
     if len(messages) != (2 if focus == "land" else 1):
         raise ValueError(f"missing favorite receipt in {path}")
@@ -89,7 +95,17 @@ def favorite(lines, focus, roll_ms, seat, seed, offset, seen, path):
         raise ValueError(f"wrong land selection time in {path}")
     rolled, used, choices = landed.groups()
     options = choices.split(",")
-    if rolled not in options or used != (focus if focus in options else rolled):
+    desired = focus if focus in options else rolled
+    if focus == "sparegold" and rolled == "inf03_maceman" and "cav03_horseman" in options:
+        stock = copper_orders.STOCK.search(messages[0])
+        price = re.match(prefix+r"price iron=(\d+) food=(\d+) gold=(\d+) \|", costs.pop()) if costs else None
+        if not price or not stock:
+            raise ValueError(f"missing price or stock for the metal decision in {path}")
+        iron, food, gold = map(int, price.groups())
+        f, _, _, g, i = map(int, stock.groups())
+        if i < iron and f >= food and g >= gold:
+            desired = "cav03_horseman"
+    if costs or rolled not in options or used != desired:
         raise ValueError(f"invalid land substitution in {path}")
     same(seen, (seed, "choices"), sorted(options), path)
     same(seen, (seed, "natural selection", offset), rolled, path)
@@ -117,7 +133,29 @@ def verified_modules(script, seat):
     return actual
 
 
-def load(root, seed, arm, changes, offset, seen, *, repeat=False, world=False, focus="all"):
+def check_missed(report, lines, seat):
+    """A missing callback must reflect a real pre-Copper finish, never missing telemetry."""
+    epochs = report["epoch_ms"][str(seat)]
+    final = [p["epoch"] for p in report["players"] if p["index"] == seat]
+    if (len(epochs) not in (1, 2) or final != [len(epochs)-1]
+            or any("classic_lua rng." in line for line in lines)):
+        raise ValueError("inconsistent pre-Copper finish")
+
+
+def overlay_files(candidate, modules):
+    """pair.prepare installs the private groups library under the candidate seat."""
+    files = set(candidate)
+    if "lib/groups.lua" in files:
+        if ("trial_groups.lua" in files or
+                modules.get("trial_groups.lua") != candidate["lib/groups.lua"]):
+            raise ValueError("private groups script does not match its overlay")
+        files.remove("lib/groups.lua")
+        files.add("trial_groups.lua")
+    return files
+
+
+def load(root, seed, arm, changes, offset, seen, *, repeat=False, world=False, focus="all",
+         keep_openings=False):
     tag = "rng" + arm + ("again" if repeat else f"{offset:02d}")
     path = root / tag / str(seed)
     cfg = json.loads((path / "config.json").read_text())
@@ -135,7 +173,7 @@ def load(root, seed, arm, changes, offset, seen, *, repeat=False, world=False, f
     modules, other = (verified_modules(script, i) for i in (seat, 3-seat))
     same(seen, "opponent", other, path)
     changed = {k for k in set(modules) | set(other) if modules.get(k) != other.get(k)}
-    if changed != set(candidate):
+    if changed != overlay_files(candidate, modules):
         raise ValueError(f"wrong staged modules in {path}")
     # The unmodified seat supplies the original script for this exact game.
     main = (script / bank.duel.ENGINES[2-seat] / "main.lua").read_bytes()
@@ -156,7 +194,11 @@ def load(root, seed, arm, changes, offset, seen, *, repeat=False, world=False, f
     copper = game[3][seat].get(2)
     log = path / "game.log"
     if copper is None:
-        raise ValueError(f"seat did not reach Copper in {path}")
+        if not keep_openings or world:
+            raise ValueError(f"seat did not reach Copper in {path}")
+        check_missed(report, LOG.path_lines(log), seat)
+        same(seen, (seed, "transition"), None, path)
+        return Run(path, seat, seed, arm, offset, cfg["seconds"], None, (), game, "", "")
     ms, draws = parse_probe(LOG.path_lines(log), seat, skip)
     if not 0 <= ms - copper < 2000:
         raise ValueError(f"unexpected delay after reaching Copper in {path}")
@@ -210,8 +252,12 @@ def first_ticks(left, right):
     return {k+"_ms": v for k, v in first.items()}
 
 
-def compare(run, base):
-    """Compare to offset zero within policy, including both players' first different orders."""
+def compare(run, base, *, earliest=None):
+    """Compare to the specified reference, including both players' first different orders."""
+    if earliest is None:
+        earliest = run.roll_ms
+    if earliest is None:
+        raise ValueError("a comparison requires a recorded decision time")
     def trace(g):
         return sim_oracle.tick_lines(g.path / "ticks")
 
@@ -219,11 +265,11 @@ def compare(run, base):
         return orders(LOG.path_lines(g.path / "game.log"), seat)
 
     diff = first_ticks(trace(base), trace(run))
-    if diff["tick_ms"] is not None and diff["tick_ms"] < run.roll_ms:
+    if diff["tick_ms"] is not None and diff["tick_ms"] < earliest:
         raise ValueError(f"different tick before draw in {run.path}")
     for seat in (run.seat, 3-run.seat):
         ms, before, after = first_order(commands(base, seat), commands(run, seat))
-        if ms is not None and ms < run.roll_ms:
+        if ms is not None and ms < earliest:
             raise ValueError(f"different command before draw in {run.path}")
         if seat == run.seat:
             diff.update(order_ms=ms, original=before, changed=after)
@@ -232,11 +278,20 @@ def compare(run, base):
     return diff
 
 
-def check_replay(run, other):
-    # An uninstrumented original differs by exactly the diagnostic receipt.
+def check_replay(run, other, *, observation=None):
+    # Discard only the draw receipts and any explicitly named passive observer.
+    names = observation or ()
+    if isinstance(names, str):
+        names = (names,)
+    markers = tuple(f" p{run.seat} next next.print classic_lua {name} " for name in names)
+
+    def diagnostic(line):
+        if any(tag in line for tag in ("rng.copper ", "rng.land ", "rng.align ", "rng.price ")):
+            return True
+        return any(marker in line for marker in markers)
+
     def log(folder):
-        return (line for line in extension_rows.events(folder)
-                if not any(tag in line for tag in ("rng.copper ", "rng.land ", "rng.align ")))
+        return (line for line in extension_rows.events(folder) if not diagnostic(line))
     if ((run.path / "ticks").read_bytes() != (other / "ticks").read_bytes()
             or any(x != y for x, y in zip_longest(log(run.path), log(other)))):
         raise ValueError(f"control failed to repeat for {run.path} against {other}")
@@ -244,6 +299,8 @@ def check_replay(run, other):
 
 def milestones(lines, seat, begin, end):
     result = dict.fromkeys(("explore_ms", "survey_ms", "three_iron_ms", "three_gold_ms"))
+    if begin is None:
+        return dict(result, train_gap_ms=None, gap_start_ms=None)
     prefix = f"p{seat} next "
     accepted = [begin]
     for line in lines:
@@ -316,19 +373,50 @@ def follow(run, longer):
     outcome = row["result"]
     if run.seat == 2:
         outcome = {"win": "loss", "loss": "win"}.get(outcome, outcome)
-    return dict(final_result=outcome, final_ms=row["end_ms"], verified_ticks=row["verified_ticks"],
-                verified_events=row["verified_events"])
+    result = dict(final_result=outcome, final_ms=row["end_ms"], verified_ticks=row["verified_ticks"],
+                  verified_events=row["verified_events"], final_sample_ms=row["last_sample_ms"])
+    for source, target in (("", ""), ("enemy_", "enemy_")):
+        if run.seat == 2:
+            source = "" if source else "enemy_"
+        for field in ("workers", "working", "army", "strength", "buildings", "epoch"):
+            result["final_"+target+field] = row[source+field]
+    return result
 
 
-def score(runs, *, until=None, longer=None):
+def check_choices(runs, reference):
+    """The forced choice must reproduce the ordinary game whenever it matches the natural roll."""
+    original = {g.offset: g for g in runs if g.arm == reference and not g.rolled}
+    picks = [g for g in runs if g.rolled]
+    if not picks or not original:
+        raise ValueError("expected a natural policy and at least one forced favorite")
+    for run in picks:
+        if run.rolled == run.used:
+            check_replay(run, original[run.offset].path)
+
+
+def score(runs, *, until=None, longer=None, training=False, versus=None):
     # Never compare a survivor's extra play against a defeated seat.
     end = min(max(g.game[2][g.seat]) for g in runs)
     if until is not None:
         end = min(end, until*2)
     clocks = {g.game[2][g.seat][end]["ms"] for g in runs}
+    if any(g.roll_ms is None for g in runs):
+        if len(clocks) != 1 or any(g.roll_ms is not None for g in runs):
+            raise ValueError("inconsistent pre-Copper comparison")
+        # The intervention did not occur. Require exact equality even across
+        # different nominal offsets, and leave Copper-only measurements empty.
+        for run in runs[1:]:
+            check_replay(run, runs[0].path)
+        for run in runs:
+            row = position(run, end)
+            if longer:
+                row.update(follow(run, longer))
+            yield row
+        return
     if len(clocks) != 1 or min(clocks) <= max(g.roll_ms for g in runs):
         raise ValueError("no common post-Copper sample")
-    base = {g.arm: g for g in runs if g.offset == 0}
+    zero = {g.arm: g for g in runs if g.offset == 0}
+    matched = {g.offset: g for g in runs if g.arm == versus}
     before = None
     for run in runs:
         prefix = [line for line in (run.path / "ticks").read_bytes().splitlines()
@@ -336,7 +424,15 @@ def score(runs, *, until=None, longer=None):
         if not prefix or (before is not None and prefix != before):
             raise ValueError(f"opening changed in {run.path}")
         before = prefix
-        row = position(run, end) | compare(run, base[run.arm])
+        reference = matched[run.offset] if versus else zero[run.arm]
+        row = position(run, end) | compare(run, reference)
+        if training:
+            row.update(copper_orders.count(LOG.path_lines(run.path / "game.log"), run.seat, run.roll_ms,
+                                           row["sample_ms"], row["bronze_ms"]))
+            if versus:
+                row.update(copper_orders.window(
+                    LOG.path_lines(run.path / "game.log"), LOG.path_lines(reference.path / "game.log"),
+                    run.seat, run.roll_ms, row["sample_ms"], row["order_ms"]))
         if longer:
             row.update(follow(run, longer))
         yield row
@@ -355,40 +451,56 @@ def main():
     parser.add_argument("--arm", action="append", required=True, type=arm, help="name[:module,module,...[:focus]]")
     parser.add_argument("--offsets", type=int, nargs="+", default=list(range(11)))
     parser.add_argument("--world", action="store_true", help="use the diagnostic simulator's draws")
+    parser.add_argument("--keep-openings", action="store_true",
+                        help="include verified identical games that ended before the tested seat reached Copper")
     parser.add_argument("--repeat", action="store_true", help="verify each zero-draw repetition")
     parser.add_argument("--original", type=Path, nargs="+", help="zero-draw originals by arm, without the probe")
     parser.add_argument("--longer", type=Path, help="verify each game against a longer rerun")
+    parser.add_argument("--training", action="store_true",
+                        help="report production and scouts, plus matched decision windows with --versus")
+    parser.add_argument("--check-choices", metavar="ARM", help="verify unchanged favorites against this control")
+    parser.add_argument("--versus", metavar="ARM", help="compare traces to this policy at the same offset")
     parser.add_argument("--until", type=int, help="optional minute ceiling on the common sample")
     args = parser.parse_args()
     names = [spec[0] for spec in args.arm]
+    if args.versus and args.versus not in names:
+        parser.error("reference arm missing")
+    if args.world and args.keep_openings:
+        parser.error("the world intervention requires a Copper transition")
     if args.world and any(f != "all" for _, _, f in args.arm):
         parser.error("the world intervention requires an unmodified favorite")
+    if args.check_choices and any(f == "land" for _, _, f in args.arm):
+        parser.error("aligned favorites change the subsequent draw")
     if (0 not in args.offsets or len(names) != len(set(names)) or len(args.seeds) != len(set(args.seeds))
             or len(args.offsets) != len(set(args.offsets)) or not set(args.offsets) <= set(range(11))
             or (args.original and len(args.original) != len(args.arm))):
         parser.error("expected unique seeds, arms and offsets 0..10 including zero, and one original per arm")
     seen = {}
-    writer = None
+    rows = []
     for seed in args.seeds:
         runs = []
         for i, (name, changes, focus) in enumerate(args.arm):
             for offset in args.offsets:
-                run = load(args.root, seed, name, changes, offset, seen, world=args.world, focus=focus)
+                run = load(args.root, seed, name, changes, offset, seen, world=args.world, focus=focus,
+                           keep_openings=args.keep_openings)
                 if offset == 0:
                     if args.repeat:
-                        again = load(args.root, seed, name, changes, 0, seen, repeat=True, world=args.world, focus=focus)
+                        again = load(args.root, seed, name, changes, 0, seen, repeat=True, world=args.world,
+                                     focus=focus, keep_openings=args.keep_openings)
                         check_replay(run, again.path)
                     if args.original:
                         check_replay(run, args.original[i] / str(seed))
                 runs.append(run)
-        for row in score(runs, until=args.until, longer=args.longer):
-            if writer is None:
-                fields = list(row)
-                if any(f != "all" for _, _, f in args.arm) and "rolled" not in fields:
-                    fields += ["rolled", "used"]
-                writer = csv.DictWriter(sys.stdout, fieldnames=fields, lineterminator="\n")
-                writer.writeheader()
-            writer.writerow(row)
+        if args.check_choices and runs[0].roll_ms is not None:
+            check_choices(runs, args.check_choices)
+        rows.extend(score(runs, until=args.until, longer=args.longer, training=args.training, versus=args.versus))
+    # Derive the columns from a game that actually got a turn in Copper.
+    fields = list(next((r for r in rows if r["roll_ms"] is not None), rows[0]))
+    if any(f != "all" for _, _, f in args.arm) and "rolled" not in fields:
+        fields += ["rolled", "used"]
+    writer = csv.DictWriter(sys.stdout, fieldnames=fields, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
 
 
 if __name__ == "__main__":

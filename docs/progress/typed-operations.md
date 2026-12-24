@@ -358,7 +358,7 @@ The Units tab ran live on `04ab73a31a`, with real button presses: placing, lasso
 December 23, on `rust-ops2-menus`, `rust-ops2-scen`, `rust-ops2-hud` and `rust-ops2-kinds`.
 
 - A screen's event is a value of its screen's own enum, and `MenuEvent` (`menu/menu_event.rs`) holds any of them: the front menus, options, settings, chat, chat log, diplomacy, load and save, campaigns, scenario introduction, campaign editor, post-game summary and sound debug panel. A question keeps the event of each answer the same way. The macro `screen_events!` writes an enum with its numbers.
-- The lobby and the scenario editor still send numbers (`MenuEvent::Numbered`). When they have enums too, that variant and `From<u32>` can go. The numbers themselves stay at the edges: the live tests' commands, EE-SIM and the recorded cases.
+- The lobby still sends numbers (`MenuEvent::Numbered`). When it has an enum too, that variant and `From<u32>` can go. The numbers themselves stay at the edges: the live tests' commands, EE-SIM and the recorded cases.
 - The interface builds its messages with the simulation's list of message kinds. It had its own copy of 37.
 - The mouse cursor's unit kinds (`UnitKinds`), the main form's groups of controls (`ControlGroup`), its two menus over the unit's panel (`UnitMenu`), how hidden units show, the camera's zoom mode and a player's resources (`Resource`) have types.
 - So do the settings' lists of values (`ValueList`), the slots a random map starts with (`StartSlot`), the summary's tab kept in the preferences and the sounds of the HUD's buttons (`EESoundID`).
@@ -367,3 +367,71 @@ December 23, on `rust-ops2-menus`, `rust-ops2-scen`, `rust-ops2-hud` and `rust-o
 The replay of the main form leaves out 26 of its 54 group cases and runs 28. They set groups 4 to 7, which no control of the form is in. The original set only 1 and 2, and neither the game's calls nor a save nor a message can set another. Where only the group before was such a number, a group the form has takes its place in the recording, in the two calls that name it: 4 of the group cases and 14 of the form's `Open`.
 
 `const EE_` lines in `ee_game`: from 1,379 to 1,296 with the first branch, and from 1,270 (`landing-b17`) to 1,164 with the others.
+
+## Eleventh round: players by their id
+
+December 23, on `rust-ops2-next2`. The diplomacy form, the messages it sends and the restart of a scenario's world name a player by `PlayerId`, where they counted slots as `u32`. `opponents` gives the rows' players in order, in the form and in its picture, which each skipped the local player by hand. The lag status of the loading screen keeps its number: it is a 16-bit status, not a player.
+
+## Twelfth round: the scenario's kinds and the editor's numbered constants
+
+December 23, on `rust-editor-consts`.
+
+| Was | Now |
+| --- | --- |
+| The types of conditions and effects, and the actions of an effect, as `EE_SCENARIO_*` numbers | the enums of `ee_sim::scenario::kinds`. A record keeps the number of its file, so a save writes back a number the game does not know; whatever acts on a record reads its enum |
+| What a condition reads of a player, 0 to 61 | `PlayerValue` (a resource, a variable, a tribute sent or received, a statistic, ...) |
+| The actions, categories and types of units that the effects test, as copies of their numbers | `EEUnitActionID`, `EEUnitCategory` and `ee_data::known::unit` |
+| The computer players' variables as a list of writes by number | `AiWrite` (`scenario/aivar.rs`) |
+| A record's text as an operation number | `SavedText` |
+| The lists' built-in names, the text import's errors, a placement's answer | `ListText`, `TextError`, `Placement` |
+| The editor's 22 events | `ScenarioEvent`, in `MenuEvent::Editor` |
+| A row of a trigger's conditions or effects, its operator and its buttons as control numbers | `ClauseRow`, `ClauseEdit`, `StatementAction`. `from_control` and `from_combo` are the places that read a control's number |
+| The pages of the triggers and the players, the Units tab's palettes, the operations of the recorded cases | `TriggerSubScreen`, `PlayerPage`, `UnitPalette`, `EditorOp` |
+| About 200 copies of string numbers | `ee_base::string_ids` |
+
+- A condition or effect with a number the game does not know keeps its own name in the editor's list. It took an unrelated string before.
+- The tests that compared the copied numbers with the table went with the copies.
+- Numbers that stay: single values with a name of their own (the sea's height, how many computer players a list shows, the version of the unit text), the coordinate `NO_TILE` that the files hold, and keys of `data/db` (the set of units no scenario object takes, the classes in `ee_data::known`).
+- In the editor, the civilization builder and the scenario code, `const EE_` lines went from 755 to 16. Thirteen of the 16 belong to the screens' recorded cases.
+
+## Thirteenth round: the civilization builder's forms
+
+December 23, on `rust-civ-forms`.
+
+| Was | Now |
+| --- | --- |
+| The builder's forms 7, 15, 16 and 17 as numbers | `BuilderForm`, asked of the screen on top (`BuilderForm::of_screen`) |
+| Texts, labels and hidden controls in maps by (form, control) | fields of `CivBuilderForms`: the title, `ShownPoints`, the two typed texts, `OpenButtons` |
+| `CivUiHost`, which answered the screen by form and control | `Snapshot::read` takes the model itself. `CivTexts` has the two questions left for the game |
+| The screen's actions with a form and a control | with a `NameField`, a `FileDialog` or a `ScrollList` |
+| A question's form beside it | `CivQuestion::Delete(FileDialog)`, `CivQuestion::Overwrite { file }` |
+| Twelve calls on one file record of the whole process (`gU565518`) | `civilization/saved_file.rs`: whether a file is there, and a file written |
+| Copies of string numbers | `ee_base::string_ids` |
+
+- Two faults went with it (PORT_LEARNINGS.md): the points left that stayed hidden after the scenario editor's builder, and the overwrite question that could write over another file.
+- The builder's "rename" button (control 197) is hidden by its table row and nothing shows it. The screen still draws it for the pictures of the tests.
+
+## Fourteenth round: the editor's controls
+
+December 23, on `rust-editor-consts` and `rust-editor-controls`.
+
+| Was | Now |
+| --- | --- |
+| A unit's attributes and how an effect changes them, as numbers | the simulation's enums of attributes and `kinds`' amount modes |
+| The lines of the editor's lists as text cut at `/` | typed lines. A name with a `/` in it no longer breaks its line |
+| The controls of the Players, Instructions, Map, Terrain and Elevation tabs by their ids | fields, rows, sliders and check boxes of each tab (`MapRow`, `TerrainRow`, `ElevationRow`, `PlayerSlider`, `SliderField`, ...). A row's `id()` is the one place that knows its number |
+| The 50 `CTL_*` numbers of the trigger pages | `TriggerField` and `TriggerSlider` in the pages' controls, messages and actions |
+
+- The full pages for Map, Areas and Groups are gone with their three pictures: no player could open them. The tabs of the editor's main screen do their work.
+- Control ids stay where they are keys: of `dbuicontrols` (places, fonts and texts), of the live tests' commands and of the scripted editor's steps with their recorded results.
+- `rust_build.py gate` runs `iced_view_coverage.py --check`, so an enum of views that is renamed, or a view without an entry, stops the gate.
+
+## Twelfth round: classes and units by their handles
+
+December 23, on `rust-ops2-next3`. A command button names the class it makes by `ClassId`. The recording has -1 and 0 for "no class", and the buttons treated both alike (they asked for `> 0`), so both are `None` now.
+
+`ui_host/ui14a_direct.rs` and `ui15a_direct.rs` pass units, classes and players as Options of their handles, where 0 was "none". Two places compare two absent things and keep their answer: `picked_owned_by_current` is true with neither a current player nor an owner, and the cursor's `target_owner` is the local player's under the same condition.
+
+Eleven number forms had no caller left and are gone: `records::unit_handle_opt`, `unit_handle_opt_in`, `complex_of`, `complex_of_in`, `unit_player`, `unit_player_in`, `unit_class` and `uc_at_in`, `es_direct::current_player`, and the cursor's `target_handle` and `first_handle`. The twelve numbers `EE_SCREENS_CU_DO_*` and `EE_SCREENS_SU_DO_*` are gone too: the recorded cases use letters.
+
+Still numbers: `records::player_at`, `map::local_player` and `map::world_unit` (the frame setup and the live tests' driver call them), the players of `mf_label_player_color` and `mf_wonder_print`, the gate placement's class, the tech tree and the media handles.

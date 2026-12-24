@@ -105,7 +105,7 @@ Not loaded although they are present or referenced:
   archive it adds only its `Timestamp` tag (`data.ssa`: "4035612"). The sum becomes `gBinaryChecksum` and the
   `.%04d` suffix of the game version string. So changed db files change the version suffix, and peers must have the
   same files.
-* **The computer players' scripts** (port, docs/AI_LUA_PLAN.md §3.2): `Data\ai\*.lua` (and `Data\ai\lib\*.lua`),
+* **The computer players' scripts** (port, docs/Ai/AI_LUA_PLAN.md §3.2): `Data\ai\*.lua` (and `Data\ai\lib\*.lua`),
   the next engine's Lua strategies, which `require("a.b")` finds as `Data\ai\a\b.lua`. They are not retail data:
   the repository's `data/ai` folder holds them, `tools/open_data.py build` copies them into a tree (`open_data.py sync
   TREE` refreshes them and Data\db and records their hashes as `ai` and `db` in `open_data.json`), and the `v*`
@@ -2059,7 +2059,7 @@ The models and textures are described in full, with their open forms (glTF, PNG)
 | Format | Where | Parsed in | Structure (short) |
 |---|---|---|---|
 | `.civ` civilization | `data.ssa: civilizations\*.civ` (23 premade), user `Users\default\Civilizations\*.civ` | `EELoadCivilization` / save in `src/Empire Earth/Civilization Builder/EECBCivilizationFiles.cpp` (~288, ~421) | `u32 nameLen` + name bytes (no NUL), `u32 count`, `count` x `u32` upgrade ids. An id is `(category << 6) / index` into `dbcivilization` (`EECivilizationManager::SplitAttribute`). Tiny and flat: easy to put in YAML. `dbpremadecivs.mChecksum` must match a premade file. |
-| `.scn` scenario, `.ees` saved game | `Data\Scenarios`, `Data\Saved Games`, campaign `.ssa` | `src/Empire Earth/Persistent/` (`EEPSaveGameHeader.cpp`, `EESaveLoad.cpp`, `EEGameStateLoader.cpp`), `src/Low-Level Engine/File System/FSChunk.cpp`, `FSPersistentList.cpp` | `u32 headerLength` + header (UString name, UString description, u32 major, u32 minor (minor >= 0xc5 when major 0), UString player names, UString date, u32, `EEGameOptions` (versioned), u32 numPlayers, u32 chunkCount + tag ids, media strings, checksum), then FSChunk records (`u32 major, u32 minor, u32 tag, u32 size` + "PK01" payload). Each payload is one registered persistent (checksum, map, scenario manager, players, world, effects, calamities, environment) with its own versioned `Load(major, minor, file)`. This is an object graph, not a table, so it is a poor fit for CSV/YAML. The original writes version 0.250; the port writes 0.251, which adds the computer seats' engine (docs/AI_LUA_PLAN.md S0): a `u32 engine` after each of the 16 `EEGameOptionsPlayer` slots' fields (0 classic, 1 next, 2 random; the game's options hold the resolved engine) and a `u8 engine` after each computer player in the players chunk (0 classic, 1 next). 0.250 files load with every engine classic. 0.252 adds, after that engine byte, a `u32 length` and that many bytes of the next engine's state (0: none; a classic player, or a next one before its first tick): `"EENS"`, `u32 version 1`, the tactics' state as int32 LE fields (claim range, reserve, food preference, the income ring, the scouting per player, the pending events, the C++ test opening's memory), the script's name, the last step's order results and the Lua memory bytes (`"EELM"` ..., docs/AI_LUA_PLAN.md §3.1); `EECPNextSaveState` in `src/Empire Earth/AI Thread/EECPNextLua.cpp` lists every field. A loaded game runs the script from scratch and gives it its memory back (never `init`). 0.251 files load with no next-engine state (a next seat starts its script anew). |
+| `.scn` scenario, `.ees` saved game | `Data\Scenarios`, `Data\Saved Games`, campaign `.ssa` | `src/Empire Earth/Persistent/` (`EEPSaveGameHeader.cpp`, `EESaveLoad.cpp`, `EEGameStateLoader.cpp`), `src/Low-Level Engine/File System/FSChunk.cpp`, `FSPersistentList.cpp` | `u32 headerLength` + header (UString name, UString description, u32 major, u32 minor (minor >= 0xc5 when major 0), UString player names, UString date, u32, `EEGameOptions` (versioned), u32 numPlayers, u32 chunkCount + tag ids, media strings, checksum), then FSChunk records (`u32 major, u32 minor, u32 tag, u32 size` + "PK01" payload). Each payload is one registered persistent (checksum, map, scenario manager, players, world, effects, calamities, environment) with its own versioned `Load(major, minor, file)`. This is an object graph, not a table, so it is a poor fit for CSV/YAML. The original writes version 0.250; the port writes 0.251, which adds the computer seats' engine (docs/Ai/AI_LUA_PLAN.md S0): a `u32 engine` after each of the 16 `EEGameOptionsPlayer` slots' fields (0 classic, 1 next, 2 random; the game's options hold the resolved engine) and a `u8 engine` after each computer player in the players chunk (0 classic, 1 next). 0.250 files load with every engine classic. 0.252 adds, after that engine byte, a `u32 length` and that many bytes of the next engine's state (0: none; a classic player, or a next one before its first tick): `"EENS"`, `u32 version 1`, the tactics' state as int32 LE fields (claim range, reserve, food preference, the income ring, the scouting per player, the pending events, the C++ test opening's memory), the script's name, the last step's order results and the Lua memory bytes (`"EELM"` ..., docs/Ai/AI_LUA_PLAN.md §3.1); `EECPNextSaveState` in `src/Empire Earth/AI Thread/EECPNextLua.cpp` lists every field. A loaded game runs the script from scratch and gives it its memory back (never `init`). 0.251 files load with no next-engine state (a next seat starts its script anew). |
 | `campaigns\<name>.txt` (inside campaign `.ssa`) | campaign archives | `src/Empire Earth/Campaign/EECampaign*.cpp` | Not text despite the extension: a list of `UString`s (u32 len incl. NUL + chars) naming the scenarios in order. |
 | `.cem` model | `data.ssa: models\*.cem`, `Data\Models\` | `src/Low-Level Engine/Graphics Engine/GEModel Load.cpp` (writer `GEModel Save.cpp`) | Tag "SSMF", version 2.x (1.0-1.3 also accepted), then chunked model data: sub-models (named, e.g. "Scene Root", "turret_*", orbitals, wheels), frames, vertices, materials, tag points. In the multiplayer checksum. |
 | `.sst` texture | `data.ssa: textures\*.sst`, `Data\Textures\` | `GETexture.cpp` (`GETextureFileHeader`, packed 14 bytes) | `u8 isCompressed, u8 mipLevelCount, u32 frameCount, u32 width, u32 height`, then the frames. `.tga` files have no such header (`GESurface.cpp` reads the 18-byte `GETGAHeader`; type 2 = uncompressed true colour, descriptor bits 4/5 = mirrored/top-down). |
@@ -2475,6 +2475,10 @@ first epoch's id). On import every id is resolved to the target's key; an unknow
 ("write its id"), a missing, malformed or duplicate id are load errors naming the file, line and id
 (`dbcivpowers line 5 (id flaming_arrows): mUnitSet: 'no_such_set' is not an id of dbunitset`).
 
+**Least values** (`overlay.LEAST`): a field with one is refused when the text gives less or leaves it out
+(`dbobjects line 5 (id priest): mTileSize must be at least 1`), and a mod's script that writes less fails there. A
+class stands on at least one tile: the game steps over tiles by the size.
+
 `tables.Content` (Python) and `EEDataText::Content` (C++, the game) are the single place the tables meet: they hold
 every table's text, parse each once, assign the keys, index the ids and resolve the references. The game's
 `EEDbFindFile` serves every db table through one Content, which reads a referenced table's text through the data path
@@ -2638,7 +2642,7 @@ of two pre-scaled copies: the same float product. `ai_cheats` lists the computer
 (`EEAICheat`, ee/EERules.h; none by default, a fair game; the original kept every one at every difficulty): `cost` (the unit
 cost modifier, dbcpbehavior rows 67/96, 1% stock), `reveal` (the map explored at the start), `epochs` (free epoch
 advances), `extra` (row 101's gold and iron), `popband` (the pop cap pulled toward the largest human population),
-`catchup` (the epoch rubber band: hurried when behind a human, held back and slowed when ahead of every human) and `retire` (unseen obsolete units deleted); see docs/AI_RESEARCH.md. Every difficulty
+`catchup` (the epoch rubber band: hurried when behind a human, held back and slowed when ahead of every human) and `retire` (unseen obsolete units deleted); see docs/Ai/AI_RESEARCH.md. Every difficulty
 is fair by default; a cheating one lists its cheats (all seven: the original's). Load types stay the code's (`kLoadTypeCount`, 6: new game,
 scenario, saved game ...: each is a code path).
 
@@ -2718,11 +2722,11 @@ the binary tables it writes the legacy form). Legacy binary .civ files (the prem
 
 The powers' other behaviour stays where it is (C++ primitives that test `HasPower`: fanaticism, insurance, ...).
 
-**aipersonalities.yaml** (`EEAIPersonalityRules`; the computer players: `EECPPersonality`, docs/AI_RESEARCH.md
+**aipersonalities.yaml** (`EEAIPersonalityRules`; the computer players: `EECPPersonality`, docs/Ai/AI_RESEARCH.md
 §8.8-8.12): the tuning of a computer player's decisions that is not in dbcpbehavior, by personality, and which
 computer player gets which. New in this port (no original values: the defaults are what the benchmarks settled on). The
 next engine's scripts are not here: the AI manifest `Data/ai/ais.json` lists the lobby's AIs and their scripts
-(docs/AI_LUA_PLAN.md §3.3); an older document's `next_script` is read and ignored.
+(docs/Ai/AI_LUA_PLAN.md §3.3); an older document's `next_script` is read and ignored.
 
     personalities:
       - id: balanced
@@ -2730,7 +2734,7 @@ next engine's scripts are not here: the AI manifest `Data/ai/ais.json` lists the
           start: 0.3               # the advance is asked for from here (1: the original timer) ...
           full: 0.8                # ... and its cost is wholly reserved from here (the reserve grows in between)
           stone_span: 30           # the Prehistoric instead: the game time over this many minutes (the Stone Age at
-                                   # about 25 min; 0: the epoch timer; docs/AI_RESEARCH.md §8.27)
+                                   # about 25 min; 0: the epoch timer; docs/Ai/AI_RESEARCH.md §8.27)
           safe_bonus: 0.25         # from the Stone Age, while no stronger enemy army is near the town: this much
                                    # more pressure (the advance asked for sooner, its reserve filled faster); a
                                    # threat drops it back (§8.29)
@@ -2742,7 +2746,7 @@ next engine's scripts are not here: the AI manifest `Data/ai/ais.json` lists the
           max_citizen_share: 0.7   # the citizen target (the held sites' capacity) is at most this share of the pop cap
           wood_slots: 15           # wood's gatherer capacity
           moves_per_cycle: 3       # busy gatherers moved to a short resource per 10 s
-          demand_split: true       # the gatherers by the tiered demand less the stock (docs/AI_RESEARCH.md §8.21);
+          demand_split: true       # the gatherers by the tiered demand less the stock (docs/Ai/AI_RESEARCH.md §8.21);
                                    # false: the original's needs ledger with the stock correction above
           coast_fishing: true      # from the Stone Age, fish within 30 tiles of the town centre: a dock and up to
                                    # 2 boats a fish (8 at most); the build lists' docks capped at 2 (§8.26)
@@ -2771,7 +2775,7 @@ next engine's scripts are not here: the AI manifest `Data/ai/ais.json` lists the
                                    # its unit's costs (by the shortfall)
           militia: true            # soldiers hit a citizen: the soldiers within 30 tiles and the nearest citizens
                                    # the odds need fight (strength 1.5 x the attackers'), else the citizens run
-                                   # (docs/AI_RESEARCH.md §8.25)
+                                   # (docs/Ai/AI_RESEARCH.md §8.25)
           militia_towers: true     # the built towers within 12 tiles count in those odds, and citizens that run go
                                    # to the nearest tower within 30 tiles (§8.26)
           prehistoric_army: 4      # the Prehistoric army: at most this many soldiers unless enemy soldiers within
@@ -2788,7 +2792,7 @@ next engine's scripts are not here: the AI manifest `Data/ai/ais.json` lists the
       - id: classic ...            # TEMPORARY (until the new AI beats it): every rule at the original's setting
                                    # (epoch_pressure 1.0 / 100, stone_span 0, no stock correction, max_citizen_share
                                    # 0, moves_per_cycle 0, the needs ledger, every new behaviour off, no standing
-                                   # army); EE_AI_PERSONALITY gives it to a seat (docs/AI_RESEARCH.md §8.28)
+                                   # army); EE_AI_PERSONALITY gives it to a seat (docs/Ai/AI_RESEARCH.md §8.28)
     assign: [balanced]             # computer player n takes entry (n - 1) mod the count
 
 A key left out keeps the default; `assign` names personalities. TEST ONLY: `EE_AI_PERSONALITY` in the environment

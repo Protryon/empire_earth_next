@@ -10,6 +10,8 @@ use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
 use ee_base::math::um::floor;
 use ee_sim::geom::viewport::GeViewport;
 
+use crate::gfx::raster::LabelFont;
+
 /// `kBarFraction`: the filled part's share of a bar's own width.
 pub const BAR_FRACTION: f32 = 0.75;
 
@@ -300,13 +302,13 @@ pub(crate) const LABEL_BOTTOM: f32 = 0.7135417;
 pub(crate) const LABEL_MARGIN: f32 = 0.18066406;
 
 /// `DrawLabels`' clip rectangles: above the bottom strip (`view`) and the strip's part beside the panels
-/// (`strip`), the strip's top (`bottom`) and the font (0: the default, 1: Tahoma 12, 2: Tahoma 16).
+/// (`strip`), the strip's top (`bottom`) and the font.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxLabelClip {
     pub view: GeRectangle,
     pub strip: GeRectangle,
     pub bottom: f32,
-    pub font: u32,
+    pub font: LabelFont,
 }
 
 /// `DrawLabels`' rectangles from the game view's rectangle and the window's size. With the free camera (the
@@ -329,11 +331,11 @@ pub fn label_clip(view: GeRectangle, width: u32, height: u32, free_camera: bool,
         view.bottom = bottom;
     }
     let font = if width >= 0x640 {
-        2
+        LabelFont::Tahoma16
     } else if width >= 0x500 {
-        1
+        LabelFont::Tahoma12
     } else {
-        0
+        LabelFont::Tahoma10
     };
     EeGfxLabelClip { view, strip, bottom, font }
 }
@@ -435,9 +437,9 @@ mod tests {
         assert_eq!(c.bottom, 768.0 * LABEL_BOTTOM);
         assert_eq!(c.view, rect(0.0, 0.0, 1024.0, c.bottom));
         assert_eq!(c.strip, rect(1024.0 * LABEL_MARGIN, c.bottom, 1024.0 - 1024.0 * LABEL_MARGIN, 768.0));
-        assert_eq!(c.font, 0);
-        assert_eq!(label_clip(view, 1280, 768, false, false).font, 1);
-        assert_eq!(label_clip(view, 1600, 768, false, false).font, 2);
+        assert_eq!(c.font, LabelFont::Tahoma10);
+        assert_eq!(label_clip(view, 1280, 768, false, false).font, LabelFont::Tahoma12);
+        assert_eq!(label_clip(view, 1600, 768, false, false).font, LabelFont::Tahoma16);
         let free = label_clip(view, 1024, 768, true, true);
         assert_eq!((free.view, free.strip), (view, GeRectangle::default()));
         assert_eq!(label_targets(100.0, 14.0, 548.0, false), 1);

@@ -1,6 +1,6 @@
 //! Shared canvas picking for the elevation and terrain tools.
 use crate::ui_runtime::world_form::FormKey;
-use std::sync::Arc;
+use std::rc::Rc;
 
 use super::editor_elevation::{BrushHost, BrushPick, ElevationTab};
 use ee_base::math::types::Ge2DPoint;
@@ -38,6 +38,6 @@ impl BrushHost for CanvasHost {
     }
 }
 
-pub(super) fn mount_elevation(form: FormKey, index: &mut u32) -> Arc<ElevationTab> {
-    Arc::new(ElevationTab::mount(form, &super::editor_form_ffi::building_model(form), index))
+pub(super) fn mount_elevation(form: FormKey, index: &mut u32) -> Rc<ElevationTab> {
+    Rc::new(ElevationTab::mount(form, &super::editor_form_ffi::building_model(form), index))
 }

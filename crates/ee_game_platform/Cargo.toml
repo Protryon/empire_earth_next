@@ -14,3 +14,11 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 
 [features]
 test_profile = []
+
+[[test]]
+name = "main_thread_panic"
+harness = false
+
+# set by tools/pgo.py for the build that records a profile
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(pgo_gen)'] }

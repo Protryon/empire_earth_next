@@ -833,6 +833,13 @@ impl World {
         &mut self.unit_classes
     }
 
+    /// Whether units of the type have the role.
+    pub fn type_has_role(&self, role: ee_data::unit_roles::Role, unit_type: i32) -> bool {
+        let category =
+            u16::try_from(unit_type).ok().and_then(|id| self.class(ClassId::new(id))).map_or(0, |c| c.fields.mCategory);
+        role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, category)
+    }
+
     /// Looks up a unit class by [`ClassId`].
     pub fn class(&self, id: ClassId) -> Option<&UnitClass> {
         self.unit_classes.get(id)
@@ -926,9 +933,7 @@ impl World {
     pub(crate) fn set_aside_incoming_maps(&mut self, on: bool) {
         if !on {
             self.maps.append(&mut self.incoming_maps);
-        } else if let Some(current) =
-            self.maps.iter().position(|m| m.key() == MapHandle::from_raw(self.rts_record.mMap))
-        {
+        } else if let Some(current) = self.maps.iter().position(|m| m.key() == self.rts_record.mMap) {
             self.incoming_maps = self.maps.split_off(current + 1);
         }
     }
@@ -1199,7 +1204,7 @@ mod tests {
         let mut world = World::new();
         let [editor, test, loaded] = [0; 3].map(|_| world.install_map(Box::new(Map::new(1.0))));
         let maps = |world: &World| world.maps.iter().filter_map(|m| m.key()).collect::<Vec<_>>();
-        world.rts_record.mMap = test.raw();
+        world.rts_record.mMap = Some(test);
         world.set_aside_incoming_maps(true);
         assert_eq!(maps(&world), [editor, test]);
         // The current map can outlive the clear: the newest map is active again, as before.
@@ -1217,7 +1222,7 @@ mod tests {
         let map = world.install_map(Box::new(Map::new(1.0)));
         let other = world.install_map(Box::new(Map::new(1.0)));
         assert!(world.remove_map(other).is_some());
-        for current in [0, other.raw()] {
+        for current in [None, Some(other)] {
             world.rts_record.mMap = current;
             world.set_aside_incoming_maps(true);
             assert_eq!(world.map().and_then(Map::key), Some(map));
@@ -1315,19 +1320,19 @@ mod tests {
         let other = PlayerId::new(2).unwrap();
         let first = w.register_unplaced_player(Box::new(Player::new_computer()));
         let second = w.register_unplaced_player(Box::new(Player::new_computer()));
-        w.stage_player(slot, first.raw());
-        w.stage_player(other, second.raw());
-        let detached = w.take_player_by_addr(first.raw()).unwrap();
+        w.stage_player(slot, first);
+        w.stage_player(other, second);
+        let detached = w.take_player_by_addr(first).unwrap();
         assert_eq!(w.player_handle(slot), 0);
-        assert_eq!(w.player_id_of_addr(first.raw()), None);
+        assert_eq!(w.player_id_of_addr(first), None);
         assert_eq!(w.register_unplaced_player(detached), first);
-        assert_eq!(w.player_id_of_addr(first.raw()), None);
+        assert_eq!(w.player_id_of_addr(first), None);
         assert_eq!(w.player_key(other), Some(second));
 
         w.install_player_from_handle(slot, second);
         assert_eq!(w.player_handle(other), 0);
         assert_eq!(w.player_key(slot), Some(second));
-        assert_eq!(w.player_id_of_addr(second.raw()), Some(slot));
+        assert_eq!(w.player_id_of_addr(second), Some(slot));
     }
 
     #[test]

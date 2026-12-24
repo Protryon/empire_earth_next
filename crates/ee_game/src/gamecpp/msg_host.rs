@@ -74,12 +74,6 @@ impl MsgHost for Network<'_> {
     fn is_server(&mut self) -> bool {
         super::net::global().is_server()
     }
-    fn is_playback(&mut self) -> bool {
-        let comms = super::net::global();
-        let playing = 3;
-        comms.client.is_some_and(|c| c.record_playback_mode() == Some(playing))
-            || comms.server.is_some_and(|s| s.record_playback_mode() == Some(playing))
-    }
     fn collision_mode(&mut self) -> i32 {
         super::message::COLLISION_SPHERE_MODE
     }
@@ -102,7 +96,7 @@ impl MsgHost for Network<'_> {
         crate::gamecpp::map::local(sim_world)
     }
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> Option<ee_sim::ids::GroupId> {
-        super::records::with_player(player, |p| p.objects.mActiveGroup, sim_world)
+        super::records::try_with_player(player, |p| p.objects.mActiveGroup, sim_world)?
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);
@@ -117,7 +111,7 @@ impl MsgHost for Network<'_> {
         msg_player_act(self.owner, command, player, sim_world);
     }
     fn world_command(&mut self, message: u64, command: WorldCommand, sim_world: &mut ee_sim::World) {
-        msg_world_act(message as P, command, self.shared, self.owner, sim_world);
+        msg_world_act(message as P, command, self.owner, sim_world);
     }
     fn option(&mut self, message: u64, key: i64, value: i64) {
         if key == 2 {
@@ -197,6 +191,9 @@ impl Network<'_> {
     /// notifications, releasing the simulation before resolving chat recipients.
     fn apply(&mut self, frame: Frame<'_>, sim_world: &mut ee_sim::World) {
         let Frame { message, kind, slot, fields, list, .. } = frame;
+        if !ee_sim::netmsg::bodies::is_for_its_sender(sim_world, slot, &Record::new(kind, fields)) {
+            return;
+        }
         let owner = self.owner;
         match execute(owner, self, message, kind, slot, fields, list, sim_world) {
             Some(AcceptedEdit::Player(edit)) => {
@@ -271,5 +268,23 @@ mod tests {
         assert!(option(&mut o, 18, 1));
         assert!(o.mLockDifficulty);
         assert!(!option(&mut o, 19, 1));
+    }
+
+    /// The number comes from another machine.
+    #[test]
+    fn a_number_that_names_no_player_has_no_player_and_no_group() {
+        let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+        let shared = owner.shared();
+        let mut host = Network { owner, shared: &shared };
+        let mut world = ee_sim::World::new();
+        let mut player = Box::new(ee_sim::world::Player::new());
+        let handle = world.name_player(&mut player);
+        world.register_unplaced_player(player);
+        world.rts_record.mPlayers[1] = Some(handle);
+        assert_eq!(host.player(1, &world), Some(handle));
+        for index in [-1, 0, 2, 17, 255, i64::from(i32::MAX)] {
+            let player = host.player(index, &world);
+            assert_eq!((player, host.group(player, &world)), (None, None), "player {index}");
+        }
     }
 }

@@ -222,6 +222,9 @@ impl std::ops::Deref for Locked {
     }
 }
 
+/// TEST ONLY: run with the World after each physics tick ([`WorldCell::set_tick_hook`]).
+pub(crate) type TickHook = dyn Fn(&WorldCell, &mut World) + Send + Sync;
+
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
     // Only clone or detach while holding this lock. Worker callbacks can re-enter the session.
@@ -253,6 +256,8 @@ pub struct WorldCell {
     pub(crate) status: crate::gamecpp::status::Published,
     /// The slots that hold a player, for the network's threads.
     pub(crate) present: crate::rts::roster::Present,
+    /// TEST ONLY: what a test run does after every physics tick. Empty in a normal game.
+    tick_hook: OnceLock<Box<TickHook>>,
     // Written once, by the network's start; the UI and network threads read it.
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
@@ -318,6 +323,18 @@ impl WorldCell {
         self.build.get().unwrap_or(crate::gamecpp::entry::UNSUMMED_IDENTITY)
     }
 
+    /// TEST ONLY: `hook` runs after every physics tick from now on.
+    pub(crate) fn set_tick_hook(&self, hook: Box<TickHook>) {
+        assert!(self.tick_hook.set(hook).is_ok(), "one hook runs after each tick");
+    }
+
+    /// The physics thread's call after each tick, without the World in hand.
+    pub(crate) fn after_tick(&self) {
+        if let Some(hook) = self.tick_hook.get() {
+            self.command(|world| hook(self, world));
+        }
+    }
+
     pub(crate) fn set_build_identity(&self, build: crate::gamecpp::entry::BuildIdentity) {
         assert!(self.build.set(build).is_ok(), "the network starts once a session");
     }
@@ -376,6 +393,7 @@ impl WorldCell {
             minimap: Default::default(),
             status: Default::default(),
             present: Default::default(),
+            tick_hook: OnceLock::new(),
             build: OnceLock::new(),
             cheats: Default::default(),
             game_timer: Default::default(),
@@ -418,6 +436,7 @@ impl WorldCell {
             minimap: Default::default(),
             status: Default::default(),
             present: Default::default(),
+            tick_hook: OnceLock::new(),
             build: OnceLock::new(),
             cheats: Default::default(),
             game_timer: Default::default(),
@@ -1175,7 +1194,7 @@ impl WorldCell {
                 #[cfg(not(test))]
                 Output::ScenarioNotice(notice) => crate::gamecpp::scenario_world::present_notice(notice, sim_world),
                 #[cfg(not(test))]
-                Output::Cinematic(cue) => crate::gamecpp::scenario_host::present_cinematic(cue, sim_world),
+                Output::Cinematic(cue) => crate::gamecpp::scenario_host::present_cinematic(cue),
                 #[cfg(not(test))]
                 Output::ScenarioEffectTrace(payload) => crate::gamecpp::scenario_host::capture_effect(self, payload),
                 #[cfg(not(test))]
@@ -1207,7 +1226,7 @@ impl WorldCell {
                     );
                 }
                 Output::ScenarioSoundFile(path) => {
-                    crate::gamecpp::startup::load_sound(&path, true);
+                    crate::gamecpp::startup::load_sound(&path);
                 }
                 Output::ScenarioSound(sound) => {
                     crate::preload_media::play_sound(
@@ -1218,11 +1237,7 @@ impl WorldCell {
                     );
                 }
                 Output::ShowEpochName => crate::tech_tree::host::show_epoch_name(),
-                Output::RefreshGroup => {
-                    if crate::ui_runtime::ui_objects::main_game_form().is_some() {
-                        crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
-                    }
-                }
+                Output::RefreshGroup => crate::ui_runtime::ui_objects::UiSignal::RefreshGroup.post(),
                 Output::WonderStarted { player, name_id } => {
                     crate::gamecpp::unit_ai_host::wonder_started_chat(&player, name_id)
                 }
@@ -1858,14 +1873,14 @@ mod tests {
         let other = WorldCell::isolated();
         let active = map_new_empty(&owner, sim_world);
         let staged = map_new_empty(&owner, sim_world);
-        owner.terrain_views.write(active as usize).set_space_cliff_textures(&[None]);
-        assert_eq!(owner.terrain_views.read(staged as usize).space_cliff_texture_count(), 0);
-        assert!(!other.terrain_views.contains(active as usize));
+        owner.terrain_views.write(active).set_space_cliff_textures(&[None]);
+        assert_eq!(owner.terrain_views.read(staged).space_cliff_texture_count(), 0);
+        assert!(!other.terrain_views.contains(active));
         map_delete(&owner, staged, sim_world);
-        assert!(!owner.terrain_views.contains(staged as usize));
-        assert_eq!(owner.terrain_views.read(active as usize).space_cliff_texture_count(), 1);
+        assert!(!owner.terrain_views.contains(staged));
+        assert_eq!(owner.terrain_views.read(active).space_cliff_texture_count(), 1);
         map_delete(&owner, active, sim_world);
-        assert!(!owner.terrain_views.contains(active as usize));
+        assert!(!owner.terrain_views.contains(active));
     }
 
     #[test]
@@ -1885,31 +1900,30 @@ mod tests {
         // Map installation and deletion stay strictly isolated per WorldCell owner.
         let map_a = owner_a.command(|sim_world| map_new_empty(&owner_a, sim_world));
         let map_b = owner_b.command(|sim_world| map_new_empty(&owner_b, sim_world));
-        assert!(map_a != 0 && map_b != 0);
         assert_ne!(map_a, map_b);
 
         let caller = Location::caller();
         owner_a.inspect(caller, |world| {
-            assert!(world.map_by_handle(map_a as u64).is_some());
-            assert!(world.map_by_handle(map_b as u64).is_none());
+            assert!(world.map_by_handle(map_a).is_some());
+            assert!(world.map_by_handle(map_b).is_none());
         });
         owner_b.inspect(caller, |world| {
-            assert!(world.map_by_handle(map_b as u64).is_some());
-            assert!(world.map_by_handle(map_a as u64).is_none());
+            assert!(world.map_by_handle(map_b).is_some());
+            assert!(world.map_by_handle(map_a).is_none());
         });
 
         owner_a.command(|sim_world| map_delete(&owner_a, map_a, sim_world));
         owner_a.inspect(caller, |world| {
             assert!(world.map().is_none());
-            assert!(world.map_by_handle(map_a as u64).is_none());
+            assert!(world.map_by_handle(map_a).is_none());
         });
         owner_b.inspect(caller, |world| {
-            assert!(world.map_by_handle(map_b as u64).is_some());
+            assert!(world.map_by_handle(map_b).is_some());
         });
         owner_b.command(|sim_world| map_delete(&owner_b, map_b, sim_world));
         owner_b.inspect(caller, |world| {
             assert!(world.map().is_none());
-            assert!(world.map_by_handle(map_b as u64).is_none());
+            assert!(world.map_by_handle(map_b).is_none());
         });
 
         // Unit-class tables and ClassRef::resolve lookups stay strictly isolated per WorldCell owner.

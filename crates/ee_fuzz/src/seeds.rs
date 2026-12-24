@@ -114,16 +114,6 @@ pub fn tcp_datagrams() -> Vec<Vec<u8>> {
     ]
 }
 
-pub fn recording() -> Vec<Vec<u8>> {
-    let mut out = 100u32.to_le_bytes().to_vec();
-    for (time, bytes) in [(110u32, &[0u8, 0x21, 0xff, 1][..]), (120, &[0, 0x22, 0xff, 1, 5]), (130, &[0; 40])] {
-        out.extend(time.to_le_bytes());
-        out.extend((bytes.len() as u32).to_le_bytes());
-        out.extend_from_slice(bytes);
-    }
-    vec![out]
-}
-
 pub fn discovery() -> Vec<Vec<u8>> {
     let announce = concat!(
         r#"{"game":{"id":"game_0001","name":"Game","host":{"id":"user_0001","name":"Host","presence":"in_game"},"#,
@@ -589,8 +579,10 @@ pub fn beside(name: &str) -> Option<Vec<u8>> {
     TABLES.iter().position(|t| t.name == name).map(|at| TEXTS[at].clone())
 }
 
-/// A table's text with one row, every column zero (or a plain name).
+/// A table's text with one row, every column zero (or the least it may be, or a plain name).
 fn table_text(table: &Table) -> String {
+    let least: Vec<String> =
+        table.record.fields.iter().map(|f| table.least_of(f.name).unwrap_or(0).to_string()).collect();
     let mut columns: Vec<(String, &str)> = Vec::new();
     if table.container == ee_data::spec::Container::Techtree {
         let epochs = TABLES.iter().find(|t| t.name == "epochs").expect("the epochs table");
@@ -601,7 +593,7 @@ fn table_text(table: &Table) -> String {
         columns.push(("row".into(), "0"));
     }
     columns.push(("id".into(), first_id(table)));
-    for field in table.record.fields {
+    for (field, least) in table.record.fields.iter().zip(&least) {
         let apart = [table.epoch_flags, table.levels_field].contains(&Some(field.name));
         if apart || table.find_ref(field.name).is_some() {
             continue;
@@ -614,7 +606,7 @@ fn table_text(table: &Table) -> String {
             }
             // an epoch's key is 0
             _ if table.name == "dbtechtree" && name == "mID" => columns.push((name.into(), "1")),
-            _ if field.count == 1 => columns.push((name.into(), "0")),
+            _ if field.count == 1 => columns.push((name.into(), least)),
             _ => columns.extend((0..field.count).map(|k| (format!("{name}[{k}]"), "0"))),
         }
     }

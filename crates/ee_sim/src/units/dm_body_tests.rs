@@ -361,7 +361,7 @@ fn a_player_replaced_by_a_load_finds_its_images_on_its_own_map() {
     };
     let old = map(Some(image));
     let loaded = map(None);
-    world.rts_record.mMap = old.raw();
+    world.rts_record.mMap = Some(old);
     world.set_standalone_rate(20, 1.);
     world.doppelganger_mut(image).unwrap().base.mPlayer = crate::units::obj_fields::ImageLink::Live(player);
     let _ = crate::units::ffi::set_clearing_in(&mut world, true);

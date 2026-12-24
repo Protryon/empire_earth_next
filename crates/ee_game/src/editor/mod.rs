@@ -9,10 +9,7 @@ pub(crate) mod editor_area_ffi;
 pub mod editor_brush;
 pub(crate) mod editor_calls;
 pub mod editor_conditions;
-#[cfg(test)]
-mod editor_cpp_consts_tests;
 pub mod editor_effects;
-mod editor_effects_ids;
 pub mod editor_effects_more;
 pub mod editor_effects_object;
 pub mod editor_effects_player;
@@ -27,24 +24,25 @@ pub mod editor_form;
 #[cfg(not(test))]
 pub(crate) mod editor_form_ffi;
 #[cfg(not(test))]
-mod editor_form_host;
+pub(crate) mod editor_form_host;
 pub mod editor_groups;
 #[cfg(not(test))]
 pub(crate) mod editor_groups_ffi;
 #[cfg(not(test))]
 pub(crate) mod editor_hosts;
-pub mod editor_ids;
 pub mod editor_instructions;
 #[cfg(not(test))]
 pub(crate) mod editor_instructions_ffi;
 pub mod editor_map;
 #[cfg(not(test))]
 pub(crate) mod editor_map_ffi;
+pub mod editor_mods;
 #[cfg(not(test))]
 pub(crate) mod editor_more_direct;
 pub mod editor_object;
 #[cfg(not(test))]
 mod editor_object_ffi;
+pub(crate) mod editor_open;
 pub(crate) mod editor_paint;
 pub mod editor_place;
 #[cfg(not(test))]

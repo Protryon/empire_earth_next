@@ -182,8 +182,7 @@ impl TaskDestination {
         super::task::taskable(unit)
             && (matches!(self, Self::Area { .. })
                 || unit.on_tile
-                || (unit.container.is_some()
-                    && i64::from(unit.container_type) == super::effect::EE_SCENARIO_K_TYPE_AIRPORT))
+                || (unit.container.is_some() && unit.container_type == ee_data::known::unit::B_AIRPORT))
     }
 }
 
@@ -746,7 +745,7 @@ mod tests {
             player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
             player.buckets[7].count = 1;
             header.rts.mNumPlayers = 2;
-            header.rts.mPlayers[1] = world.name_player(&mut player).raw();
+            header.rts.mPlayers[1] = Some(world.name_player(&mut player));
             world.set_player(slot, player);
             let store = world.scenario_mut();
             let manager = store.new_manager();
@@ -825,7 +824,7 @@ mod tests {
         first.buckets[7].first = crate::ids::UnitHandle::from_u64(unit);
         first.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = first.as_handle() as usize;
+        header.rts.mPlayers[1] = Some(first.handle());
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
 
         let mut state = EeScenarioRunState::default();

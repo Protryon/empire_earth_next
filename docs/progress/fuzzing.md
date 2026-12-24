@@ -79,7 +79,8 @@ Later, on the same branch:
   signed sum. The file holds unsigned words, so the sum is unsigned now, with the release profile's results.
 - `recording-size`, `recording-truncated` (`recording`): a recorded message's size, up to 4 GiB, was allocated before
   it was read, and a recording that ended early ended the process. A message is read in 64 KiB pieces now, and the end
-  of the file ends the playback. Nothing in the game starts a playback today.
+  of the file ended the playback. The recorder is deleted since, as nothing in the game started it, and the target and
+  the two findings' tests with it.
 
 By lane rust-fuzz2, December 2026:
 
@@ -124,6 +125,22 @@ By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
   as it is.
 - A YAML alias bomb (700 bytes for 10^12 values) is refused by the crate's node budget with at most 75 MiB in use,
   after 0.3 s in the release profile and 2.6 s in the dev one. Left as it is.
+
+## Open points of the network game
+
+Found while reading the code around the messages, not by fuzzing. Read, not tried, and not changed.
+
+- The host counts a player as connected when the request to join arrives, not when its answer does. If the last missing
+  player's answer is lost, the host starts loading and takes no request to join after that. To answer a client that has
+  its seat once more is not enough: the answer names the next communications tick, but the client also needs the one the
+  host still waits for (it holds the options, the players and perhaps the start of loading). The answer would have to
+  name that tick.
+- A client that comes back after a change of host asks for its seat once. If the new host does not take it then, the
+  client gets no answer.
+- The diplomacy form can show one player too many in its label.
+- A finished granary asks for its fields with a message. Two moments lose it, and a granary finished just then stays
+  empty: the host vanishes while the message is on its way, or a network game is saved before the message has run (loading
+  gives the waiting orders back only in a single-player game).
 
 ## Not covered
 

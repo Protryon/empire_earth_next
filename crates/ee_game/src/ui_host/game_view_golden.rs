@@ -240,7 +240,7 @@ impl Sample {
             rts.mNumPlayers = v.players;
             rts.mGameSpeed = v.game_speed;
             if let Some(slot) = usize::try_from(v.current).ok().and_then(|i| rts.mPlayers.get_mut(i)) {
-                *slot = v.has_player.into();
+                *slot = ee_sim::ids::PlayerHandle::from_raw(v.has_player.into());
             }
         }
         let _world = with_test_world(&rts, &fields);

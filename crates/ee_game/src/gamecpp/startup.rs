@@ -208,18 +208,18 @@ fn render_states(graphics: &ee_render::renderer::system::Graphics) {
     use ee_render::gestate::{CompareFunction, CullMode, ZBufferMode};
     graphics.settings().set_wait_for_vsync(super::records::with_settings(|s| s.mWaitForVSync));
     super::rast::scene(graphics, |s| {
-        s.fog_state = 0;
+        s.fog_on = false;
         s.set_fog_color([0.0; 3]);
         s.fog.kind = 0;
         s.set_ambient_color([1.0; 3]);
         s.set_ambient_intensity(0.0);
-        s.color_keying = 1;
+        s.color_keying = true;
         s.culling = CullMode::Cw;
-        s.lighting = 1;
-        s.specular = 0;
+        s.lighting = true;
+        s.specular = false;
         s.z_buffer = ZBufferMode::Disabled;
         s.z_compare = CompareFunction::LessEqual;
-        s.alpha_testing = 1;
+        s.alpha_testing = true;
         s.alpha_compare = CompareFunction::Greater;
         s.alpha_ref = 0.0;
         let [time_rate, water_height, terrain_height] = START_WATER_RIPPLE;
@@ -1110,7 +1110,10 @@ fn load_database(
                 sim_world,
             ))
         });
-        database::edit(|data| data.civilizations = civilizations);
+        database::edit(|data| {
+            data.civilizations = civilizations;
+            data.set_roles = crate::mods::active().roles.clone();
+        });
         let data = database::data();
         cell.ui.set_chat_time(&data);
         sim_world.install_data(data);
@@ -1373,8 +1376,8 @@ fn start_sample(
 }
 
 /// UI, session and scenario effects share one sound category. The sample and the playing instance
-/// (`None`: no sound manager, or no candidate file loaded and played).
-pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> Option<(SampleId, InstanceId)> {
+/// (`None`: no sound manager, or no candidate file loaded and played). It is unloaded when it ends.
+pub(crate) fn load_sound(name: &[u8]) -> Option<(SampleId, InstanceId)> {
     let sm = ee_audio::sound::managerobj::current()?;
     let played = try_sound_names(name, |path| {
         start_sample(
@@ -1386,9 +1389,7 @@ pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> Option<(SampleId, Insta
         )
     });
     let (sample, instance) = played?;
-    if one_shot {
-        sm.register_one_shot(sample, instance);
-    }
+    sm.register_one_shot(sample, instance);
     Some((sample, instance))
 }
 

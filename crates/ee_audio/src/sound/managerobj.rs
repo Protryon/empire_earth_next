@@ -17,10 +17,13 @@ use parking_lot::{Condvar, Mutex};
 use crate::mixer::{ChannelState, MixerCode, MixerPlugin, Sample, SampleState};
 use crate::sound::engine::engine;
 pub use crate::sound::manager::{result_code, CategoryId, InstanceId, Node, SampleId, SoundError};
-use crate::sound::manager::{FileSpec, Host, NodeFields, SoundManager};
+use crate::sound::manager::{FileSpec, Host, NodeFields, PlayCounts, SoundManager};
 use crate::sound::mixerobj::{self, MixerId};
 use crate::sound::objects;
 use crate::sound::sys;
+
+/// What became of the plays of each sample that was asked for.
+pub type SamplesPlayed = Vec<(SampleId, PlayCounts)>;
 
 /// Where a sound's file is looked up by name (None: nowhere). A lookup can finish on the old path during
 /// [`SoundManagerId::set_path`].
@@ -32,16 +35,12 @@ pub type SoundPath = Option<Arc<dyn Fn(&str) -> Option<FileSpec> + Send + Sync>>
 pub struct SoundManagerId(NonZeroUsize);
 
 impl SoundManagerId {
-    /// The handle a raw value names (a game global holding a manager; 0: none).
+    /// The handle with this number (0: none), for a replay's answers.
     pub const fn from_raw(raw: usize) -> Option<Self> {
         match NonZeroUsize::new(raw) {
             Some(n) => Some(SoundManagerId(n)),
             None => None,
         }
-    }
-    /// The raw value, for a game global holding a manager (never 0).
-    pub const fn raw(self) -> usize {
-        self.0.get()
     }
 }
 
@@ -53,8 +52,6 @@ pub(crate) struct Manager {
     music_wanted: Condvar,
     path: Mutex<SoundPath>,
     mixer: Arc<dyn MixerPlugin>,
-    /// The scavenger thread, once started.
-    thread: Mutex<Option<sys::Thread>>,
     finished: sys::Event,
     exit: sys::Event,
     muted: AtomicBool,
@@ -64,12 +61,13 @@ pub(crate) struct Manager {
 }
 
 /// What paces the scavenger's passes.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Pace {
     /// Its thread: a pass every second of real time (the game).
     RealTime,
     /// The game's clock: a pass every second of game time, run by [`advance_game_clock`] (the headless simulation,
     /// whose mixer is on the game's clock too).
-    GameClock(Mutex<GamePace>),
+    GameClock,
 }
 
 /// The game-clocked scavenger's place on the game's clock.
@@ -100,21 +98,29 @@ impl GamePace {
     }
 }
 
+/// A live manager, and what only its start, its end and the game's clock touch.
+struct Live {
+    manager: Arc<Manager>,
+    /// The scavenger thread, if it started.
+    thread: Option<sys::Thread>,
+    game_pace: GamePace,
+}
+
 /// The live managers by handle.
 #[derive(Default)]
 pub(crate) struct Managers {
-    /// the last handle given out (handles are never reused)
-    last: usize,
-    live: BTreeMap<SoundManagerId, Arc<Manager>>,
+    /// how many were made: a handle is never used again
+    made: usize,
+    live: BTreeMap<SoundManagerId, Live>,
     current: Option<SoundManagerId>,
 }
 
 impl Managers {
     /// A new handle for the manager, which becomes the current one.
-    fn insert(&mut self, manager: Arc<Manager>) -> SoundManagerId {
-        self.last = self.last.checked_add(1).expect("ee_sound: sound manager handles exhausted");
-        let id = SoundManagerId::from_raw(self.last).expect("a handle past 0");
-        self.live.insert(id, manager);
+    fn insert(&mut self, manager: Arc<Manager>, thread: Option<sys::Thread>) -> SoundManagerId {
+        let id = SoundManagerId(NonZeroUsize::MIN.checked_add(self.made).expect("sound manager handles exhausted"));
+        self.made += 1;
+        self.live.insert(id, Live { manager, thread, game_pace: GamePace::default() });
         self.current = Some(id);
         id
     }
@@ -127,7 +133,7 @@ pub fn current() -> Option<SoundManagerId> {
 
 impl SoundManagerId {
     fn get(self) -> Option<Arc<Manager>> {
-        engine().managers.lock().live.get(&self).cloned()
+        engine().managers.lock().live.get(&self).map(|live| Arc::clone(&live.manager))
     }
 
     /// The manager's screen music, under its own mutex (nothing for a missing manager).
@@ -330,26 +336,21 @@ fn create(path: SoundPath, mixer: MixerId, category_count: u32, channel_count: u
         music_wanted: Condvar::new(),
         path: Mutex::new(path),
         mixer,
-        thread: Mutex::new(None),
         finished,
         exit,
         muted: AtomicBool::new(false),
-        pace: if ee_base::plat_core::sim::SIM_MODE.get() { Pace::GameClock(Mutex::default()) } else { Pace::RealTime },
+        pace: if ee_base::plat_core::sim::SIM_MODE.get() { Pace::GameClock } else { Pace::RealTime },
         stats: sound_stats(),
     });
 
     let scavenged = Arc::clone(&manager);
-    let thread = sys::thread_spawn(Box::new(move || scavenger(&scavenged)), 0);
+    let thread = sys::thread_spawn("SoundScavngr", Box::new(move || scavenger(&scavenged)), 0);
     sys::verify(
         thread.is_some(),
         "TSScheduler::CreateThread(this->mScavengerThread, SESoundManager::Scavenger, this) == keseOK",
         255,
     );
-    if let Some(thread) = &thread {
-        sys::thread_set_name(thread, "SoundScavngr");
-    }
-    *manager.thread.lock() = thread;
-    Some(engine().managers.lock().insert(manager))
+    Some(engine().managers.lock().insert(manager, thread))
 }
 
 /// `SESoundManager::Destroy` (the destructor): the scavenger stopped, the thread and events gone, every paused
@@ -363,12 +364,11 @@ fn destroy(m: SoundManagerId) {
     engine().managers.lock().current.take_if(|current| *current == m);
     super::menu_music::release(m);
     let removed = engine().managers.lock().live.remove(&m);
-    let Some(me) = removed else {
+    let Some(Live { manager: me, thread, .. }) = removed else {
         return;
     };
     sys::event_set(&me.exit);
     sys::event_wait(&me.finished, sys::WAIT_INFINITE);
-    let thread = me.thread.lock().take();
     if let Some(thread) = thread {
         sys::thread_free(&thread);
     }
@@ -393,7 +393,7 @@ pub fn unheard() -> bool {
 /// ([`Manager::scavenge`]).
 fn scavenger(m: &Manager) {
     let exit = &m.exit;
-    if let Pace::GameClock(_) = m.pace {
+    if m.pace == Pace::GameClock {
         // the passes run on the game's clock (advance_game_clock): the thread only waits for the exit
         sys::event_wait(exit, sys::WAIT_INFINITE);
         sys::event_clear(exit);
@@ -424,10 +424,15 @@ fn scavenger(m: &Manager) {
 /// sound plays for its length in game time, and whether a channel is free is the same in every run.
 pub fn advance_game_clock(game_ms: i64) {
     mixerobj::advance_game_clock(game_ms);
-    let live: Vec<Arc<Manager>> = engine().managers.lock().live.values().cloned().collect();
-    for m in live {
-        let Pace::GameClock(pace) = &m.pace else { continue };
-        let passes = pace.lock().advance_to(game_ms);
+    let due: Vec<(Arc<Manager>, i64)> = engine()
+        .managers
+        .lock()
+        .live
+        .values_mut()
+        .filter(|live| live.manager.pace == Pace::GameClock)
+        .map(|live| (Arc::clone(&live.manager), live.game_pace.advance_to(game_ms)))
+        .collect();
+    for (m, passes) in due {
         for _ in 0..passes {
             m.scavenge();
             m.update_one_shots();
@@ -487,6 +492,11 @@ impl SoundManagerId {
     /// `GetAvailableChannels`.
     pub fn available_channels(self) -> Option<u32> {
         self.locked(|s, _| s.available_channels)
+    }
+
+    /// The channels, how many of them hold a sound, and what became of each sample's plays (`None`: no such manager).
+    pub fn play_counts(self) -> Option<(u32, u32, SamplesPlayed)> {
+        self.locked(|s, _| (s.available_channels, s.busy_channels(), s.play_counts().collect()))
     }
 
     /// `GetInstanceID(node)`, read under the lock (`None`: no manager, or the node is no instance).

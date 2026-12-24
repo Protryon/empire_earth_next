@@ -1,0 +1,157 @@
+# Comparing Classic strategies when changing one roll can change a game
+
+Use this protocol when a patch changes a real decision but its game
+score is hard to interpret. It follows the [single-map experiment](CLASSIC_RANDOM_DRAWS.md).
+A replay checks reproducibility. A new offset tests sensitivity to later
+choices. A new map tests generalization. Only the last adds another
+independent map to the analysis.
+
+## Before launching games
+
+1. Write down the baseline, the behavior to change, the observable
+   effect that would justify it and a plausible way it might harm the
+   player. Choose the maps, seats, offsets, clock and comparisons now.
+   Label any later changes exploratory. Leave a set of maps unopened
+   until one candidate, including any combination of changes, is frozen.
+2. Start both Classic seats in Prehistoric. Use a matched map, starting
+   resources, civilizations, simulator, opponent, settings and seat.
+   Vary only one player's policy. For experiments about Copper and
+   later, check identical simulation ticks through the opening and the
+   same Copper transition. Flag early differences. Test changes to the
+   opening separately.
+3. In each pair use the **same** number of extra draws on the candidate
+   seat at its first Copper callback. Include zero. Retain both ordinary
+   draws when overriding a favorite. Check the recorded values, script
+   copies, clock and seed, and compare with an ordinary replay. A policy
+   that takes no different action should reproduce the control unless it
+   explicitly changes internal state or call order. Investigate exceptions.
+4. Choose the exposure before looking at the result. Include quiet games
+   in the overall comparison. Count how often the trigger fired and how
+   often a command actually changed. A victory after a rare event says
+   little about the event if its first observable effect did not improve.
+
+## What to measure
+
+* **Direct effect.** Measure what the rule can plausibly change first.
+  For surveys, track time to three fully staffed iron sites, gold staffing
+  and actual deposits. For unit preference, count accepted training,
+  refusals and Bronze delay. For defense, trace dispatches, damage to
+  workers, deaths and enemy losses around the first decision. Follow
+  repair crews through their trips and check the building too.
+* **Economy and combat.** The principal continuous comparison is the
+  advantage in worker deposits after losses. Subtract list prices of
+  fallen workers, soldiers and support units from each side's deliveries,
+  then subtract the opponent's balance from the tested seat's. Report
+  both sides' deposits, military exchange, citizen combat deaths, army
+  strength, workers, buildings and age separately. A better trade can
+  conceal an exposed economy. Lost buildings and future income are
+  outside this price calculation.
+* **Consistency.** Report the change in the average score and the
+  change in the weakest score on each map. Take the minimum separately
+  for each policy on the same fixed set of offsets. Also compare the
+  worst citizen toll, the weakest army, positive and negative pairs,
+  maps with reversals, and results with one map removed. Selecting
+  only rolls where the original lost invites regression to the mean.
+  Selecting the best variant after each game gives a hindsight ceiling
+  that an AI cannot implement.
+* **Outcomes.** Use the last simultaneous sample before the earliest
+  finish in each comparison on a map. Count actual victories and
+  defeats through the full budget separately. A time limit is unresolved.
+  Record missed ages separately from time to advance. When a candidate
+  changes a win or loss to a timeout, extend the unfinished side to
+  300 minutes and verify every earlier tick and gameplay event. Check
+  the worst collapses even when the mean improves.
+
+## Inference and shipping
+
+Pair by map, seat and offset. Compute candidate minus baseline, then
+average the offsets within a map. If a map uses both seats, average the
+seats too. Give maps equal weight. Resample whole maps with replacement
+10,000 times for descriptive 95% intervals. Show how much the conclusion
+changes using only offset zero, and how often choosing another offset
+reverses it. Resampling a few maps cannot establish a win rate.
+Report exact counts with the intervals. Do not pool a targeted replay,
+search set and final test as independent evidence of a selected policy.
+
+* **Screen cheaply.** Use a few known games or eight maps. Require an
+  observed mechanism. Investigate a direct gain even if the aggregate
+  score is noisy. Drop ineffective ideas. An inactive idea needs a
+  targeted test before calling it ineffective.
+* **Challenge the weak spots.** Look for losses of income, missing
+  defenders, delayed ages, heavier citizen losses and simple reversals
+  on other rolls. Replay a failure before designing a narrower rule.
+  Use information available to the AI. Never branch on a seed, player
+  number, future event or offset. Test the combination separately.
+* **Freeze and confirm.** Use fresh maps. Claim a consistent general
+  improvement only if both the average and the weak games improve,
+  the result survives removing any one map, and the outcome and
+  citizen checks support it. For a narrow correction, show the direct
+  effect across maps, document uncertainty in the game result and
+  resolve material regressions before promotion. Leave inconclusive or
+  risky changes in the pilots. If the final test inspires another edit,
+  it has become development data. Reserve new maps for that edit.
+
+## Campaign registered after the first roll study
+
+The first [1194 study](CLASSIC_RANDOM_DRAWS.md) and exploratory
+comparisons on 1201–1216 informed these choices. The opponent in
+those games was the earlier Classic. In this campaign both sides
+start from `ccd7dcb191`, including the single hospital. Use the
+same frozen simulator `21cd0102dd`, Low Continental, random
+civilizations and 150 game minutes. Only experimental overlays get
+the extra draws. Repeat zero, including an uninstrumented control,
+and keep normal gameplay randomness unchanged.
+
+| Question | First test | Evidence to look for | Main risk |
+| --- | --- | --- | --- |
+| [Early defense](CLASSIC_LARGE_RAIDS.md) | Call guards for six raiders on 989 P1 and 997 P1 | Fewer citizen deaths after the call | Pulling every available soldier into one fight |
+| [Home reserve](CLASSIC_RAID_GUARD.md) | Halve a raid after a nearby worker hit on 908 P2 and 912 P1 | Protect citizens and return to normal launches | Leaving the enemy economy alone |
+| [Wall repairs](CLASSIC_REPAIR_CREWS.md) | Skip distant trips under fire on 1124 P2 and 1135 P1 | Fewer workers killed after dispatch | Earlier breach and more deaths elsewhere |
+| Local scouting | Survey unexplored land near town, or reserve one extra scout for a stalled town | Earlier iron staffing and more deliveries | Replacing the normal search or delaying citizens |
+| Copper production | Use gold for mounted troops when iron is contested | More paid orders and fewer collisions with Spearmen | Slower Bronze or losing a useful bow force |
+
+The historical cases are deliberate stress tests with today's scripts.
+Compare offsets 0, 1, 5 and 10. A different opening from the original
+study can remove the trigger. Keep these results separate.
+See the [rematches](CLASSIC_ROLL_RETESTS.md) and the
+[development decisions](CLASSIC_ROLL_DEVELOPMENT.md).
+
+Use seeds 1217–1224 with offsets 0, 5 and 10 for the
+[first fresh screen](CLASSIC_ROLL_SCREEN.md). Test P1 on seeds with remainder 0 or 1 modulo four, P2
+otherwise. Use 1225–1240 with 0, 1, 5 and 10 for the next independent
+comparison. Reserve 1241–1256 for a frozen candidate and further
+consecutive blocks for additional tests. Use a second seat check for
+a promising strategy before shipping. Record any attrition, including
+games that ended before the intervention. If extra development is
+needed, log the new plan before opening another block.
+
+## Frozen defense confirmation on 1241–1256
+
+[The 16-map comparison](CLASSIC_ROLL_PANEL.md) selected one
+candidate. Use `earlycall`, `earlyanchor` and `earlysevere`
+together, exactly as tested there, on top of `ccd7dcb191`.
+Leave the opponent on that revision. Change neither costs
+nor thresholds after opening a game. Test both seats on
+all 16 consecutive maps, both policies, offsets 0, 1, 5 and
+10. Use the same pinned simulator and 150-minute limit. Follow
+every one-sided timeout through 300 minutes and verify the prefix.
+
+Require the opening through the first Copper draw to match.
+For an unchanged case require all ticks and gameplay events to
+match. Score each seat at its last sample common to all eight
+games. First average the four offsets, then the two seats, then
+the 16 maps. For a worst case take the minimum of the four
+offsets separately by seat and policy before averaging. Use
+maxima for casualties and losses. Report whole-map intervals and
+the range on omitting one map.
+
+The development set showed fewer lost buildings, a smaller worst
+citizen toll and some very large swings between rolls. Check
+citizen deaths two and ten minutes after the first order, citizen
+and building losses through the common sample, the weakest
+workforce, military exchange and the usual advantage in deposits
+after losses. Look for reversals by seat and offset. Reconstruct
+the largest civilian regressions and distinguish types of
+buildings lost. A change to walls alone does not establish
+better home defense. Keep 1273–1288 separate for the scout
+handoff, with the same seats, offsets and clocks.

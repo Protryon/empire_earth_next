@@ -109,9 +109,7 @@ fn task_permissions_resolve_the_root_again_after_enabling() {
 }
 
 pub(super) fn can_face(target: super::effect::EffectUnit) -> bool {
-    target.alive_complex()
-        && (!target.has_goal || i64::from(target.command) == super::effect::EE_SCENARIO_K_ACTION_IDLE)
-        && target.turns()
+    target.alive_complex() && (!target.has_goal || target.idle()) && target.turns()
 }
 
 /// Retain the original loop bound across effects. Resolve the list again
@@ -156,7 +154,7 @@ fn member_scan_resumes_with_the_live_ids_and_original_count() {
         ..Default::default()
     };
     assert!(!can_face(unit));
-    unit.command = super::effect::EE_SCENARIO_K_ACTION_IDLE as u32;
+    unit.command = crate::unit_ids::EEUnitActionID::kActionIdle as u32;
     assert!(can_face(unit));
     unit.hit_points = 0;
     assert!(!can_face(unit));
@@ -703,15 +701,17 @@ impl AttributeWalk {
 }
 
 fn freeze_action(target: super::effect::EffectUnit) -> Option<i32> {
-    use super::effect::*;
-    let category = i64::from(target.category);
-    if flies(category) && i64::from(target.command) != EE_SCENARIO_K_ACTION_IDLE {
-        Some(EE_SCENARIO_K_ACTION_CIRCLE as i32)
-    } else if category == EE_SCENARIO_K_CATEGORY_GATE {
-        Some(EE_SCENARIO_K_ACTION_CLOSING as i32)
+    use crate::unit_ids::{EEUnitActionID::*, EEUnitCategory::kUnitCategoryGate};
+    let action = if target.flies() && !target.idle() {
+        kActionCircle
+    } else if target.is(kUnitCategoryGate) {
+        kActionClosing
+    } else if !target.wall {
+        kActionIdle
     } else {
-        (!target.wall).then_some(EE_SCENARIO_K_ACTION_IDLE as i32)
-    }
+        return None;
+    };
+    Some(action as i32)
 }
 
 #[derive(Clone, Copy)]
@@ -898,7 +898,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         owner.buckets[7].first = crate::ids::UnitHandle::from_u64(held);
         owner.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut owner).raw();
+        header.rts.mPlayers[1] = Some(world.name_player(&mut owner));
         world.set_player(slot, owner);
         let store = world.scenario_mut();
         let manager = store.new_manager();
@@ -1016,7 +1016,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
         player.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
+        header.rts.mPlayers[1] = Some(world.name_player(&mut player));
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
 
         let store = world.scenario_mut();

@@ -195,7 +195,7 @@ pub(super) fn replace_player_units(
     let mut walk = ReplacementWalk::default();
     let mut host = super::cu_body::game::Game::for_owner(owner);
     while let Some(next) = (|world: &crate::World| {
-        selection.get_or_insert_with(|| world.selection_pair(player.raw_u64()).active);
+        selection.get_or_insert_with(|| world.selection_pair(player).active);
         if pairs.is_empty() {
             return None;
         }
@@ -731,7 +731,7 @@ impl super::cu_records::RecordQuery for NearestTown {
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Option<TownHandle> {
         let unit = world.units().get_by_handle(unit)?;
         let id = unit.rts.mPlayer?;
-        let owner = world.player(id).or_else(|| world.player_by_handle(world.player_handle(id)));
+        let owner = world.player(id).or_else(|| world.player_by_handle(world.player_key(id)));
         let lists = owner?.lists.as_deref()?;
         let point = crate::astar::hull::EeHullPoint::new(unit.rts.mTileX as i32, unit.rts.mTileY as i32);
         closest_town(point, lists.towns.iter().copied(), |town| {
@@ -2336,8 +2336,8 @@ pub fn set_patrol_group<H: CuHost + ?Sized>(
     }
     #[cfg(test)]
     {
-        let old = h.read_record(unit, Query::PatrolGroup, sim_world) as u64;
-        if old != 0 {
+        let old = crate::ids::PatrolGroupId::tagged(h.read_record(unit, Query::PatrolGroup, sim_world) as u64);
+        if let Some(old) = old {
             h.patrol_dereference(unit, old, sim_world);
         }
         h.write_record(unit, Change::PatrolGroup(group), sim_world);

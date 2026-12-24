@@ -1,0 +1,10 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -655,5 +655,6 @@
+ local function temple_slots(view, memory, q, units, count)
+     if q.class ~= "priest" and q.class ~= "prophet" and q.class ~= "emissary" then return count end
+-    if view.era ~= ERA.copper or not memory.civ or not memory.civ.advancing or not M.hire_for_jobs(memory)
++    if view.era ~= ERA.stone or not memory.spears or not memory.civ or not memory.civ.advancing
++            or memory.t.island or memory.t.planets or memory.t.deathmatch
+             or not memory.t.personality.claim_needed or #R.state(memory).lists.gold > 0 then return count end
+     local share, goal = M.reserve_share(view, memory)

@@ -30,15 +30,19 @@ pub(crate) const BEYOND_END: i32 = 10;
 pub struct MixerId(NonZeroUsize);
 
 impl MixerId {
-    /// The handle a raw value names (a game global holding a mixer; 0: none).
-    pub const fn from_raw(raw: usize) -> Option<Self> {
+    /// The handle of the mixer made after `earlier` others.
+    pub(crate) fn nth(earlier: usize) -> Self {
+        MixerId(NonZeroUsize::MIN.checked_add(earlier).expect("mixer handles exhausted"))
+    }
+    /// The handle with this number (0: none).
+    pub(crate) const fn from_raw(raw: usize) -> Option<Self> {
         match NonZeroUsize::new(raw) {
             Some(n) => Some(MixerId(n)),
             None => None,
         }
     }
-    /// The raw value, for a game global holding a mixer (never 0).
-    pub const fn raw(self) -> usize {
+    #[cfg(test)]
+    pub(crate) const fn raw(self) -> usize {
         self.0.get()
     }
 }

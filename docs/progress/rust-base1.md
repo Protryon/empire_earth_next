@@ -41,7 +41,11 @@ What changed beside the statics:
 
 - **Ids are types.** A loaded sound is a `SampleId`, a played one an `InstanceId`, a category a `CategoryId`; all three were
   `u32`, as the counts beside them, with `u32::MAX` for none. None is `None` now, a sample's mixer channel included. The
-  game's older interfaces (`ui_host`, the civilization builder) still pass raw numbers and convert at the call.
+  civilization builder, the `ui_host` calls and the scenario's intro take them too.
+- **A playing sound is a `Node`, never 0.** The game's records kept it as a number, 0 for none; they hold `Option<Node>`.
+  The simulation, which does not know `ee_audio`, keeps a calamity's as `Option<SoundNode>`.
+- **The civilization builder opens without sounds.** Without a sound manager, or when its button's sound was the first
+  sample ever loaded (number 0), it gave up and left its lists empty (`the_builder_opens_without_its_sounds`).
 
 The goldens (`golden_*.txt`, `mixer/golden.txt`) are unchanged. Events only the C++ had (the pool's own lock, the dead
 plug-in entries) are printed by the replay itself and marked "gone" there. The test of the reentrant section went with
@@ -49,6 +53,33 @@ the section: the manager's state is a plain lock now, and a call from inside wou
 
 Left: a load still finds, reads and decodes its file under the manager's lock, as the original did, so a play waits for
 it.
+
+### The locks of ee_audio
+
+Read from the code, outside tests; "gone" says what the lane then did. "Game threads" are the UI, the simulation and
+the loader; "device thread" is the audio callback's.
+
+| Lock | Guards | Taken by | Verdict |
+|---|---|---|---|
+| `Engine.mixers`, `.managers`, `.nodes` (3) | the tables behind the handles | game threads, music | belongs; short, never held across a call |
+| `Manager.state` | channels, samples, plays | game threads, the sample loader, the scavenger | belongs. Held while a sound file is read and decoded, so a play can wait for that |
+| `Manager.menu_music` | the menu's music | the UI, by its callers | belongs: every caller finds it through the current manager, so the UI could own it only in a thread's global |
+| `Manager.path` | how a sound file is found | set by `set_data_paths`, read at loads | belongs: the path can change |
+| `Manager.thread` | the scavenger's handle | who makes and who destroys the manager | gone: in the managers' table |
+| `Pace::GameClock` | game time since the last pass | the simulation, headless only | gone: the same table |
+| `SoundConductor.playback` | scores, loader, performance | UI, loader, music | belongs. Held while a score file loads |
+| `SoundConductor.fields` | a copy of the volume, the state and so on | the same | belongs: the UI reads it without waiting for that load |
+| `SoundConductor.folder` | the music folder | always under `playback`, but for a getter only a test uses | gone: the engine's own value, passed to each load |
+| `Performance` | the playing music | the conductor's callers, the device thread | belongs: really shared |
+| `Mixer.state` | channels, samples, limiter | game threads, the scavenger, the device thread | belongs: really shared |
+| `Mixer.sources` | the music source | the conductor's callers, the device thread | belongs: replacing it waits until the device is out of it |
+| `Mixer.stats` | output levels | the device thread, the scavenger | belongs; the device takes it every period even when nobody reads it |
+| `OutputSettings.device` | the chosen device's name | settings, the mixer's start | belongs |
+| `OutputMixer.device` | the open device | start and stop; the simulation when headless | belongs |
+| the device thread's `shared` | hands the mix back if no stream opens | that thread, the audio callback | belongs; never contended while playing |
+| `Instrument.collection` | an instrument's sounds, set once | the loader writes, the device thread reads | gone: `OnceLock` |
+| `Segment.messages` | a score's events; the first play fills in some times | the conductor's callers and the device thread, both under `Performance` | gone: the times are filled in when the file is read, so the device thread writes nothing |
+| the loader's `resolvers`, `styles`, `collections` (3) | its caches | only under `playback` | gone: `&mut self` |
 
 ## ee_net and ee_net_tcp
 
@@ -107,6 +138,30 @@ The bytes of the messages left are unchanged. The goldens lost only what the tra
 | `golden_lobby_form.txt` | 41 of 1,917 cases (38 progress updates, 3 starts a running transfer refused), the transfer column and lines |
 | `golden_lobby2.txt` | 52 of 3,000 start checks, refused for a running transfer, and the column |
 | `golden_ui_thread.txt` | the 41 posts of the progress |
+
+### The locks of ee_net and ee_net_tcp
+
+Read from the code, outside tests. Nothing was changed; "later" names what is worth a look.
+
+| Lock | Guards | Taken by | Verdict |
+|---|---|---|---|
+| Server `sct_lock` | one tick at a time | send thread, main thread, whoever joins or leaves; the simulation when headless | belongs; comes before the World |
+| Server `s2aw_lock` + `s2aw` (2) | messages that wait for all answers | the send thread for a whole tick; anyone appends with the inner one | later: a message queue would fit |
+| Server `inputs_lock` + `inputs` (2) | orders for the next tick | main and send thread, saves | belongs; the outer one keeps the references alive during calls out |
+| Server `pause_lock` | two pauses at once | UI, simulation | later: probably can go, the append under it is safe alone |
+| Server `checks`, `send_to_slot` (2) | checksum answers; player to slot | main and send thread, session code | belongs |
+| Client `incoming_lock` + `incoming`, `outgoing_lock` + `outgoing` (4) | received messages; orders to send | receive and main thread; UI and simulation send | belongs; the outer ones keep the order during calls out |
+| Client `connection` | the open connection | all of the client's | belongs |
+| `MsgMgr` `s_lock` + `s` (2) | the last 50 sent messages | send and main thread | belongs |
+| `Tune.slots` | who lags | the send thread, by the paths read | later: a value of the tick |
+| `LagLoss` `lock`, `list`, `random` (3) | artificial lag | the client's threads; its own thread never starts in the game, only tests call `enable_lag` | belongs while the tests' lag exists |
+| `EventSlot`, `ThreadSlot` | an event or a thread that comes and goes | all | belongs |
+| `handles::Slot` | the live server or client | all | belongs |
+| `Protocol.session`, static `PROTOCOL` | the plug-in; the engine | start, the lobby's launch, LLM calls | belongs; `PROTOCOL` stays the one global |
+| Relay `Shared`, `TokioHost.sockets`, `Watcher.socket` | sockets and their queues | tokio tasks, the client's and server's threads | belongs |
+| Discovery `list`, ping `entries` | the LAN's games and pings | tokio tasks, UI | belongs |
+| TCP `clients`, `detected`, `cipher`, `random` (4) | addresses, found games, keys | the server's threads, the search thread, UI | belongs |
+| TCP `search_lock`, `searcher` (2) | one search at a time | the search thread, whoever starts or stops it | belongs |
 
 ## ee_data
 
@@ -261,3 +316,24 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
 - The original's lobby service, which Art of Conquest never had, is gone with the counters kept for it.
 - "Is this machine the server", the sound manager, the conductor and the graphics object are a yes or no or an
   `Option`. The calls that pause or resume name the current session themselves.
+
+## Every thread has its name from its start
+
+- A crash report called every thread "(no name)": the names were set after the start, in the engine's own register, where
+  the system and a panic never see them. A `MessageThread` is now made with its name, and the other threads start through
+  `std::thread::Builder`. `set_name` and the steps that called it are gone.
+- The threads: "game" (the UI), "simulation", "graphics", "loader", "music", "Mixer device", "SoundScavngr", the engine's
+  "CommMain", "CommSend", "CommRecv" and "CommLagLoss", "lan search", and the shorter-lived loaders. Linux shows the first
+  15 bytes.
+- Nothing read the names but the message of a UI call on the wrong thread.
+- The UI thread's whole run is inside a `catch_unwind` (`plat_winit`). The crash report is written by the panic hook, before
+  any unwinding, and a release build aborts there.
+
+## The player's crash report
+
+- A Rust panic of the game, on any thread, leaves a text file in the data root (or beside the user's `config.yaml`):
+  the build, the system, the panic, its thread and stack, and the game log's last samples. It is never sent, holds no
+  chat, names or addresses, and the ten newest stay (`ee_game_platform::crash_report`, docs/DEVELOPING.md).
+- Native faults (a bad access, a stack overflow, an illegal instruction, an abort) are left out by the owner's decision,
+  2026-12-23: catching them takes new unsafe code, and the count must not rise. The version that caught them on Linux
+  stays unmerged on the branch `rust-base1-crash`.

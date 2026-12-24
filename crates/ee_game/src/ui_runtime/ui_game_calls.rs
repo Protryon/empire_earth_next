@@ -10,6 +10,7 @@ use crate::ui_runtime::ui_game::{LoadType, StartHost};
 use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields};
 use crate::ui_runtime::world_stack;
 use ee_base::fs::FileHandle;
+use ee_sim::ids::PlayerId;
 use ee_sim::World;
 
 const IDS_SAVE_GAME_ISNT_VALID: u32 = 7153;
@@ -48,12 +49,6 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     }
     fn graphics_paused(&mut self) -> bool {
         self.c.ug_graphics_paused()
-    }
-    fn lock_copy(&mut self) {
-        crate::frame::enter();
-    }
-    fn unlock_copy(&mut self) {
-        crate::frame::leave();
     }
     fn lock_options(&mut self, world: &mut World) {
         self.c.options_write_lock(world);
@@ -123,27 +118,27 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn player_count(&mut self, world: &mut World) -> u32 {
         hud_views::player_count(world)
     }
-    fn player_exists(&mut self, player: u32, world: &mut World) -> bool {
+    fn player_exists(&mut self, player: PlayerId, world: &mut World) -> bool {
         hud_views::player_exists(player, world)
     }
-    fn is_computer(&mut self, player: u32, world: &mut World) -> bool {
+    fn is_computer(&mut self, player: PlayerId, world: &mut World) -> bool {
         hud_views::computer_player(player, world).is_some()
     }
-    fn assign_herds(&mut self, player: u32, world: &mut World) {
+    fn assign_herds(&mut self, player: PlayerId, world: &mut World) {
         self.c.player_register_herds(player, world, self.ui.owner);
         self.c.player_assign_herds(player, world, self.ui.owner);
     }
-    fn assign_towns(&mut self, player: u32, world: &mut World) {
+    fn assign_towns(&mut self, player: PlayerId, world: &mut World) {
         self.c.player_register_towns(player, world, self.ui.owner);
         self.c.player_assign_towns(player, world, self.ui.owner);
     }
-    fn refresh_centres(&mut self, player: u32, world: &mut World) {
+    fn refresh_centres(&mut self, player: PlayerId, world: &mut World) {
         if let Some(computer) = hud_views::computer_player(player, world) {
             ee_sim::cp::player_game::refresh_resource_centers_in(self.ui.owner, computer, world);
         }
     }
-    fn refresh_town_groups(&mut self, player: u32, world: &mut World) {
-        if let Some(player) = ee_sim::ids::PlayerId::new(player as u8).and_then(|slot| world.player_key(slot)) {
+    fn refresh_town_groups(&mut self, player: PlayerId, world: &mut World) {
+        if let Some(player) = world.player_key(player) {
             ee_sim::units::player_kind::refresh_town_groups_in(self.ui.owner, player, world);
         }
     }

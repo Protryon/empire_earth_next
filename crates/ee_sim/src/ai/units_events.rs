@@ -429,7 +429,7 @@ mod tests {
             let cp = CpHandle(w.name_player(&mut p));
             if published {
                 p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0.raw());
-                header.rts.mPlayers[i] = cp.0.raw();
+                header.rts.mPlayers[i] = Some(cp.0);
             }
             w.set_player(PlayerId::new(i as u8).unwrap(), p);
             cp.ensure_units(&mut w);

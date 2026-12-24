@@ -5,6 +5,7 @@
 //! campaign buttons displays that campaign's description in the description box (matching `EE_SCREENS_PC_MOUSE_OVER`).
 //! Layout rectangles follow `dbuiback.csv` and `dbuicontrols.csv` fractional offsets.
 
+use ee_base::string_ids;
 use ee_iced::{ButtonSkin, Element, PanelSkin, SkinnedButton, SkinnedPanel, UiRenderer};
 use iced_core::{Color, Length, Rectangle, Size};
 use iced_widget::{container, text, Stack};
@@ -68,10 +69,6 @@ pub(crate) fn control_event(control: u32) -> Option<MenuCommand> {
     CONTROLS.iter().position(|&c| c == control).map(|n| BUTTONS[n].command)
 }
 
-/// String ids for non-button labels (`pc_play_campaign_label`, `pc_campaign_descrip_label`).
-const STR_TITLE: u32 = 7056;
-const STR_DESCRIPTION_HEADER: u32 = 7088;
-
 /// Title text colour (`dbuicontrols.csv`: 130, 20, 0).
 const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
 
@@ -105,8 +102,8 @@ impl Texts {
     pub fn read(host: &mut impl MenuHost, menus: &Menus, sim_world: &mut ee_sim::World) -> Texts {
         let mut string =
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
-        let title = string(STR_TITLE, sim_world);
-        let description_header = string(STR_DESCRIPTION_HEADER, sim_world);
+        let title = string(string_ids::IDS_MENU_PLAY_CAMPAIGN, sim_world);
+        let description_header = string(string_ids::IDS_CAMPAIGN_DESCRIPTION, sim_world);
         let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
         let descriptions =
             std::array::from_fn(|n| String::from_utf8_lossy(&campaign_description(menus, n)).into_owned());

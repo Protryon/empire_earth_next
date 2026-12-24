@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::UnitHandle;
+use crate::ids::{TechNodeId, UnitHandle};
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::world::player_fields::EeUnitsPlayerFields;
 
@@ -13,11 +13,11 @@ impl PlayerHost for Host {
     fn class(&mut self, _: i64) -> Option<crate::units::player::Class> {
         None
     }
-    fn node(&mut self, tech: i32) -> u64 {
+    fn node(&mut self, tech: i32) -> Option<TechNodeId> {
         self.calls.push("node");
-        (i64::from(tech) + 1000) as u64
+        TechNodeId::tagged((i64::from(tech) + 1000) as u64)
     }
-    fn cost(&mut self, _: u64, _: i32, _: i32) -> i32 {
+    fn cost(&mut self, _: Option<TechNodeId>, _: i32, _: i32) -> i32 {
         self.calls.push("cost");
         10
     }
@@ -25,7 +25,7 @@ impl PlayerHost for Host {
         self.calls.push("scale");
         cost
     }
-    fn available(&mut self, _: u64) -> bool {
+    fn available(&mut self, _: Option<TechNodeId>) -> bool {
         self.calls.push("available");
         false
     }
@@ -33,7 +33,7 @@ impl PlayerHost for Host {
         self.calls.push("power");
         false
     }
-    fn node_info(&mut self, _: u64) -> crate::units::player::Node {
+    fn node_info(&mut self, _: Option<TechNodeId>) -> crate::units::player::Node {
         self.calls.push("info");
         Default::default()
     }
@@ -65,17 +65,13 @@ impl EconHost for Econ {
     fn commit(&mut self, record: &[i32]) {
         self.records.push(record.to_vec());
     }
-    fn node_id(&mut self, node: u64) -> i32 {
-        if node == 0 {
-            -1
-        } else {
-            node as i32 - 1000
-        }
+    fn node_id(&mut self, node: Option<TechNodeId>) -> i32 {
+        node.map_or(-1, |node| TechNodeId::tag(node) as i32 - 1000)
     }
     fn reason_text(&mut self, _: &mut ByteText, _: Option<Rejection>) -> i32 {
         12
     }
-    fn player_record(&mut self, payment: Option<u64>, _sim_world: &crate::World) -> Balance {
+    fn player_record(&mut self, payment: Option<Option<TechNodeId>>, _sim_world: &crate::World) -> Balance {
         Balance { player: 3, caps: [1, 2, 3, 4, 5], population: 9, technology: payment.map(|node| self.node_id(node)) }
     }
 }
@@ -103,7 +99,7 @@ fn the_outermost_decision_on_the_ticks_thread_records_its_fields() {
         e.session.note_tick();
         assert!((Economy { p, e: &mut e }).can_afford(
             &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
-            1005,
+            TechNodeId::tagged(1005),
             (4, 1),
             sim_world
         ));
@@ -274,7 +270,7 @@ fn a_refund_captures_the_exact_fraction_after_crediting_all_five_resources() {
         e.session.note_tick();
         Economy { p, e: &mut e }.refund(
             &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
-            1005,
+            TechNodeId::tagged(1005),
             -1,
             0.75,
             sim_world,
@@ -297,19 +293,19 @@ fn payment_receipts_use_the_installed_stock_and_the_live_node_id() {
     world.tech_mut().fields_mut(node).mData = Some(data);
     world.tech_mut().data_mut(data).unwrap().fields.mID = 37;
     assert_eq!(
-        crate::units::player::AffordQuote { node: 0, unit_class: 8, count: 1 }.read(&world, Some(handle)),
+        crate::units::player::AffordQuote { node: None, unit_class: 8, count: 1 }.read(&world, Some(handle)),
         (-1, false)
     );
     let participant = DecisionContext.read(&world, Some(handle));
     assert!(participant.computer);
     assert!(participant.recording.is_none());
-    let pending = Receipt(Some(node.to_raw())).read(&world, Some(handle));
+    let pending = Receipt(Some(Some(node))).read(&world, Some(handle));
     assert_eq!((pending.technology, pending.caps), (Some(37), [0; 5]));
     world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), handle);
     world.tech_mut().data_mut(data).unwrap().fields.mID = 58;
-    let paid = Receipt(Some(node.to_raw())).read(&world, Some(handle));
+    let paid = Receipt(Some(Some(node))).read(&world, Some(handle));
     assert_eq!((paid.technology, paid.caps, paid.population), (Some(58), [5, 4, 3, 2, 1], 15));
-    assert_eq!(Receipt(Some(0)).read(&world, Some(handle)).technology, Some(-1));
+    assert_eq!(Receipt(Some(None)).read(&world, Some(handle)).technology, Some(-1));
     assert_eq!(Receipt(None).read(&world, Some(handle)).technology, None);
 }
 
@@ -319,7 +315,7 @@ fn a_missing_payment_still_records_the_null_technology_sentinel() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.pay(0, 2, 0.5, sim_world);
+        Economy { p, e: &mut e }.pay(None, 2, 0.5, sim_world);
         assert!(p.h.calls.is_empty());
         assert_eq!(e.records, [vec![6, 3, -1, 2, 0x3f000000, 0, -1, 1, 2, 3, 4, 5, 9]]);
     });

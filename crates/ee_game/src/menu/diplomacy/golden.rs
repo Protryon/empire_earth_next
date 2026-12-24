@@ -58,7 +58,7 @@ fn atoi(text: &[u8]) -> i32 {
     value.clamp(i32::MIN as i64, i32::MAX as i64) as i32
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Player {
     record: EeScreensDiplomacyPlayer,
     name: Vec<u8>,
@@ -70,7 +70,7 @@ struct Player {
 struct World {
     out: Vec<String>,
     players: Vec<Option<Player>>,
-    current: u32,
+    current: Option<PlayerId>,
     locked: bool,
     shift: i64,
     close: i64,
@@ -104,11 +104,11 @@ impl DiplomacyHost for World {
     fn player_count(&mut self, _: &ee_sim::World) -> u32 {
         self.players.len() as u32
     }
-    fn current_player(&mut self, _: &ee_sim::World) -> u32 {
+    fn current_player(&mut self, _: &ee_sim::World) -> Option<PlayerId> {
         self.current
     }
     fn has_player(&mut self, _: &ee_sim::World) -> bool {
-        self.players.get(self.current as usize).is_some_and(|p| p.is_some())
+        self.current.is_some_and(|player| self.players.get(player.index()).is_some_and(|p| p.is_some()))
     }
     fn teams_locked(&mut self, _: &ee_sim::World) -> bool {
         self.locked
@@ -144,26 +144,28 @@ impl DiplomacyHost for World {
         self.trigger(control, 0x3f6, event);
     }
 
-    fn change_resource(&mut self, player: u32, resource: Resource, amount: u32, add: bool) {
+    fn change_resource(&mut self, player: PlayerId, resource: Resource, amount: u32, add: bool) {
         self.out.push(format!(
             "  local 155 255 player {} resource {} amount {amount} add {}",
-            player as i32, resource as i32, add as u32
+            player.raw(),
+            resource as i32,
+            add as u32
         ));
     }
-    fn send_stance(&mut self, player: u32, hostile: bool) {
-        self.out.push(format!("  local 153 255 player {} stance {}", player as i32, hostile as u32));
+    fn send_stance(&mut self, player: PlayerId, hostile: bool) {
+        self.out.push(format!("  local 153 255 player {} stance {}", player.raw(), hostile as u32));
     }
-    fn send_custom_chat(&mut self, player: u32, selected: bool) {
-        self.out.push(format!("  local 162 255 player {} selected {}", player as i32, selected as u32));
+    fn send_custom_chat(&mut self, player: PlayerId, selected: bool) {
+        self.out.push(format!("  local 162 255 player {} selected {}", player.raw(), selected as u32));
     }
-    fn player(&mut self, index: u32, _sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
-        self.players.get(index as usize).cloned().flatten().map(|p| p.record)
+    fn player(&mut self, player: PlayerId, _sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
+        self.players.get(player.index()).cloned().flatten().map(|p| p.record)
     }
-    fn player_name(&mut self, index: u32, _: &mut ee_sim::World) -> Vec<u8> {
-        self.players[index as usize].as_ref().unwrap().name.clone()
+    fn player_name(&mut self, player: PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
+        self.players[player.index()].as_ref().unwrap().name.clone()
     }
-    fn civilization_name(&mut self, index: u32, _: &mut ee_sim::World) -> Vec<u8> {
-        self.players[index as usize].as_ref().unwrap().civilization.clone()
+    fn civilization_name(&mut self, player: PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
+        self.players[player.index()].as_ref().unwrap().civilization.clone()
     }
     fn status_icon(&mut self, a: u32, icon: (f32, f32)) {
         let (b, c, d) = (icon.0.to_bits(), icon.1.to_bits(), 0.1875f32.to_bits());
@@ -173,8 +175,8 @@ impl DiplomacyHost for World {
         let [b, c, d] = colour.map(f32::to_bits);
         self.out.push(format!("  bg {a} {b:08x} {c:08x} {d:08x}"));
     }
-    fn foreground(&mut self, control: u32, player: u32, _button: bool) {
-        self.fg.insert(control, self.players[player as usize].as_ref().unwrap().colour);
+    fn foreground(&mut self, control: u32, player: PlayerId, _button: bool) {
+        self.fg.insert(control, self.players[player.index()].as_ref().unwrap().colour);
     }
     fn disable(&mut self, control: u32) {
         self.out.push(format!("  disabled {control} 1"));
@@ -196,10 +198,15 @@ impl DiplomacyHost for World {
     fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
-    fn pay_tribute(&mut self, to: u32, a: [u32; 5]) {
+    fn pay_tribute(&mut self, to: PlayerId, a: [u32; 5]) {
         self.out.push(format!(
             "  local 68 255 to {} food {} wood {} gold {} stone {} iron {}",
-            to as u8, a[0], a[1], a[2], a[3], a[4]
+            to.raw(),
+            a[0],
+            a[1],
+            a[2],
+            a[3],
+            a[4]
         ));
     }
 }
@@ -245,13 +252,12 @@ fn read_player(line: &str) -> (usize, Option<Player>) {
     let name = if civ_at == name_at + 2 { t[name_at + 1].clone() } else { String::new() };
     let civilization = if color_at == civ_at + 2 { t[civ_at + 1].clone() } else { String::new() };
     let mut record = EeScreensDiplomacyPlayer {
-        player_id: t[at("id") + 1].parse().unwrap(),
         game_result: t[at("result") + 1].parse().unwrap(),
         observer: t[at("observer") + 1] == "1",
         slot: t[at("slot") + 1].parse().unwrap(),
         human: t[at("human") + 1] == "1",
         tribute_fee: f32::from_bits(hex(&t[at("fee") + 1])),
-        ..Default::default()
+        ..EeScreensDiplomacyPlayer::empty(PlayerId::new(t[at("id") + 1].parse().unwrap()).unwrap())
     };
     let res = at("res");
     for k in 0..5 {
@@ -315,7 +321,7 @@ fn golden_diplomacy() {
         let mut i = 1;
         let st = tokens(case[i]);
         let players: usize = st[2].parse().unwrap();
-        w.current = st[4].parse().unwrap();
+        w.current = PlayerId::new(st[4].parse().unwrap());
         w.locked = st[6] == "1";
         w.shift = st[8].parse().unwrap();
         w.close = st[10].parse().unwrap();

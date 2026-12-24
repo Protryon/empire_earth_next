@@ -349,11 +349,10 @@ impl Room {
     ) -> Self {
         let k = super::uck_dispatch::class_kinds(world, transport.class);
         if k & EE_CLASS_KIND_FORTRESS != 0 {
-            let player =
-                super::rec::player_handle_in(world, transport.resolve(world).unit().and_then(|u| u.rts.mPlayer));
+            let player = super::rec::player_key_in(world, transport.resolve(world).unit().and_then(|u| u.rts.mPlayer));
             let weight =
                 super::rec::unit_and_class_in(world, cargo).and_then(|(_, c)| c).map_or(0, |c| c.fields.mWeight);
-            return Self::Fortress { player: PlayerHandle::from_u64(player), weight };
+            return Self::Fortress { player, weight };
         }
         Self::Decided(
             k & (EE_CLASS_KIND_HELICOPTER_TRANSPORT

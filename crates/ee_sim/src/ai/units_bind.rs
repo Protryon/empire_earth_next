@@ -1,4 +1,4 @@
-//! The per-unit Lua interface in the game (EECPNextUnits.cpp before; docs/AI_LUA_UNITS.md): the state's C ABI, the
+//! The per-unit Lua interface in the game (EECPNextUnits.cpp before; docs/Ai/AI_LUA_UNITS.md): the state's C ABI, the
 //! game's hooks, the enemy memory and the danger layers' rebuild, and the `ai.*` bindings that read the world
 //! (queries, the danger layers, the route, the held set). Absent from a test binary (`units_state.rs` holds the tested logic).
 //!
@@ -335,7 +335,7 @@ impl<'t> BindingWorld<'t> {
     fn slot_in<'w>(self, world: &'w crate::World, slot: usize) -> Option<PlayerView<'w>> {
         match self.view(world) {
             Some(view) if (slot as u64) < view.num_players() => {
-                PlayerView::from_world_handle(world, view.player_handle(slot)?)
+                PlayerView::from_world_handle(world, view.player_key(slot)?)
             }
             Some(_) => None,
             None => installed_player(world, slot),
@@ -485,7 +485,7 @@ impl<'t> Seat<'t> {
 impl<'t> CommandSeat<'t> {
     fn gaia_in<'w>(&self, world: &'w crate::World) -> Option<PlayerView<'w>> {
         match self.t.view_in(world) {
-            Some(view) => PlayerView::from_world_handle(world, view.player_handle(0)?),
+            Some(view) => PlayerView::from_world_handle(world, view.player_key(0)?),
             None => installed_player(world, 0),
         }
     }

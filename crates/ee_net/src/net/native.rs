@@ -103,9 +103,9 @@ pub fn sleep_real(ms: u32) {
     std::thread::sleep(Duration::from_millis(u64::from(ms)));
 }
 
-/// `SetName(name)`
+/// `SetName(name)`: a thread has its name from its start ([`thread_new`]); this is the original's step, checked.
 pub fn thread_name(t: &Thread, name: &str) {
-    t.set_name(name)
+    debug_assert_eq!(t.name(), name);
 }
 
 /// `TSScheduler::DestroyThread`: unregistered (the thread runs on).
@@ -113,7 +113,7 @@ pub fn thread_free(t: Thread) {
     let _ = SCHEDULER.unregister(&t);
 }
 
-/// The original units a queue's verification names (`QHost::verify`'s unit), the first out of range
+/// The original units a verification names (`QHost::verify`'s unit), the first out of range
 const UNITS: [&str; 5] = [
     "NELagLossSimulator.cpp",
     "NERecordPlayback.cpp",
@@ -133,15 +133,7 @@ pub fn round_to_nearest() {
     ee_base::util::fp::round_to_nearest()
 }
 
-/// `TSScheduler::CreateThread(out, the thread's body, 0, false)`
-pub fn thread_new(body: ThreadBody) -> Option<Thread> {
-    SCHEDULER.spawn(0, body).ok()
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn every_thread_kind_has_its_entry() {
-        assert_eq!(crate::net::server::THREAD_SV_PLAYBACK, 6);
-    }
+/// `TSScheduler::CreateThread(out, the thread's body, 0, false)`, the thread called `name`.
+pub fn thread_new(name: &str, body: ThreadBody) -> Option<Thread> {
+    SCHEDULER.spawn(name, 0, body).ok()
 }

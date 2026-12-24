@@ -1,0 +1,58 @@
+# Computer players
+
+Start with the [Classic AI campaign](CLASSIC_AI_CAMPAIGN.md) for
+changes in play, test results and open questions. Each report links
+to its own [result tables](results/).
+
+## Testing Classic
+
+* [Run a local duel](CLASSIC_LOCAL_DUEL.md) from Prehistoric or replay a verified position.
+* [Compare strategies across maps and rolls](CLASSIC_ROLL_PROTOCOL.md).
+* [Revisit home defense, raids and wall repairs](CLASSIC_ROLL_RETESTS.md).
+* [Check those rules on fresh maps and try targeted scouting](CLASSIC_ROLL_SCREEN.md).
+* [Find a third mine and audit the cost of delaying wall repairs](CLASSIC_ROLL_REFINEMENTS.md).
+* [Compare all three rules across 16 maps and four rolls](CLASSIC_ROLL_PANEL.md).
+* [Compare stronger and weaker Copper openings and test scouting by sea](CLASSIC_ROLL_GROWTH.md).
+* [Follow the Canine Scout from army duty to exploration](CLASSIC_SCOUT_HANDOFF.md).
+* [Check whether scouting close to home finds more metal](CLASSIC_SCOUT_ROUTE.md).
+* [Check for jobs at known mines before sending an explorer](CLASSIC_METAL_JOBS.md).
+* [Follow eight new maps from mine discovery through loss of production](CLASSIC_METAL_SUPPLY.md).
+* [Choose enemy mining crews and follow the raiders into their next group](CLASSIC_RAID_CONTACT.md).
+* [Keep returning raiders available through one more launch decision](CLASSIC_RAID_RETURN.md).
+* [Diagnose a dock stuck on one fishing boat](CLASSIC_DOCK_LAUNCH.md).
+* [Compare 90 seconds with three minutes before clearing the launch](CLASSIC_DOCK_TIMING.md).
+* [Check fishing launches on 128 fresh openings](CLASSIC_DOCK_FRESH.md).
+* [Follow the longer wait through 128 more openings and 300 minutes on a difficult coast](CLASSIC_DOCK_CLEARANCE.md).
+* [Check the opposite seats on all 128 maps and follow every timeout](CLASSIC_DOCK_OPPOSITE.md).
+* [Train replacements without spending the slowest resource for the next age](CLASSIC_REPLACEMENT_TRAINING.md).
+* [Compare the first ten minutes of protection with the later cost of training](CLASSIC_EMERGENCY_TRAINING.md).
+* [Limit extra training by soldier count or the threat to the town](CLASSIC_TRAINING_LIMITS.md).
+* [Match tower losses to the soldiers’ last confirmed orders](CLASSIC_TOWER_LOSSES.md).
+* [Prevent guard assignments outside the map](CLASSIC_GUARD_POSTS.md).
+* [Repeat the guard and fishing changes on the newer simulator and reload around each order](CLASSIC_ROLL_RELEASE.md).
+* [Count replacement boats and losses before the first delivery](CLASSIC_DOCK_COSTS.md).
+* [Test two ways to pause production under fire](CLASSIC_DOCK_FIRE.md).
+* [Test emergency training and iron shortages before Copper](CLASSIC_STONE_RESCUES.md).
+* [Trace the cost of emergency guards and gold spending in Stone](CLASSIC_STONE_BUDGETS.md).
+* [Check the defense and Temple orders of a Copper town](CLASSIC_COPPER_TRAINING.md).
+* [Pay for guards while saving for Bronze](CLASSIC_COPPER_GUARDS.md).
+* [Wait until the last soldier falls or cap the queue](CLASSIC_LAST_GUARD.md).
+* [Check Temple spending after losing a metal crew](CLASSIC_TEMPLE_ROLLS.md).
+* [Test whether repeated retreat orders cost lives](CLASSIC_RETREAT_ROLLS.md).
+* [Recheck retreats and changes of direction on 16 new maps](CLASSIC_RETREAT_FRESH.md).
+* [Trace the workers spared a second turn under fire](CLASSIC_RETREAT_TURNS.md).
+* [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
+* [Compare hospitals on 16 maps](CLASSIC_ROLL_COMPARISONS.md) and [test why some rolls do better](CLASSIC_ROLL_STRATEGIES.md).
+* [Read the third playtest](CLASSIC_GAME_3.md) and [what changed afterward](CLASSIC_SINCE_GAME3.md).
+* [Review decisions with JEV](JEV.md).
+
+## How the AI works
+
+* [Classic strategy](CLASSIC_STRATEGY.md), [the Spearman opening](CLASSIC_SPEAR_OPENING.md) and [defending resources](CLASSIC_RESOURCE_DEFENSE.md)
+* [Research log](AI_RESEARCH.md) and [strategy references](STRATEGY_RESEARCH.md)
+* [Lua player design](AI_LUA_PLAN.md), [decision audit](AI_LUA_AUDIT.md), [unit interface](AI_LUA_UNITS.md) and [orders](AI_LUA_VERBS.md)
+* [Personality dialogue](LLM_FLAVOUR_PLAN.md)
+
+The [engineering progress archive](../progress/) covers the simulator
+and its AI host. The [Classic mod guide](../CLASSIC_MOD.md) covers
+changes to the game rules.

@@ -8,7 +8,7 @@ use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeVector};
 use ee_net::msgid::NESlot;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
 use ee_sim::World;
@@ -325,8 +325,8 @@ impl<T: Numbered> OrderHost for T {
     fn footprint_visible(&mut self, unit: UnitHandle, _: &World) -> bool {
         self.of_unit(unit, U_FOOTPRINT_VISIBLE) != 0
     }
-    fn unit_tile(&mut self, unit: UnitHandle, _: &World) -> Option<TileKey> {
-        TileKey::new(self.of_unit(unit, U_TILE) as usize)
+    fn unit_tile(&mut self, unit: UnitHandle, _: &World) -> Option<TileHandle> {
+        TileHandle::from_raw(self.of_unit(unit, U_TILE) as usize)
     }
     fn location(&mut self, unit: UnitHandle, _: &World) -> [f32; 2] {
         let (_, _, f) = self.call(UNIT, unit.raw(), &[18], &[]);
@@ -391,24 +391,25 @@ impl<T: Numbered> OrderHost for T {
 
     fn point_tile(&mut self, at: [f32; 2], water: bool, _: &World) -> PointedTile {
         let (hit, i, _) = self.call(POINT_TILE, 0, &[water.into()], &at);
-        let tile = PointedTile { hit: hit != 0, tile: TileKey::new(i[1] as usize), at: [i[2] as i32, i[3] as i32] };
+        let tile =
+            PointedTile { hit: hit != 0, tile: TileHandle::from_raw(i[1] as usize), at: [i[2] as i32, i[3] as i32] };
         self.pointed().tile = tile;
         tile
     }
-    fn tile_visible(&mut self, tile: TileKey, _: &World) -> bool {
-        self.ask(TILE, tile.get(), &[3]) != 0
+    fn tile_visible(&mut self, tile: TileHandle, _: &World) -> bool {
+        self.ask(TILE, tile.raw(), &[3]) != 0
     }
-    fn tile_unit(&mut self, tile: TileKey, index: usize, _: &World) -> Option<UnitHandle> {
-        self.found_unit(TILE, tile.get(), &[4, index as i64])
+    fn tile_unit(&mut self, tile: TileHandle, index: usize, _: &World) -> Option<UnitHandle> {
+        self.found_unit(TILE, tile.raw(), &[4, index as i64])
     }
-    fn remembered_count(&mut self, tile: TileKey, _: &World) -> usize {
-        self.ask(TILE, tile.get(), &[T_REMEMBERED_COUNT]) as usize
+    fn remembered_count(&mut self, tile: TileHandle, _: &World) -> usize {
+        self.ask(TILE, tile.raw(), &[T_REMEMBERED_COUNT]) as usize
     }
-    fn remembered_by(&mut self, tile: TileKey, index: usize, _: &World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(self.ask(TILE, tile.get(), &[T_REMEMBERED_BY, index as i64]) as usize)
+    fn remembered_by(&mut self, tile: TileHandle, index: usize, _: &World) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(self.ask(TILE, tile.raw(), &[T_REMEMBERED_BY, index as i64]) as usize)
     }
-    fn remembered_unit(&mut self, tile: TileKey, index: usize, _: &World) -> Option<UnitHandle> {
-        self.found_unit(TILE, tile.get(), &[T_REMEMBERED_UNIT, index as i64])
+    fn remembered_unit(&mut self, tile: TileHandle, index: usize, _: &World) -> Option<UnitHandle> {
+        self.found_unit(TILE, tile.raw(), &[T_REMEMBERED_UNIT, index as i64])
     }
     fn valid_tile(&mut self, [x, y]: [i32; 2], _: &World) -> bool {
         self.ask(MAP, 0, &[0, x.into(), y.into()]) != 0

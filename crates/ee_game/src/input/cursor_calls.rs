@@ -92,6 +92,9 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
     fn can_gather(&mut self, kind: UnitKinds, world: &World) -> bool {
         self.calls.cur_can_gather(self.read, kind.0, world)
     }
+    fn may_gather(&mut self, world: &World) -> bool {
+        crate::mods::presentation::gathers(world, self.read.target_unit(world))
+    }
     fn can_heal(&mut self, world: &World) -> bool {
         self.calls.cur_can_heal(self.read, world)
     }
@@ -111,9 +114,9 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
         self.calls.cur_t_targetable(self.read, world)
     }
     fn target_owner(&mut self, world: &World) -> TargetOwner {
-        let player = self.read.player_handle(world);
+        let player = self.read.player_key(world);
         let owner = self.target(world).and_then(|u| u.player());
-        if owner.as_ref().map_or(0, |p| p.handle()) == player {
+        if owner.as_ref().map(PlayerView::key) == player {
             return TargetOwner::LocalPlayer;
         }
         let id = owner.map_or(0, |p| p.id()) as usize;
@@ -184,6 +187,10 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
     }
     fn unit_type(&mut self, unit: u32, world: &World) -> i32 {
         unit_type(self.unit(unit, world))
+    }
+    fn unit_stores_missiles(&mut self, unit: u32, world: &World) -> bool {
+        let class = self.unit(unit, world).and_then(|u| u.class());
+        class.is_some_and(|c| c.unit_class().fields.has_role(ee_data::unit_roles::Role::StoresMissiles))
     }
     fn unit_is_air_base(&mut self, unit: u32, world: &World) -> bool {
         self.calls.cur_sel_air_base(self.read, unit, world)

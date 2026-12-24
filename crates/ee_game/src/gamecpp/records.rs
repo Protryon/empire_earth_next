@@ -3,7 +3,9 @@
 //! Copy facts out before callbacks can replace an object or switch sessions.
 
 use ee_sim::app::options_fields::EeAppOptionsFields;
-use ee_sim::ids::{CalamityClassHandle, PlayerHandle, PlayerKey, UnitClassHandle, UnitHandle, UnitHandleKey};
+use ee_sim::ids::{
+    CalamityClassHandle, HandleKey, PlayerHandle, PlayerKey, StatsHandle, UnitClassHandle, UnitHandle, UnitHandleKey,
+};
 use ee_sim::tech::calamity_class::EeCalamityClassFields;
 use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
@@ -105,20 +107,24 @@ pub(crate) fn with_unit_mut<R>(
     with_unit_mut_in(u, edit, sim_world)
 }
 
-/// Read unit class `c` (its transitional handle) under a shared borrow of the game's `World`.
+/// Read unit class `c` under a shared borrow of the game's `World`.
 #[track_caller]
-pub(crate) fn with_class<R>(c: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R, world: &ee_sim::World) -> R {
-    ClassRef::Handle(ee_sim::ids::UnitClassHandle::from_raw(c)).resolve(world).map(read).expect("live unit class")
+pub(crate) fn with_class<R>(
+    c: impl Into<Option<UnitClassHandle>>,
+    read: impl FnOnce(&ee_sim::world::UnitClass) -> R,
+    world: &ee_sim::World,
+) -> R {
+    ClassRef::Handle(c.into()).resolve(world).map(read).expect("live unit class")
 }
 
-/// Read class upgrade `s` (a unit's `mStats`, its transitional handle) under a shared borrow of the game's `World`.
+/// Read class upgrade `s` (a unit's `mStats`) under a shared borrow of the game's `World`.
 #[track_caller]
 pub(crate) fn with_upgrade<R>(
-    s: P,
+    s: impl HandleKey<StatsHandle>,
     read: impl FnOnce(&ee_sim::world::UnitClassUpgrade) -> R,
     world: &ee_sim::World,
 ) -> R {
-    world.upgrade(s as u64).map(read).expect("live class upgrade")
+    world.upgrade(s).map(read).expect("live class upgrade")
 }
 
 /// The record of a cast that is active, starting or being released. The world owns it.
@@ -151,7 +157,7 @@ pub fn edit_state_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R 
 /// before calls which can replace either the map or any player.
 #[derive(Default)]
 pub(crate) struct PublishedWorld {
-    pub map: P,
+    pub map: Option<ee_sim::ids::MapHandle>,
     slots: [Option<PlayerHandle>; ee_sim::world::view::EE_WORLD_PLAYER_SLOTS],
     pub count: u32,
     pub current_index: i32,
@@ -164,7 +170,7 @@ impl PublishedWorld {
     }
 
     fn from_fields(rts: &ee_sim::records::EeRtsWorldFields, current_index: i32) -> Self {
-        Self { map: rts.mMap, slots: rts.mPlayers.map(PlayerHandle::from_raw), count: rts.mNumPlayers, current_index }
+        Self { map: rts.mMap, slots: rts.mPlayers, count: rts.mNumPlayers, current_index }
     }
 
     pub fn at(&self, index: i64) -> Option<PlayerHandle> {
@@ -178,16 +184,23 @@ impl PublishedWorld {
 
 #[test]
 fn roster_preserves_staged_slots_and_rejects_out_of_range_indices() {
-    let mut rts = ee_sim::records::EeRtsWorldFields { mMap: 1234, mNumPlayers: 2, ..Default::default() };
-    rts.mPlayers[16] = 42;
+    let mut rts = ee_sim::records::EeRtsWorldFields {
+        mMap: ee_sim::ids::MapHandle::from_raw(1234),
+        mNumPlayers: 2,
+        ..Default::default()
+    };
+    rts.mPlayers[16] = PlayerHandle::from_raw(42);
     let first = PublishedWorld::from_fields(&rts, 16);
-    rts.mMap = 0;
-    rts.mPlayers[16] = 0;
+    rts.mMap = None;
+    rts.mPlayers[16] = None;
     let second = PublishedWorld::from_fields(&rts, -1);
-    assert_eq!((first.map, first.count, first.current()), (1234, 2, PlayerHandle::from_raw(42)));
+    assert_eq!(
+        (first.map, first.count, first.current()),
+        (ee_sim::ids::MapHandle::from_raw(1234), 2, PlayerHandle::from_raw(42))
+    );
     assert_eq!(first.at(17), None);
     assert_eq!(first.at(i64::MAX), None);
-    assert_eq!((second.map, second.at(16), second.current()), (0, None, None));
+    assert_eq!((second.map, second.at(16), second.current()), (None, None, None));
 }
 
 use ee_sim::units::rec::ClassRef;
@@ -210,11 +223,6 @@ fn class_lookup_uses_the_supplied_world_and_rejects_truncated_indices() {
     assert!(ClassRef::from(handle).resolve(&ee_sim::World::new()).is_none());
     world.unit_classes_mut().insert(id, ee_sim::world::UnitClass::new());
     assert!(ClassRef::from(handle).resolve(&world).is_none());
-}
-
-/// Resolve a unit class in the caller's arena, as a number for the callers that other lanes are changing.
-pub fn uc_at_in(world: &ee_sim::World, k: usize) -> P {
-    with_class_at_in(world, k, |c| c.handle().raw()).unwrap_or(0)
 }
 
 /// Resolves a unit handle to its arena [`ee_sim::ids::UnitId`], if registered.
@@ -280,30 +288,10 @@ pub(super) fn outer_carrier(
     cur_id
 }
 
-/// `Units::key_of_opt` as a number, for the callers that other lanes are changing.
-pub fn unit_handle_opt_in(id: Option<ee_sim::ids::UnitId>, sim_world: &ee_sim::World) -> P {
-    UnitHandle::opt_raw(sim_world.units().key_of_opt(id))
-}
-
-/// [`unit_handle_opt_in`], for the callers that other lanes are changing.
-pub fn unit_handle_opt(id: Option<ee_sim::ids::UnitId>, sim_world: &ee_sim::World) -> P {
-    unit_handle_opt_in(id, sim_world)
-}
-
 /// The complex unit of `u`, if it has one.
 #[track_caller]
 pub(crate) fn complex_unit(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitHandle> {
     read_unit_in(UnitKey::of(u), |world, unit| world.units().key_of(unit.unit.mComplexUnit?), sim_world)
-}
-
-/// [`complex_unit`] as a number, for the callers that other lanes are changing.
-pub fn complex_of_in(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
-    UnitHandle::opt_raw(complex_unit(u, sim_world))
-}
-
-/// [`complex_of_in`], for the callers that other lanes are changing.
-pub fn complex_of(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
-    complex_of_in(u, sim_world)
 }
 
 /// An active RTS ID uses the reload-aware registry. An existing unit handle can
@@ -329,7 +317,7 @@ impl UnitKey {
         if slot >= roster.mNumPlayers {
             return None;
         }
-        Some(Self::PlayerBucket { player: PlayerHandle::from_raw(*roster.mPlayers.get(slot as usize)?), id })
+        Some(Self::PlayerBucket { player: *roster.mPlayers.get(slot as usize)?, id })
     }
 
     pub(crate) fn resolve(self, world: &ee_sim::World) -> Option<&Unit> {
@@ -391,16 +379,6 @@ pub(crate) fn owner_of(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Opti
     read_unit_in(UnitKey::of(u), |world, unit| world.player_key(unit.rts.mPlayer?), sim_world)
 }
 
-/// [`owner_of`] as a number, for the callers that other lanes are changing.
-pub fn unit_player_in(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
-    PlayerHandle::opt_raw(owner_of(u, sim_world))
-}
-
-/// [`unit_player_in`], for the callers that other lanes are changing.
-pub fn unit_player(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
-    unit_player_in(u, sim_world)
-}
-
 /// Preserve staged player handles while reading the class of the same unit.
 #[cfg(not(test))]
 pub(crate) fn owner_and_type(u: UnitHandle, sim_world: &ee_sim::World) -> Option<(Option<PlayerHandle>, u32)> {
@@ -439,11 +417,6 @@ pub(crate) fn try_with_unit_class<R>(
 /// The class of unit `u`, if both exist.
 pub(crate) fn class_of(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
     try_with_unit_class_in(u, |class| class.as_handle(), sim_world)
-}
-
-/// [`class_of`] as a number, for the callers that other lanes are changing.
-pub fn unit_class(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
-    UnitClassHandle::opt_raw(class_of(u, sim_world))
 }
 
 /// Snapshot the complex part's transform in `owner` for placement and aiming.
@@ -514,11 +487,6 @@ impl PhysicsStatus {
     }
 }
 
-/// Access the current HUD only for the duration of the field operation.
-pub fn with_main_form<R>(f: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensMainFormFields) -> R) -> Option<R> {
-    crate::hud::main_form_fields::with_fields(crate::ui_runtime::ui_objects::main_game_form(), f)
-}
-
 /// A copy of `gWorld.mLobbyOptions`' record (`gGameOptions`: the world's cast, one case).
 pub fn lobby_options(shared: &ee_sim::world::game_hooks::SharedWorld) -> crate::app::game_options::EeAppOptionsFields {
     options(lobby_options_ptr(shared))
@@ -562,7 +530,7 @@ pub fn world_handle(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
 
 /// The player in slot `i` of the world's table, if one holds it.
 pub fn player_in(world: &ee_sim::World, i: usize) -> Option<PlayerHandle> {
-    PlayerHandle::from_raw(world.rts_record.mPlayers[i])
+    *world.rts_record.mPlayers.get(i)?
 }
 
 /// [`player_in`] as a number, for the callers that other lanes are changing.
@@ -795,12 +763,12 @@ mod tests {
         );
         assert_eq!(second.inspect(std::panic::Location::caller(), |world| complex_unit(first_src, world)), None);
         assert_eq!(
-            first.inspect(std::panic::Location::caller(), |world| unit_handle_opt_in(Some(first_src_id), world)),
-            first_src
+            first.inspect(std::panic::Location::caller(), |world| world.units().key_of(first_src_id)),
+            UnitHandle::from_raw(first_src)
         );
         assert_eq!(
-            second.inspect(std::panic::Location::caller(), |world| unit_handle_opt_in(Some(second_src_id), world)),
-            second_src
+            second.inspect(std::panic::Location::caller(), |world| world.units().key_of(second_src_id)),
+            UnitHandle::from_raw(second_src)
         );
 
         first.update(std::panic::Location::caller(), |world| {

@@ -1121,7 +1121,7 @@ or use `--analyze --stress --out <folder>` to rescore a captured run.
 
 #### Recovering a stopped ship
 
-The [live fleet replays](CLASSIC_RAID_FIXES.md#recovering-a-stopped-fleet-member)
+The [live fleet replays](Ai/CLASSIC_RAID_FIXES.md#recovering-a-stopped-fleet-member)
 exposed two battleships repeatedly getting a failed path back to their
 own tile. An early version also redirected a ship still moving
 slowly (`mVelocity = 0.01875`). Only 250 of 252 ships finished the sea

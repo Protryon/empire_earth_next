@@ -315,7 +315,7 @@ pub fn start_cinematic<H: Cinematic>(h: &mut H, sim_world: &mut crate::World) {
 /// Resolve only published slots, validating handles in the same player arena throughout the scan.
 pub(super) fn human_playing(world: &crate::World, view: crate::world::WorldView<'_>) -> bool {
     (0..view.num_players() as u32).any(|index| {
-        view.player_handle(index as usize)
+        view.player_key(index as usize)
             .and_then(|handle| world.player_by_handle(handle))
             .is_some_and(|player| player.is_human() && !player.rts.mObserverMode)
     })

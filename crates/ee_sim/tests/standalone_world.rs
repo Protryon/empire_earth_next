@@ -79,6 +79,12 @@ fn reentrant_access_still_fails_and_releases_the_borrow() {
     assert_eq!(owner.inspect(World::tick_count), 1);
 }
 
+/// Cargo says nothing of the test programs it leaves out for want of a feature, so this says it.
+#[cfg(not(feature = "test-rng"))]
+#[test]
+#[ignore = "left out: physics_replay, standalone_ai, standalone_clock, standalone_scenario; run with --features test-rng"]
+fn tests_that_watch_draws() {}
+
 #[cfg(not(feature = "test-world"))]
 #[test]
 fn optional_probes_do_not_create_an_implicit_world() {
@@ -670,7 +676,7 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
         effects.queue_destroy(first);
         assert_eq!(effects.take_destroyed(), Some(first));
         store.update(|sim_world| owner.release_effect_unit(Some(unit), held, sim_world));
-        effects.unlink(effects.find(first));
+        effects.unlink(effects.find(first).unwrap());
         assert!(effects.erase(first));
         assert_eq!(effects.head(), effects.find(second));
         assert_eq!(store.inspect(|w| w.units().holders(next)), Some(2));

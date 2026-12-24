@@ -37,6 +37,13 @@ PICK = """    local chosen = l[ai.random(1, #l)]
     end
     return chosen
 """
+GOLD = """if chosen == "inf03_maceman" and class == "cav03_horseman" then
+                    local iron = U.cost(chosen).iron
+                    local price = U.cost(class)
+                    if view.stock.iron < iron and view.stock.food >= price.food
+                            and view.stock.gold >= price.gold then use = class end
+                    print(string.format("classic_lua rng.price iron=%d food=%d gold=%d", iron, price.food, price.gold))
+                end"""
 
 
 def inject(main: bytes, count: int, focus: str = "all") -> bytes:
@@ -61,7 +68,9 @@ def inject(main: bytes, count: int, focus: str = "all") -> bytes:
     line = b"    return l[ai.random(1, #l)]\n"
     if data.count(line) != 1:
         raise ValueError("missing favorite draw")
-    return data.replace(line, PICK.replace("PICK", focus).encode())
+    pick = (PICK.replace('if class == "PICK" then use = class end', GOLD)
+            if focus == "sparegold" else PICK.replace("PICK", focus))
+    return data.replace(line, pick.encode())
 
 
 def main() -> None:
@@ -69,7 +78,7 @@ def main() -> None:
     parser.add_argument("source", type=Path, help="original classic_lua/main.lua")
     parser.add_argument("output", type=Path, help="new overlay main.lua")
     parser.add_argument("count", type=int)
-    parser.add_argument("--focus", default="all", help="all, land (pad after favorite), record, or a preferred class")
+    parser.add_argument("--focus", default="all", help="all, land (pad), record, sparegold, or a preferred class")
     args = parser.parse_args()
     data = inject(args.source.read_bytes(), args.count, args.focus)
     args.output.parent.mkdir(parents=True, exist_ok=True)

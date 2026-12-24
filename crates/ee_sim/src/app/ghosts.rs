@@ -143,7 +143,7 @@ fn projected_tile(world: &crate::World, id: GhostId, position: [f32; 3]) -> Opti
     };
     let rts = crate::world::WorldView::from_world(world).expect("active world").rts();
     Some(projection.tile(rts.get().mLine, position, |point| {
-        let map = world.map_by_handle(rts.get().mMap as u64).expect("terrain map");
+        let map = world.map_by_handle(rts.get().mMap).expect("terrain map");
         crate::terrain::ground::ground_point(&map.terrain, point).z
     }))
 }

@@ -147,7 +147,7 @@ pub(super) fn change_sphere(world: &mut crate::World, unit: UnitHandle, mode: i3
     };
     if let Some(roster) = crate::world::WorldView::from_world(world) {
         for i in 1..roster.num_players() {
-            if let Some(owner) = roster.player(i as usize).and_then(|player| world.player_by_handle(player.handle())) {
+            if let Some(owner) = roster.player(i as usize).and_then(|player| world.player_by_handle(player.key())) {
                 collect(owner);
             }
         }
@@ -205,7 +205,7 @@ mod tests {
         player.objects.mFirstUnit = Some(head);
         let mut header = FakeWorld::default();
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
+        header.rts.mPlayers[1] = Some(world.name_player(&mut player));
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         change_sphere(&mut world, selected, 9, true);

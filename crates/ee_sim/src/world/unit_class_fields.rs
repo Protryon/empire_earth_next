@@ -8,6 +8,8 @@
 
 #![allow(non_snake_case)]
 
+use ee_data::unit_roles::{Role, Roles};
+
 use crate::ids::{BehaviorId, ClassId};
 
 /// `EEUnitClass`'s plain members (ee/EEUnit.h), in the class's order.
@@ -162,7 +164,6 @@ pub struct EeUnitsUnitClassFields {
     pub mIsExpansionUnit: bool,
     pub mCanEnterAirports: bool,
     pub mCanEnterCarriers: bool,
-    pub mCanEnterNavyYards: bool,
     pub mIsWall: bool,
     /// the contagion functors copy it to the unit's
     pub mIsDeletable: bool,
@@ -193,6 +194,14 @@ pub struct EeUnitsUnitClassFields {
     /// port (not in the original): the class's `IsLandBuilding()`, set by `CreateUnitClasses` once the class's
     /// vtable is final; the unit store reads it (store.rs)
     pub mIsLandBuildingClass: bool,
+    /// The roles that a mod gave the unit type; `None`: the game's own.
+    pub mSetRoles: Option<Roles>,
+}
+
+impl EeUnitsUnitClassFields {
+    pub fn has_role(&self, role: Role) -> bool {
+        role.is_of(self.mSetRoles, self.mUnitType as i32, self.mCategory)
+    }
 }
 
 macro_rules! define_opaque_handle {

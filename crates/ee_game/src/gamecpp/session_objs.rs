@@ -787,6 +787,9 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
     fn msg_set_slot(&self, m: usize, originating: bool, slot: u8) {
         nemsg::set_slot(m, originating, slot);
     }
+    fn msg_from_client(&self, m: usize, slot: u8) {
+        nemsg::set_from_client(m, slot);
+    }
     fn msg_flag(&self, m: usize, flag: ee_net::net::server::MsgFlag) -> bool {
         use ee_net::net::server::MsgFlag as F;
         match flag {
@@ -849,6 +852,9 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
                 false
             })
         })
+    }
+    fn refuse_player_input(&self, m: usize) {
+        logic::SessHost::refuse(&mut Frame::new(self.0, true), m as u64);
     }
     fn prepare_local_input(&self, m: usize) {
         logic::prepare_input(&mut Frame::new(self.0, true).session(), m as u64, |edit| {
@@ -1187,7 +1193,7 @@ mod tests {
             let player = world.register_unplaced_player(player);
             owner.edit_roster(
                 |roster| {
-                    roster.set_player(1, player.raw());
+                    roster.set_player(1, Some(player));
                     roster.set_count(2);
                 },
                 world,
@@ -1200,7 +1206,7 @@ mod tests {
             super::super::records::with_player_mut(player, |player| player.rts.mSlot = 7, world);
         });
         assert_eq!(server.player_send_to_slot(1), 7);
-        owner.command(|world| owner.edit_roster(|roster| roster.set_player(1, 0), world));
+        owner.command(|world| owner.edit_roster(|roster| roster.set_player(1, None), world));
         assert_eq!(server.player_send_to_slot(1), 0xff);
     }
 

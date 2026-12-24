@@ -1,6 +1,6 @@
 //! Run scripted editor actions and completion events on the UI thread.
 //!
-//! A step: an action in the UI thread's action queue (under the UI copy lock and the world's write lock, as every
+//! A step: an action in the UI thread's action queue (under the world's write lock, as every
 //! editor action runs), the clock pinned, the step's code, then the marker. The marker posts itself again three
 //! times (an action run by a step's action, e.g. the blank map's terrain paint, is queued after it), then posts the
 //! step's end to the UI thread's message queue (the events a step posted there, e.g. the hide-UI box's viewport

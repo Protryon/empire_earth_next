@@ -1,5 +1,5 @@
 //! The units' render object's frame (EEROUnits.cpp's `UnitsFrame`: the graphics + LLE cluster's third round): the
-//! fill's render lists borrowed from the pools (the view rfil.rs reads, `EeGfxRfilFrame`) as the records and indices
+//! fill's render lists borrowed from the pools (`RenderLists`) as the records and indices
 //! ro_units.rs draws: each render unit with its graphic objects' models, textures and flags and its class's, each
 //! placed map object, the lists by pool index, the ghost records.
 
@@ -12,7 +12,7 @@ use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::EeGfxFillObject;
 use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture, System};
-use crate::gfx::rfil::{EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPairs, PoolSlot};
+use crate::gfx::render_lists::{ListEntries, ListUnit, PoolSlot, RenderLists};
 use crate::gfx::ro_units::{
     draw_labels, render_scene, EeGfxGhostRecord, EeGfxRenderObject, EeGfxRenderUnit, EeGfxUnitsScene,
 };
@@ -32,7 +32,7 @@ fn loaded_part(g: &Gobj, animation: usize) -> (Option<ModelHandle>, Option<Anima
 }
 
 /// One render unit as its passes read it (`UnitRecord`), strictly from the Pass 0 frame copy without touching `World`.
-fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a EeGfxListUnit) -> EeGfxRenderUnit<'a> {
+fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a ListUnit) -> EeGfxRenderUnit<'a> {
     let u = unit.head;
     let object = graphics.and_then(|g| Gobj::of(g, u.source));
     let animation = u.animation as usize;
@@ -46,14 +46,13 @@ fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a EeGfxListUnit) -> 
             (model, texture, g.bar(), center, f.mIsDrawn, f.mAlphaReference, f.mOpacity)
         })
         .unwrap_or_default();
-    let texture = unit.texture.or(texture);
     let mut r = EeGfxRenderUnit {
         transformation: u.transformation,
         player_color: color(u.player_color),
         tint_color: color(u.tint_color),
         object,
         model: EeGfxModel::loaded(model),
-        texture: EeGfxTexture::loaded(texture),
+        texture: EeGfxTexture::loaded(u.texture.or(texture)),
         center,
         bar,
         drawn,
@@ -132,13 +131,13 @@ fn indices<S: PoolSlot>(entries: impl IntoIterator<Item = S>, used: usize) -> Ve
     entries.into_iter().map(PoolSlot::index).filter(|&i| i < used).map(|i| i as u32).collect()
 }
 
-fn slots<S: PoolSlot>(map: &EeGfxRfilPairs<S>) -> impl Iterator<Item = S> + '_ {
+fn slots<S: PoolSlot>(map: &ListEntries<S>) -> impl Iterator<Item = S> + '_ {
     map.iter().map(|pair| pair.slot)
 }
 
-/// An entry's pool index, -1 for none.
-fn index_or_none(slot: Option<impl PoolSlot>, used: usize) -> i32 {
-    slot.map(PoolSlot::index).filter(|&i| i < used).map_or(-1, |i| i as i32)
+/// An entry's pool index, none outside the used entries.
+fn used_index(slot: Option<impl PoolSlot>, used: usize) -> Option<usize> {
+    slot.map(PoolSlot::index).filter(|&i| i < used)
 }
 
 /// The frame's records and lists, then `scene` (its settings: the viewport, flags, window) with them, drawn
@@ -146,7 +145,7 @@ fn index_or_none(slot: Option<impl PoolSlot>, used: usize) -> i32 {
 pub fn draw_lists(
     raster: &EeGfxRaster,
     system: &mut System,
-    f: &EeGfxRfilFrame<'_>,
+    f: &RenderLists<'_>,
     s: EeGfxUnitsScene<'_>,
     labels: bool,
 ) {
@@ -168,8 +167,8 @@ pub fn draw_lists(
             }
         })
         .collect();
-    let objects: Vec<EeGfxRenderObject> = f.shadows.iter().map(|s| object_record(f.graphics, s)).collect();
-    let (unit_count, object_count) = (f.units.len(), f.shadows.len());
+    let objects: Vec<EeGfxRenderObject> = f.objects.iter().map(|s| object_record(f.graphics, s)).collect();
+    let (unit_count, object_count) = (f.units.len(), f.objects.len());
     let lists = [
         indices(slots(&f.unit_maps[0]), unit_count),
         indices(slots(&f.unit_maps[1]), unit_count),
@@ -187,10 +186,10 @@ pub fn draw_lists(
         objects0: &lists[3],
         objects1: &lists[4],
         selected_objects: &lists[5],
-        selected_unit: index_or_none(f.selected_unit, unit_count),
-        selected_object: index_or_none(f.selected_object, object_count),
+        selected_unit: used_index(f.selected_unit, unit_count),
+        selected_object: used_index(f.selected_object, object_count),
         ghosts: &ghosts,
-        debug_unit: index_or_none(f.label_unit, unit_count),
+        debug_unit: used_index(f.label_unit, unit_count),
         debug_text: f.label_name,
         ..s
     };

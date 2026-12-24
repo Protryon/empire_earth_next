@@ -121,6 +121,8 @@ pub struct EeUnitsPlayerFields {
     pub mConversionFactor: f32,
     /// the tribute fee (0.4)
     pub mTributeFee: f32,
+    /// food, wood, stone, gold, iron: taken out of the store for a tribute that is not paid yet
+    pub mTributeHeld: [u32; 5],
     pub mMaxStartingCitizens: i32,
     /// the damage taken from each player
     pub mDamageFrom: [i32; 17],
@@ -157,6 +159,7 @@ impl Default for EeUnitsPlayerFields {
             mHackUnitClass: 0,
             mConversionFactor: 0.0,
             mTributeFee: 0.0,
+            mTributeHeld: [0; 5],
             mMaxStartingCitizens: 0,
             mDamageFrom: [0; 17],
             mNumAttacks: 0,
@@ -217,8 +220,8 @@ mod tests {
             old.rts.mPlayerID = 1;
             old.saved.mEnemies[2] = 1;
             w.set_player(one, old);
-            w.stage_player(one, a.raw());
-            w.stage_player(two, b.raw());
+            w.stage_player(one, a);
+            w.stage_player(two, b);
         }
         assert!(relation(&w, b, a).allied);
         {

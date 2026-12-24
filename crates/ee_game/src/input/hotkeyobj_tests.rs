@@ -284,10 +284,10 @@ fn database_slots_and_copies_have_separate_lifetimes() {
         }
     }
 
-    assert!(table().is_empty());
+    assert!(with(|keys| keys.table.is_empty()));
     assert_eq!(create_all(&mut File(0), &Trace(keyboard)), 0);
-    assert_eq!(table().len(), 3);
-    assert!(table()[0].is_some(), "slot zero is populated but reserved");
+    assert_eq!(with(|keys| keys.table.len()), 3);
+    assert!(with(|keys| keys.table[0].is_some()), "slot zero is populated but reserved");
     for i in [-1, 0, 2, 3, i32::MAX] {
         assert_eq!(database_key(i), None);
     }
@@ -357,13 +357,13 @@ fn shift_and_a_dispatch_press_hold_and_release_on_the_system_keyboard() {
     let _shutdown = Shutdown;
     let k = system::keyboard().unwrap();
     #[derive(Debug)]
-    struct Events(Mutex<Vec<usize>>);
+    struct Events(std::sync::Mutex<Vec<usize>>);
     impl HotKeyHost for Events {
         fn process(&self, _: HotKey, event: &UiEvent, _sim_world: &mut ee_sim::World) {
             self.0.lock().unwrap().push(event.number());
         }
     }
-    static EVENTS: Events = Events(Mutex::new(Vec::new()));
+    static EVENTS: Events = Events(std::sync::Mutex::new(Vec::new()));
     let key = EeUiHotKey::new_detached(&EVENTS);
     key.set_modifier(0xe1, 0);
     key.set_key(0x1e);

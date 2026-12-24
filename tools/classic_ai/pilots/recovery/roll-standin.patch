@@ -1,0 +1,72 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -755,4 +755,58 @@
+             end
+         end
++    end
++end
++
++-- A request the town cannot fill should not leave a second building idle.
++-- Keep the request and allow a single ordinary soldier for the pool.
++local function substitute(view, memory, um)
++    if view.era ~= ERA.bronze or view.army_count >= 4 or view.threat_strength <= view.army_strength
++        or not M.hire_for_jobs(memory) or M.workers(view, memory) < RECOVERY then return end
++    local queued, land = M.military_in_production_now(view, true)
++    if land > 0 then return end
++    local function regular(name)
++        local c = R.class_of(name)
++        return c.category == "soldier" and c.domain == "land"
++            and require("classic_lua.army").favorite_land_ok(name)
++    end
++    local function ready(name)
++        local t = M.class_tech(view, name)
++        if not t or t.obsolete then return end
++        local now = ai.techs{id=t.id}[1]
++        if not now or not now.producible or not now.affordable then return end
++        local cost = M.cost(name)
++        if not M.can_afford(view, memory, cost, 1, name, false, true) then return end
++        for _, u in ipairs(M.producers(view, name, true)) do
++            if u.queue == 0 then return cost, t.id end
++        end
++    end
++    local pending
++    for e = 1, view.epoch + 1 do
++        for _, q in ipairs(um.req[e]) do
++            if q.n > 0 and regular(q.class) then
++                if ready(q.class) then return end
++                pending = pending or q.class
++            end
++        end
++    end
++    if not pending then return end
++    local minimum = 2 * (M.cost(C.citizen).food or 0)
++    local best, price, tech
++    for _, c in ipairs(view.costs or {}) do
++        local name = c.type
++        if c.military and not c.building and regular(name) and (um.waiting[name] or 0) == 0 then
++            local cost, id = ready(name)
++            if cost and view.stock.food - (cost.food or 0) >= minimum then
++                local total = 0
++                for _, r in ipairs(RES) do total = total + (cost[r] or 0) end
++                if not best or total < price or (total == price and name < best) then
++                    best, price, tech = name, total, id
++                end
++            end
++        end
++    end
++    if best and start_production(view, memory, {class=best}, 1, true) == 1 then
++        print(string.format("classic_lua guard.other class=%s tech=%d paid=%d blocked=%s army=%d queued=%d age=%d threat=%d strength=%d",
++            best, tech, price, pending, view.army_count, queued, view.epoch, view.threat_strength, view.army_strength))
+     end
+ end
+@@ -858,6 +912,9 @@
+         end
+     end
+-    if room > 0 then relief(view, memory, um) end
++    if room > 0 then
++        relief(view, memory, um)
++        substitute(view, memory, um)
++    end
+ end
+
+ return M

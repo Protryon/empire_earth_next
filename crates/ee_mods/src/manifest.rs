@@ -3,6 +3,7 @@
 
 use crate::ini::{Ini, Section};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::{fs, io};
 
 /// The Art of Conquest, which this game has built in: a mod that asks for it or requires it finds it running, unless a
@@ -227,19 +228,34 @@ impl Mod {
     }
 }
 
+/// A mod's file beside its folder: the player's settings and what the mod's scripts keep (`ee.store`). Empty when there
+/// is none.
+pub(crate) fn read_values(mods: &Path, folder: &str) -> io::Result<Ini> {
+    match fs::read(mods.join(format!("{folder}.ini"))) {
+        Ok(bytes) => Ok(Ini::parse(&bytes)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Ini::default()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Changes a mod's file, as it is on the disk now -> what it holds then.
+pub(crate) fn change_values(mods: &Path, m: &Mod, change: impl FnOnce(&mut Ini)) -> io::Result<Ini> {
+    // (the Mods page and a script may write at the same time)
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut ini = read_values(mods, &m.folder)?;
+    change(&mut ini);
+    let new = mods.join(format!("{}.ini.new", m.folder));
+    fs::write(&new, ini.write(&format!("{}: this player's settings (the game writes this file)", m.name)))?;
+    fs::rename(&new, mods.join(format!("{}.ini", m.folder)))?;
+    Ok(ini)
+}
+
 /// Writes the player's values of a mod's settings to `<folder>.ini`, beside the mod's folder. The file's other sections
 /// stay: they are the mod's own.
 pub fn save_settings(mods: &Path, m: &Mod) -> io::Result<()> {
-    let path = mods.join(format!("{}.ini", m.folder));
-    let mut ini = match fs::read(&path) {
-        Ok(bytes) => Ini::parse(&bytes),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ini::default(),
-        Err(e) => return Err(e),
-    };
-    m.options.iter().filter(|o| !o.is_header()).for_each(|o| ini.set("Settings", &o.key, &o.value));
-    let new = mods.join(format!("{}.ini.new", m.folder));
-    fs::write(&new, ini.write(&format!("{}: this player's settings (the game writes this file)", m.name)))?;
-    fs::rename(&new, &path)
+    let options = || m.options.iter().filter(|o| !o.is_header());
+    change_values(mods, m, |ini| options().for_each(|o| ini.set("Settings", &o.key, &o.value))).map(|_| ())
 }
 
 /// The mods that this list would run, in their order, each with its settings' values: two lists that are equal here

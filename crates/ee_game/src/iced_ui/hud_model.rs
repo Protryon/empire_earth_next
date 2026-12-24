@@ -63,7 +63,7 @@ pub(crate) struct HudModel {
     pub(crate) help_ids: BTreeMap<u32, u32>,
     /// Visibility changes made after the form was loaded. Groups gate, but never erase, a control's own mode.
     shown: BTreeMap<u32, bool>,
-    groups: BTreeMap<u32, bool>,
+    pub(super) groups: BTreeMap<u32, bool>,
     backgrounds: BTreeMap<u32, bool>,
     commands: BTreeMap<u32, CommandFace>,
     command_sprites: BTreeMap<u32, u32>,
@@ -72,9 +72,11 @@ pub(crate) struct HudModel {
     pressed_commands: std::collections::BTreeSet<u32>,
     command_refusals: BTreeMap<u32, u32>,
     /// The research buttons' queued counts as the group's `Update` recounts them (every count reset, then each run
-    /// added), published with the command faces at the end of the same `CopyData`: the HUD, which reads the model
+    /// added), published with the command faces at the end of the same frame's work: the HUD, which reads the model
     /// at any time from the UI thread, never sees the counts between the reset and the adds.
     staged_counts: BTreeMap<u32, i32>,
+    /// The mods' numbers for the buttons, in the place of their counts.
+    staged_numbers: BTreeMap<u32, i32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
     pub(crate) saved_groups: [crate::menu::shells_saved::SavedGroup; super::hud::CTL_CONTROL_GROUP_COUNT],
     pub(crate) chat: chat::Chat,
@@ -89,6 +91,7 @@ pub(crate) struct HudModel {
     /// Ctrl selects across the whole group, including icons beyond the visible strip.
     pub(crate) icon_count: usize,
     pub(crate) icon_selection: crate::hud::icon_bar::IconSelection,
+    pub(crate) icon_cards: crate::hud::icon_bar::CardsAsked,
 }
 
 /// The game can temporarily leave the drawn stack while behind a toolkit dialog.
@@ -358,7 +361,7 @@ pub(crate) fn clear_commands() {
     super::mailbox::mailbox(|m| m.hud.clear_commands());
 }
 
-/// Bind on ShowCommands, before the first CopyData. A copied icon alone cannot identify its action.
+/// Bind on ShowCommands, before the first frame's work. A copied icon alone cannot identify its action.
 pub(crate) fn bind_command(slot: u32, target: CommandTarget) {
     super::mailbox::mailbox(|m| m.hud.bind_command(slot, target));
 }
@@ -393,6 +396,23 @@ pub(crate) fn reset_queued(slot: u32) {
 
 pub(crate) fn add_queued(slot: u32, count: i32) {
     super::mailbox::mailbox(|m| m.hud.add_queued(slot, count));
+}
+
+/// The queued count of a slot as counted so far.
+#[cfg(not(test))]
+pub(crate) fn queued(slot: u32) -> i32 {
+    super::mailbox::mailbox(|m| m.hud.queue_count(slot))
+}
+
+#[cfg(not(test))]
+pub(crate) fn number_command(slot: u32, number: i32) {
+    super::mailbox::mailbox(|m| m.hud.staged_numbers.insert(slot, number));
+}
+
+/// Whether any button is laid out for the shown unit.
+#[cfg(not(test))]
+pub(crate) fn has_commands() -> bool {
+    super::mailbox::mailbox(|m| !m.hud.targets.is_empty())
 }
 
 /// Key releases for a different selection must not invoke its new command.
@@ -455,12 +475,14 @@ pub(crate) fn refresh_icons(sim_world: &ee_sim::World) -> bool {
         return false;
     };
     let mut bar = IconBar::new(right - left, bottom - top);
+    bar.asked = mailbox(|m| std::mem::take(&mut m.hud.icon_cards));
     bar.update(&mut Bar::Refresh(right - left), sim_world);
     let snapshot = bar.snapshot(|button| crate::ui_runtime::uit_direct::mg_object_id(button as usize) as i32);
     mailbox(|m| {
         m.hud.icon_count = bar.buttons.len();
         m.hud.icon_selection = bar.selection;
         m.hud.icon_bar = snapshot;
+        m.hud.icon_cards = bar.asked;
     });
     true
 }
@@ -499,6 +521,11 @@ impl HudModel {
 
     fn group_enabled(&self, group: u32) -> bool {
         self.groups.get(&group).copied().unwrap_or(!matches!(group, 2 | 8 | 9))
+    }
+
+    /// Whether a mod's button that is `shown` is on the screen: the panels go in a cinematic.
+    pub(crate) fn button_visible(&self, ctl: &super::hud::ControlDef, shown: bool) -> bool {
+        shown && self.group_enabled(ctl.group)
     }
 
     pub(crate) fn visible(&self, ctl: &super::hud::ControlDef) -> bool {
@@ -557,6 +584,7 @@ impl HudModel {
         });
         self.pressed_commands.clear();
         self.staged_counts.clear();
+        self.staged_numbers.clear();
     }
 
     pub(super) fn draw_snapshot(&self) -> Self {
@@ -602,8 +630,9 @@ impl HudModel {
     fn publish_command(&mut self, slot: u32, target: CommandTarget, face: CommandFace) {
         if self.targets.get(&slot) == Some(&target) {
             // the count is the group's (staged until `finish_commands`), never the copy's
-            let queue_count = self.commands.get(&slot).map_or(0, |face| face.queue_count);
-            self.commands.insert(slot, CommandFace { queue_count, ..face });
+            let (queue_count, number) =
+                self.commands.get(&slot).map_or((0, None), |face| (face.queue_count, face.number));
+            self.commands.insert(slot, CommandFace { queue_count, number, ..face });
         }
     }
 
@@ -652,8 +681,10 @@ impl HudModel {
         for (slot, count) in std::mem::take(&mut self.staged_counts) {
             if let Some(face) = self.commands.get_mut(&slot) {
                 face.queue_count = count;
+                face.number = self.staged_numbers.get(&slot).copied();
             }
         }
+        self.staged_numbers.clear();
     }
 
     fn set_dialog_portrait(&mut self, id: i64) {

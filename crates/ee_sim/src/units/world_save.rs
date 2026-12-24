@@ -215,7 +215,7 @@ fn player_slots(world: &crate::World) -> usize {
 pub(crate) fn player_at(world: &crate::World, slot: usize) -> Option<crate::ids::PlayerId> {
     let id = match crate::world::WorldView::from_world(world) {
         Some(view) if slot < view.num_players() as usize => {
-            view.player(slot).and_then(|p| world.player_id_of_addr(p.handle() as usize))
+            view.player(slot).and_then(|p| world.player_id_of_addr(p.key()))
         }
         Some(_) => None,
         None => crate::ids::PlayerId::from_index(slot),
@@ -1706,7 +1706,7 @@ impl GhostInit {
             return None;
         }
         let player = *view.rts().get().mPlayers.get(ghost.player as usize)?;
-        Self::new(*ghost, Some(class), PlayerHandle::from_raw(player))
+        Self::new(*ghost, Some(class), player)
     }
 
     pub(super) fn new(
