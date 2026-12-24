@@ -63,10 +63,10 @@ pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields
     }
 }
 
-/// Physical locks and the temporary ping pause share the protocol's
+/// The tick lock, the World and the temporary ping pause share the protocol's
 /// lifetime rules. Retain the original target until that scope ends.
 pub(super) enum SessionGuard {
-    Section { _guard: Option<session_objs::SectionGuard> },
+    Tick { _guard: Option<ee_net::net::server::TickGuard> },
     World,
     Ping(net::Net),
 }
@@ -76,7 +76,7 @@ impl Drop for SessionGuard {
         match self {
             Self::World => super::world_write_lock(false),
             Self::Ping(transport) => transport.sv_set(EeNetSvSet::Ping, 1),
-            Self::Section { .. } => {}
+            Self::Tick { .. } => {}
         }
     }
 }
@@ -96,21 +96,20 @@ impl SessHost for session_objs::Frame {
     type Guard = SessionGuard;
 
     fn acquire(&mut self, lock: Lock) -> SessionGuard {
-        use session_objs::SessionLock;
-        let section = match lock {
-            Lock::CommunicationsTick => n(self).server.and_then(|server| server.lock_send_communications_tick()),
+        match lock {
+            Lock::CommunicationsTick => {
+                SessionGuard::Tick { _guard: n(self).server.and_then(|server| server.lock_send_communications_tick()) }
+            }
             Lock::WriteWorld => {
                 super::world_write_lock(true);
-                return SessionGuard::World;
+                SessionGuard::World
             }
             Lock::Ping => {
                 let transport = n(self);
                 transport.sv_set(EeNetSvSet::Ping, 0);
-                return SessionGuard::Ping(transport);
+                SessionGuard::Ping(transport)
             }
-            Lock::Removal => Some(session_objs::session_lock(self.comms, SessionLock::Attempt)),
-        };
-        SessionGuard::Section { _guard: section }
+        }
     }
 
     fn multiplayer_game(&self) -> bool {
@@ -440,6 +439,9 @@ impl SessHost for session_objs::Frame {
     }
     fn erase_slot(&mut self, lobby: u8) {
         session_objs::with_seats(self.comms, |seats| seats.erase(lobby));
+    }
+    fn take_seat(&mut self, slot: u8) -> Option<u8> {
+        session_objs::with_seats(self.comms, |seats| seats.take(slot)).flatten()
     }
     fn remove_in_progress(&mut self, slot: u8, booted: bool, exiting: bool) {
         if let Some(s) = n(self).server {

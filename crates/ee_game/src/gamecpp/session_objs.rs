@@ -1,5 +1,5 @@
 //! The game's lock-step server and client objects' own bodies (were EEServer.cpp's and EEClient.cpp's members): the
-//! constructors' members and locks, the destructors, the fast selection's reset, the session's frame
+//! constructors' members, the destructors, the fast selection's reset, the session's frame
 //! (`EESession`), a client's connection request, the connection response sent to a slot, a refused client, a slot's
 //! full player information, a ping statistic, the first free player slot, the warning sounds.
 //! The C++ calls and members were one-statement cases of EEServer.cpp's `EECore11OpC2` (the file went in game core
@@ -15,7 +15,6 @@ use std::sync::{Mutex, MutexGuard};
 use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::netmsg::session::{self as logic, client_record, server_record};
 use ee_sim::world::game_hooks::SharedWorld;
-use parking_lot::ReentrantMutex;
 use std::sync::{Arc, Weak};
 
 use super::entry::{BuildIdentity, UNSUMMED_IDENTITY};
@@ -63,6 +62,13 @@ impl Seats {
 
     pub(super) fn erase(&mut self, lobby: u8) {
         self.send_to.remove(&lobby);
+    }
+
+    /// The seat of the client `slot` emptied: its lobby slot.
+    pub(super) fn take(&mut self, slot: u8) -> Option<u8> {
+        let lobby = *self.send_to.iter().find(|&(_, &held)| held == slot)?.0;
+        self.send_to.remove(&lobby);
+        Some(lobby)
     }
 
     /// A client's firewall flag, unless the slot has one already.
@@ -256,7 +262,6 @@ struct Session {
     farms: Option<Arc<FarmTransport>>,
     net: Net,
     role: Role,
-    locks: SessionLocks,
     /// Set when the session is being deleted. A network thread that waits for the World then gives up, and handles
     /// nothing more.
     closing: Closing,
@@ -298,7 +303,6 @@ impl Sessions {
             world: Arc::downgrade(shared),
             net: Net { comms: Some(comms), server: None, client: None },
             role,
-            locks: SessionLocks::new(),
             closing: Closing::default(),
             farms: None,
         };
@@ -393,55 +397,20 @@ pub fn free_player_slot(max: u8, mut present: impl FnMut(u8) -> bool) -> u8 {
     (0..max).find(|&i| !present(i)).unwrap_or(0xff)
 }
 
-// Never borrow the mutable communications record to acquire a lock. The
-// network threads share these sections and stop before their removal.
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) enum SessionLock {
-    Attempt,
-}
-
-type SessionLocks = BTreeMap<SessionLock, Arc<ReentrantMutex<()>>>;
-
-fn install_locks(key: SessionId, kinds: &[SessionLock]) {
-    let mut table = sessions();
-    let locks = &mut table.live.get_mut(&key).expect("new session").locks;
-    for &kind in kinds {
-        let previous = locks.insert(kind, Arc::new(ReentrantMutex::new(())));
-        assert!(previous.is_none());
-    }
-}
-
-fn remove_locks(key: SessionId) {
-    if let Some(session) = sessions().live.get_mut(&key) {
-        session.locks.clear();
-    }
-}
-
-pub(super) type SectionGuard = parking_lot::ArcReentrantMutexGuard<parking_lot::RawMutex, parking_lot::RawThreadId, ()>;
-
-pub(super) fn session_lock(key: SessionId, kind: SessionLock) -> SectionGuard {
-    // Release the table before waiting. The guard retains this exact lock
-    // even if a callback retires the session or replaces its transport.
-    let section = sessions().live.get(&key).and_then(|s| s.locks.get(&kind).cloned()).expect("session lock is live");
-    section.lock_arc()
-}
-
-/// EEServer's constructor body: the members, the fast selection, the lock of the removals.
+/// EEServer's constructor body: the members, the fast selection.
 fn server_init(s: SessionId) {
     with_server_tail(s, |t| {
         server_members(t);
         server_reset_fast(t);
     });
     with_seats(s, |seats| *seats = Seats::default());
-    install_locks(s, &[SessionLock::Attempt]);
 }
 
-/// EEServer's destructor body: the threads stopped, the lock released.
+/// EEServer's destructor body: the threads stopped.
 fn server_drop(s: SessionId) {
     if let Some(server) = handles(s).server {
         server.stop_threads().ok();
     }
-    remove_locks(s);
     with_seats(s, |seats| *seats = Seats::default());
 }
 
@@ -759,11 +728,11 @@ impl GameServer {
     /// removes every player with the session.
     ///
     /// The order of the locks, for everyone: the server's tick lock, the World, the tick lock again (it is
-    /// re-entrant, and a join takes it inside the World), then the session's own locks.
+    /// re-entrant, and a join takes it inside the World).
     /// - A thread that holds the World and not the tick lock never takes the tick lock: the send thread holds it while
     ///   it waits here.
-    /// - No thread waits here with one of the session's locks. `Attempt` guards the removals: the host's own kick
-    ///   takes it with the World held, so a boot by the server enters the World first too.
+    /// - The session has no lock of its own. Of two threads that remove one player, the one that takes the seat does it
+    ///   (`logic::boot`), and it does not take the seat before it is in here.
     fn edit<R>(&self, edit: impl FnOnce(&mut ee_sim::World) -> R) -> Option<R> {
         self.1.command_until(&self.2, edit)
     }
@@ -961,29 +930,73 @@ mod tests {
         Arc::new(Comms::new(0))
     }
 
+    /// While a game loads, the host's kick and both of the server's threads can remove the same player. It leaves once: one
+    /// answer stands in for its own, and one loader fewer is waited for.
     #[test]
-    fn session_locks_are_recursive_and_scoped_to_one_session() {
-        let [first, second] = [(), ()].map(|()| {
-            let (key, _) = create_session(crate::sim_world::cell(), new_comms(), Role::Client(client_record()));
-            install_locks(key, &[SessionLock::Attempt]);
-            key
+    fn a_player_removed_by_two_threads_at_once_leaves_once() {
+        use ee_net::net::ffi_server::{EeNetSvSet, ServerServices};
+        use std::sync::Barrier;
+        const ROUNDS: usize = 1000;
+        let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
+        let role = Role::Server(Box::new(server_record()), LoadingReplies::default(), Seats::default());
+        let comms = new_comms();
+        let (id, recording) = create_session(owner, comms.clone(), role);
+        let runtime = ee_net::runtime::NetRuntime::new().unwrap();
+        // (a single player server: no sockets; its threads are not started, so what is sent stays in its queue)
+        let sockets: Box<dyn ee_net_tcp::host::Host> =
+            Box::new(ee_net::net::tokio_host::TokioHost::new(runtime.net_handle()));
+        let server = ServerHandle::new_game(
+            Arc::new(ee_net::net::protocol::Plugin::new(sockets)),
+            Box::new(GameServer(id, owner, closing(id))),
+            nemsg::message_io(recording),
+            comms,
+            16,
+            0x15e,
+            0x3c,
+            20,
+            10,
+            1.0,
+            1000,
+            1,
+            1,
+            0,
+            0,
+            None,
+        );
+        server.set(EeNetSvSet::GameState, u32::from(ee_net::net::server::STATE_CLOSED)).unwrap();
+        sessions().live.get_mut(&id).unwrap().net.server = Some(server.clone());
+        with_server_tail(id, |tail| tail.mLoadState = 2);
+        let queue = server.downgrade().upgrade().unwrap();
+        let mut left = Vec::new();
+        let (start, end) = (Barrier::new(3), Barrier::new(3));
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    let boots = GameServer(id, owner, closing(id));
+                    for _ in 0..ROUNDS {
+                        start.wait();
+                        boots.boot_player(5, true, false);
+                        end.wait();
+                    }
+                });
+            }
+            for round in 1..=ROUNDS {
+                with_seats(id, |seats| seats.insert(3, 5));
+                start.wait();
+                end.wait();
+                let answer = ee_sim::message_ids::EEMessageID::kMessageLoadMainScreenResponse as u8;
+                let sent = queue.pending_local_values(answer, 1).len();
+                let dropped = with_server_tail(id, |tail| tail.mNumDroppedLoaders);
+                // (gathered, not asserted: a panic here would leave the two threads at the barrier)
+                left.push((round, sent, dropped));
+            }
         });
-        let weak = Arc::downgrade(&sessions().live[&first].locks[&SessionLock::Attempt]);
-        let outer = session_lock(first, SessionLock::Attempt);
-        let inner = session_lock(first, SessionLock::Attempt);
-        let other = session_lock(second, SessionLock::Attempt);
-        remove_locks(first);
-        drop(inner);
-        let retained = weak.upgrade().expect("outer guard retains the retired section");
-        let contender = retained.clone();
-        assert!(std::thread::spawn(move || contender.try_lock().is_none()).join().unwrap());
-        drop(outer);
-        assert!(std::thread::spawn(move || retained.try_lock().is_some()).join().unwrap());
-        assert!(weak.upgrade().is_none());
-        drop(other);
-        for key in [first, second] {
-            sessions().live.remove(&key);
-        }
+        let once = |&(round, sent, dropped): &(usize, usize, u8)| sent == round && dropped == round as u8;
+        assert_eq!(left.iter().find(|&round| !once(round)), None);
+        assert_eq!(send_to_slot(id, 3), 0xff);
+        sessions().live.remove(&id);
+        drop(queue);
+        server.free();
     }
 
     #[test]
@@ -997,9 +1010,12 @@ mod tests {
         assert_eq!(seats.send_to(2), 7);
         seats.erase(2);
         assert_eq!((seats.send_to(2), seats.send_to(5)), (0xff, 7));
+        seats.insert(9, 8);
+        assert_eq!([7, 7, 0xff].map(|slot| seats.take(slot)), [Some(5), None, None]);
+        assert_eq!((seats.send_to(5), seats.send_to(9)), (0xff, 8));
         seats.set_firewalled(7, true);
         seats.clear_slots();
-        assert_eq!(seats.send_to(5), 0xff);
+        assert_eq!(seats.send_to(9), 0xff);
         assert!(seats.firewalled(7));
         // a slot read before its client's request keeps the answer it gave
         assert!(!seats.firewalled(8));
@@ -1213,8 +1229,8 @@ mod tests {
         drop(world);
     }
 
-    /// The server boots a silent player in the open lobby while the game has the World: it waits for the World without
-    /// the lock of the removals, which the host's own kick takes next. Closing the session ends the wait, and takes the
+    /// The server boots a silent player in the open lobby while the game has the World: it waits for the World with the
+    /// seat still taken, so the host's own kick can remove the player meanwhile. Closing the session ends the wait, and takes the
     /// player away with all the others.
     #[test]
     fn a_boot_in_the_open_lobby_waits_for_the_world_alone_and_ends_with_its_session() {
@@ -1224,10 +1240,8 @@ mod tests {
         let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
         let role = Role::Server(Box::new(server_record()), LoadingReplies::default(), Seats::default());
         let (id, _) = create_session(owner, new_comms(), role);
-        install_locks(id, &[SessionLock::Attempt]);
         with_seats(id, |seats| seats.insert(3, 5));
         let server = GameServer(id, owner, closing(id));
-        let removals = sessions().live[&id].locks[&SessionLock::Attempt].clone();
         let world = WorldScope::write_guard();
         let (said, heard) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -1239,7 +1253,7 @@ mod tests {
         heard.recv().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(heard.try_recv().is_err(), "the boot did not wait for the World");
-        assert!(removals.try_lock().is_some(), "the boot holds the removals' lock while it waits for the World");
+        assert_eq!(send_to_slot(id, 3), 5, "the boot took the seat before it had the World");
         comms_delete(id);
         heard.recv_timeout(std::time::Duration::from_secs(20)).expect("the boot still waits");
         assert_eq!(send_to_slot(id, 3), 0xff);

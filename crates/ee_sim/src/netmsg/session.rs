@@ -16,7 +16,6 @@ pub enum Lock {
     CommunicationsTick,
     WriteWorld,
     Ping,
-    Removal,
 }
 
 /// The fields and the name must travel together when copying lobby slots.
@@ -261,6 +260,8 @@ pub trait SessHost {
     fn clear_slots(&mut self);
     fn insert_slot(&mut self, lobby: u8, slot: u8);
     fn erase_slot(&mut self, lobby: u8);
+    /// Empty the seat of the client `slot`, in one step. The lobby slot it had; None when the client has no seat (any more).
+    fn take_seat(&mut self, slot: u8) -> Option<u8>;
     fn remove_in_progress(&mut self, slot: u8, booted: bool, exiting: bool);
     fn start_game(&mut self);
     fn pause_game(&mut self);
@@ -637,6 +638,8 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
 
 /// `EEServer::BootPlayer`: in a running game drops the player; the host leaving tells every client the host is gone;
 /// in the lobby reopens the slot, tells the client why and stands in for its load response.
+///
+/// Several threads can remove the same player at once: the one that takes the seat does all of it, the others nothing.
 pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, exiting: bool) {
     let in_game = s.game_state() != 2 && (s.game_state() != 0 || s.migrating()) && s.game_state() != 1;
     if in_game {
@@ -657,70 +660,61 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
         }
         let error = if exiting { CONNECTION_GAME_EXITING } else { CONNECTION_REMOVED_BY_HOST };
         s.h.local_response(error, ResponseSlots { send_to: i64::from(SLOT_SERVER), lobby: 0xff, origin: SLOT_SERVER });
-    } else {
-        let removal = s.h.acquire(Lock::Removal);
-        for i in 0..16i64 {
-            if i64::from(s.send_to(i)) != slot {
-                continue;
+    } else if let Some(i) = s.h.take_seat(slot as u8) {
+        if s.game_state() == 0 {
+            s.player = s.h.load_slot(i as usize);
+            s.player.fields.mIsReady = false;
+            s.player.fields.mIsLocal = false;
+            s.player.fields.set_kind(PlayerKind::Open);
+            // (a launched match keeps the seat for a client that comes back: `connection_request`)
+            if s.h.load_type() == 0 && !(s.multiplayer() && booted) {
+                s.player.fields.mLoadedType = PlayerKind::Open as i32;
+                s.player.name.clear();
+                s.player.fields.mPing = 0.;
+                let color = s.h.default_color(i as usize);
+                s.player.fields.mColor = color as u32;
+                s.player.fields.mTeam = 0;
+                s.player.fields.mB36 = false;
+                let citizens = s.h.citizens_default();
+                s.player.fields.mStartingCitizens = citizens;
+                s.player.fields.mEngine = 0;
+                // port: kEECPChoiceClassic
+                s.player.fields.mComputerDifficulty = None;
             }
-            if s.game_state() == 0 {
-                s.player = s.h.load_slot(i as usize);
-                s.player.fields.mIsReady = false;
-                s.player.fields.mIsLocal = false;
-                s.player.fields.set_kind(PlayerKind::Open);
-                // (a launched match keeps the seat for a client that comes back: `connection_request`)
-                if s.h.load_type() == 0 && !(s.multiplayer() && booted) {
-                    s.player.fields.mLoadedType = PlayerKind::Open as i32;
-                    s.player.name.clear();
-                    s.player.fields.mPing = 0.;
-                    let color = s.h.default_color(i as usize);
-                    s.player.fields.mColor = color as u32;
-                    s.player.fields.mTeam = 0;
-                    s.player.fields.mB36 = false;
-                    let citizens = s.h.citizens_default();
-                    s.player.fields.mStartingCitizens = citizens;
-                    s.player.fields.mEngine = 0;
-                    // port: kEECPChoiceClassic
-                    s.player.fields.mComputerDifficulty = None;
-                }
-                s.h.send_player(&s.player, SLOT_NONE, true);
-                let player_slot = i64::from(s.player.fields.mSlot);
-                s.h.lobby_player(player_slot);
-                s.h.store_slot(player_slot as usize, &s.player);
-            }
-            if exiting {
-                s.h.respond(ConnectionReply {
-                    slot: slot as u8,
-                    error: CONNECTION_GAME_EXITING as i32,
-                    send_to: slot as u8,
-                    lobby_slot: 0xff,
-                    unregister: false,
-                });
-            } else if booted {
-                s.h.respond(ConnectionReply {
-                    slot: slot as u8,
-                    error: CONNECTION_REMOVED_BY_HOST as i32,
-                    send_to: slot as u8,
-                    lobby_slot: 0xff,
-                    unregister: false,
-                });
-            }
-            if s.game_state() == 1 || s.game_state() == 2 {
-                let m = match s.h.server(|t| t.mLoadState) {
-                    2 => Some(s.h.new_record(MSG_LOAD_MAIN_SCREEN_RESPONSE, &[slot, 0xff])),
-                    1 => Some(s.h.new_record(MSG_START_LOADING_RESPONSE, &[slot, 0xff, 0])),
-                    _ => None,
-                };
-                if let Some(m) = m {
-                    s.h.local_input(m, SLOT_SERVER);
-                    s.h.server(|t| t.mNumDroppedLoaders = t.mNumDroppedLoaders.wrapping_add(1));
-                }
-            }
-            s.h.unregister(slot as u8);
-            s.h.erase_slot(i as u8);
-            break;
+            s.h.send_player(&s.player, SLOT_NONE, true);
+            let player_slot = i64::from(s.player.fields.mSlot);
+            s.h.lobby_player(player_slot);
+            s.h.store_slot(player_slot as usize, &s.player);
         }
-        drop(removal);
+        if exiting {
+            s.h.respond(ConnectionReply {
+                slot: slot as u8,
+                error: CONNECTION_GAME_EXITING as i32,
+                send_to: slot as u8,
+                lobby_slot: 0xff,
+                unregister: false,
+            });
+        } else if booted {
+            s.h.respond(ConnectionReply {
+                slot: slot as u8,
+                error: CONNECTION_REMOVED_BY_HOST as i32,
+                send_to: slot as u8,
+                lobby_slot: 0xff,
+                unregister: false,
+            });
+        }
+        if s.game_state() == 1 || s.game_state() == 2 {
+            let m = match s.h.server(|t| t.mLoadState) {
+                2 => Some(s.h.new_record(MSG_LOAD_MAIN_SCREEN_RESPONSE, &[slot, 0xff])),
+                1 => Some(s.h.new_record(MSG_START_LOADING_RESPONSE, &[slot, 0xff, 0])),
+                _ => None,
+            };
+            if let Some(m) = m {
+                s.h.local_input(m, SLOT_SERVER);
+                s.h.server(|t| t.mNumDroppedLoaders = t.mNumDroppedLoaders.wrapping_add(1));
+            }
+        }
+        s.h.unregister(slot as u8);
     }
 }
 
@@ -1834,6 +1828,11 @@ mod tests {
         }
         fn erase_slot(&mut self, lobby: u8) {
             self.slots[lobby as usize] = SLOT_NONE;
+        }
+        fn take_seat(&mut self, slot: u8) -> Option<u8> {
+            let lobby = self.slots.iter().position(|&held| held == slot)?;
+            self.slots[lobby] = SLOT_NONE;
+            Some(lobby as u8)
         }
         fn remove_in_progress(&mut self, _: u8, _: bool, _: bool) {}
         fn start_game(&mut self) {}
