@@ -14,7 +14,7 @@ use ee_base::plat_ui::window::NativeKind;
 use ee_base::plat_winit::{GameWindow, SurfaceWindow};
 use wgpu::{PresentMode, TextureFormat};
 
-use crate::renderer::gpu::{poll_until, Gpu, GPU_WAIT_MS};
+use crate::renderer::gpu::{wait_for, Gpu, GPU_WAIT_MS};
 use crate::renderer::settings::FrameLimit;
 
 /// Presented frames the GPU may be behind by before a present waits for the oldest one's work (DXGI's frame latency).
@@ -364,7 +364,7 @@ pub struct Presenter {
     swaps: HashMap<GameWindow, Swap>,
     copy: Option<CopyPass>,
     /// the GPU work of the last presented frames, oldest first
-    frames: VecDeque<Arc<AtomicBool>>,
+    frames: VecDeque<Submitted>,
     limiter: FrameLimiter,
     started: Instant,
     /// `EE_GX_NOVSYNC`: never wait for v-sync
@@ -457,8 +457,8 @@ impl Presenter {
                 gamma: present.gamma,
             },
         );
-        gpu.queue.submit(Some(encoder.finish()));
-        let done = submitted_work(gpu);
+        let submission = gpu.queue.submit(Some(encoder.finish()));
+        let done = Submitted::new(gpu, submission);
         drop(view);
         if let Some(p) = &mut self.profile {
             p.stats.submit += p.lap();
@@ -492,16 +492,17 @@ impl Presenter {
 
     /// A frame drawn but not shown (a minimized window, no swap chain image): the GPU's lag is limited all the same.
     pub fn skipped(&mut self, gpu: &Gpu) {
-        self.pace(gpu, submitted_work(gpu));
+        // (an empty submission: a place in the queue after all the frame's)
+        self.pace(gpu, Submitted::new(gpu, gpu.queue.submit(None)));
     }
 
     /// Waits while the GPU is more than [`MAX_FRAMES_IN_FLIGHT`] frames behind the one `done` stands for. Without a
     /// limit the resources of the frames in flight pile up (on WARP, past DX12's 2048 shader-visible samplers).
-    fn pace(&mut self, gpu: &Gpu, done: Arc<AtomicBool>) {
+    fn pace(&mut self, gpu: &Gpu, done: Submitted) {
         self.frames.push_back(done);
         while self.frames.len() > MAX_FRAMES_IN_FLIGHT {
             let oldest = self.frames.pop_front().expect("more than two");
-            if !poll_until(gpu, || oldest.load(Ordering::SeqCst)) && !self.wait_timed_out {
+            if !wait_for(gpu, &oldest.submission, || oldest.done()) && !self.wait_timed_out {
                 self.wait_timed_out = true;
                 (self.log)(&format!("GX: a presented frame is unfinished after {GPU_WAIT_MS} ms; not waiting for it"));
             }
@@ -509,12 +510,25 @@ impl Presenter {
     }
 }
 
-/// Set when the GPU has finished everything submitted so far.
-fn submitted_work(gpu: &Gpu) -> Arc<AtomicBool> {
-    let done = Arc::new(AtomicBool::new(false));
-    let signal = done.clone();
-    gpu.queue.on_submitted_work_done(move || signal.store(true, Ordering::SeqCst));
-    done
+/// A frame's last submission.
+struct Submitted {
+    submission: wgpu::SubmissionIndex,
+    /// set when the GPU has finished it and everything before it
+    done: Arc<AtomicBool>,
+}
+
+impl Submitted {
+    /// `submission`, the last one so far.
+    fn new(gpu: &Gpu, submission: wgpu::SubmissionIndex) -> Submitted {
+        let done = Arc::new(AtomicBool::new(false));
+        let signal = done.clone();
+        gpu.queue.on_submitted_work_done(move || signal.store(true, Ordering::SeqCst));
+        Submitted { submission, done }
+    }
+
+    fn done(&self) -> bool {
+        self.done.load(Ordering::SeqCst)
+    }
 }
 
 /// wgpu retains the window for the lifetime of the surface. Win32 and AppKit
@@ -690,7 +704,7 @@ mod tests {
                 gpu.queue.submit(Some(encoder.finish()));
             }
             presenter.skipped(&gpu);
-            let behind = presenter.frames.iter().filter(|done| !done.load(Ordering::SeqCst)).count();
+            let behind = presenter.frames.iter().filter(|frame| !frame.done()).count();
             assert!(behind <= MAX_FRAMES_IN_FLIGHT, "{behind} frames behind");
         }
     }

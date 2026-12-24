@@ -11,7 +11,7 @@ use ee_base::math::types::GeRectangle;
 use ee_base::plat_winit::GameWindow;
 use wgpu::TextureFormat;
 
-use crate::renderer::gpu::{poll_until, Gpu, GpuConfig, GPU_WAIT_MS};
+use crate::renderer::gpu::{wait_for, Gpu, GpuConfig, GPU_WAIT_MS};
 use crate::renderer::log::{install_wgpu_log, log_line};
 use crate::renderer::modes;
 use crate::renderer::present::{Copy, CopyPass};
@@ -439,13 +439,13 @@ fn read(gpu: &Gpu, frame: &Frame, copy: &mut Option<CopyPass>) -> Option<FrameIm
         },
         source.size(),
     );
-    gpu.queue.submit(Some(encoder.finish()));
+    let submission = gpu.queue.submit(Some(encoder.finish()));
     let done = Arc::new(OnceLock::new());
     let signal = done.clone();
     buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
         let _ = signal.set(result.is_ok());
     });
-    if !poll_until(gpu, || done.get().is_some()) {
+    if !wait_for(gpu, &submission, || done.get().is_some()) {
         log_line(&format!("GX: read-back of {}x{} unfinished after {GPU_WAIT_MS} ms", size.0, size.1));
     }
     if done.get() != Some(&true) {
