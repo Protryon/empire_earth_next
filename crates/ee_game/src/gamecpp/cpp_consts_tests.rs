@@ -149,17 +149,6 @@ fn persist_save_rs_constants() {
     ]);
 }
 
-/// The session's strings (server.rs; once EEServer.cpp's id cases).
-#[test]
-fn server_rs_strings() {
-    use super::server::{SS_IDS_HOST_IS_NOT_RESPONDING, SS_IDS_MSG_GAME, SS_IDS_SECONDS};
-    check(&[
-        ("IDS_MSG_GAME", SS_IDS_MSG_GAME),
-        ("IDS_HOST_IS_NOT_RESPONDING_PLEASE_WAIT", SS_IDS_HOST_IS_NOT_RESPONDING),
-        ("IDS_SECONDS", SS_IDS_SECONDS),
-    ]);
-}
-
 /// Once EEPlayer.cpp's static_assert "ee_game tech_tree load.rs".
 #[test]
 fn tech_tree_load_rs_constants() {

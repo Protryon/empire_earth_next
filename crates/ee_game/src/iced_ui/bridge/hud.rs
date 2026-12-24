@@ -340,13 +340,13 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
         InGameAction::ModForm(action) => super::mod_form::act(action, sim_world),
         InGameAction::ChatInput(act) => match act {
             chat_input::Action::SetEditText(text) => {
-                crate::iced_ui::nav_set_edit_text(chat_input::CTL_EDIT, text.as_bytes());
+                crate::iced_ui::nav_set_edit_text(chat_input::Control::Edit.number(), text.as_bytes());
             }
             // the radio checked on the screen's model, which fires the event its open hung on the radio's check
             // (the recipients' chat type), as the toolkit's radio did
-            chat_input::Action::SelectRecipient(control) => {
+            chat_input::Action::SelectRecipient(recipient) => {
                 if let Some(screen) = crate::iced_ui::nav_top() {
-                    crate::menu::menus_ffi::pick_on_model(screen, |m| m.check_radio(control));
+                    crate::menu::menus_ffi::pick_on_model(screen, |m| m.check_radio(recipient.control()));
                 }
             }
             chat_input::Action::Event(event) => {

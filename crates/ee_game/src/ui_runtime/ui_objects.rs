@@ -224,7 +224,7 @@ pub(crate) fn wait_for_queue(timeout_ms: u32) -> bool {
     answer.recv_timeout(std::time::Duration::from_millis(timeout_ms.into())).is_ok()
 }
 
-pub(crate) fn ui_set_loading_text(id: i32) {
+pub(crate) fn ui_set_loading_text(id: u32) {
     UiSignal::LoadingText(id).post();
 }
 

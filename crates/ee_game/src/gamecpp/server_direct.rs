@@ -4,7 +4,6 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::lle::nemsg::NetMessage;
-use crate::ui_runtime::world_stack;
 use ee_sim::ids::{LobbySeat, NetSlot, PlayerId};
 
 // PlatMbsCmp and PlatMbsICmp operate on the text up to the first NUL.
@@ -108,17 +107,6 @@ pub(crate) fn ui_lobby_form() {
     UiSignal::Lobby(LobbyUpdate::Form).post();
 }
 
-/// `gUserInterface->OpenForm(gUIManager->GetFormByID(id))` (0x40d).
-pub(crate) fn ui_open_form(id: i64, _sim_world: &mut ee_sim::World) {
-    // the lobby's form is model-backed: it has no form object; its own posted event opens it
-    #[cfg(not(test))]
-    if id == i64::from(crate::lobby::lobby_form::LE_FORM_LOBBY) {
-        crate::lobby::lobby_form_ffi::post_open();
-        return;
-    }
-    UiSignal::OpenForm(crate::iced_ui::world_form_by_id(id as u32)).post();
-}
-
 /// `gUserInterface->OpenForm(gUIManager->GetMainGameForm())` (0x40d).
 pub(crate) fn ui_open_main_game_form() {
     UiSignal::OpenForm(crate::ui_runtime::ui_objects::main_game_form()).post();
@@ -142,26 +130,6 @@ pub(crate) fn error_display(text: &[u8], handler: Option<fn(&[u8])>, flag: bool)
     }
     #[cfg(test)]
     let _ = (text, handler, flag);
-}
-
-/// Whether form `id` is the current form; a model-backed form (`iced_ui::nav`) is current when its screen tops
-/// the screen stack.
-pub(crate) fn form_is_current(id: i64) -> bool {
-    match u32::try_from(id) {
-        Ok(form) if !crate::iced_ui::creates_toolkit_form(form) => crate::iced_ui::nav_top_form() == Some(form),
-        _ => crate::iced_ui::world_form_is_current(id as u32),
-    }
-}
-
-/// `gUIManager->Push(gUIManager->GetFormByID(id))`.
-pub(crate) fn push_form(id: i64, sim_world: &mut ee_sim::World) {
-    // the lobby's form is model-backed: it has no form object; its screen is pushed at once
-    #[cfg(not(test))]
-    if id == i64::from(crate::lobby::lobby_form::LE_FORM_LOBBY) {
-        crate::lobby::lobby_form_ffi::push(sim_world);
-        return;
-    }
-    world_stack::push(crate::iced_ui::world_form_by_id(id as u32), sim_world);
 }
 
 // ---- the objects the UI thread takes

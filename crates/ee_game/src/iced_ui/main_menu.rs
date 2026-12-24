@@ -7,6 +7,7 @@
 //! buttons by their toolkit control index ([`control_event`], the fixture's and EE-SIM's clicks), the copyright and
 //! build labels, and the media dump's hot keys ([`hot_key_event`]).
 
+use ee_base::string_ids;
 use ee_iced::{ButtonSkin, Element, SkinnedButton, UiRenderer};
 use iced_core::keyboard::{Key, Modifiers};
 use iced_core::{Color, Length, Rectangle, Size};
@@ -32,96 +33,53 @@ struct Button {
 const BUTTONS: [Button; 5] = [
     Button {
         key: "single_player",
-        label: 30200,
-        help: 8550,
+        label: string_ids::IDS_SINGLE_PLAYER,
+        help: string_ids::IDS_GO_TO_SINGLE_PLAYER_MENU,
         command: MenuCommand::SinglePlayer,
         rect: [312.0, 225.0, 712.0, 309.0],
     },
     Button {
         key: "multiplayer",
-        label: 30201,
-        help: 8551,
+        label: string_ids::IDS_MULTIPLAYER,
+        help: string_ids::IDS_GO_TO_MULTIPLAYER_MENU,
         command: MenuCommand::Multiplayer,
         rect: [312.0, 328.0, 712.0, 412.0],
     },
     Button {
         key: "game_tools",
-        label: 7108,
-        help: 8553,
+        label: string_ids::IDS_GAME_TOOLS,
+        help: string_ids::IDS_GO_TO_CIVILIZATION_BUILDER_CAMPAIGN,
         command: MenuCommand::GameTools,
         rect: [312.0, 431.0, 712.0, 515.0],
     },
     Button {
         key: "game_settings",
-        label: 7060,
-        help: 8552,
+        label: string_ids::IDS_MENU_GAME_SETTINGS,
+        help: string_ids::IDS_CHANGE_EMPIRE_EARTH_ART_OF_CONQUEST,
         command: MenuCommand::Settings,
         rect: [312.0, 534.0, 712.0, 618.0],
     },
-    Button { key: "exit", label: 30203, help: 8599, command: MenuCommand::Quit, rect: [312.0, 637.0, 712.0, 721.0] },
-];
-/// The copyright notice's string (`main_menu_copyright_notice_label`).
-const COPYRIGHT: u32 = 7209;
-/// The form's test button (control 6, `test_form_button_credits_here`): never drawn, its event does nothing.
-const TEST_CONTROL: u32 = 6;
-/// The build label (control 5): the open event set the game's version into it.
-#[cfg(test)]
-pub(crate) const BUILD_LABEL: u32 = 5;
-/// The copyright label (control 8): the open event showed it.
-#[cfg(test)]
-pub(crate) const COPYRIGHT_LABEL: u32 = 8;
-
-/// The toolkit's key codes the hot keys name (DirectInput's).
-pub(crate) const KEY_D: u32 = 0x20;
-pub(crate) const KEY_CONTROL: u32 = 0xe0;
-pub(crate) const KEY_SHIFT: u32 = 0xe1;
-pub(crate) const KEY_NONE: u32 = 0x7fff;
-
-/// A hot key the menu's open event added to its form: the key, two modifiers, the event on the key's release.
-pub(crate) struct HotKey {
-    pub(crate) key: u32,
-    pub(crate) m1: u32,
-    pub(crate) m2: u32,
-    pub(crate) event: MainGameEvent,
-}
-
-/// The media dump (`EEUIEMGDumpLoadedMedia`): Ctrl+D the loaded media, Ctrl+Shift+D all of it.
-pub(crate) const HOT_KEYS: [HotKey; 2] = [
-    HotKey {
-        key: KEY_D,
-        m1: KEY_CONTROL,
-        m2: KEY_NONE,
-        event: MainGameEvent::DumpMedia { replace: false, leaks: true },
-    },
-    HotKey {
-        key: KEY_D,
-        m1: KEY_CONTROL,
-        m2: KEY_SHIFT,
-        event: MainGameEvent::DumpMedia { replace: true, leaks: true },
+    Button {
+        key: "exit",
+        label: string_ids::IDS_EXIT_GAME,
+        help: string_ids::IDS_EXIT_EMPIRE_EARTH_ART_OF_CONQUEST,
+        command: MenuCommand::Quit,
+        rect: [312.0, 637.0, 712.0, 721.0],
     },
 ];
-
 /// The screen event of form 12's control `control` (the fixture's `click 12 n`, EE-SIM's), if it has one.
 pub(crate) fn control_event(control: u32) -> Option<MenuCommand> {
     match control {
-        TEST_CONTROL => Some(MenuCommand::TestButton),
+        // the form's test button, `test_form_button_credits_here`: never drawn, its event does nothing
+        6 => Some(MenuCommand::TestButton),
         n => BUTTONS.get(n as usize).map(|b| b.command),
     }
 }
 
-/// The hot key's event for a key pressed with `modifiers` (the toolkit's match: every named modifier down, and with
-/// `KEY_NONE` for the second, Shift up), if it is one of [`HOT_KEYS`].
+/// The hot keys: Ctrl+D dumps the loaded media (`EEUIEMGDumpLoadedMedia`), Ctrl+Shift+D all of it.
 pub(crate) fn hot_key_event(key: &Key, modifiers: Modifiers) -> Option<MainGameEvent> {
-    let pressed = |code: u32| match code {
-        KEY_D => matches!(key, Key::Character(c) if c.eq_ignore_ascii_case("d")),
-        KEY_CONTROL => modifiers.control(),
-        KEY_SHIFT => modifiers.shift(),
-        _ => false,
-    };
-    HOT_KEYS
-        .iter()
-        .find(|k| pressed(k.key) && pressed(k.m1) && if k.m2 == KEY_NONE { !modifiers.shift() } else { pressed(k.m2) })
-        .map(|k| k.event)
+    let d = matches!(key, Key::Character(c) if c.eq_ignore_ascii_case("d"));
+    (d && modifiers.control()).then(|| MainGameEvent::DumpMedia { replace: modifiers.shift(), leaks: true })
 }
 
 /// The menu's messages.
@@ -148,7 +106,7 @@ impl Texts {
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
         let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
         let helps = BUTTONS.iter().map(|b| string(b.help, sim_world)).collect();
-        let copyright = string(COPYRIGHT, sim_world);
+        let copyright = string(string_ids::IDS_2002_SIERRA_ENTERTAINMENT_INC, sim_world);
         let version = String::from_utf8_lossy(&host.text(MenuText::Version, sim_world)).into_owned();
         Texts { labels, helps, copyright, version }
     }

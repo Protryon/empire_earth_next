@@ -51,31 +51,6 @@ crate::menu::menu_event::screen_events! {
     }
 }
 
-// ---- the numbers of the screens' shared view and of the replays
-
-#[cfg(test)]
-pub const EE_SCREENS_OP_REMOVE_BACKGROUND: u32 = 0x180; // (id) RemoveBackground(GetBackgroundByID(id)) when there is one
-#[cfg(test)]
-pub const EE_SCREENS_GAME_SI_SET_FLAG: u32 = 0x189; // (flag, on) sets one
-#[cfg(test)]
-pub const EE_SCREENS_GAME_SI_BLINK_OFF: u32 = 0x18a; // the intro manager's SetBlinking(false)
-#[cfg(test)]
-pub const EE_SCREENS_GAME_SI_OPEN_MAP: u32 = 0x18d; // -> the intro manager's OpenMap()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_SI_OPEN_SOUND: u32 = 0x18f; // -> OpenSound()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_SI_PLAY_SOUND: u32 = 0x191; // (id) GetSound, the briefing sound loaded and registered -> its id
-#[cfg(test)]
-pub const EE_SCREENS_GAME_SI_GET_SCENARIO: u32 = 0x193; // -> GetScenario (the host keeps the spec)
-#[cfg(test)]
-pub const EE_SCREENS_GAME_SI_POST_LOAD: u32 = 0x194; // PostLoadSavedGame(that spec)
-#[cfg(test)]
-pub const EE_SCREENS_GAME_SI_START_GAME: u32 = 0x195; // (campaign) the options, a local server, start loading
-#[cfg(test)]
-pub const EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM: u32 = 0x196; // the campaign form manager's UpdateChecksum()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_CS_SET_DIFFICULTY: u32 = 0x19a; // (level) the campaign's, the game's and the options'
-
 crate::menu::menu_event::screen_events! {
     /// The controls of the campaign scenario select form, by their `dbuicontrols` numbers.
     pub(crate) enum CampaignControl {

@@ -397,11 +397,8 @@ fn time_of_day() -> TimeOfDay {
     TimeOfDay::from_local(&ee_base::plat_core::time::local_time())
 }
 
-/// IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW (ee/EEStringIDs.h).
-const IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW: i64 = 31891;
-
 /// A string of the resource file as a chat log line.
-fn chat(id: i64) {
+fn chat(id: u32) {
     gc::wstr::add_chat_text(&gc::wstr::text(id as i32));
 }
 

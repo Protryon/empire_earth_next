@@ -24,9 +24,11 @@ use crate::lle::nemsg::NetMessage;
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::string_ids::{
-    IDS_CARBON, IDS_CHANGES_DIPLOMATIC_STANCE_TO, IDS_COMPUTER, IDS_FRIENDLY, IDS_HOSTILE, IDS_NEW_HOST_ESTABLISHED,
-    IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME, IDS_PLAYER_HAS_RESIGNED_FROM_GAME, IDS_SAVING_GAME_AS, IDS_TRIBUTES_YOU,
-    IDS_YOU_TRIBUTE,
+    IDS_CARBON, IDS_CHANGES_DIPLOMATIC_STANCE_TO, IDS_COMPUTER, IDS_COMPUTER_AI_CHANGED,
+    IDS_COMPUTER_DIFFICULTY_CHANGED, IDS_FRIENDLY, IDS_HOSTILE, IDS_NEW_HOST_ESTABLISHED,
+    IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME, IDS_PLAYER_HAS_RESIGNED_FROM_GAME, IDS_RESOURCE_NAME_FOOD,
+    IDS_RESOURCE_NAME_GOLD, IDS_RESOURCE_NAME_IRON, IDS_RESOURCE_NAME_STONE, IDS_RESOURCE_NAME_WOOD,
+    IDS_SAVING_GAME_AS, IDS_TRIBUTES_YOU, IDS_YOU_TRIBUTE,
 };
 use ee_sim::app::options_fields::SlotField;
 use ee_sim::game_ids::ResourceType;
@@ -45,12 +47,16 @@ fn message_sound_id(sound: MessageSound) -> EESoundID {
 /// The original's debug display of collision spheres. Nothing ever turns it on, so the message that would show the
 /// selected unit's sphere always reads 0.
 pub(crate) const COLLISION_SPHERE_MODE: i32 = 0;
-/// port: "%s (computer): difficulty changed to %s" (%s the computer's civilization)
-const IDS_COMPUTER_DIFFICULTY: u32 = 33177;
-/// port: "%s (computer): AI changed to %s (%s)"
-const IDS_COMPUTER_AI: u32 = 33178;
 /// `kNames`: the tribute's resource names (food, wood, stone, gold, iron by resource 2..6)
-const RESOURCE_NAMES: [u32; 7] = [0, 0, 30116, 30117, 30118, 30119, 30120];
+const RESOURCE_NAMES: [u32; 7] = [
+    0,
+    0,
+    IDS_RESOURCE_NAME_FOOD,
+    IDS_RESOURCE_NAME_WOOD,
+    IDS_RESOURCE_NAME_STONE,
+    IDS_RESOURCE_NAME_GOLD,
+    IDS_RESOURCE_NAME_IRON,
+];
 
 /// Use a single borrow for the player, the selection and its members.
 pub(crate) fn with_selected_members<R>(
@@ -409,9 +415,9 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &
     let text = if switched {
         let ai_name =
             if choice == crate::cp_engine::CHOICE_CLASSIC { wstr::text(IDS_COMPUTER) } else { ai.name.clone() };
-        format_texts(&wstr::text(IDS_COMPUTER_AI), &[&player_name, &ai_name, &difficulty_name])
+        format_texts(&wstr::text(IDS_COMPUTER_AI_CHANGED), &[&player_name, &ai_name, &difficulty_name])
     } else {
-        format_texts(&wstr::text(IDS_COMPUTER_DIFFICULTY), &[&player_name, &difficulty_name])
+        format_texts(&wstr::text(IDS_COMPUTER_DIFFICULTY_CHANGED), &[&player_name, &difficulty_name])
     };
     wstr::add_chat_player_line(sender(m, sim_world), &text, sim_world);
 }

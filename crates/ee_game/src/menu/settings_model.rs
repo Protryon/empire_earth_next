@@ -13,6 +13,7 @@
 //!
 //! The model lives in the iced runtime's mailbox (`iced_ui::with_settings`), each op a short leaf call on it.
 
+use crate::iced_ui::ScreenId;
 use std::collections::{BTreeMap, VecDeque};
 
 use crate::menu::settings_form::SettingsEvent;
@@ -387,7 +388,7 @@ pub fn specs(db: &crate::iced_ui::ui_db::UiDb, string: &mut dyn FnMut(u32) -> Ve
             events: Vec::new(),
         }
     };
-    let form = crate::iced_ui::settings::FORM_SETTINGS;
+    let form = ScreenId::Settings.number();
     let mut out = Vec::new();
     for row in db.controls_of(form) {
         let mut spec = make(row.form_index, row, row.strings, string);

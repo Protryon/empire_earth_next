@@ -17,7 +17,7 @@ pub(crate) enum UiSignal {
     LoadFromEditor,
     LoadSavedGame(TempSpec),
     LoadPercent(u32),
-    LoadingText(i32),
+    LoadingText(u32),
     /// The editor's quick save is ready to load. The save is held until then.
     QuickLoad,
     Event(UiEvent),

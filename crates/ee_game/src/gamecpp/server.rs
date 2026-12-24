@@ -9,6 +9,7 @@ use crate::lle::netrecord;
 use crate::rts::physics::TickBatch;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::UiSignal;
+use ee_base::string_ids;
 
 use ee_sim::app::options_fields::PlayerKind;
 use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle, PlayerId};
@@ -23,12 +24,6 @@ use crate::editor::editor_selt::EeScreensSeltArg as Arg;
 fn n(f: &session_objs::Frame) -> net::Net {
     session_objs::handles(f.comms)
 }
-
-/// The strings the session's lines show (ee/EEStringIDs.h; cpp_consts_tests.rs checks them): `IDS_MSG_GAME`,
-/// `IDS_HOST_IS_NOT_RESPONDING_PLEASE_WAIT`, `IDS_SECONDS`.
-pub const SS_IDS_MSG_GAME: i64 = 31813;
-pub const SS_IDS_HOST_IS_NOT_RESPONDING: i64 = 30621;
-pub const SS_IDS_SECONDS: i64 = 30379;
 
 /// A string resource shown in the UI manager's message box (`cancel`: the cancel-game callback).
 fn display(text: i64, cancel: bool, flag: bool) {
@@ -146,8 +141,11 @@ impl SessHost for session_objs::Frame {
     fn engine_choices(&self) -> u32 {
         crate::cp_engine::engine_choice_count() as u32
     }
-    fn form_is_current(&self, form: i64) -> bool {
-        sd::form_is_current(form)
+    fn shows_game(&self) -> bool {
+        crate::iced_ui::world_form_is_current(crate::iced_ui::ScreenId::Hud)
+    }
+    fn shows_setup(&self) -> bool {
+        crate::iced_ui::nav_top() == Some(crate::iced_ui::ScreenId::RandomMap)
     }
     fn send_to_slot(&self, seat: LobbySeat) -> Option<NetSlot> {
         session_objs::send_to_slot(self.comms, seat)
@@ -496,20 +494,22 @@ impl SessHost for session_objs::Frame {
     }
     fn timeout_warning(&mut self, remaining: u32) {
         // text + "  (%d " + seconds + ")", formatted with the seconds left
-        let mut format = wstr::text(SS_IDS_HOST_IS_NOT_RESPONDING);
+        let mut format = wstr::text(string_ids::IDS_HOST_IS_NOT_RESPONDING_PLEASE_WAIT);
         format.extend_from_slice(b"  (%d ");
-        format.extend_from_slice(&wstr::text(SS_IDS_SECONDS));
+        format.extend_from_slice(&wstr::text(string_ids::IDS_SECONDS));
         format.push(b')');
         wstr::add_chat_text(&wstr::formatted(&format, &[Arg::Number((remaining / 1000) as i64)]));
     }
     fn close_form(&mut self) {
         super::msg_direct::ui_close_form();
     }
-    fn open_form(&mut self, id: i64, sim_world: &mut ee_sim::World) {
-        sd::ui_open_form(id, sim_world);
+    fn open_setup(&mut self) {
+        #[cfg(not(test))]
+        crate::lobby::lobby_form_ffi::post_open();
     }
-    fn push_form(&mut self, id: i64, sim_world: &mut ee_sim::World) {
-        sd::push_form(id, sim_world);
+    fn push_setup(&mut self, _sim_world: &mut ee_sim::World) {
+        #[cfg(not(test))]
+        crate::lobby::lobby_form_ffi::push(_sim_world);
     }
     fn cancel_game(&mut self) {
         sd::ui_cancel_game();

@@ -177,7 +177,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn set_bar(&mut self, screen: iced_ui::ScreenId, bar: u32, value: i32) {
         iced_ui::with_nav_model(screen, |model| model.set_bar_value(bar, value));
     }
-    fn show_loading_text(&mut self, text: i32) {
+    fn show_loading_text(&mut self, text: u32) {
         self.0.c.uim_show_loading_text(text);
     }
     fn select_editor_tab(&mut self, tab: u8, page: i32, world: &mut World) {

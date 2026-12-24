@@ -99,7 +99,14 @@ impl ChatInputHost for Driver {
         self.line(format!("  hotkeyobject 18 28 0 0 0 {} 0", event_name(event)));
         self.keep("hotkey 28 object".into(), 18, event);
     }
-    fn add_hot_key(&mut self, HotKey { key, modifier, event }: HotKey) {
+    fn add_hot_key(&mut self, key: HotKey, event: ChatEvent) {
+        // (the recording's key and modifier codes; 32767: none)
+        let (key, modifier) = match key {
+            HotKey::Escape => (0x01, 32767),
+            HotKey::Enter => (0x1c, 32767),
+            HotKey::Tab => (0x0f, 32767),
+            HotKey::ShiftTab => (0x0f, 0xe1),
+        };
         self.line(format!("  hotkey 18 {key} {modifier} 32767 32767 {} null null null 0 0", event_name(event)));
         self.keep(format!("hotkey {key} {modifier}"), 18, event);
     }

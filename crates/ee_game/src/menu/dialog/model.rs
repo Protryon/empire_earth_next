@@ -1,6 +1,6 @@
 //! Each navigation entry owns a box's controls and request. The iced view supplies its layout.
 
-use crate::iced_ui::modal_dialog::{Action, DialogMode, Snapshot, TextAlign};
+use crate::iced_ui::modal_dialog::{Action, DialogButton, DialogMode, Snapshot, TextAlign};
 use crate::menu::dialog::{
     request::{Answer, Request},
     Display,
@@ -10,8 +10,7 @@ pub(crate) struct Model {
     request: Request,
     pub(crate) snapshot: Snapshot,
     display: Display,
-    /// The pressed button (`CTL_OK`, `CTL_NO` or `CTL_CANCEL`).
-    pressed: Option<u32>,
+    pressed: Option<DialogButton>,
 }
 
 impl Model {
@@ -56,8 +55,8 @@ impl Model {
                 self.snapshot.edit_text = text.chars().take_while(|&c| c != '\0').take(0x32).collect();
                 false
             }
-            Action::TriggerButton(control) if self.display.button(control).is_some() => {
-                self.pressed = Some(control);
+            Action::TriggerButton(button) if self.display.button(button).is_some() => {
+                self.pressed = Some(button);
                 true
             }
             _ => false,
@@ -72,7 +71,6 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::iced_ui::modal_dialog::{CTL_CANCEL, CTL_NO, CTL_OK};
 
     fn model(display: Display) -> Model {
         Model::new(Request::new(b"one\ntwo".to_vec(), [None, None]), display, |id| id.to_string())
@@ -88,7 +86,7 @@ mod tests {
             (Display::Prompt { masked: true }, DialogMode::Password, [true, false, false]),
             (Display::Cancel, DialogMode::Cancel, [false, false, true]),
         ] {
-            for button in [CTL_OK, CTL_NO, CTL_CANCEL] {
+            for button in [DialogButton::Ok, DialogButton::No, DialogButton::Cancel] {
                 let mut m = model(display);
                 let s = &m.snapshot;
                 assert_eq!(s.mode, mode);
@@ -103,7 +101,7 @@ mod tests {
                 if visible[2] {
                     assert_eq!(s.cancel_label, "30225");
                 }
-                assert_eq!(m.apply(Action::TriggerButton(button)), visible[button as usize - 1]);
+                assert_eq!(m.apply(Action::TriggerButton(button)), visible[button as usize]);
                 assert!(!m.apply(Action::TriggerButton(button)));
                 assert!(m.finish().is_none());
             }
@@ -116,9 +114,9 @@ mod tests {
         assert!(prompt.snapshot.is_password);
         assert!(!prompt.apply(Action::SetEditText("é".repeat(51))));
         let mut top = model(Display::Cancel);
-        assert!(top.apply(Action::TriggerButton(CTL_CANCEL)));
+        assert!(top.apply(Action::TriggerButton(DialogButton::Cancel)));
         assert!(top.finish().is_none());
-        assert!(prompt.apply(Action::TriggerButton(CTL_OK)));
+        assert!(prompt.apply(Action::TriggerButton(DialogButton::Ok)));
         assert!(!prompt.apply(Action::SetEditText("late".into())));
         assert_eq!(prompt.snapshot.edit_text, "é".repeat(50));
         let mut plain = model(Display::Prompt { masked: false });

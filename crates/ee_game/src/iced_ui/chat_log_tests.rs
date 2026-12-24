@@ -5,6 +5,8 @@ use crate::menu::chat::{ChatEntry, ChatLogHost};
 use iced_core::{Point, Settings, Theme};
 use iced_test::simulator::Simulator;
 
+const LOG: u32 = Control::Log as u32;
+
 type Cpu = iced_tiny_skia::Renderer;
 
 const SIZE: Size = Size::new(1024.0, 768.0);
@@ -29,7 +31,7 @@ impl FakeChatHost {
     /// The dialog's open event run, then its texts read from the model.
     fn opened(mut self, sim_world: &mut ee_sim::World) -> Texts {
         crate::menu::chat::log_event(&mut self, ChatLogEvent::Open, sim_world);
-        let (log, centered) = (self.model.label(CTL_LOG), self.model.label_centered(CTL_LOG));
+        let (log, centered) = (self.model.label(LOG), self.model.label_centered(LOG));
         Texts::localized(|id| format!("S{id}"), &log, centered)
     }
 }
@@ -48,14 +50,14 @@ impl ChatLogHost for FakeChatHost {
         self.player.as_bytes().to_vec()
     }
     fn start(&mut self) {
-        self.model.set_label(CTL_LOG, b"");
-        self.model.set_label_centered(CTL_LOG, false);
+        self.model.set_label(LOG, b"");
+        self.model.set_label_centered(LOG, false);
     }
     fn center(&mut self) {
-        self.model.set_label_centered(CTL_LOG, true);
+        self.model.set_label_centered(LOG, true);
     }
     fn append(&mut self, line: &[u8]) {
-        self.model.label_append(CTL_LOG, line);
+        self.model.label_append(LOG, line);
     }
     fn scroll_to_end(&mut self) {}
     fn mouse_inside(&mut self) -> bool {
@@ -114,8 +116,8 @@ fn the_open_event_of_an_empty_log_centres_its_message() {
     let sim_world = &mut ee_sim::World::new();
     let mut host = FakeChatHost::new("Caesar", &[]);
     crate::menu::chat::log_event(&mut host, ChatLogEvent::Open, sim_world);
-    assert!(host.model.label_centered(CTL_LOG));
-    assert_eq!(host.model.label(CTL_LOG), b"S31707\n");
+    assert!(host.model.label_centered(LOG));
+    assert_eq!(host.model.label(LOG), b"S31707\n");
     let t = host.opened(sim_world);
     assert!(t.lines.is_empty());
     assert_eq!(t.empty_message, "S31707");

@@ -52,8 +52,8 @@ impl CivBuilderScreen {
         // window (`CreateUserDefinedControl`); `EECBUIListBox` draws the special headers in its bold
         let window_height = sy * DESIGN.height;
         let list_font =
-            self.font(FORM_CIV_BUILDER, if available { INDEX_AVAILABLE_LIST } else { INDEX_PURCHASED_LIST });
-        let designed = self.assets.fonts.designed_height(FORM_CIV_BUILDER);
+            self.font(ScreenId::CivBuilder, if available { INDEX_AVAILABLE_LIST } else { INDEX_PURCHASED_LIST });
+        let designed = self.assets.fonts.designed_height(ScreenId::CivBuilder);
         let norm_font = self.fonts.control(list_font, list_rect, 0.0, window_height, designed);
         let bold_font =
             self.fonts.control(ControlFont { bold: true, ..list_font }, list_rect, 0.0, window_height, designed);
@@ -171,11 +171,11 @@ impl CivBuilderScreen {
 }
 
 impl CivBuilderScreen {
-    /// Renders a file list box for Form 16 (Save) or Form 17 (Load).
+    /// Renders the file list box of the save or the load dialog.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn view_file_list<'a, R: UiRenderer + 'static>(
         &'a self,
-        form: u32,
+        screen: ScreenId,
         list_id: ScrollList,
         files: &'a [String],
         selected: Option<usize>,
@@ -188,11 +188,11 @@ impl CivBuilderScreen {
         let list_height = list_rect.height;
         // the list's record font, the table's size (not scaled)
         let file_font = self.fonts.control(
-            self.font(form, INDEX_FILE_LIST),
+            self.font(screen, INDEX_FILE_LIST),
             Rectangle::default(),
             2.0,
             sy * DESIGN.height,
-            self.assets.fonts.designed_height(form),
+            self.assets.fonts.designed_height(screen),
         );
         let row_h = file_font.as_deref().map(|f| f.line_height() as f32 + 1.0).unwrap_or(FILE_ROW_HEIGHT * sy);
         let inner_h = (list_height - 4.0).max(0.0);

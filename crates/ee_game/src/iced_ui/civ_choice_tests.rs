@@ -39,17 +39,17 @@ impl CivChoiceUiHost for FakeCivChoiceHost {
         self.power_levels.contains(&level)
     }
 
-    fn is_visible(&mut self, control: u32) -> bool {
+    fn is_visible(&mut self, control: Control) -> bool {
         match control {
-            CTL_CANCEL => self.show_cancel,
-            CTL_LOADING_LABEL => self.loading.is_some(),
+            Control::Cancel => self.show_cancel,
+            Control::Loading => self.loading.is_some(),
             _ => true,
         }
     }
 
-    fn label_text(&mut self, control: u32) -> String {
+    fn label_text(&mut self, control: Control) -> String {
         match control {
-            CTL_LOADING_LABEL => self.loading.clone().unwrap_or_default(),
+            Control::Loading => self.loading.clone().unwrap_or_default(),
             _ => String::new(),
         }
     }

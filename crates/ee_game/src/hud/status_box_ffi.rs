@@ -23,7 +23,7 @@ impl Host<'_> {
         hud::with_status_model(self.editor.as_deref_mut(), f)
     }
     fn write(&mut self, control: BoxControl, write: BoxWrite) {
-        self.model(|model| model.write_box(crate::iced_ui::hud::FORM_MAIN_GAME, control, write))
+        self.model(|model| model.write_box(control, write))
     }
     fn write_bar(&mut self, bar: BoxBar, write: BarWrite) {
         self.write(BoxControl::Bar(bar), BoxWrite::Bar(write));

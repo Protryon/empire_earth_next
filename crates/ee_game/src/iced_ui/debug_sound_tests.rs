@@ -17,12 +17,12 @@ fn panel_routes_all_database_controls() {
     theme::load_test_fonts();
     let db = UiDb::repo();
     let panel = panel(&db);
-    assert_eq!(db.controls_of(FORM).count(), RECTS.len());
+    assert_eq!(db.controls_of(ScreenId::DebugSound.number()).count(), RECTS.len());
     for size in [Size::new(800.0, 600.0), Size::new(1024.0, 768.0)] {
         let layout = TextLayout {
             fonts: &panel.cache,
             window_height: size.height,
-            designed_height: panel.fonts.designed_height(FORM),
+            designed_height: panel.fonts.designed_height(ScreenId::DebugSound),
         };
         let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
         let found = ee_iced::probe::probe(panel.view::<Cpu>(size), size, &mut renderer);
@@ -30,9 +30,12 @@ fn panel_routes_all_database_controls() {
         for (slot, &key) in SLIDERS.iter().enumerate() {
             let index = 1 + 3 * slot as u32;
             let slider = db.control(key).unwrap();
-            assert_eq!((slider.form, slider.form_index, slider.range), (FORM, index, [0, 100, 0]));
+            assert_eq!(
+                (slider.form, slider.form_index, slider.range),
+                (ScreenId::DebugSound.number(), index, [0, 100, 0])
+            );
             for label in [index + 1, index + 2] {
-                assert_eq!(db.control_at(FORM, label).unwrap().strings[0], 29800 + slot as i32);
+                assert_eq!(db.control_at(ScreenId::DebugSound, label).unwrap().strings[0], 29800 + slot as i32);
                 let rect = Panel::label_rect(label as usize, size);
                 if slot < SLIDERS.len() - 1 {
                     let next = Panel::label_rect(label as usize + 3, size);
@@ -51,7 +54,7 @@ fn panel_routes_all_database_controls() {
             ui.simulate(ee_iced::events::click_at(center));
             let message = Message::Adjust { slot, range: 50 };
             assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![message.clone()]);
-            let event = db.control_events_at(FORM, index).next().unwrap();
+            let event = db.control_events_at(ScreenId::DebugSound.number(), index).next().unwrap();
             assert_eq!(event.trigger, 1000);
             assert_eq!(message.command(), Command::of_control(event.event_id, Some(50)));
         }
@@ -59,8 +62,8 @@ fn panel_routes_all_database_controls() {
             Simulator::with_size(Settings::default(), size, panel.view::<Cpu>(size));
         ui.click("OK").unwrap();
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::Close]);
-        assert_eq!(db.control_at(FORM, 0).unwrap().strings[0], 30228);
-        assert_eq!(db.control_events_at(FORM, 0).next().unwrap().event_id, 117);
+        assert_eq!(db.control_at(ScreenId::DebugSound, 0).unwrap().strings[0], 30228);
+        assert_eq!(db.control_events_at(ScreenId::DebugSound.number(), 0).next().unwrap().event_id, 117);
         assert_eq!(control_event(0), Some(Command::Close));
     }
 }
@@ -128,15 +131,13 @@ fn pixels_and_layout_of_adjusted_sounds() {
 
 #[test]
 fn panel_stacks_over_gameplay_and_discards_labels_on_close() {
-    use crate::iced_ui::{nav, ScreenId, FORM_MAIN_GAME};
+    use crate::iced_ui::nav;
 
-    let game = [FORM_MAIN_GAME];
+    let game = [ScreenId::Hud];
     let mut nav = nav::Nav::default();
-    assert_eq!(nav::model_backed(FORM), Some(ScreenId::DebugSound));
-    assert!(!crate::iced_ui::creates_toolkit_form(FORM));
     nav.push(ScreenId::DebugSound, &game);
     assert_eq!(nav.drawn(&game), vec![(ScreenId::DebugSound, 1)]);
-    assert_eq!(nav.merged(&game), vec![FORM_MAIN_GAME, FORM]);
+    assert_eq!(nav.merged(&game), vec![ScreenId::Hud, ScreenId::DebugSound]);
     let db = UiDb::repo();
     let first_value = db.control("ds_command_1_value").unwrap();
     assert_eq!(first_value.form_index, 3);

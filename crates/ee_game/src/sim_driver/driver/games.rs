@@ -130,15 +130,15 @@ impl Driver {
         for k in 0..options.saves.len() {
             let _ = std::fs::remove_file(self.save_path(&Self::save_name(k))); // a stage is reused
         }
-        if self.game.top_form() == FORM_MAIN {
+        if self.game.top_form() == Some(ScreenId::MainMenu) {
             // (a game left returns to the single player menu)
             self.note("UI main menu");
             if !options.editor_script.is_empty() {
                 self.run_editor(session_cell);
             }
-            self.click(FORM_MAIN, 0, session_cell);
+            self.click(ScreenId::MainMenu, 0, session_cell);
         }
-        self.wait_form(FORM_SINGLE, 120.0);
+        self.wait_form(ScreenId::SinglePlayer, 120.0);
         let scenario = !options.scenario.is_empty() || !options.campaign.is_empty();
         let loaded = !options.load_save.is_empty() || scenario;
         if !options.campaign.is_empty() {
@@ -148,12 +148,12 @@ impl Driver {
         } else if loaded {
             self.load_from_menu(session_cell);
         } else {
-            self.click(FORM_SINGLE, 1, session_cell);
-            self.wait_form(FORM_LOBBY, 120.0);
+            self.click(ScreenId::SinglePlayer, 1, session_cell);
+            self.wait_form(ScreenId::RandomMap, 120.0);
             self.note("UI lobby");
             self.phase("menus");
             self.set_up_lobby(session_cell);
-            self.click(FORM_LOBBY, 10, session_cell);
+            self.click(ScreenId::RandomMap, 10, session_cell);
             self.note("UI start");
             self.phase("lobby");
         }
@@ -164,7 +164,7 @@ impl Driver {
                 self.fail(&format!("load failed: {failure}"));
             }
             let p = self.game.physics_seen(session_cell);
-            self.game.top_form() == FORM_GAME
+            self.game.top_form() == Some(ScreenId::Hud)
                 && p.present
                 && p.timer_running
                 && self.world_ready(session_cell, loaded, expected)
@@ -322,17 +322,17 @@ impl Driver {
         // The game takes its scenario's message along when it is left.
         let standing = StandingMessage::after(self.game.message());
         self.game.cancel_game();
-        let mut last = 0;
+        let mut last = None;
         let mut exited = false; // (the summary's exit once: a second close, still queued, would close the next form)
-        let mut backed = 0;
-        let summary = self.events.form_post_game_summary;
+        let mut backed = None;
+        let summary = ScreenId::PostGame;
         self.wait_past(standing, "the single player menu after the game", 120.0, || {
             let top = self.game.top_form();
             if top != last {
-                self.note(&format!("UI form {top}"));
+                self.note(&format!("UI form {}", top.map_or(0, ScreenId::number)));
                 last = top;
             }
-            if top == summary && !exited {
+            if top == Some(summary) && !exited {
                 let exit = session_cell
                     .command(|sim_world| self.game.control_with_event(summary, PostGameEvent::Exit.into(), sim_world));
                 if exit >= 0 {
@@ -342,18 +342,20 @@ impl Driver {
             }
             // (one Back for each screen: a second, still queued, would press into the next one)
             let settled = || self.game.interface_idle() && self.game.top_form() == top;
-            if let Some(back) = way_back(top).filter(|_| exited && top != backed && settled()) {
-                let button = session_cell.command(|sim_world| self.game.control_with_event(top, back, sim_world));
+            let back = top.and_then(|screen| Some((screen, way_back(screen)?)));
+            if let Some((screen, back)) = back.filter(|_| exited && top != backed && settled()) {
+                let button = session_cell.command(|sim_world| self.game.control_with_event(screen, back, sim_world));
                 if button >= 0 {
                     backed = top;
-                    self.click(top, button as u32, session_cell);
+                    self.click(screen, button as u32, session_cell);
                 }
             }
-            (top == FORM_SINGLE || top == FORM_MAIN) && exited
+            matches!(top, Some(ScreenId::SinglePlayer | ScreenId::MainMenu)) && exited
         });
         // (what leaving posted to the interface handled; a click into a form still opening was lost)
         self.wait_for("the single player menu to settle", 30.0, || {
-            self.game.interface_idle() && matches!(self.game.top_form(), FORM_SINGLE | FORM_MAIN)
+            self.game.interface_idle()
+                && matches!(self.game.top_form(), Some(ScreenId::SinglePlayer | ScreenId::MainMenu))
         });
     }
 
@@ -391,7 +393,7 @@ impl Driver {
             }
             self.fail(&format!("--set did not apply: {}", problems.join("; ")));
         }
-        self.wait_form(FORM_MAIN, 300.0);
+        self.wait_form(ScreenId::MainMenu, 300.0);
         if !self.batch {
             let code = self.play_game(false, session_cell);
             self.quit(code);

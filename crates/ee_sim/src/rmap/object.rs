@@ -1268,10 +1268,6 @@ impl GeneratorCatalog {
         find_generator(&self.0, name).map(|index| index as u32)
     }
 
-    pub fn display_by_name(&self, name: &[u8]) -> Option<std::ffi::CString> {
-        self.find_index(name).map(|i| self.text(i, true))
-    }
-
     /// The editor selects by index and the generator resolves the resulting
     /// script name case-insensitively. Keep that first-match behavior even for
     /// differently cased duplicates, using the same immutable catalog.
@@ -1590,7 +1586,6 @@ mod generator_tests {
         let name = catalog.text(0, false);
         let disp = catalog.text(0, true);
         let past = catalog.text(5, true);
-        let by_name = catalog.display_by_name(b"Continental");
         assert_eq!(catalog.find_index(b"Continental"), Some(0));
         assert_eq!(catalog.display_name(0).as_deref(), Some("Continents"));
         source = GeneratorCatalog::default();
@@ -1600,6 +1595,5 @@ mod generator_tests {
         assert_eq!(name.as_bytes(), b"Continental");
         assert_eq!(disp.as_bytes(), b"Continents");
         assert_eq!(past.as_bytes(), b"");
-        assert_eq!(by_name.unwrap().as_bytes(), b"Continents");
     }
 }

@@ -103,7 +103,7 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
             )
         })
     {
-        chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
+        chat(ee_base::string_ids::IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
     }
     let area = update_weather(weather, frame.owner).after_weather_connected(frame.owner);
     if area.area_due {
