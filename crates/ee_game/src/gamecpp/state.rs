@@ -12,7 +12,7 @@ use ee_base::fs::spec::TempSpec;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::string_ids;
 use ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints;
-use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
+use ee_net::net::Seat;
 use ee_sim::ids::PlayerHandle;
 use ee_sim::ids::{CalamityHelperHandle, EnvironmentHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
@@ -576,10 +576,10 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
     while (i as usize) < sim_world.staged_game.players.len() {
         let pl = player(i as usize, sim_world);
         if i == 0 {
-            super::records::with_player_mut(pl, |p| p.rts.slot = SLOT_NONE, sim_world);
+            super::records::with_player_mut(pl, |p| p.rts.slot = Seat::byte_of(None), sim_world);
         }
         if i == 1 {
-            super::records::with_player_mut(pl, |p| p.rts.slot = SLOT_SERVER, sim_world);
+            super::records::with_player_mut(pl, |p| p.rts.slot = Seat::Host.byte(), sim_world);
         }
         i += 1;
     }

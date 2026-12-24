@@ -213,7 +213,7 @@ pub(crate) fn physics_timer(timer: crate::physics::PhysicsTimer, owner: &crate::
 
 use crate::gamecpp::net;
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
+use ee_net::net::Seat;
 
 /// `gCommunications->IsServer()`.
 pub fn gv_is_server() -> bool {
@@ -253,17 +253,17 @@ pub fn gv_humans() -> u32 {
     net::global().get(EeNetCommsField::NumHumanPlayers) as u8 as u32
 }
 
-/// `gCommunications->ProcessLocalUserInput(message, kSlotServer)`.
+/// `gCommunications->ProcessLocalUserInput(message)`, for the host alone.
 pub fn send_to_server(message: NetMessage) {
-    net::global().local_input(message, SLOT_SERVER).ok();
+    net::global().local_input(message, Some(Seat::Host)).ok();
 }
 
-/// `gCommunications->ProcessGuaranteedLocalUserInput(message, kSlotNone)`.
+/// `gCommunications->ProcessGuaranteedLocalUserInput(message)`.
 pub(crate) fn guaranteed_local(message: NetMessage) {
-    net::global().guaranteed_local_input(message, SLOT_NONE).ok();
+    net::global().guaranteed_local_input(message, None).ok();
 }
 
-/// `ProcessGuaranteedLocalUserInput(new_full_player(&slot, &slot.name), kSlotNone)` of the lobby
+/// `ProcessGuaranteedLocalUserInput(new_full_player(&slot, &slot.name))` of the lobby
 /// options' slot `index`.
 pub fn send_full_player(index: u32, sim_world: &ee_sim::World) {
     // The dispatch checks the slot range. The message builder reads the name from this same slot.
@@ -272,7 +272,7 @@ pub fn send_full_player(index: u32, sim_world: &ee_sim::World) {
     guaranteed_local(message);
 }
 
-/// `ProcessGuaranteedLocalUserInput(ee_gamecpp_new_full_options(&gWorld.lobby_options, &...map_type), kSlotNone)`.
+/// `ProcessGuaranteedLocalUserInput(ee_gamecpp_new_full_options(&gWorld.lobby_options, &...map_type))`.
 pub fn send_full_options(sim_world: &ee_sim::World) {
     let message = crate::gamecpp::mrecord::new_full_options(&sim_world.shared);
     guaranteed_local(message);
@@ -809,17 +809,17 @@ pub fn gt_default_audio_device(out: EeScreensShimOut) {
 use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
 use ee_sim::message_ids::EEMessageID as M;
 
-/// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`: the input's result.
+/// `gCommunications->ProcessLocalUserInput(message)`: the input's result.
 pub fn send_local(message: NetMessage) -> i64 {
-    i64::from(net::input_status(net::global().local_input(message, SLOT_NONE)))
+    i64::from(net::input_status(net::global().local_input(message, None)))
 }
 
-/// `ProcessLocalUserInput(new EEMRecord(kind, {values}), kSlotNone)`.
+/// `ProcessLocalUserInput(new EEMRecord(kind, {values}))`.
 fn send_record(kind: M, values: &[V]) {
     send_local(new_record(kind as u8, values));
 }
 
-/// `ProcessGuaranteedLocalUserInput(new EEMRecord(kind, {values}), kSlotNone)`.
+/// `ProcessGuaranteedLocalUserInput(new EEMRecord(kind, {values}))`.
 fn send_guaranteed(kind: M, values: &[V]) {
     guaranteed_local(new_record(kind as u8, values));
 }
@@ -953,13 +953,13 @@ pub fn gv_client_playback() -> bool {
     crate::gamecpp::session_objs::with_current_client(|t| t.is_migrating)
 }
 
-/// `gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause), kSlotNone)`.
+/// `gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause))`.
 pub fn rc_go_request_pause() {
     let message = crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageClientRequestPause as u8, &[]);
-    net::global().local_input(message, SLOT_NONE).ok();
+    net::global().local_input(message, None).ok();
 }
 
-/// `gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(kNetMessageClientDisconnectionNotification, {false}), kSlotNone)`.
+/// `gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(kNetMessageClientDisconnectionNotification, {false}))`.
 pub fn rc_le_disconnect() {
     let values = [0u32];
     let message = crate::lle::nemsg::make_fixed(

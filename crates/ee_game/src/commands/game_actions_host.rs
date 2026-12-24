@@ -11,7 +11,7 @@ use ee_base::fs::spec::TempSpec;
 use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge3DPlane, GeRectangle};
 use ee_base::string_ids::{IDS_HOST_IS_GONE, IDS_YOU_ARE_BEING_PROMOTED_TO_HOST};
-use ee_net::msgid::NESlot;
+use ee_net::net::Seat;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{ClassId, DoppelgangerId, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
@@ -258,7 +258,7 @@ pub trait SessionHost {
     fn loading_saved_game(&mut self, world: &World) -> bool;
     /// Every active group cleared, the current player's selection copied into its own, the fast selection reset.
     fn clear_selections(&mut self, world: &mut World);
-    fn set_player_slot(&mut self, index: usize, slot: NESlot, world: &mut World);
+    fn set_player_seat(&mut self, index: usize, seat: Option<Seat>, world: &mut World);
     fn player_name(&mut self, index: usize, world: &World) -> Vec<u8>;
     fn new_host(&mut self, index: usize, world: &World) -> NewHost;
     /// This machine takes over from the host that is gone.
@@ -298,10 +298,10 @@ pub enum MigrationSlot {
 
 impl MigrationSlot {
     pub(super) fn of(slot: u8) -> Self {
-        match slot {
-            slot if slot == NESlot::kSlotServer as u8 => Self::Server,
-            slot if slot == NESlot::kSlotNone as u8 => Self::Free,
-            _ => Self::Client,
+        match Seat::from_byte(slot) {
+            Some(Seat::Host) => Self::Server,
+            Some(Seat::Client(_)) => Self::Client,
+            None => Self::Free,
         }
     }
 }

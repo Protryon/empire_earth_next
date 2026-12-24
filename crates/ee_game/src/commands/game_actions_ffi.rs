@@ -9,8 +9,8 @@ use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
 use ee_base::time::current_time;
-use ee_net::msgid::NESlot;
 use ee_net::net::ffi_comms::EeNetCommsField;
+use ee_net::net::Seat;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{CalamityClassHandle, PlayerHandle, PlayerId, TileHandle, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
@@ -188,7 +188,7 @@ impl OrderHost for CommandContext<'_> {
             given.messages.push(message);
             return;
         }
-        net::global().local_input(message, NESlot::kSlotNone as u8).ok();
+        net::global().local_input(message, None).ok();
     }
     fn reset_saved_group(&mut self, world: &mut World) {
         let player = records::current_player_in(world);
@@ -648,10 +648,10 @@ impl game_actions_host::Promotion for Promoted<'_> {
         net::global().set(EeNetCommsField::IsMultiplayerSession, 1);
         if let Some(server) = net::global().server {
             let player = self.world.world_record.current_player as u8;
-            server.set_send_to_slot_for_player(player, NESlot::kSlotServer as u8).ok();
+            server.set_send_to_slot_for_player(player, Seat::Host).ok();
         }
         if let Some(player) = current_player(self.world).map(|player| player.handle()) {
-            records::with_player_mut(player as usize, |p| p.rts.slot = NESlot::kSlotServer as u8, self.world);
+            records::with_player_mut(player as usize, |p| p.rts.slot = Seat::Host.byte(), self.world);
         }
         session_objs::with_current_server(|server| {
             server.fast_selection_id = state.selection;
@@ -741,7 +741,7 @@ impl SessionHost for CommandContext<'_> {
         if let Some(client) = net::global().client.filter(|_| start) {
             client.send_start_connect_message(request.clone()).ok();
         }
-        net::global().local_input(request, NESlot::kSlotNone as u8).ok();
+        net::global().local_input(request, None).ok();
     }
 
     fn begin_migration(&mut self) {
@@ -776,10 +776,10 @@ impl SessionHost for CommandContext<'_> {
         }
         session_objs::ee_gamecpp_client_reset_fast();
     }
-    fn set_player_slot(&mut self, index: usize, slot: NESlot, world: &mut World) {
+    fn set_player_seat(&mut self, index: usize, seat: Option<Seat>, world: &mut World) {
         let player = WorldView::from_world(world).and_then(|world| world.player(index)).map(|player| player.handle());
         if let Some(player) = player {
-            records::with_player_mut(player as usize, |player| player.rts.slot = slot as u8, world);
+            records::with_player_mut(player as usize, |player| player.rts.slot = Seat::byte_of(seat), world);
         }
     }
     fn player_name(&mut self, index: usize, world: &World) -> Vec<u8> {
@@ -809,13 +809,13 @@ impl SessionHost for CommandContext<'_> {
         let session = net::global();
         session.set(EeNetCommsField::LastTickReceived, -2i32 as u32);
         if let Some(client) = &session.client {
-            client.set_my_send_to_slot(NESlot::kSlotNone as u8).ok();
+            client.set_my_send_to_slot(None).ok();
         }
         let turns = i64::from(session.get(EeNetCommsField::CtsProcessed));
         let player = i64::from(world.world_record.current_player);
         let kind = ee_net::msgid::NEMessageID::kNetMessageClientReconnectionRequest as u8;
         let request = crate::lle::netrecord::new_filled(kind, &[turns, player], &[]);
-        session.local_input(request, NESlot::kSlotNone as u8).ok();
+        session.local_input(request, None).ok();
     }
     fn clear_lag(&mut self, world: &mut World) {
         world.world_record.lag_status = 0;

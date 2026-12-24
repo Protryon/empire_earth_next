@@ -13,6 +13,7 @@ use crate::net::native;
 use crate::net::protocol::Plugin;
 use crate::net::qhost::*;
 use crate::net::server::{ManagerHost, Server, ServerArgs, ServerHost};
+use crate::net::Seat;
 
 /// The messages' flags the server reads
 #[repr(u32)]
@@ -66,14 +67,16 @@ pub enum EeNetSvEvent {
 pub trait ServerServices<M>: Send + Sync {
     /// `GetType()`
     fn msg_type(&self, m: &M) -> u8;
-    /// `SetOriginatingSlot(slot)` (`originating`) or `SetForSpecificSlot(slot)`
-    fn msg_set_slot(&self, m: &mut M, originating: bool, slot: u8);
+    /// Whom the message is from
+    fn msg_set_sender(&self, m: &mut M, seat: Option<Seat>);
+    /// Whom the message is for: `None` for everybody
+    fn msg_set_receiver(&self, m: &mut M, seat: Option<Seat>);
     /// The sender is the connection `slot`, and the message's type says who runs it
-    fn msg_from_client(&self, m: &mut M, slot: u8);
+    fn msg_from_client(&self, m: &mut M, slot: Seat);
     /// One of the message's virtual flags
     fn msg_flag(&self, m: &M, flag: EeNetSvMsgFlag) -> bool;
     /// `GetOriginatingSlot()`
-    fn msg_slot(&self, m: &M) -> u8;
+    fn msg_slot(&self, m: &M) -> Option<Seat>;
     /// An engine message's member `i` (`NEMRecord`'s numbering): its value, the players' inputs' count for the inputs
     fn msg_get(&self, m: &M, i: u32) -> u32;
     /// `NEMCommunicationsTick::AddPlayerInput(input)`
@@ -87,7 +90,7 @@ pub trait ServerServices<M>: Send + Sync {
 
     // the game's EEServer
     /// `BootPlayer(slot, booted, exiting)`
-    fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool);
+    fn boot_player(&self, slot: Seat, was_booted: bool, game_is_exiting: bool);
     /// `ServerSlot28()`
     fn server_slot28(&self) -> bool;
     /// TEST ONLY: the fixture's `commhold` tick the communications ticks stop at, the server standing at `pt`
@@ -100,7 +103,7 @@ pub trait ServerServices<M>: Send + Sync {
     /// `HandleReconnectWaitTimedOut()`
     fn handle_reconnect_wait_timed_out(&self);
     /// `GetPlayerSendToSlot(player)`
-    fn player_send_to_slot(&self, player: u8) -> u8;
+    fn player_send_to_slot(&self, player: u8) -> Option<Seat>;
     /// `FilterPlayerInput(m)`
     fn filter_player_input(&self, m: &M) -> bool;
     /// Notes a client's message that is not taken in the game log
@@ -110,7 +113,7 @@ pub trait ServerServices<M>: Send + Sync {
     /// `IsPlayerPresent(player)`
     fn is_player_present(&self, player: u8) -> bool;
     /// The lagging slots (the list is the tuner's for the call), a warning or the boot
-    fn report_laggers(&self, slots: &[u8], warning: bool);
+    fn report_laggers(&self, slots: &[Seat], warning: bool);
     /// `ProcessSystemMessage(m)`
     fn process_system_message(&self, m: &M);
 }
@@ -155,8 +158,8 @@ impl<M: Message> SvFfiHost<M> {
     }
 
     /// `GetClientAddress(slot)`: the address of the client that sends from it.
-    fn client_address(&self, slot: u8) -> Result<Vec<u8>, ProtocolError> {
-        self.plugin.get_client_address(self.published()?, u32::from(slot))
+    fn client_address(&self, slot: Seat) -> Result<Vec<u8>, ProtocolError> {
+        self.plugin.get_client_address(self.published()?, u32::from(slot.byte()))
     }
 }
 
@@ -239,8 +242,8 @@ impl<M: Message> ServerHost for SvFfiHost<M> {
             server.allow_new_connections(allow);
         }
     }
-    fn server_send_to(&self, slot: u8, data: &mut [u8]) -> Result<(), ProtocolError> {
-        self.plugin.send_to(self.published()?, u32::from(slot), data)
+    fn server_send_to(&self, slot: Seat, data: &mut [u8]) -> Result<(), ProtocolError> {
+        self.plugin.send_to(self.published()?, u32::from(slot.byte()), data)
     }
     fn server_receive_from(&self, buf: &mut [u8]) -> Result<(usize, u32), ProtocolError> {
         let n = 0x200.min(buf.len());
@@ -254,16 +257,19 @@ impl<M: Message> ServerHost for SvFfiHost<M> {
     fn msg_type(&self, m: &M) -> u8 {
         self.services.msg_type(m)
     }
-    fn msg_set_slot(&self, m: &mut M, originating: bool, slot: u8) {
-        self.services.msg_set_slot(m, originating, slot)
+    fn msg_set_sender(&self, m: &mut M, seat: Option<Seat>) {
+        self.services.msg_set_sender(m, seat)
     }
-    fn msg_from_client(&self, m: &mut M, slot: u8) {
+    fn msg_set_receiver(&self, m: &mut M, seat: Option<Seat>) {
+        self.services.msg_set_receiver(m, seat)
+    }
+    fn msg_from_client(&self, m: &mut M, slot: Seat) {
         self.services.msg_from_client(m, slot)
     }
     fn msg_flag(&self, m: &M, f: crate::net::server::MsgFlag) -> bool {
         self.services.msg_flag(m, f)
     }
-    fn msg_slot(&self, m: &M) -> u8 {
+    fn msg_slot(&self, m: &M) -> Option<Seat> {
         self.services.msg_slot(m)
     }
     fn msg_get(&self, m: &M, i: u32) -> u32 {
@@ -284,7 +290,7 @@ impl<M: Message> ServerHost for SvFfiHost<M> {
     fn msg_export_bytes(&self, m: &M) -> Vec<u8> {
         (self.q.io.export)(m)
     }
-    fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
+    fn boot_player(&self, slot: Seat, was_booted: bool, game_is_exiting: bool) {
         self.services.boot_player(slot, was_booted, game_is_exiting)
     }
     fn server_slot28(&self) -> bool {
@@ -303,7 +309,7 @@ impl<M: Message> ServerHost for SvFfiHost<M> {
     fn handle_reconnect_wait_timed_out(&self) {
         self.services.handle_reconnect_wait_timed_out()
     }
-    fn player_send_to_slot(&self, player: u8) -> u8 {
+    fn player_send_to_slot(&self, player: u8) -> Option<Seat> {
         self.services.player_send_to_slot(player)
     }
     fn filter_player_input(&self, m: &M) -> bool {
@@ -318,7 +324,7 @@ impl<M: Message> ServerHost for SvFfiHost<M> {
     fn is_player_present(&self, player: u8) -> bool {
         self.services.is_player_present(player)
     }
-    fn report_laggers(&self, slots: &[u8], warning: bool) {
+    fn report_laggers(&self, slots: &[Seat], warning: bool) {
         self.services.report_laggers(slots, warning)
     }
     fn process_system_message(&self, m: &M) {
@@ -336,10 +342,10 @@ impl<M: Message> ManagerHost for SvFfiHost<M> {
     fn msg_is_response(&self, sent: &M, resp: &M) -> bool {
         self.services.msg_is_response(sent, resp)
     }
-    fn msg_slot(&self, m: &M) -> u8 {
+    fn msg_slot(&self, m: &M) -> Option<Seat> {
         self.services.msg_slot(m)
     }
-    fn msg_send_to(&self, slot: u8, m: &M) -> Result<(), ProtocolError> {
+    fn msg_send_to(&self, slot: Seat, m: &M) -> Result<(), ProtocolError> {
         let mut data = (self.q.io.export)(m);
         self.server_send_to(slot, &mut data)
     }
@@ -352,9 +358,9 @@ impl<M: Message> ManagerHost for SvFfiHost<M> {
     fn process_system_message(&self, m: &M) {
         self.services.process_system_message(m)
     }
-    fn reset_client_connection(&self, slot: u8) {
+    fn reset_client_connection(&self, slot: Seat) {
         if let Some(server) = self.published.get() {
-            server.reset_client_connection(u32::from(slot));
+            server.reset_client_connection(u32::from(slot.byte()));
         }
     }
 }
@@ -477,7 +483,7 @@ impl<M: Message> ServerHandle<M> {
         self.op(|srv| srv.set_field(field, value))
     }
     /// `GetClientAddress(slot)`: `None` for a slot no client sends from.
-    pub fn client_address(&self, slot: u8) -> Option<Vec<u8>> {
+    pub fn client_address(&self, slot: Seat) -> Option<Vec<u8>> {
         self.live()?.host.client_address(slot).ok()
     }
     pub fn set_event(&self, which: EeNetSvEvent) -> Result<(), NetError> {
@@ -489,11 +495,11 @@ impl<M: Message> ServerHandle<M> {
     pub fn clear_send_to_slot_array(&self) -> Result<(), NetError> {
         self.op(|srv| srv.clear_send_to_slot_array())
     }
-    pub fn set_send_to_slot_for_player(&self, player: u8, slot: u8) -> Result<(), NetError> {
+    pub fn set_send_to_slot_for_player(&self, player: u8, slot: Seat) -> Result<(), NetError> {
         self.op(|srv| srv.set_send_to_slot_for_player(player, slot))
     }
-    pub fn send_to_slot_for_player(&self, player: u8) -> Option<u8> {
-        self.live().map(|srv| srv.send_to_slot_for_player(player))
+    pub fn send_to_slot_for_player(&self, player: u8) -> Option<Seat> {
+        self.live().and_then(|srv| srv.send_to_slot_for_player(player))
     }
     pub fn set_send_interval(&self, interval: u32) -> Result<(), NetError> {
         self.op(|srv| srv.set_send_interval(interval))
@@ -522,7 +528,7 @@ impl<M: Message> ServerHandle<M> {
     pub fn set_message_manager_lowest_cts(&self, ct: u32) -> Result<(), NetError> {
         self.op(|srv| srv.mm().set_lowest_cts(ct))
     }
-    pub fn log_checksum_response(&self, tick: u32, checksum: u32, slot: u8) -> Result<(), NetError> {
+    pub fn log_checksum_response(&self, tick: u32, checksum: u32, slot: Seat) -> Result<(), NetError> {
         self.op(|srv| srv.log_checksum_response(tick, checksum, slot))
     }
     pub fn log_response(&self, msg: &M) -> Result<(), NetError> {
@@ -532,18 +538,18 @@ impl<M: Message> ServerHandle<M> {
         self.op(|srv| srv.pause_game(pause))
     }
     /// `ProcessLocalUserInput`: the input queued, or dropped when it may not be sent now.
-    pub fn process_local_user_input(&self, msg: M, player: u8) -> Result<(), NetError> {
-        self.op(|srv| srv.process_local_user_input(msg, player))
+    pub fn process_local_user_input(&self, msg: M, receiver: Option<Seat>) -> Result<(), NetError> {
+        self.op(|srv| srv.process_local_user_input(msg, receiver))
     }
-    pub fn register_slot(&self, slot: u8) -> Result<(), NetError> {
+    pub fn register_slot(&self, slot: Seat) -> Result<(), NetError> {
         self.op(|srv| srv.register_slot(slot))
     }
-    pub fn unregister_slot(&self, slot: u8) -> Result<(), NetError> {
+    pub fn unregister_slot(&self, slot: Seat) -> Result<(), NetError> {
         self.op(|srv| srv.unregister_slot(slot))
     }
     pub fn remove_player_from_game_in_progress(
         &self,
-        slot: u8,
+        slot: Seat,
         was_booted: bool,
         is_oos: bool,
         game_is_exiting: bool,
@@ -551,7 +557,7 @@ impl<M: Message> ServerHandle<M> {
         self.op(|srv| srv.remove_player_from_game_in_progress(slot, was_booted, is_oos, game_is_exiting))
     }
     /// `SendTo` one client: the message's number.
-    pub fn send_message_to(&self, slot: u8, msg: &M, guaranteed: bool) -> Result<u32, NetError> {
+    pub fn send_message_to(&self, slot: Seat, msg: &M, guaranteed: bool) -> Result<u32, NetError> {
         self.live().ok_or(NetError::Gone)?.send_message_to(slot, msg, guaranteed)
     }
     /// `Send` to all: a guaranteed message's number.
@@ -582,7 +588,6 @@ pub(crate) mod tests {
     use crate::net::protocol::tests::unused_plugin;
     use crate::net::server::{
         MsgFlag, MSG_CLIENT_CONNECTION_REQUEST, MSG_CLIENT_RECONNECTION_REQUEST, MSG_COMMUNICATIONS_TICK_RESPONSE,
-        SLOT_SERVER,
     };
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     use std::sync::Mutex;
@@ -591,8 +596,9 @@ pub(crate) mod tests {
     #[derive(Clone, Debug, PartialEq, Eq)]
     enum Call {
         Type(usize),
-        SetSlot(usize, bool, u8),
-        FromClient(usize, u8),
+        SetSender(usize, Option<Seat>),
+        SetReceiver(usize, Option<Seat>),
+        FromClient(usize, Seat),
         Flag(usize, MsgFlag),
         Slot(usize),
         Get(usize, u32),
@@ -600,7 +606,7 @@ pub(crate) mod tests {
         SetS2awId(usize, u32),
         IsResponse(usize, usize),
         NewResponse(u8, usize),
-        Boot(u8, bool, bool),
+        Boot(Seat, bool, bool),
         Slot28,
         Hold(u32),
         Migrating,
@@ -611,7 +617,7 @@ pub(crate) mod tests {
         Refuse(usize),
         Prepare(usize),
         Present(u8),
-        Laggers(Vec<u8>, bool),
+        Laggers(Vec<Seat>, bool),
         System(usize),
     }
 
@@ -632,19 +638,22 @@ pub(crate) mod tests {
             self.push(Call::Type(*m));
             *m as u8 + 1
         }
-        fn msg_from_client(&self, m: &mut usize, slot: u8) {
+        fn msg_from_client(&self, m: &mut usize, slot: Seat) {
             self.push(Call::FromClient(*m, slot));
         }
-        fn msg_set_slot(&self, m: &mut usize, originating: bool, slot: u8) {
-            self.push(Call::SetSlot(*m, originating, slot));
+        fn msg_set_sender(&self, m: &mut usize, seat: Option<Seat>) {
+            self.push(Call::SetSender(*m, seat));
+        }
+        fn msg_set_receiver(&self, m: &mut usize, seat: Option<Seat>) {
+            self.push(Call::SetReceiver(*m, seat));
         }
         fn msg_flag(&self, m: &usize, flag: MsgFlag) -> bool {
             self.push(Call::Flag(*m, flag));
             flag == MsgFlag::IsAvailableToSend
         }
-        fn msg_slot(&self, m: &usize) -> u8 {
+        fn msg_slot(&self, m: &usize) -> Option<Seat> {
             self.push(Call::Slot(*m));
-            *m as u8 + 2
+            Some(Seat::Client(*m as u8 + 2))
         }
         fn msg_get(&self, m: &usize, i: u32) -> u32 {
             self.push(Call::Get(*m, i));
@@ -665,7 +674,7 @@ pub(crate) mod tests {
             self.push(Call::NewResponse(kind, *sent));
             sent + 1000
         }
-        fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
+        fn boot_player(&self, slot: Seat, was_booted: bool, game_is_exiting: bool) {
             self.push(Call::Boot(slot, was_booted, game_is_exiting));
         }
         fn server_slot28(&self) -> bool {
@@ -686,9 +695,9 @@ pub(crate) mod tests {
         fn handle_reconnect_wait_timed_out(&self) {
             self.push(Call::ReconnectTimedOut);
         }
-        fn player_send_to_slot(&self, player: u8) -> u8 {
+        fn player_send_to_slot(&self, player: u8) -> Option<Seat> {
             self.push(Call::SendToSlot(player));
-            player + 10
+            Some(Seat::Client(player + 10))
         }
         fn refuse_player_input(&self, m: &usize) {
             self.push(Call::Refuse(*m));
@@ -704,7 +713,7 @@ pub(crate) mod tests {
             self.push(Call::Present(player));
             player < 8
         }
-        fn report_laggers(&self, slots: &[u8], warning: bool) {
+        fn report_laggers(&self, slots: &[Seat], warning: bool) {
             self.push(Call::Laggers(slots.to_vec(), warning));
         }
         fn process_system_message(&self, m: &usize) {
@@ -812,16 +821,16 @@ pub(crate) mod tests {
     /// A message as a number: its type, the sender its bytes name, and the message inside it, as two more bytes.
     #[derive(Default)]
     struct Received {
-        senders: Mutex<std::collections::HashMap<usize, u8>>,
+        senders: Mutex<std::collections::HashMap<usize, Option<Seat>>>,
         /// What came to the game: the type and the sender of each.
-        inputs: Mutex<Vec<(u8, u8)>>,
+        inputs: Mutex<Vec<(u8, Option<Seat>)>>,
         /// What the server did not take, the same.
-        refused: Mutex<Vec<(u8, u8)>>,
+        refused: Mutex<Vec<(u8, Option<Seat>)>>,
         /// Whether the game lets an input into a tick, and the types of those that went.
         takes: std::sync::atomic::AtomicBool,
         sent: Mutex<Vec<u8>>,
         /// The requests to join that the game answers: the sender of each.
-        requests: Mutex<Vec<u8>>,
+        requests: Mutex<Vec<Option<Seat>>>,
         /// The server that sends the answers (none are sent without it).
         answers: OnceLock<ServerHandle<usize>>,
     }
@@ -830,19 +839,18 @@ pub(crate) mod tests {
         fn msg_type(&self, m: &usize) -> u8 {
             *m as u8
         }
-        fn msg_set_slot(&self, m: &mut usize, originating: bool, slot: u8) {
-            if originating {
-                self.senders.lock().unwrap().insert(*m, slot);
-            }
+        fn msg_set_sender(&self, m: &mut usize, seat: Option<Seat>) {
+            self.senders.lock().unwrap().insert(*m, seat);
         }
-        fn msg_from_client(&self, m: &mut usize, slot: u8) {
-            self.senders.lock().unwrap().insert(*m, slot);
+        fn msg_set_receiver(&self, _: &mut usize, _: Option<Seat>) {}
+        fn msg_from_client(&self, m: &mut usize, slot: Seat) {
+            self.senders.lock().unwrap().insert(*m, Some(slot));
         }
         fn msg_flag(&self, _: &usize, _: MsgFlag) -> bool {
             true
         }
-        fn msg_slot(&self, m: &usize) -> u8 {
-            self.senders.lock().unwrap().get(m).copied().unwrap_or((m >> 8) as u8)
+        fn msg_slot(&self, m: &usize) -> Option<Seat> {
+            self.senders.lock().unwrap().get(m).copied().unwrap_or(Seat::from_byte((m >> 8) as u8))
         }
         fn msg_get(&self, m: &usize, i: u32) -> u32 {
             u32::from(i == 3 && m >> 16 != 0)
@@ -858,7 +866,7 @@ pub(crate) mod tests {
         fn new_response(&self, _: u8, _: &usize) -> usize {
             0
         }
-        fn boot_player(&self, _: u8, _: bool, _: bool) {}
+        fn boot_player(&self, _: Seat, _: bool, _: bool) {}
         fn server_slot28(&self) -> bool {
             false
         }
@@ -870,8 +878,8 @@ pub(crate) mod tests {
         }
         fn before_removing_players(&self) {}
         fn handle_reconnect_wait_timed_out(&self) {}
-        fn player_send_to_slot(&self, _: u8) -> u8 {
-            0xff
+        fn player_send_to_slot(&self, _: u8) -> Option<Seat> {
+            None
         }
         fn filter_player_input(&self, m: &usize) -> bool {
             self.inputs.lock().unwrap().push((self.msg_type(m), self.msg_slot(m)));
@@ -884,19 +892,24 @@ pub(crate) mod tests {
         fn is_player_present(&self, _: u8) -> bool {
             false
         }
-        fn report_laggers(&self, _: &[u8], _: bool) {}
+        fn report_laggers(&self, _: &[Seat], _: bool) {}
         fn process_system_message(&self, m: &usize) {
             if self.msg_type(m) == MSG_CLIENT_CONNECTION_REQUEST {
                 let slot = self.msg_slot(m);
                 self.requests.lock().unwrap().push(slot);
                 if let Some(server) = self.answers.get() {
-                    server.send_message_to(slot, &MSG_CLIENT_CONNECTION_REQUEST_RESPONSE.into(), true).unwrap();
+                    server
+                        .send_message_to(slot.unwrap(), &MSG_CLIENT_CONNECTION_REQUEST_RESPONSE.into(), true)
+                        .unwrap();
                 }
             }
         }
     }
 
     const ORDER: u8 = 0x4d;
+    /// The first machine that connected, and the second.
+    const FIRST: Option<Seat> = Some(Seat::Client(0));
+    const SECOND: Option<Seat> = Some(Seat::Client(1));
 
     /// A server on a free port of this machine, and what came to its game.
     struct Hosted {
@@ -949,7 +962,7 @@ pub(crate) mod tests {
         }
 
         /// The types and the senders that the game got, and those the server refused, once both are that many.
-        fn wait(&self, inputs: usize, refused: usize) -> [Vec<(u8, u8)>; 2] {
+        fn wait(&self, inputs: usize, refused: usize) -> [Vec<(u8, Option<Seat>)>; 2] {
             let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
             loop {
                 let got = [&self.received.inputs, &self.received.refused].map(|list| list.lock().unwrap().clone());
@@ -975,12 +988,12 @@ pub(crate) mod tests {
         let send = hosted.client();
         send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
         // the host's number, two other players' and, as the game's own client writes it, the connection's
-        for sender in [SLOT_SERVER, 1, 5, 0] {
+        for sender in [0xfe, 1, 5, 0] {
             send(&[0, ORDER, 0xff, sender]);
             send(&[0, MSG_COMMUNICATIONS_TICK_RESPONSE, 0xff, 0, ORDER, sender]);
         }
         let [inputs, refused] = hosted.wait(8, 0);
-        assert_eq!(inputs, [(ORDER, 0); 8], "every order came, as the connection's own");
+        assert_eq!(inputs, [(ORDER, FIRST); 8], "every order came, as the connection's own");
         assert!(refused.is_empty());
         hosted.stop();
     }
@@ -998,23 +1011,23 @@ pub(crate) mod tests {
         // nobody is expected back yet: the connection has a number, but no seat
         send(&[0, MSG_CLIENT_RECONNECTION_REQUEST, 0xff, 0xff]);
         order();
-        let unseated = [(ORDER, 0), (MSG_COMMUNICATIONS_TICK_RESPONSE, 0)];
+        let unseated = [(ORDER, FIRST), (MSG_COMMUNICATIONS_TICK_RESPONSE, FIRST)];
         assert_eq!(hosted.wait(0, 2), [vec![], unseated.to_vec()]);
 
         assert_eq!(hosted.server.start_waiting_for_reconnects(1), Ok(()));
         send(&[0, MSG_CLIENT_RECONNECTION_REQUEST, 0xff, 0xff]);
         order();
-        assert_eq!(hosted.wait(2, 2), [vec![(ORDER, 0); 2], unseated.to_vec()]);
+        assert_eq!(hosted.wait(2, 2), [vec![(ORDER, FIRST); 2], unseated.to_vec()]);
 
         // another player joins, and is removed again: the address is a stranger's then
         let second = hosted.client();
         second(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
         second(&[0, ORDER, 0xff, 1]);
-        assert_eq!(hosted.wait(3, 2)[0][2], (ORDER, 1));
-        assert_eq!(hosted.server.unregister_slot(1), Ok(()));
+        assert_eq!(hosted.wait(3, 2)[0][2], (ORDER, SECOND));
+        assert_eq!(hosted.server.unregister_slot(Seat::Client(1)), Ok(()));
         second(&[0, ORDER, 0xff, 1]);
         order();
-        assert_eq!(hosted.wait(5, 2)[0][3..], [(ORDER, 0); 2]);
+        assert_eq!(hosted.wait(5, 2)[0][3..], [(ORDER, FIRST); 2]);
         // the game goes on: a server that still waits for players to come back does not stop
         assert_eq!(hosted.server.set_event(EeNetSvEvent::StartGame), Ok(()));
         hosted.stop();
@@ -1038,7 +1051,7 @@ pub(crate) mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert_eq!(server.stop_threads(), Ok(()));
-        assert_eq!(orders(), [(ORDER, 0xfe); 2]);
+        assert_eq!(orders(), [(ORDER, Some(Seat::Host)); 2]);
         server.free();
     }
 
@@ -1063,7 +1076,7 @@ pub(crate) mod tests {
         hosted.wait(3, 0);
         assert_eq!(hosted.server.sim_communications_tick(), Ok(()));
         let [_, refused] = hosted.wait(3, 2);
-        assert_eq!(refused, [(LARGE, 0); 2]);
+        assert_eq!(refused, [(LARGE, FIRST); 2]);
         let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while hosted.received.sent.lock().unwrap().is_empty() {
             assert!(std::time::Instant::now() < patience, "the order behind the large ones never went");
@@ -1080,7 +1093,7 @@ pub(crate) mod tests {
         received.takes.store(true, SeqCst);
         let server = server_with(&unused_plugin(), None, Box::new(received.clone()), sized());
         for order in [ORDER, LARGE, ORDER + 1] {
-            assert_eq!(server.process_local_user_input(order.into(), 0), Ok(()));
+            assert_eq!(server.process_local_user_input(order.into(), None), Ok(()));
         }
         assert_eq!(server.start_threads(), Ok(()));
         assert_eq!(server.set_event(EeNetSvEvent::StartGame), Ok(()));
@@ -1091,7 +1104,7 @@ pub(crate) mod tests {
         }
         assert_eq!(server.stop_threads(), Ok(()));
         assert_eq!(*received.sent.lock().unwrap(), [ORDER, ORDER + 1]);
-        assert_eq!(*received.refused.lock().unwrap(), [(LARGE, SLOT_SERVER)]);
+        assert_eq!(*received.refused.lock().unwrap(), [(LARGE, Some(Seat::Host))]);
         server.free();
     }
 
@@ -1106,13 +1119,13 @@ pub(crate) mod tests {
             hosted.received.requests.lock().unwrap().clone()
         };
         send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
-        assert_eq!(requests(1), [0]);
+        assert_eq!(requests(1), [FIRST]);
         send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
-        assert_eq!(requests(2), [0, 0]);
+        assert_eq!(requests(2), [FIRST; 2]);
         // the game did not take the first one: the connection starts again, with the next number
-        assert_eq!(hosted.server.unregister_slot(0), Ok(()));
+        assert_eq!(hosted.server.unregister_slot(Seat::Client(0)), Ok(()));
         send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
-        assert_eq!(requests(3), [0, 0, 1]);
+        assert_eq!(requests(3), [FIRST, FIRST, SECOND]);
         hosted.stop();
     }
 
@@ -1144,7 +1157,8 @@ pub(crate) mod tests {
         fn msg_flag(&self, _: &Arc<Letter>, _: ClientFlag) -> bool {
             true
         }
-        fn msg_set_slot(&self, _: &mut Arc<Letter>, _: bool, _: u8) {}
+        fn msg_set_sender(&self, _: &mut Arc<Letter>, _: Option<Seat>) {}
+        fn msg_set_receiver(&self, _: &mut Arc<Letter>, _: Option<Seat>) {}
         fn msg_get(&self, _: &Arc<Letter>, i: u32) -> usize {
             // (the first member is the answer's result)
             usize::from(i == 0) * CONNECTION_ACCEPTED as usize
@@ -1209,7 +1223,7 @@ pub(crate) mod tests {
         assert_eq!(client.connect(b"127.0.0.1"), Ok(()));
         assert_eq!(client.set_max_num_connection_trys(3), Ok(()));
         assert_eq!(client.send_start_connect_message(request.clone()), Ok(()));
-        assert_eq!(client.process_user_input(request, 0xff, false), Ok(()));
+        assert_eq!(client.process_user_input(request, None, false), Ok(()));
         // it asks again after 10 seconds, then every 5, and says when it gives up
         let patience = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while state() == Some(ConnectionState::Connecting) {
@@ -1221,7 +1235,7 @@ pub(crate) mod tests {
         }
         let requests = hosted.received.requests.lock().unwrap().clone();
         assert_eq!((state(), lost_answers.load(SeqCst)), (Some(ConnectionState::Connected), lost), "{requests:?}");
-        assert_eq!(requests, vec![0; lost + 1], "each request was answered, on the connection's one seat");
+        assert_eq!(requests, vec![FIRST; lost + 1], "each request was answered, on the connection's one seat");
         assert_eq!(client.stop_threads(), Ok(()));
         assert_eq!(client.disconnect(), Ok(()));
         client.free();
@@ -1242,20 +1256,20 @@ pub(crate) mod tests {
         assert!(gone.with_communications_tick(|| panic!("retired server ran a world edit")).is_none());
         assert_eq!(gone.get(EeNetSvGet::GameWasPublished), None);
         assert_eq!(gone.set(EeNetSvSet::Ping, 1), Err(NetError::Gone));
-        assert_eq!(gone.client_address(1), None);
+        assert_eq!(gone.client_address(Seat::Host), None);
         assert_eq!(gone.send_to_slot_for_player(1), None);
         assert_eq!(gone.message_manager_current_number(), None);
         assert_eq!(gone.queue_lengths(), None);
         assert_eq!(gone.tune_server(), None);
-        assert_eq!(gone.process_local_user_input(5, 0), Err(NetError::Gone));
+        assert_eq!(gone.process_local_user_input(5, None), Err(NetError::Gone));
         assert_eq!(gone.broadcast_message(&5), Err(NetError::Gone));
-        assert_eq!(gone.send_message_to(1, &5, true), Err(NetError::Gone));
+        assert_eq!(gone.send_message_to(Seat::Host, &5, true), Err(NetError::Gone));
         assert_eq!(gone.send_message_to_all(&5, true), Err(NetError::Gone));
         assert_eq!(gone.send_to_all_and_wait(5, 1, 1), Err(NetError::Gone));
         assert!(gone.downgrade().upgrade().is_none());
         assert_eq!(gone.pause_game(true), Err(NetError::Gone));
         assert_eq!(gone.start_threads(), Err(NetError::Gone));
-        assert_eq!(gone.register_slot(1), Err(NetError::Gone));
+        assert_eq!(gone.register_slot(Seat::Host), Err(NetError::Gone));
         assert_eq!(gone.log_response(&5), Err(NetError::Gone));
         assert_eq!(gone.sim_communications_tick(), Err(NetError::Gone));
         gone.free();
@@ -1272,17 +1286,17 @@ pub(crate) mod tests {
     fn server_calls_keep_their_order_arguments_and_answers() {
         let (h, log) = host();
         assert_eq!(ServerHost::msg_type(&h, &4), 5);
-        h.msg_set_slot(&mut 4, true, 3);
-        h.msg_set_slot(&mut 4, false, 0xfe);
-        h.msg_from_client(&mut 4, 2);
+        h.msg_set_sender(&mut 4, Some(Seat::Client(3)));
+        h.msg_set_receiver(&mut 4, Some(Seat::Host));
+        h.msg_from_client(&mut 4, Seat::Client(2));
         assert!(!h.msg_flag(&4, MsgFlag::CanSendWhilePaused));
         assert!(h.msg_flag(&4, MsgFlag::IsAvailableToSend));
-        assert_eq!(ServerHost::msg_slot(&h, &4), 6);
+        assert_eq!(ServerHost::msg_slot(&h, &4), Some(Seat::Client(6)));
         assert_eq!(h.msg_get(&4, 3), 403);
         assert!(h.msg_add_input(&mut 4, &9));
         assert!(!h.msg_add_input(&mut 4, &8));
         h.msg_set_s2aw_id(&mut 4, 77);
-        h.boot_player(2, true, false);
+        h.boot_player(Seat::Client(2), true, false);
         assert!(h.server_slot28());
         assert_eq!(h.test_physics_tick_hold(40), Some(20));
         assert_eq!(h.test_physics_tick_hold(1), None);
@@ -1290,21 +1304,21 @@ pub(crate) mod tests {
         assert!(!h.is_migrating());
         h.before_removing_players();
         h.handle_reconnect_wait_timed_out();
-        assert_eq!(h.player_send_to_slot(3), 13);
+        assert_eq!(h.player_send_to_slot(3), Some(Seat::Client(13)));
         assert!(h.filter_player_input(&6));
         h.refuse_player_input(&7);
         h.prepare_local_input(&mut 6);
         assert!(!h.is_player_present(9));
-        h.report_laggers(&[1, 4], true);
+        h.report_laggers(&[Seat::Client(1), Seat::Client(4)], true);
         ServerHost::process_system_message(&h, &5);
         use Call::*;
         assert_eq!(
             *log.0.lock().unwrap(),
             [
                 Type(4),
-                SetSlot(4, true, 3),
-                SetSlot(4, false, 0xfe),
-                FromClient(4, 2),
+                SetSender(4, Some(Seat::Client(3))),
+                SetReceiver(4, Some(Seat::Host)),
+                FromClient(4, Seat::Client(2)),
                 Flag(4, MsgFlag::CanSendWhilePaused),
                 Flag(4, MsgFlag::IsAvailableToSend),
                 Slot(4),
@@ -1312,7 +1326,7 @@ pub(crate) mod tests {
                 AddInput(4, 9),
                 AddInput(4, 8),
                 SetS2awId(4, 77),
-                Boot(2, true, false),
+                Boot(Seat::Client(2), true, false),
                 Slot28,
                 Hold(40),
                 Hold(1),
@@ -1325,7 +1339,7 @@ pub(crate) mod tests {
                 Refuse(7),
                 Prepare(6),
                 Present(9),
-                Laggers(vec![1, 4], true),
+                Laggers(vec![Seat::Client(1), Seat::Client(4)], true),
                 System(5),
             ]
         );
@@ -1339,7 +1353,7 @@ pub(crate) mod tests {
         let m = h.manager();
         assert_eq!(m.msg_type(&4), 5);
         assert!(m.msg_is_response(&4, &5));
-        assert_eq!(m.msg_slot(&4), 6);
+        assert_eq!(m.msg_slot(&4), Some(Seat::Client(6)));
         assert_eq!(m.msg_tick(&4), 400);
         assert_eq!(m.new_response(0x26, &4), 1004);
         m.process_system_message(&4);
