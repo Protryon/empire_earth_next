@@ -1,0 +1,16 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -224,10 +224,11 @@
+ -- Resist a sortie at the gun line. Avoid chasing a defender under
+ -- a tower. Keep the rest of the escort back for the next shot.
+ local function intercept(recs, target, sx, sy)
+-    if G.defended(G.defences_near(target.x, target.y, 24, 1), target.x, target.y) then return end
++    local defended = G.defended(G.defences_near(target.x, target.y, 24, 1), target.x, target.y)
++    if defended and not near(sx, sy, target.x, target.y, 2) then return end
+     local troops = {}
+     for _, u in ipairs(recs) do
+-        if not G.committed[u.id] and not weapon[u.type] and near(u.x, u.y, sx, sy, 9)
++        if not G.committed[u.id] and not weapon[u.type] and near(u.x, u.y, sx, sy, defended and 4 or 9)
+                 and ai.can_hurt(u.type, target.type) then
+             troops[#troops+1] = u
+         end

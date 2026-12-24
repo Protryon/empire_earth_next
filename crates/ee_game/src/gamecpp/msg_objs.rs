@@ -92,7 +92,7 @@ pub fn msg_select_units(
     let packets = selection_packets(&ids, owner, kind);
     if crate::fixture::boxsel::LASSO_ON.load(std::sync::atomic::Ordering::SeqCst) {
         let ids: Vec<i64> = packets.iter().flat_map(|(_, bytes)| select_ids(bytes)).map(i64::from).collect();
-        crate::fixture::boxsel::lasso(session, &ids, sim_world);
+        crate::fixture::boxsel::lasso(&ids);
     }
     // Editor actions re-pick from the rectangle and must run exactly once.
     let mut messages = packets.iter().map(|(mode, data)| {

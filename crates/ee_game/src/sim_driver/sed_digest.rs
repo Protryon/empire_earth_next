@@ -8,24 +8,28 @@
 use crate::gamecpp as gc;
 use ee_base::string_ids;
 
-use ee_sim::scenario::lists::ScenarioElementKind;
+use ee_sim::scenario::lists::{self, ScenarioElementKind};
 
 use super::digest::{hex, Hash};
-use super::sed_host::{self as x, h, ht, num, EeSimDriverSed as O};
+use super::sed_host::{self as x, num};
 use ee_render::cformat::format_g;
 use ee_sim::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields};
 use ee_sim::scenario::kinds::Join;
 use ee_sim::scenario::trigger_members::TriggerList;
 
+use crate::civilization::profile::Text;
 use crate::editor::editor_players::{options::GameOptions, SliderField};
-use crate::editor::editor_records::Fields;
+use crate::editor::editor_records::{Fields, RecordText};
 use crate::editor::editor_tsubs::TriggerSubScreen;
-use ee_sim::ids::{ScenarioElementId, ScenarioManagerId};
+use ee_sim::ids::{PlayerHandle, ScenarioElementId, ScenarioManagerId};
 use ee_sim::scenario::store::ScenarioStore;
 
-fn fields(owner: &'static crate::sim_world::WorldCell, raw: usize, sim_world: &ee_sim::World) -> Fields {
-    Fields::read(owner, ScenarioElementId::from_raw(raw as u64).expect("live element id"), sim_world)
-        .expect("live element")
+fn fields(
+    owner: &'static crate::sim_world::WorldCell,
+    element: ScenarioElementId,
+    sim_world: &ee_sim::World,
+) -> Fields {
+    Fields::read(owner, element, sim_world).expect("live element")
 }
 
 /// The save's chunks that differ by run though the editor writes none of them: the checksum (1, over the players),
@@ -154,23 +158,9 @@ pub fn digest(owner: &crate::sim_world::WorldCell, label: &str, out: &mut Vec<St
 // ------------------------------------------------------------------------------------------------ the scenario lists
 
 /// The scenario manager's list in `kind` (triggers, conditions, effects, pending effects, objects, areas): its
-/// elements as packed [`ee_sim::ids::ScenarioElementId`] handles.
-pub fn sm_list(
-    _owner: &'static crate::sim_world::WorldCell,
-    list: ScenarioElementKind,
-    sim_world: &ee_sim::World,
-) -> Vec<usize> {
-    let Some(id) = sim_world.world_record.scenario_manager else { return Vec::new() };
-    (|world: &ee_sim::World| {
-        let Some(manager) = world.scenario().manager(id) else { return Vec::new() };
-        manager.lists.list(list).iter().map(|id| id.to_raw() as usize).collect()
-    })(sim_world)
-}
-
-fn effect_objects(owner: &'static crate::sim_world::WorldCell, e: usize, sim_world: &mut ee_sim::World) -> Vec<u32> {
-    (0..h(owner, O::EffectObjectCount, e, &[], sim_world))
-        .map(|k| h(owner, O::EffectObjectAt, e, &[k], sim_world) as u32)
-        .collect()
+/// elements.
+fn sm_list(list: ScenarioElementKind, sim_world: &ee_sim::World) -> &[ScenarioElementId] {
+    x::manager(sim_world).map_or(&[], |manager| manager.lists.list(list))
 }
 
 /// Script setup has no UI callbacks. Resolve the typed lists once, then
@@ -425,7 +415,6 @@ pub fn scenario_list_state(
     out: &mut Vec<String>,
     sim_world: &mut ee_sim::World,
 ) {
-    let m = x::sm(sim_world);
     ({
         let world = &*sim_world;
         let lists = ee_sim::scenario::store::ScenarioLists::current(world);
@@ -481,17 +470,24 @@ pub fn scenario_list_state(
         }
     }
     let mut s = "  find".to_string();
-    for id in 0..8i64 {
-        let c = h(owner, O::SmFindCondition, m, &[id], sim_world) as usize;
-        let e = h(owner, O::SmFindEffect, m, &[id], sim_world) as usize;
-        let o = h(owner, O::SmFindObject, m, &[id], sim_world) as usize;
-        let name = |p: usize, op: O| if p != 0 { ht(owner, op, p, 0, sim_world) } else { "-".to_string() };
+    for id in 0..8 {
+        use ScenarioElementKind::{Conditions, Effects, Objects};
+        let (condition, effect, object, index) = x::edit_lists(
+            |l| {
+                let object = lists::find(l, Objects, id);
+                let index = object.map_or(-2, |object| lists::index_of(l, Objects, Some(object)));
+                (lists::find(l, Conditions, id), lists::find(l, Effects, id), object, index)
+            },
+            sim_world,
+        );
+        let name = |element: Option<ScenarioElementId>, text| {
+            element.map_or_else(|| "-".to_string(), |element| x::text(owner, text, element, sim_world))
+        };
         s += &format!(
-            " {id}:{}/{}/{}/{}",
-            name(c, O::ConditionName),
-            name(e, O::EffectName),
-            name(o, O::ObjectName),
-            if o != 0 { h(owner, O::SmObjectIndex, m, &[o as i64], sim_world) as i32 } else { -2 }
+            " {id}:{}/{}/{}/{index}",
+            name(condition, RecordText::ConditionName),
+            name(effect, RecordText::EffectName),
+            name(object, RecordText::ObjectName),
         );
     }
     out.push(s);
@@ -499,31 +495,35 @@ pub fn scenario_list_state(
 
 /// Every effect's and condition's name and texts, every player's name.
 pub fn text_elements(owner: &'static crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &ee_sim::World) {
-    for e in sm_list(owner, ScenarioElementKind::Effects, sim_world) {
+    for &e in sm_list(ScenarioElementKind::Effects, sim_world) {
         out.push(format!(
             "  effect {} {} |{}|{}|{}|",
             num(fields(owner, e, sim_world).effect().unwrap().id),
-            ht(owner, O::EffectName, e, 0, sim_world),
-            ht(owner, O::EffectDescription, e, 0, sim_world),
-            ht(owner, O::EffectMessage, e, 0, sim_world),
-            ht(owner, O::EffectNewName, e, 0, sim_world)
+            x::text(owner, RecordText::EffectName, e, sim_world),
+            x::text(owner, RecordText::EffectDescription, e, sim_world),
+            x::text(owner, RecordText::EffectMessage, e, sim_world),
+            x::text(owner, RecordText::EffectNewName, e, sim_world)
         ));
     }
-    for c in sm_list(owner, ScenarioElementKind::Conditions, sim_world) {
+    for &c in sm_list(ScenarioElementKind::Conditions, sim_world) {
         out.push(format!(
             "  condition {} {} |{}|",
             num(fields(owner, c, sim_world).condition().unwrap().id),
-            ht(owner, O::ConditionName, c, 0, sim_world),
-            ht(owner, O::ConditionChatText, c, 0, sim_world)
+            x::text(owner, RecordText::ConditionName, c, sim_world),
+            x::text(owner, RecordText::ConditionChat, c, sim_world)
         ));
     }
     let mut s = "  players".to_string();
     for p in 0..gc::map::num_players(sim_world) {
         let player = crate::tech_tree::objects::published_player(p, sim_world);
-        let name = player.map_or_else(|| "-".into(), |player| ht(owner, O::PlayerName, player.raw(), 0, sim_world));
+        let name = player.map_or_else(|| "-".into(), |player| player_text(Text::Name, player, sim_world));
         s += &format!(" |{name}");
     }
     out.push(s);
+}
+
+fn player_text(text: Text, player: PlayerHandle, sim_world: &ee_sim::World) -> String {
+    String::from_utf8_lossy(&text.read(Some(player), sim_world)).into_owned()
 }
 
 /// The import files of `sm import` (each ends with a new line: a last line without one leaves the original's text
@@ -561,7 +561,6 @@ pub fn scenario_text_step(
     out: &mut Vec<String>,
     sim_world: &mut ee_sim::World,
 ) {
-    let m = x::sm(sim_world);
     let op = w[1].as_str();
     if op == "text" {
         Setup::Text.run(sim_world);
@@ -591,7 +590,10 @@ pub fn scenario_text_step(
         spec.0.write_stream(ee_base::ustring::until_nul(&text_file_content(index as u64)));
         let _ = spec.0.close();
     }
-    h(owner, O::SmClearImportErrors, m, &[], sim_world);
+    let manager = sim_world.world_record.scenario_manager.expect("live manager id");
+    if let Some(manager) = sim_world.scenario_mut().manager_mut(manager) {
+        manager.data.import_errors.clear();
+    }
     let mut result = -1;
     if spec.0.as_file_mut().fopen(c"r").is_ok() {
         let kind = super::options::c_atol(&w[3]) as u32;
@@ -601,8 +603,8 @@ pub fn scenario_text_step(
     }
     let _ = spec.0.close();
     out.push(format!("  import {} {} {} result {result}", w[2], w[3], w[4]));
-    for k in 0..h(owner, O::SmImportErrorCount, m, &[], sim_world) {
-        out.push(format!("  error {}", ht(owner, O::SmImportError, m, k, sim_world)));
+    for error in x::manager(sim_world).iter().flat_map(|manager| &manager.data.import_errors.items) {
+        out.push(format!("  error {}", String::from_utf8_lossy(&error.bytes_vec())));
     }
     text_elements(owner, out, sim_world);
 }
@@ -616,7 +618,6 @@ pub fn scenario_list_step(
     out: &mut Vec<String>,
     sim_world: &mut ee_sim::World,
 ) {
-    let m = x::sm(sim_world);
     let op = w.get(1).map_or("", |s| s.as_str());
     let k = if w.len() > 2 { super::options::c_atol(&w[2]) } else { 0 };
     let i = if w.len() > 3 { super::options::c_atol(&w[3]) as u32 } else { 0 };
@@ -633,22 +634,19 @@ pub fn scenario_list_step(
         return;
     }
     out.push(format!("  {op} {k} {i}"));
+    let list = ScenarioElementKind::from_slot(k as u32);
     match op {
         "new" => {
-            h(owner, O::SmNewEntry, m, &[k as i64], sim_world);
+            x::edit_lists(|l| lists::new(l, list), sim_world);
         }
-        "sort" => {
-            h(owner, O::SmSortList, m, &[k as i64], sim_world);
+        "sort" => x::edit_lists(|l| lists::sort(l, list), sim_world),
+        "up" | "down" => x::edit_lists(|l| lists::move_entry(l, list, i, op == "up"), sim_world),
+        "delete" => {
+            let deleted = x::edit_lists(|l| lists::delete(l, list, i), sim_world);
+            out.push(format!("  deleted {}", u8::from(deleted)));
         }
-        "up" | "down" => {
-            h(owner, O::SmMoveEntry, m, &[k as i64, i as i64, (op == "up") as i64], sim_world);
-        }
-        "delete" => out.push(format!(
-            "  deleted {}",
-            if h(owner, O::SmDeleteEntry, m, &[k as i64, i as i64], sim_world) != 0 { "1" } else { "0" }
-        )),
         "dup" => {
-            h(owner, O::SmDuplicateEntry, m, &[k as i64, i as i64], sim_world);
+            x::edit_lists(|l| lists::duplicate(l, list, i), sim_world);
         }
         _ => {}
     }
@@ -672,24 +670,18 @@ pub fn area_digest(owner: &'static crate::sim_world::WorldCell, out: &mut Vec<St
         u8::from(brush.shown),
         rect_text(brush.rect)
     ));
-    for (i, &a) in sm_list(owner, ScenarioElementKind::Areas, sim_world).iter().enumerate() {
-        let area_rect = ScenarioElementId::from_raw(a as u64)
-            .and_then(|id| Fields::read(owner, id, sim_world)?.area())
-            .map(|area| {
-                let r = area.rect;
-                [r.left, r.top, r.right, r.bottom]
-            })
-            .unwrap_or_default();
+    for (i, &a) in sm_list(ScenarioElementKind::Areas, sim_world).iter().enumerate() {
+        let area = fields(owner, a, sim_world).area().expect("an area");
         out.push(format!(
             "  area {i} mode={} rect={} {} anchor={} {},{} '{}' '{}'",
-            h(owner, O::AreaSelectMode, a, &[], sim_world) as u32,
-            h(owner, O::AreaHasRectangle, a, &[], sim_world),
-            rect_text(area_rect),
-            h(owner, O::AreaHasAnchor, a, &[], sim_world),
-            h(owner, O::AreaAnchorX, a, &[], sim_world) as i32,
-            h(owner, O::AreaAnchorY, a, &[], sim_world) as i32,
-            ht(owner, O::AreaName, a, 0, sim_world),
-            ht(owner, O::AreaText, a, 0, sim_world)
+            area.select_mode as u32,
+            area.has_rectangle as i64,
+            rect_text([area.rect.left, area.rect.top, area.rect.right, area.rect.bottom]),
+            area.has_anchor as i64,
+            area.anchor.x as i32,
+            area.anchor.y as i32,
+            x::text(owner, RecordText::AreaName, a, sim_world),
+            x::text(owner, RecordText::AreaText, a, sim_world)
         ));
     }
 }
@@ -1529,27 +1521,22 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
 
 /// The players as the player tab writes them: names, colours, civilizations, epochs, resource caps, shared line of
 /// sight, game options, the computer players' settings, stances; the world's game options.
-pub fn players_digest(
-    owner: &'static crate::sim_world::WorldCell,
-    out: &mut Vec<String>,
-    sim_world: &mut ee_sim::World,
-) {
+pub fn players_digest(out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
     let n = sim_world.rts_record.num_players;
     for p in 0..n {
         let Some(player) = crate::tech_tree::objects::published_player(p as i64, sim_world) else {
             out.push(format!("  player {p} none"));
             continue;
         };
-        let q = player.raw();
+        let saved = gc::records::player_saved(player, sim_world);
         let (cur_epoch, start_epoch, end_epoch) = crate::tech_tree::objects::with_tree(
             crate::tech_tree::objects::player_tree(player, sim_world),
             |t| (t.current_epoch, t.start_epoch, t.end_epoch),
             sim_world,
         );
-        let caps: Vec<String> =
-            (2..7).map(|i| (h(owner, O::PlayerResourceCap, q, &[i], sim_world) as i32).to_string()).collect();
+        let caps: Vec<String> = saved.resource_caps[2..7].iter().map(|&cap| (cap as i32).to_string()).collect();
         let enemies: String =
-            (0..n).map(|j| (h(owner, O::PlayerEnemy, q, &[j as i64], sim_world) as i32).to_string()).collect();
+            (0..n as usize).map(|j| (saved.enemies.get(j).map_or(0, |&enemy| enemy as i32)).to_string()).collect();
         let (upgrades, points, shared_los) = ({
             let world = &*sim_world;
             ee_sim::units::player::with_player_in(world, player, |player| {
@@ -1560,9 +1547,9 @@ pub fn players_digest(
         .unwrap_or_default();
         let mut line = format!(
             "  player {p} '{}' colour={} civ='{}' epochs={},{},{} caps={} los={} upgrades={} points={} enemies={enemies}",
-            ht(owner,O::PlayerName, q, 0, sim_world),
+            player_text(Text::Name, player, sim_world),
             colour(gc::pcolor(player, sim_world)),
-            ht(owner,O::PlayerCivilizationFile, q, 0, sim_world),
+            player_text(Text::File, player, sim_world),
             cur_epoch,
             start_epoch,
             end_epoch,
@@ -1572,11 +1559,9 @@ pub fn players_digest(
             format_g(points as f64)
         );
         if p > 0 {
-            line += &format!(
-                " options={},{}",
-                h(owner, O::OptionsPlayerColor, 0, &[p as i64 - 1], sim_world) as u32,
-                h(owner, O::OptionsPlayerB36, 0, &[p as i64 - 1], sim_world)
-            );
+            let options = sim_world.game_options.players.get(p as usize - 1);
+            let (colour, b36) = options.map_or((0, false), |seat| (seat.fields.color, seat.fields.b36));
+            line += &format!(" options={colour},{}", u8::from(b36));
         }
         let c = crate::gamecpp::records::with_player(player, |p| p.objects.computer_player, sim_world);
         if c.is_some() {
@@ -1793,17 +1778,14 @@ pub fn form_state(out: &mut Vec<String>, sim_world: &ee_sim::World) {
 /// described; a NOT and an OR; a wrapper past the conditions and one past the effects; a looping trigger's effect
 /// naming the class; an effect of no type; an object in an effect's list, one a parent, an area an object's and one
 /// an effect's), then the save's result and ScenarioTriggers.txt's lines.
-pub fn trigger_report(
-    owner: &'static crate::sim_world::WorldCell,
-    setup: bool,
-    out: &mut Vec<String>,
-    sim_world: &mut ee_sim::World,
-) {
+pub fn trigger_report(setup: bool, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
     if setup {
         Setup::Report.run(sim_world);
     }
     out.push(format!("  result {}", x::save_triggers(sim_world)));
-    let game_path = ht(owner, O::StartupPath, 0, 0, sim_world) + "ScenarioTriggers.txt";
+    let startup =
+        [ee_base::ustring::startup_path(false).bytes(), ee_base::ustring::startup_path(true).bytes()].concat();
+    let game_path = String::from_utf8_lossy(&startup).into_owned() + "ScenarioTriggers.txt";
     let native_path = ee_base::plat_core::path::native_path(game_path.as_bytes())
         .unwrap_or_else(|_| std::path::PathBuf::from(&game_path));
     let Ok(bytes) = std::fs::read(&native_path) else {
@@ -1877,16 +1859,16 @@ pub fn object_digest(
     sim_world: &mut ee_sim::World,
 ) {
     let (selection, has) = x::sub_selection(TriggerSubScreen::Objects);
-    let o = h(owner, O::SmGetObject, x::sm(sim_world), &[selection as i64 + 1], sim_world) as usize;
+    let object = sm_list(ScenarioElementKind::Objects, sim_world).get(selection.wrapping_add(1) as u32 as usize);
     out.push(format!("  object selection={selection} has={}", has as i32));
-    if o == 0 {
+    let Some(&o) = object else {
         out.push("  object none".into());
         return;
-    }
-    let units: Vec<String> = (0..h(owner, O::ObjectUnitCount, o, &[], sim_world))
-        .map(|i| (h(owner, O::ObjectUnitAt, o, &[i], sim_world) as u32).to_string())
-        .collect();
-    let name = ht(owner, O::ObjectName, o, 0, sim_world);
+    };
+    let row = sim_world.scenario().element(o).and_then(|row| row.as_object());
+    let units: Vec<String> =
+        row.iter().flat_map(|object| &object.units.items).map(|&unit| (unit as u32).to_string()).collect();
+    let name = x::text(owner, RecordText::ObjectName, o, sim_world);
     {
         let f = fields(owner, o, sim_world).object().unwrap();
         out.push(format!(
@@ -2023,14 +2005,15 @@ fn effect_numbers(f: &EeScenarioEffectFields) -> String {
 
 /// Every condition: its numbers (EeScenarioConditionFields' words, then its six flags) and texts.
 pub fn condition_state(owner: &'static crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &ee_sim::World) {
-    for (i, &c) in sm_list(owner, ScenarioElementKind::Conditions, sim_world).iter().enumerate() {
+    for (i, &c) in sm_list(ScenarioElementKind::Conditions, sim_world).iter().enumerate() {
         let f = fields(owner, c, sim_world).condition().unwrap();
-        let mut s = format!("  condition {} '{}' n", num(i as u32), ht(owner, O::ConditionName, c, 0, sim_world));
+        let mut s =
+            format!("  condition {} '{}' n", num(i as u32), x::text(owner, RecordText::ConditionName, c, sim_world));
         s += &condition_numbers(&f);
         s += &format!(
             " text '{}' chat '{}'",
-            ht(owner, O::ConditionText, c, 0, sim_world),
-            ht(owner, O::ConditionChatText, c, 0, sim_world)
+            x::text(owner, RecordText::ConditionText, c, sim_world),
+            x::text(owner, RecordText::ConditionChat, c, sim_world)
         );
         out.push(s);
     }
@@ -2038,20 +2021,21 @@ pub fn condition_state(owner: &'static crate::sim_world::WorldCell, out: &mut Ve
 
 /// Every effect: its numbers (EeScenarioEffectFields' words), texts and objects.
 pub fn effect_state(owner: &'static crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
-    for (i, &e) in sm_list(owner, ScenarioElementKind::Effects, sim_world).iter().enumerate() {
+    for (i, &e) in sm_list(ScenarioElementKind::Effects, sim_world).iter().enumerate() {
         let f = fields(owner, e, sim_world).effect().unwrap();
-        let mut s = format!("  effect {} '{}' n", num(i as u32), ht(owner, O::EffectName, e, 0, sim_world));
+        let mut s = format!("  effect {} '{}' n", num(i as u32), x::text(owner, RecordText::EffectName, e, sim_world));
         s += &effect_numbers(&f);
         s += &format!(
             " new '{}' msg '{}' file '{}' desc '{}' text '{}' objects",
-            ht(owner, O::EffectNewName, e, 0, sim_world),
-            ht(owner, O::EffectMessage, e, 0, sim_world),
-            ht(owner, O::EffectFileName, e, 0, sim_world),
-            ht(owner, O::EffectDescription, e, 0, sim_world),
-            ht(owner, O::EffectText, e, 0, sim_world)
+            x::text(owner, RecordText::EffectNewName, e, sim_world),
+            x::text(owner, RecordText::EffectMessage, e, sim_world),
+            x::text(owner, RecordText::EffectFile, e, sim_world),
+            x::text(owner, RecordText::EffectDescription, e, sim_world),
+            x::text(owner, RecordText::EffectText, e, sim_world)
         );
-        for o in effect_objects(owner, e, sim_world) {
-            s += &format!(" {}", num(o));
+        let row = sim_world.scenario().element(e).and_then(|row| row.as_effect());
+        for &object in row.iter().flat_map(|effect| &effect.objects.items) {
+            s += &format!(" {}", num(object));
         }
         out.push(s);
     }

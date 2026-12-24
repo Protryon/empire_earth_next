@@ -1,4 +1,4 @@
-"""Branch a verified Classic checkpoint with private group and raid orders."""
+"""Branch a verified Classic checkpoint with private siege, group or raid orders."""
 import argparse
 from collections import Counter
 import csv
@@ -90,11 +90,17 @@ def copy_scripts(src, out, groups, engine, digest, raid_patch=None, siege_patch=
     target = out / engine / "trial_groups.lua"
     record = json.loads((out / "sources.json").read_text())
     name = target.relative_to(out).as_posix()
-    if not target.is_file() or digest(target) != record["hashes"][name]:
+    # A siege-only trial can use the engine's unchanged shared groups
+    # module. Only a paired private module can be replaced.
+    private = name in record["hashes"]
+    if private != target.exists() or (private and (not target.is_file() or digest(target) != record["hashes"][name])):
         raise ValueError("missing or stale private group module")
     if groups:
+        if not private:
+            raise ValueError("cannot replace shared groups")
         target.write_bytes(groups.read_bytes().replace(b"\r\n", b"\n"))
         record["hashes"][name] = digest(target)
+
     def apply_patches(module, changes):
         path = target.with_name(module + ".lua")
         rel = path.relative_to(out).as_posix()
@@ -120,7 +126,7 @@ def copy_scripts(src, out, groups, engine, digest, raid_patch=None, siege_patch=
         apply_patches("siege", siege_patch)
     if groups or raid_patch or siege_patch:
         (out / "sources.json").write_text(json.dumps(record, indent=2)+"\n")
-    return digest(target)
+    return digest(target) if private else None
 
 
 def comparison_cutoff(seconds, saved_ms, original_ms):

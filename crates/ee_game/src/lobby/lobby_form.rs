@@ -181,7 +181,7 @@ pub(crate) fn le_rule(rule: LobbyRule) -> u32 {
     match rule {
         LobbyRule::UnitLimits => crate::mods::unit_limits().len() as u32,
         LobbyRule::UnitLimit(i) => crate::mods::unit_limits().get(i as usize).copied().unwrap_or(0),
-        LobbyRule::WondersMaximum => crate::gamecpp::options::rule_long(&rules.wonders_maximum) as u32,
+        LobbyRule::WondersMaximum => crate::gamecpp::options::rule_long(&rules.wonders_maximum),
         LobbyRule::MapSizes => rules.map_sizes.len() as u32,
         LobbyRule::MapSizeName(i) => rules.map_sizes.get(i as usize).map_or(0, |r| r.name_id as u32),
         LobbyRule::Difficulties => rules.difficulties.len() as u32,

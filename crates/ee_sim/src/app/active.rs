@@ -149,6 +149,23 @@ impl ActiveLists {
 /// Rebuild the stepping order after the old queues have released their references.
 /// Walking the placement chain and retaining units never dispatches callbacks.
 fn start_placed(world: &mut crate::World) {
+    start_where(world, |_, _| true);
+}
+
+/// A game steps each living unit on its map, or has queued it. Start those that a saved game has in no list, and say
+/// how many. Such saves were made in tests of the scenario editor in which nothing moved: the editor's last load took
+/// effect at the test's first tick and put its own, older lists back.
+pub(crate) fn start_forgotten(world: &mut crate::World) -> usize {
+    start_where(world, |world, unit| {
+        let (lists, id) = (&world.active_lists, unit.rts.unit_id);
+        unit.unit.hit_points > 0
+            && !lists.active.contains(&id)
+            && !lists.activate.contains(&id)
+            && !lists.deactivate.contains(&id)
+    })
+}
+
+fn start_where(world: &mut crate::World, wanted: impl Fn(&crate::World, &crate::world::Unit) -> bool) -> usize {
     fn candidate(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::ids::UnitId, u32)> {
         let key = unit.unit.complex_unit?;
         let cx = world.units().get(key)?;
@@ -161,16 +178,19 @@ fn start_placed(world: &mut crate::World) {
         }
         Some((key, cx.rts.unit_id))
     }
+    let mut started = 0;
     let mut next = world.units().chain_first;
     while let Some(unit) = next.and_then(|key| world.units().get(key)) {
         next = unit.tile_node.and_then(|link| world.units().id_of_handle(link.next));
-        if let Some((key, id)) = candidate(world, unit) {
+        if let Some((key, id)) = candidate(world, unit).filter(|_| wanted(world, unit)) {
             world.active_lists.start(&mut world.update_order, id);
             // The stepped list and active set each hold a reference.
             world.units_mut().add_holder(key);
             world.units_mut().add_holder(key);
+            started += 1;
         }
     }
+    started
 }
 
 /// Active lists borrow a World or an isolated pair of lists for tests.
