@@ -43,7 +43,10 @@ Per thread, all **keep**: `time/mod.rs` `PINNED`, the time pinned by EE-SIM's sc
 
 A thread's messages (`ts/thread.rs`) had three locks: one for the messages, one for their ids, and a reentrant one (a mutex
 and a condition variable) around the ids, which the window pump let go for each event. Nothing else ever took that one. Now
-one mutex holds both queues, nothing is taken inside it, and it is not held while an event is handled.
+one mutex holds both queues, nothing is taken inside it, and it is not held while an event is handled. The thread's
+native handle had a mutex too, for a priority that another thread gives it. Each such call came right after the start, so
+a thread now gives itself its priority as its first act (`ts::set_priority`), and the mutex, an atomic and the handle are
+gone. That is also the only way macOS knows.
 
 The reentrant mutex of `ts/sync.rs` had one user left, the section around the placement ghosts
 (`WorldCell::ghost_section`). The ghosts belong to the World, and everyone who took the section had the World borrowed for
@@ -57,8 +60,10 @@ a change of speed do too, from the thread that holds the World.
 
 The read/write lock of `ts/sync.rs` had one user left, the lock of the lobby's options (below). Both are gone.
 
-Kept: `ts/sync.rs`'s event, which is the primitive itself; `plat_core/time.rs` `SystemTimer`, because the timer's thread
-and its owner share whether it still runs.
+`plat_core/time.rs` `SystemTimer` shared a mutex and a condition variable with its thread, for whether it still runs. The
+thread waits on a channel instead, which nobody sends to: it ends when the timer goes.
+
+Kept: `ts/sync.rs`'s event, which is the primitive itself.
 `plat_ui/font.rs` `extra` caches the glyphs past the prepared ones, a leaf. `fs/path_obj.rs` `SharedPath` is an `Arc` of a
 path that never changes, no lock.
 
