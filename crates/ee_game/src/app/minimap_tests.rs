@@ -141,6 +141,31 @@ fn hud_expands_column_order_cells_into_row_order_image_pixels() {
     assert_eq!(pixel(8, 10), [0, 0, 0, 255]);
 }
 
+/// Every cell colour over every terrain colour, on a full map and a small one, against the plain formula.
+#[test]
+fn the_hud_image_is_each_cell_blended_over_its_terrain() {
+    for min_side in [0, 40, 64] {
+        let mut map = Pixels { min_side, ..Pixels::default() };
+        for (i, pixel) in Arc::make_mut(&mut map.terrain).iter_mut().enumerate() {
+            *pixel = (i * 40503) as u16;
+        }
+        for (i, cell) in Arc::make_mut(&mut map.cells).iter_mut().enumerate() {
+            *cell = (i * 27) as u16 ^ ((i as u16) << 12);
+        }
+        let side = if min_side == 40 { 40.0 } else { 64.0 };
+        let cell_of = |at: usize| ((at as f32 + 0.5) / 128.0 * side) as usize;
+        for (i, pixel) in map.composite_rgba().chunks(4).enumerate() {
+            let (x, y) = (i % 128, i / 128);
+            let (cell, terrain) = (u32::from(map.cells[cell_of(x) * 64 + cell_of(y)]), u32::from(map.terrain[i]));
+            let alpha = (cell >> 12) * 17;
+            let blend = |over: u32, below: u32| (((over & 15) * 17 * alpha + below * (255 - alpha) + 127) / 255) as u8;
+            let below = [(terrain >> 11) * 255 / 31, ((terrain >> 5) & 63) * 255 / 63, (terrain & 31) * 255 / 31];
+            let expected = [blend(cell >> 8, below[0]), blend(cell >> 4, below[1]), blend(cell, below[2]), 255];
+            assert_eq!(pixel, expected, "({x}, {y}) of a map of side {min_side}");
+        }
+    }
+}
+
 #[test]
 fn terrain_updates_are_bounded_and_preserve_untouched_pixels() {
     let mut f = Fixture::new();

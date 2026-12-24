@@ -138,41 +138,48 @@ impl Default for EeAppMiniMap {
 }
 
 impl Pixels {
-    /// Composite terrain and unit/fog cells into the RGBA image the HUD shows.
+    /// Composite terrain and unit/fog cells into the RGBA image the HUD shows. The map changes at nearly every tick, so
+    /// this works a row at a time, channel by channel, in numbers of 16 bits (255 * 255 + 127 fits).
     pub fn composite_rgba(&self) -> Vec<u8> {
-        let terrain = &*self.terrain;
+        const WIDTH: usize = 128;
         let cell_extent = if self.min_side > 0 && self.min_side < SIDE { self.min_side as f32 } else { SIDE as f32 };
-        let mut out = vec![0u8; 128 * 128 * 4];
-        for y in 0..128usize {
-            let cy = (((y as f32 + 0.5) * (1.0 / 128.0)) * cell_extent).floor().clamp(0.0, (SIDE - 1) as f32) as usize;
-            for x in 0..128usize {
-                let cx =
-                    (((x as f32 + 0.5) * (1.0 / 128.0)) * cell_extent).floor().clamp(0.0, (SIDE - 1) as f32) as usize;
-                let t565 = terrain[y * 128 + x];
-                let tr = ((t565 >> 11) & 0x1f) as u32 * 255 / 31;
-                let tg = ((t565 >> 5) & 0x3f) as u32 * 255 / 63;
-                let tb = (t565 & 0x1f) as u32 * 255 / 31;
-
-                let cell = self.cells[cx * SIDE as usize + cy];
-                let ca = ((cell >> 12) & 0xf) as u32 * 17;
-                let cr = ((cell >> 8) & 0xf) as u32 * 17;
-                let cg = ((cell >> 4) & 0xf) as u32 * 17;
-                let cb = (cell & 0xf) as u32 * 17;
-
-                let inv = 255 - ca;
-                let r = ((cr * ca + tr * inv + 127) / 255) as u8;
-                let g = ((cg * ca + tg * inv + 127) / 255) as u8;
-                let b = ((cb * ca + tb * inv + 127) / 255) as u8;
-
-                let dst = (y * 128 + x) * 4;
-                out[dst] = r;
-                out[dst + 1] = g;
-                out[dst + 2] = b;
-                out[dst + 3] = 255;
+        let cell_at: [usize; WIDTH] = std::array::from_fn(|x| {
+            (((x as f32 + 0.5) * (1.0 / 128.0)) * cell_extent).floor().clamp(0.0, (SIDE - 1) as f32) as usize
+        });
+        let mut out = vec![255u8; WIDTH * WIDTH * 4];
+        // the row's cells: each channel times the alpha (and the rounding), and what they leave of the terrain
+        let (mut over, mut left) = ([[0u16; WIDTH]; 3], [0u16; WIDTH]);
+        let mut row_of_cells = None;
+        let rows = self.terrain.as_chunks::<WIDTH>().0;
+        for (y, (out, terrain)) in out.chunks_exact_mut(WIDTH * 4).zip(rows).enumerate() {
+            let cy = cell_at[y];
+            if row_of_cells.replace(cy) != Some(cy) {
+                let cells = cell_at.map(|cx| self.cells[cx * SIDE as usize + cy]);
+                over = [8, 4, 0].map(|shift| cells.map(|c| ((c >> shift) & 0xf) * 17 * ((c >> 12) * 17) + 127));
+                left = cells.map(|c| 255 - (c >> 12) * 17);
+            }
+            let red = blend_channel::<11, 0x1f>(&over[0], &left, terrain);
+            let green = blend_channel::<5, 0x3f>(&over[1], &left, terrain);
+            let blue = blend_channel::<0, 0x1f>(&over[2], &left, terrain);
+            for (((out, red), green), blue) in out.as_chunks_mut().0.iter_mut().zip(red).zip(green).zip(blue) {
+                *out = (0xff00_0000 | blue << 16 | green << 8 | red).to_le_bytes();
             }
         }
         out
     }
+}
+
+/// One channel of a row of [`Pixels::composite_rgba`]: the cells (`over`) and what they leave (`left`) of the terrain's
+/// channel, whose bits are `TOP` above `SHIFT`.
+fn blend_channel<const SHIFT: u16, const TOP: u16>(
+    over: &[u16; 128],
+    left: &[u16; 128],
+    terrain: &[u16; 128],
+) -> [u32; 128] {
+    std::array::from_fn(|x| {
+        let below = ((terrain[x] >> SHIFT) & TOP) * 255 / TOP;
+        u32::from((over[x] + below * left[x]) / 255)
+    })
 }
 
 /// `GETransformation::Apply(GE2DPoint)`.
