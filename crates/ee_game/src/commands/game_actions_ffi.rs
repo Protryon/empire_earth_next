@@ -225,8 +225,8 @@ impl OrderHost for CommandContext<'_> {
         selected_group(world).is_some_and(|group| group_obj::contains(world, group, unit))
     }
     fn group_enters_forest(&mut self, world: &World) -> bool {
-        const FOREST: usize = 4;
-        selected_group(world).is_some_and(|group| group_obj::flags(world, group)[FOREST] != 0)
+        selected_group(world)
+            .is_some_and(|group| group_obj::flags(world, group)[ee_sim::units::gather_spot::TILE_FOREST] != 0)
     }
     fn group_center(&mut self, world: &World) -> [f32; 2] {
         let mut bounds = [0.0; 4];
@@ -285,10 +285,7 @@ impl OrderHost for CommandContext<'_> {
         complex_view(unit, world).is_some_and(|unit| unit.complex_fields().mIsDisabled)
     }
     fn is_protected(&mut self, unit: UnitHandle, world: &World) -> bool {
-        complex_view(unit, world).is_some_and(|unit| {
-            let fields = unit.complex_fields();
-            fields.mIsDisabled && matches!(fields.mDisabledReason, 0x1a | 0x1c)
-        })
+        complex_view(unit, world).is_some_and(|unit| unit.complex_fields().is_in_a_spell())
     }
     fn is_built(&mut self, unit: UnitHandle, world: &World) -> bool {
         complex_view(unit, world).is_some_and(|unit| unit.is_built())

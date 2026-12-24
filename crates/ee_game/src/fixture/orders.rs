@@ -75,7 +75,7 @@ const EE_FIXTURE_FAMILY_ANIMAL: u64 = 0x11;
 const EE_FIXTURE_TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
 const EE_FIXTURE_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 const EE_FIXTURE_TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
-const EE_FIXTURE_OFF_MAP: i64 = -10000;
+const EE_FIXTURE_OFF_MAP: i64 = ee_sim::app::minimap::OFF_MAP as i64;
 
 /// A unit's state before the message, as the rule reads it.
 #[derive(Clone, Debug, Default)]

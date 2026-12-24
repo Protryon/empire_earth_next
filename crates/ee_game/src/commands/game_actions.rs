@@ -15,6 +15,7 @@ use ee_base::string_ids::{
     IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, IDS_GAME_NAME_IS_INVALID, IDS_PLAYER_NAME_IS_INVALID,
 };
 use ee_net::msgid::NESlot;
+use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
 use ee_sim::ids::{ClassId, PlayerHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
@@ -117,7 +118,6 @@ pub struct GaState {
     pub mWriteToFile: bool,
 }
 
-/// Only the plain state is snapshotted across callbacks. Strings and polling state stay with their owning action.
 /// How a game over the network begins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Join {
@@ -127,6 +127,7 @@ pub enum Join {
     Address,
 }
 
+/// Only the plain state is snapshotted across callbacks. Strings and polling state stay with their owning action.
 #[derive(Debug)]
 pub struct EeScreensGaFields {
     state: GaState,
@@ -1179,7 +1180,8 @@ impl<H: ViewHost> Ga<'_, H> {
     /// `EEAPlayerEvent::Virtual4`: the camera to the next player event's source tile.
     fn player_event(&mut self, world: &mut World) {
         let Some([x, y]) = self.h.next_event(world) else { return };
-        if x == NO_TILE || y == NO_TILE {
+        // the event of a unit off the map has no place
+        if x == OFF_MAP || y == OFF_MAP {
             return;
         }
         let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -1501,8 +1503,6 @@ impl<H: SessionHost> Ga<'_, H> {
                 } else {
                     self.h.show_string(IDS_GAME_NAME_IS_INVALID, true);
                 }
-            } else {
-                self.h.show_string(IDS_GAME_NAME_IS_INVALID, true);
             }
         }
         if !self.h.has_session() {
