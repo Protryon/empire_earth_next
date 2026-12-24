@@ -28,6 +28,8 @@ impl GpuConfig {
             Some("vulkan") => Backends::VULKAN,
             Some("gl") => Backends::GL,
             Some("metal") => Backends::METAL,
+            // draws nothing: a frame's work on the processor alone (tools/frame_bench.py)
+            Some("noop") => Backends::NOOP,
             // a device costs a headless game 380 MB of committed memory, its threads and its start-up
             _ if ee_base::plat_core::sim::SIM_MODE.get() => Backends::NOOP,
             _ => Backends::DX12 | Backends::VULKAN | Backends::METAL,
@@ -256,6 +258,7 @@ mod tests {
         assert_eq!(cfg.flags, InstanceFlags::empty());
         assert!(!cfg.force_fallback && !cfg.dxc);
         assert_eq!(config(&[("EE_WGPU_BACKEND", "gl")]).backends, Backends::GL);
+        assert_eq!(config(&[("EE_WGPU_BACKEND", "noop")]).backends, Backends::NOOP);
         assert_eq!(config(&[("EE_WGPU_FLAGS", "0x4")]).flags, InstanceFlags::DISCARD_HAL_LABELS);
     }
 
