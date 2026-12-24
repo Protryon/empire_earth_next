@@ -11,6 +11,13 @@ identified three trials with a negative average lead
 and a positive median map. Retest the limit on pursuits
 with the improved guard post.
 
+The [pursuit and retreat retest](CLASSIC_GUARD_AND_RETREAT.md)
+found that the pursuit limit cost 394 extra citizen deaths.
+Free replacement food can lift its average lead from −320
+to +127, with fewer workers and soldiers left. Keep the
+ordinary pursuit. A direct first retreat move got 214 of
+254 soldiers home within five minutes, up from 208.
+
 The [food and casualty comparison](CLASSIC_FOOD_LOSSES.md)
 found 70 episodes where the workforce shrank over ten
 minutes despite enough stored food to replace the losses.

@@ -75,6 +75,8 @@ to its own [result tables](results/).
 
 ## Defense and withdrawals
 
+* [Check pursuit limits and measure actual returns from raids](CLASSIC_GUARD_AND_RETREAT.md).
+
 * [Match tower losses to the soldiers’ last confirmed orders](CLASSIC_TOWER_LOSSES.md).
 * [Stop pursuing civilian targets under tower cover](CLASSIC_TOWER_COVER.md).
 * [Prevent guard assignments outside the map](CLASSIC_GUARD_POSTS.md).
