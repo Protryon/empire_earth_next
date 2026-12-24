@@ -1,7 +1,6 @@
-//! `EEPlayer`'s pointer members (and, round 6, its two colours) as a Rust record ([`EeUnitsPlayerObjects`], the data records pilot, player/tech
-//! round 5): the fourth record base of `class EEPlayer` (ee/EEPlayer.h), after [`EeUnitsRtsPlayerFields`],
-//! [`EeUnitsPlayerSaved`] and [`EeUnitsPlayerFields`] (world player_fields.rs). The members keep their C++ names,
-//! types (cbindgen writes the opaque `EeCxx*` as `class X`) and order; C++ reads and writes them as before.
+//! `EEPlayer`'s pointer members (and, round 6, its two colours) as a Rust record ([`EeUnitsPlayerObjects`], the data
+//! records pilot, player/tech round 5), after `EeUnitsRtsPlayerFields`, `EeUnitsPlayerSaved` and
+//! `EeUnitsPlayerFields` (`world/player_fields.rs`).
 //!
 //! [`crate::world::Player`] owns every record. Resolve a player's handle in its world to read them.
 
@@ -202,7 +201,7 @@ impl CivRefusal {
 pub fn assign_civ_file(pl: &mut crate::world::player::Player, file: &[u8]) {
     if file.is_empty() {
         let civ = &mut pl.civilization;
-        crate::units::player_civ::ee_civ_upgrades_clear(&mut civ.purchased_upgrades);
+        crate::units::player_civ::civ_upgrades_clear(&mut civ.purchased_upgrades);
         civ.available_points = civ.max_points;
     }
     pl.names.civilization_file.assign_bytes(file);

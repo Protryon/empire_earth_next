@@ -11,7 +11,7 @@ use iced_core::{
 use crate::UiRenderer;
 
 /// Transparent [`text::Editor`] wrapper that tracks every [`Font`] passed to `update` or `highlight` so
-/// [`FontAuditRenderer::fill_editor`] can audit multi-line text editors as well as paragraphs and `text_input`s.
+/// [`FontAuditRenderer`]'s `fill_editor` can audit multi-line text editors as well as paragraphs and `text_input`s.
 #[derive(Default)]
 pub struct AuditEditor<E> {
     inner: E,

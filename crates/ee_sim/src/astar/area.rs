@@ -1,10 +1,9 @@
-//! An AI map area's record (`EEAIArea`, `ee/EEAIArea.h`): the base of every area kind (continents, path areas,
-//! hills, forests, choke points, rectangle areas, towns, herds, armies). The C++ class keeps its vtable and its tile
-//! set (`U2DSparseArrayPointContainer`, whole in `sparse`); its other members are this record, the C++ class's
-//! first base: the hull (the convex outline of the tiles' extreme points, with its bounds, center and area; it was
-//! `U2DConvexHull<long>`, whose only user the area was), the hull's bounds in influence-table regions, the serial
-//! and the area type. The hull's rebuild (`Create`'s, `AddTiles`', `UpdateHull`'s and `RemoveTile`'s) and
-//! `UpdateBounds` are here; the queries on the hull are `hull`'s and `area_geom`'s.
+//! An AI map area's record (`EEAIArea`, `ee/EEAIArea.h`): the base of every area kind (continents, path areas, hills,
+//! forests, choke points, rectangle areas, towns, herds, armies). Its tile set is a `U2DSparseArrayPointContainer` (in
+//! `sparse`); its other members are this record: the hull (the convex outline of the tiles' extreme points, with its
+//! bounds, center and area; it was `U2DConvexHull<long>`, whose only user the area was), the hull's bounds in
+//! influence-table regions, the serial and the area type. The hull's rebuild (`Create`'s, `AddTiles`', `UpdateHull`'s
+//! and `RemoveTile`'s) and `UpdateBounds` are here; the queries on the hull are `hull`'s and `area_geom`'s.
 //!
 //! RUST_PLAN 2.1: the hull is `hull::set_points` (the C++'s `SetPoints(points, false)`), the region bounds the C++'s
 //! `long` divisions (truncating; a zero region size never reaches them: the influence table's is set before any
@@ -15,7 +14,7 @@ use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::{self, EeHullPoint};
 use crate::astar::sparse::{PointList, SparseArray};
 
-/// The hull's points (opaque to C++).
+/// The hull's points.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarAreaHull {
     points: Vec<EeHullPoint>,

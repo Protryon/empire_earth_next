@@ -27,35 +27,21 @@ pub const CHUNK: u32 = 64;
 /// The polygons the classic arrays hold at most (`GETerrainMesh::mTerrainPolygons`): a frame past them stops there.
 pub const POLYGON_CAPACITY: usize = crate::renderer::terrain_visible::TERRAIN_POLYGON_CAPACITY;
 
-/// One directional light of the terrain: its colour and the direction towards it (the device light's negated).
+/// One directional light of the terrain: its colour and the direction towards it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DirectionalLight {
     pub diffuse: [f32; 3],
     pub to_light: [f32; 3],
 }
 
-/// The terrain's lighting as the classic `Light` gathered it: the rasterizer's computed ambient and the device's
-/// directional lights in use with a colour.
+/// The terrain's lighting: the scene's computed ambient and its light, when it shines.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TerrainLights {
     pub ambient: [f32; 3],
     pub lights: Vec<DirectionalLight>,
 }
 
-/// D3D's `D3DLIGHT_DIRECTIONAL`.
-pub const LIGHT_DIRECTIONAL: u32 = 3;
-
 impl TerrainLights {
-    /// From the device's lights in use (type, diffuse, direction): only the directional ones with a colour.
-    pub fn gather(ambient: [f32; 3], device: impl IntoIterator<Item = (u32, [f32; 3], [f32; 3])>) -> TerrainLights {
-        let lights = device
-            .into_iter()
-            .filter(|&(kind, diffuse, _)| kind == LIGHT_DIRECTIONAL && diffuse != [0.0; 3])
-            .map(|(_, diffuse, d)| DirectionalLight { diffuse, to_light: (-Vec3::from(d)).to_array() })
-            .collect();
-        TerrainLights { ambient, lights }
-    }
-
     fn illuminate(&self, intensity: impl Fn(Vec3) -> f32) -> [f32; 3] {
         let mut light = Vec3::from(self.ambient);
         for l in &self.lights {

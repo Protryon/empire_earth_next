@@ -1,8 +1,6 @@
-//! TEST ONLY: the unit classes' bodies' record (UCBD; ee/EEUnitClassKinds.h `EEUCNote`; the units' lane, round 9:
-//! its state and fold in Rust, the notes' words still gathered by the C++ wrappers). The outermost note
-//! folds its words into the physics tick's FNV-1a 64; the record (the tick, the calls, the digest) is written when a
-//! later tick's first note ends. Every 20,000 ticks the kinds' counts go to stderr (`EE-UCBD-COUNT`). Nothing is
-//! noted unless the capture runs.
+//! TEST ONLY: the unit classes' bodies' record (UCBD). The outermost note folds its words into the physics tick's
+//! FNV-1a 64; the record (the tick, the calls, the digest) is written when a later tick's first note ends. Every 20,000
+//! ticks the kinds' counts go to stderr (`EE-UCBD-COUNT`). Nothing is noted unless the capture runs.
 
 use super::notes::{Call, CallNotes, Output};
 use crate::ids::{UnitClassHandle, UnitHandle};

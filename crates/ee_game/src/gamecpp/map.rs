@@ -1,9 +1,7 @@
 //! The game map's own bodies in Rust (game core lane, round 9; was EEMap.cpp): the destructor's frees and terrain
 //! unloads, the tile array and its visibility words, the region tables, the screen line and the tile under a screen
 //! point, the ground's pitch and roll, the terrain sets' registration, the tile terrain, the saved tiles, the
-//! out-of-sync dump, the save's and the map host's compound operations, the sight capture's tile index. Each C++
-//! call or member is a case of EEEffectHost.cpp's `EECore9OpB`; the C++
-//! methods forward here (`ee_gamecpp_map_*`).
+//! out-of-sync dump, the save's and the map host's compound operations, the sight capture's tile index.
 //!
 //! Simulation code (RUST_PLAN 2.1): the pitch and roll are the C++'s float operations in its order (the inline
 //! `GETransformation::Apply`, `UMArcCos`).
@@ -299,19 +297,17 @@ pub fn map_create_map(
 }
 
 /// The 3D line through a screen point from the near to the far clipping plane (EEMap::GetScreenLine).
-pub(crate) fn screen_line(at: Ge2DPoint) -> Ge3DLine {
-    let scale = 1.0 / super::rast::game_viewport().half_width;
-    let xc = super::rast::game_viewport().x_center;
-    let yc = super::rast::game_viewport().y_center;
+pub(crate) fn screen_line(camera: &ee_render::camera::GameCamera, at: Ge2DPoint) -> Ge3DLine {
+    let (vp, ortho) = camera.projection();
+    let scale = 1.0 / vp.half_width;
+    let (xc, yc) = (vp.x_center, vp.y_center);
     let point = Ge3DPoint::new((at.x - xc) * scale, -((at.y - yc) * scale), 0.0);
     let far_point = Ge3DPoint::new(point.x, point.y, 1.0);
-    let ortho = super::global_objects::with_settings(|p| p.b5d6);
-    // SAFETY: live game viewport
-    let vp = super::rast::game_viewport();
     let (near, far) = if !ortho {
-        let front = super::rast::game_viewport().front_clipping_distance;
-        let rear = super::rast::game_viewport().rear_clipping_distance;
-        (vp.denormalize_perspective_point(point, front), vp.denormalize_perspective_point(far_point, rear))
+        (
+            vp.denormalize_perspective_point(point, vp.front_clipping_distance),
+            vp.denormalize_perspective_point(far_point, vp.rear_clipping_distance),
+        )
     } else {
         (vp.denormalize_orthographic_point(point), vp.denormalize_orthographic_point(far_point))
     };
@@ -320,13 +316,14 @@ pub(crate) fn screen_line(at: Ge2DPoint) -> Ge3DLine {
 
 /// Closest tile on the screen ray, including coordinates outside the grid.
 pub(crate) fn closest_tile(
+    camera: &ee_render::camera::GameCamera,
     m: impl HandleKey<MapHandle>,
     at: Ge2DPoint,
     sim_world: &ee_sim::World,
 ) -> (Option<TileHandle>, i32, i32) {
     let m = m.key();
-    let line = screen_line(at);
-    let (tx, ty) = if super::global_objects::with_settings(|p| p.b5d6) {
+    let line = screen_line(camera, at);
+    let (tx, ty) = if camera.orthographic() {
         let point = line.solve_for_z_point(0.0).map_or(line.start, |(_, pt)| pt);
         with_map(m, |map| map.terrain.closest_tile_to_point(point), sim_world)
     } else {

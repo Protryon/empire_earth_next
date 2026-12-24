@@ -11,11 +11,8 @@ use crate::fs::error::{Error, Result};
 use crate::fs::file::{read_claimed, FsFile, FsWrite};
 use crate::fs::memfile::MemoryBuffer;
 
-/// cbindgen:ignore
 pub const ARCHIVE_IDENTIFIER: u32 = 0x7373_6172; // 'ssar'
-/// cbindgen:ignore
 pub const ARCHIVE_VERSION: u32 = 1;
-/// cbindgen:ignore
 pub const ARCHIVE_RESERVED: u32 = 0;
 
 /// An `FSArchive::ArchivedFile` (`start`, `end`, `mLength`).

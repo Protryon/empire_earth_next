@@ -1,9 +1,9 @@
 //! The weapon point's other users (R5b.2, fourth round): `EEUnitClass::LaunchShot`'s launch transform and its two
 //! choices (the tag point a capital ship's special attack fires from, the flaming arrows of a special attack),
-//! `EEUnitClass::LaunchFromTurret`'s launch and `EEApproachAttachPoint`'s point, over the model's data as records:
-//! the tag point at the frame and its model chain's internal transforms (the point's model first), as for the line of
-//! fire's start (geometry.rs). Pure: the C++ gathers the model data and does the world's part (the closest tile
-//! when the floor tile is off the map, the shot's creation, its goal and launch).
+//! `EEUnitClass::LaunchFromTurret`'s launch and `EEApproachAttachPoint`'s point, over the model's data as records: the
+//! tag point at the frame and its model chain's internal transforms (the point's model first), as for the line of
+//! fire's start (geometry.rs). Pure: the caller gathers the model data and does the world's part (the closest tile when
+//! the floor tile is off the map, the shot's creation, its goal and launch).
 
 use crate::combat::geometry::{matrix, up_the_chain};
 use ee_base::math::transform::RotationOrder;
@@ -195,7 +195,7 @@ pub fn launch(i: &EeCombatLaunchIn, chain: &[[f32; 16]]) -> EeCombatLaunchOut {
     }
 }
 
-// ---- the C ABI
+// ---- the entry points
 
 #[cfg(test)]
 mod tests {

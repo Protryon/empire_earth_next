@@ -27,7 +27,7 @@ fn n(f: &session_objs::Frame) -> net::Net {
     session_objs::handles(f.comms)
 }
 
-/// `kSlotServer`, `kSlotNone` (rust/net/msgid.h).
+/// `kSlotServer`, `kSlotNone` (ee_net msgid.rs).
 pub const SS_SLOT_SERVER: i64 = 0xfe;
 pub const SS_SLOT_NONE: i64 = 0xff;
 /// The strings the session's lines show (ee/EEStringIDs.h; cpp_consts_tests.rs checks them): `IDS_MSG_GAME`,

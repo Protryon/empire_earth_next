@@ -86,7 +86,7 @@ pub struct Switches {
     pub personalities: Vec<i32>,
     pub demand: Vec<bool>,
     pub cheats: Vec<AiCheats>,
-    /// each player's set as ",a,b," (NUL-terminated for the C++)
+    /// each player's set as ",a,b,"
     pub experiments: Vec<CString>,
 }
 

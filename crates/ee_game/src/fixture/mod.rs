@@ -12,34 +12,25 @@
 //!   - executes the newest line of <dir>/test.command, "<seq> <op> <form> <a> [<b> [<c>]]", once per sequence
 //!     number, only while <form> is on top: click, mselect, mcheck, mclick, mrange, medit, lselect, zoom, pointer
 //!     (held ms milliseconds), lclick, key, wheel (the platform's events), iclick, itype, screenevent, chat, boxselect,
-//!     cast ([`cast`]), order, halt, freeze and camera (the reference scenes' holds, [`scene`]), and the lobby* commands (run on the lobby's own loop); the verdict goes to
+//!     cast ([`cast`]), effect and unit ([`effect`]), order, halt, freeze and camera (the reference scenes' holds, [`scene`]), and the lobby* commands (run on the lobby's own loop); the verdict goes to
 //!     stderr ("TEST UI ...").
 //!
 //! Screen commands use the iced navigation model and published widget probes. The fixture
 //! host supplies game input, actions, picking, selection and lobby access. World views
 //! supply simulation fields under the world read lock.
 
-/// cbindgen:ignore
 pub mod boxsel;
-/// cbindgen:ignore
 pub mod cast;
-/// cbindgen:ignore
 pub mod comms;
-/// cbindgen:ignore
 pub mod compound;
+mod effect;
 pub mod ffi;
-/// cbindgen:ignore
 pub mod force;
 pub mod host;
-/// cbindgen:ignore
 pub mod lobby;
-/// cbindgen:ignore
 pub mod orders;
-/// cbindgen:ignore
 pub mod poll;
-/// cbindgen:ignore
 pub mod scene;
-/// cbindgen:ignore
 pub mod text;
 
 #[cfg(test)]

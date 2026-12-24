@@ -1,9 +1,8 @@
 //! The landing aircraft's flight plans of `EEUnitClass` (the unit classes cluster, round 1; EEUnitClassAir.cpp until
 //! this round): the take-off from the ground (`LandableReturnToAirport`), the carrier's take-off point
 //! (`RouteDockWaypoint`), the carrier approach and take-off (`ApproachCarrier`, `TakeOffFromCarrier`), whether the
-//! carrier moved (`IsAwayFromGoal`), and the airplane's two `ActionChanged` operations (the circling side, the
-//! holding pattern). The C++ members keep their UCBD notes around one call of the entry points in
-//! cls_carrier_host.rs.
+//! carrier moved (`IsAwayFromGoal`), and the airplane's two `ActionChanged` operations (the circling side, the holding
+//! pattern).
 //!
 //! The world is the [`CarrierHost`] (the movement bodies' [`MoveHost`] and the carrier's tag points, the plane's
 //! orientation, scale and goal, the members with notes of their own). `AddWaypointAt` and `PathToward` are
@@ -17,16 +16,14 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::cls_move::{add_waypoint_at, MoveHost, RouteEdit};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{lrintf, um_arctan2, um_cos, um_sin, um_tan};
 
 /// `kActionTakeoff`, `kActionBrake`, the Sp15 space fighter's unit type, the approach's angle (`kLandableAngle`)
-/// cbindgen:ignore
 mod k {
-    pub const ACTION_TAKEOFF: i32 = 1000;
-    pub const ACTION_BRAKE: i32 = 1014;
     pub const TYPE_SP15_SPACE_FIGHTER: u64 = ee_data::known::unit::SP15_SPACE_FIGHTER as u64;
     #[allow(clippy::approx_constant)] // the original's constant (0x447040)
     pub const LANDABLE_ANGLE: f32 = 0.523_598_8;
@@ -37,7 +34,7 @@ use k::*;
 /// The current plane type and action together with the dispatch class altitude.
 pub struct FlightCommand {
     pub(super) cruise: f32,
-    pub(super) command: i32,
+    pub(super) command: EEUnitActionID,
     pub(super) unit_type: u64,
 }
 
@@ -248,7 +245,7 @@ impl FlightCommand {
         steep: bool,
         approach: impl FnOnce(bool) -> DeckApproach,
     ) -> Landing {
-        match approach(self.command == ACTION_BRAKE) {
+        match approach(self.command == EEUnitActionID::kActionBrake) {
             DeckApproach::Brake(stop) => Landing { center, deck: stop, descent: None },
             DeckApproach::Glide(length) => {
                 Landing { center, deck, descent: Some(Descent { position, cruise: self.cruise, steep, length }) }
@@ -358,7 +355,7 @@ impl DeckLaunch {
         sim_world: &mut crate::World,
     ) {
         let Self { center, start, end, flight: FlightCommand { cruise, command, unit_type } } = self;
-        if command == ACTION_TAKEOFF {
+        if command == EEUnitActionID::kActionTakeoff {
             h.set_position(unit, start, sim_world);
             let scale = stats(h, unit, sim_world).scale;
             if start.z >= cruise {

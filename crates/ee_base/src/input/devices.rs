@@ -6,8 +6,8 @@
 //! for the keys) is a double press.
 //!
 //! Entities: the keys the keyboard created (121, by scan code), the three either-side keys 0xe0..0xe2 (Control,
-//! Shift, Alt: a left/right pair), and the mouse's X, Y, Z axes and four buttons (0..6). C++ holds them as
-//! `ISEntity*`; here they are [`super::system::Entity`] values, whose state is the system keyboard's or mouse's.
+//! Shift, Alt: a left/right pair), and the mouse's X, Y, Z axes and four buttons (0..6). The original held them
+//! as `ISEntity*`; here they are [`super::entity::Entity`] values, whose state is the system keyboard's or mouse's.
 
 use super::{Device, InputError, InputRecord, MouseState, NotAcquired, RecordsRead};
 

@@ -8,11 +8,8 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
-/// cbindgen:ignore
 pub mod cipher;
-/// cbindgen:ignore
 pub mod host;
-/// cbindgen:ignore
 pub mod plugin;
 
 #[cfg(test)]

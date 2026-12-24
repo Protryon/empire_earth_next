@@ -9,9 +9,9 @@
 //! - the keyboard's 256 key bytes (0x80 held, by `DIK_*` scan code);
 //! - the mouse's motion since the last state read (X, Y, the wheel Z in `WHEEL_DELTA` units) and its four buttons.
 //!
-//! `golden_input.txt` is the trace of the original C++ class (`tests/input/is_device_golden.cpp`); `golden.rs`
+//! `golden_input.txt` is the trace of the original C++ class (`tests/input/is_device_golden.cpp`, deleted); `golden.rs`
 //! replays it. The keyboard and the mouse that read the devices are `devices.rs` (round 2), with their own golden
-//! (`golden_keyboard.txt`, `tests/input/is_keyboard_golden.cpp`, replayed by `golden_keyboard.rs`).
+//! (`golden_keyboard.txt`, `tests/input/is_keyboard_golden.cpp`, deleted; replayed by `golden_keyboard.rs`).
 
 pub mod bindings;
 pub mod devices;

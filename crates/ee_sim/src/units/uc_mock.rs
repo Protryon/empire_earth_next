@@ -2,6 +2,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::uc_body::{PlacementSite, TickCall, UcHost, UnitActionHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
@@ -66,7 +67,7 @@ pub struct Mock {
     pub ripple_emissions: Vec<(GraphicEffectId, [f32; 3])>,
     pub velocity: f32,
     pub velocity_reads: Vec<u64>,
-    pub command: u32,
+    pub command: EEUnitActionID,
     pub command_reads: Vec<(u64, usize)>,
     pub stopped_effects: Vec<u64>,
     pub owner_id: u32,
@@ -89,7 +90,7 @@ pub struct Mock {
     pub locations_3d: Vec<[f32; 3]>,
     pub forced_move: Option<GoalId>,
     pub new_goal_2d: Option<GoalId>,
-    pub start_actions: Vec<(u64, u32)>,
+    pub start_actions: Vec<(u64, EEUnitActionID)>,
     pub class_actions: Vec<(u64, u64, usize, usize)>,
     pub changed_actions: Vec<u64>,
     pub action_at: usize,
@@ -213,7 +214,7 @@ impl Mock {
         self.velocity = v;
         self
     }
-    pub fn with_command(mut self, command: u32) -> Self {
+    pub fn with_command(mut self, command: EEUnitActionID) -> Self {
         self.command = command;
         self
     }
@@ -732,7 +733,7 @@ impl UcHost for Mock {
     fn stop_unit_effect(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
         self.stopped_effects.push(UnitHandle::opt_u64(unit))
     }
-    fn unit_command(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
+    fn unit_command(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> EEUnitActionID {
         self.command_reads.push((UnitHandle::opt_u64(unit), self.log.len()));
         self.command
     }
@@ -910,7 +911,7 @@ impl UcHost for Mock {
         self.locations_2d.push(xy);
         self.new_goal_2d.unwrap()
     }
-    fn start_unit_action(&mut self, unit: Option<UnitHandle>, action: u32, _sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, _sim_world: &mut crate::World) {
         self.action_at = self.log.len();
         self.start_actions.push((UnitHandle::opt_u64(unit), action));
     }

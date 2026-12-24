@@ -8,7 +8,7 @@ use super::world::EeCombatWorldHost;
 use crate::ids::PlayerHandle;
 use crate::ids::UnitHandle;
 #[cfg(test)]
-use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::{EEUnitActionID, EEUnitCategory};
 
 /// A class's category, None without a class. The macro below takes a type of one word.
 #[cfg(test)]
@@ -138,6 +138,9 @@ macro_rules! fixture_value {
     (OptCategory,$x:expr) => {
         EEUnitCategory::from_id($x)
     };
+    (EEUnitActionID,$x:expr) => {
+        EEUnitActionID::from_id($x).unwrap_or_default()
+    };
 }
 
 query_reads! {
@@ -153,7 +156,7 @@ query_reads! {
         Wall is_wall(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.wall);
         Melee is_melee(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.melee);
         Built built(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.built!=0);
-        Command command_type(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.command);
+        Command command_type(object:Option<UnitHandle>) -> EEUnitActionID |w| store::unit_of_in(w,object).map(|r|r.command);
         Domains domains(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|u32::from(r.domains.bits()));
         Container has_container(object:Option<UnitHandle>) -> bool |w| store::unit_of_in(w,object).map(|r|r.container!=0);
         GoalKind goal_kind(object:Option<UnitHandle>) -> u32 |w| store::unit_of_in(w,object).map(|r|r.goal_kind as u32);

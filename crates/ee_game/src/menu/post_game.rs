@@ -1,6 +1,6 @@
-//! The post-game summary's history, match reports, saved page and exit navigation.
-//! The iced screen owns its controls and builds graphs from the recorded statistics.
-//! The original form events are compiled only for the C++ host replay.
+//! The post-game summary's history, match reports, saved page and exit navigation. The iced screen owns its controls
+//! and builds graphs from the recorded statistics. The original form events are compiled only for the replay of the
+//! original's recording.
 
 use crate::iced_ui::ScreenId;
 use ee_base::util::graph::{Graph, GraphPoint, GraphSeries};

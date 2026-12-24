@@ -1,7 +1,7 @@
-//! The physics models' pure arithmetic of a unit's step (RUST_PLAN R5b.4 leaf 6, "the updated plan" 2), over the
-//! unit's members: `EEPhysicsModel::AfterStep`'s roll decay (0x556710) and `EEPhysicsModel::Move`'s
-//! push scale, stop distance and clamp to the unit's speed (0x556213, up to the new point). The C++ keeps the tile
-//! tests (`EECanStandOn`), the location's write, the animation and the push's reset.
+//! The physics models' pure arithmetic of a unit's step (RUST_PLAN R5b.4 leaf 6, "the updated plan" 2), over the unit's
+//! members: `EEPhysicsModel::AfterStep`'s roll decay (0x556710) and `EEPhysicsModel::Move`'s push scale, stop distance
+//! and clamp to the unit's speed (0x556213, up to the new point). The caller keeps the tile tests (`EECanStandOn`), the
+//! location's write, the animation and the push's reset.
 //!
 //! Determinism (RUST_PLAN 2.1): the same `f32` operations in the C++'s order (no FMA: Rust never contracts), the
 //! `max` of `<windows.h>` (`a > b ? a : b`), no random draw.
@@ -11,8 +11,7 @@ const PM_MINIMUM_STEP: f32 = 0.005;
 const PM_STOP_DISTANCE: f32 = 0.02;
 const PM_MOVE_DISTANCE: f32 = 0.03;
 
-/// `AfterStep`'s roll decay (the C++ calls it only for a roll that is not 0): toward 0 by half the tick's seconds,
-/// not past it.
+/// `AfterStep`'s roll decay (called only for a roll that is not 0): toward 0 by half the tick's seconds, not past it.
 pub fn roll_decay(roll: f32, tick_seconds: f32) -> f32 {
     if roll > 0.0 {
         let mut r = roll;

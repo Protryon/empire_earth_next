@@ -1,11 +1,10 @@
 //! The game messages' factory and the box selection's record (were EEMessage.cpp's `EEMessage::BuildEEMessage`,
 //! `EENewSelectUnits`, `EESelectUnitsIDs`): the received buffer's record by its type byte, the local player's picked
 //! units compressed into a new selection record (ee_sim netmsg units.rs), a selection's ids decoded, and the farm
-//! sorts' orders (EETileDistanceLess's and EEFarmDistanceGreater's over complex units). Each C++ call
-//! or member is a one-statement case of EEMessage.cpp's `EECore11OpC4`.
+//! sorts' orders (EETileDistanceLess's and EEFarmDistanceGreater's over complex units).
 
-use ee_sim::netmsg::ffi::{ee_netmsg_class_of_type, ee_netmsg_compress_units, ee_netmsg_decompress_units};
-use ee_sim::netmsg::records::ee_netmsg_record_class;
+use ee_sim::netmsg::ffi::{class_of_type, compress_units, decompress_units};
+use ee_sim::netmsg::records::netmsg_record_class;
 
 use crate::lle::nemsg::NetMessage;
 
@@ -23,14 +22,14 @@ fn select_ids(data: &[u8]) -> Vec<i32> {
     let n_in = data.len().min(0x100);
     buffer[..n_in].copy_from_slice(&data[..n_in]);
     let mut ids = [0i32; SELECT_IDS];
-    let n = ee_netmsg_decompress_units(&buffer, data.len() as u8, &mut ids);
+    let n = decompress_units(&buffer, data.len() as u8, &mut ids);
     ids[..n.min(SELECT_IDS)].to_vec()
 }
 
 /// Build a game message. Its caller owns any tracing of the received packet.
 pub fn msg_build(memory: &[u8]) -> Option<NetMessage> {
     let &kind = memory.get(1)?;
-    if builds_record(ee_netmsg_record_class(kind), ee_netmsg_class_of_type(kind)) {
+    if builds_record(netmsg_record_class(kind), class_of_type(kind)) {
         super::mrecord::new_record_from(memory)
     } else {
         // The type byte is the sender's: a type that names no message is dropped, not a fault in this process.
@@ -51,7 +50,7 @@ pub(crate) fn selection_packets(ids: &[u32], owner: u32, kind: u8) -> Vec<(u8, V
     loop {
         let (part, rest) = remaining.split_at(remaining.len().min(ee_sim::netmsg::units::MAX_IDS));
         let mut buffer = [0; 256];
-        let size = ee_netmsg_compress_units(part, owner, &mut buffer);
+        let size = compress_units(part, owner, &mut buffer);
         packets.push((mode, buffer[..usize::from(size)].to_vec()));
         if rest.is_empty() {
             return packets;
@@ -282,7 +281,7 @@ mod tests {
     fn the_ids_round_trip_through_the_compact_buffer() {
         let ids = [0x0102_0304u32 & 0xff_ffff, 0x0102_0305 & 0xff_ffff, 0x0102_0400 & 0xff_ffff];
         let mut buffer = [0u8; 0x100];
-        let size = ee_netmsg_compress_units(&ids, 2, &mut buffer);
+        let size = compress_units(&ids, 2, &mut buffer);
         let back = select_ids(&buffer[..size as usize]);
         assert_eq!(back.len(), 3);
         assert!(back.iter().zip(&ids).all(|(&b, &i)| b as u32 & 0xff_ffff == i));

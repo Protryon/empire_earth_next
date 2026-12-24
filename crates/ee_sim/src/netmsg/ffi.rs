@@ -114,7 +114,7 @@ fn values<'a>(c: &MsgClass, members: &'a [Member<'a>]) -> Vec<Value<'a>> {
 }
 
 /// `ExportSize` of a class whose members are all fixed (its constant); 0 for a class with variable members.
-pub fn ee_netmsg_fixed_size(class_id: u32) -> u32 {
+pub fn fixed_size(class_id: u32) -> u32 {
     class(class_id).fixed_size().map_or(0, |n| n as u32)
 }
 
@@ -179,22 +179,22 @@ pub fn inputs_import(count: u8, mut build: impl FnMut(usize) -> u32) -> u32 {
     }) as u32
 }
 
-/// `ee_netmsg_field_kind`: no such member.
+/// `field_kind`: no such member.
 pub const EE_NETMSG_FIELD_NONE: u8 = 0;
-/// `ee_netmsg_field_kind`: a fixed member (its slot is the member's address and size).
+/// `field_kind`: a fixed member (its slot is the member's address and size).
 pub const EE_NETMSG_FIELD_FIXED: u8 = 1;
-/// `ee_netmsg_field_kind`: a string (the slot's bytes and their count).
+/// `field_kind`: a string (the slot's bytes and their count).
 pub const EE_NETMSG_FIELD_STRING: u8 = 2;
-/// `ee_netmsg_field_kind`: records (the slot's first record, a record's size, the count).
+/// `field_kind`: records (the slot's first record, a record's size, the count).
 pub const EE_NETMSG_FIELD_RECORDS: u8 = 3;
-/// `ee_netmsg_field_kind`: a blob (the slot's bytes, as many as the member before it says).
+/// `field_kind`: a blob (the slot's bytes, as many as the member before it says).
 pub const EE_NETMSG_FIELD_BLOB: u8 = 4;
-/// `ee_netmsg_field_kind`: the players' inputs.
+/// `field_kind`: the players' inputs.
 pub const EE_NETMSG_FIELD_INPUTS: u8 = 5;
 
 /// How a class's member `index` (after the header) travels: `EE_NETMSG_FIELD_*` (NONE past the last member), so a
 /// reader of the slots (the capture's member records) knows what each slot holds.
-pub fn ee_netmsg_field_kind(class_id: u32, index: u32) -> u8 {
+pub fn field_kind(class_id: u32, index: u32) -> u8 {
     match class(class_id).fields.get(index as usize).map(|f| f.kind) {
         None => EE_NETMSG_FIELD_NONE,
         Some(Kind::WStr) => EE_NETMSG_FIELD_STRING,
@@ -206,12 +206,12 @@ pub fn ee_netmsg_field_kind(class_id: u32, index: u32) -> u8 {
 }
 
 /// How many members (after the header) a class's import reads: all of them but for `EEMChangeFormation`.
-pub fn ee_netmsg_import_fields(class_id: u32) -> u32 {
+pub fn import_fields(class_id: u32) -> u32 {
     class(class_id).import_fields as u32
 }
 
 /// The class the game's or the engine's factory builds for message type `message_type`, or `u32::MAX`.
-pub fn ee_netmsg_class_of_type(message_type: u8) -> u32 {
+pub fn class_of_type(message_type: u8) -> u32 {
     TYPES.iter().chain(&ENGINE_TYPES).find(|t| t.0 == message_type).map_or(u32::MAX, |t| t.1)
 }
 
@@ -226,7 +226,7 @@ pub const EE_NETMSG_KIND_GAME: u8 = 2;
 /// The message kind of a type: engine, game, or none. A message object is an `EEMessage` exactly when its type is a
 /// game type: every class's constructor passes its type, and the import constructors take the type the factory
 /// dispatched on.
-pub fn ee_netmsg_message_kind(message_type: u8) -> u8 {
+pub fn message_kind(message_type: u8) -> u8 {
     if ENGINE_TYPES.iter().any(|t| t.0 == message_type) {
         EE_NETMSG_KIND_ENGINE
     } else if (0x41..=0xfd).contains(&message_type) {
@@ -237,13 +237,13 @@ pub fn ee_netmsg_message_kind(message_type: u8) -> u8 {
 }
 
 /// `CompressUnits`: packs `ids` for `owner` into `out` (256 bytes); returns the byte count.
-pub fn ee_netmsg_compress_units(ids: &[u32], owner: u32, out: &mut [u8; 256]) -> u8 {
+pub fn compress_units(ids: &[u32], owner: u32, out: &mut [u8; 256]) -> u8 {
     units::compress(ids, owner, out)
 }
 
 /// `DecompressUnits`: the ids of a buffer (256 bytes, `size` of them used) into `out` (at most `out.len()`); returns
 /// the total decoded count.
-pub fn ee_netmsg_decompress_units(buffer: &[u8; 256], size: u8, out: &mut [i32]) -> usize {
+pub fn decompress_units(buffer: &[u8; 256], size: u8, out: &mut [i32]) -> usize {
     let mut ids = Vec::new();
     units::decompress(buffer, size, &mut ids);
     let n = ids.len().min(out.len());
@@ -267,7 +267,7 @@ mod tests {
     fn attack_unit_round_trips() {
         // EEMAttackUnit: selection id, target, queued, convert: 11 bytes
         let c = classes::EE_NETMSG_ATTACK_UNIT;
-        assert_eq!(ee_netmsg_fixed_size(c), 11);
+        assert_eq!(fixed_size(c), 11);
         let target = (-7i32).to_le_bytes();
         let m = Outgoing {
             header: [0, 0x4c, 0xff, 1],
@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn a_string_import_reports_where_the_string_is() {
         let c = classes::EE_NETMSG_CHAT;
-        assert_eq!(ee_netmsg_fixed_size(c), 0);
+        assert_eq!(fixed_size(c), 0);
         let m = Outgoing {
             header: [0, 0x93, 0, 0],
             members: vec![Member::Fixed(&[1]), Member::Fixed(&[2]), Member::Str(b"hi")],
@@ -302,12 +302,12 @@ mod tests {
     fn every_type_has_a_class() {
         assert_eq!(TYPES.len(), 104);
         for &(t, c) in &TYPES {
-            assert_eq!(ee_netmsg_class_of_type(t), c);
+            assert_eq!(class_of_type(t), c);
             assert!((c as usize) < CLASS_COUNT);
         }
-        assert_eq!(ee_netmsg_class_of_type(0x20), crate::netmsg::engine::EE_NETMSG_NE_ADD_PLAYER);
-        assert_eq!(ee_netmsg_class_of_type(0x2c), u32::MAX);
-        assert_eq!(ee_netmsg_class_of_type(0x4c), classes::EE_NETMSG_ATTACK_UNIT);
+        assert_eq!(class_of_type(0x20), crate::netmsg::engine::EE_NETMSG_NE_ADD_PLAYER);
+        assert_eq!(class_of_type(0x2c), u32::MAX);
+        assert_eq!(class_of_type(0x4c), classes::EE_NETMSG_ATTACK_UNIT);
     }
 
     #[test]
@@ -364,7 +364,7 @@ mod tests {
     #[test]
     fn field_kinds_and_import_counts() {
         let civ = classes::EE_NETMSG_CIV_UPGRADES;
-        let kinds: Vec<u8> = (0..6).map(|i| ee_netmsg_field_kind(civ, i)).collect();
+        let kinds: Vec<u8> = (0..6).map(|i| field_kind(civ, i)).collect();
         assert_eq!(
             kinds,
             [
@@ -376,32 +376,32 @@ mod tests {
                 EE_NETMSG_FIELD_NONE
             ]
         );
-        assert_eq!(ee_netmsg_field_kind(classes::EE_NETMSG_SELECT_UNITS, 2), EE_NETMSG_FIELD_BLOB);
+        assert_eq!(field_kind(classes::EE_NETMSG_SELECT_UNITS, 2), EE_NETMSG_FIELD_BLOB);
         let tick = crate::netmsg::engine::EE_NETMSG_NE_COMMUNICATIONS_TICK;
         let last =
             crate::netmsg::engine::ENGINE_CLASSES[(tick - EE_NETMSG_ENGINE_BASE) as usize].fields.len() as u32 - 1;
-        assert_eq!(ee_netmsg_field_kind(tick, last), EE_NETMSG_FIELD_INPUTS);
-        assert_eq!(ee_netmsg_import_fields(classes::EE_NETMSG_CHANGE_FORMATION), 2);
+        assert_eq!(field_kind(tick, last), EE_NETMSG_FIELD_INPUTS);
+        assert_eq!(import_fields(classes::EE_NETMSG_CHANGE_FORMATION), 2);
         assert_eq!(CLASSES[classes::EE_NETMSG_CHANGE_FORMATION as usize].fields.len(), 3);
-        assert_eq!(ee_netmsg_import_fields(classes::EE_NETMSG_PAY_TRIBUTE), 7);
+        assert_eq!(import_fields(classes::EE_NETMSG_PAY_TRIBUTE), 7);
     }
 
     #[test]
     fn message_kinds() {
-        assert_eq!(ee_netmsg_message_kind(0x20), EE_NETMSG_KIND_ENGINE);
-        assert_eq!(ee_netmsg_message_kind(0x3a), EE_NETMSG_KIND_ENGINE);
-        assert_eq!(ee_netmsg_message_kind(0x2c), EE_NETMSG_KIND_NONE);
-        assert_eq!(ee_netmsg_message_kind(0x41), EE_NETMSG_KIND_GAME);
-        assert_eq!(ee_netmsg_message_kind(0xae), EE_NETMSG_KIND_GAME);
+        assert_eq!(message_kind(0x20), EE_NETMSG_KIND_ENGINE);
+        assert_eq!(message_kind(0x3a), EE_NETMSG_KIND_ENGINE);
+        assert_eq!(message_kind(0x2c), EE_NETMSG_KIND_NONE);
+        assert_eq!(message_kind(0x41), EE_NETMSG_KIND_GAME);
+        assert_eq!(message_kind(0xae), EE_NETMSG_KIND_GAME);
         // EEMEndCinematic: a game message the factory does not build
-        assert_eq!(ee_netmsg_message_kind(0x9d), EE_NETMSG_KIND_GAME);
-        assert_eq!(ee_netmsg_class_of_type(0x9d), u32::MAX);
-        assert_eq!(ee_netmsg_message_kind(0xfd), EE_NETMSG_KIND_GAME);
+        assert_eq!(message_kind(0x9d), EE_NETMSG_KIND_GAME);
+        assert_eq!(class_of_type(0x9d), u32::MAX);
+        assert_eq!(message_kind(0xfd), EE_NETMSG_KIND_GAME);
         for t in [0x00u8, 0x1f, 0x3b, 0x3d, 0x40, 0xfe, 0xff] {
-            assert_eq!(ee_netmsg_message_kind(t), EE_NETMSG_KIND_NONE, "{t:#x}");
+            assert_eq!(message_kind(t), EE_NETMSG_KIND_NONE, "{t:#x}");
         }
-        assert_eq!(ee_netmsg_class_of_type(0x26), crate::netmsg::engine::EE_NETMSG_NE_COMMUNICATIONS_TICK);
-        assert_eq!(ee_netmsg_fixed_size(crate::netmsg::engine::EE_NETMSG_NE_COMMUNICATIONS_TICK), 0);
+        assert_eq!(class_of_type(0x26), crate::netmsg::engine::EE_NETMSG_NE_COMMUNICATIONS_TICK);
+        assert_eq!(fixed_size(crate::netmsg::engine::EE_NETMSG_NE_COMMUNICATIONS_TICK), 0);
     }
 
     #[test]
@@ -409,11 +409,11 @@ mod tests {
         let ids = [1u32, 0x205];
         let mut buf = [0u8; 256];
         let mut out = [0i32; units::MAX_BUFFER];
-        let n = ee_netmsg_compress_units(&ids, 4, &mut buf);
+        let n = compress_units(&ids, 4, &mut buf);
         assert_eq!(&buf[..n as usize], &[4, 1, 1, 0x41, 2, 5]);
-        let k = ee_netmsg_decompress_units(&buf, n, &mut out);
+        let k = decompress_units(&buf, n, &mut out);
         assert_eq!(&out[..k], &[0x0400_0001, 0x0400_0205]);
-        assert_eq!(ee_netmsg_compress_units(&[], 0, &mut buf), 2);
+        assert_eq!(compress_units(&[], 0, &mut buf), 2);
     }
 
     #[test]

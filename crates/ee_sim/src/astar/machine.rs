@@ -3,9 +3,9 @@
 //! every question the C++ machine asked its goal `G` is a `Host` call, in the same order and number, so a goal's
 //! side effects (flood counts, bounds, collected tiles) happen exactly as before.
 //!
-//! The machine's own members (`tile`, `mRevs`, `mNumRuns`, `mSteps`, `mCheckCorners`, `mFound`) stay the C++
-//! machine's: a goal writes `mCheckCorners` from inside `AcceptTile`, the path manager reads `mFound` and `mSteps`.
-//! The machine reads and writes them through `Host` every time, never caching one across a call into the goal.
+//! The machine's own members (`tile`, `mRevs`, `mNumRuns`, `mSteps`, `mCheckCorners`, `mFound`) are not cached: a goal
+//! writes `mCheckCorners` from inside `AcceptTile`, the path manager reads `mFound` and `mSteps`. The machine reads and
+//! writes them through `Host` every time, never caching one across a call into the goal.
 
 use crate::astar::storage::{Storage, NIL, TILE_ACCEPTED, TILE_REJECTED};
 
@@ -67,7 +67,7 @@ pub fn test_tile<H: Host + ?Sized>(st: &mut Storage, host: &mut H, x: u32, y: u3
             result = flags & TILE_ACCEPTED != 0;
         } else {
             result = host.accept_tile(x as i32, y as i32, false);
-            // the C++ holds the flag's address across the call: the grid is not reallocated by a goal
+            // the original held the flag's address across the call: the grid is not reallocated by a goal
             let i = (st.width.wrapping_mul(x as i32).wrapping_add(y as i32)) as usize;
             let f = &mut st.flags.as_mut().expect("the tile flags")[i];
             *f |= if result { TILE_ACCEPTED } else { TILE_REJECTED };

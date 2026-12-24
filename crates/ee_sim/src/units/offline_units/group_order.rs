@@ -2,6 +2,7 @@
 //! Reserved destinations are keyed by saved unit ID. Outstanding path requests
 //! require a manager checkpoint and are rejected by the enclosing snapshot.
 use super::{attacks::Attack, gather::GatherOrder, patrol_goal::PatrolGoal};
+use crate::unit_ids::EEUnitActionID;
 use crate::{
     combat::{
         goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT},
@@ -147,7 +148,7 @@ impl GroupOrder {
 
     pub fn write(&self, f: &mut MemoryBuffer, extended: bool) -> ee_base::fs::Result<()> {
         let a = self.fields;
-        f.write_i32(a.action)?;
+        f.write_i32(a.action as i32)?;
         for value in a.values() {
             f.write_f32(value)?;
         }
@@ -165,7 +166,7 @@ impl GroupOrder {
             Some((_, Plan::Gather(_))) => 6,
         })?;
         if let Some((b, ref plan)) = self.goal {
-            for v in [b.id, b.action, b.start_time, b.creation_time] {
+            for v in [b.id, b.action as u32, b.start_time, b.creation_time] {
                 f.write_u32(v)?;
             }
             f.write_i32(b.path_attempts)?;
@@ -222,7 +223,7 @@ impl GroupOrder {
                 _ => Err(Error::Failed),
             }
         }
-        let action = f.read_i32()?;
+        let action = EEUnitActionID::from_id(f.read_u32()?).ok_or(Error::Failed)?;
         let mut values = [0.; 17];
         for v in &mut values {
             *v = f.read_f32()?;
@@ -239,7 +240,7 @@ impl GroupOrder {
         let tag = f.read_u8()?;
         let goal = if tag != 0 {
             let id = f.read_u32()?;
-            let action = f.read_u32()?;
+            let action = EEUnitActionID::from_id(f.read_u32()?).ok_or(Error::Failed)?;
             let start_time = f.read_u32()?;
             let creation_time = f.read_u32()?;
             let path_attempts = f.read_i32()?;

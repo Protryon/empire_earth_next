@@ -1,8 +1,7 @@
-//! The game world's own bodies (was EEWorld.cpp, 0x137ba3..0x13e967): the game's setup from a game state
-//! (`StartGame`, `CreatePlayers`, `AddComputerPlayers`), its tear-down (`Clear`, `RemoveAllUnits`, `Reset`), the
-//! replacement of a player, the queued placements and the x-sorted unit list (`PlaceQueuedUnits`, `ResortUnit`), the
-//! active lists' queues, the diplomacy and slot moves, the shared media, the time of day. Each
-//! C++ call or member is a case of EEGameOps.cpp; EEWorld's methods forward here.
+//! The game world's own bodies (was EEWorld.cpp, 0x137ba3..0x13e967): the game's setup from a game state (`StartGame`,
+//! `CreatePlayers`, `AddComputerPlayers`), its tear-down (`Clear`, `RemoveAllUnits`, `Reset`), the replacement of a
+//! player, the queued placements and the x-sorted unit list (`PlaceQueuedUnits`, `ResortUnit`), the active lists'
+//! queues, the diplomacy and slot moves, the shared media, the time of day.
 //!
 //! The order of every call is the C++'s: the sight scope of the revealed map (TSGT), the load progress, the locks.
 
@@ -177,7 +176,7 @@ fn install_unit_models(owner: &crate::sim_world::WorldCell, player: PlayerHandle
 /// The ctor's members (the ghost lock made; the statistics reset).
 pub fn init(sim_world: &mut ee_sim::World) {
     sim_world.world_record.wind_yaw = 0.0;
-    sim_world.world_record.effect_manager = 0;
+    sim_world.world_record.effect_manager = None;
     sim_world.world_record.ub80 = 0;
     sim_world.world_record.environment_manager = None;
     sim_world.world_record.calamity_helper = None;
@@ -211,8 +210,6 @@ pub fn init(sim_world: &mut ee_sim::World) {
 ///
 /// # Safety
 /// `player` must be a live `EEPlayer` pointer.
-///
-/// cbindgen:ignore
 #[cfg_attr(all(windows, target_arch = "x86_64"), expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
 #[inline(never)]
@@ -272,10 +269,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         delete_environment(owner, sim_world);
     }
     super::app_direct::path_manager_call(4, sim_world, owner);
-    let effects = sim_world.world_record.effect_manager as P;
-    if effects != 0 {
-        super::app_direct::clear_effects(effects, sim_world);
-    }
+    super::app_direct::clear_effects(owner, sim_world);
     world_remove_all_units(owner, sim_world);
     crate::gamecpp::sim_calls::ae_clear(owner, true, sim_world);
     super::drop_world_scenario(sim_world);
@@ -656,7 +650,7 @@ pub(crate) fn start_game(
     set_ui_seed(map_seed);
     super::world_set_map(owner, w, sim_world.staged_game.fields.map, sim_world);
     super::render_object::release_scene(owner, sim_world);
-    super::app_direct_ops::w_set_effect_manager(sim_world.staged_game.fields.effect_manager as P, sim_world);
+    super::fx_world::install_manager(owner, sim_world.staged_game.fields.effect_manager, sim_world);
     install_roster_size(owner, sim_world);
     progress(16);
     sim_world.world_record.in_cinematic = false;
@@ -704,7 +698,7 @@ pub(crate) fn start_game(
     super::app_direct_ops::w_create_minimap(&owner.minimap, sim_world);
     progress(20);
     sim_world.world_record.using_carbon = sim_world.staged_game.fields.using_carbon;
-    ee_sim::ai::trace_stats::ee_ai_new_game(sim_world);
+    ee_sim::ai::trace_stats::ai_new_game(sim_world);
     world_create_players(owner, w, sim_world);
     progress(21);
     install_roster_size(owner, sim_world);
@@ -1103,7 +1097,7 @@ pub(crate) fn rebuild_active(owner: &crate::sim_world::WorldCell, sim_world: &mu
 /// environment managers dropped.
 pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let w = super::records::world_handle(&sim_world.shared);
-    super::app_direct::clear_effects(sim_world.world_record.effect_manager as P, sim_world);
+    super::app_direct::clear_effects(world, sim_world);
     let owner = super::persist_parts::calamity_owner(sim_world);
     if let Some(env) = &owner {
         if sim_world.calamity_classes.loaded() {
@@ -1399,7 +1393,6 @@ mod tests {
 
 /// The Rust bodies the world calls directly (were Empire Earth.cpp's one-call cases). The tests run none of them (as
 /// the host's cases: a call there is a bug of the test).
-/// cbindgen:ignore
 pub(crate) mod direct {
     pub fn apply_pending(
         owner: &crate::sim_world::WorldCell,

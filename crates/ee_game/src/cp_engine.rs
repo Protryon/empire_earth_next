@@ -14,7 +14,6 @@ use ee_sim::ai::manifest::{self, Entry};
 use ee_sim::ai::seat;
 
 /// `EEComputerPlayer::mEngine`: the engine a computer player plays with.
-/// cbindgen:enum-class=false
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(non_camel_case_types, clippy::enum_variant_names)]
 pub enum EECPEngineKind {
@@ -24,7 +23,6 @@ pub enum EECPEngineKind {
 
 /// Stored choices (`EEGameOptionsPlayer::mEngine`): 0 classic, 1 random, 2 + k the manifest's entry k.
 /// Menu positions can differ when an entry is hidden or backs Classic.
-/// cbindgen:enum-class=false
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(non_camel_case_types, clippy::enum_variant_names)]
 pub enum EECPEngineChoice {

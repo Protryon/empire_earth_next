@@ -1,26 +1,22 @@
 //! Direct Rust host implementations for the in-process UI fixture and EE-SIM drivers (TEST ONLY).
 //!
-//! Answers operations that read Rust-owned records or call Rust FFI directly, reducing the C++ host
-//! switches in `src/Empire Earth/Empire Earth/EETestFixture.cpp` to only the minimal C++ glue that
-//! still touches C++-only objects or layouts.
+//! Answers operations that read Rust-owned records or call Rust FFI directly.
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
+use ee_sim::unit_ids::EEUnitActionID;
 
 use crate::fixture::host::{EeFixtureCall, EeFixtureOp};
 use crate::gamecpp as gc;
 use crate::sim_driver::sed_host::EeSimDriverSed;
 use ee_sim::ids::{GoalId, PlayerHandle, TileHandle, UnitHandle};
 
-/// `kActionGetNextPatrolPoint` (unit_ids.h).
-const K_ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
 /// `kModifierShift` (lle_enums.h).
 const K_MODIFIER_SHIFT: i64 = 1;
 
-/// cbindgen:ignore
 mod sys {
 
     pub(crate) use ee_sim::combat::goal_objects::ground_target_point_for;
-    pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
+    pub(crate) use ee_sim::units::pm::missile_step0;
 }
 
 /// Seat a test's players, the first in slot 0, as the start of a game does.
@@ -87,8 +83,8 @@ pub fn right_click(
     Some(order.expect("a right click gives an order to units"))
 }
 
-/// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s
-/// `EEFixtureHost`. Returns `None` for operations still handled by C++.
+/// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s `EEFixtureHost`.
+/// Returns `None` for operations answered elsewhere.
 pub fn fixture_direct(
     owner: &crate::sim_world::WorldCell,
     c: &mut EeFixtureCall,
@@ -155,7 +151,8 @@ pub fn fixture_direct(
             |world, unit| {
                 let class = world.class(unit.unit.unit_class?)?;
                 Some(i64::from(
-                    ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT).is_some(),
+                    ee_sim::units::script::class_action(world, class, EEUnitActionID::kActionGetNextPatrolPoint)
+                        .is_some(),
                 ))
             },
             sim_world,
@@ -229,7 +226,7 @@ pub fn fixture_direct(
             1
         }
         Op::FxViewSide => {
-            let r = crate::ui_host::obj_direct::view_rect();
+            let r = owner.camera.viewport().view_rectangle;
             c.f[0] = match i[0] {
                 0 => r.left,
                 1 => r.top,
@@ -251,7 +248,7 @@ pub fn fixture_direct(
             .map_or(0, |unit| unit.raw() as i64),
         Op::FxPointUnitOrTile => {
             let screen = Ge2DPoint { x: c.f[0], y: c.f[1] };
-            let pick = gc::utilities::point_unit_or_tile(screen, true, sim_world);
+            let pick = gc::utilities::point_unit_or_tile(&owner.camera, screen, true, sim_world);
             c.h2 = TileHandle::opt_u64(pick.tile.and_then(|tile| tile.key()));
             c.f[2] = pick.position.x;
             c.f[3] = pick.position.y;
@@ -344,11 +341,11 @@ pub(super) fn class_step(
 ) {
     let kind = gc::records::with_class(class, |rec| rec.links.physics_model, sim_world);
     if let Some((kind, unit)) = kind.zip(sim_world.units().id_of_handle(unit)) {
-        sys::ee_units_pm_step0(owner, kind, unit, sim_world);
+        sys::missile_step0(owner, kind, unit, sim_world);
     }
 }
 
-/// Direct Rust answers for [`EeSimDriverSed`] cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed`.
+/// Runs one of the scripted editor's calls ([`EeSimDriverSed`]); `None` for one that is not here.
 pub fn sed_direct(
     owner: &'static crate::sim_world::WorldCell,
     op: EeSimDriverSed,
@@ -409,7 +406,7 @@ pub fn sed_direct(
     Some(r)
 }
 
-/// Direct Rust answers for [`EeSimDriverSed`] text cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed_text`.
+/// Runs one of the scripted editor's calls that take a text; `None` for one that is not here.
 pub fn sed_direct_text(
     op: EeSimDriverSed,
     p: usize,
@@ -458,7 +455,7 @@ mod tests {
 
     #[test]
     fn constants_match_cpp_headers() {
-        assert_eq!(K_ACTION_GET_NEXT_PATROL_POINT, 8020);
+        assert_eq!(EEUnitActionID::kActionGetNextPatrolPoint as u32, 8020);
         assert_eq!(K_MODIFIER_SHIFT, 1);
     }
 

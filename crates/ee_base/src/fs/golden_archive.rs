@@ -1,12 +1,12 @@
-//! The golden replay of `FSArchive` (LLE lane round 5): `tests/fs/fs_archive_golden.cpp` built source trees of random
-//! files in a real directory and ran random sequences on three archives through the unmodified units
+//! The golden replay of `FSArchive` (LLE lane round 5): `tests/fs/fs_archive_golden.cpp` (deleted) built source trees
+//! of random files in a real directory and ran random sequences on three archives through the unmodified units
 //! (`tests/fs/fs_archive_orig.h`): builds from the directory walk and from name lists, opens, case-insensitive finds
 //! (each member's length, digest and names), tags, listings, extractions (their progress lines), assignments. This
 //! replay makes the same calls on Rust records in a directory of its own (its path the same length) and regenerates
-//! every line. The odd sequences hold only archive calls; the even ones (marked `p`) also drive `FSPath`, whose
-//! vectors are C++: those are checked by the driver relinked over the new units, and skipped here.
-//! `golden_archive.txt` holds the first 40 sequences; `EE_FS_ARCHIVE_GOLDEN=<file> cargo test -p ee_fs
-//! golden_archive_replays_long_run` replays a whole file. Windows only (the native errors, the search order).
+//! every line. The odd sequences hold only archive calls; the even ones (marked `p`) also drive `FSPath`, whose vectors
+//! are C++: those are checked by the driver relinked over the new units, and skipped here. `golden_archive.txt` holds
+//! the first 40 sequences; `EE_FS_ARCHIVE_GOLDEN=<file> cargo test -p ee_fs golden_archive_replays_long_run` replays a
+//! whole file. Windows only (the native errors, the search order).
 
 use std::fmt::Write as _;
 use std::sync::Mutex;

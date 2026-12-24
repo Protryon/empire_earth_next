@@ -1,9 +1,9 @@
-//! The unit utilities' target searches over their C++ statements (the units' lane, round 8; were
+//! The unit utilities' target searches over their host (the units' lane, round 8; were
 //! EEFOFindNewTargetNearOldTarget.cpp): `EESearchTarget`, `EESearchTargetAlongList`, `EEGetPursuerOf` and
 //! `EEFindNewTarget`, with their candidates' tests, their inputs and their capture records (CBST, CBSL, CBPU, CBFT).
 //! The walks and scores are ee_combat's (`search_target`, `search_along_list`, `pursuer_of`, `units_in_area`,
-//! `choose_target` over the views). Copy the search inputs before invoking a walk. List entries
-//! may have no complex unit, while region entries are already complex units.
+//! `choose_target` over the views). Copy the search inputs before invoking a walk. List entries may have no complex
+//! unit, while region entries are already complex units.
 
 use crate::app::capture_record::Record;
 use crate::combat::search::*;
@@ -23,7 +23,7 @@ pub enum TargetScreen {
     /// `EEFOFindNewTargetNearOldTarget(target, distance squared)`: alive and nearer to the old target
     NearOld { target: Option<UnitHandle>, range: f32 },
     /// `EEFOFindNewTargetInMeleeRange(unit, target)`: alive and nearer to the unit than its target was
-    /// (`ee_units_melee_screen`; `range` the target's hit distance squared, from the constructor)
+    /// (`screen_melee_target`; `range` the target's hit distance squared, from the constructor)
     Melee { unit: Option<UnitHandle>, range: f32 },
 }
 /// `EEIsLineToUnitBlocked`'s outputs for a search (the blocker and two tiles, from -10000).
@@ -1002,7 +1002,7 @@ pub mod game {
             let recording = self.recording.as_deref()?;
             let accepted = match check {
                 ScreenCheck::NearOld(measurement) => measurement.finish(recording.active().then_some(recording)),
-                ScreenCheck::Melee { unit, hp, range } => crate::combat::screen::ee_units_melee_screen(
+                ScreenCheck::Melee { unit, hp, range } => crate::combat::screen::screen_melee_target(
                     self.owner, recording, unit, candidate, hp, range, sim_world,
                 ),
             };

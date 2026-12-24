@@ -101,7 +101,7 @@ pub(super) fn with_stats<R>(world: &crate::World, f: impl FnOnce(&mut Stats) -> 
 /// `EECPNewGame` (EEWorld::StartGame, before its players are made): the computer players' per-game statics cleared as
 /// at the process's start, so a game plays and traces the same after another game in the process (EE-SIM --games) as
 /// alone: the trace's counters and next sim hash time and the loss incidents (`EECPNextArmyNewGame`)
-pub fn ee_ai_new_game(world: &mut crate::World) {
+pub fn ai_new_game(world: &mut crate::World) {
     with_stats(world, Stats::reset);
 }
 
@@ -128,7 +128,7 @@ pub(super) fn counters<R>(world: &crate::World, id: u32, f: impl FnOnce(&mut Cou
 }
 
 /// `EECPTraceIncome`: a resource amount the player got (EEComputerPlayer::AddResource), for the next income line.
-pub(crate) fn ee_ai_trace_income(world: &crate::World, player: u32, resource: i32, amount: i32) {
+pub(crate) fn trace_income(world: &crate::World, player: u32, resource: i32, amount: i32) {
     if (player as usize) < MAX_TRACED && (0..=RESOURCE_IRON as i32).contains(&resource) && amount > 0 {
         counters(world, player, |c| c.income[resource as usize] = c.income[resource as usize].wrapping_add(amount));
     }
@@ -166,7 +166,7 @@ mod tests {
             l.incidents.push(Incident::default());
             l.hits.insert(1, LossHit::default());
         });
-        ee_ai_new_game(&mut world);
+        ai_new_game(&mut world);
         counters(&world, 5, |c| {
             assert_eq!(c.spend, [[0; 5]; 8]);
             assert_eq!((c.lost, c.income[2], c.next_stats, c.profile_sum), ([0; 3], 0, 0, 0));

@@ -6,21 +6,20 @@
 //! write lock, the UI and graphics threads under its read lock) and written by whichever thread inserts a unit or
 //! runs its last `Dereference`, so it is lock-free: see `registry`.
 //!
-//! The unit store (`store`, RUST_PLAN R5b.4 leaf 5): the units in the players' lists, by id. The world
-//! calls a decision makes (a group's units as ids, goals as handles) are `host`'s; the box selection's pick over the
-//! store is `select`, the active groups' Fill test and the group commands `group` and `commands`. The units stepped
-//! every tick, in their order, are `order`; the smallest leaves of a unit's step (the
-//! countdowns, the power's regeneration, the camouflage) are `step`, its AI step and the AI script's
-//! decision `ai`, the physics models' push and roll arithmetic `motion` and their per-action step
-//! arithmetic (the turn, the speed, the pitch) `physics`; the physics tick's unit loop
-//! over the stepped units' list `tick`; the classes' `Update`s as sequences of those leaves and host calls `update`,
-//! their `ActionChanged`s as decisions over the unit and host operations `actions`.
-//! The players' diplomacy tables (by player object) are `players`, the player's saved state and its Load/Save
-//! `player_save`, its tick and reset over that record `player_tick`, its
-//! economy, improvements and other members `player`, its statistics `player_stats` and events `player_events`; the turrets' turn `turret`. The goal classes moved whole (one C++ class,
-//! `EEUGRust`, every virtual one call) are `rust_goal` (the dispatch and the host) with `patrol`, `calamity`,
-//! `explore` and `unload`. The unit utilities (EEFOFindNewTargetNearOldTarget.cpp: the tile rings and directions,
-//! the units on tiles, the wall lines, the placement tests) are `uu_tiles` (the pure geometry) and `uu` over its host.
+//! The unit store (`store`, RUST_PLAN R5b.4 leaf 5): the units in the players' lists, by id. The world calls a decision
+//! makes (a group's units as ids, goals as handles) are `host`'s; the box selection's pick over the store is `select`,
+//! the active groups' Fill test and the group commands `group` and `commands`. The units stepped every tick, in their
+//! order, are `order`; the smallest leaves of a unit's step (the countdowns, the power's regeneration, the camouflage)
+//! are `step`, its AI step and the AI script's decision `ai`, the physics models' push and roll arithmetic `motion` and
+//! their per-action step arithmetic (the turn, the speed, the pitch) `physics`; the physics tick's unit loop over the
+//! stepped units' list `tick`; the classes' `Update`s as sequences of those leaves and host calls `update`, their
+//! `ActionChanged`s as decisions over the unit and host operations `actions`. The players' diplomacy tables (by player
+//! object) are `players`, the player's saved state and its Load/Save `player_save`, its tick and reset over that record
+//! `player_tick`, its economy, improvements and other members `player`, its statistics `player_stats` and events
+//! `player_events`; the turrets' turn `turret`. The goal classes moved whole are `rust_goal` (the dispatch and the
+//! host) with `patrol`, `calamity`, `explore` and `unload`. The unit utilities (EEFOFindNewTargetNearOldTarget.cpp: the
+//! tile rings and directions, the units on tiles, the wall lines, the placement tests) are `uu_tiles` (the pure
+//! geometry) and `uu` over its host.
 
 pub mod actions;
 pub mod ag;
@@ -109,7 +108,6 @@ pub mod group_host;
 pub mod group_obj;
 #[cfg(test)]
 mod group_obj_tests;
-/// cbindgen:ignore
 pub mod group_sweep;
 mod grp_fwd_view;
 pub mod hack;
@@ -230,7 +228,6 @@ pub mod unit_calls;
 pub mod unit_class_fields;
 pub mod unit_fields;
 /// (its export is declared in ee/RTSUnit.h; its imports are ee_render's)
-/// cbindgen:ignore
 pub mod unit_file;
 pub mod unit_geom;
 pub mod unit_load;

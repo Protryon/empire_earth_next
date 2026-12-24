@@ -1,9 +1,9 @@
 //! The ambient sounds (`EEAmbientSoundManager`, `EEAmbientSound`; ee/EEAmbientSoundManager.h, ee/EEAmbientSound.h)
-//! whole in Rust: the manager's and each sound's plain members are records the C++ classes derive from
-//! ([`EeAppAmbientFields`], [`EeAppAmbientSoundFields`]; the world analyzer's counts [`EeAppAmbientCounts`]), and
-//! every decision is here: the day phase and its handler, the terrain and animal sounds, the forest sounds, the fades,
-//! enabling, stopping and restarting. The C++ keeps the sound objects and instances, the manager's random generator,
-//! the world's reads and the analyzer's counting of the rendered units, reached through [`AmbientHost`].
+//! whole in Rust: the manager's and each sound's plain members are records ([`EeAppAmbientFields`],
+//! [`EeAppAmbientSoundFields`]; the world analyzer's counts [`EeAppAmbientCounts`]), and every decision is here: the
+//! day phase and its handler, the terrain and animal sounds, the forest sounds, the fades, enabling, stopping and
+//! restarting. The sound objects and instances, the manager's random generator, the world's reads and the analyzer's
+//! counting of the rendered units are reached through [`AmbientHost`].
 //!
 //! Ambient sounds are local (the render thread's): no simulation state is read or written, and the generator is the
 //! manager's own (seeded from the clock at load).
@@ -48,7 +48,7 @@ pub struct EeAppAmbientCounts {
     pub forest_type: i32,
 }
 
-/// `EEAmbientSoundManager`'s plain members (the analyzer, the generator and the sounds stay C++).
+/// `EEAmbientSoundManager`'s plain members (the analyzer, the generator and the sounds are behind [`AmbientHost`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeAppAmbientFields {
     /// the day phase: 1 night .. 4 dawn (see [`phase`])
@@ -75,7 +75,7 @@ impl Default for EeAppAmbientFields {
     }
 }
 
-/// `EEAmbientSound`'s plain members (the sound object and the instance stay C++).
+/// `EEAmbientSound`'s plain members (the sound object and the instance are behind [`AmbientHost`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeAppAmbientSoundFields {
     pub sound_id: i32,
@@ -134,11 +134,11 @@ pub struct EeAppAmbientRecord {
     pub interval_seconds: i32,
 }
 
-/// The ambient sounds' C++ side. A slot is the index of a sound in the manager's vector; no call touches the
+/// The game's side of the ambient sounds. A slot is the index of a sound in the manager's vector; no call touches the
 /// records.
 pub trait AmbientHost {
     fn sounds(&mut self) -> usize;
-    /// the slot's record (the C++ object's base)
+    /// the slot's record
     fn sound(&mut self, slot: usize) -> &mut EeAppAmbientSoundFields;
     /// `mRandom.Generate()`
     fn random(&mut self) -> f32;
