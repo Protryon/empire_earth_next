@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+[Emergency orders in Bronze and Dark](CLASSIC_EMERGENCY_PRICES.md)
+left threatened towns with soldiers more often. Paying
+from income saved 18 citizens in the first ten minutes
+and lost 101 more later. A second producer saved 28
+overall, concentrated on one map and draw.
+
 Letting ordinary attacks [drop covered civilian targets](CLASSIC_TOWER_COVER.md)
 saved 210 citizens and 147 completed buildings across
 64 pairs. Military losses rose by 235 units. The economic

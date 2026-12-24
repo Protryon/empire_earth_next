@@ -10,7 +10,7 @@ import copper_stability as stats
 from copper_recruits import fleet, orders, panel
 
 MARKER = "next next.print classic_lua "
-TRIALS = {"landguard": "guard.land", "standin": "guard.other"}
+TRIALS = {"landguard": "guard.land", "standin": "guard.other", "second": "guard.second"}
 IDENTITY = ("seed", "seat", "offset", "policy", "sample_ms")
 
 
@@ -22,7 +22,7 @@ def catalog(path):
 
 
 def purchase(ms, name, data, batch, classes):
-    extra = name == "standin"
+    extra = name in ("standin", "second")
     if len(batch) < (1 if extra else 2):
         raise ValueError("missing purchase")
     text = batch[-1 if extra else -2]
@@ -40,6 +40,10 @@ def purchase(ms, name, data, batch, classes):
     if extra:
         if int(data["tech"]) != tech or int(data["paid"]) != price or data["blocked"] == cls:
             raise ValueError("unexpected substitution")
+        if name == "second":
+            record.update(land=int(data["land"]), active=int(data["active"]))
+            if record["active"] != 1 or not 1 <= record["land"] <= record["queued"]:
+                raise ValueError("expected a single producer training a land soldier")
     else:
         detail = panel.audit.LOG.kv(batch[-1])
         if (not batch[-1].startswith(MARKER+"relief.train ") or detail["class"] != cls

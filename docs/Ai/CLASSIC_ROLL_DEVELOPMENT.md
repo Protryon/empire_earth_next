@@ -1640,3 +1640,40 @@ unprofitable pursuits is plausible. Losing pressure while
 leaving the enemy economy alone is a risk. Require support
 from fresh maps before any promotion. No tuning on this
 set. If the result is mixed, keep the pilot separate.
+
+## Check a second producer away from the selected towns
+
+After three active pairs in 16, keep the same `second`
+rule on the next 16 maps (1561–1576). Use the same
+controls, four offsets and baseline script as the
+`standin` trial on those towns. Score the two at their
+own matched times. The additional producer can act
+in a different situation, so count which towns and
+purchases change under each rule. Check both the first
+ten minutes and all later losses. No combined arm or
+changes to the queues on this set.
+
+## Recheck the old mining budget on current towns
+
+[Metal Hold](CLASSIC_SCREEN.md#metal-hold-on-unseen-openings)
+added income and improved the exchange on the old 80–95
+comparison, but the extra storage permission check and
+one large change in citizen losses made attribution hard.
+Keep today's permission check on both sides and replay just
+the alternative mining budget. Use the same five pilot
+patches with the current call signature of `update_pending`.
+The overlay is `ore`. Leave the starting economy, research
+timer, opponents and normal age reserve in place.
+
+Start on 1545–1552, offsets zero and five. These are
+development openings used in other trials. Count miners
+at selection, accepted orders, stock after payment and
+time to the first changed order. A request alone confers
+no mining benefit. Compare deposits by metal, receipts per
+worker, age arrivals, lost workers, soldiers and buildings,
+unit exchange and adjusted lead. Check which resource is
+already plentiful. If there is a measurable gain in
+mining, add one and ten extra draws and the next eight
+maps before proposing any follow-up. Use independent
+maps for a decision. Do not combine this with emergency
+training.

@@ -1,0 +1,9 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -717,5 +717,5 @@
+         if price > view.stock[r] then return false end
+         if price > 0 and view.stock[r] - price < (goal[r] or 0) and (view.income[r] or 0) < 2 * price then
+-            return false
++            if view.stock[r] < 6 * price then return false end
+         end
+     end
