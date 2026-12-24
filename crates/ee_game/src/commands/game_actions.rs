@@ -399,7 +399,7 @@ impl<H: GaHost> Ga<'_, H> {
             ActionKind::RemovePlayer => {
                 if self.h.is_server() {
                     if let Some(slot) = self.r.slot {
-                        self.h.boot_player(slot, self.r.b0d, self.r.is_exiting);
+                        self.h.boot_player(slot, self.r.b0d, self.r.is_exiting, world);
                     }
                 }
             }
@@ -407,10 +407,9 @@ impl<H: GaHost> Ga<'_, H> {
             ActionKind::SaveGame => {
                 let r = &*self.r;
                 let save = GameSave { file: &r.data.file_name, description: &r.data.description };
-                if self.h.save_game(save, world) {
-                    self.h.close_form();
-                } else {
-                    self.h.show_save_error();
+                match self.h.save_game(save, world) {
+                    Ok(()) => self.h.close_form(),
+                    Err(why) => self.h.show_save_error(&why),
                 }
             }
             ActionKind::Scroll => self.scroll_run(world),

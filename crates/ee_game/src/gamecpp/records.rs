@@ -2,7 +2,6 @@
 //! Access shared header records through their family's scoped operations.
 //! Copy facts out before callbacks can replace an object or switch sessions.
 
-use ee_sim::app::options_fields::EeAppOptionsFields;
 use ee_sim::ids::{
     CalamityClassHandle, HandleKey, PlayerHandle, PlayerKey, StatsHandle, UnitClassHandle, UnitHandle, UnitHandleKey,
 };
@@ -11,23 +10,9 @@ use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit::Unit;
 
-use super::P;
-
-pub use super::global_objects::{edit_options, edit_options_player, options, options_player, with_options};
-
 /// The numbers of a live calamity class.
 pub fn calamity_class(class: Option<CalamityClassHandle>, sim_world: &ee_sim::World) -> &EeCalamityClassFields {
     &class.and_then(|class| sim_world.calamity_class_records.get(class)).expect("live record key").fields
-}
-
-/// A copy of the world's game options' plain members.
-pub fn world_options(w: P) -> EeAppOptionsFields {
-    options(world_options_ptr(w))
-}
-
-/// Change the world's game options' plain members.
-pub fn edit_world_options<R>(w: P, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    edit_options(world_options_ptr(w), f)
 }
 
 // ---- Players: borrowed from the game's `World`, which owns every `Player` (placed or not yet placed)
@@ -130,26 +115,6 @@ pub(crate) fn with_upgrade<R>(
 /// The record of a cast that is active, starting or being released. The world owns it.
 pub(crate) fn calamity(c: ee_sim::ids::CastHandle, world: &ee_sim::World) -> &ee_sim::world::heads::CalamityHead {
     world.active_casts.head(c)
-}
-
-/// The world's game options (`&w->mGameOptions`, an `EEGameOptions*`).
-pub fn world_options_ptr(w: P) -> P {
-    w + core::mem::offset_of!(super::global_objects::WorldM, game_options)
-}
-
-/// The staged game's options.
-pub fn state_options_ptr() -> P {
-    super::global_objects::state() + super::global_objects::STATE_OPTIONS
-}
-
-/// A copy of the staged game's options' plain members.
-pub fn state_options() -> EeAppOptionsFields {
-    options(state_options_ptr())
-}
-
-/// Change the staged game's options' plain members.
-pub fn edit_state_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    edit_options(state_options_ptr(), f)
 }
 
 /// A short-lived snapshot of the published map and game slots, including players
@@ -477,24 +442,6 @@ impl PhysicsStatus {
     }
 }
 
-/// A copy of `gWorld.lobby_options`' record (`gGameOptions`: the world's cast, one case).
-pub fn lobby_options(shared: &ee_sim::world::game_hooks::SharedWorld) -> crate::app::game_options::EeAppOptionsFields {
-    options(lobby_options_ptr(shared))
-}
-
-/// Change `gWorld.lobby_options`' record.
-pub fn edit_lobby_options<R>(
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    f: impl FnOnce(&mut crate::app::game_options::EeAppOptionsFields) -> R,
-) -> R {
-    edit_options(lobby_options_ptr(shared), f)
-}
-
-/// `&gWorld.lobby_options` (the `EEGameOptions` whose record [`lobby_options`] is).
-pub fn lobby_options_ptr(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
-    world_handle(shared) + core::mem::offset_of!(super::global_objects::WorldM, lobby_options)
-}
-
 /// Snapshot the live map dimensions without lending a mutable record across callbacks.
 pub fn world_map_rts(sim_world: &ee_sim::World) -> ee_sim::world::map_fields::EeUnitsRtsMapFields {
     super::map::rts(super::map::map_in(sim_world), sim_world)
@@ -512,11 +459,6 @@ pub fn user_interface() -> std::sync::Arc<crate::ui_runtime::ui_objects::EeScree
 
 // `gGamePreferences`' settings (`GetSettings()`): global_objects owns them; reads are shared and writes scoped.
 pub use super::global_objects::{settings_snapshot, with_settings, with_settings_mut};
-
-/// Address of this session's legacy world object.
-pub fn world_handle(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
-    super::global_objects::world_key(shared)
-}
 
 /// The player in slot `i` of the world's table, if one holds it.
 pub fn player_in(world: &ee_sim::World, i: usize) -> Option<PlayerHandle> {
@@ -609,12 +551,10 @@ mod tests {
     fn world_records_are_isolated_between_sessions() {
         let mut a = ee_sim::World::new();
         let b = ee_sim::World::new();
-        assert_ne!(world_handle(&a.shared), world_handle(&b.shared));
         a.rts_record.population_limit = 3;
         a.world_record.current_player = 2;
         assert_eq!(b.rts_record.population_limit, 0);
         assert_eq!(b.world_record.current_player, 0);
-        assert_eq!(std::mem::offset_of!(super::super::global_objects::WorldM, rts), 0);
     }
 
     #[test]

@@ -8,8 +8,7 @@ use ee_sim::app::cheats::{CheatHost, CheatOutput, CheatPlan, EeAppCheats};
 
 /// `gCommunications->GetIsMultiplayerSession()`.
 pub(crate) fn multiplayer_session() -> bool {
-    super::net::present()
-        && super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsMultiplayerSession) != 0
+    super::net::present() && super::net::global().is_multiplayer()
 }
 
 /// A C string of the bytes up to the first NUL (what the C++'s `std::string(...).c_str()` passed on).
@@ -31,9 +30,7 @@ struct Host<'a>(Option<&'a Recording>, Option<&'a crate::sim_world::WorldCell>);
 
 impl CheatHost for Host<'_> {
     fn string(&mut self, id: u32) -> Vec<u8> {
-        let s = super::OwnedPtr::new(super::str_new(), super::str_free);
-        super::wstr::resource(s.0, id as i32 as i64);
-        super::wstr::bytes(s.0).to_vec()
+        super::wstr::text(id as i32)
     }
     fn multiplayer(&mut self) -> bool {
         multiplayer_session()

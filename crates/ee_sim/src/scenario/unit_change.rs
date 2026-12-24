@@ -516,13 +516,13 @@ mod tests {
         let mut w = unit(ChangeState { amount: 10, ..complex() });
         w.draws = vec![4];
         change_unit(&mut w, AttributeChange { attribute: 1, percent: false, amount: 5, mode: 0 }, 0, false, sim_world);
-        assert_eq!(w.log, ["ResourceAmount(15)", "random 2 6", "ResourceType(4)"]);
+        assert_eq!(w.log, ["ResourceAmount(15)", "random 2 6", "ResourceType(ResourceType(4))"]);
         let mut w = unit(ChangeState { gathering: true, resource_type: ResourceType::WOOD, ..complex() });
         change_unit(&mut w, AttributeChange { attribute: 2, percent: false, amount: 5, mode: 2 }, 0, false, sim_world);
         assert!(w.log.is_empty());
         let mut w = unit(ChangeState { gathering: true, resource_type: ResourceType::STONE, ..complex() });
         change_unit(&mut w, AttributeChange { attribute: 2, percent: false, amount: 5, mode: 2 }, 0, false, sim_world);
-        assert_eq!(w.log, ["ResourceAmount(5)", "ResourceType(4)"]);
+        assert_eq!(w.log, ["ResourceAmount(5)", "ResourceType(ResourceType(4))"]);
     }
 
     #[test]

@@ -693,7 +693,7 @@ mod tests {
         assert!(owner
             .update(|w| {
                 header.lobby.allow_custom_civs = false;
-                w.set_published_lobby_options(header.lobby);
+                w.lobby_options.fields = header.lobby;
                 CivilizationEdit::new(w, player.into()).purchase(1, None, Charge::Accepted { fallback_custom: true })
             })
             .is_some());
@@ -804,7 +804,7 @@ mod tests {
             assert_eq!(civ.available_points, 0);
             civ.unchanged = true;
             header.lobby.allow_custom_civs = false;
-            world.set_published_lobby_options(header.lobby);
+            world.lobby_options.fields = header.lobby;
         });
         owner.update(|sim_world| accepted.advance(ChoiceStep::AfterEffects(first.buyer), sim_world)).unwrap();
         let second = accepted.pending.take().unwrap();

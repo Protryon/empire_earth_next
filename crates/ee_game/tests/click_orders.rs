@@ -35,7 +35,7 @@ struct Thing {
     category: EEUnitCategory,
     hit_points: i32,
     /// The resource's kind and what is left of it.
-    resource: (u32, i32),
+    resource: (ResourceType, i32),
     /// The kind of resource the class takes, 0 for none.
     stores: ResourceType,
     /// Only a plain resource is not a complex unit.
@@ -46,7 +46,7 @@ const SOLDIER: Thing = Thing {
     player: ME,
     category: EEUnitCategory::kUnitCategoryLand,
     hit_points: 50,
-    resource: (0, 0),
+    resource: (ResourceType::NONE, 0),
     stores: ResourceType::NONE,
     complex: true,
 };
@@ -58,7 +58,7 @@ const TREE: Thing = Thing {
     player: NATURE,
     category: EEUnitCategory::kUnitCategoryResource,
     hit_points: 0,
-    resource: (3, 500),
+    resource: (ResourceType::WOOD, 500),
     stores: ResourceType::NONE,
     complex: false,
 };

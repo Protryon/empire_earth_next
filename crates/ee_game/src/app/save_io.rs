@@ -5,8 +5,10 @@ pub enum Text {
     Slot(u32),
     Option(u32),
 }
-pub trait SaveHost: SaveIo {
+pub trait LoadHost: SaveIo {
     fn load_text(&mut self, text: Text) -> i32;
-    fn save_text(&mut self, text: Text) -> i32;
     fn variant_known(&mut self, variant: u32) -> bool;
+}
+pub trait SaveHost: SaveIo {
+    fn save_text(&mut self, text: Text) -> i32;
 }

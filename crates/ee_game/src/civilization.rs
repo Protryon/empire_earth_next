@@ -58,9 +58,7 @@ pub fn civ_add_points(player: impl ee_sim::ids::PlayerKey, amount: i32, sim_worl
 
 /// `gGameOptions.allow_custom_civs` (the lobby's options: off, every upgrade is affordable).
 pub(crate) fn allow_custom(sim_world: &ee_sim::World) -> bool {
-    crate::gamecpp::global_objects::with_lobby_options(&sim_world.shared, |options| {
-        options.fields_mut().allow_custom_civs
-    })
+    sim_world.lobby_options.fields.allow_custom_civs
 }
 
 #[cfg(not(test))]
