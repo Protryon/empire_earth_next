@@ -9,7 +9,7 @@ use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, LocalInputs, Message, Rules, Supplement};
 use ee_sim::netmsg::ffi::{self, Incoming};
 use ee_sim::netmsg::records::{self, EE_NETMSG_RECORD_BYTES};
-use ee_sim::unit_ids::EEUnitCategory as Category;
+use ee_sim::unit_ids::{Domains, EEUnitCategory as Category};
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use ee_sim::units::player::{refs_of, with_ref};
 use ee_sim::world::game_hooks::WorldStore;
@@ -41,25 +41,25 @@ pub fn small_world() -> WorldStore {
     world.set_standalone_rate(2, 1.0);
     for (class, category) in CLASSES {
         let mut row = UnitClass::new();
-        row.fields.mCategory = category as u32;
-        row.fields.mUnitType = class.into();
-        row.fields.mTerrainTypes[0] = true;
-        row.fields.mDomains = 2;
+        row.fields.category = category;
+        row.fields.unit_type = class.into();
+        row.fields.terrain_types[0] = true;
+        row.fields.domains = Domains::LAND;
         world.unit_classes_mut().insert(ClassId::new(class), row);
     }
     for id in [1, 2].map(seat) {
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = id.raw().into();
-        player.rts.mSlot = id.raw();
+        player.rts.player_id = id.raw().into();
+        player.rts.slot = id.raw();
         player.lists = Some(Box::default());
-        player.saved.mResourceCaps = [1000; _];
+        player.saved.resource_caps = [1000; _];
         let tree = world.tech_mut().new_tree();
-        player.objects.mTechnologies = Some(tree);
+        player.objects.technologies = Some(tree);
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         for (class, _) in CLASSES {
             let node = world.tech_mut().prepare_node(epoch);
             let data = &mut world.tech_mut().node_data_mut(node).expect("a new node").fields;
-            (data.mID, data.mMakesUnit, data.mUnitClass) = (i32::from(class) + 100, true, class.into());
+            (data.id, data.makes_unit, data.unit_class) = (i32::from(class) + 100, true, class.into());
             world.tech_mut().index_database_node(epoch, 0, node);
         }
         world.set_player(id, player);
@@ -77,11 +77,11 @@ pub fn small_world() -> WorldStore {
 
 fn land(world: &mut World) {
     let mut map = Box::new(Map::new(1.0));
-    map.rts.mSize = SIDE as _;
-    map.rts.mL195608 = 32;
-    map.rts.mL19560C = 94;
-    map.rts.mL195610 = 31;
-    map.rts.mF1955F4 = 1.0;
+    map.rts.size = SIDE as _;
+    map.rts.l195608 = 32;
+    map.rts.l19560c = 94;
+    map.rts.l195610 = 31;
+    map.rts.f1955f4 = 1.0;
     map.terrain.create_flat_mesh(32, 32);
     map.reserve_tiles(SIDE * SIDE);
     map.reset_grid(SIDE * SIDE);
@@ -109,21 +109,21 @@ fn land(world: &mut World) {
 fn add_unit(store: &WorldStore, owner: PlayerId, number: u16, class: ClassId) {
     let (player, unit) = store.update(|world| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mPlayer = Some(owner);
-        unit.rts.mUnitID = unit_id(owner, number.into());
-        unit.rts.mIsValid = true;
+        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.player = Some(owner);
+        unit.rts.unit_id = unit_id(owner, number.into());
+        unit.rts.is_valid = true;
         // (the land is a diamond in the square of tiles: its middle holds them all)
         let (x, y) = (20 + 8 * i32::from(owner.raw()), 26 + 2 * i32::from(number));
-        (unit.rts.mTileX, unit.rts.mTileY) = (x as _, y as _);
-        unit.unit.mHitPoints = 50;
-        unit.unit.mUnitClass = Some(class);
-        unit.complex.mIsCommandable = true;
+        (unit.rts.tile_x, unit.rts.tile_y) = (x as _, y as _);
+        unit.unit.hit_points = 50;
+        unit.unit.unit_class = Some(class);
+        unit.complex.is_commandable = true;
         unit.waypoints = Some(Box::default());
         unit.physical_model.location.m[0][3] = x as f32 + 0.5;
         unit.physical_model.location.m[1][3] = y as f32 + 0.5;
-        let (key, handle) = world.units_mut().insert_unit(unit, false);
-        world.units_mut().get_mut(key).expect("the new unit").unit.mComplexUnit = Some(key);
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(key).expect("the new unit").unit.complex_unit = Some(key);
         (world.player(owner).expect("the owner").as_handle(), handle)
     });
     with_ref(&refs_of(store, PlayerHandle::from_u64(player)).expect("the owner"), |p| {
