@@ -131,7 +131,7 @@ pub trait OrderHost: SelectHost {
     fn unit_type(&mut self, unit: UnitHandle, world: &World) -> i64;
     fn category(&mut self, unit: UnitHandle, world: &World) -> Option<EEUnitCategory>;
     fn family(&mut self, unit: UnitHandle, world: &World) -> i64;
-    fn animal_id(&mut self, unit: UnitHandle, world: &World) -> i32;
+    fn is_animal(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn has_air_traffic(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn can_rally(&mut self, unit: UnitHandle, world: &World) -> bool;
     fn is_tower(&mut self, unit: UnitHandle, world: &World) -> bool;
@@ -239,21 +239,19 @@ pub trait SessionHost {
     fn has_session(&mut self) -> bool;
     fn close_session(&mut self);
     fn start_client(&mut self);
-    fn start_server(&mut self, name: &[u8], publish: bool);
+    /// A server whose game the local network finds.
+    fn start_server(&mut self, name: &[u8]);
     fn is_published(&mut self) -> bool;
     /// Both names of a game this machine hosts kept in the settings.
     fn remember_host(&mut self, player: &[u8], game: &[u8]);
-    /// The player's name kept in the settings: as itself, or as the Sierra user id.
-    fn remember_player(&mut self, name: &[u8], as_sierra_id: bool);
+    /// The player's name kept in the settings.
+    fn remember_player(&mut self, name: &[u8]);
     /// The lobby's options from the last game's: multiplayer, no cheats.
     fn reset_options(&mut self, world: &mut World);
     /// Whether the client is connected to the game at `address`.
     fn connect(&mut self, address: &[u8]) -> bool;
     /// The connection request of `player` given as local input; `start`: announced first.
     fn request_connection(&mut self, player: &[u8], start: bool);
-    fn detected_count(&mut self) -> u32;
-    fn detected_game(&mut self, index: u32) -> Option<DetectedGame>;
-    fn connect_detected(&mut self, game: &DetectedGame) -> bool;
 
     /// The owed ticks run, the client marked as migrating.
     fn begin_migration(&mut self);
@@ -283,14 +281,6 @@ pub enum SessionName {
     Game,
 }
 
-/// A game found on the network.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct DetectedGame {
-    pub name: Vec<u8>,
-    pub service: Vec<u8>,
-    pub address: Vec<u8>,
-}
-
 /// The player who hosts after a migration: where the others connect, and the name they are told.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NewHost {
@@ -298,11 +288,31 @@ pub struct NewHost {
     pub name: Vec<u8>,
 }
 
+/// Who has a player's slot of the network session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MigrationSlot {
+    /// The host that is gone.
+    Server,
+    #[default]
+    Client,
+    /// Not connected.
+    Free,
+}
+
+impl MigrationSlot {
+    pub(super) fn of(slot: u8) -> Self {
+        match slot {
+            slot if slot == NESlot::kSlotServer as u8 => Self::Server,
+            slot if slot == NESlot::kSlotNone as u8 => Self::Free,
+            _ => Self::Client,
+        }
+    }
+}
+
 /// A player as the host migration sees it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MigrationPlayer {
-    /// `NESlot`'s values, or a client's slot.
-    pub slot: u8,
+    pub slot: MigrationSlot,
     pub behind_firewall: bool,
     pub human: bool,
     pub current: bool,
@@ -402,7 +412,7 @@ pub(super) fn migration_player(player: Option<ee_sim::world::PlayerView<'_>>, cu
     let Some(player) = player else { return MigrationPlayer { current, ..Default::default() } };
     let p = player.player();
     MigrationPlayer {
-        slot: p.rts.mSlot,
+        slot: MigrationSlot::of(p.rts.mSlot),
         behind_firewall: p.fields.mBehindFirewall,
         human: p.objects.mHumanPlayer.is_some(),
         current,
@@ -451,7 +461,7 @@ pub(super) fn mute(volume: impl Fn(bool) -> f32, mut set: impl FnMut(bool, f32))
 /// The memory file written to `spec`, behind its length; nothing when the file does not open.
 pub(super) fn write_memory_file(memory: FileHandle, mut spec: FileHandle) {
     let _ = spec.create();
-    if spec.open(2).is_ok() {
+    if spec.open(ee_base::lle_enums::FileAccess::Write).is_ok() {
         memory.with(|source| {
             if let Some(memory) = source.as_memory_mut() {
                 let _ = memory.state_mut().save_prefixed(&mut spec);
@@ -501,7 +511,8 @@ mod tests {
         p.fields.mBehindFirewall = true;
         World::new().name_player(&mut p);
         let view = PlayerView::from_player(&p);
-        let expected = MigrationPlayer { slot: 0xfe, behind_firewall: true, human: false, current: true };
+        let expected =
+            MigrationPlayer { slot: MigrationSlot::Server, behind_firewall: true, human: false, current: true };
         assert_eq!(migration_player(Some(view), Some(view.handle())), expected);
     }
 

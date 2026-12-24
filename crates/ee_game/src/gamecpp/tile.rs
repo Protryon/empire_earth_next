@@ -10,6 +10,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_base::fs::{FileHandle, FsFile};
+use ee_sim::game_ids::EETerrainType;
 use ee_sim::ids::TileHandle;
 
 use ee_sim::units::dm_body;
@@ -30,12 +31,6 @@ fn base<R>(f: impl FnOnce(&mut ee_base::seam::Live) -> R) -> R {
 fn base<R>(f: impl FnOnce(&mut ee_base::seam::Fake) -> R) -> R {
     f(&mut ee_base::seam::Fake::default())
 }
-
-/// `kTerrainDeepWater`, `kTerrainShallowWater`, `kTerrainSpace` (static_assert'd in EEEffectHost.cpp and
-/// EEMiniMap.cpp).
-const TL_DEEP_WATER: i32 = 1;
-const TL_SHALLOW_WATER: i32 = 10;
-const TL_SPACE: i32 = 12;
 
 /// The tile's building images.
 fn images(tile: TileHandle, sim_world: &ee_sim::World) -> Vec<ee_sim::ids::DoppelgangerId> {
@@ -130,11 +125,11 @@ pub fn tile_set_terrain_type(
         |map| {
             let tile_size = map.rts.mF1955F4;
             let terrain = &mut map.terrain;
-            terrain.set_is_space(x as u32, y as u32, kind == TL_SPACE);
+            terrain.set_is_space(x as u32, y as u32, kind == EETerrainType::kTerrainSpace as i32);
 
             if height < 0.0 {
                 if height < -(tile_size as f64 * 0.75) {
-                    kind = TL_DEEP_WATER;
+                    kind = EETerrainType::kTerrainDeepWater as i32;
                 } else {
                     let mut count: i32 = 0;
                     for (cx, cy) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
@@ -143,7 +138,7 @@ pub fn tile_set_terrain_type(
                         }
                     }
                     if count < 3 {
-                        kind = TL_SHALLOW_WATER;
+                        kind = EETerrainType::kTerrainShallowWater as i32;
                     }
                 }
             }
@@ -151,14 +146,4 @@ pub fn tile_set_terrain_type(
         sim_world,
     );
     super::map::tile_set_terrain_type(t, kind as i32, sim_world);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_terrain_kinds_are_the_tables() {
-        assert_eq!((TL_DEEP_WATER, TL_SHALLOW_WATER, TL_SPACE), (1, 10, 12));
-    }
 }

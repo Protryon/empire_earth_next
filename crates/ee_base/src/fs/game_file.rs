@@ -11,6 +11,7 @@ use bytemuck::TransparentWrapper;
 use crate::fs::error::{Error, Result};
 use crate::fs::file::{FsFile, FsWrite, TextDecoding};
 use crate::fs::spec::{FileSpec, FsFileMut, FsFileRef, MemoryFile, TempSpec};
+use crate::lle_enums::FileAccess;
 
 // ---- Safe by-kind methods on FsFileRef / FsFileMut (FSFile virtual dispatch) ----
 
@@ -90,7 +91,7 @@ impl FsFileMut<'_> {
     }
 
     /// `FSFile::Open(access)` by kind.
-    pub fn open(&mut self, access: u32) -> Result<()> {
+    pub fn open(&mut self, access: FileAccess) -> Result<()> {
         match self {
             FsFileMut::Mem(o) => o.state_mut().open(),
             FsFileMut::Spec(s) => s.open(access),

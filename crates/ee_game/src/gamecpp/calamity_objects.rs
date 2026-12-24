@@ -479,9 +479,8 @@ pub(super) fn play_primary(
     sim_world: &mut ee_sim::World,
 ) {
     let params = if let Some((owner, at)) = position {
-        const CAL_C_START_SOUND: i32 = 2;
         let params = projected_sound(owner, sound, at, sim_world);
-        owner.order_capture.start_event(CAL_C_START_SOUND, 0, 0, params[0], params[1]);
+        owner.order_capture.start_event(super::calamity_capture::StartEvent::Sound, 0, 0, params[0], params[1]);
         params
     } else {
         [sample_volume(sound), 0.0, 1.0]

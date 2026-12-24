@@ -11,25 +11,19 @@ use ee_sim::units::map_save::{ee_units_map_load, ee_units_map_save, GridHeader, 
 
 use ee_sim::world::map_fields::EeUnitsRtsMapFields;
 
+use crate::app::map_capture::MapEdit;
+
 use super::map::{
     edit, map_create_map, map_initialize, map_save_finish, map_save_set_default, map_save_tile, map_set_terrain_type,
     screen_line,
 };
 
-/// The MAPC kinds (tools/sim_capture.py reads them as numbers).
-const MX_MAPC_UPDATE_CLIFFS: u32 = 1;
-const MX_MAPC_REMOVE_FLAT_CLIFFS: u32 = 2;
-const MX_MAPC_PAINT_TERRAIN: u32 = 3;
-const MX_MAPC_PAINT_TERRAIN_RECT: u32 = 4;
-const MX_MAPC_UPDATE_WATER: u32 = 6;
-const MX_MAPC_CREATE_MAP: u32 = 7;
-const MX_MAPC_SET_CLIFF_TEXTURE: u32 = 8;
 // ---- the MAPC scope (was ee/EEAppCapture.h's EEAppMapScope: Enter at its start, Leave at its end)
 
 /// An edit between its scope's hooks: the kind, its six arguments and the tile rectangle the hash reads.
 fn scoped(
     m: MapHandle,
-    kind: u32,
+    kind: MapEdit,
     args: [i32; 6],
     rect: [i32; 4],
     edit: impl FnOnce(&mut ee_sim::World),
@@ -49,7 +43,7 @@ fn update_water(owner: &crate::sim_world::WorldCell, map: MapHandle, x: i32, y: 
     let a = [x, y, 0, 0, 0, 0];
     scoped(
         map,
-        MX_MAPC_UPDATE_WATER,
+        MapEdit::UpdateWater,
         a,
         [x - 1, x, y - 1, y],
         |sim_world| edit(owner, map, |h, d| terrain::update_water(h, d, x, y), sim_world),
@@ -66,7 +60,7 @@ fn create_map(
 ) {
     scoped(
         map,
-        MX_MAPC_CREATE_MAP,
+        MapEdit::CreateMap,
         [width, height, players as i32, 0, 0, 0],
         [1, 0, 0, 0],
         |sim_world| map_create_map(owner, map, width, height, players, sim_world),
@@ -87,7 +81,7 @@ pub fn paint_rect(
     let a = [left, right, top, bottom, terrain, cliff];
     scoped(
         map,
-        MX_MAPC_PAINT_TERRAIN_RECT,
+        MapEdit::PaintTerrainRect,
         a,
         [left, right, bottom, top],
         |sim_world| {
@@ -113,7 +107,7 @@ pub fn paint(
     let a = [x, y, terrain, 0, 0, 0];
     scoped(
         map,
-        MX_MAPC_PAINT_TERRAIN,
+        MapEdit::PaintTerrain,
         a,
         [x - 1, x, y - 1, y],
         |sim_world| edit(owner, map, |h, d| terrain::paint_terrain(h, d, x, y, terrain), sim_world),
@@ -131,7 +125,7 @@ pub fn update_cliffs(
     let a = [left, right, bottom, top, 0, 0];
     scoped(
         map,
-        MX_MAPC_UPDATE_CLIFFS,
+        MapEdit::UpdateCliffs,
         a,
         [left - 1, right, bottom - 1, top],
         |sim_world| edit(owner, map, |h, d| terrain::update_cliffs(h, d, left, right, bottom, top), sim_world),
@@ -150,7 +144,7 @@ pub fn remove_flat_cliffs(
     let a = [l, r, b, t, 0, 0];
     scoped(
         map,
-        MX_MAPC_REMOVE_FLAT_CLIFFS,
+        MapEdit::RemoveFlatCliffs,
         a,
         [l - 1, r, b - 1, t],
         |sim_world| edit(owner, map, |h, d| terrain::remove_flat_cliffs(h, d, left, right, bottom, top), sim_world),
@@ -184,7 +178,7 @@ pub fn set_cliff_texture(
     let cliff = cliff_or_first(cliff, cliff_valid, super::db_media::first_cliff_terrain);
     scoped(
         map,
-        MX_MAPC_SET_CLIFF_TEXTURE,
+        MapEdit::SetCliffTexture,
         [cliff, 0, 0, 0, 0, 0],
         [1, 0, 0, 0],
         |sim_world| {

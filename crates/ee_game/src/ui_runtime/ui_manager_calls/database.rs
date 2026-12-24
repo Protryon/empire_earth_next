@@ -88,7 +88,7 @@ fn read_hud(
 /// Read the HUD layout before registering the game's hotkeys.
 /// Always close the file, including when a record or its count fails.
 pub(crate) fn hud_layout(file: &mut fs::GameFile, id: u32) -> fs::Result<Option<FormSpec>> {
-    let _ = file.as_file_mut().open(fs::spec::FS_ACCESS_READ);
+    let _ = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
     let result = file.read_u32().and_then(|count| read_hud(count, id, |record| file.read_value(record)));
     let _ = file.as_file_mut().close();
     result

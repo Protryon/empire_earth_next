@@ -9,7 +9,7 @@ use crate::units::msvc_sort::sort_by;
 const TILE_LAND: usize = 1;
 const TILE_WATER: usize = 2;
 const TILE_CLIFF: usize = 3;
-const TILE_FOREST: usize = 4;
+pub const TILE_FOREST: usize = 4;
 const TILE_SHALLOWS: usize = 7;
 const TILE_SHALLOWS_SHORE: usize = 8;
 const TILE_SHALLOWS_NEAR_SHORE: usize = 9;
