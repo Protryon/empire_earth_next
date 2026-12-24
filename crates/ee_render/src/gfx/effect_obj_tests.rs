@@ -709,7 +709,7 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     assert_eq!((fx(e, |o| o.head.unit.handle()), fx(e, |o| o.head.target.handle())), (unit(0x1003), unit(0x1005)));
     let f = EffectRef::new(regions(), &MockUnits, graphics);
     f.begin(kind::TRACER_BEAM);
-    fx(f, |o| o.head.unit = EffectUnitSlot::held(unit(7), None));
+    fx(f, |o| o.head.unit = EffectUnitSlot::Saved(7));
     fx(f, |o| o.head.target = EffectUnitSlot::Saved(NO_UNIT_SAVED));
     assert_eq!(f.repair(token, sim_world), Err(Stop::Ended), "its unit is gone");
     assert_eq!(fx(f, |o| o.head.target), EffectUnitSlot::Empty);
