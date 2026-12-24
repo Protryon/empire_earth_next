@@ -99,14 +99,14 @@ impl EditorFormHost for Host {
         if editor_owner(None).is_none() {
             return u32::MAX;
         }
-        sim_world.units().get_by_handle(unit.raw_u64()).map_or(u32::MAX, |u| u.rts.mUnitID)
+        sim_world.units().get_by_handle(unit).map_or(u32::MAX, |u| u.rts.mUnitID)
     }
     fn carries_cargo(&mut self, unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
         if editor_owner(None).is_none() {
             return false;
         }
         let units = sim_world.units();
-        let Some(unit) = units.get_by_handle(unit.raw_u64()).filter(|u| u.rts.mTileNode.is_some()) else {
+        let Some(unit) = units.get_by_handle(unit).filter(|u| u.rts.mTileNode.is_some()) else {
             return false;
         };
         let Some(complex) = unit.unit.mComplexUnit.and_then(|id| units.get(id)) else { return false };

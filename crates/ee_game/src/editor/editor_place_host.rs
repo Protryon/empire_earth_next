@@ -23,7 +23,7 @@ use crate::sim_world::WorldCell;
 
 /// The handle a simulation call takes for the unit, unless it is gone.
 fn handle(id: SavedUnitId, world: &World) -> Option<UnitHandle> {
-    UnitHandle::from_u64(resolve_unit_in(world, id.raw())?.as_handle())
+    resolve_unit_in(world, id.raw())?.key()
 }
 
 /// The unit's complex unit; none for a simple unit and for one that is gone.

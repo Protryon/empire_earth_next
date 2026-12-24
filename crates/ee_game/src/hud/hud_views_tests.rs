@@ -313,10 +313,11 @@ fn hud_reads_over_the_views() {
     // the box selection's, the command's and the mouse modes' reads (round 6)
     {
         ee_sim::world::game_hooks::with_world(|world| {
-            assert!(own_live(c as usize, world));
-            assert!(!own_live(p as usize, world));
+            let unit = |handle: i64| UnitHandle::from_u64(handle as u64).unwrap();
+            assert!(own_live(unit(c), world));
+            assert!(!own_live(unit(p), world));
             let has_complex = |handle: i64| {
-                UnitView::from_world_handle(world, handle as u64).is_some_and(|u| u.complex_key().is_some())
+                UnitView::from_world_handle(world, unit(handle)).is_some_and(|u| u.complex_key().is_some())
             };
             assert!(has_complex(c));
             assert!(!has_complex(p));

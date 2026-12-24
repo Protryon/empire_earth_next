@@ -133,7 +133,7 @@ impl MovedUnit {
 /// Every part of the unit, or the simple unit itself.
 pub(crate) fn parts(world: &World, unit: &Unit) -> Vec<UnitId> {
     let Some(first) = unit.unit.mComplexUnit else {
-        return world.units().id_of_handle(unit.as_handle()).into_iter().collect();
+        return world.units().id_of_handle(unit.key()).into_iter().collect();
     };
     std::iter::successors(Some(first), |&part| world.units().get(part)?.complex.mNextPart).collect()
 }
