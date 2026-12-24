@@ -452,9 +452,8 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                     result = read_count(h, &mut count);
                 }
                 if result == OK {
-                    // no result test in the loop's condition: a failed read goes on to the next entry
                     i = 0;
-                    while i < count {
+                    while i < count && result == OK {
                         result = h.read_ulong(&mut id);
                         if result == OK {
                             result = h.load_queue(id);
