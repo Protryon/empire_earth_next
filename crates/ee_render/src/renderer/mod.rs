@@ -351,6 +351,11 @@ impl Renderer {
         self.models.upload_stats()
     }
 
+    /// What the last terrain drawn was made of (the opt-in frame profiler).
+    pub fn terrain_draw_stats(&self) -> terrain_pass::DrawStats {
+        self.terrain.draw_stats()
+    }
+
     /// A frame begins: its description, empty, at `size` game pixels.
     pub fn begin_frame(&mut self, size: (u32, u32)) -> &mut FrameDesc {
         self.current = FrameStats { frames: 1, ..FrameStats::default() };

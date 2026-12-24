@@ -393,6 +393,80 @@ fn the_terrain_pass_draws_lit_fogged_and_blended_from_its_textures() {
     assert!(near[0] < 64 && near[2] == 255, "camera y near 0: little fog {near:?}");
 }
 
+/// A hilly map with base tiles and blended border tiles, its base drawn opaque and drawn blended (the texture made to
+/// look unsure by a transparent texel no tile samples): bit for bit the same picture.
+#[test]
+fn device_opaque_terrain_draws_the_blended_picture() {
+    let Some(gpu) = test_gpu::fallback() else { return };
+    let (size, side) = (256, 24u32);
+    let (color, depth) = test_gpu::target(&gpu, (size, size));
+    let (color_view, depth_view) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));
+    let targets = FrameTargets {
+        device: &gpu.device,
+        queue: &gpu.queue,
+        color: &color_view,
+        color_format: color.format(),
+        depth: Some(&depth_view),
+        physical: (size, size),
+        logical: (size, size),
+    };
+    let draw = |hole: bool| {
+        let textures = TextureLibrary::default();
+        let texture = |seed: u32| {
+            let texel = |i: u32| [(i * seed) as u8, (i * 31 + seed) as u8, (i * 57) as u8, 255];
+            let mut rgba: Vec<u8> = (0..64 * 64).flat_map(texel).collect();
+            if hole {
+                *rgba.last_mut().unwrap() = 0;
+            }
+            textures.textures().insert(Image { width: 64, height: 64, rgba }, TextureLoad::default())
+        };
+        let (grass, sand) = (Some(texture(7)), Some(texture(91)));
+        let corner = |x: u32, y: u32, alpha: f32| {
+            let height = ((x * 7 + y * 13) % 5) as f32 * 0.08;
+            TerrainCorner {
+                at: CornerAt::World([x as f32 / side as f32, y as f32 / side as f32, height]),
+                color: CornerColor::Constant([200, 180, (x * 9) as u8]),
+                visibility: Some((x % 2, y % 2)),
+                alpha: Some(alpha),
+                uv: [(x % 3) as f32 * 0.2, (y % 3) as f32 * 0.2],
+            }
+        };
+        let tiles = |shown: fn(u32, u32) -> bool, alpha: fn(u32) -> f32| {
+            (0..side * side).map(|i| (i % side, i / side)).filter(move |&(x, y)| shown(x, y)).flat_map(move |(x, y)| {
+                [(0, 0), (1, 0), (0, 1), (1, 0), (1, 1), (0, 1)].map(|(dx, dy)| corner(x + dx, y + dy, alpha(dx)))
+            })
+        };
+        let base: Vec<_> = tiles(|_, _| true, |_| 1.0).collect();
+        // over it at the same depths: borders fading out, then a stretch of the second texture's own base
+        let over: Vec<_> =
+            tiles(|x, _| x % 5 == 2, |dx| dx as f32).chain(tiles(|x, y| y > 18 && x > 3, |_| 1.0)).collect();
+        let view = PointRect { x: 0, y: 0, w: 2, h: 2 };
+        let (grass_end, sand_end) = (base.len() as u32, (base.len() + over.len()) as u32);
+        let mut t = TerrainDraw {
+            points: (2, 2),
+            window: WindowUpload { rect: view, texels: [1.0, 0.7, 0.4, 0.9].map(|v| window_texel(v, None)).to_vec() },
+            corners: base.into_iter().chain(over).collect(),
+            draws: vec![
+                MaterialDraw { texture: grass, corners: 0..grass_end, point_sample: false },
+                MaterialDraw { texture: sand, corners: grass_end..sand_end, point_sample: false },
+            ],
+            fog: Some(Fog { start: 0.2, end: 1.4, color: [130, 140, 160] }),
+            ..TerrainDraw::default()
+        };
+        flat_camera(&mut t, size);
+        t.camera_to_clip = [[1.6, 0.2, 0.1, -0.9], [-0.2, 1.3, 0.9, -0.8], [0.0, 0.3, -0.5, 0.4], [0.0, 0.2, 0.0, 1.0]];
+        test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
+        clear_depth(&gpu, &depth_view, 1.0);
+        let mut pass = TerrainPass::default();
+        assert_eq!(pass.draw(&t, &textures, &targets), if hole { 2 } else { 3 });
+        assert_eq!(pass.draw_stats().opaque_draws, if hole { 0 } else { 2 });
+        capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back")
+    };
+    let (blended, opaque) = (draw(true), draw(false));
+    assert!(blended.as_chunks::<4>().0.iter().filter(|&&p| p != [255, 0, 0, 255]).count() > 20_000, "a picture");
+    assert!(blended == opaque, "{} bytes differ", blended.iter().zip(&opaque).filter(|(a, b)| a != b).count());
+}
+
 #[test]
 fn a_new_grid_size_makes_the_textures_again() {
     let Some(gpu) = test_gpu::fallback() else { return };
