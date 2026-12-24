@@ -168,8 +168,7 @@ impl FsFileMut<'_> {
 
 /// A file (`FSFile`, any subclass: a file on disk or a memory file) as the save and load code reads and writes it.
 /// It is the file's [`FileSpec`] seen through its typed reads and writes, always used by reference: `&mut GameFile`
-/// borrows the file (from a spec, a [`TempSpec`] or a [`MemoryFile`]), and a [`crate::fs::FileHandle`] names one for
-/// the code that still passes files as numbers.
+/// borrows the file (from a spec, a [`TempSpec`] or a [`MemoryFile`]).
 #[repr(transparent)]
 #[derive(bytemuck::TransparentWrapper)]
 pub struct GameFile(FileSpec);

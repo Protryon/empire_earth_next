@@ -46,6 +46,18 @@ pub fn top_form_class() -> String {
     ScreenId::from_form(top_form()).map_or_else(|| "none".to_owned(), |id| format!("{id:?}"))
 }
 
+/// The text of the message box on top that waits for its OK. A question or the box of a connection being made is none.
+pub fn message() -> Option<String> {
+    #[cfg(not(test))]
+    {
+        use crate::iced_ui::modal_dialog::DialogMode;
+        let waits = crate::iced_ui::fixture_modal_dialog_mode() == Some(DialogMode::Message { show_ok: true });
+        waits.then(crate::iced_ui::fixture_modal_dialog_text).flatten()
+    }
+    #[cfg(test)]
+    None
+}
+
 /// UI thread. The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
 pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
     // the model-backed lobby's button: released on its model, its event run

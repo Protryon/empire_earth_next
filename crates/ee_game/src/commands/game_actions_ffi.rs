@@ -3,7 +3,9 @@
 
 use core::num::NonZeroUsize;
 
-use ee_base::fs::FileHandle;
+use crate::gamecpp::persistent::MemFile;
+use ee_base::fs::spec::TempSpec;
+use ee_base::fs::GameFile;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
 use ee_base::time::current_time;
@@ -803,14 +805,8 @@ impl SessionHost for CommandContext<'_> {
 }
 
 /// `file` in the scenario editor's folder.
-fn scenario_file(file: &[u8]) -> FileHandle {
-    let spec = crate::gamecpp::file_spec_new();
-    crate::gamecpp::set_volume_startup(spec);
-    crate::ui_host::fs_direct::set_directory_startup(spec, b"data\\Scenarios\\");
-    if !spec.is_null() {
-        spec.with(|spec| spec.spec_mut().file.assign_bytes(file));
-    }
-    spec
+fn scenario_file(file: &[u8]) -> TempSpec {
+    TempSpec::startup_file(b"data\\Scenarios\\", file)
 }
 
 impl EditorHost for CommandContext<'_> {
@@ -845,26 +841,23 @@ impl EditorHost for CommandContext<'_> {
         msg_direct::ui_show_load_save_error();
     }
     fn quick_load(&mut self, file: &[u8], world: &mut ReleasedWorld<'_>) {
-        let spec = scenario_file(file);
-        let failed = persist_save::reload_file(spec, world, self.action_owner()) != 0;
+        let mut spec = scenario_file(file);
+        let failed = persist_save::reload_file(GameFile::of_temp(&mut spec), world, self.action_owner()) != 0;
         crate::gamecpp::gfx_resume_pause(true);
         if failed {
             msg_direct::ui_show_load_save_error();
         }
-        crate::gamecpp::file_spec_delete(spec);
     }
-    fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<FileHandle> {
-        let saved = crate::gamecpp::persistent::MemFile::new(0x400, 1000).into_handle();
-        persist_save::write_save(self.action_owner(), file, current_time() as u32, saved, world);
-        (!saved.is_null()).then_some(saved)
+    fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<MemFile> {
+        let mut saved = MemFile::new(0x400, 1000);
+        persist_save::write_save(self.action_owner(), file, current_time() as u32, saved.file(), world);
+        Some(saved)
     }
-    fn write_quick_save(&mut self, saved: FileHandle, file: &[u8]) {
-        let spec = scenario_file(file);
-        game_actions_host::write_memory_file(saved, spec);
-        crate::gamecpp::file_spec_delete(spec);
+    fn write_quick_save(&mut self, saved: &mut MemFile, file: &[u8]) {
+        game_actions_host::write_memory_file(saved, &mut scenario_file(file));
     }
-    fn delete_file(&mut self, file: FileHandle) {
-        file.free();
+    fn delete_file(&mut self, file: MemFile) {
+        drop(file);
     }
 
     fn held_unit(&mut self, id: u32, world: &World) -> Option<UnitHandle> {

@@ -8,13 +8,10 @@
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use ee_net::net::ffi_server::ServerHandle;
 
-use ee_base::seam::Out;
-
 use crate::physics::{EePhysicsObject, Physics};
 use crate::rts::minimap::WorkingMap;
 use crate::sim_world::WorldScope;
-#[cfg(not(test))]
-use ee_base::fs::ResultCode as _;
+use ee_base::fs::{FsFile as _, FsWrite, GameFile, ResultCode as _};
 use ee_base::time::Timer;
 use ee_base::ts::{Event, MessageThread};
 use parking_lot::ReentrantMutex;
@@ -183,20 +180,12 @@ ee_base::seam! {
     fn sim_communications_tick(server: ServerHandle) = rust::sim_communications_tick;
     fn cts_processed() -> u32 = rust::cts_processed;
     fn current_ct() -> u32 = rust::current_ct;
-    fn read_ulong(file: usize, out: Out<u32>) -> i32 = rust::read_ulong;
-    fn read_bool(file: usize, out: Out<bool>) -> i32 = rust::read_bool;
-    fn read_float(file: usize, out: Out<f32>) -> i32 = rust::read_float;
-    fn write_ulong(file: usize, value: u32) -> i32 = rust::write_ulong;
-    fn write_bool(file: usize, value: bool) -> i32 = rust::write_bool;
-    fn write_float(file: usize, value: f32) -> i32 = rust::write_float;
 }
 
 /// Network services and the save stream used by the scheduler.
 #[cfg(not(test))]
 pub(crate) mod rust {
     use super::*;
-    use ee_base::fs::FileHandle;
-    use ee_base::fs::{FsFile, FsWrite};
 
     pub fn message_dereference(message: usize) {
         crate::lle::nemsg::release(message)
@@ -218,28 +207,6 @@ pub(crate) mod rust {
     }
     pub fn current_ct() -> u32 {
         crate::gamecpp::net::global().current_ct() as u32
-    }
-    fn file(file: usize) -> FileHandle {
-        FileHandle::from_raw(file as usize)
-    }
-    pub fn read_ulong(f: usize, out: Out<u32>) -> i32 {
-        file(f).read_u32().store_in(out.0)
-    }
-    pub fn read_bool(f: usize, out: Out<bool>) -> i32 {
-        file(f).read_bool().store_in(out.0) as i32
-    }
-    pub fn read_float(f: usize, out: Out<f32>) -> i32 {
-        file(f).read_f32().store_in(out.0) as i32
-    }
-    pub fn write_ulong(f: usize, value: u32) -> i32 {
-        // `Write(const unsigned long&)` is `Write(uint32_t)`
-        file(f).write_u32(value as u32).code() as i32
-    }
-    pub fn write_bool(f: usize, value: bool) -> i32 {
-        file(f).write_bool(value).code() as i32
-    }
-    pub fn write_float(f: usize, value: f32) -> i32 {
-        file(f).write_f32(value).code() as i32
     }
 }
 
@@ -422,57 +389,14 @@ pub fn destruct<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, worker: &Ee
 
 /// `RTSPhysics::Load`: the seed, the counters and flags (the saved running flag read and dropped), then the timer
 /// reset at the saved interval and restarted only when it already ran; the first read error.
-pub fn load<C: PhysicsCpp, P: PhysicsPlat>(
-    c: &mut C,
+pub fn load<P: PhysicsPlat>(
     p: &mut P,
     physics: &EePhysicsObject,
-    file: usize,
+    file: &mut GameFile,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     let f = &physics.rts;
-    let mut seed: u32 = 0;
-    let mut running = false;
-    let mut stop = false;
-    let read_ulong = |c: &mut C, field: &Plain<u32>| {
-        let mut v = field.get();
-        let r = c.read_ulong(file, Out::of(&mut v));
-        field.set(v);
-        r
-    };
-    let mut r = c.read_ulong(file, Out::of(&mut seed));
-    if r == OK {
-        install_gameplay_seed(physics.owner, &physics.shared, seed, sim_world);
-        r = read_ulong(c, &f.mL28);
-    }
-    if r == OK {
-        r = c.read_bool(file, Out::of(&mut running));
-    }
-    if r == OK {
-        let mut v = physics.shared.clock.timer_seconds();
-        r = c.read_float(file, Out::of(&mut v));
-        physics.shared.clock.set_timer_seconds(v);
-    }
-    if r == OK {
-        r = read_ulong(c, &f.mTimerInterval);
-    }
-    if r == OK {
-        r = read_ulong(c, &f.mTicksPerSecond);
-    }
-    if r == OK {
-        r = read_ulong(c, &f.mTicksRun);
-    }
-    if r == OK {
-        r = read_ulong(c, &f.mDefaultTicksPerSecond);
-    }
-    if r == OK {
-        r = c.read_bool(file, Out::of(&mut stop));
-        if r == OK {
-            f.mStopThread.store(stop, Ordering::Release);
-            let mut v = f.mSlowPlayback.get();
-            r = c.read_bool(file, Out::of(&mut v));
-            f.mSlowPlayback.set(v);
-        }
-    }
+    let mut r = read_record(physics, file, sim_world).code();
     f.clear_ticks_owed();
     let t = f.mTimer.get();
     let t = t.as_deref();
@@ -484,40 +408,43 @@ pub fn load<C: PhysicsCpp, P: PhysicsPlat>(
     r
 }
 
+/// The record's fields, each set as soon as it is read.
+fn read_record(
+    physics: &EePhysicsObject,
+    file: &mut GameFile,
+    sim_world: &mut ee_sim::World,
+) -> ee_base::fs::Result<()> {
+    let f = &physics.rts;
+    install_gameplay_seed(physics.owner, &physics.shared, file.read_u32()?, sim_world);
+    f.mL28.set(file.read_u32()?);
+    let _running = file.read_bool()?;
+    physics.shared.clock.set_timer_seconds(file.read_f32()?);
+    f.mTimerInterval.set(file.read_u32()?);
+    f.mTicksPerSecond.set(file.read_u32()?);
+    f.mTicksRun.set(file.read_u32()?);
+    f.mDefaultTicksPerSecond.set(file.read_u32()?);
+    f.mStopThread.store(file.read_bool()?, Ordering::Release);
+    f.mSlowPlayback.set(file.read_bool()?);
+    Ok(())
+}
+
 /// `RTSPhysics::Save`: the seed, the counters and flags; the first write error.
-pub fn save<C: PhysicsCpp>(c: &mut C, physics: &EePhysicsObject, file: usize, seed: u32) -> i32 {
-    let (running, stop, l28, speed, interval, tps, ticks_run, default_tps, slow) = {
-        let f = &physics.rts;
-        (
-            f.timer_running(),
-            f.mStopThread.load(Ordering::Acquire),
-            f.mL28.get(),
-            physics.shared.clock.timer_seconds(),
-            f.mTimerInterval.get(),
-            f.mTicksPerSecond.get(),
-            f.mTicksRun.get(),
-            f.mDefaultTicksPerSecond.get(),
-            f.mSlowPlayback.get(),
-        )
+pub fn save(physics: &EePhysicsObject, file: &mut dyn FsWrite, seed: u32) -> i32 {
+    let f = &physics.rts;
+    let (running, stop) = (f.timer_running(), f.mStopThread.load(Ordering::Acquire));
+    let mut write = || {
+        file.write_u32(seed)?;
+        file.write_u32(f.mL28.get())?;
+        file.write_bool(running)?;
+        file.write_f32(physics.shared.clock.timer_seconds())?;
+        file.write_u32(f.mTimerInterval.get())?;
+        file.write_u32(f.mTicksPerSecond.get())?;
+        file.write_u32(f.mTicksRun.get())?;
+        file.write_u32(f.mDefaultTicksPerSecond.get())?;
+        file.write_bool(stop)?;
+        file.write_bool(f.mSlowPlayback.get())
     };
-    let steps: [&dyn Fn(&mut C) -> i32; 9] = [
-        &|c: &mut C| c.write_ulong(file, seed),
-        &|c: &mut C| c.write_ulong(file, l28),
-        &|c: &mut C| c.write_bool(file, running),
-        &|c: &mut C| c.write_float(file, speed),
-        &|c: &mut C| c.write_ulong(file, interval),
-        &|c: &mut C| c.write_ulong(file, tps),
-        &|c: &mut C| c.write_ulong(file, ticks_run),
-        &|c: &mut C| c.write_ulong(file, default_tps),
-        &|c: &mut C| c.write_bool(file, stop),
-    ];
-    for step in steps {
-        let r = step(c);
-        if r != OK {
-            return r;
-        }
-    }
-    c.write_bool(file, slow)
+    write().code()
 }
 
 /// Program seconds per tick, restarting a running timer on change. The
@@ -778,7 +705,7 @@ impl PhysicsPlat for Plat {
         }
     }
     fn thread_new(&mut self, slot: &mut Option<Arc<MessageThread>>, worker: Arc<EePhysicsObject>) -> i32 {
-        let spawned = ee_base::ts::SCHEDULER.spawn_with(
+        let spawned = MessageThread::spawn_with(
             "simulation",
             0,
             |thread| *slot = Some(Arc::clone(thread)),
@@ -796,9 +723,7 @@ impl PhysicsPlat for Plat {
         }
     }
     fn thread_free(&mut self, thread: Option<Arc<MessageThread>>) {
-        if let Some(thread) = thread {
-            let _ = ee_base::ts::SCHEDULER.unregister(&thread);
-        }
+        drop(thread);
     }
     fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: ee_base::ts::ThreadPriority) -> i32 {
         thread.expect("live physics thread").set_priority(priority);
@@ -811,7 +736,7 @@ impl PhysicsPlat for Plat {
         first: &mut usize,
         second: &mut usize,
     ) -> i32 {
-        match thread.expect("live physics thread").receive(&ee_base::ts::SCHEDULER) {
+        match thread.expect("live physics thread").receive() {
             Ok(m) => {
                 *message = m.message;
                 *first = m.first;
@@ -904,14 +829,14 @@ pub fn physics_destruct(physics: &EePhysicsObject) {
 
 /// `RTSPhysics::Load`.
 #[cfg(not(test))]
-pub fn physics_load(physics: &EePhysicsObject, file: usize, sim_world: &mut ee_sim::World) -> i32 {
-    load(&mut Ffi, &mut Plat, physics, file, sim_world)
+pub fn physics_load(physics: &EePhysicsObject, file: &mut GameFile, sim_world: &mut ee_sim::World) -> i32 {
+    load(&mut Plat, physics, file, sim_world)
 }
 
 /// `RTSPhysics::Save`.
 #[cfg(not(test))]
-pub fn physics_save(physics: &EePhysicsObject, file: usize, seed: u32) -> i32 {
-    save(&mut Ffi, physics, file, seed)
+pub fn physics_save(physics: &EePhysicsObject, file: &mut GameFile, seed: u32) -> i32 {
+    save(physics, file, seed)
 }
 
 /// `RTSPhysics::SetSpeed`.
@@ -930,6 +855,7 @@ pub fn physics_handle_message(physics: &EePhysicsObject, message: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gamecpp::persistent::{FullFile, MemFile};
     use ee_base::seam::Fake;
 
     /// The platform's calls, logged into the same log as the C++ shims' (`plat:` lines).
@@ -1101,29 +1027,37 @@ mod tests {
         let mut world = ee_sim::World::new();
         let object = Arc::new(EePhysicsObject { shared: world.shared.clone(), ..Default::default() });
         let f = &object.rts;
-        let mut c = Fake::default();
-        c.out("read_ulong", 77).out("read_ulong", 5);
-        c.answer("read_bool", &[0, 4]);
-        c.out("read_bool", 1);
-        c.out("read_float", 0);
+        // The seed, L28, the running flag, the speed and four counters; the stop flag is missing.
+        let mut file = MemFile::new(64, 1);
+        for word in [77_u32, 5] {
+            file.file().write_u32(word).unwrap();
+        }
+        file.file().write_bool(true).unwrap();
+        file.file().write_f32(0.5).unwrap();
+        for word in [0_u32, 2, 3, 4] {
+            file.file().write_u32(word).unwrap();
+        }
+        file.with_state(|s| s.set_position(0, 0)).unwrap();
         let log = std::cell::RefCell::new(Vec::new());
         let mut p =
             FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
         f.mTicksOwed.store(9, Ordering::Relaxed);
-        let r = load(&mut c, &mut p, &object, 2, &mut world);
-        assert_eq!(r, 4, "the second bool's error");
+        let r = load(&mut p, &object, file.file(), &mut world);
+        assert_eq!(r, ee_base::fs::Error::EndOfFile.code());
         assert_eq!(world.gameplay_seed(), 77);
         assert_eq!(f.mL28.get(), 5);
         assert_eq!(f.mTicksOwed.load(Ordering::Relaxed), 0);
-        assert_eq!(c.count("read_bool"), 2, "the slow playback flag is not read after an error");
+        assert_eq!((f.mTicksPerSecond.get(), f.mTicksRun.get(), f.mDefaultTicksPerSecond.get()), (2, 3, 4));
         assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:timer_interval(0)");
         // an error stops the reads
         let other = record();
-        let mut c2 = Fake::default();
-        c2.answer("read_ulong", &[0, 3]);
-        let r = load(&mut c2, &mut p, &other, 2, &mut ee_sim::World::new());
-        assert_eq!(r, 3);
-        assert_eq!(c2.count("read_bool"), 0);
+        let before = other.rts.mL28.get();
+        let mut seed_only = MemFile::new(8, 1);
+        seed_only.file().write_u32(77).unwrap();
+        seed_only.with_state(|s| s.set_position(0, 0)).unwrap();
+        let r = load(&mut p, &other, seed_only.file(), &mut ee_sim::World::new());
+        assert_eq!(r, ee_base::fs::Error::EndOfFile.code());
+        assert_eq!(other.rts.mL28.get(), before);
     }
 
     #[test]
@@ -1131,17 +1065,15 @@ mod tests {
         let object = record();
         let f = &object.rts;
         f.mL28.set(4);
-        let mut c = Fake::default();
-        assert_eq!(save(&mut c, &object, 2, 99), 0);
-        let writes: Vec<_> = c.log.iter().filter(|l| l.starts_with("write")).cloned().collect();
-        assert_eq!(writes.len(), 10);
-        assert_eq!(writes[0], "write_ulong(2, 99)");
-        assert_eq!(writes[1], "write_ulong(2, 4)");
-        assert_eq!(writes[3], "write_float(2, 1.0)");
-        let mut c2 = Fake::default();
-        c2.answer("write_bool", &[6]);
-        assert_eq!(save(&mut c2, &object, 2, 99), 6);
-        assert_eq!(c2.log.iter().filter(|l| l.starts_with("write")).count(), 3);
+        let mut file = MemFile::new(64, 1);
+        assert_eq!(save(&object, file.file(), 99), 0);
+        let bytes = file.contents();
+        assert_eq!(bytes.len(), 7 * 4 + 3);
+        assert_eq!(bytes[..13], [99, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 128, 63]);
+        // Room for the seed, L28 and the running flag only.
+        let mut short = FullFile { room: 9, written: Vec::new() };
+        assert_eq!(save(&object, &mut short, 99), ee_base::fs::Error::Failed.code());
+        assert_eq!(short.written, bytes[..9]);
     }
 
     #[test]
@@ -1332,12 +1264,6 @@ mod tests {
             sim_communications_tick(server: ServerHandle);
             cts_processed() -> u32;
             current_ct() -> u32;
-            read_ulong(file: usize, out: Out<u32>) -> i32;
-            read_bool(file: usize, out: Out<bool>) -> i32;
-            read_float(file: usize, out: Out<f32>) -> i32;
-            write_ulong(file: usize, value: u32) -> i32;
-            write_bool(file: usize, value: bool) -> i32;
-            write_float(file: usize, value: f32) -> i32;
         }
     }
 }

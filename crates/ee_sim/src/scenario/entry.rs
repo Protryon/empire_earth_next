@@ -643,10 +643,10 @@ pub mod game {
     /// `EESMMediaStrings::Load` / `Save` (the seven strings).
     pub fn ee_scenario_en_media_io(
         m: &mut crate::scenario::elements::EESMMediaStrings,
-        mut file: ee_base::fs::FileHandle,
+        file: &mut ee_base::fs::GameFile,
         save: bool,
     ) -> i32 {
-        super::super::stream::media_io(m, &mut file, save)
+        super::super::stream::media_io(m, file, save)
     }
 
     // ----------------------------------------------------------------------------------------- the manager
@@ -669,14 +669,14 @@ pub mod game {
     pub fn manager_load_for(
         world: &mut crate::World,
         manager: crate::ids::ScenarioManagerId,
-        mut file: ee_base::fs::FileHandle,
+        file: &mut ee_base::fs::GameFile,
         (major, minor): (u32, u32),
         source: crate::save_versions::LoadSource,
     ) -> ManagerLoad {
         let current = current_manager_in(world);
         let store = world.scenario_mut();
         lists::reset(store, manager, current);
-        let result = manager_load_in(store, manager, &mut file, (major, minor), source);
+        let result = manager_load_in(store, manager, file, (major, minor), source);
         let record = world
             .shared
             .recording
@@ -689,10 +689,10 @@ pub mod game {
     pub fn manager_save_for(
         world: &mut crate::World,
         mid: crate::ids::ScenarioManagerId,
-        mut file: ee_base::fs::FileHandle,
+        file: &mut ee_base::fs::GameFile,
         version: (u32, u32),
     ) -> i32 {
-        manager_save_in(world.scenario_mut(), mid, &mut file, version)
+        manager_save_in(world.scenario_mut(), mid, file, version)
     }
 
     pub(crate) fn capture_class_change(

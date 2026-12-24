@@ -614,15 +614,14 @@ impl TechTreeReload {
 
     pub fn advance(&mut self, world: &mut crate::World) -> ReloadWork {
         use crate::tech::nodes::{active_tree, load_player_tree_in, save_player_tree_in};
-        use crate::units::player_save::SaveCtx;
-        use ee_base::fs::FileHandle;
+        use ee_base::fs::GameFile;
         match self.step {
             ReloadStep::Capture => {
                 self.capture(world);
                 if let Some(tree) = active_tree(world, self.player) {
                     // Editor reload ignores the save status, and still resets
                     // the database before testing the result of the load.
-                    FileHandle::lend_memory(&mut self.file, |file| save_player_tree_in(world, tree, SaveCtx::of(file)));
+                    save_player_tree_in(world, tree, GameFile::of_memory(&mut self.file));
                 }
                 super::player_units::share_bonus_in(world, true);
                 if let Some(tree) = world.player_by_handle(self.player).and_then(|p| p.objects.mTechnologies) {
@@ -633,9 +632,12 @@ impl TechTreeReload {
             ReloadStep::Load => {
                 let _ = self.file.state_mut().set_position(0, 0);
                 if let Some(tree) = active_tree(world, self.player) {
-                    let result = FileHandle::lend_memory(&mut self.file, |file| {
-                        load_player_tree_in(world, tree, SaveCtx::of(file), crate::save_versions::CURRENT)
-                    });
+                    let result = load_player_tree_in(
+                        world,
+                        tree,
+                        GameFile::of_memory(&mut self.file),
+                        crate::save_versions::CURRENT,
+                    );
                     if result != 0 {
                         return ReloadWork::Apply(None);
                     }

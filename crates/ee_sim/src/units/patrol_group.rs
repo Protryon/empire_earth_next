@@ -658,16 +658,17 @@ impl<'a> TownEdit<'a> {
 #[cfg(not(test))]
 struct Ffi<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    file: ee_base::fs::FileHandle,
+    /// The saved game's, while a route is loaded or saved.
+    file: Option<&'a mut ee_base::fs::GameFile>,
 }
 
 #[cfg(not(test))]
 impl<'a> Ffi<'a> {
     fn new(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
-        Self { owner, file: ee_base::fs::FileHandle::NULL }
+        Self { owner, file: None }
     }
-    fn file(&self) -> ee_base::fs::FileHandle {
-        self.file
+    fn file(&mut self) -> &mut ee_base::fs::GameFile {
+        self.file.as_deref_mut().expect("a route's load or save has a file")
     }
     fn create_point(&mut self, tile: [i32; 2], player: u32, sim_world: &mut crate::World) -> Option<UnitHandle> {
         let owner = self.owner;
@@ -706,16 +707,16 @@ impl PatrolGroupHost for Ffi<'_> {
         crate::save_versions::EESaveHasLiveState(major, minor)
     }
     fn write_u32(&mut self, value: u32) -> ee_base::fs::Result<()> {
-        ee_base::fs::FsWrite::write_u32(&mut self.file(), value)
+        ee_base::fs::FsWrite::write_u32(self.file(), value)
     }
     fn write_bool(&mut self, value: bool) -> ee_base::fs::Result<()> {
-        ee_base::fs::FsWrite::write_bool(&mut self.file(), value)
+        ee_base::fs::FsWrite::write_bool(self.file(), value)
     }
     fn read_u32(&mut self) -> ee_base::fs::Result<u32> {
-        ee_base::fs::FsFile::read_u32(&mut self.file())
+        ee_base::fs::FsFile::read_u32(self.file())
     }
     fn read_bool(&mut self) -> ee_base::fs::Result<bool> {
-        ee_base::fs::FsFile::read_bool(&mut self.file())
+        ee_base::fs::FsFile::read_bool(self.file())
     }
 }
 
@@ -1064,9 +1065,9 @@ pub fn read_route(
     owner: &dyn crate::world::game_hooks::GameWorld,
     major: u32,
     minor: u32,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::GameFile,
 ) -> RestoredRoute {
-    RestoredRoute::read(GroupFields::default(), major, minor, &mut Ffi { owner, file })
+    RestoredRoute::read(GroupFields::default(), major, minor, &mut Ffi { owner, file: Some(file) })
 }
 
 /// `Save(major, minor, file)`: the first write error
@@ -1076,9 +1077,9 @@ pub fn game_save(
     record: PatrolSave,
     major: u32,
     minor: u32,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::GameFile,
 ) -> ee_base::fs::Result<()> {
-    save(record, major, minor, &mut Ffi { owner, file })
+    save(record, major, minor, &mut Ffi { owner, file: Some(file) })
 }
 
 #[cfg(test)]

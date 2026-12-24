@@ -676,13 +676,13 @@ pub(crate) fn sc_mg_clear_gate_ghosts(form: Option<FormKey>, sim_world: &mut ee_
     placement::ee_screens_gate_clear_ghosts(&hud.gate, hud.owner, sim_world)
 }
 
-/// Retain the dispatching HUD through the clear, including the first ghost count.
+/// The ghosts cleared, unless the dispatching form has no HUD any more.
 #[cfg(not(test))]
 pub(crate) fn sc_mg_clear_ghosts(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
     let Some(state) = crate::ui_runtime::world_form::find(form) else { return };
-    let Some(hud) = state.hud.as_ref() else { return };
-    let _ghosts = hud.owner.ghost_section.lock();
-    crate::gamecpp::world::clear_ghosts(hud.owner, sim_world);
+    if state.hud.is_some() {
+        ee_sim::app::ghosts::clear_in(sim_world);
+    }
 }
 
 /// `ee_units_uu_targetable(0, CR(ctx)->mTarget->mUnitClass, 0)` (false without a target).

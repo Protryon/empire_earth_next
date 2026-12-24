@@ -25,6 +25,7 @@ use ee_sim::World;
 
 use crate::commands::game_actions_host::*;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
+use crate::gamecpp::persistent::MemFile;
 use crate::sim_world::ReleasedWorld;
 
 /// Commands dispatched on the UI thread. The discriminants are retained for
@@ -66,8 +67,6 @@ pub struct GaState {
     pub mMessage: Option<NonZeroUsize>,
     /// The calamity's class (`EECalamityClass*`).
     pub mCalamityClass: Option<NonZeroUsize>,
-    /// The quick save's memory file (`FSMemoryFile*`; the host's quick save sets it).
-    pub mFile: Option<ee_base::fs::FileHandle>,
     /// The editor paint's record (`EESEAPaintRust`'s: `editor_actions.rs`).
     pub mPaint: Option<crate::editor::editor_actions::PaintRef>,
     /// The editor's whole action (`EESEARust`'s: `editor_whole.rs`).
@@ -131,13 +130,15 @@ pub enum Join {
 #[derive(Debug)]
 pub struct EeScreensGaFields {
     state: GaState,
+    /// The quick save in memory.
+    pub(crate) saved: Option<MemFile>,
     pub(crate) selection_tail: Vec<MessageRef>,
     pub(crate) data: crate::gamecpp::game_actions_cpp_host::ActionData,
 }
 
 impl EeScreensGaFields {
     pub fn zeroed(kind: ActionKind) -> Self {
-        Self { state: GaState::zeroed(kind), selection_tail: Vec::new(), data: Default::default() }
+        Self { state: GaState::zeroed(kind), saved: None, selection_tail: Vec::new(), data: Default::default() }
     }
 }
 
@@ -175,7 +176,6 @@ impl GaState {
             mKind: kind,
             mMessage: None,
             mCalamityClass: None,
-            mFile: None,
             mPaint: None,
             mAction: None,
             mTechnology: 0,
@@ -378,7 +378,7 @@ impl<H: GaHost> Ga<'_, H> {
                 self.h.release(unit, world);
             }
         }
-        if let Some(file) = self.r.mFile.take() {
+        if let Some(file) = self.r.saved.take() {
             self.h.delete_file(file);
         }
     }
@@ -1407,11 +1407,12 @@ impl<H: GaHost> Ga<'_, H> {
     fn quick_save(&mut self, world: &mut World) {
         let held = HeldGame::hold(self.h);
         let file = crate::gamecpp::persist_text::quick_save_name(&self.r.data.name);
-        if let Some(old) = self.r.mFile.take() {
+        if let Some(old) = self.r.saved.take() {
             self.h.delete_file(old);
         }
-        self.r.mFile = self.h.quick_save(&file, world);
-        if let Some(saved) = self.r.mFile.filter(|_| self.r.mWriteToFile) {
+        self.r.saved = self.h.quick_save(&file, world);
+        let written = self.r.mWriteToFile;
+        if let Some(saved) = self.r.saved.as_mut().filter(|_| written) {
             self.h.write_quick_save(saved, &file);
         }
         held.release(self.h);

@@ -31,20 +31,21 @@ impl sm_capture::CaptureFiles for Files {
         version: EeScenarioCapVersion,
     ) -> i64 {
         use sm_capture::CaptureSave;
-        i64::from(ee_base::fs::FileHandle::lend_memory(file, |mut file| match target {
+        let file = ee_base::fs::GameFile::of_memory(file);
+        i64::from(match target {
             CaptureSave::Element(kind, id) => {
-                super::stream::record_io_in(world.scenario_mut(), kind, id, &mut file, version, true)
+                super::stream::record_io_in(world.scenario_mut(), kind, id, file, version, true)
             }
-            CaptureSave::Manager(id) => super::stream::manager_save_in(world.scenario_mut(), id, &mut file, version),
+            CaptureSave::Manager(id) => super::stream::manager_save_in(world.scenario_mut(), id, file, version),
             CaptureSave::Groups(player) => world.player_by_handle_mut(player).map_or(0, |pl| {
                 crate::units::player_save_members::ee_units_statistics_file(
                     &mut pl.statistics,
                     &mut pl.stats_store,
-                    crate::units::player_save::SaveCtx::of(file),
+                    file,
                     true,
                 )
             }),
-        }))
+        })
     }
 }
 

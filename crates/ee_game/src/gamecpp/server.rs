@@ -60,21 +60,6 @@ pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields
     }
 }
 
-/// EEClient::HandleConnectionTimeoutWarning: the server migration's countdown in the chat log ("host not
-/// responding (%d seconds)").
-pub fn ee_gamecpp_client_timeout_warning(remaining: u32) {
-    let (text, seconds) = (WStr::new(), WStr::new());
-    wstr::resource(text.0, SS_IDS_HOST_IS_NOT_RESPONDING);
-    wstr::resource(seconds.0, SS_IDS_SECONDS);
-    // text + "  (%d " + seconds + ")", formatted with the seconds left
-    let mut format = wstr::bytes(text.0);
-    format.extend_from_slice(b"  (%d ");
-    format.extend_from_slice(&wstr::bytes(seconds.0));
-    format.push(b')');
-    sd::sprintf(text.0, &format, &[Arg::Number((remaining / 1000) as i64)]);
-    wstr::add_chat(text.0);
-}
-
 /// Physical locks and the temporary ping pause share the protocol's
 /// lifetime rules. Retain the original target until that scope ends.
 pub(super) enum SessionGuard {
@@ -591,6 +576,18 @@ impl SessHost for session_objs::Frame {
     fn chat_text(&mut self, text_id: i64) {
         let text = WStr::new();
         wstr::resource(text.0, text_id);
+        wstr::add_chat(text.0);
+    }
+    fn timeout_warning(&mut self, remaining: u32) {
+        let (text, seconds) = (WStr::new(), WStr::new());
+        wstr::resource(text.0, SS_IDS_HOST_IS_NOT_RESPONDING);
+        wstr::resource(seconds.0, SS_IDS_SECONDS);
+        // text + "  (%d " + seconds + ")", formatted with the seconds left
+        let mut format = wstr::bytes(text.0);
+        format.extend_from_slice(b"  (%d ");
+        format.extend_from_slice(&wstr::bytes(seconds.0));
+        format.push(b')');
+        sd::sprintf(text.0, &format, &[Arg::Number((remaining / 1000) as i64)]);
         wstr::add_chat(text.0);
     }
     fn close_form(&mut self) {

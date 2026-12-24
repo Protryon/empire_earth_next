@@ -5,7 +5,7 @@ use std::ffi::CStr;
 use std::mem::offset_of;
 
 use crate::ui_runtime::world_form::FormSpec;
-use ee_base::fs::{self, FileHandle, FsFile as _};
+use ee_base::fs::{self, FsFile as _};
 use ee_base::{plat_core::utf8, plat_ui::layout::Layout};
 use ee_data::generated::specs_gen::records::UIDbDataForms as Row;
 
@@ -15,27 +15,22 @@ pub(crate) enum Table {
     Hotkeys,
 }
 
-pub(crate) fn load(
-    mut find: impl FnMut(&CStr, &mut FileHandle, &mut ee_sim::World) -> i64,
-    mut install: impl FnMut(Table, FileHandle, &mut ee_sim::World) -> i32,
-    mut release: impl FnMut(FileHandle),
+pub(crate) fn load<F>(
+    mut find: impl FnMut(&CStr, &mut ee_sim::World) -> Result<F, i32>,
+    mut install: impl FnMut(Table, &mut F, &mut ee_sim::World) -> i32,
     mut verify: impl FnMut(u32, &[u8]),
     sim_world: &mut ee_sim::World,
 ) {
     for (table, name, line) in [(Table::Hud, c"DB\\dbuiforms.dat", 1089), (Table::Hotkeys, c"DB\\dbuihotkey.dat", 1127)]
     {
-        let mut file = FileHandle::NULL;
-        if find(name, &mut file, sim_world) != 0 {
+        let Ok(mut file) = find(name, sim_world) else {
             verify(line, b"theResult == keseOK");
-        }
-        if file.is_null() {
             verify(line + 1, b"theDbFile != NULL");
             continue;
-        }
-        if install(table, file, sim_world) != 0 && table == Table::Hud {
+        };
+        if install(table, &mut file, sim_world) != 0 && table == Table::Hud {
             verify(1092, b"theResult == keseOK");
         }
-        release(file);
     }
 }
 
@@ -97,24 +92,31 @@ pub(crate) fn hud_layout(file: &mut fs::GameFile, id: u32) -> fs::Result<Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+
+    /// A file by its number, which is told when it is let go.
+    struct Numbered<'a>(usize, &'a RefCell<Vec<usize>>);
+    impl Drop for Numbered<'_> {
+        fn drop(&mut self) {
+            self.1.borrow_mut().push(self.0);
+        }
+    }
 
     #[test]
     fn loads_only_the_hud_and_hotkeys_in_that_order() {
         let sim_world = &mut ee_sim::World::new();
         let mut names = Vec::new();
         let mut installed = Vec::new();
-        let mut released = Vec::new();
+        let released = RefCell::default();
         load(
-            |name, file, _| {
+            |name, _| {
                 names.push(name.to_owned());
-                *file = FileHandle::from_raw(names.len());
-                0
+                Ok(Numbered(names.len(), &released))
             },
             |table, file, _| {
-                installed.push((table, file.raw()));
+                installed.push((table, file.0));
                 0
             },
-            |file| released.push(file.raw()),
             |_, _| panic!("unexpected verification"),
             sim_world,
         );
@@ -123,14 +125,14 @@ mod tests {
             [c"DB\\dbuiforms.dat", c"DB\\dbuihotkey.dat"]
         );
         assert_eq!(installed, [(Table::Hud, 1), (Table::Hotkeys, 2)]);
-        assert_eq!(released, [1, 2]);
+        assert_eq!(released.take(), [1, 2]);
     }
 
     #[test]
-    fn missing_files_are_verified_without_touching_an_invalid_handle() {
+    fn missing_files_are_verified_and_not_installed() {
         let sim_world = &mut ee_sim::World::new();
         let mut lines = Vec::new();
-        load(|_, _, _| 5, |_, _, _| panic!("no file"), |_| panic!("no file"), |line, _| lines.push(line), sim_world);
+        load(|_, _| Err::<(), _>(5), |_, _, _| panic!("no file"), |line, _| lines.push(line), sim_world);
         assert_eq!(lines, [1089, 1090, 1127, 1128]);
     }
 
@@ -138,19 +140,15 @@ mod tests {
     fn failed_hud_load_verifies_and_releases_the_file() {
         let sim_world = &mut ee_sim::World::new();
         let mut lines = Vec::new();
-        let mut released = Vec::new();
+        let released = RefCell::default();
         load(
-            |_, file, _| {
-                *file = FileHandle::from_raw(96);
-                0
-            },
+            |_, _| Ok(Numbered(96, &released)),
             |table, _, _| i32::from(table == Table::Hud),
-            |file| released.push(file.raw()),
             |line, _| lines.push(line),
             sim_world,
         );
         assert_eq!(lines, [1092]);
-        assert_eq!(released, [96, 96]);
+        assert_eq!(released.take(), [96, 96]);
     }
 
     fn from_memory(bytes: Vec<u8>) -> fs::Result<Option<FormSpec>> {

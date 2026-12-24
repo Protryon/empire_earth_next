@@ -9,7 +9,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use ee_base::fs::{FileHandle, FsFile};
+use ee_base::fs::{FsFile, GameFile};
 use ee_sim::game_ids::EETerrainType;
 use ee_sim::ids::TileHandle;
 
@@ -18,7 +18,6 @@ use ee_sim::units::dop_calls;
 use ee_sim::units::obj_fields::DoppelgangerView;
 use ee_sim::world::game_hooks::GameWorld;
 
-use super::fwrite_bytes;
 use crate::rts::tile as rts_tile;
 use ee_base::fs::ResultCode as _;
 
@@ -60,7 +59,7 @@ pub fn tile_load(
     _owner: &crate::sim_world::WorldCell,
     t: TileHandle,
     version: (u32, u32),
-    mut file: FileHandle,
+    file: &mut GameFile,
     players: u32,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
@@ -76,20 +75,20 @@ pub fn tile_load(
     result
 }
 
-/// EETile::Dump: the building images' unit ids, then the base state, to the out-of-sync dump.
-pub fn tile_dump(owner: &dyn GameWorld, t: TileHandle, file: FileHandle, players: u32, sim_world: &mut ee_sim::World) {
+/// EETile::Dump: the building images' unit ids, then the base state, for the out-of-sync dump.
+pub fn tile_dump(owner: &dyn GameWorld, t: TileHandle, players: u32, sim_world: &mut ee_sim::World) -> String {
+    let mut text = String::new();
     for (i, id) in image_unit_ids(owner, t, sim_world).into_iter().enumerate() {
-        let s = format!("Doppelganger {} has unit id of {}\n", i as u32, id);
-        fwrite_bytes(file, s.as_bytes(), sim_world);
+        text += &format!("Doppelganger {} has unit id of {}\n", i as u32, id);
     }
-    base(|c| rts_tile::dump(c, t, file, players, sim_world));
+    text + &base(|c| rts_tile::dump(c, t, players, sim_world))
 }
 
 /// EETile::Save: the tile and its valid building images that belong to it (or to none); the first error.
 pub(super) fn tile_save(
     _owner: &crate::sim_world::WorldCell,
     t: TileHandle,
-    mut file: FileHandle,
+    file: &mut GameFile,
     players: u32,
     sim_world: &ee_sim::World,
 ) -> i32 {
@@ -97,7 +96,7 @@ pub(super) fn tile_save(
     if result == 0 {
         let ids = images(t, sim_world);
         let kept: Vec<_> = ids.into_iter().filter_map(|id| dop_calls::ImageSave::capture(sim_world, id, t)).collect();
-        result = ee_base::fs::FsWrite::write_i32(&mut file, kept.len() as u32 as i32).code();
+        result = ee_base::fs::FsWrite::write_i32(file, kept.len() as u32 as i32).code();
         for image in kept {
             if result != 0 {
                 break;

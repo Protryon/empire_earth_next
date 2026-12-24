@@ -236,7 +236,7 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
     let mut r = EeScreensGaFields::zeroed(kind);
     r.mMessage = core::num::NonZeroUsize::new(h.value(t[1]) as usize);
     r.mCalamityClass = core::num::NonZeroUsize::new(h.value(t[2]) as usize);
-    r.mFile = (h.value(t[3]) != 0).then(|| ee_base::fs::FileHandle::from_raw(h.value(t[3]) as usize));
+    r.saved = (h.value(t[3]) != 0).then(|| numbered_file(h.value(t[3])));
     r.mTechnology = n(4) as i32;
     r.mTargetID = n(5) as i32;
     r.mCasterID = n(6) as i32;
@@ -282,7 +282,7 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
         r.mKind as u32,
         p(r.mMessage),
         p(r.mCalamityClass),
-        if r.mFile.is_none() { "0".to_string() } else { "file".to_string() },
+        if r.saved.is_none() { "0".to_string() } else { "file".to_string() },
         r.mTechnology,
         r.mTargetID,
         r.mCasterID,

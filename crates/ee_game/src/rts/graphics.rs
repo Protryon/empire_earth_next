@@ -183,7 +183,7 @@ pub(crate) fn wait_render_now(graphics: GraphicsId) {
     }
 }
 
-/// Hold the scheduler registration through a post. Removing this sender
+/// The thread's queue and what goes with it. Removing this sender
 /// before freeing the platform handles also excludes late posts.
 struct GraphicsSender {
     address: GraphicsId,
@@ -690,7 +690,7 @@ struct Plat(Arc<ee_base::ts::MessageThread>);
 #[cfg(not(test))]
 impl GraphicsPlat for Plat {
     fn receive(&mut self) -> Option<(u32, usize)> {
-        self.0.receive(&ee_base::ts::SCHEDULER).ok().map(|m| (m.message, m.first))
+        self.0.receive().ok().map(|m| (m.message, m.first))
     }
     fn round_to_nearest(&mut self) {
         ee_base::util::fp::round_to_nearest();
@@ -756,19 +756,18 @@ pub fn construct_direct(
         ambient: crate::gamecpp::ambient_io::AmbientSounds::new(&crate::gamecpp::database::ambient()),
         ..GraphicsWorker::new(Arc::clone(&state))
     };
-    // The scheduler makes the thread's queue before it starts the thread.
+    // The thread's queue is there before the thread starts.
     let (queue, own_queue) = std::sync::mpsc::channel();
-    let thread = ee_base::ts::SCHEDULER
-        .spawn_with(
-            "graphics",
-            0,
-            |thread| drop(queue.send(Arc::clone(thread))),
-            move || {
-                let queue = own_queue.recv().expect("the graphics thread's queue");
-                ee_rtsgcpp_main(Plat(queue), worker);
-            },
-        )
-        .expect("registered graphics thread");
+    let thread = ee_base::ts::MessageThread::spawn_with(
+        "graphics",
+        0,
+        |thread| drop(queue.send(Arc::clone(thread))),
+        move || {
+            let queue = own_queue.recv().expect("the graphics thread's queue");
+            ee_rtsgcpp_main(Plat(queue), worker);
+        },
+    )
+    .expect("a started graphics thread");
     thread.set_priority(priority);
     if let Some(created) = &state.created {
         created.wait();
@@ -784,7 +783,6 @@ pub fn destruct_direct(graphics: GraphicsId, sim_world: &mut ee_sim::World) {
     let sender = registration().sender.take_if(|s| s.address == graphics);
     let Some(sender) = sender else { return };
     crate::gamecpp::render_object::release_scene(sender.world, sim_world);
-    let _ = ee_base::ts::SCHEDULER.unregister(&sender.thread);
 }
 
 /// A message posted to the graphics thread (`mThread->Post(message, first, second, true)`); the post's result.
@@ -867,8 +865,7 @@ mod tests {
     fn every_waiter_on_the_queue_waits_for_its_own_mark() {
         use std::sync::mpsc::{channel, RecvTimeoutError};
         use std::time::Duration;
-        let scheduler = ee_base::ts::Scheduler::new();
-        let thread = scheduler.register_current();
+        let thread = Arc::new(ee_base::ts::MessageThread::new("test"));
         let state = Arc::new(GraphicsSignals::default());
         let world = crate::sim_world::cell();
         let mut sender = GraphicsSender {
@@ -895,7 +892,7 @@ mod tests {
             .collect();
         for finished in waiting {
             assert_eq!(finished.recv_timeout(Duration::from_millis(50)), Err(RecvTimeoutError::Timeout));
-            let message = thread.receive(&scheduler).unwrap();
+            let message = thread.receive().unwrap();
             crate::gamecpp::graphics::ee_gamecpp_gfx_handle_message(
                 world,
                 &session,
@@ -907,7 +904,6 @@ mod tests {
         }
         sender.stopping = true;
         assert_eq!(sender.post_mark(), Err(ee_base::ts::Error::NotFound));
-        scheduler.shutdown();
     }
 
     #[test]
@@ -971,15 +967,14 @@ mod tests {
     fn a_graphics_thread_waiting_for_a_message_answers_and_ends() {
         let mut f = worker();
         let state = Arc::clone(&f.signals);
-        let scheduler = ee_base::ts::Scheduler::new();
         let (registered, own_queue) = std::sync::mpsc::channel();
         let passes = std::sync::atomic::AtomicU32::new(0);
         std::thread::scope(|scope| {
             let graphics = scope.spawn(|| {
-                let queue = scheduler.register_current();
+                let queue = Arc::new(ee_base::ts::MessageThread::new("test"));
                 registered.send(Arc::clone(&queue)).unwrap();
                 while !f.mIsQuitting {
-                    if let Ok(m) = queue.receive(&scheduler) {
+                    if let Ok(m) = queue.receive() {
                         handle_message(&mut f, m.message, m.first);
                     }
                     passes.fetch_add(1, Ordering::Release);
@@ -1005,7 +1000,6 @@ mod tests {
             assert!(!graphics.join().unwrap());
         });
         assert!(state.pause.flags().ended);
-        scheduler.shutdown();
     }
 
     #[test]

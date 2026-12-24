@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::spec::MemoryFile;
-use ee_base::fs::{FileHandle, FsFile, FsWrite};
+use ee_base::fs::{FsFile, FsWrite, GameFile};
 use ee_base::math::types::Ge3DPoint;
 use ee_data::value_codecs::{point_3d_load, point_3d_save};
 use ee_render::gfx::manager_obj::EeGfxEffectManager;
@@ -27,99 +27,95 @@ pub(super) const PF_FAILED: i64 = 9;
 pub(super) const PF_BEYOND_END: i64 = 0xa;
 
 /// An `FSFile*` (any of its kinds: the memory file of a save, a file spec).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Pf(pub FileHandle);
+pub struct Pf<'f>(pub &'f mut GameFile);
 
 // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
 #[allow(clippy::unnecessary_cast)]
-impl Pf {
-    pub(super) fn f(self) -> FileHandle {
-        self.0
-    }
+impl Pf<'_> {
     /// `Read(unsigned long&)`
-    pub fn read_ulong(self, v: &mut u32) -> i64 {
-        self.f().read_u32().store_in(v) as i64
+    pub fn read_ulong(&mut self, v: &mut u32) -> i64 {
+        self.0.read_u32().store_in(v) as i64
     }
     /// `Read(long&)`
-    pub fn read_long(self, v: &mut i32) -> i64 {
-        self.f().read_i32().store_in(v) as i64
+    pub fn read_long(&mut self, v: &mut i32) -> i64 {
+        self.0.read_i32().store_in(v) as i64
     }
     /// `Read(unsigned short&)`
-    pub fn read_u16(self, v: &mut u16) -> i64 {
-        self.f().read_u16().store_in(v) as i64
+    pub fn read_u16(&mut self, v: &mut u16) -> i64 {
+        self.0.read_u16().store_in(v) as i64
     }
     /// `Read(signed char&)`
-    pub fn read_i8(self, v: &mut i8) -> i64 {
+    pub fn read_i8(&mut self, v: &mut i8) -> i64 {
         let mut b = *v as u8;
-        let r = self.f().read_u8().store_in(&mut b);
+        let r = self.0.read_u8().store_in(&mut b);
         *v = b as i8;
         r as i64
     }
     /// `Read(unsigned char&)`
-    pub fn read_u8(self, v: &mut u8) -> i64 {
-        self.f().read_u8().store_in(v) as i64
+    pub fn read_u8(&mut self, v: &mut u8) -> i64 {
+        self.0.read_u8().store_in(v) as i64
     }
     /// `Read(float&)`
-    pub fn read_f32(self, v: &mut f32) -> i64 {
-        self.f().read_f32().store_in(v) as i64
+    pub fn read_f32(&mut self, v: &mut f32) -> i64 {
+        self.0.read_f32().store_in(v) as i64
     }
     /// `Read(bool&)`
-    pub fn read_bool(self, v: &mut bool) -> i64 {
-        self.f().read_bool().store_in(v) as i64
+    pub fn read_bool(&mut self, v: &mut bool) -> i64 {
+        self.0.read_bool().store_in(v) as i64
     }
     /// `Read(char*, length, read)`: the result and the count read
-    pub fn read_chars(self, out: &mut [u8]) -> (i64, u32) {
-        match self.f().read_text(out) {
+    pub fn read_chars(&mut self, out: &mut [u8]) -> (i64, u32) {
+        match self.0.read_text(out) {
             Ok(n) => (0, n as u32),
             Err(e) => (e.code() as i64, 0),
         }
     }
     /// `Write(const unsigned long&)` (4 bytes)
-    pub fn write_ulong(self, v: u32) -> i64 {
-        self.f().write_i32(v as u32 as i32).code() as i64
+    pub fn write_ulong(&mut self, v: u32) -> i64 {
+        self.0.write_i32(v as u32 as i32).code() as i64
     }
     /// `Write(const long&)` (4 bytes)
-    pub fn write_long(self, v: i32) -> i64 {
-        self.f().write_i32(v as i32).code() as i64
+    pub fn write_long(&mut self, v: i32) -> i64 {
+        self.0.write_i32(v as i32).code() as i64
     }
     /// `Write(const unsigned short&)`
-    pub fn write_u16(self, v: u16) -> i64 {
-        self.f().write_u16(v).code() as i64
+    pub fn write_u16(&mut self, v: u16) -> i64 {
+        self.0.write_u16(v).code() as i64
     }
     /// `Write(const signed char&)`
-    pub fn write_i8(self, v: i8) -> i64 {
-        self.f().write_u8(v as u8).code() as i64
+    pub fn write_i8(&mut self, v: i8) -> i64 {
+        self.0.write_u8(v as u8).code() as i64
     }
     /// `Write(const unsigned char&)`
-    pub fn write_u8(self, v: u8) -> i64 {
-        self.f().write_u8(v).code() as i64
+    pub fn write_u8(&mut self, v: u8) -> i64 {
+        self.0.write_u8(v).code() as i64
     }
     /// `Write(const float&)`
-    pub fn write_f32(self, v: f32) -> i64 {
-        self.f().write_f32(v).code() as i64
+    pub fn write_f32(&mut self, v: f32) -> i64 {
+        self.0.write_f32(v).code() as i64
     }
     /// `Write(const bool&)`
-    pub fn write_bool(self, v: bool) -> i64 {
-        self.f().write_bool(v).code() as i64
+    pub fn write_bool(&mut self, v: bool) -> i64 {
+        self.0.write_bool(v).code() as i64
     }
     /// `Write(const char*, length, written)`: the result and the count written
-    pub fn write_chars_count(self, data: &[u8]) -> (i64, u32) {
-        match self.f().write_text(data) {
+    pub fn write_chars_count(&mut self, data: &[u8]) -> (i64, u32) {
+        match self.0.write_text(data) {
             Ok(n) => (0, n as u32),
             Err(e) => (e.code() as i64, 0),
         }
     }
     /// `Open(access)`
-    pub fn open(self, access: ee_base::lle_enums::FileAccess) -> i64 {
-        self.f().open(access).code() as i64
+    pub fn open(&mut self, access: ee_base::lle_enums::FileAccess) -> i64 {
+        self.0.as_file_mut().open(access).code() as i64
     }
     /// `Close()`
-    pub fn close(self) -> i64 {
-        self.f().close().code() as i64
+    pub fn close(&mut self) -> i64 {
+        self.0.as_file_mut().close().code() as i64
     }
     /// `GetIsOpen()`
-    pub fn is_open(self) -> bool {
-        self.f().is_open()
+    pub fn is_open(&self) -> bool {
+        self.0.is_open()
     }
 }
 
@@ -303,7 +299,7 @@ pub(super) struct LoadDestination<'a> {
 /// Finish the SMSV record after releasing the borrow used by the reader.
 pub(crate) fn load_scenario_manager(
     manager: ee_sim::ids::ScenarioManagerId,
-    file: FileHandle,
+    file: &mut GameFile,
     version: (u32, u32),
     source: ee_sim::save_versions::LoadSource,
     sim_world: &mut ee_sim::World,
@@ -341,16 +337,16 @@ impl SaveChunk {
         }
     }
 
-    fn save(&self, major: u32, minor: u32, mut file: FileHandle, world: &mut ee_sim::World) -> i32 {
+    fn save(&self, major: u32, minor: u32, file: &mut GameFile, world: &mut ee_sim::World) -> i32 {
         use super::{fx_world, map_more, persist_parts as parts, persist_world, weather};
         match self {
-            Self::Checksum(set) => parts::save_checksum(set, Pf(file)),
+            Self::Checksum(set) => parts::save_checksum(set, &mut Pf(file)),
             Self::Seed(seed) => seed_status(Pf(file).write_chars_count(&seed.to_le_bytes())),
-            Self::Camera(point) => point_3d_save(point, &mut file).code(),
+            Self::Camera(point) => point_3d_save(point, file).code(),
             Self::Players(players) => parts::save_players(players, major, minor, file, world),
             Self::World(chunk) => persist_world::save(&chunk.snapshot, major, minor, file, chunk.source, world),
-            Self::Multiplayer(physics) => parts::pmh_save(physics.as_ref(), major, minor, Pf(file), world),
-            Self::Calamities(_) => parts::pch_save(major, minor, Pf(file), world),
+            Self::Multiplayer(physics) => parts::pmh_save(physics.as_ref(), major, minor, &mut Pf(file), world),
+            Self::Calamities(_) => parts::pch_save(major, minor, &mut Pf(file), world),
             Self::Object(chunk) => {
                 let owner = chunk.world_owner;
                 match chunk.object {
@@ -366,7 +362,7 @@ impl SaveChunk {
                         world,
                     )
                     .code(),
-                    SavedObject::Environment(manager) => weather::save(owner, manager, Pf(file), world),
+                    SavedObject::Environment(manager) => weather::save(owner, manager, &mut Pf(file), world),
                 }
             }
         }
@@ -376,26 +372,26 @@ impl SaveChunk {
         &mut self,
         major: u32,
         minor: u32,
-        mut file: FileHandle,
+        file: &mut GameFile,
         destination: LoadDestination<'_>,
         world: &mut ee_sim::World,
     ) -> i32 {
         use super::{fx_world, map_more, persist_parts as parts, persist_world, weather};
         match self {
-            Self::Checksum(set) => parts::load_checksum(set, Pf(file)),
+            Self::Checksum(set) => parts::load_checksum(set, &mut Pf(file)),
             Self::Seed(seed) => {
                 let mut bytes = seed.to_le_bytes();
                 let result = Pf(file).read_chars(&mut bytes);
                 *seed = u32::from_le_bytes(bytes);
                 seed_status(result)
             }
-            Self::Camera(point) => point_3d_load(&mut file).map(|v| *point = v).code(),
+            Self::Camera(point) => point_3d_load(file).map(|v| *point = v).code(),
             Self::Players(players) => parts::load_players(destination, players, major, minor, file, world),
             Self::World(chunk) => persist_world::load(&mut chunk.snapshot, major, minor, file, destination, world),
-            Self::Multiplayer(_) => parts::pmh_load(major, minor, Pf(file), destination, world),
+            Self::Multiplayer(_) => parts::pmh_load(major, minor, &mut Pf(file), destination, world),
             Self::Calamities(helper) => {
                 let helper = helper.as_mut().expect("a chunk made for loading");
-                parts::pch_load(destination.owner, helper, major, minor, Pf(file), world)
+                parts::pch_load(destination.owner, helper, major, minor, &mut Pf(file), world)
             }
             Self::Object(chunk) => match chunk.object {
                 SavedObject::Map(object) => map_more::load(destination.owner, object, file, major, minor, world),
@@ -409,7 +405,7 @@ impl SaveChunk {
                     world,
                 )
                 .code(),
-                SavedObject::Environment(manager) => weather::load(destination.owner, manager, Pf(file), world),
+                SavedObject::Environment(manager) => weather::load(destination.owner, manager, &mut Pf(file), world),
             },
         }
     }
@@ -419,27 +415,28 @@ impl SaveChunk {
 
 /// A memory file Rust makes and frees (`new FSMemoryFile(block_size, true, block_count)`, an `FSMemoryFile` laid out
 /// as [`MemoryFile`]; player/tech round 12: were EESaveLoad.cpp's PsMemFileNew/PsMemFileNew1000/PsMemFileDelete):
-/// the startup volume and directory, open and empty. Freed on drop unless [`MemFile::into_handle`] gave it away.
-pub struct MemFile(FileHandle);
+/// the startup volume and directory, open and empty.
+pub struct MemFile(MemoryFile);
+
+impl std::fmt::Debug for MemFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MemFile").finish_non_exhaustive()
+    }
+}
 
 impl MemFile {
     pub fn new(block_size: usize, block_count: usize) -> MemFile {
-        Self::new_with(block_size, true, block_count)
+        let state = ee_base::fs::MemoryBuffer::new(block_size, true, block_count);
+        MemFile(MemoryFile::new(state))
     }
 
-    pub fn new_with(block_size: usize, growable: bool, block_count: usize) -> MemFile {
-        let state = ee_base::fs::MemoryBuffer::new(block_size, growable, block_count);
-        MemFile(ee_base::fs::path_obj::new_memory_file(state))
-    }
-
-    /// The file's handle (the file stays this one's).
-    pub fn handle(&self) -> FileHandle {
-        self.0
+    pub fn file(&mut self) -> &mut GameFile {
+        GameFile::of_memory(&mut self.0)
     }
 
     /// `body` over the memory file's state.
     pub(crate) fn with_state<R>(&mut self, body: impl FnOnce(&mut ee_base::fs::MemoryBuffer) -> R) -> R {
-        self.0.with(|f| body(f.as_memory_mut().expect("a memory file").state_mut()))
+        body(self.0.state_mut())
     }
 
     /// Written bytes, excluding spare capacity.
@@ -447,24 +444,29 @@ impl MemFile {
         self.with_state(|state| state.contents().to_vec())
     }
 
-    /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
-    pub fn load(&mut self, mut file: FileHandle) -> i64 {
-        self.with_state(|state| state.load_prefixed(&mut file)).code() as i64
+    /// `Load(inFile)`: the contents from a length-prefixed block of `file`.
+    pub fn load(&mut self, file: &mut dyn FsFile) -> i64 {
+        self.with_state(|state| state.load_prefixed(file)).code() as i64
     }
     /// `Save(outFile)`: the length, then the compacted contents, to `file`.
-    pub fn save(&mut self, mut file: FileHandle) -> i64 {
-        self.with_state(|state| state.save_prefixed(&mut file)).code() as i64
-    }
-
-    /// The file, no longer freed here (its taker frees it: [`FileHandle::free`]).
-    pub fn into_handle(self) -> FileHandle {
-        std::mem::ManuallyDrop::new(self).0
+    pub fn save(&mut self, file: &mut dyn FsWrite) -> i64 {
+        self.with_state(|state| state.save_prefixed(file)).code() as i64
     }
 }
 
-impl Drop for MemFile {
-    fn drop(&mut self) {
-        self.0.free();
+/// A file with room for `room` bytes more: a write that does not fit fails and writes nothing.
+#[cfg(test)]
+pub(crate) struct FullFile {
+    pub(crate) room: usize,
+    pub(crate) written: Vec<u8>,
+}
+
+#[cfg(test)]
+impl FsWrite for FullFile {
+    fn write_bytes(&mut self, data: &[u8]) -> ee_base::fs::Result<usize> {
+        self.room = self.room.checked_sub(data.len()).ok_or(ee_base::fs::Error::Failed)?;
+        self.written.extend_from_slice(data);
+        Ok(data.len())
     }
 }
 
@@ -482,9 +484,8 @@ impl<'a> ChunkFile<'a> {
         Self { file, payload }
     }
 
-    /// `body` with the file's handle, valid until it returns.
-    fn lend<R>(&mut self, body: impl FnOnce(FileHandle) -> R) -> R {
-        FileHandle::lend_memory(&mut self.file, body)
+    fn file(&mut self) -> &mut GameFile {
+        GameFile::of_memory(&mut self.file)
     }
 }
 
@@ -504,7 +505,7 @@ pub(super) fn save_chunk(
 ) -> i32 {
     (chunk.save_persistent(major, minor, |payload| {
         let mut file = ChunkFile::new(payload);
-        let status = file.lend(|file| item.save(major, minor, file, sim_world));
+        let status = item.save(major, minor, file.file(), sim_world);
         ee_base::fs::Error::check(status).map(|()| item.tag())
     }))
     .code()
@@ -521,7 +522,7 @@ pub(super) fn load_chunk(
         let mut item = kind.create(destination, sim_world);
         let status = {
             let mut file = ChunkFile::new(payload);
-            file.lend(|file| item.load(major, minor, file, destination, sim_world))
+            item.load(major, minor, file.file(), destination, sim_world)
         };
         match ee_base::fs::Error::check(status) {
             Ok(()) => Ok(item),
@@ -706,9 +707,9 @@ mod tests {
         let mut packed = MemFile::new(16, 1);
         let mut dest = MemFile::new(16, 1);
         assert_eq!(source.with_state(|s| s.write(b"abc")), Ok(3));
-        assert_eq!(source.save(packed.0), PF_OK);
+        assert_eq!(source.save(packed.file()), PF_OK);
         assert_eq!(packed.with_state(|s| s.set_position(0, 0)), Ok(()));
-        assert_eq!(dest.load(packed.0), PF_OK);
+        assert_eq!(dest.load(packed.file()), PF_OK);
         assert_eq!(dest.with_state(|s| s.set_position(0, 0)), Ok(()));
         let mut bytes = [0; 3];
         assert_eq!(dest.contents(), b"abc");

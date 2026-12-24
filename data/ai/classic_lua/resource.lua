@@ -145,6 +145,8 @@ end
 
 -- Class lookups count against the group scheduler's work limit. Keep
 -- exactly the records already read by this player across a reload.
+-- A record from an older save lacks the fields that ai.class has gained
+-- since. Read a new field with a default: (c.roles or {}).farm.
 local sClass = {}
 function M.bind_classes(memory)
     memory.class_cache = memory.class_cache or {}

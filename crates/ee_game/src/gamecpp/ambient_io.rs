@@ -14,7 +14,7 @@ use crate::app::ambient::{
 };
 
 use ee_audio::sound::managerobj::{Node, SampleId, SoundManagerId};
-use ee_base::fs::{FileHandle, FsFile};
+use ee_base::fs::{FsFile, GameFile};
 use ee_base::random::LcgRandom;
 use ee_data::era::Era;
 
@@ -168,29 +168,28 @@ impl AmbientHost for AmbientIoHost<'_> {
 
 /// The sound records of `file`, each in its slot (a slot can be unused; a negative one is left out) -> the last read's
 /// status.
-fn read_records(file: FileHandle) -> (i32, Vec<Option<EeAppAmbientRecord>>) {
+fn read_records(file: &mut GameFile) -> (i32, Vec<Option<EeAppAmbientRecord>>) {
     let mut count: u32 = 0;
     let mut record = [0u8; RECORD_SIZE];
     let mut records = Vec::new();
-    let mut cf = file;
-    let _ = cf.open(ee_base::lle_enums::FileAccess::Read);
-    let mut result = cf.read_u32().store_in(&mut count) as i64;
+    let _ = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
+    let mut result = file.read_u32().store_in(&mut count) as i64;
     if result == 0 {
         records.resize(count as usize, None);
         for _ in 0..count {
-            result = cf.read_bytes(&mut record).code() as i64;
+            result = file.read_bytes(&mut record).code() as i64;
             let slot = i32_at(&record, RECORD_INDEX);
             if let Some(slot) = usize::try_from(slot).ok().and_then(|slot| records.get_mut(slot)) {
                 *slot = Some(record_of(&record));
             }
         }
     }
-    let _ = cf.close();
+    let _ = file.as_file_mut().close();
     (result as i32, records)
 }
 
 /// Reads the sounds' records and publishes them for the next graphics worker -> the last read's status.
-pub(crate) fn load_records(file: FileHandle) -> i32 {
+pub(crate) fn load_records(file: &mut GameFile) -> i32 {
     let (status, records) = read_records(file);
     super::database::set_ambient(records);
     status
