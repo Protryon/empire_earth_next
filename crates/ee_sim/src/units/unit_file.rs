@@ -77,6 +77,10 @@ pub(super) fn load_unit(
 }
 
 impl SaveIo for Context<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        self.file.remaining_bytes()
+    }
+
     fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
         self.file.transfer(field)
     }
@@ -92,6 +96,10 @@ struct SaveRecords<'w> {
 }
 
 impl SaveIo for SaveRecords<'_> {
+    fn remaining_bytes(&self) -> Option<usize> {
+        self.file.remaining_bytes()
+    }
+
     fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
         self.file.transfer(field)
     }

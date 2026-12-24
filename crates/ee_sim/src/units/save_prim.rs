@@ -121,6 +121,12 @@ impl SaveIo for NativeFields<'_> {
 }
 
 impl SaveIo for GameFile {
+    /// A live game loads from memory.
+    fn remaining_bytes(&self) -> Option<usize> {
+        let file = self.as_memory()?.state();
+        Some(file.length().saturating_sub(file.position() as usize))
+    }
+
     fn transfer(&mut self, field: Primitive<'_>) -> i32 {
         use ee_base::fs::{FsFile, FsWrite};
         let f = self;
