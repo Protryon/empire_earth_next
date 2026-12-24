@@ -173,7 +173,7 @@ pub trait Game: Send + Sync {
         &self,
         player: ee_sim::ids::PlayerHandle,
         technology: Option<ee_sim::ids::TechnologyId>,
-        unit_type: u32,
+        unit_type: ee_sim::ids::ClassId,
         sim_world: &ee_sim::World,
     ) -> i32;
 }
@@ -401,7 +401,7 @@ impl Game for CppGame {
         &self,
         player: ee_sim::ids::PlayerHandle,
         technology: Option<ee_sim::ids::TechnologyId>,
-        unit_type: u32,
+        unit_type: ee_sim::ids::ClassId,
         sim_world: &ee_sim::World,
     ) -> i32 {
         super::sim_host::unit_value(player, technology, unit_type, sim_world)

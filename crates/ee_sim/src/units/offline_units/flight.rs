@@ -161,7 +161,7 @@ impl UnitArchive {
                 owner
                     .objects
                     .upgrades
-                    .get(binding.kind as usize)
+                    .get(binding.kind.index())
                     .and_then(|&h| w.upgrade(h))
                     .ok_or("missing flight upgrade")?
                     .fields

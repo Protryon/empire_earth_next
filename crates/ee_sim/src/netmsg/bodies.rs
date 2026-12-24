@@ -16,6 +16,7 @@ use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
 use crate::netmsg::units;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uu_body::Replacement;
+use ee_data::known;
 
 #[path = "unit_commands.rs"]
 mod unit_commands;
@@ -207,10 +208,6 @@ pub enum MessageSound {
 }
 
 const SLOT_NONE: u8 = 0xff;
-const UNIT_TYPE_GRANARY: u32 = ee_data::known::unit::B_GRANARY as u32;
-const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
-const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
-const UNIT_TYPE_GRANARY_IMPROVED: u32 = ee_data::known::unit::B_GRANARY_IMPROVED as u32;
 const UNIT_SET_FANATICS: usize = 0x2f;
 
 /// The message types (ee/EEMessageID.h).
@@ -590,8 +587,8 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     }
 }
 
-fn is_granary(unit_type: u32) -> bool {
-    unit_type == UNIT_TYPE_GRANARY_IMPROVED || unit_type == UNIT_TYPE_GRANARY
+fn is_granary(unit_type: ClassId) -> bool {
+    unit_type == known::unit::B_GRANARY_IMPROVED || unit_type == known::unit::B_GRANARY
 }
 
 /// Run callbacks on the caller's private copy of the record and list.
@@ -866,7 +863,7 @@ impl SelectionEdit {
             let unit = View(world).group_unit(group, i);
             match self {
                 Self::RallyTimer { queue } => {
-                    if let Some(airport) = unit.filter(|_| View(world).unit_type(unit) == UNIT_TYPE_AIRPORT) {
+                    if let Some(airport) = unit.filter(|_| View(world).unit_type(unit) == known::unit::B_AIRPORT) {
                         crate::units::goals::extend_rally_timer(world, airport, queue);
                     }
                 }
@@ -925,7 +922,7 @@ pub(super) struct SelectedOrders {
 enum SelectionOrder {
     Kill,
     Pack { pack: bool, id: i64, map: PlacementMap },
-    Research { kind: u32, change: Research },
+    Research { kind: ClassId, change: Research },
     Single,
 }
 
@@ -1075,7 +1072,7 @@ impl PlacementMap {
                 && crate::units::uu_adapt::can_place_at(
                     world,
                     free_camera,
-                    (player, class.fields.unit_type as i32),
+                    (player, class.fields.unit_type),
                     [at[0] as f32, at[1] as f32, 0.0],
                     tile.map(|coord| coord as i32),
                     false,
@@ -1103,7 +1100,7 @@ fn footprint_fits(at: [i32; 2], size: i32, mut probe: impl FnMut([i64; 2]) -> bo
 }
 
 fn alive_or_path_point(v: &mut dyn Simulation, u: Option<UnitHandle>) -> bool {
-    u.is_some() && (v.unit_type(u) == UNIT_TYPE_PATH_POINT || v.hp(u) > 0)
+    u.is_some() && (v.unit_type(u) == known::unit::PATHPOINT || v.hp(u) > 0)
 }
 
 /// Quote the refund on the same view that authorized deletion. Release
@@ -1814,7 +1811,7 @@ pub trait Simulation {
     fn unit_by_id(&mut self, id: u32) -> Option<UnitHandle>;
     fn in_set(&mut self, unit: Option<UnitHandle>, set: usize) -> bool;
     fn land_building(&mut self, unit: Option<UnitHandle>) -> bool;
-    fn living_type(&mut self, id: u32) -> Option<u32> {
+    fn living_type(&mut self, id: u32) -> Option<ClassId> {
         let unit = self.unit_by_id(id);
         (unit.is_some() && self.hp(unit) > 0).then(|| self.unit_type(unit))
     }
@@ -1822,7 +1819,7 @@ pub trait Simulation {
     fn group_unit(&mut self, group: Option<GroupId>, index: u32) -> Option<UnitHandle>;
     fn group_contains(&mut self, group: Option<GroupId>, unit: Option<UnitHandle>) -> bool;
     fn hp(&mut self, unit: Option<UnitHandle>) -> i32;
-    fn unit_type(&mut self, unit: Option<UnitHandle>) -> u32;
+    fn unit_type(&mut self, unit: Option<UnitHandle>) -> ClassId;
     fn category(&mut self, unit: Option<UnitHandle>) -> Option<EEUnitCategory>;
     fn is_airplane(&mut self, unit: Option<UnitHandle>) -> bool {
         matches!(
@@ -1895,7 +1892,7 @@ impl Simulation for View<'_> {
     fn hp(&mut self, unit: Option<UnitHandle>) -> i32 {
         self.0.units().get_by_handle(unit).map_or(0, |u| u.unit.hit_points)
     }
-    fn unit_type(&mut self, unit: Option<UnitHandle>) -> u32 {
+    fn unit_type(&mut self, unit: Option<UnitHandle>) -> ClassId {
         self.0
             .units()
             .get_by_handle(unit)
@@ -1924,7 +1921,7 @@ impl Simulation for View<'_> {
         }
         let technology =
             class.fields.technology.and_then(|id| crate::tech::nodes::PlayerTechnology(id).read(self.0, player));
-        Some(DisbandSource { technology, kind: class.fields.unit_type as i32 })
+        Some(DisbandSource { technology, kind: i32::from(class.fields.unit_type.raw()) })
     }
     fn packed(&mut self, unit: Option<UnitHandle>) -> bool {
         self.0.units().get_by_handle(unit).is_some_and(|u| u.complex.is_packed)
@@ -2114,8 +2111,8 @@ mod tests {
         fn hp(&mut self, _unit: Option<UnitHandle>) -> i32 {
             self.answer(Question::Unit(UnitField::HitPoints)) as i32
         }
-        fn unit_type(&mut self, _unit: Option<UnitHandle>) -> u32 {
-            self.answer(Question::Unit(UnitField::Type)) as u32
+        fn unit_type(&mut self, _unit: Option<UnitHandle>) -> ClassId {
+            ClassId::new(self.answer(Question::Unit(UnitField::Type)) as u16)
         }
         fn category(&mut self, _unit: Option<UnitHandle>) -> Option<EEUnitCategory> {
             EEUnitCategory::from_id(self.answer(Question::Unit(UnitField::Category)) as u32)
@@ -3103,7 +3100,7 @@ mod tests {
         let buyer = world.player_key(slot);
         let class_id = crate::ids::ClassId::new(3);
         let mut class = crate::world::unit_class::UnitClass::new();
-        class.fields.unit_type = 55;
+        class.fields.unit_type = ClassId::new(55);
         world.unit_classes_mut().insert(class_id, class);
         let mut unit = Box::new(Unit::new(true));
         unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
@@ -3358,7 +3355,7 @@ mod tests {
         let (airport, empty) = h.simulation_owner().update(|world| {
             let id = crate::ids::ClassId::new(1);
             let mut class = crate::world::UnitClass::new();
-            class.fields.unit_type = UNIT_TYPE_AIRPORT;
+            class.fields.unit_type = known::unit::B_AIRPORT;
             world.unit_classes_mut().insert(id, class);
             let mut airport = Box::new(crate::world::Unit::new(true));
             airport.unit.unit_class = Some(id);

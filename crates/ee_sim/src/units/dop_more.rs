@@ -1,5 +1,6 @@
 //! Complex doppelganger models and the pre-0.201 foundation fix.
 
+use crate::ids::ClassId;
 use crate::ids::GraphicObjectHandle;
 use crate::ids::{DoppelgangerId, PlayerHandle, UnitHandle};
 use crate::units::dm_dop::SavedImage;
@@ -8,6 +9,7 @@ use crate::units::dop_records::RecordEdit;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::obj_fields::{EeUnitsComplexDopFields, ImageLink};
 use crate::world::restore::Restorable;
+use ee_data::known;
 
 impl EeUnitsComplexDopFields {
     pub(super) fn reset(&mut self) {
@@ -125,7 +127,7 @@ impl RecordUpdate<DoppelgangerId> for PlaceModel {
         let unit = d.base.unit.live();
         let airport = crate::units::rec::unit_in(world, unit)
             .and_then(|u| world.class(u.unit.unit_class?))
-            .is_some_and(|c| c.fields.unit_type == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32);
+            .is_some_and(|c| c.fields.unit_type == known::unit::B_AIRPORT);
         super::dm_body::Footprint::placed(x, y, airport).apply(world, id);
         Some((airport, x, y))
     }
@@ -150,11 +152,9 @@ impl ModelRepair {
     }
 }
 
-pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: u32) -> bool {
-    unit.complex.is_foundation = land
-        && kind != crate::unit_ids::EEUnitTypeID::kUnitTypeFarm as u32
-        && !unit.complex.is_built
-        && unit.unit.hit_points == 1;
+pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: ClassId) -> bool {
+    unit.complex.is_foundation =
+        land && kind != known::unit::B_FARM && !unit.complex.is_built && unit.unit.hit_points == 1;
     unit.complex.is_foundation
 }
 

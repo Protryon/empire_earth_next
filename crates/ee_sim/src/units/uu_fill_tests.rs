@@ -62,7 +62,7 @@ fn can_heal_asks_the_set_only_in_range() {
     let b = m.unit(2);
     let id = ClassId::new(2);
     let mut class = UnitClass::new();
-    class.fields.unit_type = 7;
+    class.fields.unit_type = ClassId::new(7);
     class.fields.heal_threshold = 0.9;
     m.world.unit_classes_mut().insert(id, class);
     let mut stats = UnitClassUpgrade::new(Some(id));

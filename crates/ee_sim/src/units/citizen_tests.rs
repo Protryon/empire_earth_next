@@ -15,7 +15,7 @@ struct Mock {
     units: BTreeMap<u64, EeUnitsCzUnit>,
     terrain: BTreeMap<(i32, i32), TerrainType>,
     goals: BTreeMap<Option<GoalId>, (u64, u64, bool)>,
-    walls: BTreeMap<Option<GoalId>, u32>,
+    walls: BTreeMap<Option<GoalId>, ClassId>,
     drop_sites: Vec<u64>,
     takes: bool,
     player_list: Vec<u64>,
@@ -119,7 +119,7 @@ impl CitizenRecords for Mock {
         let (_, resource, active) = self.goals[&g];
         UnitHandle::from_u64(resource).filter(|_| active)
     }
-    fn wall_type(&mut self, g: Option<GoalId>) -> Option<u32> {
+    fn wall_type(&mut self, g: Option<GoalId>) -> Option<ClassId> {
         self.walls.get(&g).copied()
     }
     fn can_take(&mut self, storage: Option<UnitHandle>, kind: ResourceType) -> bool {
@@ -143,7 +143,7 @@ impl StorageRecords for Mock {
     }
 }
 impl WoodSite for Mock {
-    fn class_tile_size(&mut self, _t: i32) -> i32 {
+    fn class_tile_size(&mut self, _t: ClassId) -> i32 {
         1
     }
     fn square_ring_tiles(&mut self, x: i32, y: i32, r: i32) -> Vec<CzTile> {
@@ -155,7 +155,7 @@ impl WoodSite for Mock {
     fn unit_continent(&mut self, _u: UnitHandle) -> u16 {
         1
     }
-    fn block_takes(&mut self, _u: UnitHandle, _t: i32, x: i32, _y: i32, _s: i32) -> bool {
+    fn block_takes(&mut self, _u: UnitHandle, _t: ClassId, x: i32, _y: i32, _s: i32) -> bool {
         x > 12
     }
 }
@@ -165,16 +165,17 @@ fn wood_site_is_the_first_ring_tile_on_the_continent_that_takes_the_building() {
     let mut m = Mock::default();
     m.put(1, 10, 10, |_| {});
     // rings 2..: (12, 10) is refused, (8, 10) refused, radius 3: (13, 10) taken
-    assert_eq!(find_wood_site(&mut m, handle(1), 0x2b), Some([13.0, 10.0]));
+    assert_eq!(find_wood_site(&mut m, handle(1), ClassId::new(0x2b)), Some([13.0, 10.0]));
     m.put(2, -20, 10, |_| {});
-    assert_eq!(find_wood_site(&mut m, handle(2), 0x2b), None);
+    assert_eq!(find_wood_site(&mut m, handle(2), ClassId::new(0x2b)), None);
 }
 
 #[test]
 fn resource_kinds() {
     let tree = EeUnitsCzUnit { resource_type: ResourceType::WOOD, family: FamilyId::new(1), ..Default::default() };
     let animal = EeUnitsCzUnit { family: known::family::ANIMAL, ..Default::default() };
-    let farm = EeUnitsCzUnit { unit_type: UNIT_TYPE_FARM, resource_type: ResourceType::NONE, ..Default::default() };
+    let farm =
+        EeUnitsCzUnit { unit_type: known::unit::B_FARM, resource_type: ResourceType::NONE, ..Default::default() };
     assert!(is_resource_of_kind(&tree, None, ResourceType::WOOD, false));
     assert!(!is_resource_of_kind(&tree, None, ResourceType::FOOD, false));
     assert!(is_resource_of_kind(&tree, None, ResourceType::ANY, false));
@@ -192,7 +193,7 @@ fn gather_point_is_the_nearest_free_ring_tile_else_the_corner() {
     let p = find_gather_point(&mut m, handle(1), 10, 10, 1, 1);
     assert_eq!(p, [10.5, 11.5, 1.0]);
     // a farm and a foundation do not hold a tile; a cliff is dropped
-    m.units.get_mut(&5).unwrap().unit_type = UNIT_TYPE_FARM;
+    m.units.get_mut(&5).unwrap().unit_type = known::unit::B_FARM;
     assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [11.5, 10.5, 1.1]);
     m.terrain.insert((11, 10), TerrainType::CLIFF);
     m.terrain.insert((10, 11), TerrainType::CLIFF);
@@ -234,8 +235,8 @@ fn gather_point_adds_the_corners_for_a_non_gather_goal_on_water() {
     // the corners (9, 9) and (11, 11) are land: the nearest to (0, 0) wins
     assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [9.5, 9.5, 0.9]);
     // a wall build drops the tiles of its own pieces
-    m.walls.insert(Some(GoalId::fixture(77)), 0x99);
-    m.put(9, 9, 9, |u| (u.unit_type, u.foundation) = (0x99, 0));
+    m.walls.insert(Some(GoalId::fixture(77)), ClassId::new(0x99));
+    m.put(9, 9, 9, |u| (u.unit_type, u.foundation) = (ClassId::new(0x99), 0));
     m.units.get_mut(&9).unwrap().category = EEUnitCategory::kUnitCategoryAmbient;
     assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [11.5, 11.5, 1.1]);
 }
@@ -343,7 +344,7 @@ fn farm_storage_rechecks_sites_after_the_utility_callback() {
         (u.category, u.goal_state, u.goal_kind) =
             (EEUnitCategory::kUnitCategoryLandCitizen, Some(GoalId::fixture(50)), Some(EEUnitGoalKind::kGoalGather))
     });
-    m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
+    m.put(30, 2, 0, |u| u.unit_type = known::unit::B_FARM);
     m.put(31, 3, 0, |_| {});
     m.put(32, 4, 0, |_| {});
     m.goals.insert(Some(GoalId::fixture(50)), (0, 30, true));
@@ -377,7 +378,7 @@ fn storage_prefers_the_goal_then_the_nearest_drop_site() {
 fn storage_of_a_farm_is_its_drop_site_and_empties_a_load_it_does_not_take() {
     let mut m = Mock::default();
     m.put(1, 0, 0, |u| (u.category, u.resource_type) = (EEUnitCategory::kUnitCategoryLandCitizen, ResourceType::ANY));
-    m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
+    m.put(30, 2, 0, |u| u.unit_type = known::unit::B_FARM);
     m.put(31, 4, 0, |u| (u.drop_site, u.resource_type) = (1, ResourceType::IRON));
     m.goals.insert(Some(GoalId::fixture(50)), (0, 30, true));
     m.units.get_mut(&1).unwrap().goal_state = Some(GoalId::fixture(50));
@@ -399,7 +400,7 @@ fn later_sites_see_the_load_changed_by_an_unfinished_drop_site() {
             Some(EEUnitGoalKind::kGoalGather),
         )
     });
-    m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
+    m.put(30, 2, 0, |u| u.unit_type = known::unit::B_FARM);
     m.put(31, 3, 0, |u| (u.resource_type, u.built) = (ResourceType::IRON, 0));
     m.put(32, 4, 0, |u| u.resource_type = ResourceType::IRON);
     m.goals.insert(Some(GoalId::fixture(50)), (0, 30, true));

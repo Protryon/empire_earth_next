@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::player_kind::EeUnitsPlayerKindTag;
 use crate::world::{Player, Unit};
@@ -183,7 +184,7 @@ fn recovery_requires_a_vital_non_fishing_unit_or_a_finished_training_site() {
     let mut world = game();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = 0x23;
+    class.fields.unit_type = ClassId::new(0x23);
     class.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
     class.fields.is_vital = true;
     world.unit_classes_mut().insert(class_id, class);

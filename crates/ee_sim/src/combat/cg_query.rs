@@ -14,8 +14,11 @@
 use crate::combat::damage::EeCombatDamageCall;
 #[cfg(test)]
 use crate::game_ids::EEDamageForm;
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::{EEUnitCategory, EEUnitGoalKind};
+use ee_data::known;
 
 /// A query call's context: the call's unit, goal and class, Attacked's goal and its helper's clone,
 /// ApplyHit's unit effect, Attacked's reach tile, FireShot's drop point, Attacked's units near, and
@@ -260,8 +263,6 @@ fn distance_squared(world: &crate::World, pair: [Option<UnitHandle>; 2]) -> f32 
 /// "CBRW", "CBRT"
 const CBRW: u32 = u32::from_le_bytes(*b"CBRW");
 const CBRT: u32 = u32::from_le_bytes(*b"CBRT");
-/// `kUnitTypeRoboticFarm` (ee/EEUnitClassIDs.h)
-const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 
 /// The reach record and the result (`EECombatCapture`'s payload).
 fn reach_words(i: &crate::combat::EeCombatReachIn, out: i32) -> [u32; 7] {
@@ -299,7 +300,7 @@ fn reach_in(
     } else {
         input.distance_squared = distance_squared(world, pair);
         input.flag_a = i32::from(target.is_wall);
-        input.flag_b = i32::from(target.unit_type == UNIT_TYPE_ROBOTIC_FARM);
+        input.flag_b = i32::from(target.unit_type == known::unit::B_ROBOTIC_FARM);
         (CBRW, crate::combat::work_reach(&input))
     };
     Measurement { accepted: result != 0, tag, words: reach_words(&input, result) }
@@ -476,10 +477,6 @@ impl Facing for Aim {
         out
     }
 }
-
-// Rust entry points of other modules called by their C names (their modules are private).
-#[cfg(not(test))]
-pub(crate) mod rust_calls {}
 
 #[cfg(not(test))]
 impl Aim {
@@ -1036,7 +1033,7 @@ mod tests {
             if n == 1 {
                 class.fields.category = EEUnitCategory::kUnitCategoryNavalCitizen;
             } else {
-                class.fields.unit_type = 0x33a;
+                class.fields.unit_type = ClassId::new(0x33a);
                 class.fields.is_tree = true;
                 class.fields.is_wall = true;
             }

@@ -7,7 +7,7 @@
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
-use crate::ids::{PlayerHandle, UnitHandle, UnitHandleKey};
+use crate::ids::{ClassId, PlayerHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -675,7 +675,7 @@ pub(super) fn effect_unit_in(
             Some(view) => player_index(view, player.map(|p| p.key())),
             None => u.player_id().map_or(-1, |id| i32::from(id.raw())),
         },
-        unit_type: class.map_or(0, |k| k.unit_type() as i32),
+        unit_type: class.map(|k| k.unit_type()).unwrap_or_default(),
         category: class.map(|k| k.category()),
         command: complex.map_or(EEUnitActionID::kActionInvalid, |c| c.command_type()),
         disabled: complex.is_some_and(|c| c.complex_fields().is_disabled),
@@ -686,7 +686,7 @@ pub(super) fn effect_unit_in(
         tree: class.is_some_and(|k| k.tree()),
         // Plain units historically answered 0 for a missing complex record.
         container: if complex.is_none() { Some(0) } else { container.map(|c| c.id()) },
-        container_type: container.and_then(|c| c.class_in(world)).map_or(0, |k| k.unit_type() as i32),
+        container_type: container.and_then(|c| c.class_in(world)).map(|k| k.unit_type()).unwrap_or_default(),
         air: class.is_some_and(|k| k.domains().has(Domains::AIR)),
         land_building: class.is_some_and(|k| k.land_building()),
         transport: class.is_some_and(|k| k.unit_class().fields.is_transport()),
@@ -868,7 +868,7 @@ pub(super) fn matching_player_units(
     for &player in players {
         let Some(owner) = roster_player(world, view, player) else { continue };
         for unit in owner.units_in(world) {
-            let class = unit.class_in(world).map_or(0, |k| k.unit_type() as u32);
+            let class = unit.class_in(world).map_or(0, |k| k.unit_type().raw() as u32);
             if super::object::accepts_class(&mut catalog, filter, class, sim_world) {
                 matches.push(unit.id());
             }
@@ -903,7 +903,7 @@ pub(super) fn matching_parent_units(
             }
             let handle = view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(world, v, id));
             let unit = UnitView::from_world_handle(world, handle);
-            let class = unit.as_ref().and_then(|u| u.class_in(world)).map_or(0, |class| class.unit_type() as u32);
+            let class = unit.as_ref().and_then(|u| u.class_in(world)).map_or(0, |class| class.unit_type().raw() as u32);
             super::object::accepts_class(&mut catalog, &filter, class, sim_world)
                 && owners.contains(&unit.and_then(|u| u.player_in(world)).map_or(0, |player| player.id() as i32))
         })
@@ -1330,7 +1330,7 @@ impl ScenarioEdit<'_, '_> {
     pub(super) fn change_class(
         self,
         slot: i32,
-        ty: Option<u32>,
+        ty: Option<ClassId>,
         change: super::effect_types::AttributeChange,
         phase: super::class_effects::Phase,
         record: Option<&mut super::class_effects::ClassRecord>,
@@ -1440,7 +1440,7 @@ impl ScenarioEdit<'_, '_> {
                 let stats = self
                     .world
                     .player_by_handle(player.key())
-                    .and_then(|p| p.objects.upgrades.get(kind.fields.unit_type as usize).copied());
+                    .and_then(|p| p.objects.upgrades.get(kind.fields.unit_type.index()).copied());
                 if let Some(upgrade) = stats.and_then(|stats| self.world.upgrade_mut(stats)) {
                     upgrade.name_mut().assign(&name);
                 }
@@ -1452,7 +1452,7 @@ impl ScenarioEdit<'_, '_> {
     pub(super) fn cast(
         self,
         state: &super::run_state::EeScenarioRunState,
-        kind: super::calamity_effects::CalamityIndex,
+        kind: crate::ids::CalamityId,
         scan: &mut super::calamity_effects::CastScan,
     ) -> Option<crate::tech::calamity_record::CastAdmission> {
         use super::calamity_effects::{CastScan, CastStep};
@@ -1595,9 +1595,13 @@ impl ScenarioRecords<'_> {
                 i64::from(self.current_lists().object(index as usize).expect("live object").units.items[i as usize])
             }
             #[cfg(not(test))]
-            BlockTakes(class, x, y, span) => {
-                i64::from(crate::units::uu_ffi::block_takes_at(self.world, None, class, [x, y], [span; 2]))
-            }
+            BlockTakes(class, x, y, span) => i64::from(crate::units::uu_ffi::block_takes_at(
+                self.world,
+                None,
+                ClassId::from_record(class).unwrap_or_default(),
+                [x, y],
+                [span; 2],
+            )),
             Population(slot) => {
                 let Some(player) = roster_player(self.world, self.view, slot) else {
                     return Some(0);
@@ -1865,7 +1869,7 @@ impl ScenarioRecords<'_> {
         }
         UnitView::from_world_handle(self.world, handle)
             .and_then(|unit| unit.class_in(self.world))
-            .map_or(0, |class| class.unit_type() as i32)
+            .map_or(0, |class| class.unit_type().raw().into())
     }
 }
 
@@ -1883,7 +1887,7 @@ impl ScenarioRecords<'_> {
         let retained = if self.offline.is_some() { Some(saved) } else { self.retained_unit(id) };
         Some(super::create::Source {
             player: retained.as_ref().and_then(|unit| unit.player_in(self.world)).map_or(0, |p| p.id() as i32),
-            class: retained.and_then(|unit| unit.class_in(self.world)).map_or(0, |c| c.unit_type() as i32),
+            class: retained.and_then(|unit| unit.class_in(self.world)).map(|c| c.unit_type()).unwrap_or_default(),
             alive: saved.hit_points() as i32 > 0,
         })
     }

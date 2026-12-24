@@ -5,12 +5,9 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
-
-/// `kUnitTypeFarm`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryNaval`,
-/// `kUnitCategoryResource`
-const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
+use ee_data::known;
 
 /// Read together before any off-map, visibility or movement callback.
 #[derive(Default)]
@@ -489,8 +486,8 @@ pub(super) trait UnitLife {
     fn remove(&mut self, sim_world: &mut crate::World);
 }
 
-pub(super) fn loses_resource(category: EEUnitCategory, unit_type: u32) -> bool {
-    unit_type == UNIT_TYPE_FARM
+pub(super) fn loses_resource(category: EEUnitCategory, unit_type: ClassId) -> bool {
+    unit_type == known::unit::B_FARM
         || matches!(category, EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
 }
 
@@ -556,7 +553,7 @@ fn can_gather(
     };
     match category {
         Some(EEUnitCategory::kUnitCategoryLandCitizen)
-            if class.is_some_and(|c| c.fields.unit_type == UNIT_TYPE_FARM) =>
+            if class.is_some_and(|c| c.fields.unit_type == known::unit::B_FARM) =>
         {
             same_player
                 && target.unit.complex_unit.and_then(|id| world.units().get(id)).is_some_and(|cx| cx.complex.is_built)

@@ -24,7 +24,7 @@ use ee_base::math::um::lrintf;
 use ee_base::string_ids;
 use ee_data::known;
 use ee_sim::game_ids::EESoundID;
-use ee_sim::ids::{CalamityId, PlayerHandle, PlayerId, TechnologyId};
+use ee_sim::ids::{CalamityId, ClassId, PlayerHandle, PlayerId, TechnologyId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -842,7 +842,7 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
         |k: KeyCode, m: Option<KeyCode>, event: ScreenEvent| key(k, m, None, [Some(event), None, None, None], false);
     let held =
         |k: KeyCode, event: CameraEvent| key(k, None, None, [None, Some(ScreenEvent::Camera(event)), None, None], true);
-    let select = |t: i32, workers: bool, military: bool, all: bool| {
+    let select = |t: Option<ClassId>, workers: bool, military: bool, all: bool| {
         ScreenEvent::Shortcut(Shortcut::units(t, workers, military, all))
     };
     let game = ScreenEvent::Game;
@@ -898,9 +898,9 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
     out.push(press(KeyCode::NumpadEnter, None, game(MainGameEvent::Chat)));
     out.push(held(KeyCode::RBracket, CameraEvent::Zoom { out: false }));
     out.push(held(KeyCode::LBracket, CameraEvent::Zoom { out: true }));
-    out.push(press(KeyCode::Comma, None, select(0, false, true, false)));
-    out.push(press(KeyCode::Comma, Some(KeyCode::Shift), select(0, false, true, false)));
-    out.push(press(KeyCode::Comma, Some(KeyCode::Control), select(0, false, true, true)));
+    out.push(press(KeyCode::Comma, None, select(None, false, true, false)));
+    out.push(press(KeyCode::Comma, Some(KeyCode::Shift), select(None, false, true, false)));
+    out.push(press(KeyCode::Comma, Some(KeyCode::Control), select(None, false, true, true)));
     out.push(key(
         KeyCode::Grave,
         None,
@@ -910,14 +910,14 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
         true,
     ));
     out.push(press(KeyCode::Period, None, game(MainGameEvent::Follow)));
-    let building = |k: KeyCode, t: i32| press(k, Some(KeyCode::Control), select(t, false, false, false));
+    let building = |k: KeyCode, t: ClassId| press(k, Some(KeyCode::Control), select(Some(t), false, false, false));
     out.push(building(KeyCode::A, known::unit::B_ARCHERY_RANGE));
     out.push(building(KeyCode::B, known::unit::B_BARRACKS));
     out.push(building(KeyCode::C, known::unit::B_SIEGE_FACTORY));
     out.push(press(KeyCode::F, Some(KeyCode::Alt), game(MainGameEvent::Flare)));
     out.push(building(KeyCode::F, known::unit::B_TANK_FACTORY));
     out.push(building(KeyCode::G, known::unit::B_GRANARY));
-    out.push(press(KeyCode::H, None, select(known::unit::B_TOWN_CENTER, false, false, false)));
+    out.push(press(KeyCode::H, None, select(Some(known::unit::B_TOWN_CENTER), false, false, false)));
     out.push(building(KeyCode::I, known::unit::X_MISSILE_BASE));
     out.push(building(KeyCode::N, known::unit::B_SETTLEMENT));
     out.push(building(KeyCode::Q, known::unit::B_AIRPORT));
@@ -940,9 +940,9 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
         [Some(game(MainGameEvent::Attack { allies: true })), None, None, None],
         false,
     ));
-    out.push(press(KeyCode::Tab, None, select(known::unit::CITIZEN, true, false, false)));
-    out.push(press(KeyCode::Tab, Some(KeyCode::Shift), select(known::unit::CITIZEN, true, false, false)));
-    out.push(press(KeyCode::Tab, Some(KeyCode::Control), select(known::unit::CITIZEN, true, false, true)));
+    out.push(press(KeyCode::Tab, None, select(Some(known::unit::CITIZEN), true, false, false)));
+    out.push(press(KeyCode::Tab, Some(KeyCode::Shift), select(Some(known::unit::CITIZEN), true, false, false)));
+    out.push(press(KeyCode::Tab, Some(KeyCode::Control), select(Some(known::unit::CITIZEN), true, false, true)));
     out.push(press(KeyCode::Space, None, ScreenEvent::Shortcut(Shortcut::PlayerEvent)));
     out.push(press(KeyCode::F1, None, game(MainGameEvent::EnterEditor)));
     out.push(press(KeyCode::F2, None, game(MainGameEvent::Perspective)));

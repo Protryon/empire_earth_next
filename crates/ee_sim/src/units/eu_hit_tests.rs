@@ -2,6 +2,7 @@ use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::host::Numbered;
 use crate::world::graphic_effects::GraphicEffectId;
+use ee_data::known;
 
 /// The unit that shot the projectile.
 const OWNER: UnitHandle = UnitHandle::fixture(51);
@@ -112,7 +113,7 @@ impl Mock {
         if damage.resets_timers(complex) {
             self.events.push(Timers);
         }
-        if damage.explodes(if self.icbm { CP_ICBM } else { 0 }) {
+        if damage.explodes(if self.icbm { known::unit::CP_ICBM } else { ClassId::new(0) }) {
             self.events.push(Explosion);
         }
         if self.local && self.loss.category != Some(EEUnitCategory::kUnitCategoryResource) {
@@ -268,9 +269,9 @@ fn targetability_and_attacker_identity_follow_the_projectile_owner() {
 
 #[test]
 fn depleted_resources_and_surviving_parts_do_not_trigger_kill_effects() {
-    assert!(!Damage::Depleted.explodes(CP_ICBM));
-    assert!(!Damage::Survived(2).explodes(CP_ICBM));
-    assert!(!Damage::Killed(-1).explodes(CP_ICBM));
+    assert!(!Damage::Depleted.explodes(known::unit::CP_ICBM));
+    assert!(!Damage::Survived(2).explodes(known::unit::CP_ICBM));
+    assert!(!Damage::Killed(-1).explodes(known::unit::CP_ICBM));
     assert!(!Damage::Survived(2).resets_timers(false));
     assert!(!Damage::Depleted.resets_timers(true));
 }

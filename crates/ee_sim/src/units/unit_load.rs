@@ -503,11 +503,13 @@ fn load_versions(
     // LoadFinalVersions:
     if major == 0 && minor <= 0xea {
         put!(local, cx, is_special_attack, false);
-        put!(local, cx, disabled_reason, 0);
+        put!(local, cx, disabled_reason, None);
     } else if r == 0 {
         r = rd_bool!(local, rd, cx, is_special_attack);
         if r == 0 {
-            r = rd_ulong!(local, rd, cx, disabled_reason);
+            let (status, number) = rd.ulong(crate::ids::CalamityId::to_record(cx.disabled_reason).into());
+            r = status;
+            cx.disabled_reason = crate::ids::CalamityId::from_record(number as i32);
         }
     }
     if minor < 0xf3 {

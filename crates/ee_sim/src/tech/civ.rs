@@ -12,6 +12,7 @@
 //!
 //! Civilization attributes and powers come from the rules of the world applying the upgrade.
 
+use crate::ids::ClassId;
 use ee_base::fs;
 use ee_base::string_ids::{IDS_CIV_BONUS_BASE, IDS_CIV_POWER_BASE};
 use ee_data::generated::rules_gen::{
@@ -126,6 +127,7 @@ pub struct EeTechCivPower {
     /// +0x90
     pub unused4: i32,
     /// +0x94
+    /// The class's number; 0 without one.
     pub unit_type: i32,
 }
 
@@ -748,7 +750,7 @@ pub(crate) fn upgrade_info(category: u32, index: u32) -> Option<UpgradeInfo> {
 /// A known category with no set still applies successfully to zero classes.
 pub struct UpgradeTargets {
     pub value: f32,
-    pub unit_types: Vec<u32>,
+    pub unit_types: Vec<ClassId>,
     pub(super) effect: LevelEffect,
 }
 
@@ -826,7 +828,7 @@ impl UpgradePlan {
         super::store::with(|_, world| Self::in_world(world, upgrade))
     }
 
-    pub fn unit_types(&self) -> &[u32] {
+    pub fn unit_types(&self) -> &[ClassId] {
         self.targets.as_ref().map_or(&[], |targets| &targets.unit_types)
     }
 }

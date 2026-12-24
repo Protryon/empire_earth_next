@@ -98,7 +98,7 @@ fn copy_from_scales_the_health_fraction() {
     owner.objects.upgrades = vec![None; 3];
     let [from, to] = [(1, 10), (2, 15)].map(|(idx, max)| {
         let mut class = UnitClass::new();
-        class.fields.unit_type = idx;
+        class.fields.unit_type = ClassId::new(idx as u16);
         let id = ClassId::new(idx as u16);
         h.world.unit_classes_mut().insert(id, class);
         let mut upgrade = UnitClassUpgrade::new(Some(id));
@@ -164,13 +164,13 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     let sim_world = &mut crate::World::new();
     let mut h = Fixture::new();
     let mut unit = Box::new(Unit::new(true));
-    unit.complex.disabled_reason = 4;
+    unit.complex.disabled_reason = Some(crate::ids::CalamityId::new(4));
     unit.complex.flight_time = 12;
     unit.unit.hit_points = 15;
     h.world.units_mut().configure_diagnostics(true, false);
     let (id, u) = publish(&mut h.world, unit, true, true);
     finish_complex(&mut h, u, sim_world);
-    assert_eq!(h.unit(u).complex.disabled_reason, 0);
+    assert_eq!(h.unit(u).complex.disabled_reason, None);
     assert_eq!(h.world.units().holders(id), Some(0));
     UnitEdit::ComplexSelf.apply_in(&mut h.world, u);
     let class_id = crate::ids::ClassId::new(1);

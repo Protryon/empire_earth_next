@@ -80,7 +80,7 @@ impl StatusHost for UnitStep<'_> {
         let owner = world.player_key(unit.rts.player.expect("a unit's player"));
         let no_vital = world.player_by_handle(owner).expect("a unit player").saved.num_vital_buildings < 1;
         let unit_type =
-            unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| u64::from(c.fields.unit_type));
+            unit.unit.unit_class.and_then(|id| world.class(id)).map(|c| c.fields.unit_type).unwrap_or_default();
         let timer = unit.complex.camouflage_timer;
         let second = unit.complex.u32c;
         let tick_ms = clock_in(world).tick_ms;

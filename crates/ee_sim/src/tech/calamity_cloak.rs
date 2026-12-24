@@ -17,6 +17,8 @@ use crate::world::{
     game_hooks::GameWorld,
 };
 use ee_base::math::types::Ge3DPoint;
+#[cfg(test)]
+use ee_data::known;
 use std::sync::Arc;
 
 /// The area effect of a cloaked capitol.
@@ -257,7 +259,7 @@ mod tests {
         owner.update(|world| {
             let id = crate::ids::ClassId::new(4);
             let mut capitol = crate::world::UnitClass::new();
-            capitol.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32;
+            capitol.fields.unit_type = known::unit::B_CAPITOL;
             world.unit_classes_mut().insert(id, capitol);
             let slot = crate::ids::PlayerId::new(1).unwrap();
             let mut player = Box::new(crate::world::Player::new());

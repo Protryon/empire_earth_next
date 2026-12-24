@@ -1,5 +1,7 @@
 //! The ground under an airport that the editor puts down.
 
+#[cfg(test)]
+use ee_data::known;
 use ee_sim::ids::UnitHandle;
 use ee_sim::units::cls_level::LevelSite;
 use ee_sim::World;
@@ -31,9 +33,8 @@ pub(super) fn align_airport(airport: Option<UnitHandle>, mut z: f32, world: &mut
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_sim::ids::{ClassId, MapHandle};
+    use ee_sim::ids::MapHandle;
     use ee_sim::unit_ids::EEUnitCategory;
-    use ee_sim::unit_ids::EEUnitTypeID::{kUnitTypeAirport, kUnitTypeAirportRunway};
     use ee_sim::world::{game_hooks::GameSession, view::PublishedWorld, Map, Unit, UnitClass};
 
     /// A world with a map of 32 by 32 tiles, all at the height 1, and the classes of an airport and its runway.
@@ -57,12 +58,12 @@ mod tests {
             }
         }
         let map = world.install_map(map);
-        for kind in [kUnitTypeAirport, kUnitTypeAirportRunway] {
+        for kind in [known::unit::B_AIRPORT, known::unit::B_AIRPORT_RUNWAY] {
             let mut class = UnitClass::new();
-            class.fields.unit_type = kind as u32;
+            class.fields.unit_type = kind;
             class.fields.category = EEUnitCategory::kUnitCategoryBuilding;
             class.fields.tile_size = 2;
-            world.unit_classes_mut().insert(ClassId::new(kind as u16), class);
+            world.unit_classes_mut().insert(kind, class);
         }
         let rts = ee_sim::records::EeRtsWorldFields { map: Some(map), ..Default::default() };
         let standalone = PublishedWorld::standalone(rts, Default::default(), Default::default(), Default::default());
@@ -75,9 +76,9 @@ mod tests {
     fn airport(world: &mut World) -> [UnitHandle; 4] {
         let mut next = None;
         let mut units = [10, 8, 6, 4].map(|y| {
-            let kind = if y == 4 { kUnitTypeAirport } else { kUnitTypeAirportRunway };
+            let kind = if y == 4 { known::unit::B_AIRPORT } else { known::unit::B_AIRPORT_RUNWAY };
             let mut unit = Box::new(Unit::new(true));
-            unit.unit.unit_class = Some(ClassId::new(kind as u16));
+            unit.unit.unit_class = Some(kind);
             unit.rts.tile_xy = Some([13, y]);
             unit.complex.facing = 3;
             unit.complex.next_part = next;

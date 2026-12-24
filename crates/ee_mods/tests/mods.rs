@@ -3,6 +3,8 @@
 
 use ee_data::content::Content;
 use ee_data::generated::rules_gen::DOCUMENTS;
+use ee_data::ids::ClassId;
+use ee_data::known;
 use ee_data::rules::Rules;
 use ee_data::spec::table;
 use ee_data::unit_category::EEUnitCategory;
@@ -654,12 +656,12 @@ fn roles_go_by_the_unit_type() {
     assert_eq!(loaded.running.len(), 1, "{:?}", loaded.log);
     let why = |folder: &str| &loaded.left_out.iter().find(|(m, _)| m.folder == folder).unwrap().1;
     assert!(why("three").contains("cosmetic mod and sets a unit's roles"), "{}", why("three"));
-    let names = |unit_type: i32| loaded.roles[&unit_type].iter().map(|r| r.name()).collect::<Vec<_>>();
-    let unit = ee_data::known::unit::B_FARM;
+    let names = |unit_type: ClassId| loaded.roles[&unit_type].iter().map(|r| r.name()).collect::<Vec<_>>();
+    let unit = known::unit::B_FARM;
     let farm: Vec<_> =
         Roles::given(unit, Some(EEUnitCategory::kUnitCategoryBuilding)).iter().map(|r| r.name()).collect();
-    assert_eq!((names(unit), names(5000)), (farm, vec!["farm"]));
-    assert_eq!(names(ee_data::known::unit::B_GRANARY), ["shore_site", "food_drop_site"]);
+    assert_eq!((names(unit), names(ClassId::new(5000))), (farm, vec!["farm"]));
+    assert_eq!(names(known::unit::B_GRANARY), ["shore_site", "food_drop_site"]);
     assert_eq!(loaded.roles.len(), 3);
 }
 

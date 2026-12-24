@@ -3,7 +3,7 @@
 //! included and an excluded set; `Contains` is the test the effects, the calamities, the civilization builder, the tech
 //! tree and the scenario editor ask.
 
-use crate::ids::UnitSetHandle;
+use crate::ids::{ClassId, UnitSetHandle};
 use crate::world::unit_class::UnitClassTable;
 use std::collections::BTreeSet;
 
@@ -167,7 +167,7 @@ pub type UnitSets = Vec<Option<Box<EeUnitSet>>>;
 /// type set its listed types; an included set adds its own, an excluded set's are never in it; a set with nothing
 /// (no families, types or included set) holds every type. `family` is the unit type's class's family (None: no
 /// class, as the C++'s NULL class).
-pub fn contains(sets: &UnitSets, index: usize, unit_type: u32, family: &dyn Fn(u32) -> Option<u32>) -> bool {
+pub fn contains(sets: &UnitSets, index: usize, unit_type: ClassId, family: &dyn Fn(ClassId) -> Option<u32>) -> bool {
     let Some(Some(s)) = sets.get(index) else { return false };
     let mut allowed;
     if s.families.is_empty() && s.types.is_empty() && s.included == 0 {
@@ -176,7 +176,7 @@ pub fn contains(sets: &UnitSets, index: usize, unit_type: u32, family: &dyn Fn(u
         allowed = false;
         if let Some(f) = family(unit_type) {
             let in_family = s.families.contains(&f);
-            let listed = s.types.contains(&unit_type);
+            let listed = s.types.contains(&unit_type.raw().into());
             allowed = if s.has_families { in_family && !listed } else { listed };
         }
         if !allowed && s.included != 0 && contains(sets, s.included, unit_type, family) {
@@ -209,17 +209,14 @@ pub struct UnitSetTable {
 
 /// The family of unit type `t`'s class (`gUnitClassTable[t]->mFamily`).
 #[cfg(not(test))]
-fn family_of_in(classes: &UnitClassTable, t: u32) -> Option<u32> {
-    u16::try_from(t)
-        .ok()
-        .and_then(|i| classes.get(crate::ids::ClassId::new(i)))
-        .map(|c| c.fields.family.raw().cast_unsigned())
+fn family_of_in(classes: &UnitClassTable, t: ClassId) -> Option<u32> {
+    classes.get(t).map(|c| c.fields.family.raw().cast_unsigned())
 }
 
 #[cfg(test)]
-fn family_of_in(_classes: &UnitClassTable, t: u32) -> Option<u32> {
+fn family_of_in(_classes: &UnitClassTable, t: ClassId) -> Option<u32> {
     // the tests' classes: unit type t of family t / 10
-    Some(t / 10)
+    Some(u32::from(t.raw()) / 10)
 }
 
 /// `EEUnitClassCount()` (`gUnitClassTable.size()`).
@@ -308,7 +305,7 @@ pub fn set_handle_in(w: &crate::World, index: usize) -> Option<UnitSetHandle> {
 }
 
 /// Check a set handle in the supplied world. No set contains no units.
-pub fn contains_handle_in(w: &crate::World, handle: Option<UnitSetHandle>, unit_type: u32) -> bool {
+pub fn contains_handle_in(w: &crate::World, handle: Option<UnitSetHandle>, unit_type: ClassId) -> bool {
     handle.is_some_and(|set| contains_in(w, set.raw() - 1, unit_type))
 }
 
@@ -352,14 +349,19 @@ fn set_in(w: &crate::World, index: usize) -> Option<&EeUnitSet> {
 
 /// Class creation derives several flags from the same class family.
 impl UnitClassTable {
-    pub(crate) fn set_membership(&self, unit_type: u32) -> impl Fn(usize) -> bool + '_ {
+    pub(crate) fn set_membership(&self, unit_type: ClassId) -> impl Fn(usize) -> bool + '_ {
         let family = family_of_in(self, unit_type);
         move |index| contains(&self.unit_sets.sets, index, unit_type, &|_| family)
     }
 }
 
 /// The first enabled set wins, even when its multiplier is zero.
-pub(crate) fn variant_factor(classes: &UnitClassTable, unit_type: u32, sets: &[i32; 10], factors: &[f32; 10]) -> f32 {
+pub(crate) fn variant_factor(
+    classes: &UnitClassTable,
+    unit_type: ClassId,
+    sets: &[i32; 10],
+    factors: &[f32; 10],
+) -> f32 {
     if !sets.iter().any(|&id| id > 0) {
         return 0.0;
     }
@@ -368,7 +370,7 @@ pub(crate) fn variant_factor(classes: &UnitClassTable, unit_type: u32, sets: &[i
 }
 
 /// Each linked set tests the same family. Resolve it once per queried type.
-pub fn contains_in(w: &crate::World, index: usize, unit_type: u32) -> bool {
+pub fn contains_in(w: &crate::World, index: usize, unit_type: ClassId) -> bool {
     w.unit_classes().set_membership(unit_type)(index)
 }
 
@@ -377,19 +379,22 @@ pub fn is_empty_in(w: &crate::World, index: usize) -> bool {
     set_in(w, index).is_none_or(EeUnitSet::is_empty)
 }
 
+/// Every class number of this world after `after`, in ascending order.
+fn types_after(w: &crate::World, after: u32) -> impl Iterator<Item = ClassId> {
+    (after + 1..class_count_in(w)).map_while(|u| u16::try_from(u).ok()).map(ClassId::new)
+}
+
 /// Next member in ascending order, excluding unit type zero.
 pub fn next_type_in(w: &crate::World, index: usize, after: u32) -> u32 {
-    let count = class_count_in(w);
-    (after + 1..count).find(|&u| contains_in(w, index, u)).unwrap_or(0)
+    types_after(w, after).find(|&u| contains_in(w, index, u)).unwrap_or_default().raw().into()
 }
 
 /// Collects all unit types held by set `index` in `w` in ascending order (empty when no set is at `index`).
-pub fn unit_types_in(w: &crate::World, index: usize) -> Vec<u32> {
+pub fn unit_types_in(w: &crate::World, index: usize) -> Vec<ClassId> {
     if set_in(w, index).is_none() {
         return Vec::new();
     }
-    let count = class_count_in(w);
-    (1..count).filter(|&u| contains_in(w, index, u)).collect()
+    types_after(w, 0).filter(|&u| contains_in(w, index, u)).collect()
 }
 
 #[cfg(test)]
@@ -439,7 +444,7 @@ mod tests {
 
     #[test]
     fn families_types_and_the_linked_sets() {
-        let fam = |t: u32| (t != 0).then_some(t / 10);
+        let fam = |t: ClassId| (t.raw() != 0).then_some(u32::from(t.raw()) / 10);
         let mut sets: UnitSets = vec![
             None,
             // 1: families 2 and 3 but type 25; family 70 is past the 60 families
@@ -452,13 +457,18 @@ mod tests {
             Some(Box::new(EeUnitSet::from_record(&record(4, &[], &[], 0, 0), 60))),
         ];
         link(&mut sets, &[(0, 0), (0, 0), (1, 3), (0, 0), (0, 9)]);
-        let has = |i: usize, t: u32| contains(&sets, i, t, &fam);
-        assert!(has(1, 21) && has(1, 39) && !has(1, 25) && !has(1, 71));
-        assert!(has(2, 5) && has(2, 6) && !has(2, 7));
-        assert!(has(2, 21), "through the included set");
-        assert!(!has(2, 31) && !has(2, 25));
-        assert!(has(2, 30) && !has(2, 31), "set 3 excludes 31 only");
-        assert!(has(4, 999) && !has(0, 1) && !has(9, 1));
+        let has = |i: usize, t: ClassId| contains(&sets, i, t, &fam);
+        assert!(
+            has(1, ClassId::new(21))
+                && has(1, ClassId::new(39))
+                && !has(1, ClassId::new(25))
+                && !has(1, ClassId::new(71))
+        );
+        assert!(has(2, ClassId::new(5)) && has(2, ClassId::new(6)) && !has(2, ClassId::new(7)));
+        assert!(has(2, ClassId::new(21)), "through the included set");
+        assert!(!has(2, ClassId::new(31)) && !has(2, ClassId::new(25)));
+        assert!(has(2, ClassId::new(30)) && !has(2, ClassId::new(31)), "set 3 excludes 31 only");
+        assert!(has(4, ClassId::new(999)) && !has(0, ClassId::new(1)) && !has(9, ClassId::new(1)));
         assert!(!sets[1].as_ref().unwrap().families.contains(&70));
         assert_eq!(sets[1].as_ref().unwrap().name, b"set\0");
         assert!(sets[4].as_ref().unwrap().is_empty());
@@ -473,7 +483,7 @@ mod tests {
         load_db_record_in(&mut world, &record(2, &[], &[], 0, 0));
         let id = crate::ids::ClassId::new(12);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 12;
+        class.fields.unit_type = ClassId::new(12);
         world.unit_classes_mut().insert(id, class);
         let (uid, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         world.units_mut().get_mut(uid).unwrap().unit.unit_class = Some(id);
@@ -491,14 +501,14 @@ mod tests {
         let mut world = crate::World::new();
         load_db_record_in(&mut world, &record(1, &[], &[12], 0, 0));
         world.unit_classes_mut().assign_slots(19);
-        assert!(contains_in(&world, 0, 12));
+        assert!(contains_in(&world, 0, ClassId::new(12)));
         world.clear_unit_classes();
         assert_eq!(count_in(&world), 1);
         assert_eq!(count_in(&crate::World::new()), 0);
         let id = crate::ids::ClassId::new(12);
         let handle = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
         clear_in(&mut world);
-        assert!(!contains_in(&world, 0, 12));
+        assert!(!contains_in(&world, 0, ClassId::new(12)));
         assert_eq!(world.class(id).unwrap().as_handle(), handle);
     }
 
@@ -512,11 +522,11 @@ mod tests {
         DamageTables::build(&rows, 0.01, 0.5, 2.0).apply_in(&mut world);
         let records = [record(1, &[], &[], 1, 0), record(2, &[], &[12], 0, 0)];
         ReplaceSets(&records).apply_in(&mut world);
-        assert!(contains_in(&world, 0, 12));
+        assert!(contains_in(&world, 0, ClassId::new(12)));
         assert_eq!(world.unit_classes().damage_factor(crate::ids::FamilyId::new(1), 0), 1.0);
-        assert!(!contains_in(&world, 0, 14));
+        assert!(!contains_in(&world, 0, ClassId::new(14)));
         DamageTables::default().apply_in(&mut world);
-        assert!(contains_in(&world, 0, 12));
+        assert!(contains_in(&world, 0, ClassId::new(12)));
         let old = ReplaceSets(&[]).apply_in(&mut world);
         assert_eq!(old.sets.len(), 2);
         assert!(old.links.is_empty());
@@ -537,21 +547,24 @@ mod tests {
         let sets = [0, -1, 1, 99, 2, 3, 0, 0, 0, 0];
         let mut factors = [9.0; 10];
         factors[4] = -0.0;
-        assert_eq!(variant_factor(world.unit_classes(), 12, &sets, &factors).to_bits(), (-0.0f32).to_bits());
+        assert_eq!(
+            variant_factor(world.unit_classes(), ClassId::new(12), &sets, &factors).to_bits(),
+            (-0.0f32).to_bits()
+        );
         factors[4] = 1.75;
-        assert_eq!(variant_factor(world.unit_classes(), 12, &sets, &factors), 1.75);
-        assert_eq!(variant_factor(world.unit_classes(), 13, &sets, &factors), 0.0);
-        assert_eq!(variant_factor(world.unit_classes(), 14, &sets, &factors), 9.0);
+        assert_eq!(variant_factor(world.unit_classes(), ClassId::new(12), &sets, &factors), 1.75);
+        assert_eq!(variant_factor(world.unit_classes(), ClassId::new(13), &sets, &factors), 0.0);
+        assert_eq!(variant_factor(world.unit_classes(), ClassId::new(14), &sets, &factors), 9.0);
 
         use crate::units::player_civ;
-        assert_eq!(player_civ::variant_factor(&world, 12), 0.0);
+        assert_eq!(player_civ::variant_factor(&world, ClassId::new(12)), 0.0);
         let mut data = ee_data::tables::SimulationData::default();
         data.variants.push(Default::default());
         data.variants.push(ee_data::tables::EeDataGameVariantFields { sets, factors, ..Default::default() });
         world.install_data(data.into());
-        assert_eq!(player_civ::variant_factor(&world, 12), 0.0);
+        assert_eq!(player_civ::variant_factor(&world, ClassId::new(12)), 0.0);
         world.set_game_variant(1);
-        assert_eq!(player_civ::variant_factor(&world, 12), 1.75);
+        assert_eq!(player_civ::variant_factor(&world, ClassId::new(12)), 1.75);
     }
 
     #[test]
@@ -562,8 +575,12 @@ mod tests {
             assert_eq!((set_handle_in(w, 1), set_handle_in(w, 7)), (None, None));
             let s = set_handle_in(w, 0);
             assert_eq!(s, Some(UnitSetHandle::fixture(1)), "an id, not an address");
-            assert!(contains_handle_in(w, s, 12) && !contains_handle_in(w, s, 13) && !contains_handle_in(w, None, 12));
-            assert_eq!(unit_types_in(w, 0), [12, 14]);
+            assert!(
+                contains_handle_in(w, s, ClassId::new(12))
+                    && !contains_handle_in(w, s, ClassId::new(13))
+                    && !contains_handle_in(w, None, ClassId::new(12))
+            );
+            assert_eq!(unit_types_in(w, 0), [ClassId::new(12), ClassId::new(14)]);
             assert!(unit_types_in(w, 1).is_empty());
             s
         });
@@ -581,11 +598,11 @@ mod tests {
         assert_eq!(set_name_in(&w, 1), None);
         assert_eq!(editor_sets_in(&w), vec![(2, b"set".to_vec())]);
         // the walks: every type in order; an unused slot or no set has none
-        assert_eq!(unit_types_in(&w, 0), [12, 14]);
-        assert_eq!(unit_types_in(&w, 0).into_iter().take(1).collect::<Vec<_>>(), [12]);
+        assert_eq!(unit_types_in(&w, 0), [ClassId::new(12), ClassId::new(14)]);
+        assert_eq!(unit_types_in(&w, 0).into_iter().take(1).collect::<Vec<_>>(), [ClassId::new(12)]);
         assert_eq!(unit_types_in(&w, 1).len(), 0);
         assert_eq!(unit_types_in(&w, 7).len(), 0);
-        assert!(!contains_in(&w, 1, 12), "an unused slot holds nothing");
+        assert!(!contains_in(&w, 1, ClassId::new(12)), "an unused slot holds nothing");
         assert_eq!(unit_sets_record_size(), 184);
         replace_records(&[]);
         assert_eq!(crate::world::game_hooks::with_world(count_in), 0);
