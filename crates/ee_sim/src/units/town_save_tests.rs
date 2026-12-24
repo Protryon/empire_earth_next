@@ -262,7 +262,7 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     let player = world.register_unplaced_player(owner);
     let (_, town) = world.towns_mut().alloc_town(player);
     let record = world.towns_mut().get_mut(town).unwrap();
-    record.area.area.area_type = 5;
+    record.area.area.area_type = Some(crate::astar::kinds::AreaType::Town);
     record.town.town_id = 42;
     record.town.continent = 7;
     record.town.num_wonders = 3;

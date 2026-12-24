@@ -248,7 +248,7 @@ impl OrderHost for CommandContext<'_> {
     }
     fn group_enters_forest(&mut self, world: &World) -> bool {
         selected_group(world)
-            .is_some_and(|group| group_obj::flags(world, group)[ee_sim::units::gather_spot::TILE_FOREST] != 0)
+            .is_some_and(|group| group_obj::flags(world, group)[ee_sim::astar::kinds::TileKind::Forest as usize] != 0)
     }
     fn group_center(&mut self, world: &World) -> [f32; 2] {
         let mut bounds = [0.0; 4];

@@ -970,11 +970,11 @@ fn rebuilding_regions_uses_published_slots_and_reverse_herd_then_town_order() {
     use crate::astar::cm::EeAStarCmRecord;
     let mut owner = crate::World::new();
     let mut record = FakeWorld::default();
-    let (_, h1) = owner.areas_mut().alloc_herd(1);
-    let (_, h2) = owner.areas_mut().alloc_herd(1);
+    let (_, h1) = owner.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Continent);
+    let (_, h2) = owner.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Continent);
     let (_, t1) = owner.towns_mut().alloc_town(None::<crate::ids::PlayerHandle>);
     let (_, t2) = owner.towns_mut().alloc_town(None::<crate::ids::PlayerHandle>);
-    let (_, h3) = owner.areas_mut().alloc_herd(1);
+    let (_, h3) = owner.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Continent);
     let mut first = Box::new(crate::world::Player::new());
     let lists = first.lists.get_or_insert_with(Default::default);
     lists.herds = vec![Some(h1), None, Some(h2)];

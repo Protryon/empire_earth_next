@@ -1,6 +1,7 @@
 //! Replay accepted input records without network queues. Selection IDs and
 //! removal notices belong to the session. Gameplay edits must land in its World.
 use ee_data::known;
+use ee_sim::astar::kinds::{ContinentCategory, TileKind};
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::TechnologyId;
@@ -851,12 +852,17 @@ fn land_session_after(serial: u32) -> (Session, UnitHandle) {
             .enumerate()
             .map(|(index, next)| {
                 let at = [(index / 64) as i32, (index % 64) as i32];
-                StormSector { center: at, location: at, kind: 1, neighbors: if index == 127 { &[] } else { next } }
+                StormSector {
+                    center: at,
+                    location: at,
+                    kind: TileKind::Land,
+                    neighbors: if index == 127 { &[] } else { next },
+                }
             })
             .collect();
         let grid: Vec<_> = (1u16..=4096).map(|id| id.min(128)).collect();
         StormTerrain {
-            continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 8, y: 32 }] }],
+            continents: &[StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 8, y: 32 }] }],
             sectors: &sectors,
             grid: &grid,
         }

@@ -9,6 +9,7 @@ use super::place_host::{distance_squared, Layout, Rect, SiteShore, Tile};
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
+use crate::astar::kinds::ContinentCategory;
 use crate::astar::{cm_queries, objects};
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, PlayerHandle, UnitHandle};
@@ -43,8 +44,13 @@ pub(super) fn citizen_connected(
 
 /// Read the largest water or space body, its adjacency flags and the
 /// neighbouring shore in one pass. The caller appends to its existing sites.
-pub(super) fn site_shore_in(world: &crate::World, cm: &EeAStarCmRecord, [x, y]: Tile, kind: i32) -> SiteShore {
-    let kind_id = cm.largest_continent_in(world, kind) as u16;
+pub(super) fn site_shore_in(
+    world: &crate::World,
+    cm: &EeAStarCmRecord,
+    [x, y]: Tile,
+    category: ContinentCategory,
+) -> SiteShore {
+    let kind_id = cm.largest_continent_in(world, Some(category)) as u16;
     let coast = cm.table_at(EeAStarCmTable::Continents, usize::from(kind_id));
     let land = cm.continent_at_in(world, TilePoint { x, y });
     if land.is_none() {
@@ -481,22 +487,22 @@ mod tests {
             vec![None, Some(AreaHandle::fixture(11)), Some(AreaHandle::fixture(22))];
         let mut land = Box::<objects::EeAStarContinentObj>::default();
         land.rec.id = 1;
-        land.rec.category = 1;
+        land.rec.category = Some(ContinentCategory::Land);
         w.areas_mut().insert_continent_for_test(AreaHandle::fixture(11), land);
         let mut sea = Box::<objects::EeAStarContinentObj>::default();
         sea.rec.id = 2;
-        sea.rec.category = 2;
+        sea.rec.category = Some(ContinentCategory::Water);
         for y in 0..2 {
             sea.rec.lists_mut().add_shore_tile(crate::astar::hull::EeHullPoint { x: 1, y });
         }
         w.areas_mut().insert_continent_for_test(AreaHandle::fixture(22), sea);
-        assert_eq!(site_shore_in(&w, &cm, [-1, 0], 2), SiteShore::MissingTown);
-        assert_eq!(site_shore_in(&w, &cm, [0, 0], 2), SiteShore::Disconnected);
+        assert_eq!(site_shore_in(&w, &cm, [-1, 0], ContinentCategory::Water), SiteShore::MissingTown);
+        assert_eq!(site_shore_in(&w, &cm, [0, 0], ContinentCategory::Water), SiteShore::Disconnected);
         cm.flags_width = 3;
         let mut flags = Box::new([false; 9]);
         flags[7] = true;
         cm.tile_flags = Some(flags);
-        assert_eq!(site_shore_in(&w, &cm, [0, 0], 2), SiteShore::Adjacent(vec![[1, 1], [1, 0]]));
+        assert_eq!(site_shore_in(&w, &cm, [0, 0], ContinentCategory::Water), SiteShore::Adjacent(vec![[1, 1], [1, 0]]));
     }
 
     #[test]

@@ -11,6 +11,7 @@
 
 use crate::astar::graph::Obj;
 use crate::astar::graph_search::EeAStarGraphGoalRec;
+use crate::astar::kinds::{mask_index, TileKind};
 use crate::astar::modifiers::{self, EeAStarStepGoal, EeAStarStorm};
 use crate::astar::path_search::EeAStarPathGoalRec;
 use crate::astar::pm::EePathSavedGraph;
@@ -85,11 +86,6 @@ pub(crate) const SAVED_STORM_SNOW: i64 = 10;
 /// The machine types with a modifier of their own (`EEAIMachineType`: water 2, space 0x10).
 const MACHINE_WATER: i64 = 2;
 const MACHINE_SPACE: i64 = 0x10;
-
-/// `kAITileLand`, `kAITileWall`, `kAITileGate`
-const TILE_LAND: i32 = 1;
-const TILE_WALL: i32 = 0xd;
-const TILE_GATE: i32 = 0xe;
 
 /// The machine's sea or space planning policy. Land uses the default path rules.
 pub(super) fn new_for_machine(machine_type: i64, bounded: bool) -> Option<TilePlan> {
@@ -258,7 +254,7 @@ impl TilePlan {
 struct SectorStep {
     other: bool,
     straight: bool,
-    kind: i32,
+    kind: Option<TileKind>,
     location: crate::astar::hull::EeHullPoint,
 }
 
@@ -277,7 +273,7 @@ impl SectorStep {
         Self {
             other: a != b,
             straight,
-            kind: dest.map_or(0, |s| s.kind),
+            kind: dest.and_then(|s| s.kind),
             location: dest.map(|s| s.location).unwrap_or_default(),
         }
     }
@@ -323,7 +319,7 @@ pub(super) fn has_passable_link(
 ) -> bool {
     let id = areas.sub(from).map_or(0, |s| s.id);
     let links = sector.lists.links_of(id);
-    let pass = |h| areas.sub(h).is_some_and(|s| flags.get(s.kind as usize).copied().unwrap_or(false));
+    let pass = |h| areas.sub(h).is_some_and(|s| flags.get(mask_index(s.kind)).copied().unwrap_or(false));
     links.is_empty() || links.iter().rev().any(|link| pass(link.first) || pass(link.second))
 }
 
@@ -339,8 +335,8 @@ fn planner_can_enter(
     let areas = world.areas();
     let Some(dest) = areas.sub_object(sector) else { return false };
     let kind = dest.rec.kind;
-    let pass = goal.path_flags.get(kind as usize).copied().unwrap_or(false)
-        || (kind == TILE_GATE && check.allows(world, dest, player));
+    let pass = goal.path_flags.get(mask_index(kind)).copied().unwrap_or(false)
+        || (kind == Some(TileKind::Gate) && check.allows(world, dest, player));
     pass && (from.is_none()
         || dest.rec.lists.links.is_empty()
         || has_passable_link(areas, &goal.path_flags, &dest.rec, from))
@@ -402,7 +398,7 @@ impl GraphPlanner {
                 let snow = *self == GraphPlanner::StormSnow;
                 let SectorStep { other, straight, kind, location: loc } = step();
                 let hill = snow
-                    && (kind == TILE_LAND || kind == TILE_WALL || kind == TILE_GATE)
+                    && matches!(kind, Some(TileKind::Land | TileKind::Wall | TileKind::Gate))
                     && view_hill_at(world, loc.x as i32, loc.y as i32).is_some();
                 let cost = if snow {
                     crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
