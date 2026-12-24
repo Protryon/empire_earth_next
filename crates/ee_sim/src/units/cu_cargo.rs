@@ -7,6 +7,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_data::known;
 use super::step::UnitStep;
 use super::tech_cases::{queued_node, CurrentResearch};
 use crate::ids::TechnologyId;
@@ -21,11 +22,6 @@ use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField,
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use ee_data::mod_events::SimEvent;
 
-const UNIT_TYPE_FORTRESS: i64 = ee_data::known::unit::B_FORTRESS as i64;
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-#[cfg(test)]
-pub(super) const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
-const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = ee_data::known::unit::SP15_SPACE_FIGHTER as i64;
 
 /// `ee_units_uu_find_placement`'s arguments (the point is the origin: the callers' `thePoint(0, 0, 0)`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -961,9 +957,9 @@ impl Stow {
         match self {
             Self::Garrison => Some(7),
             Self::Load { .. } => match carrier() {
-                (true, UNIT_TYPE_FORTRESS) => Some(6),
+                (true, known::unit::B_FORTRESS) => Some(6),
                 (true, _) => Some(1),
-                (false, UNIT_TYPE_AIRPORT) => Some(5),
+                (false, known::unit::B_AIRPORT) => Some(5),
                 _ => None,
             },
         }
@@ -1546,7 +1542,7 @@ impl Landing {
         long(read(Query::HitPoints)) > 0
             && (read(Query::IsHuman) != 0
                 || (!Domains::from_bits(read(Query::Class(ClassField::Domains)) as u8).has(Domains::AIR)
-                    && read(Query::Class(ClassField::UnitType)) != UNIT_TYPE_SP15_SPACE_FIGHTER))
+                    && read(Query::Class(ClassField::UnitType)) != known::unit::SP15_SPACE_FIGHTER))
     }
 }
 
@@ -1940,7 +1936,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(
                 || (!Domains::from_bits(h.read_peer(unit, cargo, Query::Class(ClassField::Domains), sim_world) as u8)
                     .has(Domains::AIR)
                     && h.read_peer(unit, cargo, Query::Class(ClassField::UnitType), sim_world)
-                        != UNIT_TYPE_SP15_SPACE_FIGHTER))
+                        != known::unit::SP15_SPACE_FIGHTER))
         {
             h.unit_start_action(cargo, EEUnitActionID::kActionIdle, sim_world);
             h.unit_action_changed(unit, cargo, sim_world);
@@ -2211,7 +2207,7 @@ impl super::cu_records::RecordQuery for UnloadWalk {
     #[cfg(test)]
     fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
         if let Some(cargo) = self.arrival {
-            if Query::Class(ClassField::UnitType).recorded(None, &mut read) == UNIT_TYPE_TELEPORTER {
+            if Query::Class(ClassField::UnitType).recorded(None, &mut read) == known::unit::B_TELEPORTER {
                 return UnloadAction::Arrival(cargo);
             }
         }

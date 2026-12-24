@@ -27,7 +27,7 @@ pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPl
     let x = u.complex_unit_in(world);
     r.complex = x.map(|c| c.key());
     if let Some(c) = u.class_in(world) {
-        r.unit_type = c.unit_type() as u32;
+        r.unit_type = c.unit_type().raw() as u32;
         r.technology = c.technology();
         r.population = population(&c);
         r.category = Some(c.category());

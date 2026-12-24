@@ -6,6 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+use ee_data::known;
 use crate::ids::{PlayerHandle, TownHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
@@ -870,8 +871,7 @@ pub fn dead_unit_statistic(category: EEUnitCategory, family: u64, unit_type: u64
     use EEUnitCategory as C;
     const FAMILY_HERO: u64 = 8;
     const FAMILY_ANIMAL: u64 = 0x11;
-    const TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
-    if family == FAMILY_ANIMAL || unit_type == TYPE_PATH_POINT {
+    if family == FAMILY_ANIMAL || unit_type == known::unit::PATHPOINT {
         return 0;
     }
     match category {

@@ -5,6 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_data::known;
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, GraphicObjectHandle, UnitClassHandle, UnitHandle};
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
@@ -930,7 +931,7 @@ pub(super) fn region(world: &mut crate::World, simple: Option<UnitHandle>, add: 
     let Some(u) = crate::units::rec::unit_in(world, simple) else { return };
     if u.rts.tile_node.is_none()
         || u.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|c| {
-            [ee_data::known::unit::WAYPOINT, ee_data::known::unit::PATHPOINT].contains(&(c.fields.unit_type as i32))
+            [known::unit::WAYPOINT, known::unit::PATHPOINT].contains(&(c.fields.unit_type.raw() as i32))
         })
     {
         return;

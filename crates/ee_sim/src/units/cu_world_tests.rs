@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -285,7 +286,7 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
     assert!(pass(&world, Some(friend)));
     assert!(!pass(&world, Some(enemy)));
     assert!(!pass(&world, None));
-    world.class_mut(other_class).unwrap().fields.unit_type = UNIT_TYPE_X04_TROJAN_HORSE as u32;
+    world.class_mut(other_class).unwrap().fields.unit_type = known::unit::X04_TROJAN_HORSE;
     assert!(pass(&world, Some(enemy)));
     world.units_mut().get_mut(gate).unwrap().complex.is_locked = true;
     assert!(!pass(&world, Some(friend)));
@@ -427,7 +428,7 @@ fn waypoint_height_requires_a_new_tile_a_route_and_a_flying_unit() {
     assert_eq!(moved(2, 0, Domains::AIR, 0), 0);
     assert_eq!(moved(2, 1, Domains::NONE, 0), 0);
     assert_eq!(moved(2, 1, Domains::AIR, 0), 1);
-    assert_eq!(moved(2, 1, Domains::NONE, UNIT_TYPE_SP15_SPACE_FIGHTER), 1);
+    assert_eq!(moved(2, 1, Domains::NONE, known::unit::SP15_SPACE_FIGHTER), 1);
 }
 
 #[test]
@@ -1264,7 +1265,7 @@ fn installed_space_targets_follow_surface_regions_and_the_docks_assigned_planet(
     assert_eq!(Continent::target(&w, Some(actor), Some(target)), Continent::Different(false));
     crate::astar::pm::install_standalone(&mut w, cm);
     assert_eq!(Continent::target(&w, Some(actor), Some(target)), Continent::Different(true));
-    w.class_mut(ClassId::new(2)).unwrap().fields.unit_type = UNIT_TYPE_SPACE_DOCK as u32;
+    w.class_mut(ClassId::new(2)).unwrap().fields.unit_type = known::unit::B_SPACE_DOCK;
     for planet in [5, 6] {
         w.units_mut().get_mut(key).unwrap().complex.planet_id = planet;
         assert_eq!(Continent::target(&w, Some(actor), Some(target)), Continent::Different(planet != 5));

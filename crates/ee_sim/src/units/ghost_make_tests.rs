@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::units::{
     ghost_body::tests::{nth, Mock},
@@ -8,12 +9,12 @@ use crate::units::{
 fn an_airport_brings_three_runways() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    create(&mut h, UNIT_TYPE_AIRPORT, Some(PlayerHandle::fixture(9)), 0.5, false, sim_world);
+    create(&mut h, known::unit::B_AIRPORT, Some(PlayerHandle::fixture(9)), 0.5, false, sim_world);
     assert_eq!(h.count(), 4);
     let mut expected = GhostObj::default();
     expected.yaw(0.5);
     for (i, (c, o)) in h.records.iter().enumerate() {
-        assert_eq!(c.kind, if i == 0 { UNIT_TYPE_AIRPORT } else { UNIT_TYPE_AIRPORT_RUNWAY });
+        assert_eq!(c.kind, if i == 0 { known::unit::B_AIRPORT } else { known::unit::B_AIRPORT_RUNWAY });
         assert_eq!(o.transformation, expected.transformation);
     }
 }
@@ -22,7 +23,7 @@ fn an_airport_brings_three_runways() {
 fn a_granary_brings_its_farms_and_robotic_pieces_turn() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    create(&mut h, UNIT_TYPE_GRANARY, Some(PlayerHandle::fixture(9)), 0.5, false, sim_world);
+    create(&mut h, known::unit::B_GRANARY, Some(PlayerHandle::fixture(9)), 0.5, false, sim_world);
     assert_eq!(h.count(), 9);
     assert_eq!(h.parts, [0, 1, 2, 3, 5, 6, 7, 8]);
     let mut expected = GhostObj::default();
@@ -31,7 +32,7 @@ fn a_granary_brings_its_farms_and_robotic_pieces_turn() {
     assert_eq!(h.records[5].1.fields.animation, ANIMATION_CORNER as i32);
     preview_placement(&mut h, sim_world);
     assert_eq!(h.placement(nth(3)).tile, crate::units::uu_tiles::slot_tile([10, 10], 2));
-    create(&mut h, UNIT_TYPE_GRANARY, Some(PlayerHandle::fixture(9)), 0.5, true, sim_world);
+    create(&mut h, known::unit::B_GRANARY, Some(PlayerHandle::fixture(9)), 0.5, true, sim_world);
     assert_eq!(h.count(), 1);
 }
 

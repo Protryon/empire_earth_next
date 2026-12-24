@@ -1,5 +1,6 @@
 //! Choose the four favourite classes in domain order, pausing only
 //! for the two random draws needed to choose a line and then a type.
+use ee_data::known;
 use super::events::FavoriteChoice;
 use super::player_ops::{self as ops, Domain};
 use super::Selection;
@@ -128,10 +129,10 @@ impl Favorites {
             let owner = world.player_by_handle(player).expect("registered player");
             let fields = &owner.computer().expect("computer player").fields;
             let (current, default) = match domain {
-                Land => (fields.favorite_land_type, ee_data::known::unit::INF01_CLUBMAN as _),
-                Sea => (fields.favorite_sea_type, ee_data::known::unit::S02_STONE_FRIGATE_WAR_RAFT as _),
-                Air => (fields.favorite_air_type, ee_data::known::unit::A_FIGHTER10_SOPWITH_CAMEL_F_1 as _),
-                Space => (fields.favorite_space_type, ee_data::known::unit::SP15_CAPITAL_SHIP as _),
+                Land => (fields.favorite_land_type, known::unit::INF01_CLUBMAN),
+                Sea => (fields.favorite_sea_type, known::unit::S02_STONE_FRIGATE_WAR_RAFT),
+                Air => (fields.favorite_air_type, known::unit::A_FIGHTER10_SOPWITH_CAMEL_F_1),
+                Space => (fields.favorite_space_type, known::unit::SP15_CAPITAL_SHIP),
             };
             if selected.is_none() {
                 if self.restore && super::place_world::SiteClass(current as i32).select_in(world).is_some() {

@@ -3,14 +3,12 @@
 //! (a ship at its dock, by its queued goal's point), its yaw aligned, its cloak, and the producer's queued goals handed
 //! on (clones, build targets, garrisons, a location moved onto standable ground, a citizen's attack turned into
 //! gathering), the creation sound and effect.
+use ee_data::known;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
 
-const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 const FAMILY_HELICOPTER: i64 = 0x10;
 const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
@@ -119,7 +117,7 @@ impl Boarding {
         let base = producer.and_then(|(_, class)| class);
         let category = product.fields.category;
         let missile = category == EEUnitCategory::kUnitCategoryMissile
-            && base.is_some_and(|c| c.fields.unit_type == UNIT_TYPE_CP_MISSILE_BASE);
+            && base.is_some_and(|c| c.fields.unit_type == known::unit::CP_MISSILE_BASE);
         if !missile
             && !crate::units::cls_dispatch::is_aircraft(product)
             && category != EEUnitCategory::kUnitCategoryProjectile
@@ -151,7 +149,7 @@ impl Orientation {
     fn read(world: &crate::World, class: Option<UnitClassHandle>, first: Option<GoalId>) -> Self {
         let Some(first) = first else { return Self::None };
         let airport =
-            world.unit_classes().by_handle(class).is_some_and(|c| i64::from(c.fields.unit_type) == UNIT_TYPE_AIRPORT);
+            world.unit_classes().by_handle(class).is_some_and(|c| c.fields.unit_type == known::unit::B_AIRPORT);
         if !airport || super::goal_obj::goal_kind_at_in(world, first) != GOAL_ATTACK_UNIT {
             return Self::Goal { first, face: !airport };
         }
@@ -239,7 +237,7 @@ impl ProductionRoute {
         let target = producer.resolve(world);
         let base = target.unit().and_then(|u| world.class(u.unit.unit_class?));
         let queue = if product.is_some_and(|c| i64::from(c.fields.family) == FAMILY_HELICOPTER)
-            && base.is_none_or(|c| c.fields.unit_type != UNIT_TYPE_NAVY_YARD)
+            && base.is_none_or(|c| c.fields.unit_type != known::unit::B_NAVY_YARD)
         {
             2
         } else {

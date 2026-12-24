@@ -4,6 +4,7 @@
 
 #[path = "area_checkpoint.rs"]
 mod checkpoint;
+use ee_data::known;
 use crate::world::graphic_effects::GraphicEffectId;
 pub use checkpoint::{AreaCheckpoint, AreaCheckpointError};
 
@@ -836,7 +837,7 @@ impl AreaEffects {
         };
         let planet = match kind {
             // Only a space dock or turret can use its carrier's planet.
-            k if [ee_data::known::unit::B_SPACE_DOCK, ee_data::known::unit::B_SPACE_TURRET].contains(&(k as i32)) => {
+            k if [known::unit::B_SPACE_DOCK, known::unit::B_SPACE_TURRET].contains(&(k as i32)) => {
                 u.complex_unit_in(w).map(|c| c.complex_fields().planet_id as i32)
             }
             _ => None,

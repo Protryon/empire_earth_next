@@ -896,7 +896,7 @@ pub mod game {
             id: unit,
             hit_points: u.hit_points(),
             category: class.map(|c| c.category()),
-            unit_type: class.map_or(-1, |c| c.unit_type() as i64),
+            unit_type: class.map_or(-1, |c| c.unit_type().raw() as i64),
             command: if u.is_complex() { u.command_type() } else { EEUnitActionID::kActionInvalid },
             tile_x: x,
             tile_y: y,
@@ -1179,7 +1179,7 @@ pub mod game {
             self.route_leader(
                 member,
                 |unit, order| {
-                    if order.world.command_unit(unit, None).unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT {
+                    if order.world.command_unit(unit, None).unit_type == known::unit::PATHPOINT {
                         let route = order.world.command_member(unit).and_then(|u| u.patrol_group_id());
                         PatrolTarget::Insert(PatrolInsert {
                             unit,
@@ -1349,7 +1349,7 @@ pub mod game {
                     crate::units::player_kind::can_produce_in(
                         world,
                         player,
-                        (Some(technology), ee_data::known::unit::CITIZEN as _, 1),
+                        (Some(technology), known::unit::CITIZEN, 1),
                         true,
                         3,
                         None,
@@ -2386,7 +2386,7 @@ pub(crate) mod tests {
             sim_world: &crate::World,
         ) -> Option<PatrolTarget> {
             let unit = member.resolve(|group, index| self.groups.get(&(group.simulated()))?.get(index).copied())?;
-            if self.command_unit_type(unit, sim_world) == crate::units::select::EE_UNIT_TYPE_PATH_POINT {
+            if self.command_unit_type(unit, sim_world) == known::unit::PATHPOINT {
                 return Some(PatrolTarget::Insert(PatrolInsert { unit, object: None, route: None, sender: 0 }));
             }
             self.calls.push(Call::GoalRoute(unit));

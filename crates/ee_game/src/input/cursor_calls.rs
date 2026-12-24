@@ -48,7 +48,7 @@ fn kinds(unit: Option<UnitView<'_>>) -> UnitKinds {
 }
 
 fn unit_type(unit: Option<UnitView<'_>>) -> i32 {
-    unit.and_then(|u| u.class()).map_or(0, |c| c.unit_type() as i32)
+    unit.and_then(|u| u.class()).map_or(0, |c| c.unit_type().raw() as i32)
 }
 
 fn position(unit: Option<UnitView<'_>>) -> Ge3DPoint {

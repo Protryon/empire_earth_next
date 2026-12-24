@@ -1,6 +1,7 @@
 //! EEUnit::TakeHit. Record borrows end before actions, AI notifications or
 //! effects can re-enter combat. Each hit owns its captured formula result.
 
+use ee_data::known;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 
@@ -62,7 +63,6 @@ impl Loss {
     }
 }
 
-const CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 
 pub(super) fn event_origin(here: (i32, i32), source: Option<(i32, i32)>) -> (i32, i32) {
     source.filter(|&(x, y)| x >= 0 && y >= 0).unwrap_or(here)
@@ -161,7 +161,7 @@ impl Damage {
     }
 
     fn explodes(self, kind: u32) -> bool {
-        matches!(self, Self::Killed(0)) && kind == CP_ICBM
+        matches!(self, Self::Killed(0)) && kind == known::unit::CP_ICBM
     }
 }
 

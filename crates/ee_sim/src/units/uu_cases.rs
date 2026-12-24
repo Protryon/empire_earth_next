@@ -256,7 +256,7 @@ impl Records for View<'_> {
         crate::units::tech_cases::space_wall_available(self.0, player)
     }
     fn class_type(&mut self, unit: Option<UnitHandle>) -> i32 {
-        self.class(unit).map_or(0, |c| c.fields.unit_type as i32)
+        self.class(unit).map_or(0, |c| c.fields.unit_type.raw() as i32)
     }
     fn deletable(&mut self, unit: Option<UnitHandle>) -> bool {
         self.class(unit).is_some_and(|c| c.fields.is_deletable)

@@ -843,7 +843,7 @@ pub mod dop {
         });
         let upgrade = class.and_then(|c| {
             let upgrades = &world.player_by_handle(owner)?.objects.upgrades;
-            world.upgrade(*upgrades.get(c.fields.unit_type as usize)?)
+            world.upgrade(*upgrades.get(c.fields.unit_type.index())?)
         });
         let model = object.complex_fields().map_or_else(|| upgrade.and_then(|up| up.links.model), |cx| cx.model.live());
         Image {

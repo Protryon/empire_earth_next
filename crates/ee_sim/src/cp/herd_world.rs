@@ -6,10 +6,8 @@
 
 #[cfg_attr(test, allow(dead_code))]
 mod k {
-    pub(super) const TYPE_FISHING_BOAT_STONE: u32 = ee_data::known::unit::S02_FISHING_BOAT_STONE as u32;
-    pub(super) const TYPE_FISHING_BOAT_BRONZE: u32 = ee_data::known::unit::S04_FISHING_BOAT_BRONZE as u32;
-    pub(super) const TYPE_FISHING_BOAT_MODERN: u32 = ee_data::known::unit::S11_FISHING_BOAT_MODERN as u32;
 }
+use ee_data::known;
 use crate::ids::{AreaRef, HerdHandle, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::unit_ids::EEUnitActionID;
@@ -43,8 +41,8 @@ pub(crate) fn herd_filter(
         return false;
     }
     let kind = if huntable {
-        u.unit_type >= TYPE_FISHING_BOAT_STONE
-            && (u.unit_type <= TYPE_FISHING_BOAT_BRONZE || u.unit_type == TYPE_FISHING_BOAT_MODERN)
+        u.unit_type >= known::unit::S02_FISHING_BOAT_STONE
+            && (u.unit_type <= known::unit::S04_FISHING_BOAT_BRONZE || u.unit_type == known::unit::S11_FISHING_BOAT_MODERN)
     } else {
         !matches!(
             u.category,
@@ -731,7 +729,7 @@ impl Selection for Birth {
         let fields = w.data.animal_fields(self.animal)?;
         let u = w.units().get_by_handle(self.parent)?;
         Some(BirthPlan {
-            class: w.unit_classes().handle_at(fields.unit_type as usize),
+            class: w.unit_classes().handle_at(fields.unit_type.index()),
             tile: [u.rts.tile_x, u.rts.tile_y],
             player: u.rts.player.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32),
             growth: fields.newborn_growth,
@@ -978,7 +976,7 @@ pub mod game {
     pub(crate) fn is_placed_animal(w: &crate::World, u: &crate::world::Unit) -> bool {
         let Some(class) = u.unit.unit_class.and_then(|id| w.class(id)) else { return false };
         matches!(class.fields.family, FAMILY_ANIMAL | FAMILY_FISH)
-            && w.data.find_animal_id(class.fields.unit_type as i32).is_some()
+            && w.data.find_animal_id(class.fields.unit_type.raw() as i32).is_some()
             && u.rts.tile_x != -10000
             && u.rts.tile_y != -10000
     }
@@ -1667,7 +1665,7 @@ mod tests {
         map.init_unit_regions(1, 4);
         let class = crate::ids::ClassId::new(1);
         let mut boat = UnitClass::new();
-        boat.fields.unit_type = TYPE_FISHING_BOAT_BRONZE;
+        boat.fields.unit_type = known::unit::S04_FISHING_BOAT_BRONZE;
         boat.fields.domains = Domains::SEA;
         world.unit_classes_mut().insert(class, boat);
         let ships = [(1, 5), (2, 7), (1, 0)].map(|(y, hp)| {

@@ -1,8 +1,9 @@
 //! Carry out the editor's unit placements and moves on the live world.
 
+use ee_data::known;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitClassHandle, UnitHandle, UnitId};
-use ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCameraObject;
+use known::unit::X_CAMERA_OBJECT;
 use ee_sim::units::cls_dispatch::class_is_land_building;
 use ee_sim::units::cls_level::LevelSite;
 use ee_sim::units::cu_body::game::Game;
@@ -139,7 +140,7 @@ impl PlacementHost for Host<'_> {
         let class = with_class_at_in(world, id.index(), |class| class.handle());
         // none once the transport is gone
         let container = container.and_then(|id| handle(id, world));
-        let unit = if id.raw() == kUnitTypeCameraObject as u16 {
+        let unit = if id.raw() == known::unit::X_CAMERA_OBJECT {
             Some(create_camera(owner, class, player, &t, world))
         } else {
             if container.is_some() {

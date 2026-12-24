@@ -743,7 +743,7 @@ use super::selection::{UpgradeCursor, UpgradeValues};
 
 fn upgrade_values(upgrade: &crate::world::UnitClassUpgrade, base: Option<&crate::world::UnitClass>) -> UpgradeValues {
     let f = &upgrade.fields;
-    let unit_type = base.map_or(0, |c| c.fields.unit_type as i32 as i64);
+    let unit_type = base.map_or(0, |c| c.fields.unit_type.raw() as i32 as i64);
     UpgradeValues { flight: f.flight_time, hit_points: f.max_hit_points, kind: f.area_effect_templates[0], unit_type }
 }
 

@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::game_ids::TerrainType;
 use ReachDecision::{AssignPlanet, Done, Footprint};
@@ -102,7 +103,7 @@ fn planet_ships_always_and_airports_by_planet() {
     input.space_map = true;
     input.reach.complex = Some((EEUnitCategory::kUnitCategoryPlanetSpaceship, Domains::SPACE, 1));
     assert_eq!(input.decide(&w, (0, 1)), Done(true));
-    input.reach.complex = Some((EEUnitCategory::kUnitCategoryTorpedo, Domains::LAND, TYPE_AIRPORT));
+    input.reach.complex = Some((EEUnitCategory::kUnitCategoryTorpedo, Domains::LAND, known::unit::B_AIRPORT));
     assert_eq!(input.decide(&w, (0, 1)), Done(true));
     input.reach.domains = Domains::AIR;
     assert_eq!(input.decide(&w, (0, 1)), Done(true));

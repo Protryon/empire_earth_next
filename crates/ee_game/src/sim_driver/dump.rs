@@ -3,6 +3,7 @@
 //! units and players that differ. Reads only. The C runtime's `%a`, `%lu` (a 32-bit
 //! `unsigned long`), `%ld` and `%08lx` are written as the C++ wrote them ([`hexf`], [`lu`], [`ld`], [`x8`]).
 
+use ee_data::known;
 use crate::gamecpp as gc;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::TechnologyId;
@@ -426,7 +427,7 @@ fn player_dump(world: &ee_sim::World, slots: &[Option<PlayerHandle>]) -> String 
         let snapshot = ee_sim::units::player_lists::player_area_snapshot(world, p.handle());
         for town in snapshot.towns {
             s.push_str(&format!(
-                "TOWN {i} {} units={} patrol={} hull=",
+                "known::unit::B_TOWN_CENTER {i} {} units={} patrol={} hull=",
                 town.id,
                 town.units,
                 town.patrol.map_or(-1, |id| id as i32)

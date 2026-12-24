@@ -69,14 +69,14 @@ fn markers_resolve_the_current_selection_after_a_reorder() {
     let units = [1, 2].map(|index| {
         let key = ee_sim::ids::ClassId::new(index);
         let mut class = ee_sim::world::UnitClass::new();
-        class.fields.unit_type = index as u32;
+        class.fields.unit_type = key;
         world.unit_classes_mut().insert(key, class);
         let mut unit = Box::new(ee_sim::world::Unit::new(true));
         unit.unit.unit_class = Some(key);
         world.units_mut().insert(unit, false).1
     });
     let group = world.groups_mut().alloc(ee_sim::world::Group { units: units.to_vec(), ..Default::default() });
-    assert_eq!(unit(group, 0, &world).unit_type, 1);
+    assert_eq!(unit(group, 0, &world).unit_type, ClassId::new(1));
     world.groups_mut().get_mut(group).unwrap().units.swap(0, 1);
-    assert_eq!(unit(group, 0, &world).unit_type, 2);
+    assert_eq!(unit(group, 0, &world).unit_type, ClassId::new(2));
 }

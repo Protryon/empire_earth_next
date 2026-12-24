@@ -42,7 +42,7 @@ impl Construction {
     fn site(&self, w: &World, owner: SavedUnitId, id: ClassId) -> Result<Site, &'static str> {
         let player = w.player(owner.player().ok_or("invalid builder")?).ok_or("missing builder seat")?.handle();
         let class = w.class(id).ok_or("missing building class")?;
-        if self.target_type != class.fields.unit_type as i32
+        if self.target_type != class.fields.unit_type.raw() as i32
             || self.scale != class.fields.tile_size
             || self.technology != building_technology_in(w, Some(player), class)
         {

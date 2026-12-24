@@ -976,9 +976,6 @@ const MOVE_DISTANCE: f32 = 0.03;
 pub(crate) const GOAL_ATTACK_UNIT: u8 = 2;
 pub(crate) const GOAL_BUILD_REPAIR: u8 = 4;
 pub(crate) const GOAL_GATHER: u8 = 6;
-pub(crate) const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
-pub(crate) const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
-pub(crate) const UNIT_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
 
 /// The USST kinds of the arithmetic leaves (ee/EEUnitStore.h `EEUnitStateKind`).
 const NOTE_ROLL: u32 = 3;

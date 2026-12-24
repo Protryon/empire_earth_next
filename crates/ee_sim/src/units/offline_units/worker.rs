@@ -1,6 +1,7 @@
 //! Pose, collision and animation state for mobile units, gates and buildings. The installed class owns the
 //! physics model and linked script. Orders and group links are validated
 //! separately against the unit roster.
+use ee_data::known;
 use crate::unit_ids::Domains;
 use crate::{
     ids::ActionHandle,
@@ -106,14 +107,14 @@ impl Contact {
 // Units created by a scenario have motion fields before starting a
 // movement command. A newly allocated path point may also lack a command.
 fn unscripted(class: &UnitClass) -> bool {
-    class.fields.unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
+    class.fields.unit_type == known::unit::PATHPOINT
         || class.fields.category == EEUnitCategory::kUnitCategoryLand
 }
 
 fn supports(class: &UnitClass) -> bool {
     // Native patrol points have complex state and a registered idle command
     // even though the database row is ambient and has no physics model.
-    if class.fields.unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
+    if class.fields.unit_type == known::unit::PATHPOINT {
         return class.fields.category == EEUnitCategory::kUnitCategoryAmbient
             && class.fields.is_complex == 0
             && class.links.physics_model.is_none();
@@ -245,7 +246,7 @@ impl Worker {
         {
             return false;
         }
-        if unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
+        if unit_type == known::unit::PATHPOINT {
             return self.ship.is_none()
                 && !self.citizen
                 && self.command.is_none_or(|(action, _)| {
@@ -835,7 +836,7 @@ fn active_patrol_commands_require_the_current_route_and_a_capable_actor() {
     assert!(worker.accepts_class(31, EEUnitCategory::kUnitCategoryLand));
     assert!(!worker.accepts_class(31, EEUnitCategory::kUnitCategoryLandTransport));
     assert!(
-        !worker.accepts_class(crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32, EEUnitCategory::kUnitCategoryLand)
+        !worker.accepts_class(known::unit::PATHPOINT, EEUnitCategory::kUnitCategoryLand)
     );
     assert!(!worker.accepts_goal(None));
     assert!(!worker.accepts_goal(Some(crate::units::rust_goal::GOAL_EXPLORE)));

@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::combat::captured::CaptureBytes;
 use crate::combat::query_views::{Field, FixtureReads, ReadKey};
@@ -144,7 +145,7 @@ fn reach_and_firing_position_use_their_own_radii_and_liveness_checks() {
     let source_id = crate::ids::ClassId::new(1);
     let target_id = crate::ids::ClassId::new(2);
     let mut source = crate::world::UnitClass::new();
-    source.fields.unit_type = TYPE_ROMAN_LEGIONNAIRE;
+    source.fields.unit_type = known::unit::X04_ROMAN_LEGIONNAIRE;
     source.fields.is_melee = true;
     source.fields.heal_range = 5.;
     source.fields.inner_collision_sphere = 2.;
@@ -361,7 +362,7 @@ fn targetable_excludes_shots_storms_and_markers() {
 
 #[test]
 fn can_target_class_keeps_balloons_for_buildings_and_computers() {
-    let mut i = class(EEUnitCategory::kUnitCategoryResource, TYPE_BALLOON_HOT_AIR);
+    let mut i = class(EEUnitCategory::kUnitCategoryResource, known::unit::A_BALLOON09_HOT_AIR_BALLOON);
     assert!(can_target_class(&i));
     i.attacker = 1;
     assert!(!can_target_class(&i));
@@ -369,7 +370,7 @@ fn can_target_class_keeps_balloons_for_buildings_and_computers() {
     assert!(can_target_class(&i));
     i.computer = 0;
     i.land_building = 1;
-    i.unit_type = TYPE_BALLOON_OBSERVATION;
+    i.unit_type = known::unit::A_BALLOON10_OBSERVATION_BALLOON;
     assert!(can_target_class(&i));
     i.land_building = 0;
     assert!(!can_target_class(&i));
@@ -422,7 +423,7 @@ fn firing_position_of_melee_contact_wall_spot_and_new_target() {
     assert_eq!(w.log, [Capture, Wall]);
     // the Roman legionnaire's special attack is no melee: it goes on to the range test
     w.log.clear();
-    w.set(Field::UnitType, UNIT, TYPE_ROMAN_LEGIONNAIRE).set(Field::SpecialAttack, UNIT, 1);
+    w.set(Field::UnitType, UNIT, known::unit::X04_ROMAN_LEGIONNAIRE).set(Field::SpecialAttack, UNIT, 1);
     firing_position(&mut w, UNIT, TARGET, &mut out, sim_world);
     assert!(matches!(w.log[..2], [Capture, Ring(_)]));
 }

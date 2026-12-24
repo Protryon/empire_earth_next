@@ -266,7 +266,7 @@ impl Shot<'_> {
         let target = attack_target(w, cx.goal_id());
         let target_type = UnitView::from_world_handle(w, target)
             .and_then(|t| t.class_in(w))
-            .map_or(0, |class| class.unit_type() as u32);
+            .map_or(0, |class| class.unit_type().raw() as u32);
         crate::app::unit_sets::contains_in(w, set, target_type)
     }
     fn try_fire(step: &mut UnitStep<'_>, roll: IgnitionRoll) -> Option<crate::tech::calamity_record::CastAdmission> {
@@ -962,7 +962,7 @@ mod tests {
             Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         owner.update(|w| {
             w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.unit_type =
-                known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT as u32;
+                known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
             w.units_mut().get_mut(ids.container_id).unwrap().complex.is_tinted = true;
             w.goals_mut().get_mut(ids.goal_id).unwrap().state =
                 GoalKind::AttackUnit(EeCombatAttackGoal { target: ids.container_handle, ..Default::default() });
@@ -1081,7 +1081,7 @@ mod tests {
         owner_a.update(|w| {
             let class = w.units().get(a.shot_id).unwrap().unit.unit_class.unwrap();
             w.unit_classes_mut().get_mut(class).unwrap().fields.unit_type =
-                known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT as u32;
+                known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
         });
         assert_eq!(
             shot_a.owner.update(|sim_world| shot_a.settle_projectile(sim_world)),

@@ -3,6 +3,7 @@
 
 #![cfg(not(test))]
 
+use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
@@ -484,7 +485,7 @@ pub fn find_place_on_tile_in(
     let reader = &mut super::uu_cases::View(world);
     let actor = uu::PlacementActor::read(reader, unit, unit_class);
     let n = Note::begin(world, 4);
-    let class_id = if unit_class.is_none() { -2 } else { i64::from(actor.class.unit_type()) };
+    let class_id = if unit_class.is_none() { -2 } else { actor.class.unit_type().raw().into() };
     n.i(actor.unit.as_ref().map_or(-2, recorded_id))
         .i(class_id)
         .i(x.into())
@@ -606,7 +607,7 @@ pub(super) fn place_at(
     let unit_id = noted_unit(reader.0, p.unit);
     let target_id = noted_unit(reader.0, p.target);
     let n = Note::begin(reader.0, 10);
-    let class_id = if p.class.is_none() { -2 } else { i64::from(search.class.unit_type()) };
+    let class_id = if p.class.is_none() { -2 } else { search.class.unit_type().raw().into() };
     n.p(p.point).i(unit_id).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
     n.i(i64::from(p.flags[0])).i(i64::from(p.flags[1])).i(i64::from(p.flags[2])).i(i64::from(p.flags[3])).i(target_id);
     let found = uu::find_placement(&mut reader.0, search, t, sim_world);
@@ -741,7 +742,7 @@ pub fn dock_ship_placement_in(
     let reader = &mut super::uu_cases::View(step.world);
     let site = uu_place::DockSite::read(reader, unit_class, unit);
     let n = Note::begin(reader.0, 9);
-    let class_id = if unit_class.is_none() { -2 } else { i64::from(site.class.unit_type()) };
+    let class_id = if unit_class.is_none() { -2 } else { site.class.unit_type().raw().into() };
     n.p(point).i(class_id).i(recorded_id(&site.actor)).i(i64::from(face_point)).i(i64::from(facing_only));
     let mut t = GeTransformation { m: *m };
     let launch = uu_place::dock_ship_placement(reader, point, site, face_point, facing_only, &mut t);
@@ -975,7 +976,7 @@ fn note_site(
         let kind = if class.is_none() {
             -2
         } else {
-            crate::world::ClassView::from_world_handle(w, class).map_or(0, |c| c.unit_type() as i64)
+            crate::world::ClassView::from_world_handle(w, class).map_or(0, |c| c.unit_type().raw() as i64)
         };
         let side = if player.is_none() {
             -2
@@ -1098,7 +1099,7 @@ pub fn plan_wall_in(
                             let allowed = super::player_kind::can_produce_in(
                                 world,
                                 player,
-                                (tech, ee_data::known::unit::CITIZEN as _, 1),
+                                (tech, known::unit::CITIZEN, 1),
                                 true,
                                 3,
                                 None,
@@ -1534,7 +1535,7 @@ pub(crate) fn collect_matching(
                     && u.hit_points() as i32 > 0
                     && u.is_built()
                     && area.includes(u.tile_xy(), class.tile_size())
-                    && types.contains(&(class.unit_type() as i32))
+                    && types.contains(&(class.unit_type().raw() as i32))
             }),
         }
     };

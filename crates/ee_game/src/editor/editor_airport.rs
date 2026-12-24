@@ -34,8 +34,7 @@ mod tests {
     use super::*;
     use ee_sim::ids::{ClassId, MapHandle};
     use ee_sim::unit_ids::EEUnitCategory;
-    use ee_sim::unit_ids::EEUnitTypeID::{kUnitTypeAirport, kUnitTypeAirportRunway};
-    use ee_sim::world::{game_hooks::GameSession, view::PublishedWorld, Map, Unit, UnitClass};
+        use ee_sim::world::{game_hooks::GameSession, view::PublishedWorld, Map, Unit, UnitClass};
 
     /// A world with a map of 32 by 32 tiles, all at the height 1, and the classes of an airport and its runway.
     fn world() -> (World, MapHandle) {
@@ -58,7 +57,7 @@ mod tests {
             }
         }
         let map = world.install_map(map);
-        for kind in [kUnitTypeAirport, kUnitTypeAirportRunway] {
+        for kind in [known::unit::B_AIRPORT, known::unit::B_AIRPORT_RUNWAY] {
             let mut class = UnitClass::new();
             class.fields.unit_type = kind as u32;
             class.fields.category = EEUnitCategory::kUnitCategoryBuilding;
@@ -76,7 +75,7 @@ mod tests {
     fn airport(world: &mut World) -> [UnitHandle; 4] {
         let mut next = None;
         let mut units = [10, 8, 6, 4].map(|y| {
-            let kind = if y == 4 { kUnitTypeAirport } else { kUnitTypeAirportRunway };
+            let kind = if y == 4 { known::unit::B_AIRPORT } else { known::unit::B_AIRPORT_RUNWAY };
             let mut unit = Box::new(Unit::new(true));
             unit.unit.unit_class = Some(ClassId::new(kind as u16));
             (unit.rts.tile_x, unit.rts.tile_y) = (13, y);

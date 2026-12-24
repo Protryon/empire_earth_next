@@ -38,6 +38,7 @@ impl PlayerQuery for SlotAt {
     }
 }
 
+use ee_data::known;
 use super::player::ImprovementOrder;
 use super::player::{Class, Improvement, PlayerQuery};
 use crate::game_ids::EEImprovementKind;
@@ -107,7 +108,7 @@ impl PlayerQuery for ClassAt {
             tech: w.technology_of(w.player_by_handle(player), class),
             weight: f.weight as i64,
             population: f.weight,
-            teleporter: f.unit_type == ee_data::known::unit::B_TELEPORTER as u32,
+            teleporter: f.unit_type == known::unit::B_TELEPORTER,
             hero: f.ai_kind == crate::unit_ids::AiKind::HERO,
             improvements: class.links.improvements.is_some(),
         })
@@ -237,7 +238,7 @@ pub(super) fn class_upgrade_in(
 ) -> Option<Option<StatsHandle>> {
     let u = crate::units::rec::unit_in(world, unit)?;
     let class = u.unit.unit_class?;
-    let ty = world.class(class)?.fields.unit_type as usize;
+    let ty = world.class(class)?.fields.unit_type.index();
     let owner = player.or_else(|| world.player_key(u.rts.player?));
     Some(world.player_by_handle(owner).and_then(|p| p.objects.upgrades.get(ty)).copied().flatten())
 }

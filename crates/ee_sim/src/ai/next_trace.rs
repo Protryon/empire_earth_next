@@ -3,6 +3,7 @@
 //! spending, the real-time profile, the sim hash line every 10 game s, the computer players' share of the
 //! out-of-synch checksum and its TEST ONLY dump. A child module of `next_game`.
 
+use ee_data::known;
 use super::*;
 use crate::ai::trace_stats::{counters, with_stats, MAX_TRACED};
 use crate::game_ids::ResourceType;
@@ -94,7 +95,7 @@ fn soldier_lost(
     let (mut kgoal, mut ktarget) = ("-", '-');
     if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class_in(world)?))) {
         kp = k.player_in(world).map_or(-1, |p| p.id() as i32);
-        kc = kclass.unit_type() as i32;
+        kc = kclass.unit_type().raw() as i32;
         let (kx, ky) = xy(k);
         if kx != NO_TILE && x != NO_TILE {
             kd = tiles(kx, ky, x, y);
@@ -135,7 +136,7 @@ fn soldier_lost(
             }
         }
     }
-    let name = u.class_in(world).map_or(Vec::new(), |k| class_name(session, k.unit_type() as i32));
+    let name = u.class_in(world).map_or(Vec::new(), |k| class_name(session, k.unit_type().raw() as i32));
     let kname = if kc >= 0 { String::from_utf8_lossy(&class_name(session, kc)).into_owned() } else { "-".to_string() };
     // A crowded tile can contain several identical soldiers dying on the
     // same tick. Match the combat hit by both IDs before crediting a raid.
@@ -260,13 +261,13 @@ fn act_slot(act: EEUnitActionID) -> usize {
 fn food_slot(k: &ClassView<'_>) -> usize {
     let t = k.unit_type();
     let f = k.family();
-    if t == TYPE_FORAGE_BUSH {
+    if t == known::unit::RES_FORAGE_BUSH {
         0
     } else if f == FAMILY_ANIMAL {
         1
-    } else if f == FAMILY_FISH || t == TYPE_FISH {
+    } else if f == FAMILY_FISH || t == known::unit::RES_FISH {
         2
-    } else if t == TYPE_FARM || t == TYPE_ROBOTIC_FARM {
+    } else if t == known::unit::B_FARM || t == known::unit::B_ROBOTIC_FARM {
         3
     } else {
         4
@@ -350,7 +351,7 @@ impl Activity {
                     builders[built as usize] += 1;
                     if !built && build_class < 0 {
                         if let Some(tk) = target.as_ref().and_then(|t| t.class_in(world)) {
-                            build_class = tk.unit_type() as i32;
+                            build_class = tk.unit_type().raw() as i32;
                         }
                     }
                     let action = c.command_type();
@@ -404,11 +405,11 @@ impl Activity {
                     stores.push(c);
                 }
                 if c.is_built() {
-                    if ut == TYPE_SETTLEMENT {
+                    if ut == known::unit::B_SETTLEMENT {
                         drop_sites[0] += 1;
-                    } else if ut == TYPE_TOWN_CENTER || ut == TYPE_CAPITOL {
+                    } else if ut == known::unit::B_TOWN_CENTER || ut == known::unit::B_CAPITOL {
                         drop_sites[1] += 1;
-                    } else if ut == TYPE_GRANARY {
+                    } else if ut == known::unit::B_GRANARY {
                         drop_sites[2] += 1;
                     }
                 }
@@ -480,7 +481,7 @@ impl Activity {
             let k = r.class_in(world);
             let t = k.as_ref().map_or(u64::MAX, |k| k.unit_type());
             let f = k.as_ref().map_or(u64::MAX, |k| k.family());
-            if f != FAMILY_ANIMAL && f != FAMILY_FISH && t != TYPE_FISH && t != TYPE_FARM && t != TYPE_ROBOTIC_FARM {
+            if f != FAMILY_ANIMAL && f != FAMILY_FISH && t != known::unit::RES_FISH && t != known::unit::B_FARM && t != known::unit::B_ROBOTIC_FARM {
                 let (x, y) = xy(r);
                 let ready = if rtype == ResourceType::WOOD {
                     drop_in(&ready_drops.regular, x, y, WOOD_SLACK)

@@ -22,6 +22,7 @@
 // `c_long` is 32 bits on Windows and 64 on LP64 (the casts are needed there)
 #![allow(clippy::float_cmp, clippy::unnecessary_cast)]
 
+use ee_data::known;
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitTriggerID;
@@ -729,9 +730,6 @@ const GOAL_PATROL: u32 = 9;
 const GOAL_EXPLORE: u32 = 10;
 const GOAL_CAST_CALAMITY: u32 = 11;
 const FAMILY_BUILDING: u32 = 3;
-const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
-#[cfg(test)]
-const UNIT_TYPE_SPACE_DOCK: u32 = ee_data::known::unit::B_SPACE_DOCK as u32;
 /// the "no heading" marker of `initial_contact_heading` (EEUnitAI.cpp `kUnitAINoHeading`)
 const NO_HEADING: f32 = -10000.0;
 /// `kUnitAIDiveDepth`: the bottom of space
@@ -1200,7 +1198,7 @@ fn building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
         EEUnitTriggerID::kTriggerAirplaneAvailableToLaunch => return Check::Member(Member::SelectRelease),
         EEUnitTriggerID::kTriggerChooseRandomVolcanoTarget => return Check::Member(Member::EruptVolcano),
         EEUnitTriggerID::kTriggerSecondaryTargetFound => r.state(u, Focus::Orders).secondary_target,
-        EEUnitTriggerID::kTriggerCalamityTargetStillValid => x.cls.unit_type == UNIT_TYPE_CAPITOL,
+        EEUnitTriggerID::kTriggerCalamityTargetStillValid => x.cls.unit_type == known::unit::B_CAPITOL,
         EEUnitTriggerID::kTriggerNoLaunchRequests => return Check::Launch { clearance: false },
         EEUnitTriggerID::kTriggerTakeoffClearanceGranted => return Check::Launch { clearance: true },
         EEUnitTriggerID::kTriggerLaunchedAirplane => true,

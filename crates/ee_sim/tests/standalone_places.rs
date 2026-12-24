@@ -1,4 +1,5 @@
 //! Orders with a place outside the map. The map is a diamond in a square grid, so much of the grid is outside too.
+use ee_data::known;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
@@ -40,7 +41,7 @@ fn seat(number: u8) -> PlayerId {
 fn world() -> Rc<WorldStore> {
     let mut world = World::new();
     world.set_standalone_rate(2, 1.0);
-    let point = (ee_data::known::unit::PATHPOINT as u16, Category::kUnitCategoryAmbient);
+    let point = (known::unit::PATHPOINT, Category::kUnitCategoryAmbient);
     for (class, category) in CLASSES.into_iter().chain([point]) {
         let mut row = UnitClass::new();
         row.fields.category = category;

@@ -18,6 +18,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to and from the i64 slot are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_data::known;
 use crate::ids::{HerdHandle, PlayerHandle};
 pub use crate::world::player_fields::EeUnitsPlayerSaved;
 
@@ -233,10 +234,9 @@ fn read_upgrade(
     OK
 }
 
-const TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 pub(super) fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
     details.is_some_and(
-        |(ty, flag)| if complex { ty == TYPE_PATH_POINT || flag == 1 } else { ty != TYPE_PATH_POINT && flag == 0 },
+        |(ty, flag)| if complex { ty == known::unit::PATHPOINT || flag == 1 } else { ty != known::unit::PATHPOINT && flag == 0 },
     )
 }
 
@@ -896,7 +896,7 @@ fn save_unit_header(
     if result != OK {
         return Err(result);
     }
-    let saved = unit.unit_type != TYPE_PATH_POINT || has_live_state(major, minor);
+    let saved = unit.unit_type != known::unit::PATHPOINT || has_live_state(major, minor);
     let mut result = h.write_bool(saved);
     // The complex flag overwrites the previous result for a saved unit.
     if saved {

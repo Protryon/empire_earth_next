@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::units::uc_mock::Mock;
 
@@ -47,7 +48,7 @@ impl UcgSeaRust for Mock {
 fn only_cattails_find_their_water_tile() {
     use crate::units::kinds::ClassKinds;
     assert!(Projection::for_class(ClassKinds::AMBIENT, 7, 0.0).is_none());
-    let cattails = Projection::for_class(ClassKinds::AMBIENT, UNIT_TYPE_AMB_CATTAILS_1, 0.0).unwrap();
+    let cattails = Projection::for_class(ClassKinds::AMBIENT, known::unit::AMB_CATTAILS_1, 0.0).unwrap();
     assert_eq!(cattails.tile(Ge3DLine::default(), [2.5, 3.5, 4.0], |_| panic!("no terrain projection")), [0, 0]);
 }
 
@@ -189,7 +190,7 @@ fn adjust_depth(
             Ok((self.1)(low, high))
         }
     }
-    let kind = if dolphin { UNIT_TYPE_RES_DOLPHIN as u32 } else { 0 };
+    let kind = if dolphin { known::unit::RES_DOLPHIN } else { 0 };
     assert!(SeaDepth::new(depth, kind, path.len()).adjust(&mut Source(ground, draw), path, None).is_ok());
 }
 
@@ -317,7 +318,7 @@ fn water_units_are_made_on_the_water_plane() {
 fn docks_sit_on_the_water_and_buildings_just_above_the_ground() {
     let sim_world = &mut crate::World::new();
     let mut p = [1.0f32, 2.0, 3.0];
-    let mut h = Mock::default().unit_type(UNIT_TYPE_DOCK);
+    let mut h = Mock::default().unit_type(known::unit::B_DOCK);
     building_ground_location(&mut h, UnitClassHandle::fixture(1), &mut p, sim_world);
     assert_eq!(p[2], 0.0);
     let mut h = Mock::default();

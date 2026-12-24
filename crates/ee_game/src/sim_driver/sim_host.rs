@@ -6,10 +6,11 @@
 //! formulas', the unit-list target search's, the missiles', EEMap's sight).
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+use ee_data::known;
 use crate::gamecpp as gc;
 
 use ee_sim::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
+use ee_sim::unit_ids::{EEUnitCategory};
 
 use crate::iced_ui::ScreenId;
 use crate::menu::menu_event::MenuEvent;
@@ -455,7 +456,7 @@ pub fn volcano(
 
 /// The volcano's boulders on the map (every player's volcano projectiles' ids).
 pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
-    let boulder = EEUnitTypeID::kUnitTypeVolcanoProjectile as i64;
+    let boulder = known::unit::VOLCANO_PROJECTILE;
     let mut out = Vec::new();
     for i in 0..i64::from(sim_world.rts_record.num_players) {
         let p = crate::tech_tree::objects::published_player(i, sim_world);

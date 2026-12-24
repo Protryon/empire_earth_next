@@ -219,12 +219,10 @@ pub enum TrackAnimal {
 
 impl TrackAnimal {
     /// The animal of a unit type.
-    pub fn of(unit_type: u32) -> Self {
-        const GIRAFFE: u32 = ee_data::known::unit::RES_GIRAFFE as u32;
-        const HORSE: u32 = ee_data::known::unit::RES_HORSE as u32;
+    pub fn of(unit_type: ClassId) -> Self {
         match unit_type {
-            GIRAFFE => Self::Giraffe,
-            HORSE => Self::Horse,
+            known::unit::RES_GIRAFFE => Self::Giraffe,
+            known::unit::RES_HORSE => Self::Horse,
             _ => Self::Other,
         }
     }

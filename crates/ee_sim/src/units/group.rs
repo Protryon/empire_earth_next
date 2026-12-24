@@ -12,13 +12,14 @@
 //! a unit leaves its list only dead (`RTSPlayer::RemoveKilledUnits`), and the capture of the C++ test found no
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
+use ee_data::known;
 use crate::ids::{PlayerHandle, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::ag::CommandMarker;
 use crate::units::host::{EeGoalSpec, Formation, GroupGoal, GroupRef, GroupStart, Host, OrderMember, EE_UNIT_ID_NONE};
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-use crate::units::select::EE_UNIT_TYPE_PATH_POINT;
+
 use crate::units::store::{EeUnitRecord, UnitView};
 
 /// `EEActiveGroup::IsInFormationSlot` over a record.
@@ -189,7 +190,7 @@ impl crate::World {
                 let key = crate::world::unit::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
                 key.resolve(self)
                     .and_then(|(_, u)| self.class(u.unit.unit_class?))
-                    .map_or(-1, |c| i64::from(c.fields.unit_type))
+                    .map_or(-1, |c| c.fields.unit_type.raw().into())
             },
             |record| record.unit_type,
         );
@@ -284,7 +285,7 @@ pub fn patrol(
     }) else {
         return;
     };
-    if unit_type(host, first, sim_world) == EE_UNIT_TYPE_PATH_POINT {
+    if unit_type(host, first, sim_world) == known::unit::PATHPOINT {
         host.patrol_add_unit_tile(first, target, player, sim_world);
         return;
     }
@@ -1161,13 +1162,13 @@ mod tests {
         assert!(host.calls.is_empty());
         // a selected path point takes the target's tile; a path point out of the store is read on the object
         let mut host = base();
-        host.units.insert(first, complex(first, EE_UNIT_TYPE_PATH_POINT));
+        host.units.insert(first, complex(first, known::unit::PATHPOINT));
         host.units.insert(0x0100_0002, complex(0x0100_0002, 3));
         patrol(&mut host, player, selection, Some(SavedUnitId::new(0x0100_0002)), sim_world);
         assert_eq!(host.calls, vec![Call::AddUnitTile(first, 0x0100_0002, player)]);
         let mut host = base();
         host.units.remove(&first);
-        host.object_types.insert(first, EE_UNIT_TYPE_PATH_POINT as u32);
+        host.object_types.insert(first, known::unit::PATHPOINT);
         host.units.insert(0x0100_0002, complex(0x0100_0002, 3));
         patrol(&mut host, player, selection, Some(SavedUnitId::new(0x0100_0002)), sim_world);
         assert_eq!(host.calls, vec![Call::ObjectType(first), Call::AddUnitTile(first, 0x0100_0002, player)]);
@@ -1340,9 +1341,9 @@ mod tests {
             let mut host = MockHost::default();
             host.groups.insert(0x600, vec![first]);
             if in_store {
-                host.units.insert(first, complex(first, EE_UNIT_TYPE_PATH_POINT));
+                host.units.insert(first, complex(first, known::unit::PATHPOINT));
             } else {
-                host.object_types.insert(first, EE_UNIT_TYPE_PATH_POINT as u32);
+                host.object_types.insert(first, known::unit::PATHPOINT);
             }
             add_patrol_point(&mut host, player, selection, 4.0, 5.0, sim_world);
             let tail = host.calls.last().unwrap();

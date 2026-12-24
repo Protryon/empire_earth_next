@@ -4,6 +4,7 @@
 //! lists' vectors and names) through [`FillHost`]. The caller makes the calls into other objects (the media, the
 //! ambient counters, the picker, the texture maps) around these functions (docs/progress/obj-lane-r.md).
 
+use ee_data::known;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um;
@@ -24,10 +25,6 @@ use crate::renderer::textures::AnimatedTextureId;
 const EE_GFX_FILL_GOAL_ATTACK_UNIT: u8 = 2;
 const EE_GFX_FILL_GOAL_ATTACK_GROUND: u8 = 3;
 const EE_GFX_FILL_GOAL_CAST_CALAMITY: u8 = 11;
-const EE_GFX_FILL_TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
-const EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
-const EE_GFX_FILL_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
-const EE_GFX_FILL_TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
 
 /// `EERenderShadow`, field for field.
 #[derive(Clone, Copy, Debug, Default)]
@@ -304,7 +301,7 @@ pub fn fill_unit_fields<H: FillHost>(
     out.head.grid_size = tile_size(class);
     out.head.player_color = owner.color();
     out.head.category = category;
-    out.head.unit_class_index = class.unit_type() as u32;
+    out.head.unit_class_index = class.unit_type().raw() as u32;
     out.head.l118 = class.family() as i32;
     let alive = unit.hit_points() > 0;
     let class_fields = &class.unit_class().fields;
@@ -420,9 +417,9 @@ pub fn fill_unit_fields<H: FillHost>(
             out.head.transformation.scale(1.0, 1.0, ratio(unit.hit_points() as i32, max_hit_points(stats)));
             out.head.transformation.m[2][3] = z;
         } else if foundation {
-            if c_class.unit_type() == EE_GFX_FILL_TYPE_SPACE_TURRET {
+            if c_class.unit_type() == known::unit::B_SPACE_TURRET {
                 out.head.transformation.m[2][3] -= frame.space_turret_height;
-            } else if c_class.unit_type() == EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION {
+            } else if c_class.unit_type() == known::unit::W_ORBITAL_SPACE_STATION {
                 out.head.transformation.m[2][3] -= frame.space_station_height;
             }
         }
@@ -443,7 +440,7 @@ pub fn fill_unit_fields<H: FillHost>(
         ];
         point[2] = host.mesh_z(point[0], point[1]);
         let path_marker =
-            class.unit_type() == EE_GFX_FILL_TYPE_WAYPOINT || class.unit_type() == EE_GFX_FILL_TYPE_PATH_POINT;
+            class.unit_type() == known::unit::WAYPOINT || class.unit_type() == known::unit::PATHPOINT;
         let carrier_id = unit.hit_points() as i32;
         let carrier = if path_marker { host.unit(world, carrier_id) } else { None };
         if let Some(carrier) = carrier {
@@ -517,14 +514,14 @@ pub fn unit_drawn_facts(
         free_camera,
         scale: unit.stats().expect("a unit's stats").scale(),
         is_tree: class.tree(),
-        unit_type: class.unit_type() as u32 as i32,
+        unit_type: class.unit_type(),
         unit_count,
         object_count,
         tile_size: tile_size(class),
         mine: owner.key() == current.key(),
         // EEUnit::Fn27C0B4: the original's ICF-folded `return false`
         marker_shown: false,
-        path_marker: class.unit_type() == EE_GFX_FILL_TYPE_WAYPOINT || class.unit_type() == EE_GFX_FILL_TYPE_PATH_POINT,
+        path_marker: class.unit_type() == known::unit::WAYPOINT || class.unit_type() == known::unit::PATHPOINT,
         id: unit.id() as i32,
         tile_x: tile_x as i32,
         tile_y: tile_y as i32,
@@ -534,7 +531,7 @@ pub fn unit_drawn_facts(
         let c_class = c.class_in(world).expect("a unit's class");
         f.dead = c.command_key().is_some() && c.command_type() == EEUnitActionID::kActionDead;
         f.complex_gate = c_class.category() == EEUnitCategory::kUnitCategoryGate;
-        f.complex_path_point = c_class.unit_type() == EE_GFX_FILL_TYPE_PATH_POINT;
+        f.complex_path_point = c_class.unit_type() == known::unit::PATHPOINT;
         f.complex_flare = c_class.unit_class().fields.is_flare;
         f.foundation = c.complex_fields().is_foundation;
     }

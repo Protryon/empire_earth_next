@@ -51,7 +51,6 @@ pub enum WallPlacement<'a> {
 
 /// The values the bodies test (the C++ enums').
 pub mod k2 {
-    pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
     pub const UU_FAMILY_ANIMAL: u32 = 0x11;
     pub const UU_GOAL_BUILD_REPAIR: i32 = 4;
 }
@@ -1153,7 +1152,7 @@ pub(super) fn editor_can_place<R: WorldSearch>(
     sim_world: &crate::World,
 ) -> bool {
     let PlacementSite { position: [x, y], unit_type, class: c, map, tile } = site;
-    if unit_type as i32 != ee_data::known::unit::X_CAMERA_OBJECT {
+    if unit_type as i32 != known::unit::X_CAMERA_OBJECT {
         let Some(tile) = tile else { return false };
         if !reader.editor_transport_takes(player, unit_type) {
             let class = UuClassView(c.fields, c.obj);
@@ -1167,7 +1166,7 @@ pub(super) fn editor_can_place<R: WorldSearch>(
             }
             if class.tile_size() <= 1
                 && c.land_building == 0
-                && (class.unit_type() == super::uu::k::UU_TYPE_PATH_POINT || class.is_complex() == 1)
+                && (class.unit_type() == known::unit::PATHPOINT || class.is_complex() == 1)
                 && !editor_spacing_clear(reader, class, at, x, y, sim_world)
             {
                 return false;
@@ -1658,9 +1657,9 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
         near = true;
     } else if kind == ResourceType::FOOD
         && last.is_some()
-        && h.record(last).class().unit_type() == UU_TYPE_FARM
+        && h.record(last).class().unit_type() == known::unit::B_FARM
         && {
-            let t = UuView(c).class().unit_type() as i32;
+            let t = UuView(c).class().unit_type().raw() as i32;
             t == known::unit::B_GRANARY_IMPROVED || t == known::unit::B_GRANARY
         }
         && h.distance_squared_to_unit(container, last) <= 20.0

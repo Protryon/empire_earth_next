@@ -7,6 +7,7 @@
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
+use ee_data::known;
 use ee_sim::unit_ids::Domains;
 use std::collections::BTreeSet;
 use std::ffi::CStr;
@@ -76,10 +77,6 @@ fn music_follows_battle() -> bool {
     super::global_objects::with_settings(|p| p.music_enabled)
 }
 
-/// `kUnitTypeRoboticFarm`, `kUnitTypeSpaceTurret`, `kUnitTypeOrbitalSpaceStation`.
-const RO_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
-const RO_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
-const RO_TYPE_ORBITAL_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
 /// How far above the ground space turrets and orbital stations are drawn.
 const SPACE_TURRET_HEIGHT: f32 = 0.7;
 const SPACE_STATION_HEIGHT: f32 = 1.5;
@@ -1063,10 +1060,10 @@ fn fill_ghost_records(
         let player_color = super::pcolor(g.player, sim_world);
         let mut t = obj.transformation;
         t.m[2][3] += 0.001;
-        let unit_type = sim_world.unit_classes().by_handle(class).expect("ghost class").fields.unit_type as i32 as i64;
-        if unit_type == RO_TYPE_SPACE_TURRET {
+        let unit_type = sim_world.unit_classes().by_handle(class).expect("ghost class").fields.unit_type.raw() as i32 as i64;
+        if unit_type == known::unit::B_SPACE_TURRET {
             t.m[2][3] += SPACE_TURRET_HEIGHT;
-        } else if unit_type == RO_TYPE_ORBITAL_STATION {
+        } else if unit_type == known::unit::W_ORBITAL_SPACE_STATION {
             t.m[2][3] += SPACE_STATION_HEIGHT;
         }
         let frame = (g.frame as i64) as u32;
@@ -1352,7 +1349,7 @@ pub(crate) fn fill_render_lists(
     // slot had, as before
     let used = lists.unit_count as usize;
     for u in &mut lists.units[..used] {
-        u.head.second_full_opacity = u.head.unit_class_index == RO_TYPE_ROBOTIC_FARM && {
+        u.head.second_full_opacity = u.head.unit_class_index == known::unit::B_ROBOTIC_FARM && {
             super::map::unit_by_id(u.head.unit_id, sim_world)
                 .is_none_or(|live| super::records::with_unit_in(live, |u| u.unit.hit_points == 1, sim_world))
         };

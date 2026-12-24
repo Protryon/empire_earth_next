@@ -1,6 +1,7 @@
 //! Unit action changes. The handlers preserve random draws and effect ordering. A callback
 //! can restart this handler or change a linked unit, so no record borrow spans a call.
 
+use ee_data::known;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 
@@ -144,8 +145,6 @@ const GOAL_LOCATION: i32 = 1;
 const GOAL_LOAD_TRANSPORT: i32 = 7;
 const GOAL_PATROL: i32 = 9;
 const GOAL_EXPLORE: i32 = 10;
-const UNIT_TYPE_RADIO_MAN: u32 = ee_data::known::unit::INF10_RADIO_MAN as u32;
-const UNIT_TYPE_SP15_SPACE_CARRIER: u32 = ee_data::known::unit::SP15_SPACE_CARRIER as u32;
 
 struct ActionReads<'a> {
     host: ActionHost<'a>,
@@ -229,7 +228,7 @@ impl<'w> ActionInput<'w> {
         self.live().is_some_and(|(u, _)| u.complex_fields().herd.is_some())
     }
     fn read_unit_type(&self) -> u32 {
-        self.live().map_or(0, |(_, c)| c.unit_type() as u32)
+        self.live().map_or(0, |(_, c)| c.unit_type().raw() as u32)
     }
 }
 
@@ -572,7 +571,7 @@ fn idle(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
 fn land(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
     match u.command(sim_world) {
         EEUnitActionID::kActionSpecialLocation => {
-            if u.unit_type(sim_world) == UNIT_TYPE_RADIO_MAN {
+            if u.unit_type(sim_world) == known::unit::INF10_RADIO_MAN {
                 u.set_physics_action(1, sim_world);
                 u.animation(0xb, false, sim_world);
                 u.call_paratroop_plane(sim_world);
@@ -734,7 +733,7 @@ fn building(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
         }
         EEUnitActionID::kActionPrepareToMove => {
             if !u.current(
-                |input| input.host.aircraft_carrier() || input.read_unit_type() == UNIT_TYPE_SP15_SPACE_CARRIER,
+                |input| input.host.aircraft_carrier() || input.read_unit_type() == known::unit::SP15_SPACE_CARRIER,
                 sim_world,
             ) {
                 return;
@@ -1554,7 +1553,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         // a radio man calls the plane, then the common handling
         let mut m = unit(EEUnitActionID::kActionSpecialLocation);
-        m.unit_type = UNIT_TYPE_RADIO_MAN;
+        m.unit_type = known::unit::INF10_RADIO_MAN;
         assert_eq!(
             ops(&run(ActionSequence::Land, &mut m, sim_world)),
             vec![
@@ -1722,7 +1721,7 @@ mod tests {
         // moving: carriers only
         assert!(run(ActionSequence::Building, &mut unit(EEUnitActionID::kActionPrepareToMove), sim_world).is_empty());
         let mut m = unit(EEUnitActionID::kActionPrepareToMove);
-        m.unit_type = UNIT_TYPE_SP15_SPACE_CARRIER;
+        m.unit_type = known::unit::SP15_SPACE_CARRIER;
         assert_eq!(
             ops(&run(ActionSequence::Building, &mut m, sim_world))[..2].to_vec(),
             vec![ActionNote::ReleaseHealEffect, ActionNote::PathToGoal]

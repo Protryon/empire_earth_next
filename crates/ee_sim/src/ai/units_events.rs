@@ -112,7 +112,7 @@ impl Event<'_> {
                         if !new_mine && !mine(old) {
                             return None;
                         }
-                        let ty = new.class_in(world).map_or(0, |c| c.unit_type() as i32);
+                        let ty = new.class_in(world).map_or(0, |c| c.unit_type().raw() as i32);
                         Some((old.id() as i32, new.id() as i32, new_mine, ty))
                     })
                     .collect();
@@ -272,7 +272,7 @@ impl Notice {
                 // unit has only converted if its owner has already changed.
                 let killer = attacker_id(world, &me, gaia, u.is_complex().then_some(u), false);
                 let converted = u.hit_points() > 0 && u.player_in(world).is_some_and(|p| p.key() != me.key());
-                let unit_type = u.class_in(world).map_or(-1, |c| c.unit_type() as i32);
+                let unit_type = u.class_in(world).map_or(-1, |c| c.unit_type().raw() as i32);
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
                     s.event_add(if converted { EV_CONVERTED } else { EV_DIED }, id, killer, unit_type, 0, now);
                     s.held.remove(&id);
@@ -280,9 +280,9 @@ impl Notice {
             }
             Self::Status(kind) => {
                 let unit_type = match (kind, u.class_in(world)) {
-                    (EV_CREATED, Some(c)) => c.unit_type() as i32,
-                    (EV_BUILT, Some(c)) if is_building(&c) => c.unit_type() as i32,
-                    (EV_IDLE, class) => class.map_or(0, |c| c.unit_type() as i32),
+                    (EV_CREATED, Some(c)) => c.unit_type().raw() as i32,
+                    (EV_BUILT, Some(c)) if is_building(&c) => c.unit_type().raw() as i32,
+                    (EV_IDLE, class) => class.map_or(0, |c| c.unit_type().raw() as i32),
                     _ => return,
                 };
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {

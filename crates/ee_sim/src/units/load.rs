@@ -13,6 +13,7 @@
 //! the transport's loading distance is `UMCeil(UMSquare((float)((double)range + (double)half_sphere)))`, `UMCeil` and
 //! `UMFloor` over `lrintf`; the waiting animation's draw is the physics generator's, made where the original made it.
 
+use ee_data::known;
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -34,8 +35,6 @@ pub(crate) const GOAL_LOAD_GARRISON: u8 = 12;
 /// unit dead", the transport's "transport alive and carrying the unit"
 const EVENT_CARRIED: EEUnitTriggerID = EEUnitTriggerID::kTriggerGarrisonUpgrade;
 
-const UNIT_TYPE_CAPITOL: i64 = ee_data::known::unit::B_CAPITOL as i64;
-const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 /// `kSoundGarrison`, `kSoundTransportLoad`
 const SOUND_GARRISON: i64 = 0x86;
 const SOUND_TRANSPORT_LOAD: i64 = 0x183;
@@ -587,7 +586,7 @@ fn garrison_initialize(l: &mut Load, host: &mut dyn LoadHost, sim_world: &mut cr
             l.cost = class.garrison_capacity;
             l.valid = true;
         }
-    } else if class.unit_type == UNIT_TYPE_CAPITOL || class.unit_type == UNIT_TYPE_GRANARY_IMPROVED {
+    } else if class.unit_type == known::unit::B_CAPITOL || class.unit_type == known::unit::B_GRANARY_IMPROVED {
         l.upgrade = 0;
         l.valid = true;
         l.cost = class.garrison_capacity;

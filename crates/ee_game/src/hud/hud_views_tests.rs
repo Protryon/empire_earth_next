@@ -1,5 +1,6 @@
 //! The HUD's reads over synthetic world/player/unit fixtures.
 
+use ee_data::known;
 use ee_sim::ids::TechnologyId;
 use ee_sim::world::unit::Unit;
 
@@ -90,7 +91,7 @@ fn hud_reads_over_the_views() {
     stats.fields.attack = 3.25;
     stats.fields.power = 11;
     let mut airport_class = FakeClass::new();
-    airport_class.fields.unit_type = TYPE_AIRPORT as u32;
+    airport_class.fields.unit_type = known::unit::B_AIRPORT;
     airport_class.fields.category = EEUnitCategory::kUnitCategoryGate;
 
     let mut map = Box::new(ee_sim::world::Map::new(1.0));
@@ -290,7 +291,7 @@ fn hud_reads_over_the_views() {
     assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 2);
     ee_sim::world::game_hooks::with_world(|w| {
         use crate::hud::status_button_calls::{class_is_gate, class_name_id, class_present};
-        assert_eq!(group_unit_type(1, w), Some(TYPE_AIRPORT as i64));
+        assert_eq!(group_unit_type(1, w), Some(known::unit::B_AIRPORT));
         assert_eq!(group_unit_type(2, w), None);
         let [citizen, airport] = [citizen_cid, airport_cid];
         assert!(!class_present(&form, citizen, w));

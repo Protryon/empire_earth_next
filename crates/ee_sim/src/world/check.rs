@@ -65,7 +65,7 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
     match cls {
         Some(c) => {
             f.word(c.category() as u32);
-            f.word(c.unit_type() as u32);
+            f.word(c.unit_type().raw() as u32);
             f.word(c.family() as u32);
             f.float(c.range());
         }

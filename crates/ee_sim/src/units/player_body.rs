@@ -15,8 +15,6 @@ use ee_data::known;
 /// `kWorldStartingCitizensDefault`, `kWorldGatherersPerResourceMax` (the world table's rows)
 pub(super) const WORLD_STARTING_CITIZENS: u32 = 48;
 pub(super) const WORLD_GATHERERS_MAX: u32 = 22;
-/// `kUnitTypeFarm`
-const TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
 const OK: i32 = 0;
 const OFF_MAP: i32 = -10000;
 
@@ -919,7 +917,7 @@ impl PlayerRepair {
                     *previous = Some(unit);
                     let v = records.snapshot(unit);
                     if let Some(complex) =
-                        v.complex.filter(|_| !(live && v.land_building && !v.built && v.unit_type != TYPE_FARM))
+                        v.complex.filter(|_| !(live && v.land_building && !v.built && v.unit_type != known::unit::B_FARM))
                     {
                         return RepairCallback::AddBuilding(complex);
                     }
@@ -987,8 +985,6 @@ const SPACE_TECHS: [TechnologyId; 4] = [
     known::tech::METEOR_STORM,
     known::tech::W_ORBITAL_SPACE_STATION,
 ];
-/// `kUnitTypeCitizen`
-pub(super) const TYPE_CITIZEN: usize = ee_data::known::unit::CITIZEN as usize;
 /// `kWorldCamouflageTiming`
 pub(super) const WORLD_CAMOUFLAGE_TIMING: u32 = 85;
 
@@ -1057,9 +1053,9 @@ impl PulseTargets {
         let mut units = Vec::new();
         let radius = match self {
             Self::Exploration { player, unit } => {
-                use super::player_units::{TYPE_CAPITOL, TYPE_TOWN_CENTER};
+                
                 let kind = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c).map(|c| c.fields.unit_type);
-                if !matches!(kind, Some(TYPE_TOWN_CENTER | TYPE_CAPITOL))
+                if !matches!(kind, Some(known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL))
                     || !super::player_civ::has_power_in(world, player, super::player_units::POWER_EXPLORATION)
                 {
                     return Pulses { units: units.into_iter(), radius: 0., current: None };
@@ -1078,7 +1074,7 @@ impl PulseTargets {
                 {
                     previous = Some(unit);
                     let Some(view) = crate::world::UnitView::from_world_handle(world, unit) else { continue };
-                    let unit_type = view.class_in(world).map_or(0, |c| c.unit_type() as i32);
+                    let unit_type = view.class_in(world).map_or(0, |c| c.unit_type().raw() as i32);
                     if view.has_tile_node() && unit_type == kind {
                         units.push(unit);
                     }
@@ -1284,7 +1280,7 @@ pub(super) fn nearest_construction_site(world: &crate::World, p: PlayerHandle, u
 /// `GetCitizenPassability()`: the citizens' terrain mask as passability flags (1 land 4, 0x200 1, 2 2, 0x1000 8).
 pub(crate) fn citizen_passability_in(world: &crate::World, p: PlayerHandle) -> i32 {
     use super::player::PlayerQuery;
-    let stats = super::player_upgrades::SlotAt(TYPE_CITIZEN).read(world, Some(p)).upgrade;
+    let stats = super::player_upgrades::SlotAt(known::unit::CITIZEN).read(world, Some(p)).upgrade;
     world.upgrade(stats).map_or(0, |s| passability(s.fields.terrain_mask))
 }
 
@@ -2015,7 +2011,7 @@ pub mod game {
         fn read(self, w: &crate::World, _: Option<crate::ids::PlayerHandle>) -> Self::Output {
             let unit = crate::world::UnitView::from_world_handle(w, self.unit)?;
             let complex = unit.complex_key_in(w)?;
-            let kind = unit.class_in(w).map_or(0, |c| c.unit_type() as u32);
+            let kind = unit.class_in(w).map_or(0, |c| c.unit_type().raw() as u32);
             if !crate::app::unit_sets::contains_handle_in(w, self.set, kind) {
                 return None;
             }
@@ -2947,14 +2943,14 @@ mod borrowed_player_tests {
     #[test]
     fn citizen_mask_and_first_team_come_from_the_staged_player() {
         let mut world = crate::World::new();
-        let class = ClassId::new(TYPE_CITIZEN as u16);
+        let class = known::unit::CITIZEN;
         world.unit_classes_mut().insert(class, UnitClass::new());
         let mut upgrade = UnitClassUpgrade::new(Some(class));
         upgrade.fields.terrain_mask = 1 | 2 | 0x1000;
         let mut pl = Box::new(Player::new());
         pl.rts.player_id = 4;
-        pl.objects.upgrades.resize(TYPE_CITIZEN + 1, None);
-        pl.objects.upgrades[TYPE_CITIZEN] = Some(world.register_upgrade(upgrade));
+        pl.objects.upgrades.resize(known::unit::CITIZEN + 1, None);
+        pl.objects.upgrades[known::unit::CITIZEN] = Some(world.register_upgrade(upgrade));
         let player = world.register_unplaced_player(pl);
         world.teams = std::sync::Arc::new(vec![vec![1], vec![3, 4], vec![4]]);
         assert_eq!(team_index(&world, player), 1);
@@ -3080,7 +3076,7 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
     super::player_civ::grant_for_test(&mut world, handle, super::player_units::POWER_EXPLORATION);
     assert!(targets.collect(&world).advance(&mut world).is_none());
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = super::player_units::TYPE_TOWN_CENTER;
+    class.fields.unit_type = known::unit::B_TOWN_CENTER;
     let class_id = crate::ids::ClassId::new(4);
     world.unit_classes_mut().insert(class_id, class);
     world.units_mut().get_mut(id).unwrap().unit.unit_class = Some(class_id);

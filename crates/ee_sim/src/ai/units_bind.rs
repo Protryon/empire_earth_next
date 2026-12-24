@@ -738,7 +738,7 @@ fn remember(world: &crate::World, me: &PlayerView<'_>, s: &mut UnitsState, now: 
             let (x, y) = u.tile_xy();
             let r = s.memory.entry(id).or_default();
             r.player = p as i32;
-            r.unit_type = class.map_or(0, |c| c.unit_type() as i32);
+            r.unit_type = class.map_or(0, |c| c.unit_type().raw() as i32);
             r.x = x as i32;
             r.y = y as i32;
             r.hp = u.hit_points() as i32;
@@ -1056,7 +1056,7 @@ fn passes(
     class: Option<ClassView<'_>>,
     on_map: impl FnOnce() -> bool,
 ) -> Option<i64> {
-    let t = class.map_or(-1, |c| c.unit_type() as i32);
+    let t = class.map_or(-1, |c| c.unit_type().raw() as i32);
     if !type_match(f, t) {
         return None;
     }
@@ -1430,7 +1430,7 @@ impl<'t> CommandSeat<'t> {
         });
         Some(UnitReport {
             player: owner.map_or(0, |p| p.id() as i32),
-            type_name: TypeName::read(state, class.unit_type() as i32),
+            type_name: TypeName::read(state, class.unit_type().raw() as i32),
             category: category_class(&class, u.resource_amount() > 0),
             resource,
             complex,
@@ -2331,8 +2331,6 @@ const REASON_TEXT: [&str; 11] = [
 const COST_COMMAND: i64 = 300;
 const COST_ORDERED: i64 = 100;
 const FAMILY_ICBM: u64 = 0x37;
-const TYPE_GRANARY: u64 = ee_data::known::unit::B_GRANARY as u64;
-const TYPE_GRANARY_IMPROVED: u64 = ee_data::known::unit::B_GRANARY_IMPROVED as u64;
 
 fn result(l: LuaCtx<'_>, reason: i32, count: i32, id: i32) -> i32 {
     units_lua::push_result(l, reason, (count, id))
@@ -2735,7 +2733,7 @@ impl PlayerMutation for ClaimFoundation<'_, '_> {
         for u in g.me.units_in(world) {
             let (ux, uy) = u.tile_xy();
             let id = u.id() as i32;
-            if u.class_in(world).map_or(-1, |c| c.unit_type() as i32) == unit_type
+            if u.class_in(world).map_or(-1, |c| c.unit_type().raw() as i32) == unit_type
                 && ux == x as i64
                 && uy == y as i64
                 && id > above
@@ -2792,7 +2790,7 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let approved = crate::units::player_econ::game::approved_production(
                     edit.world,
                     Some(g.me_handle.0),
-                    (tech, ee_data::known::unit::CITIZEN as _, 1),
+                    (tech, known::unit::CITIZEN, 1),
                     true,
                     3,
                     None,
@@ -3342,7 +3340,7 @@ fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let id = st.forward_id(raw?);
         let c = g.own_in(world, st, id)?;
         let k = c.class_in(world)?.unit_type();
-        if !c.is_built() || !c.has_tile_node() || !matches!(k, TYPE_GRANARY | TYPE_GRANARY_IMPROVED) {
+        if !c.is_built() || !c.has_tile_node() || !matches!(k, known::unit::B_GRANARY | known::unit::B_GRANARY_IMPROVED) {
             return None;
         }
         if input.header.is_none()
@@ -3493,7 +3491,7 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let player = world.player_by_handle(g.me_handle.0).expect("wall builder");
                 let query = crate::cp::player_game::AffordQuery {
                     node: Some(node),
-                    unit_type: ee_data::known::unit::CITIZEN as _,
+                    unit_type: known::unit::CITIZEN,
                     count: 1,
                 };
                 crate::cp::player_game::free_epoch(world, player, query.node)
@@ -3530,9 +3528,6 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------
 // The searches over the player's units, the map and the classic's information cheat
 
-const TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
-const TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
-const TYPE_SETTLEMENT: u64 = ee_data::known::unit::B_SETTLEMENT as u64;
 const FAMILY_BUILDING: u64 = 3;
 
 fn tile_size(c: &ClassView<'_>) -> i32 {
@@ -3555,7 +3550,7 @@ fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         for u in me.units_in(world) {
             let Some(class) = u.class_in(world) else { continue };
             let k = class.unit_type();
-            if k != TYPE_TOWN_CENTER && k != TYPE_CAPITOL && k != TYPE_SETTLEMENT && !(food && k == TYPE_GRANARY) {
+            if k != known::unit::B_TOWN_CENTER && k != known::unit::B_CAPITOL && k != known::unit::B_SETTLEMENT && !(food && k == known::unit::B_GRANARY) {
                 continue;
             }
             if !u.complex_unit_in(world).is_some_and(|c| c.is_built())
@@ -3663,7 +3658,7 @@ fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             if c.family() == FAMILY_BUILDING || c.family() == FAMILY_ANIMAL {
                 continue;
             }
-            *types.entry(c.unit_type() as i32).or_insert(0) += 1;
+            *types.entry(c.unit_type().raw() as i32).or_insert(0) += 1;
             let f = &c.unit_class().fields;
             if !(f.attack > 0) && !f.has_calamity_powers && !f.is_medic && f.conversion_rate == 0.0 {
                 continue;
@@ -3729,7 +3724,7 @@ fn lua_test_town(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let p = input.slot_in(world, slot)?;
         p.units_in(world).find_map(|u| {
             let c = u.class_in(world)?;
-            if (c.unit_type() == TYPE_TOWN_CENTER || c.unit_type() == TYPE_CAPITOL) && u.hit_points() > 0 {
+            if (c.unit_type() == known::unit::B_TOWN_CENTER || c.unit_type() == known::unit::B_CAPITOL) && u.hit_points() > 0 {
                 let half = tile_size(&c) / 2;
                 let (x, y) = u.tile_xy();
                 return Some((x as i32 + half, y as i32 + half));
@@ -3771,7 +3766,7 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     // margin: the footprint grown by a tile on every side is free as well; far: the rings from max inward
     let margin = opt_bool(l, 4, c"margin", false);
     let far = opt_bool(l, 4, c"far", false);
-    let farms = matches!(unit_type as u64, TYPE_GRANARY | TYPE_GRANARY_IMPROVED) && opt_bool(l, 4, c"farms", false);
+    let farms = matches!(unit_type as u64, known::unit::B_GRANARY | known::unit::B_GRANARY_IMPROVED) && opt_bool(l, 4, c"farms", false);
     let cost = if farms {
         48
     } else if margin {

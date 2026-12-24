@@ -88,7 +88,7 @@ impl ClassProfile {
         }
     }
     pub(super) fn needs_transform(self) -> bool {
-        self.complex != 0 || self.unit_type == UNIT_TYPE_PATH_POINT
+        self.complex != 0 || self.unit_type == known::unit::PATHPOINT
     }
 
     pub(super) fn reaches_planet(self) -> bool {
@@ -163,7 +163,7 @@ impl Publication {
             Self::Place { player, unit, creator, complex, foundation, keep } => {
                 add_pending(world, player, unit, Some(creator));
                 let record = world.unit_classes().by_handle(class)?;
-                if i64::from(record.fields.unit_type) == UNIT_TYPE_AIRPORT {
+                if record.fields.unit_type == known::unit::B_AIRPORT {
                     let player = world.player_by_handle(player)?.raw_id() as i32;
                     let plan = crate::units::cls_level::prepare_runways(world, class, complex);
                     return Some(Airport { plan, player, foundation, unit, keep });
@@ -254,14 +254,6 @@ impl CreationEvent {
     }
 }
 
-const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
-const UNIT_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
-const UNIT_TYPE_X04_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
-#[cfg(test)]
-const UNIT_TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
-const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`, `EE_COMBAT_TAG('C', 'B', 'L', 'T')`
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`: the first letter in the low byte
 const TAG_CBLS: u64 = u32::from_le_bytes(*b"CBLS") as u64;
@@ -532,7 +524,7 @@ pub(super) fn create_placed<H: PlacementHost + ?Sized>(
     let player = placement.player;
     let unit;
     let kind = placement.profile;
-    if kind.complex != 1 && kind.unit_type != UNIT_TYPE_PATH_POINT {
+    if kind.complex != 1 && kind.unit_type != known::unit::PATHPOINT {
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
         unit = h.allocate_unit(class, player, Placement::Tile { tile: [x, y], initialize: true }, sim_world);
@@ -612,8 +604,8 @@ pub(super) fn farm_type_in(world: &crate::World, player: Option<PlayerHandle>) -
         Some(world.tech().tree_get(tree, robotic).is_some_and(|node| world.tech().fields(node).is_researched))
     };
     match researched() {
-        Some(true) => ee_data::known::unit::B_ROBOTIC_FARM as _,
-        Some(false) => ee_data::known::unit::B_FARM as _,
+        Some(true) => known::unit::B_ROBOTIC_FARM,
+        Some(false) => known::unit::B_FARM,
         None => 0,
     }
 }
@@ -635,7 +627,7 @@ impl FarmPlot {
         super::player_kind::can_produce_in(
             world,
             player,
-            (self.technology, ee_data::known::unit::CITIZEN as _, 1),
+            (self.technology, known::unit::CITIZEN, 1),
             false,
             3,
             None,
@@ -813,7 +805,7 @@ fn plant_grid<H: FarmHost + ?Sized>(
         planted += 1;
         h.set_unit_hit_points(wall, 1, sim_world);
         h.move_unit_to(wall, at, sim_world);
-        if plot.kind == UNIT_TYPE_ROBOTIC_FARM {
+        if plot.kind == known::unit::B_ROBOTIC_FARM {
             let (piece, corner) = crate::units::ucb_release::wall_piece_part(index);
             if corner {
                 let complex = h.complex_handle(wall, sim_world);
@@ -1240,9 +1232,9 @@ impl Shot {
             special: i32::from(self.special),
             has_special: i32::from(self.has_special),
             capital: i32::from(
-                self.unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || self.unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO,
+                self.unit_type == known::unit::SP15_CAPITAL_SHIP || self.unit_type == known::unit::X_CAPITAL_SHIP_YAMATO,
             ),
-            legionnaire: i32::from(self.unit_type == UNIT_TYPE_X04_ROMAN_LEGIONNAIRE),
+            legionnaire: i32::from(self.unit_type == known::unit::X04_ROMAN_LEGIONNAIRE),
             point_count: count as i32,
             weapon_index: self.tag as i32,
             building: i32::from(self.building),
@@ -1601,7 +1593,7 @@ pub fn unit_died<H: PlacementHost + ?Sized>(
         #[cfg(not(test))]
         let media = h.map_records(|world| DeathMedia::read(world, class, unit, after_effect), sim_world);
         #[cfg(test)]
-        let media = if !after_effect && h.unit_type_id(unit, sim_world) == UNIT_TYPE_CP_ICBM {
+        let media = if !after_effect && h.unit_type_id(unit, sim_world) == known::unit::CP_ICBM {
             DeathMedia::Done
         } else if let Some(effect) = h.class_profile(class, sim_world).death_effect.filter(|_| !after_effect) {
             DeathMedia::Effect(effect)

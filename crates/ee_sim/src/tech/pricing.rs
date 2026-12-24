@@ -1,5 +1,6 @@
 //! Technology and epoch costs. Snapshot the node, roster and producing class together
 //! and release the World before recording prices or following prerequisites.
+use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::ids::TechNodeId;
 use crate::ids::TechnologyId;
@@ -12,7 +13,7 @@ use ee_data::mod_events::{ScriptValue, SimEvent};
 use ee_data::world_constants::EEWorldConstant as W;
 
 fn class_has_rally_point(world: &crate::World, index: i32) -> bool {
-    use crate::unit_ids::{EEUnitCategory, EEUnitTypeID};
+    use crate::unit_ids::{EEUnitCategory};
     let Ok(index) = u16::try_from(index) else { return false };
     let Some(view) = crate::world::ClassView::from_world(world, crate::ids::ClassId::new(index)) else { return false };
     let f = &view.unit_class().fields;
@@ -20,7 +21,7 @@ fn class_has_rally_point(world: &crate::World, index: i32) -> bool {
         || ((f.category == EEUnitCategory::kUnitCategoryNavalBuilding
             || f.category == EEUnitCategory::kUnitCategorySpaceBuilding)
             && f.air_traffic_type != 0)
-        || f.unit_type as i32 == EEUnitTypeID::kUnitTypeCpMissileBase as i32
+        || f.unit_type as i32 == known::unit::CP_MISSILE_BASE
 }
 
 /// Fields needed to price one technology for a given producing class.
@@ -273,7 +274,7 @@ mod tests {
         data.world_entries[deathmatch].float_value = 1.5;
         world.install_data(data.into());
         let mut producer = crate::world::UnitClass::new();
-        producer.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeCpMissileBase as u32;
+        producer.fields.unit_type = known::unit::CP_MISSILE_BASE;
         world.unit_classes_mut().insert(crate::ids::ClassId::new(2), producer);
         let mut player = Box::new(crate::world::Player::new());
         player.rts.player_id = 1;

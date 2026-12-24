@@ -14,7 +14,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 SCHEMA = HERE / 'rules_schema.json'
 RUST_OUT = ROOT / 'crates' / 'ee_data' / 'src' / 'generated' / 'rules_gen.rs'
-HEADERS = [('crates/ee_sim/src/unit_ids.rs', 'kUnitCategory'), ('crates/ee_sim/src/unit_ids.rs', 'kUnitType'),
+HEADERS = [('crates/ee_sim/src/unit_ids.rs', 'kUnitCategory'),
            ('crates/ee_base/src/string_ids.rs', 'IDS_'),
            ('crates/ee_sim/src/tech_consts.rs', 'kCivPower')]
 

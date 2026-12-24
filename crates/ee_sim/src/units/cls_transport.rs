@@ -17,6 +17,7 @@
 // (`!(a < b)`) are kept as written: they differ from the flipped comparison for a NaN.
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
+use ee_data::known;
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitHandle};
@@ -30,9 +31,6 @@ use ee_base::math::um::{floor, floor_unsigned};
 
 /// The categories, unit types, terrains, movement bits and continent categories the bodies test (the C++ enums).
 pub mod k {
-    pub const TR_TYPE_SIEGE_TOWER: u32 = ee_data::known::unit::SIEGE04_TOWER as u32;
-    pub const TR_TYPE_HEAVY_SIEGE_TOWER: u32 = ee_data::known::unit::SIEGE06_HEAVY_TOWER as u32;
-    pub const TR_TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
     pub const TR_CONTINENT_LAND: u8 = 1;
     pub const TR_CONTINENT_WATER: u8 = 2;
     pub const TR_CONTINENT_CLIFF: u8 = 3;
@@ -148,7 +146,7 @@ impl Cls {
     }
     /// the siege towers path as walls (`EEGetPathLengthTo`'s last argument)
     fn is_tower(&self) -> bool {
-        self.unit_type() == TR_TYPE_SIEGE_TOWER || self.unit_type() == TR_TYPE_HEAVY_SIEGE_TOWER
+        self.unit_type() == known::unit::SIEGE04_TOWER || self.unit_type() == known::unit::SIEGE06_HEAVY_TOWER
     }
 }
 

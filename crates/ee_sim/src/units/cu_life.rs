@@ -6,6 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_data::known;
 use crate::ids::GraphicObjectHandle;
 use crate::ids::TechnologyId;
 use crate::ids::{BehaviorId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
@@ -1211,7 +1212,7 @@ impl InitialPlacement {
             step.change(Change::InitializeClass(self.class));
         }
         let (_, class) = super::rec::unit_and_class_in(step.world, step.handle)?;
-        let ty = class?.fields.unit_type as i32 as usize;
+        let ty = class?.fields.unit_type.raw() as i32 as usize;
         let upgrade = *step.world.player_by_handle(self.player)?.objects.upgrades.get(ty)?;
         slots.find_map(|slot| AreaTemplate::read(step.world, upgrade, slot))
     }
@@ -1227,13 +1228,13 @@ pub(super) struct CollisionFlags {
 
 impl CollisionFlags {
     pub(super) fn read(k: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
-        use crate::unit_ids::{EEUnitFamily, EEUnitTypeID};
+        use crate::unit_ids::{EEUnitFamily};
 
         let air = k.domains.has(Domains::AIR);
         let collidable = k.is_collidable
             && (!air || crate::units::cls_dispatch::flies_over(k.category, k.domains))
             && !k.is_projectile
-            && k.unit_type != EEUnitTypeID::kUnitTypeWaypoint as u32;
+            && k.unit_type != known::unit::WAYPOINT;
         let hideable = (!air && !k.is_obstacle && !k.is_projectile && k.max_velocity > 0.0)
             || k.family == EEUnitFamily::kUnitFamilyAABuilding as u32;
         Self { collidable, hideable }

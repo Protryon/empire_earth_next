@@ -360,7 +360,7 @@ impl OrderHost for CommandContext<'_> {
         class_view(unit, world).map(|class| class.handle())
     }
     fn unit_type(&mut self, unit: UnitHandle, world: &World) -> i64 {
-        class_view(unit, world).map_or(0, |class| i64::from(class.unit_type() as i32))
+        class_view(unit, world).map_or(0, |class| i64::from(class.unit_type().raw() as i32))
     }
     fn category(&mut self, unit: UnitHandle, world: &World) -> Option<EEUnitCategory> {
         class_view(unit, world).map(|class| class.category())

@@ -170,7 +170,7 @@ impl crate::units::player::PlayerMutation for AssessSite<'_> {
         let [x, y] = self.tile;
         let safety = pl::strict_site(flags, |area| regions.area_at_in(world, area, TilePoint { x, y }).is_some());
         pl::farm_clearance(safety, world.type_has_role(Role::Farm, class), || {
-            crate::units::uu_ffi::tile_unit_of_type_in(world, self.tile, known::unit::RES_FORAGE_BUSH as u32).is_some()
+            crate::units::uu_ffi::tile_unit_of_type_in(world, self.tile, known::unit::RES_FORAGE_BUSH).is_some()
         })
     }
 }

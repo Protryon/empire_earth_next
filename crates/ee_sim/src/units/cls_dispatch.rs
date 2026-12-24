@@ -1,4 +1,5 @@
 //! Unit-class properties resolved from the live category and kind flags.
+use ee_data::known;
 use crate::ids::UnitClassHandle;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::*;
@@ -7,12 +8,12 @@ use crate::units::kinds::*;
 pub fn pickable(category: EEUnitCategory, unit_type: u32, flare: bool) -> bool {
     let kinds = class_kinds_of(category);
     !kinds.is(ClassKinds::AMBIENT)
-        && (!kinds.is(ClassKinds::BUILDING) || (!flare && unit_type as i32 != ee_data::known::unit::VOLCANO))
+        && (!kinds.is(ClassKinds::BUILDING) || (!flare && unit_type as i32 != known::unit::VOLCANO))
 }
 
 pub fn selectable(category: EEUnitCategory, unit_type: u32, flare: bool) -> bool {
     if class_kinds_of(category).is(ClassKinds::AMBIENT) {
-        unit_type as i32 == ee_data::known::unit::PATHPOINT
+        unit_type as i32 == known::unit::PATHPOINT
     } else {
         pickable(category, unit_type, flare)
     }

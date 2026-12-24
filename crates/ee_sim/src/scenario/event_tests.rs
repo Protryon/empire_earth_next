@@ -300,7 +300,7 @@ impl EventEdits for Fake {
     ) -> (EeUnitsUnitClassFields, Option<crate::ids::StatsHandle>) {
         self.visited_classes.push(UnitClassHandle::opt_u64(class));
         let fields = *self.class;
-        (fields, self.upgrade(player, fields.unit_type as usize))
+        (fields, self.upgrade(player, fields.unit_type.index()))
     }
     fn change_max_hp(
         &mut self,

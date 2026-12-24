@@ -8,6 +8,7 @@
 //! Determinism (RUST_PLAN 2.1): `UMSquare` is one `f32` product; the range test is `U2DPoint::DistanceToSquaredF`
 //! (`(float)(dx * dx) + (float)(dy * dy)` of 32-bit wrapping products).
 
+use ee_data::known;
 use super::dop_repair::Version;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -18,8 +19,6 @@ use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::units::rust_goal::{BodySnapshot, GoalAction, GoalArgs, GoalUpdate};
 use crate::world::goal::GoalKind;
 
-#[cfg(test)]
-pub(super) const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
 /// a tile off the map
 const TILE_NONE: i32 = -10000;
 /// the save version up to which the first cargo and stopping tiles are not saved (0.218)
@@ -827,7 +826,7 @@ mod tests {
                 unit,
                 class: None,
                 kind: self.kind,
-                teleporter: self.class_type == UNIT_TYPE_TELEPORTER,
+                teleporter: self.class_type == known::unit::B_TELEPORTER,
                 unloading: super::super::ucx_transports::UnloadPlan::Transport { tower: false },
                 tile: (self.tile.0 as i32, self.tile.1 as i32),
                 range: self.range,
@@ -917,7 +916,7 @@ mod tests {
         step(&mut sim, goal, T, &mut w, sim_world);
         assert_eq!(w.log, ["unload 7700 (11, 20)", "sound 7700 false"]);
         w.cargo = 2;
-        w.class_type = UNIT_TYPE_TELEPORTER;
+        w.class_type = known::unit::B_TELEPORTER;
         w.log.clear();
         step(&mut sim, goal, T, &mut w, sim_world);
         assert_eq!(w.log, ["unload 7700 (11, 20)", "sound 7700 true"]);
@@ -960,7 +959,7 @@ mod tests {
         assert!(!evaluate(&mut sim, goal, T, EEUnitTriggerID::kTriggerContainerInRange, &mut w, sim_world));
         assert!(w.log.is_empty());
         // a teleporter is always in range and asks nothing; no cargo: false
-        w.class_type = UNIT_TYPE_TELEPORTER;
+        w.class_type = known::unit::B_TELEPORTER;
         assert!(evaluate(&mut sim, goal, T, EEUnitTriggerID::kTriggerContainerInRange, &mut w, sim_world));
         w.cargo = 0;
         assert!(!evaluate(&mut sim, goal, T, EEUnitTriggerID::kTriggerContainerInRange, &mut w, sim_world));

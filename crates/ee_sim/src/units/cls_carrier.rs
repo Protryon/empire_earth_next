@@ -15,6 +15,7 @@
 // The C++'s negated float comparisons are kept as written; `c_long` casts are needed on LP64.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
+use ee_data::known;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cls_move::{add_waypoint_at, MoveHost, RouteEdit};
@@ -24,7 +25,6 @@ use ee_base::math::um::{lrintf, um_arctan2, um_cos, um_sin, um_tan};
 
 /// `kActionTakeoff`, `kActionBrake`, the Sp15 space fighter's unit type, the approach's angle (`kLandableAngle`)
 mod k {
-    pub const TYPE_SP15_SPACE_FIGHTER: u64 = ee_data::known::unit::SP15_SPACE_FIGHTER as u64;
     #[allow(clippy::approx_constant)] // the original's constant (0x447040)
     pub const LANDABLE_ANGLE: f32 = 0.523_598_8;
     pub const HALF_PI: f32 = 1.570_796_4;
@@ -368,7 +368,7 @@ impl DeckLaunch {
         } else {
             let mut t = center;
             set_position(&mut t, end);
-            let ahead = if unit_type == TYPE_SP15_SPACE_FIGHTER { 3.0 } else { 10.0 };
+            let ahead = if unit_type == known::unit::SP15_SPACE_FIGHTER { 3.0 } else { 10.0 };
             let target = t.apply_point(at(0.0, ahead, 0.0));
             add_waypoint_at(h, unit, target.x, target.y, cruise * 0.7, true, sim_world);
             h.fly_to_goal(cls, target, unit, sim_world);

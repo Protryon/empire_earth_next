@@ -785,7 +785,7 @@ impl PlayerMutation for &mut UnitDeparture<'_> {
                 world.player_by_handle(player.0).expect("registered player"),
                 crate::ai::next_value::ViewEvent {
                     kind: ops::NEXT_EVENT_UNIT_LOST,
-                    unit_type: class.unit_type() as i32,
+                    unit_type: class.unit_type().raw() as i32,
                     count: 1,
                 },
             );
@@ -1047,7 +1047,7 @@ pub(crate) fn improvement_scope(
     let buyer = world.player_by_handle(player).filter(|p| p.is_computer())?;
     let mut capture = pc::event_in(world, &buyer.ai_session().recording, player, cpev::PAY_IMPROVEMENT);
     if let Some(scope) = &mut capture {
-        let unit_type = ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32);
+        let unit_type = ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type().raw() as i32);
         scope.word(unit_type as u32);
         scope.word(kind as u32);
     }
@@ -2075,8 +2075,8 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
                     unit.complex_key_in(w).is_some(),
                     unit.hit_points() as i32,
                     c.category(),
-                    c.unit_type() as u32,
-                ) && hero(c.unit_type() as i64)
+                    c.unit_type().raw() as u32,
+                ) && hero(c.unit_type().raw() as i64)
             })
         {
             count = count.wrapping_add(1);

@@ -12,38 +12,6 @@ use crate::world::outputs::Acquired;
 use ee_data::known;
 use ee_data::unit_roles::{Role, Roles};
 
-// ---- the original's constants
-const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
-const UNIT_TYPE_TOWN_CENTER: i64 = ee_data::known::unit::B_TOWN_CENTER as i64;
-const UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING: i64 = ee_data::known::unit::ARCH03_SIMPLE_BOWMAN_FLAMING as i64;
-const UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING: i64 = ee_data::known::unit::ARCH05_COMPOSITE_BOW_FLAMING as i64;
-const UNIT_TYPE_ARCH06_LONG_BOW_FLAMING: i64 = ee_data::known::unit::ARCH06_LONG_BOW_FLAMING as i64;
-const UNIT_TYPE_ARCH03_SIMPLE_BOWMAN: i64 = ee_data::known::unit::ARCH03_SIMPLE_BOWMAN as i64;
-const UNIT_TYPE_ARCH05_COMPOSITE_BOW: i64 = ee_data::known::unit::ARCH05_COMPOSITE_BOW as i64;
-const UNIT_TYPE_ARCH06_LONG_BOW: i64 = ee_data::known::unit::ARCH06_LONG_BOW as i64;
-const UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER: i64 = ee_data::known::unit::INF04_SHORT_SWORD_CRUSADER as i64;
-const UNIT_TYPE_INF06_LONG_SWORD_CRUSADER: i64 = ee_data::known::unit::INF06_LONGSWORD_CRUSADER as i64;
-const UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER: i64 =
-    ee_data::known::unit::CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER as i64;
-const UNIT_TYPE_CAV06_KNIGHT_CRUSADER: i64 = ee_data::known::unit::CAV06_KNIGHT_CRUSADER as i64;
-const UNIT_TYPE_INF04_SHORT_SWORD: i64 = ee_data::known::unit::INF04_SHORT_SWORD as i64;
-const UNIT_TYPE_INF06_LONG_SWORD: i64 = ee_data::known::unit::INF06_LONGSWORD as i64;
-const UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY: i64 = ee_data::known::unit::CAV04_BRONZE_SPEAR_CAVALRY as i64;
-const UNIT_TYPE_CAV06_KNIGHT: i64 = ee_data::known::unit::CAV06_KNIGHT as i64;
-const UNIT_TYPE_EMISSARY: i64 = ee_data::known::unit::EMISSARY as i64;
-const UNIT_TYPE_PRIEST: i64 = ee_data::known::unit::PRIEST as i64;
-const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
-const UNIT_TYPE_WALL_SPACE: i64 = ee_data::known::unit::B_WALL_SPACE as i64;
-const UNIT_TYPE_GATE_PALISADES: i64 = ee_data::known::unit::B_GATE_PALISADES as i64;
-const UNIT_TYPE_ROBOTIC_FARM: i64 = ee_data::known::unit::B_ROBOTIC_FARM as i64;
-const UNIT_TYPE_SPACE_FALLOW_FARM: i64 = ee_data::known::unit::SPACE_FALLOW_FARM as i64;
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-const UNIT_TYPE_FOUNDATION6X6: i64 = ee_data::known::unit::FOUNDATION_6X6 as i64;
-const UNIT_TYPE_FOUNDATION_AIRPORT: i64 = ee_data::known::unit::FOUNDATION_AIRPORT as i64;
-#[cfg(test)]
-const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
-const UNIT_TYPE_GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
-const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 const CIV_POWER_FLAMING_ARROWS: i64 = 0x26;
 const CIV_POWER_CRUSADERS: i64 = 0x29;
 const CIV_POWER_EMISSARIES: i64 = 0x2b;
@@ -52,10 +20,6 @@ const CIV_POWER_ADAPTATION: i64 = 0x39;
 /// `kTechNone` (PlayEffect's none)
 /// the anti-air ammunition (`ammo_type` 0x3c): its searches walk the unit list
 const AMMO_ANTI_AIR: i64 = 0x3c;
-/// the foundation upgrades of the sizes 1, 2 and 3-4 (`mUnitClassUpgrades[0x136 / 0x132 / 0x133]`)
-const FOUNDATION_1: i64 = ee_data::known::unit::FOUNDATION_1X1 as i64;
-const FOUNDATION_2: i64 = ee_data::known::unit::FOUNDATION_2X2 as i64;
-const FOUNDATION_3: i64 = ee_data::known::unit::FOUNDATION_3X3 as i64;
 
 pub(super) fn influence_rect(
     [bottom, left, right, top]: [i32; 4],
@@ -916,7 +880,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(
                 purchases = r.purchases(player);
             }
             if settlement {
-                class = r.class_at(UNIT_TYPE_SETTLEMENT);
+                class = r.class_at(known::unit::B_SETTLEMENT);
             }
             class = transferred_class(r, &purchases, class);
             (r.health(unit).fraction(), r.placement(unit))
@@ -929,7 +893,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(
     let (new, building) = h.edit_site(
         |r| {
             let new = r.placement(new_unit).complex;
-            if r.unit_class(unit).handle != class.handle && class.kind == UNIT_TYPE_SETTLEMENT {
+            if r.unit_class(unit).handle != class.handle && class.kind == known::unit::B_SETTLEMENT {
                 r.clear_garrison(new);
             }
             let building =
@@ -978,9 +942,9 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(
 fn transferred_class(r: &impl SiteData, purchases: &Purchases, mut class: ClassSummary) -> ClassSummary {
     if !purchases.has(CIV_POWER_FLAMING_ARROWS) {
         let plain = match class.kind {
-            UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING => Some(UNIT_TYPE_ARCH03_SIMPLE_BOWMAN),
-            UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING => Some(UNIT_TYPE_ARCH05_COMPOSITE_BOW),
-            UNIT_TYPE_ARCH06_LONG_BOW_FLAMING => Some(UNIT_TYPE_ARCH06_LONG_BOW),
+            known::unit::ARCH03_SIMPLE_BOWMAN_FLAMING => Some(known::unit::ARCH03_SIMPLE_BOWMAN),
+            known::unit::ARCH05_COMPOSITE_BOW_FLAMING => Some(known::unit::ARCH05_COMPOSITE_BOW),
+            known::unit::ARCH06_LONG_BOW_FLAMING => Some(known::unit::ARCH06_LONG_BOW),
             _ => None,
         };
         if let Some(t) = plain {
@@ -989,18 +953,18 @@ fn transferred_class(r: &impl SiteData, purchases: &Purchases, mut class: ClassS
     }
     if !purchases.has(CIV_POWER_CRUSADERS) {
         let plain = match class.kind {
-            UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER => Some(UNIT_TYPE_INF04_SHORT_SWORD),
-            UNIT_TYPE_INF06_LONG_SWORD_CRUSADER => Some(UNIT_TYPE_INF06_LONG_SWORD),
-            UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER => Some(UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY),
-            UNIT_TYPE_CAV06_KNIGHT_CRUSADER => Some(UNIT_TYPE_CAV06_KNIGHT),
+            known::unit::INF04_SHORT_SWORD_CRUSADER => Some(known::unit::INF04_SHORT_SWORD),
+            known::unit::INF06_LONGSWORD_CRUSADER => Some(known::unit::INF06_LONGSWORD),
+            known::unit::CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER => Some(known::unit::CAV04_BRONZE_SPEAR_CAVALRY),
+            known::unit::CAV06_KNIGHT_CRUSADER => Some(known::unit::CAV06_KNIGHT),
             _ => None,
         };
         if let Some(t) = plain {
             class = r.class_at(t);
         }
     }
-    if !purchases.has(CIV_POWER_EMISSARIES) && class.kind == UNIT_TYPE_EMISSARY {
-        class = r.class_at(UNIT_TYPE_PRIEST);
+    if !purchases.has(CIV_POWER_EMISSARIES) && class.kind == known::unit::EMISSARY {
+        class = r.class_at(known::unit::PRIEST);
     }
 
     class
@@ -1016,7 +980,7 @@ pub(crate) fn keeps_conversion_class(
     let summary = ClassSummary::read(class);
     // Adaptation can grant powers before the normal class substitution
     // and can turn a captured town center into a settlement.
-    if matches!(summary.kind, UNIT_TYPE_SETTLEMENT | UNIT_TYPE_TOWN_CENTER) && purchases.has(CIV_POWER_ADAPTATION) {
+    if matches!(summary.kind, known::unit::B_SETTLEMENT | known::unit::B_TOWN_CENTER) && purchases.has(CIV_POWER_ADAPTATION) {
         return false;
     }
     transferred_class(world, &purchases, summary).handle == Some(class.as_handle())
@@ -1030,7 +994,7 @@ fn record_conversion(r: &mut impl SiteEdit, unit: Option<UnitHandle>, player: Op
         r.raise_stat(player, series);
     }
     let class = r.unit_class(unit);
-    if class.kind != UNIT_TYPE_PATH_POINT {
+    if class.kind != known::unit::PATHPOINT {
         let building = matches!(
             class.category,
             Some(
@@ -1129,11 +1093,11 @@ impl ConversionPlan {
     fn read(r: &impl SiteData, unit: Option<UnitHandle>, player_index: i64) -> Self {
         let input = r.utility_input(unit);
         let (player, purchases, class) = r.conversion_source(unit, player_index);
-        let adapt = matches!(class.kind, UNIT_TYPE_SETTLEMENT | UNIT_TYPE_TOWN_CENTER)
+        let adapt = matches!(class.kind, known::unit::B_SETTLEMENT | known::unit::B_TOWN_CENTER)
             && purchases.has(CIV_POWER_ADAPTATION)
             && r.health(unit).built;
         let adaptation = if adapt { r.adaptation_source(unit).map(|source| source.plan(&purchases)) } else { None };
-        Self { input, player, purchases, class, settlement: adapt && class.kind == UNIT_TYPE_TOWN_CENTER, adaptation }
+        Self { input, player, purchases, class, settlement: adapt && class.kind == known::unit::B_TOWN_CENTER, adaptation }
     }
 
     fn needs_draw(&self) -> bool {
@@ -1268,7 +1232,7 @@ fn replace<H: ConstructionHost + ?Sized>(
         |r| {
             let class = r.unit_class(new);
             let site = r.placement(new);
-            if class.kind == UNIT_TYPE_WALL_SPACE
+            if class.kind == known::unit::B_WALL_SPACE
                 && !site.foundation
                 && r.tech_available(site.player, known::tech::B_WALL_SPACE)
             {
@@ -1277,7 +1241,7 @@ fn replace<H: ConstructionHost + ?Sized>(
                 && site.previous.is_none()
                 && site.next.is_some()
                 && r.tech_available(site.player, known::tech::B_GATE_SPACE)
-                && class.kind != UNIT_TYPE_GATE_PALISADES
+                && class.kind != known::unit::B_GATE_PALISADES
             {
                 Some(true)
             } else {
@@ -1383,7 +1347,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
     );
     let class = request.class;
     let unit = h.create(request, sim_world);
-    let farm = initialize_site(h, unit, Some(player), unit_type == UNIT_TYPE_AIRPORT, sim_world);
+    let farm = initialize_site(h, unit, Some(player), unit_type == known::unit::B_AIRPORT, sim_world);
     let paid_site = (!farm).then(|| {
         pay(h, player, class, sim_world);
         unit
@@ -1391,7 +1355,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
     place_pending(h, player, paid_site.flatten(), sim_world);
     h.edit_site(
         |r| {
-            if matches!(r.unit_class(unit).kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY) {
+            if matches!(r.unit_class(unit).kind, known::unit::B_GRANARY_IMPROVED | known::unit::B_GRANARY) {
                 r.replant(unit);
             }
         },
@@ -1882,18 +1846,18 @@ pub fn foundation_graphic(
     owner: Option<crate::ids::PlayerId>,
     class: Option<&crate::world::UnitClass>,
 ) -> Option<GraphicObjectHandle> {
-    let kind = class.map_or(0, |c| i64::from(c.fields.unit_type));
-    if kind == UNIT_TYPE_ROBOTIC_FARM {
-        return world.class(crate::ids::ClassId::new(UNIT_TYPE_SPACE_FALLOW_FARM as u16))?.links.model;
+    let kind = class.map_or(0, |c| c.fields.unit_type.raw().into());
+    if kind == known::unit::B_ROBOTIC_FARM {
+        return world.class(crate::ids::known::unit::SPACE_FALLOW_FARM)?.links.model;
     }
-    let upgrade = if kind == UNIT_TYPE_AIRPORT {
-        UNIT_TYPE_FOUNDATION_AIRPORT
+    let upgrade = if kind == known::unit::B_AIRPORT {
+        known::unit::FOUNDATION_AIRPORT
     } else {
         match class.map_or(0, |c| c.fields.tile_size) {
-            1 => FOUNDATION_1,
-            2 => FOUNDATION_2,
-            3 | 4 => FOUNDATION_3,
-            _ => UNIT_TYPE_FOUNDATION6X6,
+            1 => known::unit::FOUNDATION_1X1,
+            2 => known::unit::FOUNDATION_2X2,
+            3 | 4 => known::unit::FOUNDATION_3X3,
+            _ => known::unit::FOUNDATION_6X6,
         }
     };
     let player = world.player_by_handle(world.player_key(owner?))?;
@@ -2179,7 +2143,7 @@ pub mod game {
                         id: record.map_or(-2, |u| i64::from(u.rts.unit_id)),
                         kind: record
                             .and_then(|u| w.class(u.unit.unit_class?))
-                            .map_or(-2, |c| i64::from(c.fields.unit_type)),
+                            .map_or(-2, |c| c.fields.unit_type.raw().into()),
                         hp: record.map_or(0, |u| u.unit.hit_points),
                     }
                 },

@@ -2,6 +2,7 @@
 //! scan from one arena. Shuffle draws and the completion of a reachability
 //! query can reenter the simulation and execute outside that borrow.
 
+use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
@@ -10,11 +11,6 @@ use crate::unit_ids::EEUnitCategory;
 /// The tile pairs the unit utilities return (`U2DPoint<long>`).
 pub type CzTile = [i32; 2];
 
-const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
-const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
-const UNIT_TYPE_RES_FORAGE_BUSH: u32 = ee_data::known::unit::RES_FORAGE_BUSH as u32;
-const UNIT_TYPE_DOCK: u32 = ee_data::known::unit::B_DOCK as u32;
-const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 const FAMILY_ANIMAL: u32 = 0x11;
 const FAMILY_FISH: u32 = 0x12;
 const GOAL_GATHER: i32 = 6;
@@ -119,12 +115,12 @@ pub fn is_resource_of_kind(
     farms: bool,
 ) -> bool {
     let tree = wanted.is_some_and(|r| r.family == FAMILY_ANIMAL || r.family == FAMILY_FISH);
-    let farm = wanted.is_some_and(|r| r.unit_type == UNIT_TYPE_FARM);
-    let bush = wanted.is_some_and(|r| r.unit_type == UNIT_TYPE_RES_FORAGE_BUSH);
+    let farm = wanted.is_some_and(|r| r.unit_type == known::unit::B_FARM);
+    let bush = wanted.is_some_and(|r| r.unit_type == known::unit::RES_FORAGE_BUSH);
     (kind == ResourceType::ANY
-        || kind == ResourceType::FOOD && farm && unit.unit_type == UNIT_TYPE_FARM
+        || kind == ResourceType::FOOD && farm && unit.unit_type == known::unit::B_FARM
         || tree && (unit.family == FAMILY_ANIMAL || unit.family == FAMILY_FISH)
-        || bush && unit.unit_type == UNIT_TYPE_RES_FORAGE_BUSH
+        || bush && unit.unit_type == known::unit::RES_FORAGE_BUSH
         || kind != ResourceType::FOOD && unit.resource_type == kind)
         && (farms || unit.family != FAMILY_ANIMAL)
 }
@@ -315,7 +311,7 @@ pub(super) fn storage_search(r: &mut impl CitizenRecords, u: UnitHandle, any_sto
         }
         if let Some(resource) = resource {
             let source = r.unit(resource);
-            if source.unit_type == UNIT_TYPE_FARM {
+            if source.unit_type == known::unit::B_FARM {
                 return StoragePhase::Farm(FarmSearch { search, resource, farm: source.complex });
             }
         }
@@ -387,7 +383,7 @@ impl StorageSearch {
             let kind_ok = if land {
                 st.drop_site != 0
             } else {
-                st.unit_type == UNIT_TYPE_DOCK || st.unit_type == UNIT_TYPE_NAVY_YARD
+                st.unit_type == known::unit::B_DOCK || st.unit_type == known::unit::B_NAVY_YARD
             };
             if st.hit_points > 0
                 && st.disabled == 0
@@ -413,7 +409,7 @@ fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: crate::ids::TileHan
         let x = h.unit(unit);
         let t = x.unit_type;
         if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t as i32, x.category as u32)
-            && t != UNIT_TYPE_PATH_POINT
+            && t != known::unit::PATHPOINT
             && x.category != EEUnitCategory::kUnitCategoryAmbient
             && x.complex.is_none_or(|complex| h.unit(complex).foundation == 0)
         {
@@ -444,7 +440,7 @@ pub fn find_gather_point(
     let f = farm.map(|farm| r.unit(farm));
     let mut tiles: Vec<CzTile> = Vec::new();
     match f {
-        Some(f) if f.unit_type == UNIT_TYPE_FARM => {
+        Some(f) if f.unit_type == known::unit::B_FARM => {
             let mut fx = f.tile_x;
             while fx < f.tile_size.wrapping_add(f.tile_x) {
                 let mut fy = f.tile_y;

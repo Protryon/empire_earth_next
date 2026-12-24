@@ -8,6 +8,7 @@
 //! where and when the original makes them (several reach C++ code that records captures of its own). The facing test
 //! is plain arithmetic over a record ([`EeCombatFacingIn`]) and its turret parts.
 
+use ee_data::known;
 use crate::world::UnitView;
 use std::cell::RefCell;
 #[cfg(test)]
@@ -37,14 +38,6 @@ use crate::combat::geometry::matrix;
 use crate::combat::query_views::QueryReads;
 use crate::combat::store::{self, StoredComplex};
 
-// the constants the bodies compare with (ee/EEUnitClassIDs.h, ee/EEUnitAction.h, EEUnitClass.cpp)
-const TYPE_FLAMING_ARROW: u32 = ee_data::known::unit::FLAMING_ARROW as u32;
-#[cfg(test)]
-const TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
-const TYPE_PILUM: u32 = ee_data::known::unit::PILUM as u32;
-const TYPE_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
-const TYPE_METEOR: u32 = ee_data::known::unit::METEOR as u32;
-const TYPE_RES_FISH: u32 = ee_data::known::unit::RES_FISH as u32;
 /// The unit set a hit on which (not the target) makes the launcher fire high
 const SET_FIRE_HIGH: i32 = 0x2a;
 const LARGE_UNIT_SCALE: f32 = 1.5;
@@ -353,7 +346,7 @@ fn impact(h: &mut impl ImpactWalk, unit: Option<UnitHandle>, shot: Projectile) -
     }
     let launcher = h.body(owner);
     if result.is_none() {
-        if matches!(source.unit_type, TYPE_FLAMING_ARROW | TYPE_PILUM | TYPE_ICBM) {
+        if matches!(source.unit_type, known::unit::FLAMING_ARROW | known::unit::PILUM | known::unit::CP_ICBM) {
             return None;
         }
         let region = h.region(unit)?;
@@ -383,7 +376,7 @@ fn impact(h: &mut impl ImpactWalk, unit: Option<UnitHandle>, shot: Projectile) -
                     continue;
                 }
                 if (source.category != Some(EEUnitCategory::kUnitCategoryBomb)
-                    && source.unit_type != TYPE_METEOR
+                    && source.unit_type != known::unit::METEOR
                     && matches!(
                         body.category,
                         Some(
@@ -393,7 +386,7 @@ fn impact(h: &mut impl ImpactWalk, unit: Option<UnitHandle>, shot: Projectile) -
                                 | EEUnitCategory::kUnitCategoryFortress
                         )
                     ))
-                    || body.unit_type == TYPE_RES_FISH
+                    || body.unit_type == known::unit::RES_FISH
                 {
                     continue;
                 }

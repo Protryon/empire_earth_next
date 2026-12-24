@@ -1034,8 +1034,8 @@ impl<'t> ClassView<'t> {
     pub fn category(&self) -> EEUnitCategory {
         self.unit_class().fields.category
     }
-    pub fn unit_type(&self) -> u64 {
-        self.unit_class().fields.unit_type as u64
+    pub fn unit_type(&self) -> crate::ids::ClassId {
+        self.unit_class().fields.unit_type
     }
     pub fn family(&self) -> u64 {
         self.unit_class().fields.family as u64

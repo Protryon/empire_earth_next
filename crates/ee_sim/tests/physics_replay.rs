@@ -4,6 +4,7 @@
 pub mod climate;
 #[path = "../examples/support/physics.rs"]
 mod physics;
+use ee_data::known;
 use ee_base::random::RandomStream;
 use ee_sim::app::{active::StepList, active_ffi::active_set_list_in, capture::Writer};
 use ee_sim::game_ids::EECalamityEnum as Calamity;
@@ -1069,7 +1070,7 @@ fn the_short_turn_of_a_fish_leaves_what_the_full_one_does() {
 
     fn class(fish: &mut UnitClass) {
         fish.fields.category = EEUnitCategory::kUnitCategoryNaval;
-        fish.fields.unit_type = ee_data::known::unit::RES_FISH as u32;
+        fish.fields.unit_type = known::unit::RES_FISH;
         fish.fields.resource_amount = FOOD;
     }
     fn swimming(fish: &mut Unit) {

@@ -279,7 +279,7 @@ impl Spell {
             return None;
         }
         let (caster, class) = rec::unit_and_class_in(world, caster)?;
-        let unit_type = class?.fields.unit_type as i32;
+        let unit_type = class?.fields.unit_type.raw() as i32;
         let player = world.player_key(caster.rts.player?)?;
         let node = world
             .player_by_handle(player)?

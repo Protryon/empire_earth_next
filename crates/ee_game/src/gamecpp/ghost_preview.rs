@@ -1,6 +1,7 @@
 //! Presentation inputs for placement. Screen queries use the position at
 //! preview entry and only run when the simulation reaches the corresponding pick.
 
+use ee_data::known;
 use ee_base::math::types::Ge2DPoint;
 use ee_sim::app::ghosts::{self, GhostPreview};
 use ee_sim::ids::{GhostId, PlayerHandle, UnitHandle};
@@ -172,7 +173,7 @@ mod tests {
         let world = &mut World::new();
         let host = &mut footprint(&owner, &preview);
         let count = |world: &World| world.parts::<0>(0).0;
-        ghost_make::create(host, i64::from(ee_data::known::unit::B_AIRPORT), None, 0., false, world);
+        ghost_make::create(host, known::unit::B_AIRPORT, None, 0., false, world);
         assert_eq!(count(world), 0);
         ghost_make::create_gate(host, 0., None, None, world);
         assert_eq!(count(world), 0);

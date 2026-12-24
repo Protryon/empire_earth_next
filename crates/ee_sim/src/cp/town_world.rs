@@ -38,7 +38,7 @@ fn patrol_in(
         let Some(tile) = map.tile(point.x as i64, point.y as i64) else { continue };
         for &handle in tile.units() {
             let Some(u) = crate::world::UnitView::from_world_handle(w, handle) else { continue };
-            if u.class_in(w).is_some_and(|c| c.unit_type() as i32 == ee_data::known::unit::PATHPOINT)
+            if u.class_in(w).is_some_and(|c| c.unit_type() == known::unit::PATHPOINT)
                 && u.player_in(w).map(|p| p.key()) == player
             {
                 if let Some(group) = u.complex_unit_in(w).and_then(|c| c.patrol_group_id()) {
@@ -78,7 +78,7 @@ pub(super) fn unit_in(w: &crate::World, handle: UnitHandle) -> Option<super::tow
         influence: class.unit_class().fields.influence as i32,
         wonder: kind == Some(EETechKind::kTechKindWonder),
         wall: class.wall(),
-        unit_type: class.unit_type() as i32,
+        unit_type: class.unit_type().raw() as i32,
         area_x,
         area_y,
         player: u.player_in(w).map(|p| p.key()),
@@ -129,6 +129,7 @@ pub(crate) fn town_tile(world: &crate::World, unit: UnitHandle) -> Option<(i32, 
     crate::cp::read_unit_in(world, unit, |w, u| is_town_unit(w, u).then(|| area_tile(w, u).1)).flatten()
 }
 
+use ee_data::known;
 use super::town::{EeTownFields, EeTownUnit, Point, TownHost};
 use crate::astar::{continent_grid::TilePoint, hull::EeHullPoint, objects, world_view::search_terrain};
 use crate::ids::{PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};

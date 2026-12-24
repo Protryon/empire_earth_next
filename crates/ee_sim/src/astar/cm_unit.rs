@@ -6,7 +6,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-pub const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
 
 /// What `CanGetTo` reads of the unit and its complex unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -18,6 +17,7 @@ pub struct Reach {
     pub complex: Option<(EEUnitCategory, Domains, u64)>,
 }
 
+use ee_data::known;
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::game_ids::TerrainType;
@@ -81,7 +81,7 @@ impl ReachInput {
             let kind = if domains.has(Domains::SEA) { PathRegion::WaterBody } else { PathRegion::Space };
             return Footprint { unit: self.complex, kind };
         }
-        if !domains.has(Domains::AIR) && unit_type != TYPE_AIRPORT {
+        if !domains.has(Domains::AIR) && unit_type != known::unit::B_AIRPORT {
             return Done(false);
         }
         if !self.space_map || !blocked {

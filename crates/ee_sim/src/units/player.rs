@@ -1176,7 +1176,7 @@ pub fn current_upgrade_name(world: &crate::World, key: super::rec::ClassRef) -> 
     let handle = super::player_units::Roster::Current.resolve_key(world);
     let player = world.player_by_handle(handle)?;
     let class = key.resolve(world)?;
-    let upgrade = *player.objects.upgrades.get(class.fields.unit_type as usize)?;
+    let upgrade = *player.objects.upgrades.get(class.fields.unit_type.index())?;
     Some(world.upgrade(upgrade)?.name().bytes_vec())
 }
 
@@ -1289,10 +1289,10 @@ impl PlayerQuery for RepairCost {
         let maximum = damaged.and_then(|u| w.upgrade(u.unit.stats)).map_or(0, |s| s.fields.max_hit_points as u32);
         let class = damaged.and_then(|u| w.class(u.unit.unit_class?));
         let tech = class.and_then(|c| c.fields.technology);
-        let unit_type = class.map_or(0, |c| c.fields.unit_type as i32);
+        let unit_type = class.map_or(0, |c| c.fields.unit_type.raw() as i32);
         let other_type = super::rec::unit_in(w, self.other)
             .and_then(|u| w.class(u.unit.unit_class?))
-            .map_or(0, |c| c.fields.unit_type as i32);
+            .map_or(0, |c| c.fields.unit_type.raw() as i32);
         let affordable = tech.and_then(|id| PlayerNode(id).read(w, player)).is_some_and(|node| {
             let scale = self.amount as f32 / maximum as f32;
             let price = Price { node: Some(node), unit_class: other_type };

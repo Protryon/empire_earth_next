@@ -1,5 +1,6 @@
 //! Orders issued to the active group of a scenario effect run.
 
+use ee_data::known;
 use super::placement_effects::PlacementEffects;
 use super::run_state::EeScenarioRunState;
 use crate::ids::UnitHandle;
@@ -182,7 +183,7 @@ impl TaskDestination {
         super::task::taskable(unit)
             && (matches!(self, Self::Area { .. })
                 || unit.on_tile
-                || (unit.container.is_some() && unit.container_type == ee_data::known::unit::B_AIRPORT))
+                || (unit.container.is_some() && unit.container_type == known::unit::B_AIRPORT))
     }
 }
 

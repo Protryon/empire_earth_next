@@ -1,6 +1,7 @@
 //! A cloak owns a generated area on the caster. Sound starts after the
 //! area is installed and stops between its release and clearing the flag.
 
+use ee_data::known;
 use super::{
     area_records::{AreaRecords, AreaVariant},
     calamity_class::ClassSnapshot,
@@ -257,7 +258,7 @@ mod tests {
         owner.update(|world| {
             let id = crate::ids::ClassId::new(4);
             let mut capitol = crate::world::UnitClass::new();
-            capitol.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32;
+            capitol.fields.unit_type = known::unit::B_CAPITOL;
             world.unit_classes_mut().insert(id, capitol);
             let slot = crate::ids::PlayerId::new(1).unwrap();
             let mut player = Box::new(crate::world::Player::new());

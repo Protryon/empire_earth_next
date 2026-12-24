@@ -5,6 +5,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_data::known;
 use crate::astar::request;
 use crate::formations::units::{self as formations, FormationSource};
 use crate::unit_ids::EEUnitActionID;
@@ -822,10 +823,6 @@ pub trait GroupHost: super::group_host::GroupWorld {
 const UNIT_GONE: i64 = -10000;
 const KEEP_FORMATION: u32 = 8;
 const OK: i32 = 0;
-/// `kUnitTypeS10NavalMine`, `kUnitTypeAirport`, `kUnitTypeSpaceDock`
-const TYPE_NAVAL_MINE: i64 = ee_data::known::unit::S10_NAVAL_MINE as i64;
-const TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-const TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 /// `EESGUnitSorter`'s wounded share
 const WOUNDED: f32 = 0.1;
 
@@ -2958,7 +2955,7 @@ pub(super) fn selection_outlines(
     let building = world.groups().get(selected).and_then(|group| {
         group.units.iter().find_map(|&unit| {
             let u = records.snapshot(unit);
-            if u.category != Some(EEUnitCategory::kUnitCategoryBuilding) || !u.built || u.unit_type == TYPE_AIRPORT {
+            if u.category != Some(EEUnitCategory::kUnitCategoryBuilding) || !u.built || u.unit_type == known::unit::B_AIRPORT {
                 return None;
             }
             let &template = u.ae_templates.iter().find(|&&t| t as i32 as u32 != 0)?;
@@ -2985,7 +2982,7 @@ pub(super) fn selection_outlines(
             um_floor(y - radius) as i64,
             um_floor(y + radius) as i64,
         ]);
-        continents.push(if c.unit_type == TYPE_SPACE_DOCK {
+        continents.push(if c.unit_type == known::unit::B_SPACE_DOCK {
             0
         } else {
             records.continent_at(um_floor(x) as i64, um_floor(y) as i64)
@@ -3014,7 +3011,7 @@ pub(super) fn continent_in(world: &World, records: &impl GroupRecords, g: GroupI
 // ---- the active group (EEActiveGroup)
 
 fn admissible(unit: &GroupUnit) -> bool {
-    unit.hit_points > 0 && unit.class.is_some() && unit.unit_type != TYPE_NAVAL_MINE
+    unit.hit_points > 0 && unit.class.is_some() && unit.unit_type != known::unit::S10_NAVAL_MINE
 }
 
 /// Admission is checked exactly once. Removing a previous member or

@@ -8,13 +8,13 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::ids::{ClassId, GoalId, PatrolGroupId, PlayerHandle, PlayerId, TechnologyId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::host::LoadTraits;
 
 const NONE: u32 = u32::MAX;
-const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 const GOAL_LOAD_GARRISON: u8 = 12;
 
 #[derive(Clone, Copy)]
@@ -386,7 +386,7 @@ pub(super) fn farm_id(world: &crate::World, resource: Option<UnitHandle>) -> u32
         .unit
         .unit_class
         .and_then(|class| world.class(class))
-        .is_none_or(|class| class.fields.unit_type != UNIT_TYPE_FARM)
+        .is_none_or(|class| class.fields.unit_type != known::unit::B_FARM)
     {
         return NONE;
     }
@@ -428,7 +428,7 @@ pub(super) fn accepts_delivery(
 pub(super) fn target_class(class: crate::world::ClassView<'_>) -> crate::combat::leaves::EeCombatTargetableIn {
     crate::combat::leaves::EeCombatTargetableIn {
         category: class.category(),
-        unit_type: class.unit_type() as u32,
+        unit_type: class.unit_type().raw() as u32,
         can_be_attacked: i32::from(!class.unit_class().fields.is_flare),
         ..Default::default()
     }

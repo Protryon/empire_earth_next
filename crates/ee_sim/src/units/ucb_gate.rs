@@ -612,7 +612,7 @@ pub mod game {
         }
         fn wall_type(&mut self, unit: Option<UnitHandle>) -> Option<u32> {
             let class = crate::world::UnitView::from_world_handle(self.0, unit)?.class_in(self.0)?;
-            class.wall().then(|| class.unit_type() as u32)
+            class.wall().then(|| class.unit_type().raw() as u32)
         }
         fn all_built_alive(&mut self, units: &[UnitHandle]) -> bool {
             units.iter().all(|&unit| {

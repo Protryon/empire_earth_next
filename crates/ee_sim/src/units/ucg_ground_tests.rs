@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::game_ids::ResourceType;
 use crate::ids::{GoalId, UnitHandle};
@@ -106,7 +107,7 @@ fn new_units_take_the_class_resource() {
     resource_created(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(7)), sim_world);
     assert_eq!(h.ground.health, Some(7));
     assert!(h.edited(Some(UnitHandle::fixture(7)), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))));
-    let mut h = Mock::default().unit_type(i64::from(UNIT_TYPE_RADIO_MAN));
+    let mut h = Mock::default().unit_type(known::unit::INF10_RADIO_MAN);
     land_created(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert!(h.edited(Some(UnitHandle::fixture(2)), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))));
     assert!(h.edited(Some(UnitHandle::fixture(2)), UnitEdit::PowerFromClass));
@@ -121,7 +122,7 @@ fn the_paratroop_plane_comes_in_beyond_the_map() {
     let mut h = Mock::default().cruise(3.0).with_location([7.5, 8.5, 0.0]);
     let start = approach_tile([1, 3], |x, y| x == 1 && (y == 3 || y == 4 || y == 6));
     call_paratroop_plane(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), start, sim_world);
-    assert_eq!(h.class_queries, [UNIT_TYPE_PARATROOPER_PLANE]);
+    assert_eq!(h.class_queries, [known::unit::A_PARATROOPER_PLANE]);
     assert_eq!(h.ground.plane, Some([1.0, 4.0, 3.0]));
     assert_eq!(h.ground.unload, Some((40, [7, 8])));
     assert!(h.edited(Some(UnitHandle::fixture(40)), UnitEdit::FlightTime(1_000_000)));
@@ -183,7 +184,7 @@ fn land_creation_takes_resources_and_current_radio_power_from_distinct_classes()
     let creator = world.unit_classes_mut().insert(ClassId::new(1), resource);
     let id = ClassId::new(2);
     let mut radio = UnitClass::new();
-    radio.fields.unit_type = UNIT_TYPE_RADIO_MAN;
+    radio.fields.unit_type = known::unit::INF10_RADIO_MAN;
     radio.fields.power = 31;
     world.unit_classes_mut().insert(id, radio);
     let mut row = Box::new(Unit::new(true));

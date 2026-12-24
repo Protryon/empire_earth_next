@@ -310,7 +310,7 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                         c.id() as i32,
                         c.is_built(),
                         c.tile_xy(),
-                        TypeName::read(state, class.unit_type() as i32),
+                        TypeName::read(state, class.unit_type().raw() as i32),
                         show_tile,
                     ))
                 })
@@ -1197,7 +1197,7 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let Some(kind) = kind else { return result(l, BAD_ARGUMENT, 0, 0) };
     let unit = s.read(|world, state| {
         let unit = g.own_in(world, state, id)?;
-        let unit_type = ClassId::from_record(unit.class_in(world)?.unit_type() as i32)?;
+        let unit_type = ClassId::from_record(unit.class_in(world)?.unit_type().raw() as i32)?;
         let economy = crate::units::player_econ::game::EconomyView { world, player: Some(me_handle.0) };
         Some((unit.id(), economy.can_buy(crate::units::player::ImprovementOrder { unit_type, kind }, None, world)))
     });
@@ -2230,7 +2230,7 @@ impl PlayerMutation for PrepareRoute<'_> {
             crate::units::rec::MapSource::Order.select(world)?;
         }
         self.input.slot_in(world, self.enemy)?;
-        let citizen = world.unit_classes().handle_at(known::unit::CITIZEN as usize)?;
+        let citizen = world.unit_classes().handle_at(known::unit::CITIZEN)?;
         let key = self.input.player.units_key(world).expect("admitted route binding");
         key.clear_routes(world);
         Some((

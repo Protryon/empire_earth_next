@@ -273,7 +273,7 @@ impl super::step::UnitStep<'_> {
             .and_then(|id| self.world.units().get(id))
             .and_then(|u| u.unit.unit_class)
             .and_then(|id| self.world.class(id))
-            .map(|class| u64::from(class.fields.unit_type));
+            .map(|class| class.fields.unit_type.raw().into());
         (users, kind)
     }
 }
@@ -697,7 +697,7 @@ mod tests {
         assert!(!UnitStep::new(&mut world, r, false).open_spot(worker, GatherSpace(2)));
         world.class_mut(id).unwrap().fields.is_tree = true;
         assert!(!UnitStep::new(&mut world, r, false).mine_full(p));
-        world.class_mut(id).unwrap().fields.unit_type = known::unit::B_FARM as _;
+        world.class_mut(id).unwrap().fields.unit_type = known::unit::B_FARM;
         assert!(!UnitStep::new(&mut world, r, false).has_gather_room(worker));
         world.units_mut().set_gathering(h, false);
         assert!(UnitStep::new(&mut world, r, false).has_gather_room(worker));

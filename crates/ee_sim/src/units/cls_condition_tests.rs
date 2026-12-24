@@ -1,6 +1,7 @@
 //! cls_condition.rs's tests over a mock world: units with their records, the host's operations as a table of
 //! answers, and a log of the operations asked (the statements' order).
 
+use ee_data::known;
 use super::*;
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
@@ -875,7 +876,7 @@ fn dying_is_done_by_kind() {
         plain | ClassKinds::NAVAL_BUILDING | ClassKinds::SPACE_BUILDING | ClassKinds::BUILDING_PRIEST,
     ));
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerDyingAnimationFinished, sim_world), 0);
-    m.units.get_mut(&UNIT).unwrap().class.unit_type = UNIT_TYPE_SPACE_DOCK as _;
+    m.units.get_mut(&UNIT).unwrap().class.unit_type = known::unit::B_SPACE_DOCK;
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerDyingAnimationFinished, sim_world), 1);
     // a ship once sunk; a spaceship at once; a helicopter below its tile
     let mut m = with(category(ClassKinds::NAVAL, ClassKinds::NAVAL_TRANSPORT));

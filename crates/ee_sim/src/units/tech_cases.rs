@@ -435,7 +435,7 @@ impl RecordQuery for ResearchOffer {
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Offer {
         let (player, kind) = rec::unit_and_class_in(world, unit)
             .map(|(u, class)| {
-                (u.rts.player.and_then(|id| world.player_key(id)), class.map_or(0, |c| c.fields.unit_type as i32))
+                (u.rts.player.and_then(|id| world.player_key(id)), class.map_or(0, |c| c.fields.unit_type.raw() as i32))
             })
             .unwrap_or_default();
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player);
@@ -455,7 +455,7 @@ pub(super) fn citizen_tech_has_type(world: &crate::World, handle: UnitHandle) ->
     let Some(owner) = ResearchOwner::read(world, handle) else { return false };
     let Some(node) = owner.technology(world, known::tech::CITIZEN) else { return false };
     let Some((_, Some(class))) = rec::unit_and_class_in(world, handle) else { return false };
-    world.tech().node_data(node).is_some_and(|data| data.contains_class(class.fields.unit_type as i32))
+    world.tech().node_data(node).is_some_and(|data| data.contains_class(class.fields.unit_type.raw() as i32))
 }
 
 #[cfg(not(test))]
@@ -501,7 +501,7 @@ pub(crate) fn space_gates(world: &crate::World, node: Option<TechNodeId>, class:
         && world
             .unit_classes()
             .by_handle(class)
-            .is_some_and(|c| c.fields.unit_type != crate::unit_ids::EEUnitTypeID::kUnitTypeGatePalisades as u32)
+            .is_some_and(|c| c.fields.unit_type != known::unit::B_GATE_PALISADES)
 }
 
 /// The fighters of the air host (EEUnitClassAir.cpp `kUcaFighters`).

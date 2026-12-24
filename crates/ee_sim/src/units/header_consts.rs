@@ -4,6 +4,8 @@
 //! name to the header's (`ACTION_GET_NEXT_MOVE_WAYPOINT` -> `kActionGetNextMoveWaypoint`; the exceptions below),
 //! evaluates both sides and fails on a value that differs or a name the headers do not define.
 
+use ee_data::known;
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -24,11 +26,11 @@ mod tests {
 
     /// names that do not follow the rule: the Rust name and the header's
     const RENAMES: &[(&str, &str)] = &[
-        ("UNIT_TYPE_RADIO_MAN", "kUnitTypeInf10RadioMan"),
-        ("UNIT_TYPE_MARKET_CP", "kUnitTypeMarketCP"),
-        ("UNIT_TYPE_CP_ICBM", "kUnitTypeCpICBM"),
-        ("UNIT_TYPE_CP_ICBM", "kUnitTypeCpICBM"),
-        ("UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT", "kUnitTypeBombForSASExplosiveExpert"),
+        ("known::unit::INF10_RADIO_MAN", "known::unit::INF10_RADIO_MAN"),
+        ("known::unit::B_MARKET_CP", "known::unit::B_MARKET_CP"),
+        ("known::unit::CP_ICBM", "known::unit::CP_ICBM"),
+        ("known::unit::CP_ICBM", "known::unit::CP_ICBM"),
+        ("known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT", "known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT"),
     ];
 
     /// copies with no header constant, and why
@@ -246,7 +248,7 @@ mod tests {
         eval(expr, &known_row)
     }
 
-    /// `ee_data::known::unit::NAME`, also with a cast: the row's number
+    /// `known::unit::NAME`, also with a cast: the row's number
     fn known_row(expr: &str) -> Option<i64> {
         ee_data::known::number_of_path(expr.split(" as ").next()?)
     }

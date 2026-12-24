@@ -4,6 +4,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
+use ee_data::known;
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::game_ids::EEImprovementKind;
@@ -119,7 +120,7 @@ pub(crate) fn mg_unit_id(unit: UnitHandle, sim_world: &ee_sim::World) -> u32 {
     records::try_with_unit_in(unit, |u| u.rts.unit_id, sim_world).unwrap_or(0)
 }
 pub(crate) fn mg_unit_class_type(unit: UnitHandle, sim_world: &ee_sim::World) -> u32 {
-    records::try_with_unit_class_in(unit, |c| c.fields.unit_type as u32, sim_world).unwrap_or(0)
+    records::try_with_unit_class_in(unit, |c| c.fields.unit_type.raw() as u32, sim_world).unwrap_or(0)
 }
 /// `mUnitClass->mCommands[index]` (0 past the nine).
 pub(crate) fn mg_class_command(unit: UnitHandle, index: u32, sim_world: &ee_sim::World) -> u32 {
@@ -261,7 +262,7 @@ pub(crate) fn mg_player_observer(player: impl PlayerKey, sim_world: &ee_sim::Wor
 }
 fn can_rally(world: &ee_sim::World, unit: UnitHandle) -> bool {
     use ee_sim::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
-    use ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCpMissileBase;
+    use known::unit::CP_MISSILE_BASE;
     let Some(class) = world
         .units()
         .get_by_handle(unit)
@@ -275,7 +276,7 @@ fn can_rally(world: &ee_sim::World, unit: UnitHandle) -> bool {
     (is_land && f.can_set_rally_point)
         || ((f.category == kUnitCategoryNavalBuilding || f.category == kUnitCategorySpaceBuilding)
             && f.air_traffic_type != 0)
-        || f.unit_type == kUnitTypeCpMissileBase as u32
+        || f.unit_type == known::unit::CP_MISSILE_BASE
 }
 
 pub(crate) fn mg_rally_powers(
@@ -497,7 +498,7 @@ pub(crate) fn md_is_caster(rec: &FormCallHead, sim_world: &ee_sim::World) -> boo
 // ---- the unit classes' members (`gUnitClassTable[i]`, a unit's or the call's unit's class: ee_sim's class views),
 // the map's size (LLE/UI round 4, fork D). A missing class answers 0 (the C++ would have crashed).
 
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
+use ee_sim::unit_ids::{EEUnitCategory};
 
 /// The unit's class's view over `f`.
 /// The unit's class turns (`angular_acceleration > 0`).
@@ -505,7 +506,7 @@ pub(crate) fn sh_unit_turns(unit: UnitHandle, sim_world: &ee_sim::World) -> bool
     records::try_with_unit_class_in(unit, |class| class.fields.angular_acceleration > 0.0, sim_world).unwrap_or(false)
 }
 pub(crate) fn mg_complex_airport(complex: UnitHandle, sim_world: &ee_sim::World) -> bool {
-    records::try_with_unit_class_in(complex, |c| c.fields.unit_type == EEUnitTypeID::kUnitTypeAirport as u32, sim_world)
+    records::try_with_unit_class_in(complex, |c| c.fields.unit_type == known::unit::B_AIRPORT, sim_world)
         .unwrap_or(false)
 }
 /// The status box call's unit is a gate.

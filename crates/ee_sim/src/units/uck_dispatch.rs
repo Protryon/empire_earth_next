@@ -1,5 +1,6 @@
 //! Unit-class behavior selected from the category's inherited kinds.
 
+use ee_data::known;
 use super::unit_queries::DispatchClass;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -169,11 +170,11 @@ pub fn project_ground(
     } else if k.is(ClassKinds::SPACE_BUILDING) {
         p[2] = cruise;
     } else if k.is(ClassKinds::AMBIENT) {
-        if unit_type as i32 == ee_data::known::unit::AMB_CATTAILS_1 {
+        if unit_type as i32 == known::unit::AMB_CATTAILS_1 {
             p[2] = 0.;
         }
     } else if k.is(ClassKinds::BUILDING) {
-        if [ee_data::known::unit::B_DOCK, ee_data::known::unit::B_NAVY_YARD].contains(&(unit_type as i32)) {
+        if [known::unit::B_DOCK, known::unit::B_NAVY_YARD].contains(&(unit_type as i32)) {
             p[2] = 0.;
         } else {
             p[2] += 0.001;

@@ -24,7 +24,7 @@ impl AcceptedImprovement {
             return None;
         }
         let buyer = world.player_key(unit.rts.player?);
-        let ty = ClassId::from_record(world.class(unit.unit.unit_class?)?.fields.unit_type as i32)?;
+        let ty = ClassId::from_record(world.class(unit.unit.unit_class?)?.fields.unit_type.raw() as i32)?;
         Some(Improvement {
             buyer,
             ty,

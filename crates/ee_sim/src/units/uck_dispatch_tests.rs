@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::ids::UnitHandle;
 
@@ -265,7 +266,7 @@ fn a_destroyed_airport_frees_its_ground_unless_the_published_map_is_no_longer_ac
     let id = crate::ids::ClassId::new(2);
     let mut airport = crate::world::UnitClass::new();
     airport.fields.category = EEUnitCategory::kUnitCategoryBuilding;
-    airport.fields.unit_type = ee_data::known::unit::B_AIRPORT as u32;
+    airport.fields.unit_type = known::unit::B_AIRPORT;
     airport.fields.tile_size = 3;
     let class = world.unit_classes_mut().insert(id, airport);
     let build = |world: &mut crate::World| {

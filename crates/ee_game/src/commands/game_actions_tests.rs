@@ -1,11 +1,12 @@
 //! Tests of the game's actions (`game_actions.rs`): a scripted host answering each question by its original numbers
 //! (`game_actions_numbers.rs`), the paths pinned one by one.
 
+use ee_data::known;
 use ee_base::math::types::GeRectangle;
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{ClassId, TechnologyId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
-use ee_sim::unit_ids::EEUnitTypeID;
+
 
 use crate::commands::game_actions::*;
 use crate::commands::game_actions_numbers::*;
@@ -282,7 +283,7 @@ fn camera_follow_resolves_the_target_again_at_dispatch() {
         (WORLD_UNIT, 0, 73) => 4,
         (UNIT, 4, U_TILE_NODE) => 1,
         (UNIT, 4, U_COMPLEX) => 5,
-        (CLASS, 5, C_TYPE) => EEUnitTypeID::kUnitTypeCameraObject as i64,
+        (CLASS, 5, C_TYPE) => known::unit::X_CAMERA_OBJECT,
         other => panic!("unexpected camera lookup {other:?}"),
     });
     Ga::new(&mut fields, &mut h).run(world);

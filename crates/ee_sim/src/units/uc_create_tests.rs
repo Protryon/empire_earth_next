@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -112,7 +113,7 @@ fn base_create_unit_faces_pi_and_lists_the_shot() {
     let mut h = Mock::default()
         .complex(1)
         .allocating(Some(UnitHandle::fixture(80)))
-        .unit_type(UNIT_TYPE_AIRPORT)
+        .unit_type(known::unit::B_AIRPORT)
         .domains(crate::unit_ids::Domains::AIR);
     let player = PlayerHandle::fixture(50);
     h.placed_for = Some(player);
@@ -193,7 +194,7 @@ fn preview_counts_the_plots_the_granary_can_plant() {
 
 #[test]
 fn preview_skips_occupancy_checks_for_any_partly_unexplored_plot() {
-    for kind in [42, UNIT_TYPE_ROBOTIC_FARM] {
+    for kind in [42, known::unit::B_ROBOTIC_FARM] {
         let plot =
             FarmPlot { kind, class: None, center: [10, 20], size: 2, owner: 1, technology: Some(TechnologyId::new(0)) };
         let count = plot.count_available(
@@ -240,7 +241,7 @@ fn replant_farm_stops_when_the_player_cannot_produce() {
 fn a_wall_farm_turns_its_pieces() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().tile_size(1);
-    h.farm = Some(UNIT_TYPE_ROBOTIC_FARM);
+    h.farm = Some(known::unit::B_ROBOTIC_FARM);
     h.takes = true;
     replant_farm(&mut h, Some(UnitHandle::fixture(2)), Some(PlayerHandle::fixture(3)), sim_world);
     // the corner pieces (0, 2, 6, 8) are animated; the centre (4) is the unit's own tile
@@ -386,7 +387,7 @@ fn a_dying_unit_spawns_plays_and_stops() {
 #[test]
 fn an_icbm_dies_silently() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().unit_type(i64::from(UNIT_TYPE_CP_ICBM));
+    let mut h = Mock::default().unit_type(i64::from(known::unit::CP_ICBM));
     h.wall = true;
     h.death_audio = 7;
     h.creation.death_effect = GraphicEffectId::from_handle(8);
@@ -557,7 +558,7 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
     let fallback = world.unit_classes_mut().insert(ClassId::new(0), UnitClass::new());
     let source = ClassId::new(4);
     let mut base = UnitClass::new();
-    base.fields.unit_type = UNIT_TYPE_SP15_CAPITAL_SHIP;
+    base.fields.unit_type = known::unit::SP15_CAPITAL_SHIP;
     world.unit_classes_mut().insert(source, base);
     let bomb = ClassId::new(5);
     let mut warhead = UnitClass::new();
@@ -597,7 +598,7 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
     assert_eq!((launched.velocity, launched.height), (0.625, 3.));
     let shot = UnitStep::new(&mut world, handle, false).shot(Some(class));
     assert_eq!(shot.projectile, Some(projectile));
-    assert_eq!(shot.unit_type, UNIT_TYPE_SP15_CAPITAL_SHIP);
+    assert_eq!(shot.unit_type, known::unit::SP15_CAPITAL_SHIP);
     assert!(shot.has_special && shot.bomb && shot.building && !shot.special);
     assert_eq!((shot.scale, shot.tag, shot.location.m[1][3]), (0.75, 3, 3.25));
     let prepared = shot.prepare(4, Default::default(), |index| {
@@ -801,7 +802,7 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
     let lists = w.player(id).unwrap().lists.as_deref().unwrap();
     assert_eq!(lists.pending, [unit, second]);
 
-    w.unit_classes_mut().by_handle_mut(class).unwrap().fields.unit_type = UNIT_TYPE_AIRPORT as u32;
+    w.unit_classes_mut().by_handle_mut(class).unwrap().fields.unit_type = known::unit::B_AIRPORT;
     let (_, third) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let Airport { unit, keep, foundation, player: slot, plan } = Publication::Place {
         player,
@@ -846,7 +847,7 @@ fn tile_creation_projects_only_units_that_need_a_transform() {
     let mut simple = Mock::default().allocating(Some(UnitHandle::fixture(79)));
     base_create_unit(&mut simple, Some(UnitClassHandle::fixture(1)), 2, 3, 2, false, None, sim_world);
     assert!(simple.projections.is_empty());
-    let mut path = Mock::default().allocating(Some(UnitHandle::fixture(80))).unit_type(UNIT_TYPE_PATH_POINT);
+    let mut path = Mock::default().allocating(Some(UnitHandle::fixture(80))).unit_type(known::unit::PATHPOINT);
     path.projected = Some([2.5, 3.5, 6.25]);
     base_create_unit(&mut path, Some(UnitClassHandle::fixture(1)), 2, 3, 2, false, None, sim_world);
     assert_eq!(path.projections, [[2.5, 3.5, 0.]]);

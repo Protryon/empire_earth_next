@@ -8,6 +8,7 @@
 //!
 //! Determinism: vectors in the deques' order and a `BTreeSet` (`std::map`'s order by id); nothing hashes.
 
+use ee_data::known;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -152,7 +153,7 @@ fn start_placed(world: &mut crate::World) {
         if cx.complex.previous_part.is_some()
             || cx.rts.tile_x == -10000
             || world.class(cx.unit.unit_class?)?.fields.unit_type
-                == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
+                == known::unit::PATHPOINT
             || (world.class(unit.unit.unit_class?)?.fields.is_inactive && cx.unit.hit_points > 0)
         {
             return None;
@@ -865,14 +866,13 @@ impl<'a> Lists<'a> {
     /// releasing the roster. Path points never step. Unassigned units may
     /// wait for deactivation only.
     pub(crate) fn queue_unit(&self, handle: impl UnitHandleKey, activate: bool) {
-        const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
         self.with_lists(|lists, _, roster| {
             let Some(roster) = roster else { return };
             let Some(handle) = handle.key() else { return };
             let Some(key) = roster.units.id_of_handle(handle) else { return };
             let Some(unit) = roster.units.get(key) else { return };
             let Some(class) = unit.unit.unit_class.and_then(|id| roster.classes.get(id)) else { return };
-            if class.fields.unit_type == UNIT_TYPE_PATH_POINT {
+            if class.fields.unit_type == known::unit::PATHPOINT {
                 return;
             }
             let id = unit.rts.unit_id;

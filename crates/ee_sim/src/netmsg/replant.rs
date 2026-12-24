@@ -2,6 +2,7 @@
 //! accepted record comes back through the command stream. No proposal ID or
 //! sender address crosses that boundary.
 
+use ee_data::known;
 use super::{is_granary, Simulation, View};
 #[cfg(test)]
 use crate::ids::SavedUnitId;
@@ -166,7 +167,7 @@ mod tests {
         let class = ClassId::new(1);
         if world.class(class).is_none() {
             let mut building = UnitClass::new();
-            building.fields.unit_type = super::super::UNIT_TYPE_GRANARY;
+            building.fields.unit_type = known::unit::B_GRANARY;
             world.unit_classes_mut().insert(class, building);
         }
         let mut unit = Box::new(Unit::new(true));

@@ -7,6 +7,7 @@
 //! The game owns the entry buffer and locks it for each walk. The host sees the current
 //! entry directly, including its temporary hit-test scale, and collects the chosen IDs.
 
+use ee_data::known;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, GeTransformation, GeVector};
 use ee_sim::geom::catalog::{ModelCatalog, ModelId};
 use ee_sim::geom::collision::{WalkModel, WalkModels};
@@ -69,7 +70,7 @@ pub struct EeGfxPickBoxUnit {
     /// `hit_points > 0`
     pub alive: bool,
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     /// the class has the role `player_missile`
     pub player_missile: bool,
     /// its player, if it has one
@@ -271,9 +272,6 @@ pub fn find_unit<H: PickHost, M: PickModels>(
     h.carrier(units[best], sim_world)
 }
 
-/// The unit types the box selection takes for one.
-const TYPE_CITIZEN: u32 = ee_data::known::unit::CITIZEN as u32;
-const TYPE_FEMALE_CITIZEN: u32 = ee_data::known::unit::FEMALE_CITIZEN as u32;
 
 /// Projectiles, bombs and missiles but those of the player (and with `torpedoes` the torpedoes) are never selected.
 fn is_shot(u: &EeGfxPickBoxUnit, torpedoes: bool) -> bool {
@@ -293,7 +291,7 @@ pub fn pick_units_of_type<H: PickHost, M: PickModels>(
     entries: &[EeGfxPickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
     player: Option<PlayerHandle>,
-    unit_type: Option<u32>,
+    unit_type: Option<ClassId>,
     sim_world: &ee_sim::World,
 ) {
     let mut units = Vec::new();
@@ -343,12 +341,12 @@ pub fn pick_units<H: PickHost, M: PickModels>(
     entries: &[EeGfxPickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
     player: Option<PlayerHandle>,
-    unit_type: Option<u32>,
+    unit_type: Option<ClassId>,
     sim_world: &ee_sim::World,
 ) {
-    if unit_type == Some(TYPE_CITIZEN) || unit_type == Some(TYPE_FEMALE_CITIZEN) {
-        pick_units_of_type(h, a, entries, planes, player, Some(TYPE_CITIZEN), sim_world);
-        pick_units_of_type(h, a, entries, planes, player, Some(TYPE_FEMALE_CITIZEN), sim_world);
+    if unit_type == Some(known::unit::CITIZEN) || unit_type == Some(known::unit::FEMALE_CITIZEN) {
+        pick_units_of_type(h, a, entries, planes, player, Some(known::unit::CITIZEN), sim_world);
+        pick_units_of_type(h, a, entries, planes, player, Some(known::unit::FEMALE_CITIZEN), sim_world);
     } else {
         pick_units_of_type(h, a, entries, planes, player, unit_type, sim_world);
     }
@@ -361,7 +359,7 @@ pub fn pick_units_in_rectangle<H: PickHost, M: PickModels>(
     a: &M,
     entries: &[EeGfxPickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
-    unit_type: Option<u32>,
+    unit_type: Option<ClassId>,
     sim_world: &ee_sim::World,
 ) {
     let Some(planes) = planes else { return };
@@ -375,8 +373,8 @@ pub fn pick_units_in_rectangle<H: PickHost, M: PickModels>(
         if is_shot(&u, false)
             || unit_type.is_some_and(|t| {
                 u.unit_type != t
-                    && (t != TYPE_CITIZEN || u.unit_type != TYPE_FEMALE_CITIZEN)
-                    && (t != TYPE_FEMALE_CITIZEN || u.unit_type != TYPE_CITIZEN)
+                    && (t != known::unit::CITIZEN || u.unit_type != known::unit::FEMALE_CITIZEN)
+                    && (t != known::unit::FEMALE_CITIZEN || u.unit_type != known::unit::CITIZEN)
             })
             || !a.entry_in_view(&entries[i], planes)
         {
@@ -579,7 +577,7 @@ mod tests {
             pickable: true,
             alive: true,
             category: EEUnitCategory::kUnitCategoryHelicopter,
-            unit_type: 0x20,
+            unit_type: ClassId::new(0x20),
             player_missile: false,
             player: None,
             outer_id: id,

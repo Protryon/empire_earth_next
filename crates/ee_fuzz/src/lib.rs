@@ -10,6 +10,8 @@
 //!
 //! Every seed is written by hand or by our own encoders ([`seeds`]); never add retail game data.
 
+use ee_data::known;
+
 pub mod known;
 pub mod mutate;
 pub mod runner;

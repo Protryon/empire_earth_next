@@ -1,6 +1,8 @@
 //! EEWheel.cpp's arithmetic (the units' lane, round 9): `EEWheel::Update`'s roll and `EEGetAttackFrameSet`'s choice,
 //! over the values the caller reads.
 
+use ee_data::known;
+
 /// `kMinimumWheelDistance`: the least share of the top speed or turn rate that rolls a wheel
 const MINIMUM_WHEEL_DISTANCE: f32 = 0.1;
 /// the original's pi (`3.1415927f`, the same float)
@@ -57,9 +59,9 @@ pub fn wheel_angle(w: &EeUnitsWheelIn) -> f32 {
 
 /// `kUnitTypeX04RomanLegionnaire`, `kUnitTypeSp15CapitalShip`, `kUnitTypeCapitalShipYamato`
 const SPECIAL_ATTACK_TYPES: [u32; 3] = [
-    ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32,
-    ee_data::known::unit::SP15_CAPITAL_SHIP as u32,
-    ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32,
+    known::unit::X04_ROMAN_LEGIONNAIRE,
+    known::unit::SP15_CAPITAL_SHIP,
+    known::unit::X_CAPITAL_SHIP_YAMATO,
 ];
 
 /// `EEGetAttackFrameSet(unit)`: 0xb for the special attack of Roman Legionnaires and capital ships, 8 when it fires

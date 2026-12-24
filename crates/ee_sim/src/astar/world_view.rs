@@ -5,6 +5,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use ee_data::known;
 use crate::astar::area_goals::{AreaView, EeAStarBlocker, EeAStarContinentInfo, EeAStarPathAreaInfo};
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::goals::View;
@@ -184,12 +185,6 @@ const Q_MODIFIER_COST: i32 = 33;
 /// `kAStarEventView`
 const EV_VIEW: u8 = b'V';
 
-// ---- the game's constants the reads test
-const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
-const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
-const TYPE_SPACE_DOCK: u64 = ee_data::known::unit::B_SPACE_DOCK as u64;
-const TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
-const TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
 /// the path goals' full hit point fraction (.rdata 0x439ff4)
 const FULL: f32 = 1.0;
 
@@ -965,15 +960,15 @@ impl AreaView for SearchView<'_> {
     fn live_dock(&mut self, x: i32, y: i32) -> bool {
         let a = tile_units(self, x, y)
             .iter()
-            .any(|u| (u.unit_type == TYPE_DOCK || u.unit_type == TYPE_NAVY_YARD) && u.hit_points > 0 && !u.foundation);
+            .any(|u| (u.unit_type == known::unit::B_DOCK || u.unit_type == known::unit::B_NAVY_YARD) && u.hit_points > 0 && !u.foundation);
         note_bool(self, Q_LIVE_DOCK, x, y, a, 0, 0)
     }
 
     fn live_space_dock(&mut self, x: i32, y: i32) -> bool {
         let a = tile_units(self, x, y).iter().any(|u| {
-            (u.unit_type == TYPE_SPACE_DOCK
-                || u.unit_type == TYPE_SPACE_TURRET
-                || u.unit_type == TYPE_ORBITAL_SPACE_STATION)
+            (u.unit_type == known::unit::B_SPACE_DOCK
+                || u.unit_type == known::unit::B_SPACE_TURRET
+                || u.unit_type == known::unit::W_ORBITAL_SPACE_STATION)
                 && u.hit_points > 0
                 && !u.foundation
         });

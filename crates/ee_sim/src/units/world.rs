@@ -160,7 +160,7 @@ pub(super) fn footprint_clear(
         if units.is_empty()
             || (alone && Some(units[0]) == target)
             || (alone
-                && unit_type == ee_data::known::unit::B_AIRPORT
+                && unit_type == known::unit::B_AIRPORT
                 && h.site_unit(Some(units[0]), sim_world).unit_type == known::unit::B_AIRPORT_RUNWAY)
         {
             units = h.movable_units(player, unit_type, x, y);
@@ -196,7 +196,7 @@ pub(super) fn site_free(
         }
         let r = h.site_unit(Some(u), sim_world);
         if (r.unit_type == known::unit::B_AIRPORT_RUNWAY
-            && unit_type == ee_data::known::unit::B_AIRPORT
+            && unit_type == known::unit::B_AIRPORT
             && r.player == player)
             || linked.contains(&u)
         {

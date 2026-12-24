@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
@@ -128,7 +129,7 @@ impl GhostRecords for Mock {
             handle: UnitClassHandle::from_u64(index as u64),
             kind: index,
             size: 1,
-            fixed: index == UNIT_TYPE_ROBOTIC_FARM,
+            fixed: index == known::unit::B_ROBOTIC_FARM,
             ..Default::default()
         })
     }
@@ -139,7 +140,7 @@ impl GhostRecords for Mock {
         self.class(tech.raw().into())
     }
     fn farm_type(&self, _: Option<PlayerHandle>) -> i64 {
-        UNIT_TYPE_ROBOTIC_FARM
+        known::unit::B_ROBOTIC_FARM
     }
     fn orient_wall(&mut self, _: GhostId, c: i32) {
         self.corners.push(c);
@@ -258,7 +259,7 @@ fn a_plain_building_fills_its_square_and_heights() {
 #[test]
 fn a_dock_needs_three_land_rim_tiles() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(UNIT_TYPE_DOCK, 1, sim_world);
+    let mut h = building(known::unit::B_DOCK, 1, sim_world);
     for i in 9..=11 {
         for j in 9..=11 {
             h.terrain.insert([i, j], TerrainType::DEEP_WATER);
@@ -275,7 +276,7 @@ fn a_dock_needs_three_land_rim_tiles() {
 #[test]
 fn a_space_dock_turns_to_its_yaw() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(UNIT_TYPE_SPACE_DOCK, 3, sim_world);
+    let mut h = building(known::unit::B_SPACE_DOCK, 3, sim_world);
     fill_square(&mut h, nth(1), sim_world);
     let o = h.records[0].1;
     let mut expected = GhostObj::default();
@@ -355,7 +356,7 @@ fn placement_reloads_terrain_and_class_across_each_query() {
     assert_eq!(h.checks, [([10, 10], 0), ([10, 11], 99), ([11, 10], 99), ([11, 11], 99)]);
     assert_eq!(h.records[0].1.fields.heights[0], 0.);
     assert_eq!(h.records[0].1.fields.heights[1], 2.);
-    let mut dock = building(UNIT_TYPE_DOCK, 1, sim_world);
+    let mut dock = building(known::unit::B_DOCK, 1, sim_world);
     dock.flood_on_check = true;
     fill_square(&mut dock, nth(1), sim_world);
     assert_eq!(dock.records[0].1.fields.heights[ROW as usize + 1], 2., "rim samples precede placement");
@@ -364,7 +365,7 @@ fn placement_reloads_terrain_and_class_across_each_query() {
 #[test]
 fn volcano_needs_unblocked_interior_without_immunity() {
     let sim_world = &mut crate::World::new();
-    let mut h = building(UNIT_TYPE_VOLCANO, 1, sim_world);
+    let mut h = building(known::unit::VOLCANO, 1, sim_world);
     fill_square(&mut h, nth(1), sim_world);
     assert_eq!(h.edits, 1);
     assert!(h.checks.is_empty());
@@ -382,7 +383,7 @@ fn volcano_needs_unblocked_interior_without_immunity() {
 fn invalid_runway_disqualifies_the_whole_airport() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    crate::units::ghost_make::create(&mut h, UNIT_TYPE_AIRPORT, Some(PlayerHandle::fixture(9)), 0., false, sim_world);
+    crate::units::ghost_make::create(&mut h, known::unit::B_AIRPORT, Some(PlayerHandle::fixture(9)), 0., false, sim_world);
     h.blocked.push([10, 12]);
     preview_placement(&mut h, sim_world);
     assert_eq!(h.placement(nth(4)).tile, [10, 13]);
@@ -393,7 +394,7 @@ fn invalid_runway_disqualifies_the_whole_airport() {
 fn both_farm_types_take_their_slot_from_the_initial_cursor_tile() {
     let sim_world = &mut crate::World::new();
     let mut h = building(0, 1, sim_world);
-    for kind in [UNIT_TYPE_FARM, UNIT_TYPE_ROBOTIC_FARM] {
+    for kind in [known::unit::B_FARM, known::unit::B_ROBOTIC_FARM] {
         let g = h.create(h.class(kind), Some(PlayerHandle::fixture(9)), sim_world).unwrap();
         h.add(g);
     }

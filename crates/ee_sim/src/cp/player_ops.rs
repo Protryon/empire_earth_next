@@ -560,7 +560,6 @@ pub(crate) mod plce {
 
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
 pub(crate) const FAMILY_MINES: u32 = 0x16;
-pub(crate) const PL_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 pub(crate) const GOAL_LOAD_TRANSPORT: u8 = 7;
 pub(crate) const GOAL_UNLOAD_TRANSPORT: u8 = 8;
 pub(crate) const NEXT_EVENT_UNIT_LOST: i32 = 0;
@@ -698,7 +697,7 @@ pub(crate) fn hero_walk_counts(complex: bool, hit_points: i32, category: EEUnitC
         && category != EEUnitCategory::kUnitCategoryProjectile
         && category != EEUnitCategory::kUnitCategoryBomb
         && category != EEUnitCategory::kUnitCategoryMissile
-        && unit_type != PL_TYPE_PATH_POINT
+        && unit_type != known::unit::PATHPOINT
 }
 
 /// What a payment buys (`Pay`'s spending trace): 4 an epoch, 0 a citizen, 5 a fishing boat, 2 a building, 1 an
@@ -741,7 +740,7 @@ pub(crate) fn stranded(
         && tile_x != -10000
         && complex
         && terrain == Some(TerrainType::CLIFF)
-        && unit_type != PL_TYPE_PATH_POINT
+        && unit_type != known::unit::PATHPOINT
         && !domains.has(Domains::AIR | Domains::SEA)
         && !projectile
         && !can_move()
@@ -987,7 +986,7 @@ mod tests {
         let mut w = crate::World::new();
         let class = crate::ids::ClassId::new(2);
         let mut site = crate::world::UnitClass::new();
-        site.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeMechZeusPrototype as _;
+        site.fields.unit_type = known::unit::X_MECH_ZEUS_PROTOTYPE;
         w.unit_classes_mut().insert(class, site);
         let (id, a) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         w.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
@@ -1192,7 +1191,7 @@ mod tests {
         assert!(hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryResource, 2));
         assert!(!hero_walk_counts(true, 0, EEUnitCategory::kUnitCategoryResource, 2));
         assert!(!hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryMissile, 2));
-        assert!(!hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryResource, PL_TYPE_PATH_POINT));
+        assert!(!hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryResource, known::unit::PATHPOINT));
         assert_eq!(pay_kind(true, None), 4);
         assert_eq!(pay_kind(false, None), 3);
         assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryNavalCitizen, true, true))), 5);
@@ -1232,7 +1231,7 @@ mod tests {
     fn base_scan_keeps_roster_order_and_signed_tiles() {
         let mut w = crate::World::new();
         let mut dock = crate::world::UnitClass::new();
-        dock.fields.unit_type = known::unit::B_DOCK as _;
+        dock.fields.unit_type = known::unit::B_DOCK;
         let class = crate::ids::ClassId::new(2);
         w.unit_classes_mut().insert(class, dock);
         let mut owner = crate::world::Player::new();

@@ -1,6 +1,7 @@
 //! cls_transport.rs's tests: the transports' bodies over a mock world (a small map of terrains and continent ids,
 //! units with their records), each checked against the C++ body's statements worked by hand.
 
+use ee_data::known;
 use super::*;
 use crate::game_ids::TerrainType;
 use crate::units::host::Numbered;
@@ -407,7 +408,7 @@ fn unload_tests_by_kind() {
     assert!(can_unload_at(&mut m, fc, Some(f), 5, 3, sim_world));
     assert!(!can_unload_at(&mut m, fc, Some(f), 7, 3, sim_world));
     // a teleporter: any visible tile
-    let tp = m.add(3, 3, Mock::class(EEUnitCategory::kUnitCategoryFortress, TR_TYPE_TELEPORTER, |_| {}));
+    let tp = m.add(3, 3, Mock::class(EEUnitCategory::kUnitCategoryFortress, known::unit::B_TELEPORTER, |_| {}));
     let tc = m.cls(tp);
     assert!(can_unload_at(&mut m, tc, Some(tp), 6, 6, sim_world));
     m.u(tp).player = 6;

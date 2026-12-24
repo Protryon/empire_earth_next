@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
@@ -461,10 +462,10 @@ fn a_flaming_archer_converts_to_the_plain_class_without_the_power() {
         .with_unit_class(UNIT, Some(CLASS))
         .with_class(ClassSummary {
             handle: Some(CLASS),
-            kind: UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING,
+            kind: known::unit::ARCH05_COMPOSITE_BOW_FLAMING,
             ..Default::default()
         })
-        .with_class_at(UNIT_TYPE_ARCH05_COMPOSITE_BOW, UnitClassHandle::fixture(31))
+        .with_class_at(known::unit::ARCH05_COMPOSITE_BOW, UnitClassHandle::fixture(31))
         .spawn(Some(UnitClassHandle::fixture(31)), NEW_UNIT)
         .with_health(UNIT, |v| {
             v.current = 1;
@@ -485,10 +486,10 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
     let mut h = Mock::default()
         .player(1, PLAYER)
         .with_unit_class(UNIT, Some(CLASS))
-        .with_class(ClassSummary { handle: Some(CLASS), kind: UNIT_TYPE_TOWN_CENTER, ..Default::default() })
+        .with_class(ClassSummary { handle: Some(CLASS), kind: known::unit::B_TOWN_CENTER, ..Default::default() })
         .with_health(UNIT, |v| v.built = true)
         .local(PLAYER)
-        .with_class_at(UNIT_TYPE_SETTLEMENT, UnitClassHandle::fixture(32));
+        .with_class_at(known::unit::B_SETTLEMENT, UnitClassHandle::fixture(32));
     h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
     h.recipient.points = 12;
     h.source.powers.push(0x27);
@@ -509,7 +510,7 @@ fn adaptation_draws_only_for_multiple_upgrade_candidates_without_a_power() {
     let mut h = Mock::default()
         .player(1, PLAYER)
         .with_unit_class(UNIT, Some(CLASS))
-        .with_class(ClassSummary { handle: Some(CLASS), kind: UNIT_TYPE_SETTLEMENT, ..Default::default() })
+        .with_class(ClassSummary { handle: Some(CLASS), kind: known::unit::B_SETTLEMENT, ..Default::default() })
         .with_health(UNIT, |v| v.built = true);
     h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
     assert!(!ConversionPlan::read(&h, UnitHandle::from_u64(UNIT), 1).needs_draw());
@@ -527,7 +528,7 @@ fn without_a_power_to_grant_a_shuffled_upgrade_is_given() {
     let mut h = Mock::default()
         .player(1, PLAYER)
         .with_unit_class(UNIT, Some(CLASS))
-        .with_class(ClassSummary { handle: Some(CLASS), kind: UNIT_TYPE_SETTLEMENT, ..Default::default() })
+        .with_class(ClassSummary { handle: Some(CLASS), kind: known::unit::B_SETTLEMENT, ..Default::default() })
         .with_health(UNIT, |v| v.built = true);
     h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
     h.source.upgrades = vec![56, 55, 54];
@@ -590,20 +591,20 @@ fn a_detached_gate_child_does_not_replace_its_siblings() {
 fn payment_and_replant_read_the_class_on_their_own_side_of_placement() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
-        .with_class_at(UNIT_TYPE_FARM, CLASS)
+        .with_class_at(known::unit::B_FARM, CLASS)
         .spawn(Some(CLASS), UNIT)
         .with_unit_class(UNIT, Some(CLASS))
-        .with_class(ClassSummary { handle: Some(CLASS), kind: UNIT_TYPE_FARM, ..Default::default() });
+        .with_class(ClassSummary { handle: Some(CLASS), kind: known::unit::B_FARM, ..Default::default() });
     make_building(
         &mut h,
         PLAYER,
-        UNIT_TYPE_FARM,
+        known::unit::B_FARM,
         1,
         2,
         |_, _, _, _sim_world| panic!("farm construction must skip payment"),
         |h, _, paid_site, _sim_world| {
             assert_eq!(paid_site, None);
-            h.classes.get_mut(&Some(CLASS)).unwrap().kind = UNIT_TYPE_GRANARY;
+            h.classes.get_mut(&Some(CLASS)).unwrap().kind = known::unit::B_GRANARY;
             h.log.push(Event::Place(PLAYER));
         },
         sim_world,
@@ -616,16 +617,16 @@ fn payment_and_replant_read_the_class_on_their_own_side_of_placement() {
 fn an_airport_site_sets_every_part_to_one_hit_point() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { visibility: 1, ..Default::default() }
-        .with_class_at(UNIT_TYPE_AIRPORT, CLASS)
+        .with_class_at(known::unit::B_AIRPORT, CLASS)
         .spawn(Some(CLASS), UNIT)
         .place(UNIT, |p| p.next = Some(UnitHandle::fixture(11)))
         .place(11, |p| p.next = Some(UnitHandle::fixture(12)))
         .with_unit_class(UNIT, Some(CLASS))
-        .with_class(ClassSummary { handle: Some(CLASS), kind: UNIT_TYPE_GRANARY, ..Default::default() });
+        .with_class(ClassSummary { handle: Some(CLASS), kind: known::unit::B_GRANARY, ..Default::default() });
     make_building(
         &mut h,
         PLAYER,
-        UNIT_TYPE_AIRPORT,
+        known::unit::B_AIRPORT,
         3,
         4,
         |h, player, class, _sim_world| h.paid.push((player, class)),
@@ -930,7 +931,7 @@ fn the_class_graphic_follows_the_tile_size() {
     let mut w = crate::World::new();
     let mut p = Box::new(crate::world::Player::new());
     let id = crate::ids::PlayerId::new(1).unwrap();
-    for index in [FOUNDATION_1, FOUNDATION_2, FOUNDATION_3, UNIT_TYPE_FOUNDATION6X6, UNIT_TYPE_FOUNDATION_AIRPORT] {
+    for index in [known::unit::FOUNDATION_1X1, known::unit::FOUNDATION_2X2, known::unit::FOUNDATION_3X3, known::unit::FOUNDATION_6X6, known::unit::FOUNDATION_AIRPORT] {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.links.model = GraphicObjectHandle::from_raw(index as usize);
         let slot = index as usize;
@@ -942,21 +943,21 @@ fn the_class_graphic_follows_the_tile_size() {
     w.set_player(id, p);
     let mut class = crate::world::UnitClass::new();
     for (size, upgrade) in
-        [(1, FOUNDATION_1), (2, FOUNDATION_2), (3, FOUNDATION_3), (4, FOUNDATION_3), (5, UNIT_TYPE_FOUNDATION6X6)]
+        [(1, known::unit::FOUNDATION_1X1), (2, known::unit::FOUNDATION_2X2), (3, known::unit::FOUNDATION_3X3), (4, known::unit::FOUNDATION_3X3), (5, known::unit::FOUNDATION_6X6)]
     {
         class.fields.tile_size = size;
         assert_eq!(foundation_graphic(&w, Some(id), Some(&class)), GraphicObjectHandle::from_raw(upgrade as usize));
     }
-    class.fields.unit_type = UNIT_TYPE_AIRPORT as u32;
+    class.fields.unit_type = known::unit::B_AIRPORT;
     assert_eq!(
         foundation_graphic(&w, Some(id), Some(&class)),
-        GraphicObjectHandle::from_raw(UNIT_TYPE_FOUNDATION_AIRPORT as usize)
+        GraphicObjectHandle::from_raw(known::unit::FOUNDATION_AIRPORT)
     );
     assert!(foundation_graphic(&w, None, Some(&class)).is_none());
-    class.fields.unit_type = UNIT_TYPE_ROBOTIC_FARM as u32;
+    class.fields.unit_type = known::unit::B_ROBOTIC_FARM;
     let mut fallow = crate::world::UnitClass::new();
     fallow.links.model = Some(GraphicObjectHandle::fixture(21));
-    w.unit_classes_mut().insert(crate::ids::ClassId::new(UNIT_TYPE_SPACE_FALLOW_FARM as u16), fallow);
+    w.unit_classes_mut().insert(crate::ids::ClassId::new(known::unit::SPACE_FALLOW_FARM), fallow);
     assert_eq!(foundation_graphic(&w, None, Some(&class)), Some(GraphicObjectHandle::fixture(21)));
 }
 

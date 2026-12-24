@@ -6,6 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_data::known;
 use super::cu_transition::{Pause, UnitTransition};
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{GoalId, PlayerHandle, TownHandle, UnitHandle};
@@ -20,12 +21,6 @@ use crate::units::rec::UnitRef;
 use crate::world::graphic_effects::GraphicEffectId;
 use std::ops::ControlFlow;
 
-/// `kUnitTypeX04TrojanHorse`, the space types that keep their planet, `kUnitTypeSp15SpaceFighter`
-const UNIT_TYPE_X04_TROJAN_HORSE: i64 = ee_data::known::unit::X04_TROJAN_HORSE as i64;
-const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
-const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
-const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = ee_data::known::unit::SP15_SPACE_FIGHTER as i64;
 /// the sight's off-map tile
 const OFF_MAP: i64 = -10000;
 /// the walk and swim animations
@@ -357,7 +352,7 @@ pub(super) fn is_passable_by(
         return false;
     }
     if Query::Hostile(other).get(world, handle) != 0 {
-        return Query::Class(ClassField::UnitType).get(world, other) == UNIT_TYPE_X04_TROJAN_HORSE;
+        return Query::Class(ClassField::UnitType).get(world, other) == known::unit::X04_TROJAN_HORSE;
     }
     !unit.complex.is_locked
 }
@@ -376,7 +371,7 @@ impl Continent {
             return Self::Flight(tile);
         }
         if domains.has(Domains::SPACE)
-            || Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_SPACE_TURRET
+            || Query::Class(ClassField::UnitType).get(world, unit) == known::unit::B_SPACE_TURRET
             || !super::rec::MapSource::Order.select(world).is_some_and(|map| map.terrain.is_space_map())
         {
             return Self::Different(false);
@@ -402,7 +397,7 @@ impl Continent {
 
 pub(crate) fn different_planet(world: &crate::World, unit: Option<UnitHandle>, other: Option<UnitHandle>) -> bool {
     let kind = Query::Class(ClassField::UnitType).get(world, other);
-    if !matches!(kind, UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION) {
+    if !matches!(kind, known::unit::B_SPACE_DOCK | known::unit::B_SPACE_TURRET | known::unit::W_ORBITAL_SPACE_STATION) {
         return true;
     }
     let planet = Query::Planet.get(world, other);
@@ -438,7 +433,7 @@ pub fn is_on_other_continent<H: CuHost + ?Sized>(
     s.h.is_space_map(s.unit, sim_world)
         && !Domains::from_bits(s.h.read_record(s.unit, Query::Class(ClassField::Domains), sim_world) as u8)
             .has(Domains::SPACE)
-        && s.h.read_record(s.unit, Query::Class(ClassField::UnitType), sim_world) != UNIT_TYPE_SPACE_TURRET
+        && s.h.read_record(s.unit, Query::Class(ClassField::UnitType), sim_world) != known::unit::B_SPACE_TURRET
         && s.h.other_planet(s.unit, PlanetDestination::Tile([x, y]), sim_world)
 }
 
@@ -468,7 +463,7 @@ pub fn is_on_other_continent_than<H: CuHost + ?Sized>(
     }
     let s = &mut S { h, unit };
     let kind = s.h.read_peer(s.unit, other, Query::Class(ClassField::UnitType), sim_world);
-    if kind == UNIT_TYPE_SPACE_DOCK || kind == UNIT_TYPE_SPACE_TURRET || kind == UNIT_TYPE_ORBITAL_SPACE_STATION {
+    if kind == known::unit::B_SPACE_DOCK || kind == known::unit::B_SPACE_TURRET || kind == known::unit::W_ORBITAL_SPACE_STATION {
         let planet = s.h.read_peer(s.unit, other, Query::Planet, sim_world);
         return s.h.other_planet(s.unit, PlanetDestination::Planet(planet), sim_world);
     }
@@ -763,7 +758,7 @@ impl super::cu_records::RecordQuery for NearestTown {
 /// A changed tile only affects waypoint height for fliers and the SP15.
 pub(super) fn follows_height(mut field: impl FnMut(ClassField) -> i64) -> bool {
     Domains::from_bits(field(ClassField::Domains) as u8).has(Domains::AIR)
-        || field(ClassField::UnitType) == UNIT_TYPE_SP15_SPACE_FIGHTER
+        || field(ClassField::UnitType) == known::unit::SP15_SPACE_FIGHTER
 }
 
 /// The old tile and collision decision precede even the fast position write

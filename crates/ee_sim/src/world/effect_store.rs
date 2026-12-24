@@ -16,6 +16,7 @@ pub mod smoke;
 pub mod tracer;
 pub mod wall;
 
+use ee_data::known;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, Hash};
 use std::sync::{
@@ -480,10 +481,7 @@ impl IconFrame {
             let group = world.player(complex.rts.player?)?.objects.active_group;
             let group = world.groups().get(group)?;
             let has = |ty: u32| group.type_counts.contains_key(&i64::from(ty));
-            // Town centers and capitols share a selection.
-            const TOWN: u32 = ee_data::known::unit::B_TOWN_CENTER as u32;
-            const CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
-            Some(has(kind) || (matches!(kind, TOWN | CAPITOL) && (has(TOWN) || has(CAPITOL))))
+            Some(has(kind) || (matches!(kind, known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL) && (has(known::unit::B_TOWN_CENTER) || has(known::unit::B_CAPITOL))))
         }
 
         let Some(complex) = super::UnitView::from_world_id(world, id) else { return Self::Hidden };

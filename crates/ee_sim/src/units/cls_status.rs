@@ -11,6 +11,7 @@
 // written (they differ from the flipped comparison and `clamp` for a NaN).
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord, clippy::manual_clamp)]
 
+use ee_data::known;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::tech::area_records::ModifierPass;
 use crate::unit_ids::Domains;
@@ -27,7 +28,6 @@ mod k {
     pub const STEP_POWER: u32 = 4;
     pub const STEP_CAMOUFLAGE: u32 = 7;
     pub const STEP_CLOAK_FADE: u32 = 8;
-    pub const T_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 }
 pub(super) use k::STEP_CLOAK_FADE;
 use k::*;
@@ -218,7 +218,7 @@ impl Camouflage {
                     if !status.cloakable {
                         return None;
                     }
-                    let fade = Fade { capitol: start.unit_type == T_CAPITOL, capture: start.capture, id: start.id };
+                    let fade = Fade { capitol: start.unit_type == known::unit::B_CAPITOL, capture: start.capture, id: start.id };
                     match h.begin_detection(class) {
                         Some(detection) => Self::Detect(fade, detection),
                         None => Self::Fade(fade),

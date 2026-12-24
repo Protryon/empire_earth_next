@@ -54,9 +54,9 @@ fn check(pairs: &[(&str, i64)]) {
 #[test]
 fn render_object_rs_constants() {
     check(&[
-        ("kUnitTypeRoboticFarm", 0x33a),
-        ("kUnitTypeSpaceTurret", 0x302),
-        ("kUnitTypeOrbitalSpaceStation", 0x31f),
+        ("known::unit::B_ROBOTIC_FARM", 0x33a),
+        ("known::unit::B_SPACE_TURRET", 0x302),
+        ("known::unit::W_ORBITAL_SPACE_STATION", 0x31f),
         ("kAreaEffectMorale", 2),
         ("kAreaEffectMoraleFromBuildings", 5),
         ("kAreaEffectMoraleFromMilitaryHeroes", 6),
@@ -69,12 +69,12 @@ fn render_object_rs_constants() {
 fn effect_host_rs_constants() {
     check(&[
         ("kUnitCategoryGate", 0x19),
-        ("kUnitTypeWallSpace", 0x2fe),
-        ("kUnitTypeGateSpace", 0x2ff),
-        ("kUnitTypeTownCenter", 0x23),
-        ("kUnitTypeCapitol", 0x29),
-        ("kUnitTypeResGiraffe", 0x124),
-        ("kUnitTypeResHorse", 0x175),
+        ("known::unit::B_WALL_SPACE", 0x2fe),
+        ("known::unit::B_GATE_SPACE", 0x2ff),
+        ("known::unit::B_TOWN_CENTER", 0x23),
+        ("known::unit::B_CAPITOL", 0x29),
+        ("known::unit::RES_GIRAFFE", 0x124),
+        ("known::unit::RES_HORSE", 0x175),
         ("kGoalLocation", 1),
         ("kGoalAttackUnit", 2),
         ("kGoalUnloadTransport", 8),
@@ -87,9 +87,9 @@ fn effect_host_rs_constants() {
 fn minimap_map_and_tile_rs_constants() {
     check(&[
         ("kUnitCategoryResource", 1),
-        ("kUnitTypeResForageBush", 0x37),
-        ("kUnitTypeAirport", 0x42),
-        ("kUnitTypeCameraObject", 0x167),
+        ("known::unit::RES_FORAGE_BUSH", 0x37),
+        ("known::unit::B_AIRPORT", 0x42),
+        ("known::unit::X_CAMERA_OBJECT", 0x167),
     ]);
 }
 
@@ -166,7 +166,7 @@ fn calamity_startup_and_cp_behavior_invariants() {
         ("kActionSpecialLocation", 2032),
         ("kActionIdle", 5000),
         ("kActionOpen", 15000),
-        ("kUnitTypeCapitol", 0x29),
+        ("known::unit::B_CAPITOL", 0x29),
         ("kUnitCategoryGate", 0x19),
         ("kGoalCastCalamity", 11),
         ("kEffect2DLightning", 0x8),

@@ -6,13 +6,10 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_data::known;
 use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 
-/// `kUnitTypePathPoint`, `kUnitTypeWaypoint`, `kUnitTypeAirport`
-const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
-const UNIT_TYPE_WAYPOINT: i64 = ee_data::known::unit::WAYPOINT as i64;
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 /// `kUnitFamilyFish`
 const FAMILY_FISH: i64 = 0x12;
 /// a tile out of a player's sight (`GetVisibility` at most this)
@@ -300,7 +297,7 @@ impl HiddenTile {
                 self.part = None;
                 let Some(unit) = self.units.next() else { return false };
                 let source = v.source(unit);
-                if source.transient || matches!(source.kind, UNIT_TYPE_PATH_POINT | UNIT_TYPE_WAYPOINT) {
+                if source.transient || matches!(source.kind, known::unit::PATHPOINT | known::unit::WAYPOINT) {
                     continue;
                 }
                 if !(source.natural()
@@ -314,7 +311,7 @@ impl HiddenTile {
                     continue;
                 }
                 let Some(first) = hidden_carrier(v, unit, self.player) else { continue };
-                self.airport = v.source(first).kind == UNIT_TYPE_AIRPORT;
+                self.airport = v.source(first).kind == known::unit::B_AIRPORT;
                 first
             };
             self.part = Some(part);
@@ -407,7 +404,7 @@ impl Unseen {
             return None;
         }
         let shown = ShownTile::prepare(v, tile, player, info.at);
-        Some(Self { player, shown, airport: info.kind == UNIT_TYPE_AIRPORT, current: viewer.current })
+        Some(Self { player, shown, airport: info.kind == known::unit::B_AIRPORT, current: viewer.current })
     }
 }
 
@@ -481,7 +478,7 @@ impl ShownTile {
                 continue;
             }
             self.image = Some(d);
-            self.wall = image.kind == UNIT_TYPE_AIRPORT;
+            self.wall = image.kind == known::unit::B_AIRPORT;
             self.at = if image.complex { image.at } else { self.origin };
             return true;
         }
@@ -562,7 +559,7 @@ impl ImageSweep {
                 while let Some(d) = v.slot(tile, self.index) {
                     let image = v.image(d);
                     if image.tile.is_none_or(|t| t == tile) && (image.player == player || image.owner == player) {
-                        return Some((d, image.kind == UNIT_TYPE_AIRPORT, self.current && image.player == player));
+                        return Some((d, image.kind == known::unit::B_AIRPORT, self.current && image.player == player));
                     }
                     self.index += 1;
                 }
@@ -599,7 +596,7 @@ impl Removal<'_> {
             Self::Tile(shown) => {
                 if !shown.advance(v) {
                     shown.after = shown.replacement.as_ref().map(|source| {
-                        (v.source(source.unit).kind == UNIT_TYPE_AIRPORT, v.viewer(source.player).current)
+                        (v.source(source.unit).kind == known::unit::B_AIRPORT, v.viewer(source.player).current)
                     });
                 }
             }

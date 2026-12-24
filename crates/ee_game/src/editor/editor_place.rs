@@ -12,9 +12,6 @@
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitId};
-use ee_sim::unit_ids::EEUnitTypeID::{
-    kUnitTypeAirport, kUnitTypeCameraObject, kUnitTypeGranary, kUnitTypeGranaryImproved,
-};
 use ee_sim::units::cls_dispatch::{class_flies_over, class_is_land_building};
 use ee_sim::world::Unit;
 use ee_sim::World;
@@ -70,8 +67,8 @@ impl Ghost {
             animation: ghost.fields.animation,
             t: ghost.transformation,
             small: fields.tile_size <= 1 && !class_is_land_building(Some(handle), world),
-            airport: kind == kUnitTypeAirport as u32,
-            granary: kind == kUnitTypeGranary as u32 || kind == kUnitTypeGranaryImproved as u32,
+            airport: kind == known::unit::B_AIRPORT,
+            granary: kind == known::unit::B_GRANARY || kind == known::unit::B_GRANARY_IMPROVED,
             altitude: class_flies_over(Some(handle), world).then_some(fields.cruise_altitude),
         })
     }
@@ -120,9 +117,9 @@ impl MovedUnit {
             pitches: class.is_some_and(|class| {
                 class.fields.pitches_with_terrain && !class_flies_over(Some(class.as_handle()), world)
             }),
-            airport: is(kUnitTypeAirport as u32),
+            airport: is(known::unit::B_AIRPORT),
             building: complex_class.is_some_and(|class| class_is_land_building(Some(class.as_handle()), world))
-                && !is(kUnitTypeCameraObject as u32),
+                && !is(known::unit::X_CAMERA_OBJECT),
         })
     }
 }
@@ -671,7 +668,7 @@ mod tests {
     #[test]
     fn a_ghost_carries_the_facts_of_its_class() {
         let mut world = World::new();
-        let airport = kUnitTypeAirport as u16;
+        let airport = known::unit::B_AIRPORT;
         class(&mut world, airport, EEUnitCategory::kUnitCategoryBuilding, |_| {});
         class(&mut world, 9, EEUnitCategory::kUnitCategoryHelicopter, |class| class.fields.cruise_altitude = 9.0);
         for kind in [airport, 9] {
@@ -721,11 +718,11 @@ mod tests {
     #[test]
     fn a_moved_unit_and_its_parts() {
         let mut world = World::new();
-        let airport = kUnitTypeAirport as u16;
+        let airport = known::unit::B_AIRPORT;
         let airport = class(&mut world, airport, EEUnitCategory::kUnitCategoryBuilding, |class| {
             class.fields.pitches_with_terrain = true;
         });
-        let camera = kUnitTypeCameraObject as u16;
+        let camera = known::unit::X_CAMERA_OBJECT;
         let camera = class(&mut world, camera, EEUnitCategory::kUnitCategoryBuilding, |_| {});
         let helicopter = class(&mut world, 9, EEUnitCategory::kUnitCategoryHelicopter, |class| {
             class.fields.pitches_with_terrain = true;

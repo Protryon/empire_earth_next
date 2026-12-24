@@ -139,7 +139,7 @@ impl PlayerQuery for ClassCharge {
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let unit_type = crate::units::rec::ClassRef::Handle(Some(self.class))
             .resolve(world)
-            .and_then(|c| ClassId::from_record(c.fields.unit_type as i32));
+            .and_then(|c| ClassId::from_record(c.fields.unit_type.raw() as i32));
         let charge = unit_type.and_then(|unit_type| Charge(Order { unit_type, kind: self.kind }).read(world, player));
         (unit_type, charge)
     }

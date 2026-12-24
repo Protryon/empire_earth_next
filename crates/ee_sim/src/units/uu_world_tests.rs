@@ -1004,15 +1004,15 @@ fn deposit_uses_the_current_owner_and_keeps_the_load_until_after_tracing() {
 fn a_deposit_near_a_garrisoned_town_gains_its_bonus() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(8, 8);
-    let town = w.add(1, 1, known::unit::B_TOWN_CENTER as u32, 1, |c| {
+    let town = w.add(1, 1, known::unit::B_TOWN_CENTER, 1, |c| {
         c.garrison_capacity = 5;
         c.garrison_bonus = 0.1;
     });
-    w.add(7, 7, known::unit::B_SETTLEMENT as u32, 1, |c| {
+    w.add(7, 7, known::unit::B_SETTLEMENT, 1, |c| {
         c.garrison_capacity = 2;
         c.garrison_bonus = 0.05;
     });
-    w.add(7, 6, known::unit::B_CAPITOL as u32, 1, |c| c.garrison_bonus = 0.2);
+    w.add(7, 6, known::unit::B_CAPITOL, 1, |c| c.garrison_bonus = 0.2);
     w.units[h_of(town)].cx.garrison_count = 4;
     let miner = w.add(2, 2, 1, 1, |_| {});
     w.units[h_of(miner)].unit.resource_type = ResourceType::GOLD as _;

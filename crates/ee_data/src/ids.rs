@@ -3,8 +3,9 @@
 //! They are the numbers of the data, not keys that a table issues ([`crate::keys`]), so the tables, Lua, the messages
 //! and the saves write them as they are. None converts by itself from or to a plain number.
 
-/// A unit type: the row of dbobjects, and the place of its class in the simulation's class table.
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+/// A unit type: the row of dbobjects, and the place of its class in the simulation's class table. The default, 0, is
+/// what a record holds before its class is read into it.
+#[derive(Copy, Clone, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub struct ClassId(u16);
 
 impl ClassId {

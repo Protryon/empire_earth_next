@@ -6,6 +6,7 @@
 //! selection (`active_group`, an `EESelectedGroup`) is the one these members change; `selected_group` is the network
 //! selection.
 
+use ee_data::known;
 use crate::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
 
@@ -88,10 +89,6 @@ pub trait SelectionHost: GroupHost<Records: SelectionRecords> {
     }
 }
 
-/// `kUnitTypePathPoint`, `kUnitTypeVolcano`, `kUnitTypeFarm`
-const TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
-const TYPE_VOLCANO: i64 = ee_data::known::unit::VOLCANO as i64;
-const TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sound {
     Selection,
@@ -171,7 +168,7 @@ impl SelectionMembers<'_> {
                 let unit = records.player_unit(player, ids[index] as u32)?;
                 let complex = records.snapshot(unit).complex?;
                 let c = records.snapshot(complex);
-                if !go::contains(world, group, complex) && c.built && c.unit_type != TYPE_PATH_POINT {
+                if !go::contains(world, group, complex) && c.built && c.unit_type != known::unit::PATHPOINT {
                     Some(MemberChange::Add(group, Some(complex)))
                 } else {
                     toggle.then_some(MemberChange::Remove(group, complex))
@@ -372,10 +369,10 @@ impl SelectionStep {
                 }
                 Self::Candidate { player, unit, flag } => {
                     let u = records.selection_candidate(unit)?;
-                    if u.unit_type == TYPE_VOLCANO {
+                    if u.unit_type == known::unit::VOLCANO {
                         return None;
                     }
-                    let path = u.unit_type == TYPE_PATH_POINT;
+                    let path = u.unit_type == known::unit::PATHPOINT;
                     let visible = path
                         || (u.hit_points > 0
                             && (!flag
@@ -383,7 +380,7 @@ impl SelectionStep {
                                 || u.player == Some(player)
                                 || !records.has_doppelganger(player, unit)));
                     let first = visible.then(|| Selection::decide(world, records, player, &u, flag));
-                    let resource = !path && u.resource_amount > 0 && u.unit_type != TYPE_FARM;
+                    let resource = !path && u.resource_amount > 0 && u.unit_type != known::unit::B_FARM;
 
                     if first.is_none() && resource && !world.has_outputs() {
                         self = Self::Attempt { player, unit, flag, selected_owner: None, resource: true };

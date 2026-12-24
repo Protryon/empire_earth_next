@@ -12,14 +12,13 @@
 //! object) is skipped. Every unit of a player's list is a complex unit that is its own (`EEUnit::Init` sets it;
 //! the store's check proves it each tick).
 
+use ee_data::known;
 use crate::ids::PlayerHandle;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::store::UnitView;
 
-/// `kUnitTypePathPoint` (ee/EEUnitClassIDs.h)
-pub const EE_UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
 
 /// The picked ids of `ids` for the player object `player` (the store records' `player`), in order.
 pub fn select_pick(view: &mut impl UnitView, player: Option<PlayerHandle>, ids: &[u32], out: &mut Vec<u32>) {
@@ -30,7 +29,7 @@ pub fn select_pick(view: &mut impl UnitView, player: Option<PlayerHandle>, ids: 
         if unit.player != player || unit.object_kind != EE_OBJECT_COMPLEX_UNIT || !unit.complex {
             continue;
         }
-        if !added.contains(&id) && unit.built && unit.unit_type != EE_UNIT_TYPE_PATH_POINT {
+        if !added.contains(&id) && unit.built && unit.unit_type != known::unit::PATHPOINT {
             out.push(id);
             if unit.valid {
                 added.push(id);
@@ -93,7 +92,7 @@ mod tests {
         let mut unbuilt = unit(0x0100_0002);
         unbuilt.built = false;
         let mut path_point = unit(0x0100_0003);
-        path_point.unit_type = EE_UNIT_TYPE_PATH_POINT;
+        path_point.unit_type = known::unit::PATHPOINT;
         let units = [foreign, unbuilt, path_point, unit(0x0100_0004)];
         assert_eq!(
             pick(&units, &[0x0200_0001, 0x0100_0002, 0x0100_0003, 0x0100_0009, 0xffff_ffff, 0x0100_0004]),

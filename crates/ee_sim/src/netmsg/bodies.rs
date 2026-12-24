@@ -5,6 +5,7 @@
 //! Simulation code (RUST_PLAN 2.1): the original's world calls in its order, its reads where it read them; the
 //! conversions the C++ made (`(long)` of a float, a member's type) are made as it made them.
 
+use ee_data::known;
 use crate::app::options_fields::{LobbyOption, SlotField};
 use crate::game_ids::ResourceType;
 use crate::ids::{
@@ -207,10 +208,6 @@ pub enum MessageSound {
 }
 
 const SLOT_NONE: u8 = 0xff;
-const UNIT_TYPE_GRANARY: u32 = ee_data::known::unit::B_GRANARY as u32;
-const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
-const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
-const UNIT_TYPE_GRANARY_IMPROVED: u32 = ee_data::known::unit::B_GRANARY_IMPROVED as u32;
 const UNIT_SET_FANATICS: usize = 0x2f;
 
 /// The message types (ee/EEMessageID.h).
@@ -594,7 +591,7 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
 }
 
 fn is_granary(unit_type: u32) -> bool {
-    unit_type == UNIT_TYPE_GRANARY_IMPROVED || unit_type == UNIT_TYPE_GRANARY
+    unit_type == known::unit::B_GRANARY_IMPROVED || unit_type == known::unit::B_GRANARY
 }
 
 /// Run callbacks on the caller's private copy of the record and list.
@@ -869,7 +866,7 @@ impl SelectionEdit {
             let unit = View(world).group_unit(group, i);
             match self {
                 Self::RallyTimer { queue } => {
-                    if let Some(airport) = unit.filter(|_| View(world).unit_type(unit) == UNIT_TYPE_AIRPORT) {
+                    if let Some(airport) = unit.filter(|_| View(world).unit_type(unit) == known::unit::B_AIRPORT) {
                         crate::units::goals::extend_rally_timer(world, airport, queue);
                     }
                 }
@@ -1078,7 +1075,7 @@ impl PlacementMap {
                 && crate::units::uu_adapt::can_place_at(
                     world,
                     free_camera,
-                    (player, class.fields.unit_type as i32),
+                    (player, class.fields.unit_type.raw() as i32),
                     [at[0] as f32, at[1] as f32, 0.0],
                     tile.map(|coord| coord as i32),
                     false,
@@ -1106,7 +1103,7 @@ fn footprint_fits(at: [i32; 2], size: i32, mut probe: impl FnMut([i64; 2]) -> bo
 }
 
 fn alive_or_path_point(v: &mut dyn Simulation, u: Option<UnitHandle>) -> bool {
-    u.is_some() && (v.unit_type(u) == UNIT_TYPE_PATH_POINT || v.hp(u) > 0)
+    u.is_some() && (v.unit_type(u) == known::unit::PATHPOINT || v.hp(u) > 0)
 }
 
 /// Quote the refund on the same view that authorized deletion. Release
@@ -1931,7 +1928,7 @@ impl Simulation for View<'_> {
         }
         let technology =
             class.fields.technology.and_then(|id| crate::tech::nodes::PlayerTechnology(id).read(self.0, player));
-        Some(DisbandSource { technology, kind: class.fields.unit_type as i32 })
+        Some(DisbandSource { technology, kind: class.fields.unit_type.raw() as i32 })
     }
     fn packed(&mut self, unit: Option<UnitHandle>) -> bool {
         self.0.units().get_by_handle(unit).is_some_and(|u| u.complex.is_packed)
@@ -3365,7 +3362,7 @@ mod tests {
         let (airport, empty) = h.simulation_owner().update(|world| {
             let id = crate::ids::ClassId::new(1);
             let mut class = crate::world::UnitClass::new();
-            class.fields.unit_type = UNIT_TYPE_AIRPORT;
+            class.fields.unit_type = known::unit::B_AIRPORT;
             world.unit_classes_mut().insert(id, class);
             let mut airport = Box::new(crate::world::Unit::new(true));
             airport.unit.unit_class = Some(id);

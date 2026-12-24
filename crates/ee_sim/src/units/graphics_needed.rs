@@ -50,7 +50,7 @@ impl<'w> GraphicsNeeded<'w> {
         for (_, unit) in world.units().iter() {
             let Some(owner) = unit.rts.player else { continue };
             let Some(class) = unit.unit.unit_class.and_then(|class| world.class(class)) else { continue };
-            self.class(owner, class.fields.unit_type as i32);
+            self.class(owner, class.fields.unit_type.raw() as i32);
             self.object(super::uu_body::linked_graphic(world, unit, Some(class)));
         }
         for (id, player) in world.players() {
@@ -169,7 +169,7 @@ impl<'w> GraphicsNeeded<'w> {
         // Projectile, scaffolding, death, death spawn and remains. A packed class is a unit type of its own.
         for related in [0, 1, 2, 3, 5].into_iter().filter_map(|index| class.links.related_class(index)) {
             if let Some(related) = world.class(related) {
-                self.class(owner, related.fields.unit_type as i32);
+                self.class(owner, related.fields.unit_type.raw() as i32);
             }
         }
         if unit_type == B_AIRPORT {

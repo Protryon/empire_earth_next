@@ -4,6 +4,7 @@
 use crate::database::UNITS;
 use crate::table::Serial;
 use crate::things::{whole_list, Arg, Done, RowRef, Things};
+use ee_data::ids::ClassId;
 use ee_data::unit_roles::{Role, Roles, SetRoles};
 use std::collections::BTreeMap;
 
@@ -14,21 +15,23 @@ const GIVEN_WHOLE: &str = "roles is a list of role names given whole, { \"farm\"
 pub struct DeclaredRoles {
     pub by_type: SetRoles,
     /// The rows they were set on, each with its unit type then.
-    rows: BTreeMap<Serial, i32>,
+    rows: BTreeMap<Serial, ClassId>,
 }
 
 impl DeclaredRoles {
     /// The roles of a unit type of a category: the mods', or those the rules give it.
-    fn of(&self, unit_type: i32, category: u32) -> Roles {
-        self.by_type.get(&unit_type).copied().unwrap_or_else(|| Roles::given(unit_type, category))
+    /// A row without a unit type is no class, and has none.
+    fn of(&self, unit_type: Option<ClassId>, category: u32) -> Roles {
+        let of = |t| self.by_type.get(&t).copied().unwrap_or_else(|| Roles::given(t, category));
+        unit_type.map(of).unwrap_or_default()
     }
 }
 
 impl Things {
     /// The unit type of a unit's row and its category.
-    fn unit_kind(&mut self, row: RowRef) -> Done<(i32, u32)> {
+    fn unit_kind(&mut self, row: RowRef) -> Done<(Option<ClassId>, u32)> {
         let (t, place) = self.at(row)?;
-        Ok((t.number(place, "mUnitType") as i32, t.number(place, "mCategory") as u32))
+        Ok((ClassId::from_record(t.number(place, "mUnitType") as i32), t.number(place, "mCategory") as u32))
     }
 
     /// `unit "Farm".roles`, in the roles' order.
@@ -46,16 +49,17 @@ impl Things {
             Role::find(&name).ok_or_else(|| format!("{title}: there is no role \"{name}\""))
         };
         let roles: Roles = names.into_iter().map(role).collect::<Done<Vec<_>>>()?.into_iter().collect();
-        let (unit_type, _) = self.unit_kind(row)?;
-        if unit_type < 0 {
+        let (Some(unit_type), _) = self.unit_kind(row)? else {
             return Err(format!("{title}: it has no unit type, and its roles go by its unit type"));
-        }
+        };
         let units = self.db.open(UNITS)?;
         let others = (0..units.rows.len()).filter(|&i| {
-            !units.is_hole(i) && units.rows[i].serial != row.serial && units.number(i, "mUnitType") as i32 == unit_type
+            !units.is_hole(i)
+                && units.rows[i].serial != row.serial
+                && ClassId::from_record(units.number(i, "mUnitType") as i32) == Some(unit_type)
         });
         let others: Vec<_> = others.map(|i| (units.row_name(i), units.number(i, "mCategory") as u32)).collect();
-        let differs = |category| self.declared.roles.of(unit_type, category) != roles;
+        let differs = |category| self.declared.roles.of(Some(unit_type), category) != roles;
         if let Some((name, _)) = others.iter().find(|(_, category)| differs(*category)) {
             return Err(format!(
                 "{title}: its unit type is also unit \"{name}\"'s, which has other roles, and they go by the unit \
@@ -71,7 +75,7 @@ impl Things {
     pub fn check_unit_type(&mut self, row: RowRef, value: &Arg, title: &str) -> Done<()> {
         let (unit_type, _) = self.unit_kind(row)?;
         let wanted = match value {
-            Arg::Number(n) if *n != f64::from(unit_type) => *n,
+            Arg::Number(n) if unit_type.is_none_or(|t| *n != f64::from(t.raw())) => *n,
             _ => return Ok(()), // (the same again, or no number: the field refuses that itself)
         };
         let rows = &self.declared.roles.rows;
@@ -80,7 +84,7 @@ impl Things {
                 "{title}: its roles were set, and they go by its unit type: give it its unit type before its roles"
             ));
         }
-        if rows.values().any(|set| f64::from(*set) == wanted) {
+        if rows.values().any(|set| f64::from(set.raw()) == wanted) {
             return Err(format!(
                 "{title}: its unit type would be one whose roles a script set on another unit, and they go by the \
                  unit type: give it a unit type of its own"

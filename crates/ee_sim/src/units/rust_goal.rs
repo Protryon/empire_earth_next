@@ -214,10 +214,9 @@ impl GoalPhase {
                             #[cfg(not(test))]
                             let handle = {
                                 use crate::units::uck_dispatch::game::{create_from_slot, create_unit};
-                                const TYPE_RES_EAGLE: u16 = ee_data::known::unit::RES_EAGLE as u16;
                                 create_from_slot(
                                     owner,
-                                    crate::ids::ClassId::new(TYPE_RES_EAGLE),
+                                    crate::ids::known::unit::RES_EAGLE,
                                     tree.tile,
                                     0,
                                     sim_world,
@@ -685,20 +684,16 @@ fn inner_sphere(world: &crate::World, u: &crate::world::UnitView) -> f32 {
     u.class_in(world).map_or(0.0, |c| c.unit_class().fields.inner_collision_sphere)
 }
 
-const UNIT_TYPE_MECH_ZEUS_PROTOTYPE: u64 = ee_data::known::unit::X_MECH_ZEUS_PROTOTYPE as u64;
-const UNIT_TYPE_FARM: u64 = ee_data::known::unit::B_FARM as u64;
-const UNIT_TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
-const UNIT_TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 
 /// `EEUnitClass::IsDropSite()`
 pub(crate) fn class_drop_site(c: &crate::world::view::ClassView) -> bool {
     let t = c.unit_type();
     let resource = c.unit_class().fields.resource_type;
-    t == UNIT_TYPE_MECH_ZEUS_PROTOTYPE
+    t == known::unit::X_MECH_ZEUS_PROTOTYPE
         || c.land_building()
-            && t != UNIT_TYPE_FARM
-            && t != UNIT_TYPE_DOCK
-            && t != UNIT_TYPE_NAVY_YARD
+            && t != known::unit::B_FARM
+            && t != known::unit::B_DOCK
+            && t != known::unit::B_NAVY_YARD
             && (ResourceType::ANY..=ResourceType::IRON).contains(&resource)
 }
 
@@ -733,7 +728,7 @@ pub(super) fn building_technology_in(
     class: &crate::world::UnitClass,
 ) -> Option<TechnologyId> {
     let player = world.player_by_handle(player);
-    world.unit_classes().at(class.fields.unit_type as usize).and_then(|t| world.technology_of(player, t))
+    world.unit_classes().at(class.fields.unit_type.index()).and_then(|t| world.technology_of(player, t))
 }
 pub(super) fn building_node_in(
     world: &crate::World,
@@ -754,7 +749,7 @@ pub(super) fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, ba
     f.unit_class = class.map(|c| c.handle());
     f.player = player.map(|p| p.key());
     if let Some(c) = class {
-        f.unit_type = c.unit_type() as i32;
+        f.unit_type = c.unit_type().raw() as i32;
         f.set_roles = c.unit_class().fields.set_roles;
         f.tile_size = c.tile_size() as i32;
         f.category = c.category();
@@ -1328,7 +1323,7 @@ impl ExploreHost for OpHost<'_> {
                             && p.units_in(world).any(|member| {
                                 member
                                     .class_in(world)
-                                    .is_some_and(|c| c.unit_type() as i32 == known::unit::W_LIGHTHOUSE_AT_ALEXANDRIA)
+                                    .is_some_and(|c| c.unit_type() == known::unit::W_LIGHTHOUSE_AT_ALEXANDRIA)
                             })
                     })
                 });
@@ -1422,7 +1417,7 @@ impl goal_obj::GoalMutation for StartNavalSearch {
         let Self { unit, goal } = self;
         let Some(resource) = super::gather::resource_of_in(world, goal) else { return Break(NavalAction::Idle) };
         let target = crate::world::UnitView::from_world_handle(world, resource).expect("a unit handle");
-        let kind = target.class_in(world).map_or(0, |class| class.unit_type() as i32);
+        let kind = target.class_in(world).map_or(0, |class| class.unit_type().raw() as i32);
         let worker = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
         let computer = worker.player_in(world).is_some_and(|p| p.has_computer_player());
         if let Some(action) = NavalAction::immediate(resource, kind, computer, || {
@@ -1458,7 +1453,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
                     category: class.as_ref().map(|c| c.category()),
                     hit_points: r.as_ref().map_or(0, |v| v.hit_points() as i32),
                     resource_type: r.as_ref().map_or(ResourceType::NONE, |v| v.resource_type()),
-                    unit_type: class.map_or(0, |c| c.unit_type() as i32),
+                    unit_type: class.map_or(0, |c| c.unit_type().raw() as i32),
                 }
             },
             sim_world,
@@ -1745,7 +1740,7 @@ pub(super) fn load_class_in(world: &crate::World, u: &crate::world::UnitView) ->
         transport_capacity: f.transport_capacity as i32,
         weight: f.weight as i32,
         garrison_technology: f.garrison_technology,
-        unit_type: c.unit_type() as i64,
+        unit_type: c.unit_type().raw() as i64,
         can_garrison: f.can_garrison,
         tile_size: c.tile_size() as i32,
         load_range: f.load_range,
@@ -2319,7 +2314,7 @@ pub(super) fn resource_in_reach(
     let farm = crate::world::UnitView::from_world_handle(world, resource)
         .expect("a unit handle")
         .class_in(world)
-        .is_some_and(|c| c.unit_type() == UNIT_TYPE_FARM);
+        .is_some_and(|c| c.unit_type() == known::unit::B_FARM);
     if !farm {
         return super::uu_direct::within_reach_in(world, Some(worker.key()), Some(resource), None);
     }

@@ -7,6 +7,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_data::known;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use crate::units::uc_body::*;
@@ -18,9 +19,6 @@ use ee_base::math::um::{floor_unsigned, lrintf};
 /// `gFortressUnloadCost` (0x4c8fa4, a word never written: units round 22, was EEUnitClass.cpp's): the faith a
 /// teleporter spends per full unload
 pub const FORTRESS_UNLOAD_COST: u16 = 100;
-const UNIT_TYPE_SIEGE04_TOWER: i64 = ee_data::known::unit::SIEGE04_TOWER as i64;
-const UNIT_TYPE_SIEGE06_HEAVY_TOWER: i64 = ee_data::known::unit::SIEGE06_HEAVY_TOWER as i64;
-const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
 
 pub(super) enum Boarding {
     Adjacent,
@@ -58,8 +56,8 @@ impl UnloadPlan {
         let Some(class) = class else { return Self::Unsupported };
         let fields = &class.unit_class().fields;
         let kinds = class_kinds_of(fields.category);
-        let kind = i64::from(fields.unit_type);
-        if kinds.is(ClassKinds::FORTRESS) && kind == UNIT_TYPE_TELEPORTER {
+        let kind = fields.unit_type.raw().into();
+        if kinds.is(ClassKinds::FORTRESS) && kind == known::unit::B_TELEPORTER {
             let motion = unit.complex_fields();
             return if motion.power < i32::from(FORTRESS_UNLOAD_COST) {
                 Self::InsufficientPower
@@ -70,7 +68,7 @@ impl UnloadPlan {
         if !kinds.is(ClassKinds::TRANSPORT | ClassKinds::FORTRESS) {
             return Self::Unsupported;
         }
-        Self::Transport { tower: matches!(kind, UNIT_TYPE_SIEGE04_TOWER | UNIT_TYPE_SIEGE06_HEAVY_TOWER) }
+        Self::Transport { tower: matches!(kind, known::unit::SIEGE04_TOWER | known::unit::SIEGE06_HEAVY_TOWER) }
     }
 
     pub(super) fn run(

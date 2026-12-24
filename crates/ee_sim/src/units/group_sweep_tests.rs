@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 
 fn unit(id: u32, unit_type: u64, tile: (i64, i64)) -> OwnUnit {
@@ -55,7 +56,7 @@ fn an_empty_player_runs_three_selections_from_the_centre() {
 #[test]
 fn the_first_unit_on_the_map_gives_the_first_point() {
     let p = PlayerFacts {
-        own: vec![unit(0x101, 7, (2, 3)), unit(0x102, UNIT_TYPE_PATH_POINT, (5, 5))],
+        own: vec![unit(0x101, 7, (2, 3)), unit(0x102, known::unit::PATHPOINT, (5, 5))],
         next_first: Some(0x201),
         ..PlayerFacts::default()
     };
@@ -104,10 +105,10 @@ fn the_first_unit_on_the_map_gives_the_first_point() {
 
 #[test]
 fn rally_goals_run_from_the_buildings_found() {
-    let mut farm = unit(0x103, UNIT_TYPE_FARM, (1, 1));
+    let mut farm = unit(0x103, known::unit::B_FARM, (1, 1));
     farm.class.as_mut().unwrap().land_building = true;
     farm.damaged = true;
-    let p = PlayerFacts { own: vec![unit(0x101, UNIT_TYPE_AIRPORT, (1, 1)), farm], ..PlayerFacts::default() };
+    let p = PlayerFacts { own: vec![unit(0x101, known::unit::B_AIRPORT, (1, 1)), farm], ..PlayerFacts::default() };
     let w = WorldFacts { resource: None, map_size: 8 };
     let cases = collect(&p, &w, |_, _| true);
     let rally: Vec<(i32, i32, bool)> = cases
@@ -188,7 +189,7 @@ fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
         let d = &mut store.data_mut(data).unwrap().fields;
         d.id = TechnologyId::new(0);
         d.kind = 7;
-        d.unit_class = UNIT_TYPE_GRANARY as i32;
+        d.unit_class = known::unit::B_GRANARY;
         store.tree_fields_mut(tree).epochs_mut().push(epoch);
         store.lists_mut(epoch).unwrap().nodes.insert(TechnologyId::new(0), epoch);
         let player = world.player_by_handle_mut(f.player_key).unwrap();

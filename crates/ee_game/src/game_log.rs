@@ -405,14 +405,13 @@ struct Fields {
 
 impl Fields {
     fn observe(&mut self, kind: u64, handle: u64, built: bool) {
-        use ee_sim::unit_ids::EEUnitTypeID::*;
-        if kind == kUnitTypeFarm as u64 || kind == kUnitTypeRoboticFarm as u64 {
+                if kind == known::unit::B_FARM || kind == known::unit::B_ROBOTIC_FARM {
             if built {
                 self.farms.push(handle);
             } else {
                 self.unfinished += 1;
             }
-        } else if built && (kind == kUnitTypeGranary as u64 || kind == kUnitTypeGranaryImproved as u64) {
+        } else if built && (kind == known::unit::B_GRANARY || kind == known::unit::B_GRANARY_IMPROVED) {
             self.granaries += 1;
         }
     }
@@ -456,7 +455,7 @@ fn sample(
                 }
                 if kind.counted() {
                     if let Some(class) = u.class() {
-                        *classes.entry((class.technology(), class.unit_type() as u32)).or_default() += 1;
+                        *classes.entry((class.technology(), class.unit_type().raw() as u32)).or_default() += 1;
                     }
                     if !kind.citizen() && !kind.building() {
                         if let Some(stats) = u.stats() {
@@ -642,13 +641,12 @@ mod tests {
 
     #[test]
     fn field_counts_separate_empty_farms_from_foundations_and_other_food() {
-        use ee_sim::unit_ids::EEUnitTypeID::*;
-        let mut fields = Fields::default();
-        fields.observe(kUnitTypeGranary as u64, 1, true);
-        fields.observe(kUnitTypeGranaryImproved as u64, 2, false);
-        fields.observe(kUnitTypeFarm as u64, 3, true);
-        fields.observe(kUnitTypeFarm as u64, 4, false);
-        fields.observe(kUnitTypeRoboticFarm as u64, 5, true);
+                let mut fields = Fields::default();
+        fields.observe(known::unit::B_GRANARY, 1, true);
+        fields.observe(known::unit::B_GRANARY_IMPROVED, 2, false);
+        fields.observe(known::unit::B_FARM, 3, true);
+        fields.observe(known::unit::B_FARM, 4, false);
+        fields.observe(known::unit::B_ROBOTIC_FARM, 5, true);
         fields.food_targets.extend([3, 3, 4, 8]);
         assert_eq!((fields.granaries, fields.farms.len(), fields.unfinished, fields.staffed()), (1, 2, 1, 1));
     }

@@ -4,6 +4,7 @@
 
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
+use ee_data::known;
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::TerrainType;
 use crate::ids::{MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
@@ -20,8 +21,6 @@ use ee_base::math::um::{floor, floor_unsigned, lrintf, um_arctan2, um_cos, um_si
 const CONTINENT_WATER: u8 = 2;
 const CONTINENT_SPACE: u8 = 4;
 const GOAL_ATTACK_UNIT: i32 = 2;
-const TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
-const TYPE_DOCK: u32 = ee_data::known::unit::B_DOCK as u32;
 const FAMILY_FISH: u32 = 0x12;
 const TWO_PI: f32 = 6.283_185_5;
 const HALF_PI: f32 = 1.570_796_4;
@@ -494,7 +493,7 @@ pub(super) fn dock_ship_placement<H: DockTerrain>(
                         && oc.domains().has(domain)
                         && !oc.is_decoration()
                         && oc.family() != FAMILY_FISH)
-                        || (Some(u) != complex && (oc.unit_type() == TYPE_NAVY_YARD || oc.unit_type() == TYPE_DOCK));
+                        || (Some(u) != complex && (oc.unit_type() == known::unit::B_NAVY_YARD || oc.unit_type() == known::unit::B_DOCK));
                 }
                 found = !blocked;
                 if found {

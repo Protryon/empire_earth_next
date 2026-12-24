@@ -6,6 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_data::known;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::uc_body::*;
@@ -14,10 +15,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 #[cfg(test)]
 use ee_base::math::um::floor;
-#[cfg(test)]
-pub(super) const UNIT_TYPE_RADIO_MAN: u32 = ee_data::known::unit::INF10_RADIO_MAN as u32;
 
-const UNIT_TYPE_PARATROOPER_PLANE: u32 = ee_data::known::unit::A_PARATROOPER_PLANE as u32;
 #[cfg(test)]
 const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 /// `3.1415927f` (the paratroop plane's yaw)
@@ -149,7 +147,7 @@ pub fn land_created<H: UcHost + ?Sized>(
     #[cfg(test)]
     {
         h.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
-        if h.unit_type_id(unit, sim_world) == UNIT_TYPE_RADIO_MAN {
+        if h.unit_type_id(unit, sim_world) == known::unit::INF10_RADIO_MAN {
             h.edit_unit(unit, UnitEdit::PowerFromClass, sim_world);
         }
     }
@@ -172,7 +170,7 @@ pub fn call_paratroop_plane<H: ParatroopHost + ?Sized>(
     [x, y]: [i32; 2],
     sim_world: &mut crate::World,
 ) {
-    let (plane_class, plane_profile) = h.class_by_type(UNIT_TYPE_PARATROOPER_PLANE, sim_world);
+    let (plane_class, plane_profile) = h.class_by_type(known::unit::A_PARATROOPER_PLANE, sim_world);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = x as f32;
     t.m[1][3] = y as f32;

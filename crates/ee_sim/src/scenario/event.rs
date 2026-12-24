@@ -145,7 +145,7 @@ impl EventUnit {
             complex,
             next: unit.next_id().and_then(|id| w.units().key_of(id)),
             view: EeTechUnitView {
-                unit_type: class.map_or(0, |c| c.unit_type() as i32),
+                unit_type: class.map_or(0, |c| c.unit_type().raw() as i32),
                 hit_points: unit.hit_points() as i32,
                 flight_time: body.as_ref().map_or(0, |cx| cx.complex_fields().flight_time),
                 complex: complex.is_some(),
@@ -1027,7 +1027,7 @@ impl EventEdits for crate::World {
     ) -> (EeUnitsUnitClassFields, Option<StatsHandle>) {
         let fields = self.unit_classes().by_handle(class).map(|c| c.fields).unwrap_or_default();
         let slot =
-            self.player_by_handle(player).and_then(|p| p.objects.upgrades.get(fields.unit_type as usize)).copied();
+            self.player_by_handle(player).and_then(|p| p.objects.upgrades.get(fields.unit_type.index())).copied();
         (fields, slot.flatten())
     }
     fn change_max_hp(&mut self, upgrade: Option<StatsHandle>, base: i32, values: &EeTechEffectValues) -> (u32, i32) {

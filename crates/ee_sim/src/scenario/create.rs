@@ -204,13 +204,11 @@ fn valid_source(map: &crate::world::Map, source: super::placement::PlacementSour
 #[cfg(not(test))]
 fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: &EeScenarioObjectFields) -> bool {
     const RESOURCE_FAMILY: u32 = 1;
-    const STONE_MINE: u32 = ee_data::known::unit::RES_STONE_MINE as u32;
-    const GOLD_MINE: u32 = ee_data::known::unit::RES_GOLD_MINE as u32;
     let c = &class.fields;
     let kind = match c.unit_type {
-        STONE_MINE => ResourceType::STONE,
-        GOLD_MINE => ResourceType::GOLD,
-        id if id == crate::unit_ids::EEUnitTypeID::kUnitTypeResForageBush as u32 => ResourceType::FOOD,
+        known::unit::RES_STONE_MINE => ResourceType::STONE,
+        known::unit::RES_GOLD_MINE => ResourceType::GOLD,
+        id if id == known::unit::RES_FORAGE_BUSH => ResourceType::FOOD,
         _ => return false,
     };
     if f.owner != 0
@@ -228,7 +226,7 @@ fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: 
         return false;
     }
     if f.has_attribute_check != 0
-        && !(c.unit_type == STONE_MINE
+        && !(c.unit_type == known::unit::RES_STONE_MINE
             && UnitAttribute::from_number(f.attribute) == Some(UnitAttribute::Resource(ResourceType::STONE))
             && exact_amount(f))
     {
@@ -458,24 +456,22 @@ fn installed_building(
         EEUnitFamily::{kUnitFamilyBuilding, kUnitFamilyTowers},
         EEUnitTypeID::*,
     };
-    const TEMPLE_OF_ZEUS: u32 = ee_data::known::unit::W_TEMPLE_OF_ZEUS as u32;
-    const IWO_JIMA_HILLTOP: u32 = ee_data::known::unit::IWO_JIMA_HILLTOP as u32;
     let c = &class.fields;
     if !crate::astar::cm_unit::supports_blocking_buildings(world) {
         return false;
     }
-    let tower = c.unit_type == kUnitTypeGuardTowerBronze as u32;
-    let wonder = c.unit_type == TEMPLE_OF_ZEUS;
-    let hill = c.unit_type == IWO_JIMA_HILLTOP;
+    let tower = c.unit_type == known::unit::B_GUARD_TOWER_BRONZE;
+    let wonder = c.unit_type == known::unit::W_TEMPLE_OF_ZEUS;
+    let hill = c.unit_type == known::unit::IWO_JIMA_HILLTOP;
     let ordinary = [
-        kUnitTypeBarracks,
-        kUnitTypeTownCenter,
-        kUnitTypeDock,
-        kUnitTypeArcheryRange,
-        kUnitTypeHospital,
-        kUnitTypeSiegeFactory,
-        kUnitTypeStable,
-        kUnitTypeCyberFactory,
+        known::unit::B_BARRACKS,
+        known::unit::B_TOWN_CENTER,
+        known::unit::B_DOCK,
+        known::unit::B_ARCHERY_RANGE,
+        known::unit::B_HOSPITAL,
+        known::unit::B_SIEGE_FACTORY,
+        known::unit::B_STABLE,
+        known::unit::B_CYBER_FACTORY,
     ]
     .iter()
     .any(|kind| *kind as u32 == c.unit_type);
@@ -609,13 +605,13 @@ pub(super) fn installed_patrol(world: &crate::World, seat: crate::ids::PlayerId,
 /// class, player and ID capacity before dispatching its first point.
 #[cfg(not(test))]
 pub(crate) fn installed_path_points(world: &crate::World, seat: crate::ids::PlayerId, count: u32) -> bool {
-    use crate::unit_ids::{EEUnitCategory::kUnitCategoryAmbient, EEUnitTypeID::kUnitTypePathPoint};
+     use ee_data::known::unit::;
     if !crate::units::rec::standalone_orders(world) {
         return false;
     }
     let Some(owner) = world.player(seat) else { return false };
-    let Some(class) = world.unit_classes().at(kUnitTypePathPoint as usize) else { return false };
-    class.fields.unit_type == kUnitTypePathPoint as u32
+    let Some(class) = world.unit_classes().at(known::unit::PATHPOINT) else { return false };
+    class.fields.unit_type == known::unit::PATHPOINT
         && class.fields.category == kUnitCategoryAmbient
         && class.fields.tile_size == 1
         && installed_class(world, owner, class)

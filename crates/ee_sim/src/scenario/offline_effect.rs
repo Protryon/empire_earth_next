@@ -192,7 +192,7 @@ fn installed_classes(
                 player
                     .objects
                     .upgrades
-                    .get(class.fields.unit_type as usize)
+                    .get(class.fields.unit_type.index())
                     .is_some_and(|&h| world.upgrade(h).is_some())
             } else {
                 installed_upgrade(world, player, ty as u32, e.attribute)

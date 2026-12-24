@@ -181,7 +181,7 @@ impl BuildIdentity {
             _ => None,
         };
         let class_type =
-            crate::world::ClassView::from_world_handle(world, state.class).map_or(0, |c| c.unit_type() as i32);
+            crate::world::ClassView::from_world_handle(world, state.class).map_or(0, |c| c.unit_type().raw() as i32);
         let node = state.node.map_or(0, |id| super::tech_cases::node_info(world, id).0.raw());
         Self { state, player, target, class_type, node }
     }
@@ -757,7 +757,7 @@ impl Construction for crate::World {
             return refund.destination(self);
         };
         let pricing =
-            crate::tech::pricing::PreparedCost::in_world(self, refund.node, ee_data::known::unit::CITIZEN as _);
+            crate::tech::pricing::PreparedCost::in_world(self, refund.node, known::unit::CITIZEN);
         let computer =
             self.player_by_handle(player).and_then(|p| p.computer.as_deref()).map(|cp| cp.fields.cost_scale());
         BuildAction::Price(RefundPrice { refund, resource, pricing, computer })
@@ -862,7 +862,7 @@ impl Construction for crate::World {
             super::player_kind::can_produce_in(
                 self,
                 player,
-                (technology, ee_data::known::unit::CITIZEN as _, 1),
+                (technology, known::unit::CITIZEN, 1),
                 true,
                 3,
                 None,

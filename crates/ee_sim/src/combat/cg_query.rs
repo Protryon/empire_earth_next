@@ -11,6 +11,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 #[cfg(test)]
+use ee_data::known;
 use crate::combat::damage::EeCombatDamageCall;
 #[cfg(test)]
 use crate::game_ids::EEDamageForm;
@@ -261,8 +262,6 @@ fn distance_squared(world: &crate::World, pair: [Option<UnitHandle>; 2]) -> f32 
 /// "CBRW", "CBRT"
 const CBRW: u32 = u32::from_le_bytes(*b"CBRW");
 const CBRT: u32 = u32::from_le_bytes(*b"CBRT");
-/// `kUnitTypeRoboticFarm` (ee/EEUnitClassIDs.h)
-const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 
 /// The reach record and the result (`EECombatCapture`'s payload).
 fn reach_words(i: &crate::combat::EeCombatReachIn, out: i32) -> [u32; 7] {
@@ -300,7 +299,7 @@ fn reach_in(
     } else {
         input.distance_squared = distance_squared(world, pair);
         input.flag_a = i32::from(target.is_wall);
-        input.flag_b = i32::from(target.unit_type == UNIT_TYPE_ROBOTIC_FARM);
+        input.flag_b = i32::from(target.unit_type == known::unit::B_ROBOTIC_FARM);
         (CBRW, crate::combat::work_reach(&input))
     };
     Measurement { accepted: result != 0, tag, words: reach_words(&input, result) }

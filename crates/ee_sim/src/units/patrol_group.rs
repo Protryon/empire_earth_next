@@ -4,6 +4,7 @@
 //!
 //! Points are the units' handles. Between `Load` and `RepairPointers` a route has only the saved ids of its points.
 
+use ee_data::known;
 use super::goal_obj::GoalMutation;
 use super::player::PlayerMutation;
 use crate::arena::Arena;
@@ -506,9 +507,6 @@ fn remove_point(world: &mut crate::World, group: PatrolGroupId, unit: UnitHandle
     true
 }
 
-/// `kUnitTypePathPoint`
-#[cfg(not(test))]
-const UNIT_TYPE_PATH_POINT: u16 = ee_data::known::unit::PATHPOINT as u16;
 
 fn tile_of(world: &crate::World, handle: UnitHandle) -> (i64, i64) {
     world.units().get_by_handle(handle).map_or((0, 0), |u| (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y)))
@@ -674,7 +672,7 @@ impl<'a> Ffi<'a> {
         let owner = self.owner;
         crate::units::uck_dispatch::game::create_from_slot(
             owner,
-            crate::ids::ClassId::new(UNIT_TYPE_PATH_POINT),
+            crate::ids::known::unit::PATHPOINT,
             tile,
             player as i32,
             sim_world,

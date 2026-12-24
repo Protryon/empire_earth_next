@@ -118,8 +118,8 @@ impl ClassField {
     fn get(self, cls: &crate::world::UnitClass) -> i64 {
         match self {
             Self::Inactive => i64::from(cls.fields.is_inactive),
-            Self::UnitType => i64::from(cls.fields.unit_type as i32),
-            Self::UnsignedType => i64::from(cls.fields.unit_type),
+            Self::UnitType => i64::from(cls.fields.unit_type.raw() as i32),
+            Self::UnsignedType => cls.fields.unit_type.raw().into(),
             Self::Category => cls.fields.category as i64,
             Self::Circles => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::Airplane)),
             Self::UnloadsAnywhere => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::UnloadsAnywhere)),

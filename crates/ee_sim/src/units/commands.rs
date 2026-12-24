@@ -169,7 +169,7 @@ impl super::player::PlayerQuery for Caster {
             if !live.complex.is_commandable || live.unit.hit_points <= 0 || !class.fields.has_special_attack {
                 return None;
             }
-            i64::from(class.fields.unit_type)
+            class.fields.unit_type.raw().into()
         } else {
             let record = world.unit_record(self.unit);
             let hp =
@@ -178,7 +178,7 @@ impl super::player::PlayerQuery for Caster {
                 return None;
             }
             record.map_or_else(
-                || saved.and_then(|u| world.class(u.unit.unit_class?)).map_or(-1, |c| i64::from(c.fields.unit_type)),
+                || saved.and_then(|u| world.class(u.unit.unit_class?)).map_or(-1, |c| c.fields.unit_type.raw().into()),
                 |u| u.unit_type,
             )
         };
@@ -493,7 +493,7 @@ pub fn cast_calamity(
                 if let Some(goal) = cast_goal(host, unit, target, x, y, technology, sim_world) {
                     host.unit_set_goal(unit, goal, sim_world);
                 }
-                let action = if unit_type(host, unit, sim_world) == i64::from(known::unit::B_CAPITOL)
+                let action = if unit_type(host, unit, sim_world) == known::unit::B_CAPITOL
                     || technology.raw() == known::tech::CONQUISTADORS_SPELL
                 {
                     EEUnitActionID::kActionCalamityPreCast

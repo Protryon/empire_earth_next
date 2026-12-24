@@ -1,5 +1,6 @@
 //! A cast reads the map, participants, nearby units and continents from one
 //! world. Region searches and placement checks share that same borrow.
+use ee_data::known;
 use super::calamity_cast::EeCalamityOp as Op;
 use super::calamity_cast::*;
 use super::calamity_class::{self as cc, ClassKey, ClassSnapshot};
@@ -38,7 +39,7 @@ fn target_facts(w: &World, caster: Option<&Unit>, target: &Unit, set: u32) -> Ta
         foundation: cx.is_some_and(|cx| cx.is_foundation),
         built: cx.is_some_and(|cx| cx.is_built),
         disabled: cx.is_some_and(|cx| cx.is_disabled),
-        volcano: ty == ee_data::known::unit::VOLCANO as u32,
+        volcano: ty == known::unit::VOLCANO,
     }
 }
 
@@ -109,7 +110,7 @@ impl<'a> Cast<'a> {
             player_index,
             player_id: owner.map_or(0, |p| p.raw_id() as usize),
             sees_all: owner.is_some_and(|p| p.rts.sees_all),
-            radio_man: unit.is_some_and(|u| unit_type(w, u) as i32 == ee_data::known::unit::INF10_RADIO_MAN),
+            radio_man: unit.is_some_and(|u| unit_type(w, u) as i32 == known::unit::INF10_RADIO_MAN),
             hit_points: unit.map_or(0, |u| u.unit.hit_points),
             power: unit
                 .and_then(|u| u.unit.complex_unit)
@@ -204,7 +205,7 @@ impl CastQueries for Cast<'_> {
             Op::NearStorm => {
                 out.ok = rec::unit_in(self.world, self.near[c.index as usize]).is_some_and(|u| {
                     u.unit.hit_points > 0
-                        && [ee_data::known::unit::HURRICANE, ee_data::known::unit::ANTI_MATTER_STORM]
+                        && [known::unit::HURRICANE, known::unit::ANTI_MATTER_STORM]
                             .contains(&(unit_type(self.world, u) as i32))
                 });
             }

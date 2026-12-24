@@ -2,6 +2,7 @@
 //! gates an energy wall spans, the farm under a farm's crops, the goal a confirmation shows, a unit's damage. Every read
 //! borrows the world that issued the operation, also while a game loads; none keeps a borrow.
 
+use ee_data::known;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle, UnitId};
@@ -21,9 +22,6 @@ use crate::gfx::effect_reads::{terrain, EffectScope, Gobj, GraphicEffectId, TagK
 use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::EeGfxDamagedTick;
 
-/// `kUnitTypeWallSpace`, `kUnitTypeGateSpace`.
-const TYPE_WALL_SPACE: u32 = ee_data::known::unit::B_WALL_SPACE as u32;
-const TYPE_GATE_SPACE: u32 = ee_data::known::unit::B_GATE_SPACE as u32;
 
 // ---- the clock
 
@@ -171,7 +169,7 @@ pub(crate) fn wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, world: &ee_sim::W
         }
         let Some(class) = other.unit.unit_class.and_then(|id| world.class(id)) else { continue };
         let kind = class.fields.unit_type;
-        if kind == TYPE_WALL_SPACE || (kind == TYPE_GATE_SPACE && is_gate_side_part(world, other)) {
+        if kind == known::unit::B_WALL_SPACE || (kind == known::unit::B_GATE_SPACE && is_gate_side_part(world, other)) {
             height = Some(other.physical_model.location.z());
         }
     }

@@ -114,7 +114,7 @@ pub struct EeGfxRenderUnit<'a> {
     pub area_effect_strength: u32,
     /// `mInfo->mDomains & kMovementAir`
     pub air: bool,
-    /// `unit_class_index == kUnitTypeWaypoint`
+    /// `unit_class_index == known::unit::WAYPOINT`
     pub waypoint: bool,
     pub fogged: bool,
     pub tinted: bool,

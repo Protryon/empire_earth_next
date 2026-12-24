@@ -26,7 +26,7 @@ fn mobile_filter_respects_reload_shadowing_and_preserves_duplicate_airports() {
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32;
+    class.fields.unit_type = known::unit::B_AIRPORT;
     world.unit_classes_mut().insert(class_id, class);
     let mut add = |hp| {
         let mut u = Box::new(crate::world::Unit::new(true));
@@ -313,7 +313,7 @@ fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
             7,
             8,
             1,
-            known::unit::B_CAPITOL as u32,
+            known::unit::B_CAPITOL,
             CAPITOLS,
             7,
             2,

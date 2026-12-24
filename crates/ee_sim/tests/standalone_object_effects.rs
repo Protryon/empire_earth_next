@@ -584,10 +584,10 @@ fn install_square_map(world: &mut World, size: usize) {
 fn install_path_point(world: &mut World, slot: PlayerId) {
     use ee_sim::{
         ids::ClassId,
-        unit_ids::{EEUnitCategory, EEUnitTypeID},
+        unit_ids::{EEUnitCategory},
         world::{UnitClass, UnitClassUpgrade},
     };
-    let id = ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16);
+    let id = known::unit::PATHPOINT;
     let mut point = UnitClass::new();
     point.fields.unit_type = id.index() as u32;
     point.fields.category = EEUnitCategory::kUnitCategoryAmbient;

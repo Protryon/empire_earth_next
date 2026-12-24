@@ -1,6 +1,7 @@
 //! Reachability, retaliation and shot timing over typed combat queries and actions.
 //! World borrows finish before callbacks that may change the current target or class.
 
+use ee_data::known;
 use super::damage::{HitKind, HitResult};
 use crate::app::minimap::OFF_MAP;
 use crate::astar::pm_entry::EePathWindow;
@@ -61,11 +62,6 @@ pub enum Obstruction {
     Terrain([i32; 2]),
 }
 
-// the original's constants
-const W_TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
-const W_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
-const W_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
-const W_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
 const W_IGNORE_TIME: u32 = 30000;
 const W_PATH_LIMIT: i32 = 0x23;
 
@@ -576,7 +572,7 @@ impl Approach {
         sim_world: &mut crate::World,
     ) -> Self {
         let AttackTiles { from, mut to, size, mut range } = AttackTiles::recorded(h, unit, target, sim_world);
-        if h.unit_type(unit) == W_TYPE_ROMAN_LEGIONNAIRE && h.special_attack(sim_world, unit) {
+        if h.unit_type(unit) == known::unit::X04_ROMAN_LEGIONNAIRE && h.special_attack(sim_world, unit) {
             range = h.heal_range(sim_world, unit);
         }
         let range = Self::squared_range(range);
@@ -797,7 +793,7 @@ pub(crate) use super::retaliation::attacked;
 // ---- the shot
 
 fn capital(unit_type: u32) -> bool {
-    unit_type == W_TYPE_SP15_CAPITAL_SHIP || unit_type == W_TYPE_CAPITAL_SHIP_YAMATO
+    unit_type == known::unit::SP15_CAPITAL_SHIP || unit_type == known::unit::X_CAPITAL_SHIP_YAMATO
 }
 
 /// Facts resolved after the drop-location callback. The firing class can
@@ -943,7 +939,7 @@ impl ShotTrigger {
         };
         let (tags, _) = weapon_tags(step.world, step.handle);
         if super::store::unit_of_in(step.world, step.handle)
-            .is_some_and(|r| r.unit_type == Some(W_TYPE_CP_MISSILE_BASE))
+            .is_some_and(|r| r.unit_type == Some(known::unit::CP_MISSILE_BASE))
         {
             return (frame, ShotStart::Stored { class });
         }
@@ -1104,7 +1100,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
                     && super::query_views::class_value(w, unit, true, |u, _| u.complex_fields().is_special_attack)
                         .unwrap_or_default();
                 let unit_type = record.unit_type.unwrap_or(u32::MAX);
-                let turret = class.projectile && unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) && {
+                let turret = class.projectile && unit_type != known::unit::X04_ROMAN_LEGIONNAIRE && !capital(unit_type) && {
                     let model = crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit));
                     model.graphics.turret_count(model.handle) != 0
                 };
@@ -1214,7 +1210,7 @@ fn fire_shot<H: ShotHost>(h: &mut H, unit: Option<UnitHandle>, tags: Option<u32>
                 h.apply_hit(unit, target, HitKind::Direct, sim_world);
             }
         }
-    } else if unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) {
+    } else if unit_type != known::unit::X04_ROMAN_LEGIONNAIRE && !capital(unit_type) {
         h.launch(unit, target, point, turret, sim_world);
     } else if special {
         if capital(unit_type) {

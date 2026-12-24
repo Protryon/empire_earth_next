@@ -2,6 +2,7 @@
 
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
+use ee_data::known;
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
@@ -836,8 +837,8 @@ fn a_farm_is_found_on_the_slot_tiles_and_granaries_beside_a_farm() {
     let mut m = Mock::with_tiles(16, 16);
     let me = m.add(8, 8, 70, 1, |_| {});
     // the granary class (size 1: nine rings)
-    m.add(15, 15, UU_TYPE_GRANARY, 3, |_| {});
-    let farm = m.add(6, 10, UU_TYPE_FARM, 1, |_| {});
+    m.add(15, 15, known::unit::B_GRANARY, 3, |_| {});
+    let farm = m.add(6, 10, known::unit::B_FARM, 1, |_| {});
     let farmer = UuView(m.unit(Some(me), sim_world));
     let plot = UuView(m.unit(Some(farm), sim_world));
     let reads = m.reads;
@@ -849,7 +850,7 @@ fn a_farm_is_found_on_the_slot_tiles_and_granaries_beside_a_farm() {
     assert_eq!(ring, 9);
     let mut out = Vec::new();
     assert!(!farm_drop_sites(&mut m, plot, &mut out));
-    let g = m.add(7, 11, UU_TYPE_GRANARY, 1, |_| {});
+    let g = m.add(7, 11, known::unit::B_GRANARY, 1, |_| {});
     assert!(farm_drop_sites(&mut m, plot, &mut out));
     assert_eq!(out, vec![g]);
     assert_eq!(m.reads, reads);
@@ -859,7 +860,7 @@ fn a_farm_is_found_on_the_slot_tiles_and_granaries_beside_a_farm() {
 fn a_farm_without_a_size_has_no_drop_sites() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(16, 16);
-    m.add(0, 0, UU_TYPE_GRANARY, 1, |_| {});
+    m.add(0, 0, known::unit::B_GRANARY, 1, |_| {});
     let flat = m.add(5, 5, 80, 1, |c| c.tile_size = 0);
     let flat = UuView(m.unit(Some(flat), sim_world));
     let mut out = Vec::new();
@@ -1263,7 +1264,7 @@ fn free_farm_resolves_tile_link_and_worker_count_in_one_arena() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(4);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = UU_TYPE_FARM;
+    class.fields.unit_type = known::unit::B_FARM;
     world.unit_classes_mut().insert(id, class);
     let mut farm = Box::new(crate::world::Unit::new(true));
     farm.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -1401,7 +1402,7 @@ fn gate_links_append_and_airport_facing_replaces_in_one_read_each() {
     assert_eq!(out, [[0, 0], [3, 3], [4, 3]]);
     assert_eq!(m.reads, 1);
 
-    let airport = m.add(6, 7, UU_TYPE_AIRPORT, 1, |_| {});
+    let airport = m.add(6, 7, known::unit::B_AIRPORT, 1, |_| {});
     footprint_tiles(&mut m, Some(airport), &mut out, sim_world);
     assert_eq!(out, [[6, 7], [6, 8], [6, 9], [6, 10]]);
     assert_eq!(m.reads, 2);

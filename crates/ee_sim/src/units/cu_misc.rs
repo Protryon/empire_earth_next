@@ -5,6 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_data::known;
 use super::cu_transition::{Pause, UnitTransition};
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
@@ -21,7 +22,6 @@ pub(super) fn water_or_space(terrain: TerrainType) -> bool {
     matches!(terrain, TerrainType::DEEP_WATER | TerrainType::SHALLOW_WATER | TerrainType::SPACE)
 }
 
-const UNIT_TYPE_MARKET_CP: i64 = ee_data::known::unit::B_MARKET_CP as i64;
 
 /// A refresh can change the selected view or the rest of the roster. Keep
 /// only the player's handle and the next slot across that callback.
@@ -1166,7 +1166,7 @@ impl FireRelease {
             || read(ClassField::IsWall) != 0
         {
             Self::Fire
-        } else if read(ClassField::UnsignedType) == UNIT_TYPE_MARKET_CP {
+        } else if read(ClassField::UnsignedType) == known::unit::B_MARKET_CP {
             Self::Cloak
         } else {
             Self::None

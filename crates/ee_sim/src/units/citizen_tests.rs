@@ -1,6 +1,7 @@
 //! citizen.rs' tests over a mock map: units as records on tiles, the unit utilities as simple rings, every effect
 //! logged.
 
+use ee_data::known;
 use super::*;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
@@ -171,7 +172,7 @@ fn wood_site_is_the_first_ring_tile_on_the_continent_that_takes_the_building() {
 fn resource_kinds() {
     let tree = EeUnitsCzUnit { resource_type: ResourceType::WOOD, family: 1, ..Default::default() };
     let animal = EeUnitsCzUnit { family: FAMILY_ANIMAL, ..Default::default() };
-    let farm = EeUnitsCzUnit { unit_type: UNIT_TYPE_FARM, resource_type: ResourceType::NONE, ..Default::default() };
+    let farm = EeUnitsCzUnit { unit_type: known::unit::B_FARM, resource_type: ResourceType::NONE, ..Default::default() };
     assert!(is_resource_of_kind(&tree, None, ResourceType::WOOD, false));
     assert!(!is_resource_of_kind(&tree, None, ResourceType::FOOD, false));
     assert!(is_resource_of_kind(&tree, None, ResourceType::ANY, false));
@@ -189,7 +190,7 @@ fn gather_point_is_the_nearest_free_ring_tile_else_the_corner() {
     let p = find_gather_point(&mut m, handle(1), 10, 10, 1, 1);
     assert_eq!(p, [10.5, 11.5, 1.0]);
     // a farm and a foundation do not hold a tile; a cliff is dropped
-    m.units.get_mut(&5).unwrap().unit_type = UNIT_TYPE_FARM;
+    m.units.get_mut(&5).unwrap().unit_type = known::unit::B_FARM;
     assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [11.5, 10.5, 1.1]);
     m.terrain.insert((11, 10), TerrainType::CLIFF);
     m.terrain.insert((10, 11), TerrainType::CLIFF);
@@ -338,7 +339,7 @@ fn farm_storage_rechecks_sites_after_the_utility_callback() {
         (u.category, u.goal_state, u.goal_kind) =
             (EEUnitCategory::kUnitCategoryLandCitizen, Some(GoalId::fixture(50)), GOAL_GATHER)
     });
-    m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
+    m.put(30, 2, 0, |u| u.unit_type = known::unit::B_FARM);
     m.put(31, 3, 0, |_| {});
     m.put(32, 4, 0, |_| {});
     m.goals.insert(Some(GoalId::fixture(50)), (0, 30, true));
@@ -372,7 +373,7 @@ fn storage_prefers_the_goal_then_the_nearest_drop_site() {
 fn storage_of_a_farm_is_its_drop_site_and_empties_a_load_it_does_not_take() {
     let mut m = Mock::default();
     m.put(1, 0, 0, |u| (u.category, u.resource_type) = (EEUnitCategory::kUnitCategoryLandCitizen, ResourceType::ANY));
-    m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
+    m.put(30, 2, 0, |u| u.unit_type = known::unit::B_FARM);
     m.put(31, 4, 0, |u| (u.drop_site, u.resource_type) = (1, ResourceType::IRON));
     m.goals.insert(Some(GoalId::fixture(50)), (0, 30, true));
     m.units.get_mut(&1).unwrap().goal_state = Some(GoalId::fixture(50));
@@ -390,7 +391,7 @@ fn later_sites_see_the_load_changed_by_an_unfinished_drop_site() {
         (u.category, u.resource_type, u.goal_state, u.goal_kind) =
             (EEUnitCategory::kUnitCategoryLandCitizen, ResourceType::WOOD, Some(GoalId::fixture(50)), GOAL_GATHER)
     });
-    m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
+    m.put(30, 2, 0, |u| u.unit_type = known::unit::B_FARM);
     m.put(31, 3, 0, |u| (u.resource_type, u.built) = (ResourceType::IRON, 0));
     m.put(32, 4, 0, |u| u.resource_type = ResourceType::IRON);
     m.goals.insert(Some(GoalId::fixture(50)), (0, 30, true));

@@ -3,6 +3,7 @@
 
 #![allow(clippy::excessive_precision)]
 
+use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::pixel::PixelFormatId::A4R4G4B4;
@@ -33,8 +34,6 @@ pub struct EeAppMiniMapItem {
 // the constants
 /// A class without a mini map colour.
 const MM_NO_COLOR: i32 = 0x44;
-const MM_TYPE_FORAGE_BUSH: u32 = ee_data::known::unit::RES_FORAGE_BUSH as u32;
-const MM_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 
 pub fn pack_a4r4g4b4(c: ee_base::math::types::GeColor) -> u16 {
     ee_data::pixel::pack_float(A4R4G4B4, c.red, c.green, c.blue, 1.0) as u16
@@ -43,7 +42,7 @@ pub fn pack_a4r4g4b4(c: ee_base::math::types::GeColor) -> u16 {
 /// A resource whose dot hides the units' dots after it: a forage bush, iron, gold or stone.
 fn hides_units(category: EEUnitCategory, unit_type: u32, resource: ResourceType) -> bool {
     category == EEUnitCategory::kUnitCategoryResource
-        && (unit_type == MM_TYPE_FORAGE_BUSH
+        && (unit_type == known::unit::RES_FORAGE_BUSH
             || resource == ResourceType::IRON
             || resource == ResourceType::GOLD
             || resource == ResourceType::STONE)
@@ -78,7 +77,7 @@ impl EeAppMiniMapItem {
         };
         let resource = match dot {
             Dot::Building(wall) => {
-                item.wall = wall.unwrap_or(class.unit_type == MM_TYPE_AIRPORT);
+                item.wall = wall.unwrap_or(class.unit_type == known::unit::B_AIRPORT);
                 if item.wall {
                     item.facing = complex?.complex.facing as i32;
                 }

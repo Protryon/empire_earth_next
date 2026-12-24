@@ -72,7 +72,7 @@ pub(super) fn installed_upgrade(world: &crate::World, player: &crate::world::Pla
         ClassAttribute::Range => base.links.projectile_class.is_none() || projectile.is_some(),
         ClassAttribute::LineOfSight => world.map().is_some(),
         ClassAttribute::AnimalAiActive => {
-            player.lists.is_some() && world.data.find_animal_id(base.fields.unit_type as i32).is_some()
+            player.lists.is_some() && world.data.find_animal_id(base.fields.unit_type.raw() as i32).is_some()
         }
         _ => true,
     }

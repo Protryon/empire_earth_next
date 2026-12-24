@@ -1,6 +1,7 @@
 //! Capture order confirmations while the issuing group and its goal queues
 //! still belong to the command. Reading a marker never invokes a goal action.
 
+use ee_data::known;
 use crate::ids::UnitId;
 use crate::unit_ids::EEUnitGoalKind as Kind;
 use crate::unit_ids::{AiKind, EEUnitCategory};
@@ -143,7 +144,7 @@ impl MarkerOrder {
             // Aircraft and space carriers and airports choose the newest nonempty queue.
             let scan = unit.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|c| {
                 matches!(c.fields.ai_kind, AiKind::AIRCRAFT_CARRIER | AiKind::SPACE_CARRIER)
-                    || c.fields.unit_type == ee_data::known::unit::B_AIRPORT as u32
+                    || c.fields.unit_type == known::unit::B_AIRPORT
             });
             if !scan {
                 selection.index = queue as u32;

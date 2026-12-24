@@ -6,11 +6,15 @@
 //! and `check` compares the list with the data when the game loads it.
 
 use crate::content::Index;
-use crate::ids::TechnologyId;
+use crate::ids::{ClassId, TechnologyId};
 
 /// A row's number that has no type of its own yet.
 const fn number(number: i32) -> i32 {
     number
+}
+
+const fn class_number(class: ClassId) -> i32 {
+    class.raw() as i32
 }
 
 macro_rules! known {
@@ -30,7 +34,7 @@ macro_rules! known {
 
 known! {
     /// The units, by their unit type.
-    unit: i32, number, number;
+    unit: ClassId, ClassId::new, class_number;
     PRIEST = 1, "priest";
     ARCH03_SIMPLE_BOWMAN = 10, "arch03_simple_bowman";
     ARCH06_CAVALRY_ARCHER = 11, "arch06_cavalry_archer";

@@ -1,5 +1,6 @@
 //! Portable active lists store only registered complex unit IDs. Preserve
 //! each list's insertion order. The update order is also the active set.
+use ee_data::known;
 use super::UnitArchive;
 use crate::{
     app::{active::StepList, active_ffi::active_list_in},
@@ -80,7 +81,7 @@ impl Activity {
                         .binding
                         .class
                         .as_ref()
-                        .is_none_or(|class| class.kind == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32)
+                        .is_none_or(|class| class.kind == known::unit::PATHPOINT)
                 {
                     return Err("invalid active unit");
                 }

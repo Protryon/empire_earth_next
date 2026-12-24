@@ -861,7 +861,7 @@ fn capitol_cloak_skips_dead_roster_members_and_emits_once_on_the_caster() {
     let handle = session.store.update(|world| {
         let id = ClassId::new(2);
         let mut class = UnitClass::new();
-        class.fields.unit_type = ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32;
+        class.fields.unit_type = known::unit::B_CAPITOL;
         world.unit_classes_mut().insert(id, class);
         let first = world.units_mut().get_mut(caster).unwrap();
         first.unit.unit_class = Some(id);
@@ -1441,13 +1441,13 @@ fn hurricane_launches_above_the_target_and_expires_even_if_spawn_fails() {
 }
 
 fn hurricane_fixture(publish: bool) -> (Session, ClassId) {
-    use ee_sim::unit_ids::EEUnitTypeID;
+    
     use ee_sim::world::UnitClassUpgrade;
 
     let session = Session::class_fixture(0, 0, true, HURRICANE, publish);
     let id = ClassId::new(session._header.spells[0].unit_class_index as u16);
     let seat = PlayerId::new(1).unwrap();
-    let unit_type = EEUnitTypeID::kUnitTypeHurricane as u32;
+    let unit_type = known::unit::HURRICANE;
     session.store.update(|world| {
         let mut class = UnitClass::new();
         class.fields.unit_type = unit_type;

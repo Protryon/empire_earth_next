@@ -165,7 +165,7 @@ impl Selection {
                     .and_then(|id| w.class(id))
                     .ok_or("missing selection class")?;
                 flags |= class.fields.kind_flags;
-                *counts.entry(i64::from(class.fields.unit_type as i32)).or_default() += 1;
+                *counts.entry(i64::from(class.fields.unit_type.raw() as i32)).or_default() += 1;
                 members.push(id);
             }
             if group.type_counts != counts || flags != group.kind_flags {
@@ -414,7 +414,7 @@ impl Selections {
                     }
                     let row = w.units().get(unit).unwrap();
                     let class = w.class(row.unit.unit_class.unwrap()).unwrap();
-                    *counts.entry(i64::from(class.fields.unit_type as i32)).or_default() += 1;
+                    *counts.entry(i64::from(class.fields.unit_type.raw() as i32)).or_default() += 1;
                     members.extend(row.key());
                 }
                 let group = w.groups_mut().get_mut(key).unwrap();

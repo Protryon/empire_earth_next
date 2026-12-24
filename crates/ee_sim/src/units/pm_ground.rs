@@ -15,6 +15,7 @@
     clippy::unnecessary_cast
 )]
 
+use ee_data::known;
 use crate::unit_ids::EEUnitCategory;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
@@ -980,7 +981,7 @@ pub(crate) fn spaceship_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world:
     let (mut target, mut air) = step1_target(c, u, false, false, sim_world);
     target.z = t.z();
     let class = c.h.class(u.obj, sim_world);
-    if (class.unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || class.unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO)
+    if (class.unit_type == known::unit::SP15_CAPITAL_SHIP || class.unit_type == known::unit::X_CAPITAL_SHIP_YAMATO)
         && rb!(sim_world, c, u, is_special_attack)
     {
         air = false;
@@ -1022,7 +1023,7 @@ fn collapse_pose(
 ) -> GeTransformation {
     let mut t = original;
     let mut l = position(&t);
-    if unit_type != UNIT_TYPE_AIRPORT {
+    if unit_type != known::unit::B_AIRPORT {
         let r = forward(&t);
         let yaw = um_arctan2(-r.x, r.y);
         let pitch = um_arccos(-r.z) - HALF_PI - step * 0.03;

@@ -68,7 +68,7 @@ impl Propagation {
                 let class = unit.unit.unit_class;
                 let capitol = class
                     .and_then(|id| world.class(id))
-                    .is_some_and(|c| c.fields.unit_type == crate::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32);
+                    .is_some_and(|c| c.fields.unit_type == known::unit::B_CAPITOL);
                 let Some(player) = player.filter(|_| capitol).and_then(|id| world.player(id)).map(|p| p.raw_id())
                 else {
                     world.emit_effect(visual);
@@ -95,7 +95,7 @@ impl Propagation {
                         .and_then(|id| crate::world::PlayerView::from_world(world, id))
                         .into_iter()
                         .flat_map(|p| p.units_in(world))
-                        .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == known::unit::B_CAPITOL as u64))
+                        .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == known::unit::B_CAPITOL))
                         .map(|u| u.key())
                         .collect::<Vec<_>>()
                 }

@@ -1,4 +1,5 @@
 //! The reads' bodies over a mock world (no game, data or window).
+use ee_data::known;
 use crate::combat::query_views::{Field, FixtureReads};
 use crate::combat::store::EeCombatStoredUnit;
 
@@ -339,7 +340,7 @@ fn some_shots_hit_only_their_target() {
     let mut w = shot_world();
     w.intersecting = vec![OTHER];
     w.region = Some(vec![OTHER]);
-    for ty in [TYPE_FLAMING_ARROW, TYPE_PILUM, TYPE_ICBM] {
+    for ty in [known::unit::FLAMING_ARROW, known::unit::PILUM, known::unit::CP_ICBM] {
         w.units.get_mut(&SHOT).unwrap().unit_type = ty;
         assert_eq!(impact_unit(&mut w, SHOT, sim_world), None);
     }
@@ -406,7 +407,7 @@ fn reach_by_contact_range_and_ballistics() {
     w.units.get_mut(&TARGET).unwrap().hit_distance = 20.25;
     assert!(in_reach(&mut w, SHOT, TARGET, sim_world));
     // a legionnaire's special attack: its heal range, and not melee
-    w.units.get_mut(&SHOT).unwrap().unit_type = TYPE_ROMAN_LEGIONNAIRE;
+    w.units.get_mut(&SHOT).unwrap().unit_type = known::unit::X04_ROMAN_LEGIONNAIRE;
     w.units.get_mut(&SHOT).unwrap().melee = true;
     w.special = true;
     w.heal_range = 0.0;

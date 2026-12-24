@@ -1561,7 +1561,7 @@ fn installed_placement_uses_the_worker_footprint_and_remembered_threats() {
 #[test]
 fn the_first_search_for_a_dock_collects_the_shore_tiles() {
     use ee_sim::cp::placement::EeCpPlacementObj;
-    let dock = ee_data::known::unit::B_DOCK;
+    let dock = known::unit::B_DOCK;
     let house = r#"ai.place(33, "classic")"#.to_owned();
     for (script, collected) in [(house, false), (format!(r#"ai.place({dock}, "classic")"#), true)] {
         let (store, player, _) = citizen_with_micro(12, false, Some(&script));
@@ -2231,7 +2231,7 @@ fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
 fn installed_patrol_checks_every_point_before_creating_route_units() {
     use ee_sim::{
         ids::{ClassId, TilePos},
-        unit_ids::{EEUnitCategory, EEUnitTypeID},
+        unit_ids::{EEUnitCategory},
         world::{UnitClass, UnitClassUpgrade},
     };
     let seat = PlayerId::new(1).unwrap();
@@ -2246,7 +2246,7 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
             actor.rts.tile_x = 16;
             actor.rts.tile_y = 16;
             if available {
-                let id = ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16);
+                let id = known::unit::PATHPOINT;
                 let mut point = UnitClass::new();
                 point.fields.unit_type = id.index() as u32;
                 point.fields.category = EEUnitCategory::kUnitCategoryAmbient;

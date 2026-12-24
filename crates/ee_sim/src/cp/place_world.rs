@@ -5,6 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
+use ee_data::known;
 use super::place_host::{distance_squared, Layout, Rect, SiteShore, Tile};
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query::PathRegion;
@@ -137,7 +138,7 @@ pub(super) fn open_choke_tiles_in(
     }
     if units.iter().any(|&handle| {
         crate::world::UnitView::from_world_handle(world, handle)
-            .is_some_and(|u| u.hit_points() > 0 && u.class_in(world).map_or(0, |c| c.unit_type() as i32) == class)
+            .is_some_and(|u| u.hit_points() > 0 && u.class_in(world).map_or(0, |c| c.unit_type().raw() as i32) == class)
     }) {
         return Vec::new();
     }
@@ -204,7 +205,7 @@ pub(super) fn owned_placements_in(
             let (x, y) = u.tile_xy();
             let complex = u.complex_unit_in(w);
             super::place_host::OwnedPlacement {
-                unit_type: class.map_or(0, |c| c.unit_type() as i32),
+                unit_type: class.map_or(0, |c| c.unit_type().raw() as i32),
                 tile: [x as i32, y as i32],
                 hit_points: u.hit_points() as i32,
                 complex: complex.map(|unit| unit.key()),
@@ -238,7 +239,7 @@ pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> s
     if let Some(c) = u.class_in(w) {
         let fields = &c.unit_class().fields;
         i.has_class = 1;
-        i.unit_type = fields.unit_type as i32;
+        i.unit_type = fields.unit_type.raw() as i32;
         i.tile_size = fields.tile_size;
         i.category = fields.category;
         i.family = fields.family as i32;
@@ -273,7 +274,7 @@ pub(super) fn houses_in_rect(
     let keep = |handle: UnitHandle| {
         crate::world::UnitView::from_world_handle(world, handle).is_some_and(|u| {
             u.player_in(world).is_some_and(|p| p.key() == player)
-                && u.class_in(world).is_some_and(|c| c.unit_type() as i32 == ee_data::known::unit::B_HOUSE)
+                && u.class_in(world).is_some_and(|c| c.unit_type() == known::unit::B_HOUSE)
                 && (include_built || !u.is_built())
                 && u.hit_points() > 0
         })
@@ -653,7 +654,7 @@ mod tests {
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeMechZeusPrototype as u32;
+        class.fields.unit_type = known::unit::X_MECH_ZEUS_PROTOTYPE;
         class.fields.technology = Some(TechnologyId::new(703));
         w.unit_classes_mut().insert(cid, class);
         let mut unit = Box::new(crate::world::Unit::new(true));

@@ -7,6 +7,7 @@
 //! The buttons, the selected group, the tech nodes, the strings and every call into the simulation are the caller's; it
 //! hands over what the tests read (per selected unit only what the button's test needs) and applies the answer.
 
+use ee_data::known;
 use crate::hud::status_button::{Trade, TRADES};
 use crate::iced_ui::hud::{CTL_ACTION_FIRST, CTL_RESEARCH_FIRST};
 use crate::input::mouse_modes::MouseMode;
@@ -141,8 +142,6 @@ pub enum ButtonTest {
     Power,
 }
 
-/// The teleporter (`kUnitTypeTeleporter`): its unload costs power.
-const TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
 
 /// The test a command button's availability takes.
 pub fn command_test(command: Command) -> ButtonTest {
@@ -200,7 +199,7 @@ pub fn available(test: ButtonTest, facts: &EeScreensButtonFacts, units: &[EeScre
     let any = |f: &dyn Fn(&EeScreensButtonUnit) -> bool| facts.has_group && units.iter().any(f);
     match test {
         ButtonTest::Fanatic => any(&|u| u.present && u.in_set && !u.cloaked),
-        ButtonTest::Unload => any(&|u| u.present && !(u.unit_type == TELEPORTER && u.power < facts.unload_cost)),
+        ButtonTest::Unload => any(&|u| u.present && !(u.unit_type == known::unit::B_TELEPORTER && u.power < facts.unload_cost)),
         ButtonTest::Trade => facts.affordable,
         // `gGameResources == 4 && clock < (float)(long)(delay * 1000)`: unavailable
         ButtonTest::JustInTime => {
@@ -506,7 +505,7 @@ mod tests {
         assert_eq!(command_test(Command::from_button(0x5e3)), ButtonTest::Trade);
         assert_eq!(command_test(Command::from_button(0x5e4)), ButtonTest::Always);
         let facts = EeScreensButtonFacts { has_group: true, unload_cost: 100, ..Default::default() };
-        let teleporter = EeScreensButtonUnit { present: true, unit_type: TELEPORTER, power: 99, ..Default::default() };
+        let teleporter = EeScreensButtonUnit { present: true, unit_type: known::unit::B_TELEPORTER, power: 99, ..Default::default() };
         assert!(!available(ButtonTest::Unload, &facts, &[teleporter]));
         assert!(available(
             ButtonTest::Unload,

@@ -5,15 +5,13 @@
 
 #[cfg(not(test))]
 pub use super::cu_misc::remove_cloak_effect;
+use ee_data::known;
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::TerrainType;
 use crate::ids::PlayerHandle;
 use crate::unit_ids::Domains;
 use crate::unit_ids::EEUnitActionID;
 
-const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
-const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
 /// the opacity range of a cloaked unit seen by an enemy (the original's dynamic initializer subtracts the two)
 const CLOAKED_FULL_OPACITY: f32 = 1.0;
 const CLOAKED_OPACITY: f32 = 0.6;
@@ -363,8 +361,8 @@ pub fn update_land_continents(world: &mut crate::World) {
         };
         if class.fields.domains.has(Domains::AIR)
             || matches!(
-                i64::from(class.fields.unit_type),
-                UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION
+                class.fields.unit_type.raw().into(),
+                known::unit::B_SPACE_DOCK | known::unit::B_SPACE_TURRET | known::unit::W_ORBITAL_SPACE_STATION
             )
         {
             assign_planet(world, complex);
@@ -402,7 +400,7 @@ pub mod game {
             crate::units::uu_adapt::can_place_at(
                 self,
                 free_camera,
-                (player, crate::unit_ids::EEUnitTypeID::kUnitTypeSpaceDock as i32),
+                (player, known::unit::B_SPACE_DOCK),
                 point,
                 tile,
                 false,

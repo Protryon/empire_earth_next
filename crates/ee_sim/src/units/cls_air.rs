@@ -25,6 +25,7 @@
     clippy::field_reassign_with_default
 )]
 
+use ee_data::known;
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
@@ -230,7 +231,6 @@ pub trait FlightHost {
 const APPROACH_ANGLE: f32 = 0.5235988;
 /// the touch-down height (0x447048)
 const TOUCH_DOWN: f32 = 0.1;
-const TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 
 /// A home base's facing as a runway direction: 0 +y, 1 -y, 2 +x, any other -x.
 pub fn runway_direction(facing: u32) -> (i32, i32) {
@@ -350,7 +350,7 @@ impl RunwayStart {
         let at = view.transform(handle);
         let navy_yard = super::rec::unit_and_class_in(world, handle)
             .and_then(|(_, c)| c)
-            .is_some_and(|c| c.fields.unit_type == TYPE_NAVY_YARD);
+            .is_some_and(|c| c.fields.unit_type == known::unit::B_NAVY_YARD);
         Self { speeds: (0., 0.), cruise, position, base: [at.m[0][3], at.m[1][3]], navy_yard }
     }
 }
@@ -1033,7 +1033,7 @@ mod tests {
                 cruise,
                 position: Ge3DPoint { x: self.at.m[0][3], y: self.at.m[1][3], z: self.at.m[2][3] },
                 base: [self.base_at.m[0][3], self.base_at.m[1][3]],
-                navy_yard: self.base_class.unit_type == TYPE_NAVY_YARD,
+                navy_yard: self.base_class.unit_type == known::unit::B_NAVY_YARD,
             }
         }
     }
@@ -1080,7 +1080,7 @@ mod tests {
         dispatch.fields.cruise_altitude = 5.5;
         let class = world.unit_classes_mut().insert(ClassId::new(1), dispatch);
         let mut base_class = crate::world::UnitClass::new();
-        base_class.fields.unit_type = TYPE_NAVY_YARD;
+        base_class.fields.unit_type = known::unit::B_NAVY_YARD;
         world.unit_classes_mut().insert(ClassId::new(2), base_class);
         let mut base = Box::new(crate::world::Unit::new(true));
         base.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
@@ -1138,7 +1138,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut m = mock(5);
         m.base_class = class(EEUnitCategory::kUnitCategoryNavalBuilding, 0.0);
-        m.base_class.unit_type = TYPE_NAVY_YARD as _;
+        m.base_class.unit_type = known::unit::B_NAVY_YARD;
         let start = m.runway(4.0);
         approach_runway(
             &mut m,

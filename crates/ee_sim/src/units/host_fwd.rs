@@ -357,7 +357,7 @@ pub(super) fn placement_upgrade(world: &crate::World, player: PlayerId, phase: P
     };
     let player = super::rec::order_player(world, player.index());
     let class = world.unit_classes().at(unit_type.index());
-    let slot = class.map_or(0, |k| k.fields.unit_type as usize);
+    let slot = class.map_or(0, |k| k.fields.unit_type.index());
     let upgrade = player
         .as_ref()
         .and_then(|p| world.player_by_handle(p.key()))

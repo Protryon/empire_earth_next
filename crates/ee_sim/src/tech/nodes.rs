@@ -2011,7 +2011,7 @@ fn class_effects(
     let data = |n| &store.node_data(n).expect("a loaded tech node's data").fields;
     let class_type = |index| {
         let id = crate::ids::ClassId::new(u16::try_from(index).ok()?);
-        classes.get(id).map(|class| class.fields.unit_type as i32)
+        classes.get(id).map(|class| class.fields.unit_type.raw() as i32)
     };
     let mut changes = Vec::new();
     for epoch in 0..store.epochs.count {

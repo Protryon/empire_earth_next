@@ -156,7 +156,7 @@ fn what_improves_the_old_unit_improves_the_new_one() {
     let classes = |world: &crate::World, unit_type| -> Vec<_> {
         let e = EeScenarioEvEffect { unit_class: unit_type, unit_set: -1, ..Default::default() };
         let types = world.attribute_classes(player, &e).into_iter();
-        types.map(|c| world.unit_classes().by_handle(c).unwrap().fields.unit_type as i32).collect()
+        types.map(|c| world.unit_classes().by_handle(c).unwrap().fields.unit_type.raw() as i32).collect()
     };
     assert_eq!(classes(&world, SWORD), [SWORD]);
     world.player_by_handle_mut(player).unwrap().civilization.replaced_units.push(replaced());

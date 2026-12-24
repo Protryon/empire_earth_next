@@ -2,6 +2,7 @@
 //! Placement keeps its geometry local across callbacks. Preserve the original
 //! single-precision operation order for yaw, height and tile calculations.
 
+use ee_data::known;
 use crate::app::capture_record::Record;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
@@ -218,14 +219,13 @@ impl super::step::UnitStep<'_> {
     /// placements also run for units being placed for the first time.
     fn settle_on_ground(self, point: Option<[f32; 3]>) {
         use crate::terrain::ground::{project_in, record_tilt, sample_tilt};
-        const CAMERA_OBJECT: u32 = ee_data::known::unit::X_CAMERA_OBJECT as u32;
         let Some((record, class)) = super::rec::unit_and_class_in(self.world, self.handle) else {
             return;
         };
         let transform = GeTransformation { m: record.physical_model.location.m };
         let at = match point {
             Some(point) => point,
-            None if record.rts.tile_node.is_some() && class.is_some_and(|c| c.fields.unit_type != CAMERA_OBJECT) => {
+            None if record.rts.tile_node.is_some() && class.is_some_and(|c| c.fields.unit_type != known::unit::X_CAMERA_OBJECT) => {
                 [transform.x(), transform.y(), transform.z()]
             }
             None => return,

@@ -4,6 +4,7 @@
 //! host and its reads). The danger zones stay the computer player's member (`mDangerZones`), read and written
 //! in their owning World. Orders use the simulation's goal constructors.
 
+use ee_data::known;
 use super::*;
 use crate::cp::player_game::Cp;
 use crate::unit_ids::EEUnitCategory;
@@ -519,7 +520,7 @@ pub(crate) fn naval_flight_in(
     }
     let docks = boat.then(|| {
         let mut handles = Vec::new();
-        let capture = crate::units::uu_ffi::PlayerUnits::collect(world, TYPE_DOCK as i32, id as i32, &mut handles);
+        let capture = crate::units::uu_ffi::PlayerUnits::collect(world, known::unit::B_DOCK, id as i32, &mut handles);
         let mut best = -1;
         let mut refuge = None;
         for d in handles.into_iter().filter_map(|h| UnitView::from_world_handle(world, h)) {

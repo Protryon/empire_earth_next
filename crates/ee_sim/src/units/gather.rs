@@ -286,7 +286,7 @@ impl GatherUnit {
         Self {
             valid: u.valid(),
             disabled: u.is_complex() && u.complex_fields().is_disabled,
-            unit_type: u.class_in(world).map_or(0, |c| c.unit_type() as i32),
+            unit_type: u.class_in(world).map_or(0, |c| c.unit_type().raw() as i32),
             hit_points: u.hit_points() as i32,
             resource_type: u.resource_type(),
             resource_amount: u.resource_amount() as i32,
@@ -1938,7 +1938,7 @@ mod tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(3);
         let mut fields = crate::world::UnitClass::new();
-        fields.fields.unit_type = known::unit::B_FARM as u32;
+        fields.fields.unit_type = known::unit::B_FARM;
         world.unit_classes_mut().insert(class, fields);
         let mut farm = Box::new(crate::world::Unit::new(false));
         farm.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
@@ -2120,7 +2120,7 @@ mod tests {
         map.set_grid_slot(6, 6, Some(slot));
         let class = crate::ids::ClassId::new(1);
         let mut farm_class = UnitClass::new();
-        farm_class.fields.unit_type = known::unit::B_FARM as _;
+        farm_class.fields.unit_type = known::unit::B_FARM;
         world.unit_classes_mut().insert(class, farm_class);
         let [(worker, _), (farm, handle)] = [None, Some(class)].map(|class| {
             let mut unit = Box::new(Unit::new(true));

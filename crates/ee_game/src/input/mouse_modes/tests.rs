@@ -2,6 +2,7 @@
 //! original modes' fake world: per call the mode, the mouse and the placements' records; per host op its arguments,
 //! floats and answer; after the call the records) and a few scripted modes.
 
+use ee_data::known;
 use super::*;
 use crate::hud::main_form::golden::{mode_state, mouse_mode, Field, Io, Op, Trace, GHOST_LOCK};
 
@@ -288,7 +289,7 @@ fn a_quick_cancel_clears_the_ghost_without_building() {
 fn an_unplaceable_ghost_stops_the_build_unless_it_is_one_of_several_farms() {
     let world = &mut World::new();
     for (count, ty, built) in
-        [(2, ee_data::known::unit::B_FARM as u32, true), (1, ee_data::known::unit::B_FARM as u32, false), (2, 7, false)]
+        [(2, known::unit::B_FARM, true), (1, known::unit::B_FARM, false), (2, 7, false)]
     {
         let mut h = Script {
             answers: vec![

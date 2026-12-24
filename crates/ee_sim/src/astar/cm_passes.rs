@@ -14,6 +14,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitCategory;
@@ -58,11 +59,6 @@ const PATH_SPACE_REGION: i32 = 3;
 const PATH_NON_SPACE: i32 = 4;
 const TILE_FOREST: i32 = 4;
 const TILE_UNIT_OBSTACLE: i32 = 0xc;
-const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
-const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
-const TYPE_SPACE_DOCK: u64 = ee_data::known::unit::B_SPACE_DOCK as u64;
-const TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
-const TYPE_ORBITAL_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
 /// "CNTB", "CNTR"
 const CNTB: u32 = 0x4254_4e43;
 const CNTR: u32 = 0x5254_4e43;
@@ -313,8 +309,8 @@ fn tile_unit(world: &crate::World, u: &UnitView<'_>) -> EeTileUnit {
         wall: c.is_some_and(|c| c.wall()),
         foundation: u.is_complex() && u.complex_fields().is_foundation,
         alive: u.hit_points() > 0,
-        dock: unit_type == TYPE_DOCK || unit_type == TYPE_NAVY_YARD,
-        space_dock: unit_type == TYPE_SPACE_DOCK || unit_type == TYPE_SPACE_TURRET || unit_type == TYPE_ORBITAL_STATION,
+        dock: unit_type == known::unit::B_DOCK || unit_type == known::unit::B_NAVY_YARD,
+        space_dock: unit_type == known::unit::B_SPACE_DOCK || unit_type == known::unit::B_SPACE_TURRET || unit_type == known::unit::W_ORBITAL_SPACE_STATION,
         id: u.id() as i32,
     }
 }

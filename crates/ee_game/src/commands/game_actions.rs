@@ -17,7 +17,7 @@ use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
 use ee_sim::ids::{CalamityClassHandle, ClassId, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitTypeID, UnitKinds};
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, UnitKinds};
 use ee_sim::World;
 
 use crate::commands::game_actions_host::*;
@@ -563,7 +563,7 @@ impl<H: SelectHost> Ga<'_, H> {
         patrol_group: i32,
         world: &mut World,
     ) {
-        self.r.message = if class == Some(ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16)) {
+        self.r.message = if class == Some(known::unit::PATHPOINT) {
             Some(self.h.record(EEMessageID::kMessageSelectPatrolGroup, &[patrol_group.into()]))
         } else {
             let kind = if flags as u32 & CONTROL != 0 {
@@ -711,7 +711,7 @@ impl<H: OrderHost> Ga<'_, H> {
         } else {
             let first = self.h.group_unit(0, world);
             let can_drop = first.is_some_and(|first| {
-                self.h.is_tower(first, world) || self.is_type(first, EEUnitTypeID::kUnitTypeCpMissileBase, world)
+                self.h.is_tower(first, world) || self.is_type(first, known::unit::CP_MISSILE_BASE, world)
             });
             target = self.order_target(&click, group, player, screen, world);
             match target {
@@ -774,7 +774,7 @@ impl<H: OrderHost> Ga<'_, H> {
         world: &mut World,
     ) -> Option<UnitHandle> {
         const TOWN_HALLS: [EEUnitTypeID; 3] =
-            [EEUnitTypeID::kUnitTypeSettlement, EEUnitTypeID::kUnitTypeCapitol, EEUnitTypeID::kUnitTypeTownCenter];
+            [known::unit::B_SETTLEMENT, known::unit::B_CAPITOL, known::unit::B_TOWN_CENTER];
         let mut town_halls = true;
         let mut k = 0;
         while k < self.h.group_size(world) && town_halls {
@@ -786,7 +786,7 @@ impl<H: OrderHost> Ga<'_, H> {
         let citizens = group.has(UnitKinds::CITIZEN);
         let picked = self.h.pick(screen, citizens || town_halls, world);
         let target = self.seen_target(picked, player, world);
-        let docks = self.h.group_type_count(EEUnitTypeID::kUnitTypeDock as i64, world) > 0;
+        let docks = self.h.group_type_count(known::unit::B_DOCK, world) > 0;
         if self.h.point_tile(screen, docks, world).hit {
             if let Some(selected) = self.h.first_selected(world) {
                 if self.h.can_rally(selected, world) {
@@ -873,7 +873,7 @@ impl<H: OrderHost> Ga<'_, H> {
             if !self.h.is_land_building(target, world) {
                 return Order::Nothing;
             }
-            if self.h.group_size(world) > 1 && self.is_type(target, EEUnitTypeID::kUnitTypeFarm, world) {
+            if self.h.group_size(world) > 1 && self.is_type(target, known::unit::B_FARM, world) {
                 let farm = self.h.complex_unit(target, world);
                 if let Some(site) = self.h.only_drop_site(farm, world) {
                     return self.order(EEMessageID::kMessageSmartFarmers, &[site.into(), shift]);
@@ -908,12 +908,12 @@ impl<H: OrderHost> Ga<'_, H> {
         }
         let unit_type = self.h.unit_type(target, world);
         if self.h.is_drop_site(target, world)
-            || ((unit_type == EEUnitTypeID::kUnitTypeDock as i64
-                || self.is_type(target, EEUnitTypeID::kUnitTypeNavyYard, world))
+            || ((unit_type == known::unit::B_DOCK
+                || self.is_type(target, known::unit::B_NAVY_YARD, world))
                 && self.h.group_count_of(EEUnitCategory::kUnitCategoryAirplane, world) < group.size)
         {
-            if !self.is_type(target, EEUnitTypeID::kUnitTypeGranaryImproved, world)
-                && !self.is_type(target, EEUnitTypeID::kUnitTypeGranary, world)
+            if !self.is_type(target, known::unit::B_GRANARY_IMPROVED, world)
+                && !self.is_type(target, known::unit::B_GRANARY, world)
             {
                 return self.order(EEMessageID::kMessageDropoffResource, &[target_id]);
             }
@@ -932,7 +932,7 @@ impl<H: OrderHost> Ga<'_, H> {
         if self.h.is_transport(target, world) && self.h.on_tile(target, world) && self.h.is_built(target, world) {
             return self.order(EEMessageID::kMessageLoadTransport, &[target_id, (-1).into(), 0.into()]);
         }
-        if self.is_type(target, EEUnitTypeID::kUnitTypePathPoint, world) {
+        if self.is_type(target, known::unit::PATHPOINT, world) {
             return Order::Move;
         }
         if self.h.is_air_base(target, world) {
@@ -985,7 +985,7 @@ impl<H: OrderHost> Ga<'_, H> {
             let Some(selected) = self.h.first_selected(world) else { return Order::Nothing };
             let unit_type = self.h.unit_type(selected, world);
             let category = self.h.category(selected, world);
-            if unit_type == EEUnitTypeID::kUnitTypeAirport as i64
+            if unit_type == known::unit::B_AIRPORT
                 || (matches!(
                     category,
                     Some(EEUnitCategory::kUnitCategoryNavalBuilding | EEUnitCategory::kUnitCategorySpaceBuilding)
@@ -1132,7 +1132,7 @@ impl<H: ViewHost> Ga<'_, H> {
         let Some(unit) = self.h.world_unit(self.r.unit_id, world) else { return };
         if self.h.on_tile(unit, world) {
             if let Some(complex) = self.h.complex_unit(unit, world) {
-                if self.is_type(complex, EEUnitTypeID::kUnitTypeCameraObject, world) {
+                if self.is_type(complex, known::unit::X_CAMERA_OBJECT, world) {
                     self.h.change_view(ViewCommand::Follow(unit), world);
                 }
             }
@@ -1153,7 +1153,7 @@ impl<H: ViewHost> Ga<'_, H> {
     /// a complex unit its tile's centre; the action posted.
     pub fn set_unit(&mut self, unit: UnitHandle, world: &mut World) {
         if let Some(mut complex) = self.h.complex_unit(unit, world) {
-            if self.is_type(complex, EEUnitTypeID::kUnitTypeCameraObject, world) {
+            if self.is_type(complex, known::unit::X_CAMERA_OBJECT, world) {
                 self.r.unit_id = self.h.unit_id(complex, world) as i32;
             } else {
                 self.r.unit_id = -1;

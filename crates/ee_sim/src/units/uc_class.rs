@@ -285,7 +285,7 @@ impl Pending<'_> {
         });
         input.has_patrol_action = has_patrol_action;
         let mut fields = crate::units::unit_class_fields::fill_from_bytes(&self.row.0, &input);
-        fields.set_roles = world.data.set_roles.get(&(fields.unit_type as i32)).copied();
+        fields.set_roles = world.data.set_roles.get(&fields.unit_type).copied();
         let table = world.unit_classes_mut();
         let handle = table.alloc_pending();
         let class = table.by_handle_mut(handle).expect("pending class");

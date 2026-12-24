@@ -1,9 +1,10 @@
 //! Patrol numbers are shared by all players. The player list owns the route,
 //! each listed point holds a backlink, and towns and goals add their own holds.
 //! Point order is significant for both traversal and closest-point ties.
+use ee_data::known;
 use super::{PlayerId, SavedUnitId, UnitArchive, UnitsById, World};
 use crate::ids::{PatrolGroupId, TownHandle};
-use crate::units::{patrol_group::GroupFields, select::EE_UNIT_TYPE_PATH_POINT};
+use crate::units::{patrol_group::GroupFields, known::unit::PATHPOINT};
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -136,7 +137,7 @@ impl Patrols {
                     if point.player() != Some(owner)
                         || row.binding.owner != owner
                         || row.idle.is_none()
-                        || row.binding.class.as_ref().is_none_or(|class| class.kind != EE_UNIT_TYPE_PATH_POINT as u32)
+                        || row.binding.class.as_ref().is_none_or(|class| class.kind != known::unit::PATHPOINT)
                         || points.insert(point, id).is_some()
                     {
                         return Err("invalid patrol point");

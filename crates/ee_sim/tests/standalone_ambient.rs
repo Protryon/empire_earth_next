@@ -1,4 +1,5 @@
 //! Script definitions are supplied independently to each simulation.
+use ee_data::known;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId},
@@ -196,10 +197,10 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
 
 #[test]
 fn native_patrol_point_keeps_idle_command_and_complex_pose_without_physics() {
-    use ee_sim::units::select::EE_UNIT_TYPE_PATH_POINT;
+    
     let configure = |world: &mut World| {
         let class = world.class_mut(CLASS).unwrap();
-        class.fields.unit_type = EE_UNIT_TYPE_PATH_POINT as u32;
+        class.fields.unit_type = known::unit::PATHPOINT;
         class.fields.is_complex = 0;
     };
     let mut source = actor(b"patrol", EEUnitActionID::kActionIdle, 0);

@@ -2,6 +2,7 @@
 //! Preserve the order of goal changes and callbacks, f32 computations and the
 //! original sort order. A callback can change the next member or its goals.
 
+use ee_data::known;
 use super::goals::QueueEntry;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
@@ -23,12 +24,6 @@ pub use marker::{CommandMarker, GroupMarker, MarkerPlacement};
 const GOAL_LOCATION: i32 = 1;
 const GOAL_UNLOAD_TRANSPORT: i32 = 8;
 pub(super) const GOAL_GATHER: i32 = 6;
-const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
-const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
-#[cfg(test)]
-const UNIT_TYPE_HURRICANE: u32 = ee_data::known::unit::HURRICANE as u32;
-#[cfg(test)]
-const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
 const FAMILY_ANIMAL: u32 = 0x11;
 
 /// LayOutFormation's constants (0x446ce8, 0x446cec, 0x446cf0)
@@ -584,7 +579,7 @@ fn attacker(s: &EeUnitsAgUnit) -> bool {
 }
 
 fn mobile(s: &EeUnitsAgUnit) -> bool {
-    s.commandable != 0 && s.hit_points > 0 && (s.max_velocity != 0.0 || s.unit_type == UNIT_TYPE_AIRPORT)
+    s.commandable != 0 && s.hit_points > 0 && (s.max_velocity != 0.0 || s.unit_type == known::unit::B_AIRPORT)
 }
 
 pub enum Departure {
@@ -643,7 +638,7 @@ impl FilterWalk {
                         if s.hit_points <= 0 {
                             Some(Departure::Remove)
                         } else {
-                            let attacks = s.unit_type == UNIT_TYPE_AIRPORT
+                            let attacks = s.unit_type == known::unit::B_AIRPORT
                                 || s.carrier()
                                 || s.has_role(Role::StoresMissiles)
                                 || r.can_attack_class(unit, t.class_obj);
@@ -1191,7 +1186,7 @@ impl Orders {
                 }
                 GroupTask::Explore if held => MemberOrder::HeldGoal { behind: false },
                 GroupTask::Explore => MemberOrder::Explore {
-                    airport: (s.unit_type == UNIT_TYPE_AIRPORT).then_some((s.tile_x, s.tile_y)),
+                    airport: (s.unit_type == known::unit::B_AIRPORT).then_some((s.tile_x, s.tile_y)),
                     takeoff: s.flies() && s.landed(),
                 },
                 GroupTask::Patrol => {
@@ -1448,7 +1443,7 @@ impl AttackPlan {
         queued: bool,
     ) -> Self {
         let (unit, s) = member;
-        if s.unit_type == UNIT_TYPE_AIRPORT {
+        if s.unit_type == known::unit::B_AIRPORT {
             Self::Airport
         } else if s.flies() && s.container.is_some() {
             Self::Held
@@ -1792,13 +1787,13 @@ fn give_slot_goals<H: AgHost + ?Sized>(
                 h.set_goal(u, QueueEntry { goal: Some(goal), index: 1 }, sim_world);
                 h.act(u, EEUnitActionID::kActionAirportOpen, sim_world);
             }
-        } else if s.unit_type == UNIT_TYPE_AIRPORT {
+        } else if s.unit_type == known::unit::B_AIRPORT {
             h.squadron(u, Some(goal), false, queued, sim_world);
             if !queued {
                 h.act(u, EEUnitActionID::kActionAirportOpen, sim_world);
             }
             replaced.push(u);
-        } else if s.unit_type == UNIT_TYPE_NAVY_YARD {
+        } else if s.unit_type == known::unit::B_NAVY_YARD {
             if queued {
                 if s.goal_state.is_some() {
                     h.queue_goal(u, QueueEntry { goal: Some(goal), index: 0 }, sim_world);

@@ -46,12 +46,6 @@ pub const SWEEP_TAG: u32 = 0x4347_5355;
 pub const SWEEP_NO_UNIT: i32 = 0x7e00_0001;
 
 const NONE: i32 = -1;
-const UNIT_TYPE_FARM: u64 = ee_data::known::unit::B_FARM as u64;
-const UNIT_TYPE_GRANARY: u64 = ee_data::known::unit::B_GRANARY as u64;
-const UNIT_TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
-const UNIT_TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
-const UNIT_TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
-const UNIT_TYPE_GRANARY_IMPROVED: u64 = ee_data::known::unit::B_GRANARY_IMPROVED as u64;
 /// Build Unit's technology no tree has a node of
 const NO_TECHNOLOGY: TechnologyId = TechnologyId::new(0x7e00);
 /// Hack A New Unit's class past the table
@@ -155,7 +149,7 @@ pub fn player_cases(
 ) -> Result<(), Divergence> {
     let own: Vec<u32> = p.own.iter().map(|u| u.id).collect();
     let tile_of = |id: u32| p.own.iter().find(|u| u.id == id).map(|u| u.tile);
-    let path_point = p.own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == UNIT_TYPE_PATH_POINT)).map(|u| u.id);
+    let path_point = p.own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == known::unit::PATHPOINT)).map(|u| u.id);
     let reversed: Vec<u32> = own.iter().rev().copied().collect();
     let from_point: Vec<u32> = match path_point {
         Some(pp) => std::iter::once(pp).chain(own.iter().copied()).collect(),
@@ -324,7 +318,7 @@ pub fn player_cases(
                 .iter()
                 .find(|u| {
                     u.class
-                        .is_some_and(|c| c.unit_type == UNIT_TYPE_GRANARY || c.unit_type == UNIT_TYPE_GRANARY_IMPROVED)
+                        .is_some_and(|c| c.unit_type == known::unit::B_GRANARY || c.unit_type == known::unit::B_GRANARY_IMPROVED)
                 })
                 .map(|u| u.id as i32),
         );
@@ -379,11 +373,11 @@ pub fn player_cases(
             let Some(cl) = u.class else { continue };
             let id = u.id as i32;
             let tests = [
-                cl.unit_type == UNIT_TYPE_AIRPORT,
-                cl.unit_type == UNIT_TYPE_NAVY_YARD,
+                cl.unit_type == known::unit::B_AIRPORT,
+                cl.unit_type == known::unit::B_NAVY_YARD,
                 cl.land_building,
                 cl.garrison,
-                cl.unit_type == UNIT_TYPE_FARM,
+                cl.unit_type == known::unit::B_FARM,
                 cl.land_building && u.damaged,
             ];
             for (slot, hit) in found.iter_mut().zip(tests) {
@@ -673,8 +667,6 @@ fn run_body(
 
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
 
-const UNIT_TYPE_HOUSE: u64 = ee_data::known::unit::B_HOUSE as u64;
-const UNIT_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 
 fn land_building(c: &ClassView<'_>) -> bool {
     crate::units::cls_dispatch::is_land_building(c.category())
@@ -747,7 +739,7 @@ impl PlayerInput {
         let tiles = [
             own.first(),
             own.last(),
-            own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == UNIT_TYPE_PATH_POINT)),
+            own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == known::unit::PATHPOINT)),
         ]
         .map(|unit| {
             let (x, y) = unit?.tile;
@@ -757,7 +749,7 @@ impl PlayerInput {
         let find = |unit_type: u64| {
             nodes.iter().find(|(_, d)| d.is_some_and(|d| d.unit_class as i64 == unit_type as i64)).map(|(id, _)| *id)
         };
-        let build_techs = [find(UNIT_TYPE_GRANARY), find(UNIT_TYPE_HOUSE), find(UNIT_TYPE_CAPITOL)];
+        let build_techs = [find(known::unit::B_GRANARY), find(known::unit::B_HOUSE), find(known::unit::B_CAPITOL)];
         let calamity_indices = nodes
             .iter()
             .filter_map(|(id, d)| {

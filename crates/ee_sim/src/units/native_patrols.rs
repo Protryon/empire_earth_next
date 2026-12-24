@@ -1,8 +1,9 @@
 //! Bind the player's saved patrols after its complete unit bucket chain is
 //! available. A point retains its route, while the route borrows the point.
+use ee_data::known;
 use crate::{
     ids::{ClassId, PlayerId, SavedUnitId},
-    units::{patrol_group::PatrolSave, player_units::player_unit_in, select::EE_UNIT_TYPE_PATH_POINT},
+    units::{patrol_group::PatrolSave, player_units::player_unit_in, known::unit::PATHPOINT},
     World,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,7 +49,7 @@ fn install(
             if saved.player() != Some(seat)
                 || point.rts.player != Some(seat)
                 || !point.is_complex_alloc()
-                || point.unit.unit_class != Some(ClassId::new(EE_UNIT_TYPE_PATH_POINT as u16))
+                || point.unit.unit_class != Some(known::unit::PATHPOINT)
                 || world.units().get_by_saved(saved).and_then(|unit| unit.key()) != point.key()
                 || point.complex.patrol_group.is_some()
                 || points.insert(raw, id).is_some()
@@ -91,7 +92,7 @@ mod tests {
         let saved = SavedUnitId::from_parts(seat, sequence);
         unit.rts.player = Some(seat);
         unit.rts.unit_id = saved.raw();
-        unit.unit.unit_class = Some(ClassId::new(EE_UNIT_TYPE_PATH_POINT as u16));
+        unit.unit.unit_class = Some(known::unit::PATHPOINT);
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(saved, key);
         let bucket = &mut world.player_mut(seat).unwrap().buckets[sequence as usize];

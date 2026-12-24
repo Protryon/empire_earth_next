@@ -1,6 +1,7 @@
 //! ag.rs' tests over a mock world: groups, units and goals as plain records, every world call logged in order (the
 //! statements the C++ bodies made).
 
+use ee_data::known;
 use super::*;
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
@@ -514,7 +515,7 @@ fn keep_filters_remove_in_index_order() {
     let b = m.soldier(1.0, 0.0);
     let c = m.soldier(2.0, 0.0);
     m.set(a, |u| u.attack = 0.0);
-    m.set(b, |u| (u.attack, u.unit_type) = (0.0, UNIT_TYPE_HURRICANE));
+    m.set(b, |u| (u.attack, u.unit_type) = (0.0, known::unit::HURRICANE));
     m.set(c, |u| u.is_built = 0);
     let g = m.group_of(&[a, b, c], None, EEUnitActionID::kActionIdle);
     keep_attackers(&mut m, g, sim_world);
@@ -704,7 +705,7 @@ fn plan_attack_unit_by_kind() {
     m.set(target, |u| u.complex = Some(target));
     let goal = m.goal(MockGoal { kind: 2, target: Some(target), ..Default::default() });
     let airport = m.soldier(0.0, 0.0);
-    m.set(airport, |u| u.unit_type = UNIT_TYPE_AIRPORT);
+    m.set(airport, |u| u.unit_type = known::unit::B_AIRPORT);
     let held = m.soldier(1.0, 0.0);
     m.set(held, |u| (u.category, u.container) = (EEUnitCategory::kUnitCategoryAirplane, Some(UnitHandle::fixture(77))));
     let landed = m.soldier(2.0, 0.0);
@@ -876,7 +877,7 @@ fn spread_around_unit_splits_the_unable() {
     m.set(ranged, |u| (u.range, u.line_of_sight) = (5.0, 2.0));
     m.can_attack = false;
     m.seen = false;
-    m.set(able, |u| u.unit_type = UNIT_TYPE_CP_MISSILE_BASE);
+    m.set(able, |u| u.unit_type = known::unit::CP_MISSILE_BASE);
     let g = m.group_of(&[able, ranged], None, EEUnitActionID::kActionIdle);
     spread_around_unit(&mut m, g, SpreadTarget::Live(target.raw() as u32), [9, 9], sim_world);
     // the ranged unit is unseen: removed, kept out of the split (slow); nothing splits
@@ -1024,7 +1025,7 @@ fn plan_explore_and_patrol() {
     let mut m = Mock::new();
     let goal = m.goal(MockGoal { kind: 10, ..Default::default() });
     let airport = m.soldier(3.0, 4.0);
-    m.set(airport, |u| u.unit_type = UNIT_TYPE_AIRPORT);
+    m.set(airport, |u| u.unit_type = known::unit::B_AIRPORT);
     let g = m.group_of(&[airport], goal, EEUnitActionID::kActionFindUnexploredArea);
     plan(&mut m, g, sim_world);
     let c = m.next;

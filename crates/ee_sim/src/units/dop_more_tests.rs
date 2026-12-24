@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::unit_ids::EEUnitCategory;
 use crate::world::game_hooks::{GameWorld, WorldAccess};
@@ -38,7 +39,7 @@ fn saved_links_are_unsigned_unit_and_signed_player_before_airport_placement() {
     let saved = TakeImage.apply(&mut world, id);
     assert_eq!((saved.unit, saved.player, saved.model), (u32::MAX, -1, Some(0)));
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32;
+    class.fields.unit_type = known::unit::B_AIRPORT;
     class.fields.tile_size = 1;
     let mut map = Box::new(crate::world::Map::new(1.0));
     map.rts.size = 4;
@@ -113,7 +114,7 @@ fn legacy_foundations_exclude_farms_and_built_units() {
     unit.unit.hit_points = 1;
     unit.complex.is_built = false;
     assert!(old_foundation(&mut unit, true, 0));
-    assert!(!old_foundation(&mut unit, true, crate::unit_ids::EEUnitTypeID::kUnitTypeFarm as u32));
+    assert!(!old_foundation(&mut unit, true, known::unit::B_FARM));
     assert!(!old_foundation(&mut unit, false, 0));
     unit.complex.is_built = true;
     assert!(!old_foundation(&mut unit, true, 0));

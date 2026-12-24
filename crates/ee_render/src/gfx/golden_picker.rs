@@ -28,7 +28,7 @@ struct Class {
     family: u32,
     wall: bool,
     category: EEUnitCategory,
-    unit_type: u32,
+    unit_type: ClassId,
     projectile: bool,
 }
 
@@ -169,7 +169,7 @@ impl Case {
                 self.g.r() % 800
             };
             let projectile = self.g.b(20);
-            self.classes.push(Class { land, family, wall, category, unit_type, projectile });
+            self.classes.push(Class { land, family, wall, category, unit_type: ClassId::new(unit_type as u16), projectile });
         }
     }
 
@@ -612,7 +612,7 @@ fn picker_matches_the_cpp_golden() {
                 unit_type: class.unit_type,
                 category: class.category,
                 projectile: class.projectile,
-                player_missile: Role::PlayerMissile.is_given(class.unit_type as i32, class.category as u32),
+                player_missile: Role::PlayerMissile.is_given(class.unit_type, class.category as u32),
                 free_camera: c.free_camera,
             };
             if !c.units[u].complex {

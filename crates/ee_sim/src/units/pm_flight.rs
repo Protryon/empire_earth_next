@@ -214,7 +214,7 @@ impl crate::units::step::UnitStep<'_> {
         }
         let launch_speed = |launcher: bool| {
             let cid = if launcher { u.complex.launcher_class } else { u.unit.unit_class }?;
-            let ty = world.class(cid)?.fields.unit_type as usize;
+            let ty = world.class(cid)?.fields.unit_type.index();
             let owner = world.player(u.rts.player?)?;
             let upgrade = *owner.objects.upgrades.get(ty)?;
             Some(world.upgrade(upgrade)?.fields.launch_speed)

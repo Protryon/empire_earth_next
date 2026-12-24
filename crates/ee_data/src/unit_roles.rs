@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::ffi::CStr;
 
+use crate::ids::ClassId;
 use crate::known::unit as known;
 
 /// The numbers of dbobjects' categories (`EEUnitCategory`).
@@ -131,12 +132,12 @@ impl Role {
     }
 
     /// Whether a unit type has the role: by the list a mod gave it, else as the game gives it.
-    pub fn is_of(self, set: Option<Roles>, unit_type: i32, category: u32) -> bool {
+    pub fn is_of(self, set: Option<Roles>, unit_type: ClassId, category: u32) -> bool {
         set.map_or_else(|| self.is_given(unit_type, category), |roles| roles.has(self))
     }
 
     /// Whether the game gives units of the type and category the role.
-    pub fn is_given(self, unit_type: i32, category: u32) -> bool {
+    pub fn is_given(self, unit_type: ClassId, category: u32) -> bool {
         use self::category as c;
         match self {
             Role::Farm => matches!(unit_type, known::B_FARM | known::B_ROBOTIC_FARM),
@@ -203,7 +204,7 @@ impl Role {
             Role::StartsFullPower => unit_type == known::INF10_RADIO_MAN,
             Role::SinksOnDeath => !Role::OrbitsPlanet.is_given(unit_type, category),
             // (the carbon rocks do not)
-            Role::Regrows => !matches!(unit_type, 0x24b | 0x24c | 0x2fb | 0x306 | 0x307 | 0x340..=0x345 | 0x348),
+            Role::Regrows => !matches!(unit_type.raw(), 0x24b | 0x24c | 0x2fb | 0x306 | 0x307 | 0x340..=0x345 | 0x348),
             Role::TintsTarget => unit_type == known::BOMB_FOR_SAS_EXPLOSIVE_EXPERT,
             Role::CountsAsAttacker => matches!(
                 unit_type,
@@ -240,7 +241,7 @@ pub struct Roles(u32);
 
 impl Roles {
     /// The game's for a unit type.
-    pub fn given(unit_type: i32, category: u32) -> Self {
+    pub fn given(unit_type: ClassId, category: u32) -> Self {
         Role::ALL.iter().copied().filter(|role| role.is_given(unit_type, category)).collect()
     }
 
@@ -260,7 +261,7 @@ impl FromIterator<Role> for Roles {
 }
 
 /// The unit types that mods gave a list of roles.
-pub type SetRoles = BTreeMap<i32, Roles>;
+pub type SetRoles = BTreeMap<ClassId, Roles>;
 
 #[cfg(test)]
 mod tests {
@@ -286,6 +287,6 @@ mod tests {
         assert!(farm.iter().chain(&always).all(|r| robotic.contains(r)) && robotic.len() == 5, "{robotic:?}");
         assert_eq!(names(known::CITIZEN, 6), always);
         assert!(!names(known::B_SPACE_DOCK, 0x20).contains(&"sinks_on_death"));
-        assert_eq!(names(0x342, 1), ["not_land_favorite", "sinks_on_death"]);
+        assert_eq!(names(ClassId::new(0x342), 1), ["not_land_favorite", "sinks_on_death"]);
     }
 }

@@ -1,5 +1,6 @@
 //! Choose the most specific unit class behavior before invoking any simulation callbacks.
 #[cfg(not(test))]
+use ee_data::known;
 use super::unit_queries::DispatchClass;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
@@ -563,7 +564,7 @@ pub mod game {
                             .then(|| Emission::Trail(ClassEffect::new(ctx.world, trail)));
                     }
                     Effect::Dock
-                        if ![ee_data::known::unit::B_DOCK, ee_data::known::unit::B_NAVY_YARD]
+                        if ![known::unit::B_DOCK, known::unit::B_NAVY_YARD]
                             .contains(&(cls.unit_type as i32)) =>
                     {
                         return None
@@ -576,7 +577,7 @@ pub mod game {
                 let hp = u.unit.hit_points;
                 let due = match effect {
                     Effect::Catalina => {
-                        ctx.world.class(u.unit.unit_class?)?.fields.unit_type == ee_data::known::unit::A_CATALINA as u32
+                        ctx.world.class(u.unit.unit_class?)?.fields.unit_type == known::unit::A_CATALINA
                             && hp != 0
                     }
                     Effect::Land => hp > 0,
@@ -613,7 +614,7 @@ pub mod game {
         };
         let class = c.map(|c| c.as_handle());
         let kinds = c.map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.category));
-        note.i(c.map_or(-2, |c| i64::from(c.fields.unit_type))).i(i64::from(u.rts.unit_id)).f(value);
+        note.i(c.map_or(-2, |c| c.fields.unit_type.raw().into())).i(i64::from(u.rts.unit_id)).f(value);
         if value <= 2.5
             && c.is_some_and(|c| matches!(c.fields.domains, Domains::SEA | Domains::SPACE))
             && u.key().is_some_and(|key| crate::units::waypoints::near_fleet_waypoint(world, key, u, value))

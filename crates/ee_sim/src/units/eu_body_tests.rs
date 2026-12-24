@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
@@ -332,7 +333,7 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut fields = crate::world::UnitClass::new();
-    fields.fields.unit_type = UNIT_TYPE_FARM;
+    fields.fields.unit_type = known::unit::B_FARM;
     world.unit_classes_mut().insert(class, fields);
     let mut u = Box::new(crate::world::Unit::new(false));
     u.unit.hit_points = 5;
@@ -377,7 +378,7 @@ fn death_clears_resources_only_after_the_last_media_callback() {
 #[test]
 fn a_simple_units_death_plays_its_effects_and_reports_it() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock { hp: 5, kind: UNIT_TYPE_FARM, amount: 3, ..Default::default() };
+    let mut h = Mock { hp: 5, kind: known::unit::B_FARM, amount: 3, ..Default::default() };
     kill(&mut h, true, false, true, sim_world);
     assert_eq!(h.log, ["sight off", "write", "effects", "sound", "clear", "sight on", "minimap", "camera", "keep"]);
     assert_eq!((h.hp, h.amount), (0, 0));
@@ -414,7 +415,7 @@ fn gathering_uses_the_current_target_and_player_records() {
 
     let class = ClassId::new(2);
     let mut farm = UnitClass::new();
-    farm.fields.unit_type = UNIT_TYPE_FARM;
+    farm.fields.unit_type = known::unit::B_FARM;
     world.unit_classes_mut().insert(class, farm);
     let mut resource = Unit::new(true);
     resource.unit.stats = stats;
@@ -659,7 +660,7 @@ fn death_effect_keeps_resources_until_the_sound_decision() {
     let mut world = crate::World::new();
     let cls = crate::ids::ClassId::new(2);
     let mut c = crate::world::UnitClass::new();
-    c.fields.unit_type = UNIT_TYPE_FARM;
+    c.fields.unit_type = known::unit::B_FARM;
     c.links.death_effect = crate::world::graphic_effects::GraphicEffectId::from_handle(41);
     world.unit_classes_mut().insert(cls, c);
     let mut u = Box::new(crate::world::Unit::new(false));

@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -238,7 +239,7 @@ impl Production for Mock {
         }
         if !self.aircraft {
             let queue =
-                if product.family == FAMILY_HELICOPTER && self.unit_type_id(unit, sim_world) != UNIT_TYPE_NAVY_YARD {
+                if product.family == FAMILY_HELICOPTER && self.unit_type_id(unit, sim_world) != known::unit::B_NAVY_YARD {
                     2
                 } else {
                     1
@@ -807,7 +808,7 @@ fn helicopter_order_uses_the_live_navy_yard_class() {
         })
     );
     let mut base = UnitClass::new();
-    base.fields.unit_type = UNIT_TYPE_NAVY_YARD;
+    base.fields.unit_type = known::unit::B_NAVY_YARD;
     world.unit_classes_mut().insert(ClassId::new(2), base);
     world.units_mut().get_mut(id).unwrap().unit.unit_class = Some(ClassId::new(2));
     assert_eq!(
@@ -828,7 +829,7 @@ fn airport_attack_faces_the_live_container_and_ground_search_uses_updated_tiles(
     };
     let mut world = crate::World::new();
     let mut airport = UnitClass::new();
-    airport.fields.unit_type = UNIT_TYPE_AIRPORT as u32;
+    airport.fields.unit_type = known::unit::B_AIRPORT;
     airport.fields.tile_size = 4;
     let class = world.unit_classes_mut().insert(ClassId::new(1), airport);
     let mut ship = Box::new(Unit::new(true));

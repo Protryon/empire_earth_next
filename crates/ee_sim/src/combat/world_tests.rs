@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::combat::query_views::{Field, FixtureReads, ReadKey};
 use crate::combat::reads::{Effect, Link};
@@ -344,7 +345,7 @@ fn attack_approach_uses_the_live_special_range_and_nearest_footprint() {
     let id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
     class.fields.tile_size = 3;
-    class.fields.unit_type = W_TYPE_ROMAN_LEGIONNAIRE;
+    class.fields.unit_type = known::unit::X04_ROMAN_LEGIONNAIRE;
     class.fields.domains = Domains::LAND;
     class.fields.max_velocity = 1.;
     class.fields.heal_range = 5.;
@@ -467,7 +468,7 @@ fn the_sight_sets_the_margin_when_beyond_the_range_and_a_big_target_its_nearest_
 fn a_legionnaires_special_attack_reaches_by_its_heal_range() {
     let sim_world = &mut crate::World::new();
     let mut w = reachable_world();
-    w.set(Field::UnitType, UNIT, W_TYPE_ROMAN_LEGIONNAIRE).set(Field::SpecialAttack, UNIT, 1);
+    w.set(Field::UnitType, UNIT, known::unit::X04_ROMAN_LEGIONNAIRE).set(Field::SpecialAttack, UNIT, 1);
     w.real(Field::HealRange, UNIT, 11.0);
     assert_eq!(attack_reachable(&mut w, UNIT, TARGET, sim_world), (true, Some((0, 0))));
 }
@@ -497,7 +498,7 @@ impl World {
     fn begin_shot(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> Option<u32> {
         use crate::combat::query_views::QueryReads;
         let count = self.weapon_tag_count(sim_world, unit);
-        if self.unit_type(unit) == W_TYPE_CP_MISSILE_BASE {
+        if self.unit_type(unit) == known::unit::CP_MISSILE_BASE {
             return None;
         }
         if let Some(time) = ReloadSource::Expired.duration(self.reload_timer(unit), || self.reload_time(unit)) {
@@ -685,7 +686,7 @@ fn shot_preparation_resolves_the_post_animation_class_and_defers_random_draws() 
     assert_eq!((frame, current, tags), (4, Some(class), 0));
     assert!(draw.is_some());
     assert_eq!(world.gameplay_seed(), seed);
-    world.unit_classes_mut().get_mut(id).unwrap().fields.unit_type = W_TYPE_CP_MISSILE_BASE;
+    world.unit_classes_mut().get_mut(id).unwrap().fields.unit_type = known::unit::CP_MISSILE_BASE;
     let (_, ShotStart::Stored { class: current }) =
         (ShotTrigger::Direct { class: Some(class) }).prepare(&mut UnitStep::retained(&mut world, key))
     else {
@@ -827,7 +828,7 @@ fn after_effects_the_last_round_ends_flight_and_skips_the_special_tag() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut ship = crate::world::UnitClass::new();
-    ship.fields.unit_type = W_TYPE_SP15_CAPITAL_SHIP;
+    ship.fields.unit_type = known::unit::SP15_CAPITAL_SHIP;
     world.unit_classes_mut().insert(class, ship);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -861,7 +862,7 @@ fn shot_world(shot: ShotClass) -> World {
 fn a_missile_base_only_launches_its_missile() {
     let sim_world = &mut crate::World::new();
     let mut w = shot_world(ShotClass::default());
-    w.set(Field::UnitType, UNIT, W_TYPE_CP_MISSILE_BASE);
+    w.set(Field::UnitType, UNIT, known::unit::CP_MISSILE_BASE);
     fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![StoredMissile]);
     assert_eq!(w.finished, [false]);
@@ -938,7 +939,7 @@ fn a_projectile_class_launches_from_the_model_or_its_turrets() {
     fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![Drop, Turret]);
     // a legionnaire without its special attack hits directly
-    w.set(Field::UnitType, UNIT, W_TYPE_ROMAN_LEGIONNAIRE);
+    w.set(Field::UnitType, UNIT, known::unit::X04_ROMAN_LEGIONNAIRE);
     w.log.clear();
     fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![Drop, Hit(w.drop_target)]);
@@ -954,14 +955,14 @@ fn a_projectile_class_launches_from_the_model_or_its_turrets() {
 fn a_capital_ships_special_attack_fires_from_its_last_tag_point_once() {
     let sim_world = &mut crate::World::new();
     let mut w = shot_world(ShotClass { projectile: true, ..Default::default() });
-    w.set(Field::UnitType, UNIT, W_TYPE_SP15_CAPITAL_SHIP).set(Field::SpecialAttack, UNIT, 1);
+    w.set(Field::UnitType, UNIT, known::unit::SP15_CAPITAL_SHIP).set(Field::SpecialAttack, UNIT, 1);
     fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![Drop, Special, Hit(w.drop_target), CanAttack, Idle, EndSpecial,]);
     // the last tag point (2) set; the mock keeps the read at 0, so the next is (0 + 1) % 3 = 1
     assert_eq!(w.acts, vec![Effect::WeaponTag(UNIT, 2), Effect::WeaponTag(UNIT, 1)]);
     // a capital ship skips its last (special) tag point in the turn
     let mut w = shot_world(ShotClass { projectile: true, ..Default::default() });
-    w.set(Field::UnitType, UNIT, W_TYPE_CAPITAL_SHIP_YAMATO).set(Field::WeaponTag, UNIT, 1);
+    w.set(Field::UnitType, UNIT, known::unit::X_CAPITAL_SHIP_YAMATO).set(Field::WeaponTag, UNIT, 1);
     fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(w.log, vec![Drop, Hit(w.drop_target)]);
     assert_eq!(w.acts, vec![Effect::WeaponTag(UNIT, 0)]);

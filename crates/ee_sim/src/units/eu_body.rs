@@ -3,6 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
@@ -10,9 +11,6 @@ use crate::unit_ids::EEUnitCategory;
 
 /// the off-map tile
 pub(super) const OFF_MAP: i64 = -10000;
-/// `kUnitTypeFarm`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryNaval`,
-/// `kUnitCategoryResource`
-const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 
 /// Read together before any off-map, visibility or movement callback.
 #[derive(Default)]
@@ -476,7 +474,7 @@ pub(super) trait UnitLife {
 }
 
 pub(super) fn loses_resource(category: EEUnitCategory, unit_type: u32) -> bool {
-    unit_type == UNIT_TYPE_FARM
+    unit_type == known::unit::B_FARM
         || matches!(category, EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
 }
 
@@ -542,7 +540,7 @@ fn can_gather(
     };
     match category {
         Some(EEUnitCategory::kUnitCategoryLandCitizen)
-            if class.is_some_and(|c| c.fields.unit_type == UNIT_TYPE_FARM) =>
+            if class.is_some_and(|c| c.fields.unit_type == known::unit::B_FARM) =>
         {
             same_player
                 && target.unit.complex_unit.and_then(|id| world.units().get(id)).is_some_and(|cx| cx.complex.is_built)

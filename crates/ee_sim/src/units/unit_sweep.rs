@@ -20,6 +20,7 @@
 //! Placement and completion can each change the arena, so the sweep
 //! passes stable unit IDs across those boundaries and resolves them again.
 
+use ee_data::known;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::{PlayerView, UnitView};
@@ -49,19 +50,13 @@ pub enum Command {
     Issue(UnitHandle, Order),
 }
 
-// ee/EEUnitClassIDs.h
-const TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-const TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
-const TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
-const TYPE_CARRIER: i64 = ee_data::known::unit::S11_ENTERPRISE_AIRCRAFT_CARRIER as i64;
-const TYPE_SPACE_CARRIER: i64 = ee_data::known::unit::SP15_SPACE_CARRIER as i64;
 
 /// The producers, by their index in a player's row; an aircraft's air traffic type t is produced by `TRAFFIC[t]`.
 const AIRPORT: usize = 0;
 const DOCK: usize = 1;
 const CARRIER: usize = 3;
 const SPACE_CARRIER: usize = 4;
-const PRODUCER_TYPES: [i64; 5] = [TYPE_AIRPORT, TYPE_DOCK, TYPE_NAVY_YARD, TYPE_CARRIER, TYPE_SPACE_CARRIER];
+const PRODUCER_TYPES: [i64; 5] = [known::unit::B_AIRPORT, known::unit::B_DOCK, known::unit::B_NAVY_YARD, known::unit::S11_ENTERPRISE_AIRCRAFT_CARRIER, known::unit::SP15_SPACE_CARRIER];
 const TRAFFIC: [Option<usize>; 5] = [None, Some(AIRPORT), Some(CARRIER), Some(2), Some(SPACE_CARRIER)];
 
 /// The tiles of the rings around (cx, cy) in the sweep's order: each ring's row y - r, then its sides, then row y + r.

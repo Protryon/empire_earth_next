@@ -98,7 +98,7 @@ pub enum EffectPlace<'a> {
     /// Scatter impact variants or renew a nearby shell hole immediately.
     ImpactDecal { at: Ge3DPoint },
     /// Place a blood stain, offset by the animal's heading for horses and giraffes.
-    TrackDecal { at: Ge3DPoint, unit_type: u32, heading: [f32; 2] },
+    TrackDecal { at: Ge3DPoint, unit_type: ClassId, heading: [f32; 2] },
     /// `CreateTransformationEffect`: at a transformation
     Transformation(GeTransformation),
     /// `CreateLineEffect`: along a line

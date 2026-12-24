@@ -142,7 +142,7 @@ fn cz_unit_fields(world: &crate::World, u: &crate::world::UnitView) -> EeUnitsCz
     };
     if let Some(c) = class {
         o.category = c.category();
-        o.unit_type = c.unit_type() as u32;
+        o.unit_type = c.unit_type().raw() as u32;
         o.set_roles = c.unit_class().fields.set_roles;
         o.family = c.family() as u32;
         o.tile_size = c.tile_size() as i32;

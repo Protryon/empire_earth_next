@@ -299,8 +299,8 @@ impl Records {
 #[test]
 fn add_unit_counts_population_vital_units_and_the_first_capitol() {
     let sim_world = &mut crate::World::new();
-    let mut w = World { players: 3, citizens: vec![TYPE_CAPITOL], nodes: vec![(500, 0, 0)], ..Default::default() };
-    let mut capitol = complex(1, unit(TYPE_CAPITOL));
+    let mut w = World { players: 3, citizens: vec![known::unit::B_CAPITOL], nodes: vec![(500, 0, 0)], ..Default::default() };
+    let mut capitol = complex(1, unit(known::unit::B_CAPITOL));
     capitol.population = 0;
     capitol.technology = Some(TechnologyId::new(500));
     capitol.land_building = true;
@@ -348,8 +348,8 @@ fn add_unit_counts_population_vital_units_and_the_first_capitol() {
 #[test]
 fn add_unit_with_the_settlement_obsolete_allows_the_town_center() {
     let sim_world = &mut crate::World::new();
-    let mut w = World { players: 3, citizens: vec![TYPE_CAPITOL], obsolete: true, ..Default::default() };
-    w.units = vec![unit(TYPE_CAPITOL)];
+    let mut w = World { players: 3, citizens: vec![known::unit::B_CAPITOL], obsolete: true, ..Default::default() };
+    w.units = vec![unit(known::unit::B_CAPITOL)];
     let mut r = Records::new();
     r.run(&mut w, |p| {
         p.add_unit(
@@ -365,11 +365,11 @@ fn add_unit_with_the_settlement_obsolete_allows_the_town_center() {
     // the shutdown skips it
     let mut w = World {
         players: 3,
-        citizens: vec![TYPE_CAPITOL],
+        citizens: vec![known::unit::B_CAPITOL],
         state: crate::units::player::PlayState { shutdown: true, ..Default::default() },
         ..Default::default()
     };
-    w.units = vec![unit(TYPE_CAPITOL)];
+    w.units = vec![unit(known::unit::B_CAPITOL)];
     r.run(&mut w, |p| {
         p.add_unit(
             &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
@@ -392,7 +392,7 @@ fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
     };
     let mut hero = complex(1, unit(0x50));
     hero.ai_kind = AiKind::HERO;
-    let mut gate = complex(2, unit(TYPE_TELEPORTER));
+    let mut gate = complex(2, unit(known::unit::B_TELEPORTER));
     gate.category = Some(EEUnitCategory::kUnitCategoryGate);
     w.units = vec![hero, gate];
     let mut r = Records::new();
@@ -416,10 +416,10 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
     let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
-        citizens: vec![TYPE_TOWN_CENTER],
+        citizens: vec![known::unit::B_TOWN_CENTER],
         ..Default::default()
     };
-    let mut center = complex(1, unit(TYPE_TOWN_CENTER));
+    let mut center = complex(1, unit(known::unit::B_TOWN_CENTER));
     center.land_building = true;
     center.vital = true;
     center.built = true;
@@ -510,7 +510,7 @@ fn population_and_hero_totals_include_only_the_requested_categories() {
     garrisoned.built = true;
     let mut dead = complex(3, unit(0x31));
     dead.hit_points = 0;
-    w.units = vec![complex(1, unit(TYPE_TELEPORTER)), garrisoned, dead, unit(0x32)];
+    w.units = vec![complex(1, unit(known::unit::B_TELEPORTER)), garrisoned, dead, unit(0x32)];
     w.order = vec![1, 2, 3, 4];
     let mut r = Records::new();
     let mut totals = Population::default();
@@ -709,12 +709,12 @@ fn an_improvement_rescales_the_units_of_its_type() {
 fn the_slavery_power_makes_a_citizen_every_interval() {
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
     let mut world = crate::World::new();
-    for ty in [TYPE_CAPITOL, TYPE_TOWN_CENTER, TYPE_CITIZEN as u32, TYPE_FEMALE_CITIZEN as u32] {
+    for ty in [known::unit::B_CAPITOL, known::unit::B_TOWN_CENTER, known::unit::CITIZEN, known::unit::FEMALE_CITIZEN] {
         let mut class = crate::world::UnitClass::new();
         class.fields.unit_type = ty;
         world.unit_classes_mut().insert(crate::ids::ClassId::new(ty as u16), class);
     }
-    let [center, capitol] = [TYPE_TOWN_CENTER, TYPE_CAPITOL].map(|ty| {
+    let [center, capitol] = [known::unit::B_TOWN_CENTER, known::unit::B_CAPITOL].map(|ty| {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.unit.unit_class = Some(crate::ids::ClassId::new(ty as u16));
         let (id, handle) = world.units_mut().insert(unit, false);
@@ -740,7 +740,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     use std::ops::ControlFlow::{Break, Continue};
     let seed = world.gameplay_seed();
     let mut phase = FreeUnitPower::Tick;
-    for (producer, draw, made) in [(capitol.1, 0.7, TYPE_CITIZEN), (center.1, 0.2, TYPE_FEMALE_CITIZEN)] {
+    for (producer, draw, made) in [(capitol.1, 0.7, known::unit::CITIZEN), (center.1, 0.2, known::unit::FEMALE_CITIZEN)] {
         let Some(Continue(cursor)) = phase.advance(&mut world, player) else { panic!("missing draw") };
         assert_eq!(cursor.previous, Some(producer));
         assert_eq!(world.gameplay_seed(), seed);
@@ -769,7 +769,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
 fn free_unit_search_resumes_on_the_link_after_a_failed_production() {
     use super::super::player::PlayerQuery;
     let mut w = crate::World::new();
-    let [first, second, replacement] = [TYPE_TOWN_CENTER, TYPE_CAPITOL, TYPE_CAPITOL].map(|ty| {
+    let [first, second, replacement] = [known::unit::B_TOWN_CENTER, known::unit::B_CAPITOL, known::unit::B_CAPITOL].map(|ty| {
         let id = crate::ids::ClassId::new(ty as u16);
         if w.class(id).is_none() {
             let mut class = crate::world::unit_class::UnitClass::new();
@@ -785,11 +785,11 @@ fn free_unit_search_resumes_on_the_link_after_a_failed_production() {
     p.objects.first_unit = Some(first.1);
     let player = w.register_unplaced_player(p);
     let find = |w: &crate::World, previous, producer| NextProducer { previous, producer }.read(w, Some(player));
-    assert_eq!(find(&w, None, TYPE_CAPITOL), Some(second.1));
-    assert_eq!(find(&w, Some(second.1), TYPE_CAPITOL), None);
+    assert_eq!(find(&w, None, known::unit::B_CAPITOL), Some(second.1));
+    assert_eq!(find(&w, Some(second.1), known::unit::B_CAPITOL), None);
     w.units_mut().get_mut(second.0).unwrap().rts.next = Some(replacement.0);
-    assert_eq!(find(&w, Some(second.1), TYPE_CAPITOL), Some(replacement.1));
-    assert_eq!(find(&w, None, TYPE_TOWN_CENTER), Some(first.1));
+    assert_eq!(find(&w, Some(second.1), known::unit::B_CAPITOL), Some(replacement.1));
+    assert_eq!(find(&w, None, known::unit::B_TOWN_CENTER), Some(first.1));
 }
 
 #[test]
@@ -1185,7 +1185,7 @@ fn hero_recount_uses_the_owners_tree_and_ignores_dead_producers() {
     let mut w = crate::World::new();
     let mut class = crate::world::unit_class::UnitClass::new();
     class.fields.ai_kind = AiKind::HERO;
-    class.fields.unit_type = TYPE_TELEPORTER;
+    class.fields.unit_type = known::unit::B_TELEPORTER;
     let id = crate::ids::ClassId::new(5);
     w.unit_classes_mut().insert(id, class);
     let store = w.tech_mut();
@@ -1330,7 +1330,7 @@ fn live_capitol_permissions_change_only_for_the_first_and_last_unit() {
             let record = store.data_mut(data).unwrap();
             record.fields.id = id;
             if id == citizen {
-                record.classes.classes.push(TYPE_CAPITOL);
+                record.classes.classes.push(known::unit::B_CAPITOL);
             }
             store.fields_mut(node).data = Some(data);
             store.index_database_node(epoch, 0, node);
@@ -1341,7 +1341,7 @@ fn live_capitol_permissions_change_only_for_the_first_and_last_unit() {
     let player = world.register_unplaced_player(pl);
     let class = crate::ids::ClassId::new(1);
     let mut definition = crate::world::unit_class::UnitClass::new();
-    definition.fields.unit_type = TYPE_CAPITOL;
+    definition.fields.unit_type = known::unit::B_CAPITOL;
     world.unit_classes_mut().insert(class, definition);
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
@@ -1432,7 +1432,7 @@ fn removal_rechecks_the_live_complex_and_class_after_membership_callbacks() {
     assert_eq!(Removal::Herd.advance(&mut world, player, unit), Some(RosterCall::Herd(other)));
     let class = &mut world.class_mut(kind).unwrap().fields;
     class.ai_kind = AiKind::HERO;
-    class.unit_type = TYPE_TELEPORTER;
+    class.unit_type = known::unit::B_TELEPORTER;
     assert_eq!(Removal::Counts.advance(&mut world, player, unit), Some(RosterCall::Account { site: None }));
     let pl = world.player_by_handle(player).unwrap();
     assert_eq!(pl.saved.population_count, 6);
@@ -1491,7 +1491,7 @@ fn placement_counts_on_screen_once_and_wall_rechecks_the_foundation_after_callba
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     let mut class = crate::world::UnitClass::new();
     class.fields.ai_kind = AiKind::HERO;
-    class.fields.unit_type = TYPE_TELEPORTER;
+    class.fields.unit_type = known::unit::B_TELEPORTER;
     class.fields.category = EEUnitCategory::kUnitCategoryGate;
     let id = crate::ids::ClassId::new(3);
     world.unit_classes_mut().insert(id, class);
@@ -1524,7 +1524,7 @@ fn completion_only_requests_camouflage_for_the_first_vital_building() {
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     let class = crate::ids::ClassId::new(1);
     let mut definition = UnitClass::new();
-    definition.fields.unit_type = TYPE_CAPITOL;
+    definition.fields.unit_type = known::unit::B_CAPITOL;
     definition.fields.category = EEUnitCategory::kUnitCategoryBuilding;
     definition.fields.is_vital = true;
     world.unit_classes_mut().insert(class, definition);
@@ -1534,7 +1534,7 @@ fn completion_only_requests_camouflage_for_the_first_vital_building() {
         unit.unit.unit_class = Some(class);
         let (_, handle) = world.units_mut().insert(unit, true);
         let result = register_completion(&mut UnitStep::for_tick(&mut world, handle), Some(player), None);
-        assert!(matches!(result, Break((TYPE_CAPITOL, camouflage)) if camouflage == first));
+        assert!(matches!(result, Break((known::unit::B_CAPITOL, camouflage)) if camouflage == first));
     }
     assert_eq!(world.player_by_handle(player).unwrap().saved.num_vital_buildings, 2);
 }

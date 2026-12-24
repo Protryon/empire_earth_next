@@ -83,7 +83,7 @@ impl UnitHack {
             ) {
                 continue;
             }
-            let unit_type = fields.unit_type as i32;
+            let unit_type = fields.unit_type.raw() as i32;
             if matches!(
                 unit_type,
                 known::unit::WAYPOINT

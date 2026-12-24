@@ -204,7 +204,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             for (base, record) in &staged.units {
                 assert!(player.upgrades.contains_key(&base.class));
                 let class = source.class(base.class).unwrap();
-                assert_eq!(class.fields.unit_type as usize, base.class.index());
+                assert_eq!(class.fields.unit_type.index(), base.class.index());
                 assert!(base.hit_fraction.is_finite());
                 assert_eq!(base.complex, record.is_some());
                 if let Some(record) = record {

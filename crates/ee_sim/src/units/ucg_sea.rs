@@ -6,6 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use ee_data::known;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::kinds::ClassKinds;
 use crate::units::uc_body::*;
@@ -15,10 +16,6 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::math::um::floor;
 
-const UNIT_TYPE_AMB_CATTAILS_1: i64 = ee_data::known::unit::AMB_CATTAILS_1 as i64;
-const UNIT_TYPE_RES_DOLPHIN: i64 = ee_data::known::unit::RES_DOLPHIN as i64;
-const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
-const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
 #[cfg(test)]
@@ -86,7 +83,7 @@ impl Projection {
         } else if kinds.is(ClassKinds::SPACE_BUILDING) {
             Some(Self::Plane(cruise))
         } else if kinds.is(ClassKinds::AMBIENT) {
-            (unit_type == UNIT_TYPE_AMB_CATTAILS_1).then_some(Self::Plane(0.0))
+            (unit_type == known::unit::AMB_CATTAILS_1).then_some(Self::Plane(0.0))
         } else if kinds.is(ClassKinds::SUBMERGED_NAVAL) {
             Some(Self::Submerged(-cruise))
         } else {
@@ -160,7 +157,7 @@ pub fn building_ground_location<H: UcHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     let unit_type = h.class_profile(Some(class), sim_world).unit_type;
-    if unit_type == UNIT_TYPE_DOCK || unit_type == UNIT_TYPE_NAVY_YARD {
+    if unit_type == known::unit::B_DOCK || unit_type == known::unit::B_NAVY_YARD {
         location[2] = 0.0;
     } else {
         location[2] += BUILDING_LIFT;
@@ -329,7 +326,7 @@ impl SeaDepth {
     pub(super) fn new(depth: f32, unit_type: u32, count: usize) -> Self {
         Self {
             depth,
-            dolphin: i64::from(unit_type) == UNIT_TYPE_RES_DOLPHIN,
+            dolphin: i64::from(unit_type) == known::unit::RES_DOLPHIN,
             remaining: count,
             phase: DepthPhase::Ground,
         }

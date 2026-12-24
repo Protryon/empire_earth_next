@@ -17,6 +17,7 @@
 // (`!(a < b)`) are kept as written: they differ from the flipped comparison for a NaN.
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
+use ee_data::known;
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
@@ -36,14 +37,6 @@ use ee_data::unit_roles::Role;
 
 /// The unit types, categories, families, movement bits and terrains the bodies test (the C++ enums' values).
 pub mod k {
-    pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
-    pub const UU_TYPE_GRANARY: u32 = ee_data::known::unit::B_GRANARY as u32;
-    pub const UU_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
-    pub const UU_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
-    pub const UU_TYPE_AIRPORT_RUNWAY: u32 = ee_data::known::unit::B_AIRPORT_RUNWAY as u32;
-    pub const UU_TYPE_WAYPOINT: u32 = ee_data::known::unit::WAYPOINT as u32;
-    pub const UU_TYPE_GRANARY_IMPROVED: u32 = ee_data::known::unit::B_GRANARY_IMPROVED as u32;
-    pub const UU_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
     pub const UU_FAMILY_ANIMAL: u32 = 0x11;
 }
 use k::*;
@@ -1284,7 +1277,7 @@ pub(super) fn footprint_from(reader: &mut dyn PlacementReader, unit: UuView, out
     let mut height = size;
     let mut start_x = x;
     let mut start_y = y;
-    if cls.unit_type() == UU_TYPE_AIRPORT {
+    if cls.unit_type() == known::unit::B_AIRPORT {
         match reader.airport_facing([x as i32, y as i32]) {
             0 => height = size.wrapping_mul(4),
             1 => start_y = y.wrapping_sub(size.wrapping_mul(3)),
@@ -1347,7 +1340,7 @@ pub fn farm_drop_sites(h: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<
         let mut dy = -size;
         while dy <= size {
             let t = cls.unit_type();
-            if t == UU_TYPE_GRANARY_IMPROVED || t == UU_TYPE_GRANARY || dx != 0 || dy != 0 {
+            if t == known::unit::B_GRANARY_IMPROVED || t == known::unit::B_GRANARY || dx != 0 || dy != 0 {
                 tiles.push([x + dx, dy + y]);
             }
             dy += size;
@@ -1359,7 +1352,7 @@ pub fn farm_drop_sites(h: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<
     for u in units {
         let other = h.record(Some(u));
         let t = other.class().unit_type();
-        if (t == UU_TYPE_GRANARY_IMPROVED || t == UU_TYPE_GRANARY) && other.0.player == unit.0.player {
+        if (t == known::unit::B_GRANARY_IMPROVED || t == known::unit::B_GRANARY) && other.0.player == unit.0.player {
             out.push(u);
         }
     }
@@ -1412,7 +1405,7 @@ impl FarmScan for crate::World {
 
 /// `EEGetTownCenterLastRing`: max(granary size, 3)^2 - 1.
 fn town_center_last_ring(h: &mut dyn PlacementReader) -> i32 {
-    let size = UuClassView(h.class_at(UU_TYPE_GRANARY as usize).unwrap_or_default().fields, None).tile_size();
+    let size = UuClassView(h.class_at(known::unit::B_GRANARY).unwrap_or_default().fields, None).tile_size();
     let m = size.max(3);
     m * m - 1
 }
@@ -1430,7 +1423,7 @@ pub(super) fn available_farm(
         return None;
     }
     let free = !free_only
-        || (ty == UU_TYPE_FARM && complex.is_built() && users(complex.obj()) == 0)
+        || (ty == known::unit::B_FARM && complex.is_built() && users(complex.obj()) == 0)
         || (!complex.is_built() && complex.num_builders() == 0);
     // Only a unit's record has a farm's class, so the record names one.
     complex.obj().filter(|_| free)
@@ -1875,7 +1868,7 @@ pub(super) fn standing_of(
     let owner = unit.0.player;
     let cls = unit.class();
     let t = cls.unit_type();
-    if cls.is_decoration() || t == UU_TYPE_WAYPOINT || t == UU_TYPE_PATH_POINT {
+    if cls.is_decoration() || t == known::unit::WAYPOINT || t == known::unit::PATHPOINT {
         return 0;
     }
     if unit.hit_points() == 0 && cls.category() != EEUnitCategory::kUnitCategoryResource {
@@ -2141,7 +2134,7 @@ pub(super) fn place_on_tile(
                     && (obj == Some(u)
                         || (h.passable(Some(u), obj)
                             && (!other.on_map() || !other.0.foundation)
-                            && oc.unit_type() != UU_TYPE_AIRPORT_RUNWAY));
+                            && oc.unit_type() != known::unit::B_AIRPORT_RUNWAY));
             }
         }
         if found {
@@ -2228,7 +2221,7 @@ pub(super) fn surrounding(
         true
     } else {
         let tc = h.record(target).class();
-        (!tc.is_collidable() || tc.inner() < 0.6) && !tc.is_tree() && tc.unit_type() != UU_TYPE_FARM
+        (!tc.is_collidable() || tc.inner() < 0.6) && !tc.is_tree() && tc.unit_type() != known::unit::B_FARM
     };
     if first {
         out.insert(0, [x, y]);

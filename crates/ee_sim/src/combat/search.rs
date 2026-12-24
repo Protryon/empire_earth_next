@@ -5,6 +5,7 @@
 //! Ask each predicate in walk order. Some remove expired ignored targets or emit capture
 //! records. Region permutation uses the physics tick without drawing a random number.
 
+use ee_data::known;
 use crate::ids::UnitHandle;
 use crate::world::unit::RtsUnitLink;
 use ee_base::math::types::Ge2DPoint;
@@ -324,7 +325,7 @@ impl Search {
         if !preferred {
             let attacks_unit = host.attacks_unit(unit, sim_world);
             // the anti missile battery is always scored as a still target
-            let still = t.max_velocity == 0.0 || t.unit_type == ee_data::known::unit::N14_ANTI_MISSILE_BATTERY;
+            let still = t.max_velocity == 0.0 || t.unit_type == known::unit::N14_ANTI_MISSILE_BATTERY;
             score = self.sum(i, &t, attacks_unit, distance, to_hit, still);
             if score <= self.best_score {
                 return host.trace(unit, CandidateOutcome::NotBetter, score, sim_world);

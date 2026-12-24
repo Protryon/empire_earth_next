@@ -2,6 +2,7 @@
 //! before unit steps. The count freezes at the first step and each slot is
 //! resolved in reverse order after the preceding step returns.
 
+use ee_data::known;
 use super::rec::UnitRef;
 #[cfg(test)]
 use crate::ids::UnitHandle;
@@ -156,7 +157,7 @@ pub(super) fn swim(world: &mut World, unit: UnitRef) -> bool {
     let Some(row) = unit.get_in(world.units()) else { return false };
     let Some(class) = row.unit.unit_class.and_then(|class| world.class(class)) else { return false };
     let fish = class.fields.category == EEUnitCategory::kUnitCategoryNaval
-        && class.fields.unit_type == ee_data::known::unit::RES_FISH as u32;
+        && class.fields.unit_type == known::unit::RES_FISH;
     if !fish {
         return false;
     }

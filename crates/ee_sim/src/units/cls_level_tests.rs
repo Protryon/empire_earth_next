@@ -1,3 +1,4 @@
+use ee_data::known;
 use super::*;
 use crate::ids::{ClassId, MapHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
@@ -71,7 +72,7 @@ fn standalone_runway_uses_origin_height_and_heading() {
 
 #[test]
 fn a_granary_takes_the_average_and_a_large_building_the_lowest_corner() {
-    let (_header, mut world, class, mesh) = fixture(T_GRANARY, 1);
+    let (_header, mut world, class, mesh) = fixture(known::unit::B_GRANARY, 1);
     world.map_mut().unwrap().terrain.set_z(16, 16, 3.);
     let mut z = 9.;
     level_ground(&mut world, class, mesh, 16, 16, &mut z);
@@ -100,7 +101,7 @@ fn small_buildings_and_space_heights() {
     let mut z = 9.;
     level_ground(&mut world, class, mesh, 16, 16, &mut z);
     assert_eq!(z, 0.5);
-    let (_header, mut world, class, mesh) = fixture(T_SPACE_TURRET, 1);
+    let (_header, mut world, class, mesh) = fixture(known::unit::B_SPACE_TURRET, 1);
     world.unit_classes_mut().by_handle_mut(class).unwrap().fields.category = EEUnitCategory::kUnitCategoryAmbient;
     z = 1.;
     level_ground(&mut world, class, mesh, 16, 16, &mut z);
@@ -201,7 +202,7 @@ fn runway_uses_the_airport_footprint_then_builds_with_the_dispatch_spacing() {
     let mut airport = UnitClass::new();
     airport.fields.tile_size = 1;
     world.unit_classes_mut().insert(ClassId::new(2), airport);
-    let runway = world.unit_classes_mut().insert(ClassId::new(T_AIRPORT_RUNWAY as u16), UnitClass::new());
+    let runway = world.unit_classes_mut().insert(known::unit::B_AIRPORT_RUNWAY, UnitClass::new());
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.unit_class = Some(ClassId::new(2));
     unit.complex.facing = 1;
@@ -236,7 +237,7 @@ fn runway_uses_the_airport_footprint_then_builds_with_the_dispatch_spacing() {
 
 #[test]
 fn editor_levelling_uses_the_placed_units_own_class_and_tile() {
-    let (_header, mut world, _, mesh) = fixture(T_GRANARY, 1);
+    let (_header, mut world, _, mesh) = fixture(known::unit::B_GRANARY, 1);
     world.map_mut().unwrap().terrain.set_z(16, 16, 3.);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.tile_x = 16;

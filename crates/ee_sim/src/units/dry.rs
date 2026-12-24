@@ -247,7 +247,7 @@ impl Member {
             let stats = u.unit.stats.and_then(|stats| world.upgrade(stats));
             stats.is_some_and(|stats| stats.fields.max_velocity != 0.0)
                 || u.unit.unit_class.and_then(|class| world.class(class)).is_some_and(|class| {
-                    class.fields.unit_type == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32
+                    class.fields.unit_type == known::unit::B_AIRPORT
                 })
         });
         Some(Self {

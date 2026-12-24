@@ -13,13 +13,14 @@
 //!
 //! Every host call is in the original's order; the floats are the original's operations (`f32`, in order).
 
+use ee_data::known;
 use std::collections::VecDeque;
 
 use ee_base::math::types::GeRectangle;
 use ee_base::random::URandom;
 use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitId};
-use ee_sim::unit_ids::EEUnitTypeID::kUnitTypePathPoint;
+use known::unit::PATHPOINT;
 use ee_sim::world::unit::Unit;
 use ee_sim::World;
 
@@ -411,7 +412,7 @@ pub(crate) fn first_part(world: &World, id: UnitId) -> UnitId {
 }
 
 pub(crate) fn is_path_point(world: &World, id: UnitId) -> bool {
-    class_fields(world, id).unit_type == kUnitTypePathPoint as u32
+    class_fields(world, id).unit_type == known::unit::PATHPOINT
 }
 
 /// `EESEAMouseClick::Virtual4`: the click applied and the unit tab refreshed.
@@ -802,7 +803,7 @@ mod tests {
 
     const SIMPLE: ClassId = ClassId::new(1);
     const TURNS: ClassId = ClassId::new(2);
-    const PATH_POINT: ClassId = ClassId::new(kUnitTypePathPoint as u16);
+    const PATH_POINT: ClassId = known::unit::PATHPOINT;
 
     fn sim_world() -> World {
         let mut world = World::new();

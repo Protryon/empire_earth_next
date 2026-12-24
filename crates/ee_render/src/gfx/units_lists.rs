@@ -5,6 +5,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
 
+use ee_data::known;
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::geom::graphic_store::GraphicTable;
 
@@ -20,8 +21,6 @@ use crate::renderer::system::System;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::model_handle::ModelHandle;
 
-/// `kUnitTypeWaypoint`.
-const UNIT_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
 
 fn color(c: [f32; 3]) -> EeGfxColor {
     EeGfxColor { red: c[0], green: c[1], blue: c[2] }
@@ -86,7 +85,7 @@ fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a ListUnit) -> EeGfx
         next_frame: u.next_frame as u32,
         area_effect_strength: u.area_effect_strength as u32,
         air: unit.air,
-        waypoint: u.unit_class_index as u64 == UNIT_TYPE_WAYPOINT,
+        waypoint: u.unit_class_index as u64 == known::unit::WAYPOINT,
         fogged: u.is_fogged,
         tinted: u.is_tinted,
         has_sub_model_offset: u.has_sub_model_offset,

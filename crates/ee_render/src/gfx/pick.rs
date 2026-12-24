@@ -7,6 +7,7 @@
 //!
 //! This is the UI's and the renderer's, not the simulation's.
 
+use ee_data::known;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::lrintf;
 use ee_sim::game_ids::ResourceType;
@@ -30,7 +31,6 @@ pub const TREE_PICK_SCALE: f32 = 0.9;
 
 /// The unit family and types the picker tests (`EEUnitClassIDs.h`).
 pub const FAMILY_AA_BUILDING: u32 = 0x2e;
-pub const TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 
 /// A screen point's ray: its world points on the near and far clipping planes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -232,7 +232,7 @@ pub struct EeGfxPickAdd {
     pub count: u32,
     pub capacity: u32,
     pub pixel_size: f32,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub category: EEUnitCategory,
     pub projectile: bool,
     /// the class has the role `player_missile`
@@ -245,7 +245,7 @@ pub struct EeGfxPickAdd {
 pub fn admits(a: &EeGfxPickAdd) -> bool {
     !(!(a.count < a.capacity)
         || !(a.pixel_size >= MIN_PICK_PIXEL_SIZE)
-        || a.unit_type == TYPE_PATH_POINT
+        || a.unit_type == known::unit::PATHPOINT
         || (!a.free_camera
             && (a.category == EEUnitCategory::kUnitCategoryAmbient || (a.projectile && !a.player_missile))))
 }

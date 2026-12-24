@@ -14,6 +14,7 @@
 //! Orders and capture records run on borrowed world data up to the next
 //! goal callback. Goal locations may change later queues and commands.
 
+use ee_data::known;
 use super::{
     goal_obj::{GoalCall, GoalRecord, GoalSeed},
     group_obj::{self as go, GroupOrder},
@@ -49,10 +50,6 @@ mod live {
     use crate::units::{ag, ag_host, goal_calls};
     use crate::world::{game_hooks::GameWorld, WorldView};
     use std::sync::Arc;
-    // ee/EEUnitAction.h
-    // ee/EEUnitClassIDs.h
-    const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
-    const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 
     enum SweepGoal {
         Ready(crate::ids::GoalId),
@@ -248,7 +245,7 @@ mod live {
             let ty = class.unit_type();
             if velocity > 0.0 && mobile.len() < 10 {
                 mobile.push(c.key());
-            } else if (ty == TYPE_AIRPORT || ty == TYPE_NAVY_YARD || class.tile_size() > 1) && buildings.len() < 3 {
+            } else if (ty == known::unit::B_AIRPORT || ty == known::unit::B_NAVY_YARD || class.tile_size() > 1) && buildings.len() < 3 {
                 buildings.push(c.key());
             }
         }

@@ -4,6 +4,7 @@
 //! (the splash). A moving space unit samples its reaction after damage delivery.
 
 #[cfg(not(test))]
+use ee_data::known;
 use crate::combat::reads::Stored;
 use crate::combat::walks::{AreaRead, AreaScan, EeCombatAreaIn};
 use crate::combat::world::WorldHost;
@@ -15,7 +16,6 @@ use ee_base::math::um::lrintf;
 #[cfg(not(test))]
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
-const TYPE_VOLCANO_PROJECTILE: u32 = ee_data::known::unit::VOLCANO_PROJECTILE as u32;
 
 /// One hit's damage arguments (`ComputeDamage`'s after the units).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -426,7 +426,7 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
     let (hit, splash) = hit_sources(
         class,
         launcher,
-        special.then(|| w.unit_classes().handle_at(ee_data::known::unit::CAPITAL_SHIP_SPECIAL_WEAPON as _)),
+        special.then(|| w.unit_classes().handle_at(known::unit::CAPITAL_SHIP_SPECIAL_WEAPON)),
     );
     let mut result = HitClass {
         dead_food_share: w.data.rules.combat.dead_food_share,
@@ -442,7 +442,7 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
         let upgrade = source
             .as_ref()
             .and_then(|u| u.player_in(w))
-            .and_then(|p| *p.player().objects.upgrades.get(fields.unit_type as usize)?);
+            .and_then(|p| *p.player().objects.upgrades.get(fields.unit_type.index())?);
         (result.attack, result.radius) = match upgrade {
             None => (fields.attack as f32, fields.area_effect),
             Some(upgrade) => w.upgrade(upgrade).map_or((0., 0.), |s| (s.fields.attack, s.fields.area_effect)),
@@ -519,7 +519,7 @@ fn immunity(
     kind: Option<u32>,
     victim: Option<UnitHandle>,
 ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
-    if kind != Some(TYPE_VOLCANO_PROJECTILE) {
+    if kind != Some(known::unit::VOLCANO_PROJECTILE) {
         return None;
     }
     let unit = crate::units::rec::unit_in(world, victim)?;

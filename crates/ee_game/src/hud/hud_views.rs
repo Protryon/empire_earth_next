@@ -11,6 +11,7 @@
 // (the casts of the records' `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
+use ee_data::known;
 use crate::hud::resource::Resource;
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{ClassId, GroupId, PlayerId, TechnologyId, UnitHandle};
@@ -30,9 +31,6 @@ use crate::hud::main_group::{PanelUnit, UnitTraits};
 use crate::input::hot_keys::*;
 use crate::menu::diplomacy::EeScreensDiplomacyPlayer;
 
-/// `kUnitTypeAirport`, `kUnitTypeMarketCP`.
-const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
-const TYPE_MARKET_CP: u64 = ee_data::known::unit::B_MARKET_CP as u64;
 
 /// One synchronous HUD read. The published world is a
 /// fixed-address object. Its player slots, map and units may all be replaced
@@ -178,7 +176,7 @@ pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (
     unit_owner(
         crate::gamecpp::records::UnitKey::of(handle),
         |world, unit, owner| {
-            let key = unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type as i32);
+            let key = unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type.raw() as i32);
             let (timer, items) = owner.player().fields.queued.map.get(&ClassId::from_record(key)?)?;
             Some((items.first().copied(), *timer))
         },
@@ -263,7 +261,7 @@ impl PanelUnit {
                     complex: world.units().key_of_opt(u.unit.complex_unit).is_some(),
                     local: owner == local,
                     land_citizen: class.is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryLandCitizen),
-                    market: class.is_some_and(|c| c.fields.unit_type as u64 == TYPE_MARKET_CP),
+                    market: class.is_some_and(|c| c.fields.unit_type == known::unit::B_MARKET_CP),
                 })
             },
             world,
@@ -280,7 +278,7 @@ impl PanelUnit {
     }
 
     pub(crate) fn is_airport(self, world: &ee_sim::World) -> bool {
-        self.complex_view(world).is_some_and(|unit| unit_type(&unit) == TYPE_AIRPORT)
+        self.complex_view(world).is_some_and(|unit| unit_type(&unit) == known::unit::B_AIRPORT)
     }
 
     /// The complex unit is the current player's.
@@ -531,7 +529,7 @@ pub(crate) fn hot_key_units(
                         // the unit selection's fields
                         r.complex_id = c.id();
                         if let Some(class) = u.unit.unit_class.and_then(|id| world.class(id)) {
-                            r.unit_type = class.fields.unit_type as i32;
+                            r.unit_type = class.fields.unit_type.raw() as i32;
                             r.category = class.fields.category;
                         }
                         r.command = c.command_type();
@@ -552,7 +550,7 @@ pub(crate) fn hot_key_units(
                     r.c_goal_kind = c.goal().map(|(kind, _)| kind as u32);
                     r.c_family = cc.map_or(0, |k| k.family() as u32);
                     r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.ammo_type as u32);
-                    r.c_type = cc.map_or(0, |k| k.unit_type() as i32);
+                    r.c_type = cc.map_or(0, |k| k.unit_type().raw() as i32);
                     r.c_max_hit_points = c
                         .unit_fields()
                         .stats
@@ -675,7 +673,7 @@ pub(crate) fn of_current_player<R>(sim_world: &ee_sim::World, read: impl FnOnce(
 /// An airport is among the player's selected units.
 pub(crate) fn airport_selected(player: PlayerView<'_>, sim_world: &ee_sim::World) -> bool {
     PlayerGroups::in_world(sim_world, player.handle())
-        .is_some_and(|groups| groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT))
+        .is_some_and(|groups| groups.selected_units().any(|u| unit_type(&u) == known::unit::B_AIRPORT))
 }
 
 pub(crate) fn player_count(sim_world: &ee_sim::World) -> u32 {

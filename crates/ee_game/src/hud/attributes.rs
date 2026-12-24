@@ -6,6 +6,7 @@
 //! The caller reads the unit, its class and stats under the world's read lock, as the UI thread updates the forms,
 //! hands the numbers over, and formats and shows the result.
 
+use ee_data::known;
 use crate::hud::status_box::BoxBar;
 use crate::menu::settings::float_to_long;
 use ee_sim::game_ids::EEImprovementKind;
@@ -116,10 +117,10 @@ pub struct EeScreensHudIcons {
 // The unit categories and types the box tests (`ee/EEUnitClassIDs.h`).
 /// The flaming archers and the royal cuirassier (their power on the fourth bar).
 const FLAMING_TYPES: [u32; 4] = [
-    ee_data::known::unit::ARCH03_SIMPLE_BOWMAN_FLAMING as u32,
-    ee_data::known::unit::ARCH05_COMPOSITE_BOW_FLAMING as u32,
-    ee_data::known::unit::ARCH06_LONG_BOW_FLAMING as u32,
-    ee_data::known::unit::CAV07_ROYAL_CUIRASSIER_SWORD as u32,
+    known::unit::ARCH03_SIMPLE_BOWMAN_FLAMING,
+    known::unit::ARCH05_COMPOSITE_BOW_FLAMING,
+    known::unit::ARCH06_LONG_BOW_FLAMING,
+    known::unit::CAV07_ROYAL_CUIRASSIER_SWORD,
 ];
 
 fn group(start: i32, entries: &[(u32, bool, u32, EEImprovementKind)], armor: bool) -> EeScreensHudIcons {
