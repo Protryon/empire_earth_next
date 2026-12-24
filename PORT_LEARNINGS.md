@@ -49082,3 +49082,13 @@ first, its stack walk can fault again before ASan can resolve the original acces
   when the crates below it compile.
 - **How to see that no test was weakened:** compare the number literals, the `assert`s and the `#[test]` lines of each
   changed hunk before and after. Here eight hunks differed, each a 0 for "no unit" that is `None` now.
+
+## A number written as the wrong name in a test (2026-12-24)
+
+- **Seen:** the units' category became an enum in 774 hunks. Two tests that said `(7, 6.)` then said "airplane", and 7
+  is the helicopter: they failed. A third had a 5 (land) written as the airplane and still passed, because it only
+  compares a record with itself.
+- **Fix:** the right names. A script then read the whole diff: in each hunk, the numbers of the new names must be the
+  old numbers (constants looked up in the old tree), in the same order. It cleared 761 hunks and left 13 to read.
+- **A test that passes does not show that its numbers were converted rightly.** Run such a comparison after every
+  change of numbers to names.
