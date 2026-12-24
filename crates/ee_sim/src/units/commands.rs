@@ -611,7 +611,7 @@ mod tests {
             id,
             owner: id >> 24,
             object_kind: EE_OBJECT_COMPLEX_UNIT,
-            valid: 1,
+            valid: true,
             hit_points: 10,
             tile_x: (id & 0xff) as i64,
             tile_y: 7,

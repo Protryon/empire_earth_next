@@ -887,7 +887,7 @@ pub mod game {
             tile_y: y,
             goal_kind: -1,
             domains: class.map_or(Domains::NONE, |c| c.domains()),
-            land_building: u8::from(class.is_some_and(|c| c.land_building())),
+            land_building: class.is_some_and(|c| c.land_building()),
             ..EeUnitRecord::default()
         }
     }
@@ -1798,8 +1798,8 @@ pub mod game {
                                 crate::units::cls_answers::shares_research(&c.unit_class().fields, building_type)
                             })
                         },
-                        // The fallback object record deliberately has built=0.
-                        || world.unit_record(complex).is_some_and(|record| record.built != 0),
+                        // The fallback object record deliberately is not built.
+                        || world.unit_record(complex).is_some_and(|record| record.built),
                     )
                 })
                 .unwrap_or(crate::units::research::Candidate { complex: EE_UNIT_ID_NONE, eligible: false })
@@ -2904,7 +2904,7 @@ pub(crate) mod tests {
                 selected,
                 building_type,
                 || shares,
-                || crate::units::rally::selected(self, complex, sim_world).is_some_and(|record| record.built != 0),
+                || crate::units::rally::selected(self, complex, sim_world).is_some_and(|record| record.built),
             )
         }
         fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {

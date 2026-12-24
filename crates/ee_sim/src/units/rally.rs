@@ -243,7 +243,7 @@ fn rally_goal(
             || !host.unit_has_tile_node(target.id, sim_world)
             || ({
                 let complex = host.unit_complex_id(target.id, sim_world);
-                host.unit(complex, sim_world).is_some_and(|c| c.built != 0)
+                host.unit(complex, sim_world).is_some_and(|c| c.built)
             } && target.player == building.player))
     {
         let spec = EeGoalSpec::Gather { resource: target.id, dropoff: EE_UNIT_ID_NONE, b1c: true };
@@ -275,7 +275,7 @@ fn rally_goal(
         return location(sim_world, host, rally);
     }
     let goal = if target.unit_type == UNIT_TYPE_FARM
-        || (target.land_building != 0 && target.hit_points < i64::from(host.unit_max_hit_points(target.id, sim_world)))
+        || (target.land_building && target.hit_points < i64::from(host.unit_max_hit_points(target.id, sim_world)))
     {
         let spec = EeGoalSpec::Build { target: target.id, b1c: true };
         host.goal_new(&spec, sim_world)
@@ -545,7 +545,7 @@ mod tests {
             unit_type,
             category: Some(category),
             hit_points: 100,
-            built: 1,
+            built: true,
             goal_kind: -1,
             ..Default::default()
         }
@@ -769,7 +769,7 @@ mod tests {
         h.units.insert(dock, unit(dock, P, 0x50, EEUnitCategory::kUnitCategoryBuilding19));
         h.units.insert(ship, unit(ship, P, 0x50, EEUnitCategory::kUnitCategoryProjectile));
         let mut b = unit(house, P, 0x33, EEUnitCategory::kUnitCategoryBuilding19);
-        b.land_building = 1;
+        b.land_building = true;
         b.hit_points = 10;
         h.units.insert(house, b);
         h.max_hp.insert(house, 100);

@@ -29,7 +29,7 @@ pub fn in_formation_slot(unit: &EeUnitRecord, slot: i64) -> bool {
     match slot {
         0 => true,
         1 => domains.has(Domains::AIR),
-        2 => domains.has(Domains::LAND) || unit.land_building != 0,
+        2 => domains.has(Domains::LAND) || unit.land_building,
         3 => domains.has(Domains::SEA) && unit.category != Some(EEUnitCategory::kUnitCategorySubmergedNaval),
         4 => domains.has(Domains::SEA) && unit.category == Some(EEUnitCategory::kUnitCategorySubmergedNaval),
         5 => domains.has(Domains::SPACE),
@@ -42,7 +42,7 @@ pub fn in_formation_slot(unit: &EeUnitRecord, slot: i64) -> bool {
 pub fn fill_members(view: &mut impl UnitView, ids: &[u32], slot: i64, out: &mut Vec<u32>) {
     for (index, &id) in ids.iter().enumerate() {
         let Some(unit) = view.unit(id) else { continue };
-        if unit.valid != 0 && unit.hit_points > 0 && in_formation_slot(unit, slot) {
+        if unit.valid && unit.hit_points > 0 && in_formation_slot(unit, slot) {
             out.push(index as u32);
         }
     }
@@ -207,7 +207,7 @@ impl crate::World {
 /// `EEActiveGroup::KeepGroundAttackers`' test: the unit's class can attack the ground. A unit in no list has no
 /// record and is not kept (the groups it runs on were just filled from valid, living units).
 pub fn keeps_ground_attacker(unit: Option<&EeUnitRecord>) -> bool {
-    unit.is_some_and(|u| u.can_attack_ground != 0)
+    unit.is_some_and(|u| u.can_attack_ground)
 }
 
 /// `EEUnitCast<EEComplexUnit>(gWorld.GetUnit(id))` over the store: `RTSWorld::GetUnit` looks in the list of the
@@ -406,7 +406,7 @@ pub fn repair(
 /// naval). A unit in no list has no record and is not kept.
 pub fn keeps_non_citizen(unit: Option<&EeUnitRecord>) -> bool {
     unit.is_some_and(|u| {
-        u.commandable != 0
+        u.commandable
             && u.hit_points > 0
             && !matches!(
                 u.category,
@@ -653,7 +653,7 @@ pub fn dropoff_resource(
 /// has no record and is not kept.
 pub fn keeps_citizen(unit: Option<&EeUnitRecord>) -> bool {
     unit.is_some_and(|u| {
-        u.commandable != 0
+        u.commandable
             && u.hit_points > 0
             && matches!(
                 u.category,
@@ -776,7 +776,7 @@ mod tests {
     fn unit(id: u32, domains: Domains) -> EeUnitRecord {
         EeUnitRecord {
             id,
-            valid: 1,
+            valid: true,
             hit_points: 10,
             domains,
             category: Some(EEUnitCategory::kUnitCategoryResource),
@@ -884,7 +884,7 @@ mod tests {
         let sea = unit(3, Domains::SEA);
         let sub = EeUnitRecord { category: Some(EEUnitCategory::kUnitCategorySubmergedNaval), ..unit(4, Domains::SEA) };
         let space = unit(5, Domains::SPACE);
-        let building = EeUnitRecord { land_building: 1, ..unit(6, Domains::NONE) };
+        let building = EeUnitRecord { land_building: true, ..unit(6, Domains::NONE) };
         let amphibious = unit(7, Domains::LAND | Domains::SEA);
         let all = [land, air, sea, sub, space, building, amphibious];
         let slots: Vec<Vec<u32>> =
@@ -901,7 +901,7 @@ mod tests {
         let mut view = BTreeMap::new();
         for u in [
             unit(10, Domains::LAND),
-            EeUnitRecord { valid: 0, ..unit(11, Domains::LAND) },
+            EeUnitRecord { valid: false, ..unit(11, Domains::LAND) },
             EeUnitRecord { hit_points: 0, ..unit(12, Domains::LAND) },
             EeUnitRecord { hit_points: -5, ..unit(13, Domains::LAND) },
             unit(14, Domains::AIR),
@@ -980,10 +980,10 @@ mod tests {
             id,
             owner: id >> 24,
             object_kind: EE_OBJECT_COMPLEX_UNIT,
-            valid: 1,
+            valid: true,
             hit_points: 10,
             unit_type,
-            can_attack_ground: 1,
+            can_attack_ground: true,
             ..Default::default()
         }
     }
@@ -1065,7 +1065,7 @@ mod tests {
     #[test]
     fn the_ground_attackers_test() {
         assert!(keeps_ground_attacker(Some(&complex(1, 3))));
-        assert!(!keeps_ground_attacker(Some(&EeUnitRecord { can_attack_ground: 0, ..complex(1, 3) })));
+        assert!(!keeps_ground_attacker(Some(&EeUnitRecord { can_attack_ground: false, ..complex(1, 3) })));
         assert!(!keeps_ground_attacker(None));
     }
 
@@ -1361,9 +1361,9 @@ mod tests {
     #[test]
     fn the_non_citizens_test() {
         let soldier =
-            EeUnitRecord { commandable: 1, category: Some(EEUnitCategory::kUnitCategoryResource), ..complex(1, 3) };
+            EeUnitRecord { commandable: true, category: Some(EEUnitCategory::kUnitCategoryResource), ..complex(1, 3) };
         assert!(keeps_non_citizen(Some(&soldier)));
-        assert!(!keeps_non_citizen(Some(&EeUnitRecord { commandable: 0, ..soldier })));
+        assert!(!keeps_non_citizen(Some(&EeUnitRecord { commandable: false, ..soldier })));
         assert!(!keeps_non_citizen(Some(&EeUnitRecord { hit_points: 0, ..soldier })));
         assert!(!keeps_non_citizen(Some(&EeUnitRecord {
             category: Some(EEUnitCategory::kUnitCategoryLandCitizen),
@@ -1610,7 +1610,7 @@ mod tests {
     #[test]
     fn keeps_citizen_tests_the_store() {
         let citizen = EeUnitRecord {
-            commandable: 1,
+            commandable: true,
             category: Some(EEUnitCategory::kUnitCategoryLandCitizen),
             ..complex(1, 0x20)
         };
@@ -1623,7 +1623,7 @@ mod tests {
             category: Some(EEUnitCategory::kUnitCategoryResource),
             ..citizen
         })));
-        assert!(!keeps_citizen(Some(&EeUnitRecord { commandable: 0, ..citizen })));
+        assert!(!keeps_citizen(Some(&EeUnitRecord { commandable: false, ..citizen })));
         assert!(!keeps_citizen(Some(&EeUnitRecord { hit_points: 0, ..citizen })));
         assert!(!keeps_citizen(None));
     }
