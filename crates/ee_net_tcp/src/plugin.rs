@@ -83,6 +83,21 @@ const MAX_ADAPTERS: u32 = 64;
 /// 0xff there are the server itself and no one: a 255th sender would have been taken for the server.
 pub const MAX_CLIENTS: usize = 0xfe;
 
+/// The first byte of a datagram: the key that the rest is enciphered with, 0 for none.
+const KEY: usize = 0;
+/// The byte after it: the kind of the message.
+const KIND: usize = 1;
+/// The kinds of message that a machine without a number may send, to get one: a player joins, or comes back.
+const CONNECTION_REQUEST: u8 = 0x22;
+const RECONNECTION_REQUEST: u8 = 0x37;
+/// The bytes before a message's content. A shorter datagram asks for nothing.
+const HEADER: usize = 4;
+
+/// Whether the datagram asks for a client's number.
+fn asks_to_join(datagram: &[u8]) -> bool {
+    datagram.len() >= HEADER && matches!(datagram[KIND], CONNECTION_REQUEST | RECONNECTION_REQUEST)
+}
+
 /// An open connection (`TCPConnection`); [`Tcp::close_connection`] ends it.
 #[derive(Clone, Copy, Debug)]
 pub struct Connection {
@@ -383,8 +398,8 @@ impl<H: Host> Tcp<H> {
         if n == 0 {
             return Err(ProtocolError::Unavailable);
         }
-        let key = buffer[0];
-        self.encipher(&mut buffer[1..n], key);
+        let key = buffer[KEY];
+        self.encipher(&mut buffer[KIND..n], key);
         Ok((n, from))
     }
 
@@ -397,19 +412,24 @@ impl<H: Host> Tcp<H> {
         if let Some(index) = server.client_at(from) {
             return Ok((n, index));
         }
-        if n >= 4 && (buffer[1] == 0x22 || buffer[1] == 0x37) {
+        if asks_to_join(&buffer[..n]) {
             return Ok(server.add_client(from).map_or((0, 0), |index| (n, index)));
         }
         Err(ProtocolError::WouldBlock)
     }
 
+    /// Enciphers a message with a new key, which goes with it.
+    fn seal(&self, datagram: &mut [u8]) {
+        if !datagram.is_empty() {
+            let key = self.new_key();
+            datagram[KEY] = key;
+            self.encipher(&mut datagram[KIND..], key);
+        }
+    }
+
     /// `NPIMSend`.
     pub fn send(&self, connection: &Connection, data: &mut [u8]) -> Status {
-        if !data.is_empty() {
-            let key = self.new_key();
-            data[0] = key;
-            self.encipher(&mut data[1..], key);
-        }
+        self.seal(data);
         self.sent_code(self.host.send_to(connection.socket, data, connection.address), data.len())
     }
 
@@ -417,11 +437,7 @@ impl<H: Host> Tcp<H> {
     pub fn send_to(&self, server: &Server, index: u32, data: &mut [u8]) -> Status {
         let socket = server.datagram.ok_or(ProtocolError::Unavailable)?;
         let client = server.client(index).ok_or(ProtocolError::IndexRange)?;
-        if !data.is_empty() {
-            let key = self.new_key();
-            data[0] = key;
-            self.encipher(&mut data[1..], key);
-        }
+        self.seal(data);
         self.sent_code(self.host.send_to(socket, data, client), data.len())
     }
 

@@ -223,7 +223,8 @@ Open, found while the large selections were fixed:
 Proposed order:
 
 1. Done: the engine's own search for games on the LAN (below).
-2. In `ee_net_tcp`: the packets' layouts by name in place of offsets; no lock held while a name is resolved.
+2. Done: in `ee_net_tcp` a datagram's key byte, kind and requests to join have names. No lock is held while a name is
+   resolved (the search held one).
 3. Once the messages are values (`rust-game1-gfxqueue`), in the server and the client: `Option<Slot>`, `Option` for a
    message's number and the last tick, `Option<Duration>` for a wait, the events as fields in place of numbers.
 4. `pause_lock` and `Tune.slots`; the step that only checks a thread's name.
