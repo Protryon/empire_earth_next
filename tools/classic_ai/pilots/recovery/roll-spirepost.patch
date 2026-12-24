@@ -1,0 +1,13 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4147,7 +4147,9 @@
+     local best, bd
+     for _, e in ipairs(view.enemies or {}) do
+         -- (on its land only: the raid walks)
+-        if e.town_x ~= nil and e.town_x >= 0 and ai.reach(view.town_x, view.town_y, e.town_x, e.town_y) then
++        if e.town_x ~= nil and e.town_x >= 0 and ai.reach(view.town_x, view.town_y, e.town_x, e.town_y)
++            and (G.raid_town(e.town_x, e.town_y)
++                or G.raid_place(view, a, e.player, -1, -1, {view.town_x, view.town_y})) then
+             local d = d2(e.town_x, e.town_y, view.town_x, view.town_y)
+             if bd == nil or d < bd or (d == bd and e.player < best.player) then
+                 best, bd = e, d
