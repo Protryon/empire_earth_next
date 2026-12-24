@@ -4,7 +4,6 @@
 //! `unsigned long`), `%ld` and `%08lx` are written as the C++ wrote them ([`hexf`], [`lu`], [`ld`], [`x8`]).
 
 use crate::gamecpp as gc;
-use ee_data::known;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::ids::{ClassId, GoalId, PlayerHandle, TechnologyId, UnitHandle};
 

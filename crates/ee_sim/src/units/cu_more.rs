@@ -11,6 +11,7 @@ use crate::units::cu_records::{ClassField, FloatField, Query};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, um_arctan2};
+#[cfg(not(test))]
 use ee_data::known;
 
 /// "TQRS", as `EECaptureTag` builds it (the first letter in the low byte)

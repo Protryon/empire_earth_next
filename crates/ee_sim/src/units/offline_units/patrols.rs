@@ -6,7 +6,6 @@ use crate::ids::{PatrolGroupId, TownHandle};
 use crate::units::patrol_group::GroupFields;
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
 use ee_data::known;
-use ee_data::known::unit::PATHPOINT;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq)]

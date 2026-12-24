@@ -2,7 +2,6 @@
 //! original's order, the original's version tests and fix-ups, stopping at the first error as its
 //! `if (theResult == kErrorOK)` chains did.
 
-use crate::ids::ClassId;
 use crate::scenario::fields::*;
 use crate::scenario::ftol;
 use crate::scenario::kinds::{EffectAction, MediaKind, PlayerAction};

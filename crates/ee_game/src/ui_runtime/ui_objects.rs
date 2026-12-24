@@ -7,7 +7,6 @@ use super::ui_posts::UiPosts;
 use super::world_form::FormKey;
 use ee_base::ts::Event;
 use ee_data::keys::KeyIssuer;
-use ee_sim::ids::ClassId;
 use ee_sim::scenario::elements::EESMDialogMessage;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -508,7 +507,7 @@ mod tests {
         let mut original = EESMDialogMessage::new();
         original.text.assign_bytes(b"first");
         original.sound.assign_bytes(b"voice.wav");
-        original.fields.unit_type = ClassId::new(8);
+        original.fields.unit_type = 8;
         original.fields.duration = 4200;
         let worker = Arc::<crate::physics::EePhysicsObject>::default();
         let physics = crate::physics::Physics::from_worker(worker.clone());

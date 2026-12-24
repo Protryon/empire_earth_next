@@ -2,6 +2,7 @@
 //! receives the disable flag, halt or gate action.
 
 use super::calamity_orders::RetiringEffect;
+#[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;

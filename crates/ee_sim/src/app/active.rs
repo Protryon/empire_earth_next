@@ -8,6 +8,7 @@
 //!
 //! Determinism: vectors in the deques' order and a `BTreeSet` (`std::map`'s order by id); nothing hashes.
 
+#[cfg(test)]
 use crate::ids::ClassId;
 use ee_data::known;
 use std::cell::RefCell;

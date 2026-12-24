@@ -15,7 +15,6 @@ use ee_base::math::types::GeTransformation;
 use crate::units::host::Numbered;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
-use crate::units::uu::k::*;
 use crate::units::uu::*;
 use crate::units::uu_tiles::*;
 

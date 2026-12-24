@@ -22,7 +22,6 @@ use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitId};
 use ee_sim::world::unit::Unit;
 use ee_sim::World;
-use known::unit::PATHPOINT;
 
 use crate::editor::editor_elevation::ElevationTool;
 

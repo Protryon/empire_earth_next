@@ -9,6 +9,7 @@
 //! (`(float)(dx * dx) + (float)(dy * dy)` of 32-bit wrapping products).
 
 use super::dop_repair::Version;
+#[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -19,6 +20,7 @@ use crate::units::rust_goal::GoalHost;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::units::rust_goal::{BodySnapshot, GoalAction, GoalArgs, GoalUpdate};
 use crate::world::goal::GoalKind;
+#[cfg(test)]
 use ee_data::known;
 
 /// a tile off the map

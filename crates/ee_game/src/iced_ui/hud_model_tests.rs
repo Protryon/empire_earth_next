@@ -1,6 +1,7 @@
 //! The HUD model's tests: the status box's side channel and the reads the HUD's host makes.
 
 use super::*;
+use ee_sim::ids::ClassId;
 
 fn detail() -> StatusBarDetail {
     StatusBarDetail {

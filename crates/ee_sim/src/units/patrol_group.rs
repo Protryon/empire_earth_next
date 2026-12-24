@@ -8,6 +8,7 @@ use super::goal_obj::GoalMutation;
 use super::player::PlayerMutation;
 use crate::arena::Arena;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+#[cfg(not(test))]
 use ee_data::known;
 
 /// The patrol group's fields that the bodies read and write (`id`, `mIsLoop`, `mIsTownPatrol`).

@@ -6,7 +6,7 @@ use crate::hud::{
 use crate::ui_host::{str_direct::PortraitHelp, tech_direct, ui15a_direct};
 use crate::ui_runtime::{uit_direct, uit_lobby, uit_sound};
 use ee_sim::game_ids::EEImprovementKind;
-use ee_sim::ids::{ClassId, TechNodeId, TechnologyId, UnitHandle};
+use ee_sim::ids::{TechNodeId, TechnologyId, UnitHandle};
 
 struct HudPortrait<'a> {
     world: &'a ee_sim::World,

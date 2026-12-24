@@ -12,6 +12,7 @@ use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::kinds::{AreaType, ContinentCategory};
 use crate::game_ids::TerrainType;
+#[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::{AreaHandle, AreaRef, UnitHandle};
 use crate::unit_ids::Domains;

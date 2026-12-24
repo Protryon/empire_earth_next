@@ -50,10 +50,6 @@ pub enum WallPlacement<'a> {
     Complete(&'a mut dyn FnMut(Option<UnitHandle>, &mut crate::World)),
 }
 
-/// The values the bodies test (the C++ enums').
-pub mod k2 {}
-use k2::*;
-
 /// The sound falloff factors (`gF564520`, `gF56451C`, `gF564518`: the unit's dynamic initializers, unfolded).
 const PAN_DEAD_ZONE: f32 = 0.25;
 const EDGE_FALLOFF: f32 = 0.25;

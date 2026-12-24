@@ -10,6 +10,7 @@ use crate::units::uc_create::FarmPlot;
 #[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
 use crate::World;
+#[cfg(test)]
 use ee_data::known;
 
 /// One accepted queue entry. The driver consumes it at its original input

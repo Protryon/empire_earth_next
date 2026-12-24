@@ -2,6 +2,7 @@
 
 use super::effect_types::AttributeChange;
 use super::unit_change::{ChangePhase, FollowUp, UnitIdentity, UnitMutation};
+#[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitActionID;

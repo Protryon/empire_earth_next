@@ -7,6 +7,7 @@ use crate::unit_ids::Domains;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
 use crate::units::{actions::ActionSequence, kinds::*, rec::UnitRef, update::UpdateSequence};
+#[cfg(not(test))]
 use ee_data::known;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]

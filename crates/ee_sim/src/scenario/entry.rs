@@ -91,6 +91,7 @@ pub fn region_inputs(world: &crate::World) -> (Vec<crate::astar::manager::EeScen
         .unzip()
 }
 
+#[cfg(not(test))]
 use crate::ids::ClassId;
 #[cfg(not(test))]
 pub use game::*;

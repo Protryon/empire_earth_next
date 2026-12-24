@@ -14,6 +14,7 @@
 use crate::combat::damage::EeCombatDamageCall;
 #[cfg(test)]
 use crate::game_ids::EEDamageForm;
+#[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::{EEUnitCategory, EEUnitGoalKind};

@@ -1,6 +1,7 @@
 //! Forest regrowth in simulation order. Only spawning a tree leaves the world borrow.
 
 use crate::astar::{cm_host, cm_io, cm_queries::CmArea, continent_grid::TilePoint, world_view::search_terrain};
+#[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::{AreaHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;

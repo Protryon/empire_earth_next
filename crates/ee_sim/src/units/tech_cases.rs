@@ -6,6 +6,7 @@
 #[cfg(test)]
 use super::cu_records::Trace;
 use super::cu_records::{Query, RecordQuery};
+#[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, TechNodeId, TechTreeId, UnitClassHandle, UnitHandle, UnitId};

@@ -7,6 +7,7 @@ use super::world::EeCombatWorldHost;
 #[cfg(test)]
 #[cfg(test)]
 use crate::ids::ClassId;
+#[cfg(test)]
 use crate::ids::PlayerHandle;
 use crate::ids::UnitHandle;
 #[cfg(test)]

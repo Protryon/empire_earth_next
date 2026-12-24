@@ -3,6 +3,7 @@
 //! `ee_sim::world`'s views.
 
 use crate::game_ids::ResourceType;
+#[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle};

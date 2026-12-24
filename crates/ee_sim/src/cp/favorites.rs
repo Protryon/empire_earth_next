@@ -2,7 +2,6 @@
 //! for the two random draws needed to choose a line and then a type.
 use super::events::FavoriteChoice;
 use super::player_ops::{self as ops, Domain};
-use super::Selection;
 use crate::ids::ClassId;
 use crate::ids::PlayerHandle;
 use crate::unit_ids::AiKind;

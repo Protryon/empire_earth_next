@@ -1,5 +1,6 @@
 //! The ground under an airport that the editor puts down.
 
+#[cfg(test)]
 use ee_data::known;
 use ee_sim::ids::UnitHandle;
 use ee_sim::units::cls_level::LevelSite;
@@ -33,7 +34,7 @@ pub(super) fn align_airport(airport: Option<UnitHandle>, mut z: f32, world: &mut
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_sim::ids::{ClassId, MapHandle};
+    use ee_sim::ids::MapHandle;
     use ee_sim::unit_ids::EEUnitCategory;
     use ee_sim::world::{game_hooks::GameSession, view::PublishedWorld, Map, Unit, UnitClass};
 

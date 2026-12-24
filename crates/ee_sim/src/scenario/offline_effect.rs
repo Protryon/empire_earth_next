@@ -3,6 +3,7 @@
 use super::{daylight_hour, requested_attribute, trigger_changes};
 #[cfg(not(test))]
 use crate::game_ids::EECalamityEnum as Calamity;
+#[cfg(not(test))]
 use crate::ids::ClassId;
 use crate::ids::{PlayerId, ScenarioElementId};
 use crate::scenario::condition::PlayerChoice;

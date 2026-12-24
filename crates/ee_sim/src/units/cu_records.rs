@@ -1,5 +1,6 @@
 //! Typed record operations. Only plain reads and stores run under the world borrow.
 use crate::game_ids::TerrainType;
+#[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{PatrolGroupId, PlayerHandle, SoundInstanceHandle, UnitHandle, UnitSetHandle};

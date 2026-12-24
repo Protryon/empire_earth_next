@@ -953,7 +953,8 @@ fn fill_doppelganger_unit(
     let transformation = entry.transformation;
     super::picker::add_unit(owner, unit, &transformation, 1.0, sim_world);
     let own = graphic.texture(image.animation() as usize);
-    let drawn = info.unit_textures.drawn(sim_world, seat_of(image.owner, sim_world), class.kind as i32, &graphic, own);
+    let drawn =
+        info.unit_textures.drawn(sim_world, seat_of(image.owner, sim_world), class.kind.raw().into(), &graphic, own);
     let slot = lists.add_unit(entry);
     lists.insert_unit_model(layer, graphic.texture(0), drawn, slot);
     lists.insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
@@ -1443,7 +1444,7 @@ mod tests {
             collision: 0.0,
             tile_size: 2,
             category: ee_sim::unit_ids::EEUnitCategory::default(),
-            kind: 3,
+            kind: ee_sim::ids::ClassId::new(3),
         };
         let graphic = Gobj::of(world.graphics(), graphics[0]).unwrap();
         let entry = |image| remembered_unit(&image, &class, &graphic, GeTransformation::IDENTITY, 1.0, 0.0, &world);

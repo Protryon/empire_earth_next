@@ -8,7 +8,6 @@
 
 use super::cu_transition::{Pause, UnitTransition};
 use crate::astar::cm_query::PathRegion;
-use crate::ids::ClassId;
 use crate::ids::{GoalId, PlayerHandle, TownHandle, UnitHandle};
 use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
 use crate::tech::area_records::AreaLinks;

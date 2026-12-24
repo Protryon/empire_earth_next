@@ -9,7 +9,6 @@ use ee_sim::units::cu_body::game::Game;
 use ee_sim::units::ffi::resolve_unit_in;
 use ee_sim::units::player_rest::CloakChange;
 use ee_sim::World;
-use known::unit::X_CAMERA_OBJECT;
 
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_place::{parts, transport, unit_power, Boarding, Ghost, MovedUnit, PlacementHost, SepPlaced};

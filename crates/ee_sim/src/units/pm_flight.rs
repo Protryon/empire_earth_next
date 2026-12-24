@@ -14,6 +14,7 @@ use crate::combat::flight::{
     missile_accelerate, missile_home, projectile_launch, projectile_step, EeCombatFlightIn, EeCombatFlightOut,
 };
 use crate::combat::{arc, EeCombatArcIn, EeCombatArcOut};
+#[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::UnitHandle;
 use crate::units::ag_fields::EeUnitsActiveGroupFields;

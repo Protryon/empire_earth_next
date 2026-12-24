@@ -12,6 +12,7 @@ use super::dop_repair::{BeginRepair, PendingRepair};
 use super::player::PlayerQuery;
 use super::player_objects::EeRtsUnitBucket;
 use super::player_save::SavedUnit;
+#[cfg(test)]
 use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, UnitHandle};
 #[cfg(not(test))]

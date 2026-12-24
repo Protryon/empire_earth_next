@@ -2,6 +2,7 @@
 //! preview entry and only run when the simulation reaches the corresponding pick.
 
 use ee_base::math::types::Ge2DPoint;
+#[cfg(test)]
 use ee_data::known;
 use ee_sim::app::ghosts::{self, GhostPreview};
 use ee_sim::ids::{GhostId, PlayerHandle, UnitHandle};

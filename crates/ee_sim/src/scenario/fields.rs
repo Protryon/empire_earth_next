@@ -4,7 +4,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to the 32-bit records are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{ClassId, TechnologyId};
+use crate::ids::TechnologyId;
 use crate::scenario::condition::EeScenarioCondition;
 use crate::scenario::kinds::{Comparison, ConditionKind, EffectKind, Join};
 use crate::scenario::lists::ScenarioElementKind;

@@ -18,6 +18,7 @@ use crate::world::{
     game_hooks::GameWorld,
 };
 use ee_base::math::types::Ge3DPoint;
+#[cfg(test)]
 use ee_data::known;
 use std::sync::Arc;
 

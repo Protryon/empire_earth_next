@@ -25,6 +25,7 @@ use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::unit_geom::position;
 use crate::world::UnitView;
+#[cfg(not(test))]
 use ee_data::known;
 
 const TAG: u32 = u32::from_le_bytes(*b"AGPL");

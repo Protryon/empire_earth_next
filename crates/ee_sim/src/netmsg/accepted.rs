@@ -3,7 +3,7 @@
 use super::{t, PlayerNotice, Record, SelectionEdit};
 use crate::ai::command_trade::{exchange_in, Exchange};
 use crate::game_ids::{EEImprovementKind, ResourceType};
-use crate::ids::{ClassId, GroupId, PlayerHandle, PlayerId, UnitHandle};
+use crate::ids::{GroupId, PlayerHandle, PlayerId, UnitHandle};
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::units::{

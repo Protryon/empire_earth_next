@@ -222,7 +222,7 @@ fn a_new_unit_for_a_player_who_is_not_there_stops_no_game() {
                 let world = world();
                 let units = world.inspect(|world| world.units().len());
                 let select = Order::new(M::kMessageSelectTheseUnits).0;
-                let unit = Order::new(M::kMessageHackANewUnit).long(1, class.into()).point(2, [32.5, 32.5]);
+                let unit = Order::new(M::kMessageHackANewUnit).long(1, class.raw().into()).point(2, [32.5, 32.5]);
                 let header = TickHeader { inputs: 2, ticks: 0, speed_divisor: 1 };
                 Cursor::default().play(&world, rules, header, &mut [select, unit.byte(3, player).0]).unwrap();
                 world.inspect(|world| world.units().len()) - units

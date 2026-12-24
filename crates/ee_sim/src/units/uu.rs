@@ -38,10 +38,6 @@ use ee_base::math::um::{floor, um_arctan2};
 use ee_data::known;
 use ee_data::unit_roles::Role;
 
-/// The unit types, categories, families, movement bits and terrains the bodies test (the C++ enums' values).
-pub mod k {}
-use k::*;
-
 /// The plain `EEComplexUnit` fields read by [`UuView`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct UuComplexFields {

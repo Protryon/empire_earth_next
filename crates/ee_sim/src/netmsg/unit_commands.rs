@@ -4,6 +4,7 @@
 use super::Replacement;
 #[cfg(not(test))]
 use super::{DeleteRefund, UnitCommand};
+#[cfg(test)]
 use crate::ids::ClassId;
 #[cfg(not(test))]
 use crate::ids::PlayerHandle;
