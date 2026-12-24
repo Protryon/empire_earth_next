@@ -109,6 +109,7 @@ to its own [result tables](results/).
 * [Follow withdrawing citizens back to work and test repairs and guards together](CLASSIC_RETURN_TO_WORK.md).
 * [Check the first job a returning gatherer keeps after a raid](CLASSIC_RETURN_JOB.md).
 * [Test protection for a returning miner or a woodcutter sent back to the same tree](CLASSIC_RETURN_MINERS.md).
+* [Follow cutters from a dangerous tree to a repair job and check the late economy](CLASSIC_CUTTER_REPAIRS.md).
 * [Repeat the miner test and play out the two apparent escapes](CLASSIC_MINER_REPEAT.md).
 * [Check live resources when paying for a mining upgrade or Hand Axe](CLASSIC_RESEARCH_PAYMENT.md).
 * [Keep a pending mining upgrade from changing the next shuffle](CLASSIC_MINING_QUEUE.md).
