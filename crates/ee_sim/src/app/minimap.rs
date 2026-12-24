@@ -4,7 +4,9 @@
 #![allow(clippy::excessive_precision)]
 
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 use ee_data::pixel::PixelFormatId::A4R4G4B4;
 
 /// What the C++ says of a doppelganger or unit: its dot (colour packed, flag), its class's tile size, a wall's
@@ -30,17 +32,15 @@ pub struct EeAppMiniMapItem {
 // the constants
 /// A class without a mini map colour.
 const MM_NO_COLOR: i32 = 0x44;
-const MM_TYPE_FORAGE_BUSH: u32 = ee_data::known::unit::RES_FORAGE_BUSH as u32;
-const MM_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 
 pub fn pack_a4r4g4b4(c: ee_base::math::types::GeColor) -> u16 {
     ee_data::pixel::pack_float(A4R4G4B4, c.red, c.green, c.blue, 1.0) as u16
 }
 
 /// A resource whose dot hides the units' dots after it: a forage bush, iron, gold or stone.
-fn hides_units(category: EEUnitCategory, unit_type: u32, resource: ResourceType) -> bool {
+fn hides_units(category: EEUnitCategory, unit_type: ClassId, resource: ResourceType) -> bool {
     category == EEUnitCategory::kUnitCategoryResource
-        && (unit_type == MM_TYPE_FORAGE_BUSH
+        && (unit_type == known::unit::RES_FORAGE_BUSH
             || resource == ResourceType::IRON
             || resource == ResourceType::GOLD
             || resource == ResourceType::STONE)
@@ -75,7 +75,7 @@ impl EeAppMiniMapItem {
         };
         let resource = match dot {
             Dot::Building(wall) => {
-                item.wall = wall.unwrap_or(class.unit_type == MM_TYPE_AIRPORT);
+                item.wall = wall.unwrap_or(class.unit_type == known::unit::B_AIRPORT);
                 if item.wall {
                     item.facing = complex?.complex.facing as i32;
                 }
@@ -139,11 +139,11 @@ mod resource_tests {
 
     #[test]
     fn the_resources_that_hide_the_units() {
-        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0x37, ResourceType::NONE));
-        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0, ResourceType::IRON));
-        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0, ResourceType::STONE));
-        assert!(!hides_units(EEUnitCategory::kUnitCategoryResource, 0, ResourceType::FOOD));
-        assert!(!hides_units(EEUnitCategory::kUnitCategoryBuilding, 0x37, ResourceType::IRON));
+        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, ClassId::new(0x37), ResourceType::NONE));
+        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, ClassId::new(0), ResourceType::IRON));
+        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, ClassId::new(0), ResourceType::STONE));
+        assert!(!hides_units(EEUnitCategory::kUnitCategoryResource, ClassId::new(0), ResourceType::FOOD));
+        assert!(!hides_units(EEUnitCategory::kUnitCategoryBuilding, ClassId::new(0x37), ResourceType::IRON));
     }
 }
 

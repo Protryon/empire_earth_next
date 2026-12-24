@@ -11,10 +11,8 @@
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
+use ee_data::known;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitId};
-use ee_sim::unit_ids::EEUnitTypeID::{
-    kUnitTypeAirport, kUnitTypeCameraObject, kUnitTypeGranary, kUnitTypeGranaryImproved,
-};
 use ee_sim::units::cls_dispatch::{class_flies_over, class_is_land_building};
 use ee_sim::world::Unit;
 use ee_sim::World;
@@ -58,7 +56,7 @@ impl Ghost {
     /// The ghost at `index`; none past the last one.
     pub(crate) fn read(world: &World, index: usize) -> Option<Self> {
         let ghost = ee_sim::units::obj_fields::GhostKey::Index(index).snapshot_in(world)?;
-        let id = ClassId::new(ghost.class.kind as u16);
+        let id = ghost.class.kind;
         let class = world.class(id)?;
         let (fields, handle) = (&class.fields, class.as_handle());
         let kind = fields.unit_type;
@@ -70,8 +68,8 @@ impl Ghost {
             animation: ghost.fields.animation,
             t: ghost.transformation,
             small: fields.tile_size <= 1 && !class_is_land_building(Some(handle), world),
-            airport: kind == kUnitTypeAirport as u32,
-            granary: kind == kUnitTypeGranary as u32 || kind == kUnitTypeGranaryImproved as u32,
+            airport: kind == known::unit::B_AIRPORT,
+            granary: kind == known::unit::B_GRANARY || kind == known::unit::B_GRANARY_IMPROVED,
             altitude: class_flies_over(Some(handle), world).then_some(fields.cruise_altitude),
         })
     }
@@ -114,15 +112,15 @@ impl MovedUnit {
         let class = unit.unit.unit_class.and_then(|class| world.class(class));
         let complex = world.units().get(unit.unit.complex_unit?)?;
         let complex_class = complex.unit.unit_class.and_then(|class| world.class(class));
-        let is = |kind: u32| complex_class.is_some_and(|class| class.fields.unit_type == kind);
+        let is = |kind: ClassId| complex_class.is_some_and(|class| class.fields.unit_type == kind);
         Some(Self {
             location: complex.physical_model.location,
             pitches: class.is_some_and(|class| {
                 class.fields.pitches_with_terrain && !class_flies_over(Some(class.as_handle()), world)
             }),
-            airport: is(kUnitTypeAirport as u32),
+            airport: is(known::unit::B_AIRPORT),
             building: complex_class.is_some_and(|class| class_is_land_building(Some(class.as_handle()), world))
-                && !is(kUnitTypeCameraObject as u32),
+                && !is(known::unit::X_CAMERA_OBJECT),
         })
     }
 }
@@ -647,13 +645,12 @@ mod tests {
         assert_eq!(snapped(10, 4), 8.5);
     }
 
-    fn class(world: &mut World, id: u16, category: EEUnitCategory, edit: impl FnOnce(&mut UnitClass)) -> ClassId {
+    fn class(world: &mut World, id: ClassId, category: EEUnitCategory, edit: impl FnOnce(&mut UnitClass)) -> ClassId {
         let mut class = UnitClass::new();
-        class.fields.unit_type = id.into();
+        class.fields.unit_type = id;
         class.fields.category = category;
         class.fields.tile_size = 1;
         edit(&mut class);
-        let id = ClassId::new(id);
         world.unit_classes_mut().insert(id, class);
         id
     }
@@ -671,12 +668,14 @@ mod tests {
     #[test]
     fn a_ghost_carries_the_facts_of_its_class() {
         let mut world = World::new();
-        let airport = kUnitTypeAirport as u16;
+        let airport = known::unit::B_AIRPORT;
         class(&mut world, airport, EEUnitCategory::kUnitCategoryBuilding, |_| {});
-        class(&mut world, 9, EEUnitCategory::kUnitCategoryHelicopter, |class| class.fields.cruise_altitude = 9.0);
-        for kind in [airport, 9] {
+        class(&mut world, ClassId::new(9), EEUnitCategory::kUnitCategoryHelicopter, |class| {
+            class.fields.cruise_altitude = 9.0
+        });
+        for kind in [airport, ClassId::new(9)] {
             let mut ghost = ee_sim::units::obj_fields::GhostObj::default();
-            ghost.fields.unit_class = Some(ClassId::new(kind));
+            ghost.fields.unit_class = Some(kind);
             ghost.fields.can_place = true;
             (ghost.fields.tile_x, ghost.fields.tile_y, ghost.fields.animation) = (5, 6, 2);
             ghost.transformation.m[0][3] = 42.0;
@@ -696,11 +695,11 @@ mod tests {
     #[test]
     fn only_the_players_own_transport_with_room_is_boarded() {
         let mut world = World::new();
-        let land = class(&mut world, 1, EEUnitCategory::kUnitCategoryLand, |class| {
+        let land = class(&mut world, ClassId::new(1), EEUnitCategory::kUnitCategoryLand, |class| {
             class.fields.weight = 2;
             class.fields.can_enter_land_transports = true;
         });
-        let carrier = class(&mut world, 2, EEUnitCategory::kUnitCategoryLandTransport, |class| {
+        let carrier = class(&mut world, ClassId::new(2), EEUnitCategory::kUnitCategoryLandTransport, |class| {
             class.fields.transport_capacity = 4;
         });
         let ship = complex(&mut world, carrier, |unit| {
@@ -721,13 +720,13 @@ mod tests {
     #[test]
     fn a_moved_unit_and_its_parts() {
         let mut world = World::new();
-        let airport = kUnitTypeAirport as u16;
+        let airport = known::unit::B_AIRPORT;
         let airport = class(&mut world, airport, EEUnitCategory::kUnitCategoryBuilding, |class| {
             class.fields.pitches_with_terrain = true;
         });
-        let camera = kUnitTypeCameraObject as u16;
+        let camera = known::unit::X_CAMERA_OBJECT;
         let camera = class(&mut world, camera, EEUnitCategory::kUnitCategoryBuilding, |_| {});
-        let helicopter = class(&mut world, 9, EEUnitCategory::kUnitCategoryHelicopter, |class| {
+        let helicopter = class(&mut world, ClassId::new(9), EEUnitCategory::kUnitCategoryHelicopter, |class| {
             class.fields.pitches_with_terrain = true;
         });
         let second = complex(&mut world, airport, |_| {});

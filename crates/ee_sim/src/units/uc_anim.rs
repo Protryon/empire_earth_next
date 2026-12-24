@@ -15,6 +15,7 @@ use crate::units::uc_body::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::um_arctan2;
+use ee_data::known;
 
 /// the horse breath's tag point kind and the ripples'
 #[cfg(not(test))]
@@ -924,9 +925,10 @@ pub fn regenerate<H: UcHost + ?Sized>(
 pub(super) fn region(world: &mut crate::World, simple: Option<UnitHandle>, add: bool) {
     let Some(u) = crate::units::rec::unit_in(world, simple) else { return };
     if u.rts.tile_node.is_none()
-        || u.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|c| {
-            [ee_data::known::unit::WAYPOINT, ee_data::known::unit::PATHPOINT].contains(&(c.fields.unit_type as i32))
-        })
+        || u.unit
+            .unit_class
+            .and_then(|id| world.class(id))
+            .is_some_and(|c| [known::unit::WAYPOINT, known::unit::PATHPOINT].contains(&c.fields.unit_type))
     {
         return;
     }

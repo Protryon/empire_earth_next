@@ -5,7 +5,7 @@
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::FamilyId;
-use crate::ids::{GoalId, PlayerHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
 use ee_data::known;
@@ -13,11 +13,6 @@ use ee_data::known;
 /// The tile pairs the unit utilities return (`U2DPoint<long>`).
 pub type CzTile = [i32; 2];
 
-const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
-const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
-const UNIT_TYPE_RES_FORAGE_BUSH: u32 = ee_data::known::unit::RES_FORAGE_BUSH as u32;
-const UNIT_TYPE_DOCK: u32 = ee_data::known::unit::B_DOCK as u32;
-const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 /// the range from a farm to its drop site within which a citizen counts it the farm's (0x446fdc)
 const CITIZEN_FARM_RANGE: f32 = 20.0;
 
@@ -42,7 +37,7 @@ pub struct EeUnitsCzUnit {
     pub foundation: u8,
     // the class's
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub family: FamilyId,
     pub tile_size: i32,
@@ -69,7 +64,7 @@ pub trait CitizenRecords {
     /// Resource and storage in goal order.
     fn gather_units(&mut self, goal: Option<GoalId>) -> (Option<UnitHandle>, Option<UnitHandle>);
     fn active_resource(&mut self, goal: Option<GoalId>) -> Option<UnitHandle>;
-    fn wall_type(&mut self, goal: Option<GoalId>) -> Option<u32>;
+    fn wall_type(&mut self, goal: Option<GoalId>) -> Option<ClassId>;
     fn can_take(&mut self, storage: Option<UnitHandle>, resource_type: ResourceType) -> bool;
     fn distance_to_unit(&mut self, a: UnitHandle, b: UnitHandle) -> f32;
     fn distance_to(&mut self, a: UnitHandle, b: UnitHandle) -> f32;
@@ -82,16 +77,16 @@ pub trait StorageRecords: CitizenRecords {
 
 #[cfg(test)]
 pub trait WoodSite: CitizenRecords {
-    fn class_tile_size(&mut self, unit_type: i32) -> i32;
+    fn class_tile_size(&mut self, unit_type: ClassId) -> i32;
     fn square_ring_tiles(&mut self, x: i32, y: i32, radius: i32) -> Vec<CzTile>;
     fn tile_continent(&mut self, x: i32, y: i32) -> u16;
     fn unit_continent(&mut self, u: UnitHandle) -> u16;
-    fn block_takes(&mut self, u: UnitHandle, unit_type: i32, x: i32, y: i32, size: i32) -> bool;
+    fn block_takes(&mut self, u: UnitHandle, unit_type: ClassId, x: i32, y: i32, size: i32) -> bool;
 }
 
 /// `FindWoodSite`: rings 2..9 around the citizen for a tile on its continent where a unit of the type fits.
 #[cfg(test)]
-pub fn find_wood_site<H: WoodSite + ?Sized>(h: &mut H, u: UnitHandle, unit_type: i32) -> Option<[f32; 2]> {
+pub fn find_wood_site<H: WoodSite + ?Sized>(h: &mut H, u: UnitHandle, unit_type: ClassId) -> Option<[f32; 2]> {
     let size = h.class_tile_size(unit_type);
     let (s, (w, hgt)) = (h.unit(u), h.map_size());
     for radius in 2..10 {
@@ -118,12 +113,12 @@ pub fn is_resource_of_kind(
     farms: bool,
 ) -> bool {
     let tree = wanted.is_some_and(|r| r.family == known::family::ANIMAL || r.family == known::family::FISH);
-    let farm = wanted.is_some_and(|r| r.unit_type == UNIT_TYPE_FARM);
-    let bush = wanted.is_some_and(|r| r.unit_type == UNIT_TYPE_RES_FORAGE_BUSH);
+    let farm = wanted.is_some_and(|r| r.unit_type == known::unit::B_FARM);
+    let bush = wanted.is_some_and(|r| r.unit_type == known::unit::RES_FORAGE_BUSH);
     (kind == ResourceType::ANY
-        || kind == ResourceType::FOOD && farm && unit.unit_type == UNIT_TYPE_FARM
+        || kind == ResourceType::FOOD && farm && unit.unit_type == known::unit::B_FARM
         || tree && (unit.family == known::family::ANIMAL || unit.family == known::family::FISH)
-        || bush && unit.unit_type == UNIT_TYPE_RES_FORAGE_BUSH
+        || bush && unit.unit_type == known::unit::RES_FORAGE_BUSH
         || kind != ResourceType::FOOD && unit.resource_type == kind)
         && (farms || unit.family != known::family::ANIMAL)
 }
@@ -314,7 +309,7 @@ pub(super) fn storage_search(r: &mut impl CitizenRecords, u: UnitHandle, any_sto
         }
         if let Some(resource) = resource {
             let source = r.unit(resource);
-            if source.unit_type == UNIT_TYPE_FARM {
+            if source.unit_type == known::unit::B_FARM {
                 return StoragePhase::Farm(FarmSearch { search, resource, farm: source.complex });
             }
         }
@@ -386,7 +381,7 @@ impl StorageSearch {
             let kind_ok = if land {
                 st.drop_site != 0
             } else {
-                st.unit_type == UNIT_TYPE_DOCK || st.unit_type == UNIT_TYPE_NAVY_YARD
+                st.unit_type == known::unit::B_DOCK || st.unit_type == known::unit::B_NAVY_YARD
             };
             if st.hit_points > 0
                 && st.disabled == 0
@@ -411,8 +406,8 @@ fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: crate::ids::TileHan
     for unit in h.tile_units(tile) {
         let x = h.unit(unit);
         let t = x.unit_type;
-        if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t as i32, Some(x.category))
-            && t != UNIT_TYPE_PATH_POINT
+        if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t, Some(x.category))
+            && t != known::unit::PATHPOINT
             && x.category != EEUnitCategory::kUnitCategoryAmbient
             && x.complex.is_none_or(|complex| h.unit(complex).foundation == 0)
         {
@@ -446,7 +441,7 @@ pub fn find_gather_point(
     let f = farm.map(|farm| r.unit(farm));
     let mut tiles: Vec<CzTile> = Vec::new();
     match f {
-        Some(f) if f.unit_type == UNIT_TYPE_FARM => {
+        Some(f) if f.unit_type == known::unit::B_FARM => {
             let mut fx = f.tile_x;
             while fx < f.tile_size.wrapping_add(f.tile_x) {
                 let mut fy = f.tile_y;

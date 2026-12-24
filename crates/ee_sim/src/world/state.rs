@@ -836,11 +836,8 @@ impl World {
     }
 
     /// Whether units of the type have the role.
-    pub fn type_has_role(&self, role: ee_data::unit_roles::Role, unit_type: i32) -> bool {
-        let category = u16::try_from(unit_type)
-            .ok()
-            .and_then(|id| self.class(ClassId::new(id)))
-            .map_or(EEUnitCategory::default(), |c| c.fields.category);
+    pub fn type_has_role(&self, role: ee_data::unit_roles::Role, unit_type: ClassId) -> bool {
+        let category = self.class(unit_type).map_or(EEUnitCategory::default(), |c| c.fields.category);
         role.is_of(self.data.set_roles.get(&unit_type).copied(), unit_type, Some(category))
     }
 

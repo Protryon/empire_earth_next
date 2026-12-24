@@ -1,7 +1,9 @@
 use super::*;
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[test]
@@ -271,12 +273,12 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     let mut world = crate::World::new();
     let mut db = [0u8; 184];
     db[0x68..0x6c].copy_from_slice(&1i32.to_le_bytes());
-    db[0x8c..0x90].copy_from_slice(&(UNIT_TYPE_FARM as i32).to_le_bytes());
+    db[0x8c..0x90].copy_from_slice(&u32::from(known::unit::B_FARM.raw()).to_le_bytes());
     crate::app::unit_sets::load_record_in(&mut world, &db);
     crate::app::unit_sets::link_in(&mut world);
-    let id = crate::ids::ClassId::new(UNIT_TYPE_FARM as u16);
+    let id = known::unit::B_FARM;
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = UNIT_TYPE_FARM as u32;
+    class.fields.unit_type = known::unit::B_FARM;
     world.unit_classes_mut().insert(id, class);
     let mut record = Box::new(crate::world::Unit::new(true));
     record.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
@@ -444,7 +446,7 @@ fn aircraft_admission_precedes_the_citizen_draw() {
         .answer(Trace::BuildTimeScale, 0, bits(1.5))
         .answer(Trace::ClassIsAircraft, 120, 1)
         .answer(Trace::Read(Query::SelectedClass(None, ClassField::Weight)), 120, 4)
-        .answer(Trace::Read(Query::SelectedClass(None, ClassField::UnsignedType)), 120, UNIT_TYPE_CITIZEN)
+        .answer(Trace::Read(Query::SelectedClass(None, ClassField::UnitType)), 120, known::unit::CITIZEN.raw().into())
         .answer(Trace::Random, 0, bits(0.5))
         .sequence(Trace::Read(Query::AtcCargoRoom(None)), 120, &[3, 4]);
     start_production(&mut host, Some(UnitHandle::fixture(1)), sim_world);
@@ -566,7 +568,7 @@ fn completion_restores_sight_then_notifies_and_replants_each_live_granary_before
     let mut granary = |kind: i64, id: u32| {
         let class_id = crate::ids::ClassId::new(kind as u16);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = kind as u32;
+        class.fields.unit_type = ClassId::new(kind as u16);
         class.fields.category = EEUnitCategory::kUnitCategoryBuilding19;
         world.unit_classes_mut().insert(class_id, class);
         let mut record = Box::new(crate::world::Unit::new(true));
@@ -578,8 +580,8 @@ fn completion_restores_sight_then_notifies_and_replants_each_live_granary_before
         record.complex.is_paid_for = false;
         world.units_mut().insert(record, true)
     };
-    let (first, unit) = granary(UNIT_TYPE_GRANARY, 0x8000_0001);
-    let (second, next) = granary(UNIT_TYPE_GRANARY_IMPROVED, 555);
+    let (first, unit) = granary(known::unit::B_GRANARY.raw().into(), 0x8000_0001);
+    let (second, next) = granary(known::unit::B_GRANARY_IMPROVED.raw().into(), 555);
     world.units_mut().get_mut(first).unwrap().complex.next_part = Some(second);
     let mut walk = Completion { part: Some(unit), phase: PartPhase::Inspect, update_sight: true };
     for (key, handle, id) in [(first, unit, 0x8000_0001), (second, next, 555)] {
@@ -625,7 +627,7 @@ fn completion_resolves_the_live_granary_id_after_notification() {
     assert_eq!(walk.resume(&mut world), PartAction::Notify { player });
     let class_id = crate::ids::ClassId::new(3);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = UNIT_TYPE_GRANARY as u32;
+    class.fields.unit_type = known::unit::B_GRANARY;
     world.unit_classes_mut().insert(class_id, class);
     let part = world.units_mut().get_mut(key).unwrap();
     part.rts.unit_id = 89;
@@ -838,7 +840,7 @@ fn citizen_choice_defers_the_draw_and_preserves_the_missing_class_fallback() {
     let expected = ee_base::random::URandom::new(17);
     world.restore_gameplay_seed(expected.seed);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = UNIT_TYPE_CITIZEN as u32;
+    class.fields.unit_type = known::unit::CITIZEN;
     let id = crate::ids::ClassId::new(3);
     world.unit_classes_mut().insert(id, class);
     let mut unit = crate::world::Unit::new(true);
@@ -891,9 +893,9 @@ fn insurance_credits_live_totals_and_resumes_after_each_notice() {
 #[test]
 fn completion_pays_existing_parts_together_and_reloads_the_link_after_a_part_publishes() {
     let mut world = crate::World::new();
-    let granary = crate::ids::ClassId::new(UNIT_TYPE_GRANARY as u16);
+    let granary = known::unit::B_GRANARY;
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = UNIT_TYPE_GRANARY as u32;
+    class.fields.unit_type = known::unit::B_GRANARY;
     world.unit_classes_mut().insert(granary, class);
     let seat = crate::ids::PlayerId::new(1).unwrap();
     let mut owner = Box::new(crate::world::Player::new());

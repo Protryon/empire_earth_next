@@ -186,8 +186,8 @@ fn native_calamity_timing_uses_graphic_rows_without_a_renderer() {
     assert!(world.install_native_calamity_templates(&bytes, &graphics[1..]).is_err());
     world.install_native_calamity_templates(&bytes, &graphics).unwrap();
     let db = &world.calamity_classes;
-    assert!(db.class(ClassKey::Index(0)).is_none());
-    let class = db.class(ClassKey::Index(1)).unwrap();
+    assert!(db.class(ClassKey::Index(crate::ids::CalamityId::new(0))).is_none());
+    let class = db.class(ClassKey::Index(crate::ids::CalamityId::new(1))).unwrap();
     assert_eq!(class.area_delay, 728);
     assert!(class.functor.is_some());
     assert!(class.effects[0].is_some());

@@ -9,6 +9,7 @@ use crate::cp::player_game::Cp;
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::player::PlayerMutation;
+use ee_data::known;
 
 /// `kFleeRange`, `kDangerRange`, `kHomeRange`, `kMaxRaiders`, `kDefendRange`, `kDefenders`
 const FLEE_RANGE: i32 = 8;
@@ -520,7 +521,7 @@ pub(crate) fn naval_flight_in(
     }
     let docks = boat.then(|| {
         let mut handles = Vec::new();
-        let capture = crate::units::uu_ffi::PlayerUnits::collect(world, TYPE_DOCK as i32, id as i32, &mut handles);
+        let capture = crate::units::uu_ffi::PlayerUnits::collect(world, known::unit::B_DOCK, id as i32, &mut handles);
         let mut best = -1;
         let mut refuge = None;
         for d in handles.into_iter().filter_map(|h| UnitView::from_world_handle(world, h)) {

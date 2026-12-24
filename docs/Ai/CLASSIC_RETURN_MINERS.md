@@ -1,5 +1,8 @@
 # Protecting a miner or woodcutter from the next reassignment
 
+The [late wood trial](CLASSIC_CUTTER_REPAIRS.md) follows the same
+citizen in both games when no alternate tree was available.
+
 The [fresh repeat](CLASSIC_MINER_REPEAT.md) found no
 consistent delivery gain. Both apparent saves ended in
 defeat after the original cutoff.
