@@ -175,7 +175,7 @@ fn read_records(file: FileHandle) -> (i32, Vec<Option<EeAppAmbientRecord>>) {
     let mut record = [0u8; RECORD_SIZE];
     let mut records = Vec::new();
     let mut cf = file;
-    let _ = cf.open(1);
+    let _ = cf.open(ee_base::lle_enums::FileAccess::Read);
     let mut result = cf.read_u32().store_in(&mut count) as i64;
     if result == 0 {
         records.resize(count as usize, None);

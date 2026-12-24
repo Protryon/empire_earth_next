@@ -113,8 +113,8 @@ impl Pf {
         }
     }
     /// `Open(access)`
-    pub fn open(self, access: i64) -> i64 {
-        self.f().open(access as u32).code() as i64
+    pub fn open(self, access: ee_base::lle_enums::FileAccess) -> i64 {
+        self.f().open(access).code() as i64
     }
     /// `Close()`
     pub fn close(self) -> i64 {

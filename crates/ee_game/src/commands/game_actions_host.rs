@@ -451,7 +451,7 @@ pub(super) fn mute(volume: impl Fn(bool) -> f32, mut set: impl FnMut(bool, f32))
 /// The memory file written to `spec`, behind its length; nothing when the file does not open.
 pub(super) fn write_memory_file(memory: FileHandle, mut spec: FileHandle) {
     let _ = spec.create();
-    if spec.open(2).is_ok() {
+    if spec.open(ee_base::lle_enums::FileAccess::Write).is_ok() {
         memory.with(|source| {
             if let Some(memory) = source.as_memory_mut() {
                 let _ = memory.state_mut().save_prefixed(&mut spec);

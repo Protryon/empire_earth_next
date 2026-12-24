@@ -10,6 +10,7 @@
 use crate::sim_world::ReleasedWorld;
 
 use ee_base::fs::FileHandle;
+use ee_base::lle_enums::FileAccess;
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::save_versions::LoadSource;
 use ee_sim::world::restore::Restorable;
@@ -48,9 +49,6 @@ pub(super) const PS_TAG_MULTIPLAYER: i64 = 8;
 pub(super) const PS_TAG_ENVIRONMENT: i64 = 12;
 pub(super) const PS_TAG_CALAMITIES: i64 = 11;
 
-/// `kFileAccessRead`, `kFileAccessWrite`.
-const PS_READ: i64 = 1;
-const PS_WRITE: i64 = 2;
 /// `kSlotNone`, `kSlotServer`.
 const PS_SLOT_NONE: u8 = 0xff;
 const PS_SLOT_SERVER: u8 = 0xfe;
@@ -372,8 +370,8 @@ fn open_named(
         file.create()
             .map_err(|e| (e, if e == Error::Failed { PS_IDS_INVALID_FILE_NAME } else { PS_IDS_ERROR_CREATING_FILE }))?;
     }
-    let access = if loading { PS_READ } else { PS_WRITE };
-    file.open(access as u32).map_err(|e| {
+    let access = if loading { FileAccess::Read } else { FileAccess::Write };
+    file.open(access).map_err(|e| {
         if !loading {
             let _ = file.basic_delete();
         }
@@ -663,7 +661,7 @@ pub(super) fn tell_missing_mods(file: FileHandle, message: P, sim_world: &ee_sim
     Pf(file).close();
     let header = super::persist_parts::Header::new(sim_world);
     let mut memory = super::persistent::MemFile::new(1000, 1);
-    let read = Pf(file).open(PS_READ) == PF_OK
+    let read = Pf(file).open(FileAccess::Read) == PF_OK
         && memory.load(file) == PF_OK
         && super::persist_parts::load_save_header(&header, &mut memory, sim_world) == PF_OK;
     Pf(file).close();
@@ -719,7 +717,7 @@ fn id_list(ids: &[String]) -> String {
 
 fn validate_file(file: FileHandle, sim_world: &ee_sim::World) -> Result<(), SaveError> {
     Pf(file).close();
-    if Pf(file).open(PS_READ) != PF_OK {
+    if Pf(file).open(FileAccess::Read) != PF_OK {
         return Err(SaveError::Open);
     }
     let header = super::persist_parts::Header::new(sim_world);
@@ -751,7 +749,7 @@ fn validate_file(file: FileHandle, sim_world: &ee_sim::World) -> Result<(), Save
     }
     // The loader reads the same file from its beginning on success.
     Pf(file).close();
-    Pf(file).open(PS_READ);
+    Pf(file).open(FileAccess::Read);
     Ok(())
 }
 
@@ -789,7 +787,7 @@ pub(super) fn load_state(
     let scenario = super::persist_text::is_scenario_file(&file.file_name());
     let owner = world_cell;
     let source = if scenario { LoadSource::Scenario } else { LoadSource::SavedGame };
-    if !(Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK) || memory.load(file) != PF_OK {
+    if !(Pf(file).is_open() || Pf(file).open(FileAccess::Read) == PF_OK) || memory.load(file) != PF_OK {
         return None;
     }
     Pf(file).close();
@@ -1038,7 +1036,7 @@ pub fn scenario_effect_sounds(name: &[u8], sim_world: &ee_sim::World) -> Result<
     };
     let mut sounds = None;
     if let Some(found) = found {
-        r = Pf(found).open(PS_READ);
+        r = Pf(found).open(FileAccess::Read);
         if r == PF_OK {
             memory.load(found);
             r = super::persist_parts::load_save_header(&header, &mut memory, sim_world);

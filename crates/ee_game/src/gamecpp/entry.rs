@@ -91,7 +91,7 @@ pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -
     let mut checksum = 0;
     let mut buffer = [0u8; ENTRY_CHUNK];
     for mut file in files {
-        if file.0.open(1).is_err() {
+        if file.0.open(ee_base::lle_enums::FileAccess::Read).is_err() {
             continue;
         }
         let mut length = file.0.length().unwrap_or(0);

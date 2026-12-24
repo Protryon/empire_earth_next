@@ -659,7 +659,7 @@ fn load_rows(f: &mut EeGameSaveHeaderFields, file: Pf) -> i64 {
 /// `EEPSaveGameHeader::LoadFromFile`: a save file opened, copied into memory and its header read from there.
 pub(crate) fn load_header_file(header: &Header, file: FileHandle, sim_world: &ee_sim::World) -> i32 {
     let mut memory = super::persistent::MemFile::new(1000, 1);
-    let mut r = Pf(file).open(1);
+    let mut r = Pf(file).open(ee_base::lle_enums::FileAccess::Read);
     if r != PF_OK {
         return r as i32;
     }

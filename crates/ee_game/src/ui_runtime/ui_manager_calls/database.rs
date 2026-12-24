@@ -95,8 +95,7 @@ fn read_hud(
 /// Always close the file, including when a record or its count fails.
 pub(crate) fn hud_layout(file: &mut ee_base::fs::GameFile, id: u32) -> Result<Option<FormSpec>, i32> {
     use ee_base::fs::FsFile;
-    const READ: u32 = 1;
-    let _ = file.as_file_mut().open(READ);
+    let _ = file.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
     let mut count = 0;
     let status = file.read_u32().store_in(&mut count);
     let result = if status == ERROR_OK {

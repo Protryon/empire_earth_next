@@ -16,12 +16,12 @@ use crate::ustring::{find, find_backwards, until_nul};
 
 use crate::fs::error::{Error, Result};
 use crate::fs::memfile::MemoryBuffer;
+use crate::lle_enums::FileAccess;
 use crate::plat_sys::game_file::{self, win32, FindEntry, Search, Stream};
 
-/// `FSFileAccess`
-pub const FS_ACCESS_READ: u32 = 1;
-pub const FS_ACCESS_WRITE: u32 = 2;
-const FS_ACCESS_APPEND: u32 = 4;
+/// The bits of a file's access: reading, and writing or appending.
+const READS: u32 = FileAccess::Read as u32;
+const WRITES: u32 = FileAccess::Write as u32 | FileAccess::Append as u32;
 
 /// `PLAT_MAX_PATH`
 const MAX_PATH: u32 = game_file::MAX_PATH as u32;
@@ -223,8 +223,8 @@ pub struct FileSpec {
     pub volume: ByteText,
     pub directory: ByteText,
     pub file: ByteText,
-    /// `mFileAccess`: Open's access, 1 = read
-    pub file_access: u32,
+    /// `mFileAccess`: [`FileAccess`]'s number, or another one of the recorded calls.
+    pub(super) file_access: u32,
     pub version: u32,
     pub is_open: bool,
     /// `mHandle`: the open file, or a search
@@ -347,7 +347,7 @@ impl FileSpec {
     pub fn basic_init(&mut self) {
         self.version = 0;
         self.is_open = false;
-        self.file_access = FS_ACCESS_READ;
+        self.file_access = FileAccess::Read as u32;
     }
 
     /// `FSBasicFile(const FSBasicFile&)`'s body: the names assigned, version 0, closed, read access.
@@ -357,7 +357,7 @@ impl FileSpec {
         self.file.assign_bytes(from.file.bytes());
         self.version = 0;
         self.is_open = false;
-        self.file_access = FS_ACCESS_READ;
+        self.file_access = FileAccess::Read as u32;
     }
 
     /// `FSBasicFile::Delete`: deletes the file; kErrorAlreadyOpen when open, kErrorBadPath past `PLAT_MAX_PATH`.
@@ -832,17 +832,27 @@ impl FileSpec {
         lock_file(self, false)
     }
 
-    /// `Open`: the existing file for reading (1), writing (2), appending (4, at its end) or both (anything else).
-    pub fn open(&mut self, access: u32) -> Result<()> {
+    /// `Open`: the existing file; appending starts at its end.
+    pub fn open(&mut self, access: FileAccess) -> Result<()> {
+        self.open_with(access as u32)
+    }
+
+    /// Whether the file was last opened for writing alone.
+    pub fn is_write_only(&self) -> bool {
+        self.file_access == FileAccess::Write as u32
+    }
+
+    /// `Open` by the original's number: any but the three of one direction opens for both.
+    pub(super) fn open_with(&mut self, access: u32) -> Result<()> {
         self.is_open = true;
         self.file_access = access;
         if !fits(&[&self.volume, &self.directory, &self.file]) {
             self.is_open = false;
             return Err(Error::BadPath);
         }
-        let (read, write) = if access == FS_ACCESS_READ {
+        let (read, write) = if access == FileAccess::Read as u32 {
             (true, false)
-        } else if access == FS_ACCESS_WRITE || access == FS_ACCESS_APPEND {
+        } else if access == FileAccess::Write as u32 || access == FileAccess::Append as u32 {
             (false, true)
         } else {
             (true, true)
@@ -859,7 +869,7 @@ impl FileSpec {
             record_native(&e);
             return Err(Error::Native);
         }
-        if access & FS_ACCESS_APPEND != 0 {
+        if access & FileAccess::Append as u32 != 0 {
             if let Err(e) = self.file().map_or(Ok(0), |file| seek(file, 0, Origin::End)) {
                 self.handle = Handle::None;
                 self.is_open = false;
@@ -878,7 +888,7 @@ impl FileSpec {
         if !self.has_handle() {
             return Err(Error::Failed);
         }
-        if self.file_access & FS_ACCESS_READ == 0 {
+        if self.file_access & READS == 0 {
             return Err(Error::NotReadable);
         }
         if u32::try_from(out.len()).is_err() {
@@ -911,7 +921,7 @@ impl FileSpec {
         if !self.has_handle() {
             return Err(Error::Failed);
         }
-        if self.file_access & 6 == 0 {
+        if self.file_access & WRITES == 0 {
             return Err(Error::NotWritable);
         }
         let Some(file) = self.file() else { return Err(invalid_handle()) };
@@ -954,9 +964,7 @@ impl FileSpec {
                 return Err(Error::Native);
             }
         };
-        if position.wrapping_add(offset as u32) > length
-            && !(extend && self.file_access & (FS_ACCESS_WRITE | FS_ACCESS_APPEND) != 0)
-        {
+        if position.wrapping_add(offset as u32) > length && !(extend && self.file_access & WRITES != 0) {
             return Err(Error::BeyondEnd);
         }
         if let Err(e) = seek(file, offset, method) {
@@ -974,7 +982,7 @@ impl FileSpec {
         if !self.has_handle() {
             return Err(Error::Failed);
         }
-        if self.file_access & 6 == 0 {
+        if self.file_access & WRITES == 0 {
             return Err(Error::NotWritable);
         }
         if u32::try_from(data.len()).is_err() {
@@ -1041,7 +1049,7 @@ impl TempSpec {
             volume: ByteText::new(),
             directory: ByteText::new(),
             file: ByteText::new(),
-            file_access: FS_ACCESS_READ,
+            file_access: FileAccess::Read as u32,
             version: 0,
             is_open: false,
             handle: Handle::None,
@@ -1127,7 +1135,7 @@ fn reset(s: &mut FileSpec) {
     abandon(std::mem::take(&mut s.handle));
     abandon(s.stream.take());
     s.is_open = false;
-    s.file_access = FS_ACCESS_READ;
+    s.file_access = FileAccess::Read as u32;
 }
 
 /// The search's entry into `out` (the original's two branches: a directory gets the name and a backslash on its
@@ -1243,7 +1251,7 @@ pub(crate) mod tests {
             assert_eq!(s.0.volume.bytes(), volume.as_bytes(), "{input}");
             assert_eq!(s.0.directory.bytes(), directory.as_bytes(), "{input}");
             assert_eq!(s.0.file.bytes(), file.as_bytes(), "{input}");
-            assert!(!s.0.is_open && !s.0.has_handle() && s.0.file_access == FS_ACCESS_READ);
+            assert!(!s.0.is_open && !s.0.has_handle() && s.0.file_access == FileAccess::Read as u32);
         }
     }
 
@@ -1293,7 +1301,7 @@ pub(crate) mod tests {
         }
         s.0.file.assign_bytes(&[b'x'; 300]);
         assert_eq!(s.0.create(), Err(Error::BadPath));
-        assert_eq!(s.0.open(1), Err(Error::BadPath));
+        assert_eq!(s.0.open(FileAccess::Read), Err(Error::BadPath));
         assert!(!s.0.is_open);
     }
 
@@ -1309,7 +1317,7 @@ pub(crate) mod tests {
         s.0.file.assign_bytes(b"f.bin");
         assert_eq!(s.0.create(), Ok(()));
         assert_eq!(s.0.create(), Err(Error::AlreadyExists));
-        assert_eq!(s.0.open(3), Ok(()));
+        assert_eq!(s.0.open(FileAccess::ReadWrite), Ok(()));
         let v32 = 0x1234_5678u32.to_le_bytes();
         assert_eq!(s.0.write_value_bytes(&v32), Ok(()));
         assert_eq!(s.0.length(), Ok(4));

@@ -37,12 +37,9 @@ fn c_text(bytes: &[u8]) -> CString {
     CString::new(ee_base::ustring::until_nul(bytes)).unwrap_or_default()
 }
 
-/// `kFileAccessRead`.
-const DX_READ: u32 = 1;
-
 /// `file->Open(kFileAccessRead)`.
 pub(crate) fn file_open_read(file: FileHandle) -> ee_base::fs::Result<()> {
-    file.open(DX_READ)
+    file.open(ee_base::lle_enums::FileAccess::Read)
 }
 
 /// `file->Close()`.

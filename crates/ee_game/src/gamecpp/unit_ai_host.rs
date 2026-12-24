@@ -8,8 +8,6 @@ use crate::gamecpp::wstr;
 
 /// `IDS_HAS_STARTED_CONSTRUCTING_WONDER` (ee/EEStringIDs.h).
 const IDS_HAS_STARTED_CONSTRUCTING_WONDER: i64 = 30478;
-/// `kFileAccessRead` (lle/FSFile.h).
-const FILE_ACCESS_READ: u32 = 1;
 #[derive(Default)]
 pub(super) struct UnitScript(Option<FoundFile>);
 impl ScriptFile for UnitScript {
@@ -18,7 +16,7 @@ impl ScriptFile for UnitScript {
         self.0.is_some()
     }
     fn open(&mut self) -> bool {
-        self.0.as_mut().is_some_and(|f| f.as_file_mut().open(FILE_ACCESS_READ).is_ok())
+        self.0.as_mut().is_some_and(|f| f.as_file_mut().open(ee_base::lle_enums::FileAccess::Read).is_ok())
     }
     fn length(&self) -> u32 {
         self.0.as_ref().and_then(|f| f.as_file().length().ok()).unwrap_or(0)

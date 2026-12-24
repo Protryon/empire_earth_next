@@ -12,6 +12,7 @@ use crate::fs::handle::FileHandle;
 use crate::fs::memfile::MemoryBuffer;
 use crate::fs::path::{path_find, path_list_directories};
 use crate::fs::spec::{startup_directory, startup_volume, FileSpec, FsFileMut, FsFileRef, MemoryFile, TempSpec};
+use crate::lle_enums::FileAccess;
 use crate::plat_sys::game_file::open_with;
 use crate::ustring::compare;
 
@@ -57,7 +58,6 @@ pub enum WholeFile {
 impl WholeFile {
     /// The file's bytes; None when it cannot be read.
     pub fn read(self) -> Option<Vec<u8>> {
-        const K_FILE_ACCESS_READ: u32 = 1;
         match self {
             WholeFile::Disk(mut file) => {
                 let mut data = Vec::new();
@@ -65,7 +65,7 @@ impl WholeFile {
                 Some(data)
             }
             WholeFile::Found(mut found) => {
-                found.as_file_mut().open(K_FILE_ACCESS_READ).ok()?;
+                found.as_file_mut().open(FileAccess::Read).ok()?;
                 let data = found.as_file().length().ok().and_then(|length| {
                     let mut data = vec![0; length as usize];
                     (length == 0 || found.as_file_mut().read(&mut data) == Ok(length as usize)).then_some(data)

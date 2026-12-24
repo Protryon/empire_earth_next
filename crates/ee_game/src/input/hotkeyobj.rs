@@ -407,8 +407,7 @@ pub trait HotKeyFile {
 
 impl HotKeyFile for ee_base::fs::GameFile {
     fn open(&mut self) {
-        const READ: u32 = 1;
-        let _ = self.as_file_mut().open(READ);
+        let _ = self.as_file_mut().open(ee_base::lle_enums::FileAccess::Read);
     }
     fn read_count(&mut self, count: &mut u32) -> i32 {
         ee_base::fs::FsFile::read_u32(self).store_in(count)

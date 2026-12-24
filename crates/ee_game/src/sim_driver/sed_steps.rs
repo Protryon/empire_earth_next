@@ -459,7 +459,7 @@ fn write_elevation_file(name: &str, width: i32, height: i32) {
         let file = x::spec_in(DIRECTORY);
         gc::server_direct::file_set_file(file, format!("{name}{extension}").as_bytes());
         gc::spec_create(file);
-        if file.open(2).is_ok() {
+        if file.open(ee_base::lle_enums::FileAccess::Write).is_ok() {
             file.with(|f| {
                 let _ = f.as_file_mut().write(bytes);
             });
