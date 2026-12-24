@@ -8,6 +8,10 @@
 //! vertex colour alone; the texture modulating colour and alpha; the alpha test; the linear vertex fog over the
 //! camera's depth; Direct3D 7's pixel centres. The pipeline holds the blending, the depth test and write and the
 //! culling; the viewport the depth range.
+//!
+//! A run whose every pixel has alpha 1 ([`super::models::ModelPiece::replaces`]) is drawn in its place in the order by a
+//! pipeline that neither blends nor discards, with the same picture. A GPU can then reject its hidden pixels before
+//! shading them, and one that draws in tiles shades only what no later opaque run covers.
 
 use std::collections::{HashMap, HashSet};
 
@@ -16,7 +20,7 @@ use wgpu::util::DeviceExt;
 
 use super::models::{
     frame_uniforms, piece_words, runs_for, state_words, AddressMode, Blend, MeshId, MeshTable, ModelDraws, ModelPiece,
-    VERTEX_BYTES,
+    OpaqueMedia, VERTEX_BYTES,
 };
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
@@ -50,7 +54,8 @@ struct In {
 };
 
 struct Out {
-    @builtin(position) position: vec4<f32>,
+    // invariant: a mesh drawn opaque and drawn blended again passes the depth test at its own depth
+    @invariant @builtin(position) position: vec4<f32>,
     @location(0) color: vec4<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) fog: f32,
@@ -134,19 +139,27 @@ fn passes(func: u32, a: f32, r: f32) -> bool {
     }
 }
 
+// the texel combined with the colour, the specular added, fogged
+fn shaded(in: Out, t: vec3<f32>, spec_on: bool, fog_color: vec3<f32>) -> vec3<f32> {
+    let color_mode = in.stage_flags & 3u;
+    var rgb = t * in.color.rgb;
+    if (color_mode == 1u) {
+        rgb = in.color.rgb;
+    } else if (color_mode == 2u) {
+        rgb = t;
+    }
+    if (spec_on) {
+        rgb = min(rgb + in.specular, vec3<f32>(1.0));
+    }
+    return mix(fog_color, rgb, in.fog);
+}
+
 @fragment
 fn fs(in: Out) -> @location(0) vec4<f32> {
     let s = states[in.state];
     let t = textureSampleBias(tex, smp, in.uv, in.lod_bias);
-    let color_mode = in.stage_flags & 3u;
     let alpha_mode = (in.stage_flags >> 2u) & 3u;
     let textured = (in.stage_flags >> 4u) & 1u;
-    var rgb = t.rgb * in.color.rgb;
-    if (color_mode == 1u) {
-        rgb = in.color.rgb;
-    } else if (color_mode == 2u) {
-        rgb = t.rgb;
-    }
     var a = t.a * in.color.a;
     if (alpha_mode == 1u) {
         a = in.color.a;
@@ -157,14 +170,18 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     if (textured != 0u && color_key != 0u && t.a == 0.0) {
         discard;
     }
-    let spec_on = ((s.modes.x >> 2u) & 1u) != 0u;
-    if (spec_on) {
-        rgb = min(rgb + in.specular, vec3<f32>(1.0));
-    }
     if (s.modes.z != 0u && !passes(s.modes.z, round(a * 255.0), bitcast<f32>(s.modes.w))) {
         discard;
     }
-    return vec4<f32>(mix(s.fog_color.rgb, rgb, in.fog), a);
+    return vec4<f32>(shaded(in, t.rgb, ((s.modes.x >> 2u) & 1u) != 0u, s.fog_color.rgb), a);
+}
+
+// a run whose alpha is 1 everywhere: no `discard`, no alpha worked out
+@fragment
+fn fs_opaque(in: Out) -> @location(0) vec4<f32> {
+    let s = states[in.state];
+    let t = textureSampleBias(tex, smp, in.uv, in.lod_bias);
+    return vec4<f32>(shaded(in, t.rgb, ((s.modes.x >> 2u) & 1u) != 0u, s.fog_color.rgb), 1.0);
 }
 "#;
 
@@ -173,10 +190,13 @@ struct GpuMesh {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     vertex_count: u32,
+    /// every vertex colour is fully opaque
+    opaque_colors: bool,
 }
 
-/// What a pipeline holds: the target's format, the blending, the depth test and write, the culling.
-type PipelineKey = (wgpu::TextureFormat, Blend, Option<CompareFunction>, bool, CullMode);
+/// What a pipeline holds: the target's format, the blending (None: it replaces what is there and discards nothing),
+/// the depth test and write, the culling.
+type PipelineKey = (wgpu::TextureFormat, Option<Blend>, Option<CompareFunction>, bool, CullMode);
 
 /// The factor as wgpu's.
 fn blend_factor(factor: BlendFactor) -> wgpu::BlendFactor {
@@ -239,6 +259,11 @@ pub struct UploadStats {
     pub staging_growths: u64,
     pub gpu_buffer_creations: u64,
     pub mesh_uploads: u64,
+    /// the frame's instanced draws and their pieces, and those of them drawn opaque
+    pub draws: u64,
+    pub pieces: u64,
+    pub opaque_draws: u64,
+    pub opaque_pieces: u64,
     pub resident_meshes: usize,
     pub resident_bytes: u64,
 }
@@ -387,9 +412,12 @@ impl ModelPass {
         }
         let (format, blend, test, write, culling) = key;
         let (_, _, layout, module) = self.layout(device);
-        let (src_factor, dst_factor) = blend_factors(blend);
-        // Direct3D 7 blends alpha with the colour's factors
-        let component = wgpu::BlendComponent { src_factor, dst_factor, operation: wgpu::BlendOperation::Add };
+        let blending = blend.map(|blend| {
+            let (src_factor, dst_factor) = blend_factors(blend);
+            // Direct3D 7 blends alpha with the colour's factors
+            let component = wgpu::BlendComponent { src_factor, dst_factor, operation: wgpu::BlendOperation::Add };
+            wgpu::BlendState { color: component, alpha: component }
+        });
         let current = [
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 1 },
@@ -435,11 +463,11 @@ impl ModelPass {
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module,
-                entry_point: Some("fs"),
+                entry_point: Some(if blend.is_some() { "fs" } else { "fs_opaque" }),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: Some(wgpu::BlendState { color: component, alpha: component }),
+                    blend: blending,
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
@@ -521,6 +549,7 @@ impl ModelPass {
                 vertices: buffer("renderer model vertices", &vertices, wgpu::BufferUsages::VERTEX),
                 indices: buffer("renderer model indices", &indices, wgpu::BufferUsages::INDEX),
                 vertex_count: data.vertex_count,
+                opaque_colors: data.vertices.iter().all(|v| v.color >> 24 == 0xff),
             };
             self.uploads.mesh_uploads += 1;
             self.meshes.insert(p.mesh, mesh);
@@ -585,18 +614,27 @@ impl ModelPass {
             &self.state_bytes,
             &mut self.uploads,
         );
-        let runs = runs_for(pieces, &draws.states);
+        let textured = pieces.chunk_by(|a, b| a.texture == b.texture).map(|same| same[0].texture);
+        let views = textures.views(device, queue, textured);
+        let runs = runs_for(pieces, &draws.states, |p| OpaqueMedia {
+            colors: self.meshes.get(&p.mesh).is_some_and(|mesh| mesh.opaque_colors),
+            texture: views.opaque(p.texture),
+        });
+        self.uploads.opaque_draws += runs.iter().filter(|r| r.opaque).count() as u64;
+        self.uploads.opaque_pieces += runs.iter().filter(|r| r.opaque).map(|r| r.pieces.len() as u64).sum::<u64>();
+        self.uploads.draws += runs.len() as u64;
+        self.uploads.pieces += pieces.len() as u64;
         let keys: Vec<PipelineKey> = runs
             .iter()
             .map(|r| {
-                let s = &draws.states[pieces[r.start as usize].state as usize];
-                (targets.color_format, s.blend, s.depth.test, s.depth.write, s.culling)
+                let s = &draws.states[pieces[r.pieces.start as usize].state as usize];
+                (targets.color_format, (!r.opaque).then_some(s.blend), s.depth.test, s.depth.write, s.culling)
             })
             .collect();
         let pipelines: Vec<wgpu::RenderPipeline> = keys.iter().map(|&k| self.pipeline(device, k)).collect();
         let mut samplers_by_mode: HashMap<AddressMode, wgpu::Sampler> = HashMap::new();
         for r in &runs {
-            let mode = pieces[r.start as usize].address_mode;
+            let mode = pieces[r.pieces.start as usize].address_mode;
             samplers_by_mode.entry(mode).or_insert_with(|| self.sampler(device, sampler, mode));
         }
         let (frame_layout, material_layout, _, _) = self.layout.as_ref().expect("the layout");
@@ -609,10 +647,9 @@ impl ModelPass {
                 wgpu::BindGroupEntry { binding: 2, resource: self.states_gpu.binding(self.state_bytes.len()) },
             ],
         });
-        let views = textures.views(device, queue, runs.iter().map(|r| pieces[r.start as usize].texture));
         let mut groups: HashMap<(Option<super::textures::TextureId>, AddressMode), wgpu::BindGroup> = HashMap::new();
         for r in &runs {
-            let p = &pieces[r.start as usize];
+            let p = &pieces[r.pieces.start as usize];
             let key = (p.texture, p.address_mode);
             groups.entry(key).or_insert_with(|| {
                 let view = views.get(p.texture).unwrap_or(&white);
@@ -650,7 +687,7 @@ impl ModelPass {
             });
             pass.set_bind_group(0, &frame_group, &[]);
             for (run, pipeline) in runs.iter().zip(&pipelines) {
-                let p = &pieces[run.start as usize];
+                let p = &pieces[run.pieces.start as usize];
                 let Some(mesh) = self.meshes.get(&p.mesh) else { continue };
                 let (near, far) = draws.states[p.state as usize].depth.range;
                 pass.set_viewport(x, y, w, h, near.clamp(0.0, 1.0), far.clamp(0.0, 1.0));
@@ -660,7 +697,7 @@ impl ModelPass {
                 pass.set_vertex_buffer(0, mesh.vertices.slice(frame_offset(p.frame)..));
                 pass.set_vertex_buffer(1, mesh.vertices.slice(frame_offset(p.next_frame)..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint16);
-                pass.draw_indexed(p.indices.clone(), p.vertex_start as i32, run.clone());
+                pass.draw_indexed(p.indices.clone(), p.vertex_start as i32, run.pieces.clone());
                 calls += 1;
             }
         }

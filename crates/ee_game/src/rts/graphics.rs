@@ -598,7 +598,7 @@ pub fn render<C: GraphicsCpp>(
                 let p = system.end_present_profile();
                 let stats = system.renderer().model_upload_stats();
                 ee_render::renderer::system::log_line(&format!(
-                    "frame_us world={} graphics={} scene={} ui={} present={} total={} model_bytes={} staging_growths={} mesh_uploads={} resident_meshes={} mesh_bytes={} gpu_creations={} shown={} readbacks={} hook={} prepare={} acquire={} submit={} swap={} wait={} limit={} textures={} texture_bytes={} buffers={} buffer_bytes={}",
+                    "frame_us world={} graphics={} scene={} ui={} present={} total={} model_bytes={} staging_growths={} mesh_uploads={} resident_meshes={} mesh_bytes={} gpu_creations={} shown={} readbacks={} hook={} prepare={} acquire={} submit={} swap={} wait={} limit={} textures={} texture_bytes={} buffers={} buffer_bytes={} model_draws={} model_pieces={} opaque_draws={} opaque_pieces={}",
                     before_graphics.duration_since(before_world).as_micros(),
                     entered.duration_since(before_graphics).as_micros(),
                     after_scene.duration_since(entered).as_micros(),
@@ -608,6 +608,7 @@ pub fn render<C: GraphicsCpp>(
                     stats.bytes, stats.staging_growths, stats.mesh_uploads, stats.resident_meshes, stats.resident_bytes,
                     stats.gpu_buffer_creations, p.shown, p.readbacks, p.hook, p.prepare, p.acquire, p.submit,
                     p.swap, p.wait, p.limit, p.textures, p.texture_bytes, p.buffers, p.buffer_bytes,
+                    stats.draws, stats.pieces, stats.opaque_draws, stats.opaque_pieces,
                 ));
             }
         }

@@ -207,6 +207,20 @@ pub enum Blend {
 }
 
 impl CompareFunction {
+    /// Whether `a` passes the test against `b`.
+    fn passes(self, a: f32, b: f32) -> bool {
+        match self {
+            CompareFunction::Never => false,
+            CompareFunction::Less => a < b,
+            CompareFunction::Equal => a == b,
+            CompareFunction::LessEqual => a <= b,
+            CompareFunction::Greater => a > b,
+            CompareFunction::NotEqual => a != b,
+            CompareFunction::GreaterEqual => a >= b,
+            CompareFunction::Always => true,
+        }
+    }
+
     /// The WGSL test's code (the shader's `passes`).
     pub fn shader_code(self) -> u32 {
         match self {
@@ -315,6 +329,31 @@ pub struct ModelState {
     pub specular: bool,
 }
 
+impl ModelState {
+    /// Whether a pixel of alpha 1 replaces the frame's: the blending keeps nothing of what is there, and the alpha
+    /// test lets it through.
+    fn alpha_one_replaces(&self) -> bool {
+        let replaces = match self.blend {
+            Blend::Alpha => true,
+            Blend::Add => false,
+            Blend::Other(source, destination) => {
+                matches!(source, BlendFactor::One | BlendFactor::SrcAlpha)
+                    && matches!(destination, BlendFactor::Zero | BlendFactor::InvSrcAlpha)
+            }
+        };
+        replaces && self.alpha_test.is_none_or(|(compare, reference)| compare.passes(255.0, reference))
+    }
+}
+
+/// What a piece's alpha can come from besides its material and state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OpaqueMedia {
+    /// every vertex colour of the mesh is fully opaque
+    pub colors: bool,
+    /// every texel of the texture is fully opaque (or there is none)
+    pub texture: bool,
+}
+
 /// One material of one model as drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelPiece {
@@ -344,6 +383,22 @@ pub struct ModelPiece {
     /// the texture stage's colour and alpha combiner operations
     pub color_mode: StageOp,
     pub alpha_mode: StageOp,
+}
+
+impl ModelPiece {
+    /// Whether every pixel the piece draws in `state` replaces the frame's: its alpha is exactly 1 everywhere, by the
+    /// shader's own arithmetic, and nothing discards it.
+    pub fn replaces(&self, state: &ModelState, opaque: OpaqueMedia) -> bool {
+        let from_material = state.lighting.is_some() && !state.vertex_color;
+        let color = if from_material { self.diffuse[3] == 1.0 } else { opaque.colors };
+        let alpha_one = match self.alpha_mode {
+            StageOp::Modulate => color && opaque.texture,
+            StageOp::Diffuse => color,
+            StageOp::Texture => opaque.texture,
+        };
+        let keyed = state.color_key && self.texture.is_some() && !opaque.texture;
+        alpha_one && !keyed && state.alpha_one_replaces()
+    }
 }
 
 /// The models drawn since the last flush, in the classic's order, with the camera they are seen by.
@@ -626,12 +681,27 @@ pub fn frame_uniforms(d: &ModelDraws) -> [f32; 36] {
 /// Runs of pieces drawn as one instanced draw: consecutive pieces of one mesh, index range, frames, texture and
 /// pipeline (blend, depth, culling); each run the range of pieces it draws.
 pub fn instance_runs(d: &ModelDraws) -> Vec<Range<u32>> {
-    runs_for(&d.pieces, &d.states)
+    runs_for(&d.pieces, &d.states, |_| OpaqueMedia::default()).into_iter().map(|run| run.pieces).collect()
 }
 
-/// Instance indices are relative to the slice uploaded by this flush.
-pub(super) fn runs_for(pieces: &[ModelPiece], states: &[ModelState]) -> Vec<Range<u32>> {
-    let mut runs: Vec<Range<u32>> = Vec::new();
+/// Pieces drawn as one instanced draw.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Run {
+    /// indices into the slice uploaded by this flush
+    pub pieces: Range<u32>,
+    /// every piece replaces what is there ([`ModelPiece::replaces`]): drawn without blending or discarding
+    pub opaque: bool,
+    media: OpaqueMedia,
+}
+
+/// The pieces' runs. `media` is asked once a run: a run has one mesh and one texture. Pieces that could be one run
+/// are split only where their own alpha tells opaque ones from others.
+pub(super) fn runs_for(
+    pieces: &[ModelPiece],
+    states: &[ModelState],
+    media: impl Fn(&ModelPiece) -> OpaqueMedia,
+) -> Vec<Run> {
+    let mut runs: Vec<Run> = Vec::new();
     let key = |p: &ModelPiece| {
         let s = &states[p.state as usize];
         (
@@ -648,14 +718,19 @@ pub(super) fn runs_for(pieces: &[ModelPiece], states: &[ModelState]) -> Vec<Rang
     };
     for (i, p) in pieces.iter().enumerate() {
         let i = i as u32;
+        let state = &states[p.state as usize];
         match runs.last_mut() {
             Some(run)
-                if key(&pieces[run.start as usize]) == key(p)
-                    && states[pieces[run.start as usize].state as usize].depth == states[p.state as usize].depth =>
+                if key(&pieces[run.pieces.start as usize]) == key(p)
+                    && states[pieces[run.pieces.start as usize].state as usize].depth == state.depth
+                    && run.opaque == p.replaces(state, run.media) =>
             {
-                run.end = i + 1
+                run.pieces.end = i + 1
             }
-            _ => runs.push(i..i + 1),
+            _ => {
+                let media = media(p);
+                runs.push(Run { pieces: i..i + 1, opaque: p.replaces(state, media), media })
+            }
         }
     }
     runs

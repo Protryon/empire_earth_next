@@ -299,6 +299,180 @@ fn like_pieces_in_a_row_are_one_instanced_draw() {
     assert_eq!(instance_runs(&d), vec![0..2, 2..3, 3..4, 4..5, 5..6], "the order is kept: a returns as its own run");
 }
 
+fn plain_piece(mesh: MeshId, state: u32) -> ModelPiece {
+    ModelPiece {
+        mesh,
+        indices: 0..6,
+        vertex_start: 0,
+        frame: 0,
+        next_frame: 0,
+        fraction: 0.0,
+        world: IDENTITY,
+        texture: None,
+        diffuse: [1.0; 4],
+        ambient: [1.0; 3],
+        specular: [0.0; 3],
+        specular_power: 0.0,
+        state,
+        mip_map_bias: 0.0,
+        address_mode: AddressMode::Wrap,
+        color_mode: StageOp::Modulate,
+        alpha_mode: StageOp::Modulate,
+    }
+}
+
+#[test]
+fn a_piece_is_opaque_only_when_its_alpha_is_one_and_nothing_discards_it() {
+    let mut textures = crate::renderer::textures::Textures::default();
+    let image = crate::renderer::textures::Image { width: 1, height: 1, rgba: vec![255; 4] };
+    let texture = Some(textures.insert(image, Default::default()));
+    let mesh = MeshTable::default().id(MeshKey::default(), MeshData::default);
+    let piece = ModelPiece { texture, ..plain_piece(mesh, 0) };
+    let lit = ModelState { lighting: Some(Lighting::default()), ..ModelState::default() };
+    let media = |colors, texture| OpaqueMedia { colors, texture };
+    let all = media(true, true);
+    assert!(piece.replaces(&lit, all));
+    // the material's alpha: read when lit from the material only
+    assert!(piece.replaces(&lit, media(false, true)), "the vertex colours are not read");
+    let faded = ModelPiece { diffuse: [1.0, 1.0, 1.0, 0.996], ..piece.clone() };
+    assert!(!faded.replaces(&lit, all));
+    let by_vertex = ModelState { vertex_color: true, ..lit.clone() };
+    for state in [&by_vertex, &ModelState::default()] {
+        assert!(faded.replaces(state, all), "the vertex colour's alpha");
+        assert!(!faded.replaces(state, media(false, true)));
+    }
+    // the texture's alpha, unless the stage takes the colour's
+    assert!(!piece.replaces(&lit, media(true, false)));
+    let diffuse = ModelPiece { alpha_mode: StageOp::Diffuse, ..piece.clone() };
+    assert!(diffuse.replaces(&lit, media(true, false)));
+    let keyed = ModelState { color_key: true, ..lit.clone() };
+    assert!(!diffuse.replaces(&keyed, media(true, false)), "the colour key discards by the texel's alpha");
+    assert!(diffuse.replaces(&keyed, all));
+    let textured = ModelPiece { alpha_mode: StageOp::Texture, ..faded };
+    assert!(textured.replaces(&lit, all), "the colour's alpha is not read");
+    // the alpha test at 255
+    let tested = |compare, reference| ModelState { alpha_test: Some((compare, reference)), ..lit.clone() };
+    assert!(piece.replaces(&tested(CompareFunction::Greater, 254.0), all));
+    assert!(piece.replaces(&tested(CompareFunction::GreaterEqual, 255.0), all));
+    assert!(!piece.replaces(&tested(CompareFunction::Greater, 255.0), all));
+    assert!(!piece.replaces(&tested(CompareFunction::Less, 128.0), all));
+    assert!(!piece.replaces(&tested(CompareFunction::Never, 0.0), all));
+    // the blending
+    let blended = |blend| ModelState { blend, ..lit.clone() };
+    assert!(piece.replaces(&blended(Blend::Other(BlendFactor::One, BlendFactor::Zero)), all));
+    assert!(!piece.replaces(&blended(Blend::Add), all));
+    assert!(!piece.replaces(&blended(Blend::Other(BlendFactor::SrcAlpha, BlendFactor::One)), all));
+    assert!(!piece.replaces(&blended(Blend::Other(BlendFactor::DestColor, BlendFactor::Zero)), all));
+}
+
+#[test]
+fn a_run_is_split_for_opacity_only_where_it_matters() {
+    let mesh = MeshTable::default().id(MeshKey::default(), MeshData::default);
+    let states = [ModelState { lighting: Some(Lighting::default()), ..ModelState::default() }];
+    let solid = plain_piece(mesh, 0);
+    let faded = ModelPiece { diffuse: [1.0, 1.0, 1.0, 0.5], ..solid.clone() };
+    let pieces = [solid.clone(), solid.clone(), faded.clone(), faded, solid];
+    let runs = |texture| {
+        let asked = std::cell::Cell::new(0);
+        let runs = runs_for(&pieces, &states, |_| {
+            asked.set(asked.get() + 1);
+            OpaqueMedia { colors: true, texture }
+        });
+        assert_eq!(asked.get(), runs.len(), "asked once a run");
+        runs.into_iter().map(|r| (r.pieces, r.opaque)).collect::<Vec<_>>()
+    };
+    assert_eq!(runs(true), vec![(0..2, true), (2..4, false), (4..5, true)]);
+    assert_eq!(runs(false), vec![(0..5, false)], "a texture with holes: one run whatever the opacity");
+}
+
+/// The same scene through the opaque pipeline and through the blending one, bit for bit: the vertex colours' alpha is
+/// made to look unsure by a vertex no triangle uses.
+#[test]
+fn device_opaque_runs_draw_the_blended_picture() {
+    let Some(gpu) = test_gpu::fallback() else { return };
+    let size = 64;
+    let (color, depth) = test_gpu::target(&gpu, (size, size));
+    let (color_view, depth_view) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));
+    let targets = FrameTargets {
+        device: &gpu.device,
+        queue: &gpu.queue,
+        color: &color_view,
+        color_format: color.format(),
+        depth: Some(&depth_view),
+        physical: (size, size),
+        logical: (size, size),
+    };
+    let textures = TextureLibrary::default();
+    let texel = |i: u32| [(i * 37) as u8, (i * 101 + 13) as u8, (i * 59 + 7) as u8, 255];
+    let image = crate::renderer::textures::Image { width: 16, height: 16, rgba: (0..256).flat_map(texel).collect() };
+    let load = crate::renderer::textures::TextureLoad { mip_maps: true, ..Default::default() };
+    let texture = Some(textures.textures().insert(image, load));
+    let mesh_data = |stray: bool| {
+        let mut mesh = square();
+        for (i, v) in mesh.vertices.iter_mut().enumerate() {
+            v.color = 0xff00_0000 | (i as u32 * 0x23_4567);
+            v.position[2] = v.position[0] * 0.3;
+            v.normal = [0.3, i as f32 * 0.1, 0.8];
+        }
+        if stray {
+            // (each frame gets a fifth vertex)
+            let transparent = ModelVertex { color: 0x00ff_ffff, ..ModelVertex::default() };
+            mesh.vertices.insert(8, transparent);
+            mesh.vertices.insert(4, transparent);
+            mesh.vertex_count = 5;
+        }
+        mesh
+    };
+    let state = |vertex_color, color_key, alpha_test, blend| ModelState {
+        lighting: Some(Lighting {
+            ambient: [0.31, 0.27, 0.22],
+            lights: vec![ModelLight { diffuse: [0.7, 0.6, 0.5], specular: [0.4; 3], to_light: [0.2, 0.3, 0.9] }],
+        }),
+        vertex_color,
+        color_key,
+        alpha_test,
+        blend,
+        specular: true,
+        fog: Some(Fog { start: -0.4, end: 1.7, color: [90, 120, 33] }),
+        ..ModelState::default()
+    };
+    let draw = |stray: bool| {
+        let mut meshes = MeshTable::default();
+        let mesh = meshes.id(MeshKey::default(), || mesh_data(stray));
+        let mut pass = ModelPass::default();
+        let mut d = ModelDraws {
+            camera_inverse: [[0.9, 0.1, 0.0, 0.0], [-0.1, 0.9, 0.0, 0.0], IDENTITY[2], IDENTITY[3]],
+            camera_to_clip: [[1.7, 0.0, 0.0, -0.8], [0.0, 1.7, 0.0, -0.8], [0.0, 0.0, 0.4, 0.3], [0.0, 0.2, 0.1, 1.0]],
+            viewport: [0, 0, size, size],
+            ..ModelDraws::default()
+        };
+        let test = Some((CompareFunction::GreaterEqual, 40.0));
+        let solid = d.state(state(true, true, test, Blend::Alpha));
+        let replacing = d.state(state(true, false, None, Blend::Other(BlendFactor::One, BlendFactor::Zero)));
+        let glass = d.state(state(false, false, test, Blend::Alpha));
+        let piece = ModelPiece { texture, specular: [0.3, 0.2, 0.6], specular_power: 3.0, ..plain_piece(mesh, solid) };
+        let turned = [[0.7, -0.5, 0.0, 0.3], [0.5, 0.7, 0.0, 0.1], [0.1, 0.0, 1.0, -0.05], IDENTITY[3]];
+        d.pieces = vec![
+            piece.clone(),
+            // over it at the same depths: the later one wins, blended or not
+            ModelPiece { state: glass, diffuse: [0.2, 0.9, 0.4, 0.4], ..piece.clone() },
+            ModelPiece { state: replacing, world: turned, mip_map_bias: 1.3, ..piece.clone() },
+            ModelPiece { state: replacing, world: turned, color_mode: StageOp::Diffuse, texture: None, ..piece },
+        ];
+        test_gpu::fill(&gpu, &color, [200, 10, 70, 255]);
+        clear_depth(&gpu, &depth_view, 1.0);
+        let sampler = TerrainSampler { mip_linear: true, anisotropy: 8, lod_bias: 0.0 };
+        // (blended, the first two are one run)
+        let runs = if stray { 3 } else { 4 };
+        assert_eq!(pass.draw(&d, sampler, &mut meshes, &textures, &targets), runs);
+        assert_eq!(pass.upload_stats().opaque_draws, if stray { 0 } else { 3 });
+        capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back")
+    };
+    let (blended, opaque) = (draw(true), draw(false));
+    assert!(blended.as_chunks::<4>().0.iter().filter(|&&p| p != [200, 10, 70, 255]).count() > 1000, "a picture");
+    assert!(blended == opaque, "{} bytes differ", blended.iter().zip(&opaque).filter(|(a, b)| a != b).count());
+}
+
 #[test]
 fn the_depth_and_the_blending_are_the_classic_s() {
     let d = Depth::new(ZBufferMode::TestAndWrite, CompareFunction::LessEqual, (0.0, 1.0));

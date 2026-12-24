@@ -276,3 +276,23 @@ fn an_uploaded_texture_drops_its_decoded_levels() {
     assert!(second.mip_mapped(Some(id)));
     assert_eq!(library.textures().size(id), Some((4, 2)));
 }
+
+#[test]
+fn a_texture_knows_whether_every_texel_is_opaque() {
+    let image = |alpha: &[u8]| Image {
+        width: alpha.len() as u32,
+        height: 1,
+        rgba: alpha.iter().flat_map(|&a| [9, 9, 9, a]).collect(),
+    };
+    let mut many = vec![255; 5000];
+    assert!(image(&many).opaque());
+    many[4999] = 254;
+    assert!(!image(&many).opaque());
+    let opaque = |alpha: &[u8], load| Texture::new(levels(image(alpha), load)).opaque;
+    let chain = TextureLoad { mip_maps: true, ..TextureLoad::default() };
+    assert!(opaque(&[255; 8], chain), "every level of the chain");
+    assert!(!opaque(&[255, 255, 255, 0], chain));
+    assert!(opaque(&[255, 255, 255, 0], TextureLoad { opaque: true, ..chain }), "loaded without its alpha");
+    let keyed = levels(image(&[255; 4]).with_color_key([9, 9, 9]), TextureLoad::default());
+    assert!(!Texture::new(keyed).opaque, "the colour key's holes");
+}
