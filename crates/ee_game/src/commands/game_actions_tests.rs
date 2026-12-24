@@ -2,6 +2,7 @@
 //! (`game_actions_numbers.rs`), the paths pinned one by one.
 
 use ee_base::math::types::GeRectangle;
+use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{ClassId, TechnologyId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::EEUnitTypeID;
@@ -99,6 +100,7 @@ fn raising_an_improvement_of_a_deleted_unit_in_the_editor_does_nothing() {
         let mut r = EeScreensGaFields::zeroed(ActionKind::Upgrade);
         r.unit = 9;
         r.raise = true;
+        r.improvement = Some(EEImprovementKind::kImprovementAreaEffect);
         // (24: the unit the action holds by id)
         let mut h = script(|op, _, args, _| if (op, args[0]) == (UNIT, 24) { held } else { 0 });
         Ga::new(&mut r, &mut h).run(&mut ee_sim::World::new());
