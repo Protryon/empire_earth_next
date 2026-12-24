@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+On [16 development maps](CLASSIC_MINING_FULL.md), buying
+mining upgrades when the town can afford them increased
+gold and iron delivered by 11.1% combined. The adjusted
+lead rose 5,213 per game despite a worse military exchange.
+The extra win at 150 minutes disappeared after replay.
+Confirm the named version in both seats.
+
 The [named mining pilot](CLASSIC_MINING_REPLAY.md) matched
 the original through 39,853 simulation ticks. All four
 loads replayed, including one while the town was waiting

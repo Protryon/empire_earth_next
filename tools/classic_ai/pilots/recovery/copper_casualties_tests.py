@@ -26,6 +26,13 @@ def recalls(*orders):
 
 
 class Casualties(unittest.TestCase):
+    def test_no_victims_still_produces_all_order_windows(self):
+        counts = victims.retreat_counts({"evacuations": []}, 0, 100)
+        self.assertEqual(counts["lost"], 0)
+        self.assertFalse(any(counts.values()))
+        with self.assertRaisesRegex(ValueError, "missing evacuation roster"):
+            victims.retreat_counts({"evacuations": [dict(ms=50, result="ok")]}, 0, 100)
+
     def test_two_minute_peak_counts_ties_only_once(self):
         lines = [death(0, killer=0), death(1, x=-10000, y=-10000), death(5).replace("p1", "p2"),
                  death(10), death(10, 6, own=1), death(120009), death(120010), death(120011), death(130000)]
