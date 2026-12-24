@@ -11,13 +11,9 @@
 
 use crate::rts::mouse::PointerShape;
 use ee_base::math::types::Ge3DPoint;
+use ee_data::known;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::World;
-
-const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
-const TYPE_MISSILE_BASE: i32 = ee_data::known::unit::X_MISSILE_BASE;
-const TYPE_CP_MISSILE_BASE: i32 = ee_data::known::unit::CP_MISSILE_BASE;
-const TYPE_TELEPORTER: i32 = ee_data::known::unit::B_TELEPORTER;
 
 /// The selection's first unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,10 +231,10 @@ fn command_on_unit(
         } else if owner == TargetOwner::LocalPlayer {
             let t = h.target_type(world);
             let repairable = command.has_any(UnitKinds::BUILDING)
-                || t == TYPE_MISSILE_BASE
-                || t == TYPE_CP_MISSILE_BASE
-                || t == TYPE_AIRPORT
-                || t == TYPE_TELEPORTER
+                || t == known::unit::X_MISSILE_BASE
+                || t == known::unit::CP_MISSILE_BASE
+                || t == known::unit::B_AIRPORT
+                || t == known::unit::B_TELEPORTER
                 || h.target_is_tower(world);
             let hp = h.target_hit_points(world);
             if repairable && (allow_dead || hp > 0 && hp < h.target_max_hit_points(world)) {
