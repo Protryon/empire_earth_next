@@ -1,6 +1,8 @@
 //! The server's golden (`golden_server.txt`, recorded by tests/net/ne_server_test over the Rust side, whose world
 //! traces equal the original C++ unit's; the transfer thread and the transfers' calls were taken out with that code;
-//! the lines that give a tick answer's inputs their sender were added by hand): each recorded call is made again on a fresh Rust server whose hosts answer
+//! the lines that give a tick answer's inputs their sender were added by hand; an event is a value that
+//! goes with its server and a thread is named where it starts, so their freeing and naming were taken out, and the events
+//! are now made before Publish, for a server whose ports are taken as well): each recorded call is made again on a fresh Rust server whose hosts answer
 //! from the record, and every op the Rust makes must be the next recorded one, with the same arguments. The main
 //! and send threads are real threads here too, handed the baton where the record's `sw` lines say; the
 //! server's state after each step must be the recorded one. Then the out-of-sync order's edges.
@@ -139,9 +141,6 @@ impl QHost for Replay {
     fn event_new(&self) -> usize {
         id(&self.op("4".into()))
     }
-    fn event_free(&self, e: &usize) {
-        self.num(format!("5 e{e}"));
-    }
     fn event_set(&self, e: &usize) {
         self.num(format!("6 e{e}"));
     }
@@ -170,9 +169,6 @@ impl QHost for Replay {
         });
         self.0.threads.lock().unwrap().insert(k, handle);
         (r == "0").then_some(k)
-    }
-    fn thread_name(&self, t: &usize, name: &str) {
-        self.num(format!("10 t{t} {name}"));
     }
     fn thread_free(&self, t: usize) {
         self.num(format!("11 t{t}"));

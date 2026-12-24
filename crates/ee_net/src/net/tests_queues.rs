@@ -2,7 +2,8 @@
 //! traces equal the original C++ units'; the message recorder's calls and thread, recorded with it, were taken out with
 //! the recorder): each recorded call is made again on a fresh Rust object whose host answers from the record, and every
 //! op the Rust makes must be the next recorded one, with the same arguments. The lag threads are real threads here too,
-//! handed the baton where the record's `sw` lines say.
+//! handed the baton where the record's `sw` lines say. The freeing of the events and the naming of the threads were
+//! taken out: neither is a step of its own now.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -128,9 +129,6 @@ impl QHost for Replay {
     fn event_new(&self) -> usize {
         id(&self.op("4".into()))
     }
-    fn event_free(&self, e: &usize) {
-        self.num(format!("5 e{e}"));
-    }
     fn event_set(&self, e: &usize) {
         self.num(format!("6 e{e}"));
     }
@@ -159,9 +157,6 @@ impl QHost for Replay {
         });
         self.0.threads.lock().unwrap().insert(k, handle);
         (r == "0").then_some(k)
-    }
-    fn thread_name(&self, t: &usize, name: &str) {
-        self.num(format!("10 t{t} {name}"));
     }
     fn thread_free(&self, t: usize) {
         self.num(format!("11 t{t}"));
@@ -329,7 +324,6 @@ impl QHost for Plain {
     fn event_new(&self) -> usize {
         1
     }
-    fn event_free(&self, _e: &usize) {}
     fn event_set(&self, e: &usize) {
         self.log(format!("set {e}"));
     }
@@ -341,9 +335,6 @@ impl QHost for Plain {
         // (a thread that runs on and does nothing: a body dropped is a thread that did not start)
         std::mem::forget(body);
         Some(9)
-    }
-    fn thread_name(&self, _t: &usize, name: &str) {
-        self.log(format!("name {name}"));
     }
     fn thread_free(&self, _t: usize) {}
     fn msg_export_size(&self, _m: &usize) -> u32 {

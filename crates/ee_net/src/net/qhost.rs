@@ -101,12 +101,6 @@ impl<E: Clone> EventSlot<E> {
     pub fn wait<H: QHost<Event = E> + ?Sized>(&self, host: &H, timeout: Option<Duration>) -> Wait {
         self.get().map_or(Wait::Failed, |e| host.event_wait(&e, timeout))
     }
-    /// `DestroyEvent`: emptied.
-    pub fn free<H: QHost<Event = E> + ?Sized>(&self, host: &H) {
-        if let Some(e) = self.take() {
-            host.event_free(&e);
-        }
-    }
 }
 
 /// A thread a queue starts and frees: empty outside that span.
@@ -191,15 +185,12 @@ pub trait QHost {
     fn round_to_nearest(&self);
     /// `TSScheduler::CreateEvent` (manually reset)
     fn event_new(&self) -> Self::Event;
-    /// `TSScheduler::DestroyEvent`
-    fn event_free(&self, e: &Self::Event);
     fn event_set(&self, e: &Self::Event);
     fn event_clear(&self, e: &Self::Event);
     /// `TSEvent::Wait`
     fn event_wait(&self, e: &Self::Event, timeout: Option<Duration>) -> Wait;
     /// `TSScheduler::CreateThread` of `kind` over `body`: None when it could not start
     fn thread_new(&self, kind: u32, name: &str, body: ThreadBody) -> Option<Self::Thread>;
-    fn thread_name(&self, t: &Self::Thread, name: &str);
     /// `TSScheduler::DestroyThread`
     fn thread_free(&self, t: Self::Thread);
     fn msg_export_size(&self, m: &Self::Msg) -> u32;

@@ -22,17 +22,20 @@ pub const STATE_OPEN: u8 = 0;
 pub const STATE_CLOSED: u8 = 1;
 pub const STATE_RUNNING: u8 = 3;
 
-/// The events the members set
-pub const EVENT_CHANGE_SEND_INTERVAL: u32 = 0;
-pub const EVENT_PAUSE: u32 = 1;
-pub const EVENT_UNPAUSE: u32 = 2;
+/// What the tuning tells the server's threads (the record has the numbers).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TuneEvent {
+    ChangeSendInterval = 0,
+    Pause = 1,
+    Unpause = 2,
+}
 
 pub trait TuneHost {
     /// a field of the server (`Field::CostFactor`: the f32's bits; `CurrentCommunicationsTick`: the virtual getter)
     fn get(&self, f: Field) -> u32;
     /// SendInterval, PTsPerSecond, PTsPerCt
     fn set(&self, f: Field, value: u32);
-    fn event_set(&self, which: u32);
+    fn signal(&self, which: TuneEvent);
     // the message manager (ee_net msgmgr.rs, through the server's pointer)
     // (no number: no tick was sent yet)
     fn last_ct_message_id(&self) -> Option<u32>;
@@ -134,7 +137,7 @@ impl<H: TuneHost> Tune<H> {
 
     fn set_send_interval(&self, interval: u32) {
         self.host.set(Field::SendInterval, interval);
-        self.host.event_set(EVENT_CHANGE_SEND_INTERVAL);
+        self.host.signal(TuneEvent::ChangeSendInterval);
     }
 
     /// `GetSlowestClientCPU`
@@ -151,9 +154,9 @@ impl<H: TuneHost> Tune<H> {
     /// running.
     pub fn boot_all_laggers(&self, number: Option<u32>) {
         if self.host.get(Field::GameState) as u8 == STATE_RUNNING {
-            self.host.event_set(EVENT_PAUSE);
+            self.host.signal(TuneEvent::Pause);
             self.host.before_removing_players();
-            self.host.event_set(EVENT_UNPAUSE);
+            self.host.signal(TuneEvent::Unpause);
         }
         for slot in self.laggers(number) {
             self.host.boot_player(slot, true, false);
@@ -175,9 +178,9 @@ impl<H: TuneHost> Tune<H> {
     /// `BootTheSlowestResponder`
     pub fn boot_the_slowest_responder(&self) {
         if self.host.get(Field::GameState) as u8 == STATE_RUNNING {
-            self.host.event_set(EVENT_PAUSE);
+            self.host.signal(TuneEvent::Pause);
             self.host.before_removing_players();
-            self.host.event_set(EVENT_UNPAUSE);
+            self.host.signal(TuneEvent::Unpause);
         }
         if let Some(slot) = self.host.mm_slowest_responder() {
             self.host.boot_player(slot, true, false);

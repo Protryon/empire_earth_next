@@ -118,7 +118,7 @@ impl<H: LagHost> LagLoss<H> {
         self.lag_min.store(minimum, SeqCst);
         self.lag_max.store(maximum, SeqCst);
     }
-    /// `EnableLag`: the range set, four events made, the lag thread started (waited for) and named.
+    /// `EnableLag`: the range set, four events made, the lag thread started and waited for.
     pub fn enable_lag(self: &Arc<Self>, minimum: u32, maximum: u32)
     where
         H: Send + Sync + 'static,
@@ -133,7 +133,6 @@ impl<H: LagHost> LagLoss<H> {
         let lost = move || [&lost.thread_started, &lost.thread_finished].into_iter().for_each(|e| e.set(&lost.host));
         self.thread.put(self.host.thread_new(THREAD_LAG, "CommLagLoss", thread_body(move || me.lag_thread(), lost)));
         self.thread_started.wait(&self.host, None);
-        self.thread.with(|t| self.host.thread_name(t, "CommLagLoss"));
     }
 
     /// `DisableLag`: the lag thread told to exit (delivering what is lagged when `flush`) and waited for; its events
@@ -146,10 +145,10 @@ impl<H: LagHost> LagLoss<H> {
         self.thread_exit.set(&self.host);
         self.queue_changed.set(&self.host);
         self.thread_finished.wait(&self.host, None);
-        self.queue_changed.free(&self.host);
-        self.thread_exit.free(&self.host);
-        self.thread_finished.free(&self.host);
-        self.thread_started.free(&self.host);
+        self.queue_changed.take();
+        self.thread_exit.take();
+        self.thread_finished.take();
+        self.thread_started.take();
         self.lag_enabled.store(false, SeqCst);
         self.thread.free(&self.host);
     }

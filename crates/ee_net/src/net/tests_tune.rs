@@ -45,8 +45,8 @@ impl TuneHost for Replay {
     fn set(&self, f: Field, value: u32) {
         self.op(format!("1 {} {value}", f as u32));
     }
-    fn event_set(&self, which: u32) {
-        self.op(format!("2 {which}"));
+    fn signal(&self, which: TuneEvent) {
+        self.op(format!("2 {}", which as u32));
     }
     fn last_ct_message_id(&self) -> Option<u32> {
         Some(self.op("0 8".into()) as u32).filter(|&number| number != u32::MAX)
@@ -198,7 +198,7 @@ impl TuneHost for Pace {
     fn set(&self, f: Field, value: u32) {
         self.fields.borrow_mut().insert(f as u32, value);
     }
-    fn event_set(&self, _: u32) {}
+    fn signal(&self, _: TuneEvent) {}
     fn last_ct_message_id(&self) -> Option<u32> {
         None
     }

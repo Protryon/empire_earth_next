@@ -106,11 +106,6 @@ pub fn sleep_real(ms: u32) {
     std::thread::sleep(Duration::from_millis(u64::from(ms)));
 }
 
-/// `SetName(name)`: a thread has its name from its start ([`thread_new`]); this is the original's step, checked.
-pub fn thread_name(t: &Thread, name: &str) {
-    debug_assert_eq!(t.name(), name);
-}
-
 /// `TSScheduler::DestroyThread`: the thread itself runs on.
 pub fn thread_free(t: Thread) {
     drop(t);

@@ -41,8 +41,6 @@ impl<M: Message> QHost for QueueAdapter<M> {
     fn event_new(&self) -> native::Event {
         native::event_new()
     }
-    /// The event goes with its last holder.
-    fn event_free(&self, _e: &native::Event) {}
     fn event_set(&self, e: &native::Event) {
         native::event_set(e)
     }
@@ -54,9 +52,6 @@ impl<M: Message> QHost for QueueAdapter<M> {
     }
     fn thread_new(&self, _kind: u32, name: &str, body: ThreadBody) -> Option<native::Thread> {
         native::thread_new(name, body)
-    }
-    fn thread_name(&self, t: &native::Thread, name: &str) {
-        native::thread_name(t, name)
     }
     fn thread_free(&self, t: native::Thread) {
         native::thread_free(t)

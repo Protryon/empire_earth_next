@@ -26,7 +26,7 @@ use crate::net::handles::NetError;
 use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr};
 pub use crate::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 use crate::net::qhost::*;
-use crate::net::tune::{f32_to_u32, Field as TuField, Tune, TuneHost};
+use crate::net::tune::{f32_to_u32, Field as TuField, Tune, TuneEvent, TuneHost};
 use parking_lot::ReentrantMutex;
 
 /// The lock outlives a server lookup, including removal during a callback.
@@ -247,7 +247,7 @@ impl<H: ServerHost> ManagerCalls for Back<H> {
     }
     fn force_ct(&self) {
         let s = self.s();
-        s.host.event_set(s.ev(EV_SEND_FORCE_CT));
+        s.host.event_set(&s.events.send_force_ct);
     }
     fn last_ct_message_id(&self) -> Option<u32> {
         self.s().last_ct_message_id()
@@ -255,7 +255,7 @@ impl<H: ServerHost> ManagerCalls for Back<H> {
     fn start_send_to_all_and_wait(&self, number: u32, kind: u8, timeout: u32, retries: u32) {
         let s = self.s();
         *s.awaited.lock().unwrap_or_else(|e| e.into_inner()) = Awaited { number, kind, timeout, retries };
-        s.host.event_set(s.ev(EV_WAIT_FOR_RESPONSE));
+        s.host.event_set(&s.events.wait_for_response);
     }
     fn time(&self) -> u32 {
         self.s().host.real_time()
@@ -293,14 +293,13 @@ impl<H: ServerHost> TuneHost for Back<H> {
             _ => {}
         }
     }
-    fn event_set(&self, which: u32) {
+    fn signal(&self, which: TuneEvent) {
         let s = self.s();
-        let e = match which {
-            0 => EV_CHANGE_SEND_INTERVAL,
-            1 => EV_PAUSE_GAME,
-            _ => EV_UNPAUSE_GAME,
-        };
-        s.signal(e);
+        s.host.event_set(match which {
+            TuneEvent::ChangeSendInterval => &s.events.change_send_interval,
+            TuneEvent::Pause => &s.events.pause_game,
+            TuneEvent::Unpause => &s.events.unpause_game,
+        });
     }
     fn last_ct_message_id(&self) -> Option<u32> {
         self.s().last_ct_message_id()
@@ -357,65 +356,50 @@ impl<H: ServerHost> TuneHost for Back<H> {
     }
 }
 
-// the events, by the original's member order
-const EV_CHANGE_SEND_INTERVAL: usize = 0;
-const EV_INPUT_AVAILABLE: usize = 1;
-const EV_MAIN_EXIT: usize = 2;
-const EV_MAIN_STARTED: usize = 3;
-const EV_MAIN_FINISHED: usize = 4;
-const EV_PAUSE_GAME: usize = 5;
-const EV_UNPAUSE_GAME: usize = 6;
-const EV_RESUME_MIGRATED: usize = 7;
-const EV_SEND_EXIT: usize = 8;
-const EV_SEND_STARTED: usize = 9;
-const EV_SEND_FINISHED: usize = 10;
-const EV_SEND_FORCE_CT: usize = 11;
-const EV_START_GAME: usize = 12;
-const EV_STOP_GAME: usize = 13;
-const EV_WAIT_FOR_RESPONSE: usize = 14;
-const EV_WAIT_FOR_RECONNECTS: usize = 15;
-const EV_START_PING: usize = 16;
-const EV_STOP_PING: usize = 17;
-const EVENTS: usize = 18;
+/// The events the server's threads wait for, and those that say how far they are.
+struct Events<E> {
+    /// A client's packet has come.
+    input_available: E,
+    change_send_interval: E,
+    main_started: E,
+    main_exit: E,
+    main_finished: E,
+    send_started: E,
+    send_exit: E,
+    send_finished: E,
+    send_force_ct: E,
+    start_game: E,
+    pause_game: E,
+    unpause_game: E,
+    resume_migrated: E,
+    stop_game: E,
+    wait_for_response: E,
+    wait_for_reconnects: E,
+}
 
-/// The events of the published server's threads, by the constructor's order
-const EVENTS_AFTER_PUBLISH: [usize; 17] = [
-    EV_CHANGE_SEND_INTERVAL,
-    EV_MAIN_STARTED,
-    EV_MAIN_EXIT,
-    EV_MAIN_FINISHED,
-    EV_SEND_STARTED,
-    EV_SEND_EXIT,
-    EV_SEND_FINISHED,
-    EV_SEND_FORCE_CT,
-    EV_START_GAME,
-    EV_PAUSE_GAME,
-    EV_UNPAUSE_GAME,
-    EV_RESUME_MIGRATED,
-    EV_STOP_GAME,
-    EV_WAIT_FOR_RESPONSE,
-    EV_WAIT_FOR_RECONNECTS,
-    EV_START_PING,
-    EV_STOP_PING,
-];
-/// The destructor's order (a published server's; then the input event)
-const EVENTS_FREED: [usize; 15] = [
-    EV_CHANGE_SEND_INTERVAL,
-    EV_MAIN_STARTED,
-    EV_MAIN_EXIT,
-    EV_MAIN_FINISHED,
-    EV_RESUME_MIGRATED,
-    EV_SEND_STARTED,
-    EV_SEND_EXIT,
-    EV_SEND_FINISHED,
-    EV_SEND_FORCE_CT,
-    EV_START_GAME,
-    EV_PAUSE_GAME,
-    EV_UNPAUSE_GAME,
-    EV_STOP_GAME,
-    EV_WAIT_FOR_RESPONSE,
-    EV_WAIT_FOR_RECONNECTS,
-];
+impl<E> Events<E> {
+    /// Each made by `make`, in this order (the record gives every event its number).
+    fn new(make: impl Fn() -> E) -> Self {
+        Self {
+            input_available: make(),
+            change_send_interval: make(),
+            main_started: make(),
+            main_exit: make(),
+            main_finished: make(),
+            send_started: make(),
+            send_exit: make(),
+            send_finished: make(),
+            send_force_ct: make(),
+            start_game: make(),
+            pause_game: make(),
+            unpause_game: make(),
+            resume_migrated: make(),
+            stop_game: make(),
+            wait_for_response: make(),
+            wait_for_reconnects: make(),
+        }
+    }
+}
 
 /// The constructor's arguments
 #[derive(Clone, Copy, Debug)]
@@ -512,8 +496,9 @@ pub struct Server<H: ServerHost> {
     send_to_slot: Mutex<BTreeMap<u8, u8>>,
     main_thread: ThreadSlot<H::Thread>,
     send_thread: ThreadSlot<H::Thread>,
-    /// Made by the constructor, the threads' only when published.
-    events: [OnceLock<H::Event>; EVENTS],
+    events: Events<H::Event>,
+    /// Whether the clients can reach this server. One whose ports are taken has no threads and takes no message.
+    published: bool,
     cost_factor: f32,
     game_state: AtomicU8,
     current_physics_tick: AtomicU32,
@@ -533,7 +518,6 @@ pub struct Server<H: ServerHost> {
     pts_per_second: AtomicU8,
     max_players: u8,
     number_of_players: AtomicU8,
-    game_was_published: AtomicBool,
     ping: AtomicBool,
     processing_s2aw: AtomicBool,
     /// The original's record is older than the rule that only a seated client sends: its clients have no seats.
@@ -542,9 +526,11 @@ pub struct Server<H: ServerHost> {
 }
 
 impl<H: ServerHost> Server<H> {
-    /// The constructor: the fields, the message manager with the server's own slot, the tuning, the
-    /// input event and Publish; published, the threads' events.
+    /// The constructor: the events, Publish (the clients' packets set the input event), the message manager with the
+    /// server's own slot, the tuning.
     pub fn new(host: H, comms: Arc<Comms>, a: ServerArgs) -> Arc<Self> {
+        let events = Events::new(|| host.event_new());
+        let published = host.publish(&events.input_available).is_ok();
         let s = Arc::new(Server {
             host,
             comms,
@@ -561,7 +547,8 @@ impl<H: ServerHost> Server<H> {
             send_to_slot: Mutex::new(BTreeMap::new()),
             main_thread: ThreadSlot::new(),
             send_thread: ThreadSlot::new(),
-            events: std::array::from_fn(|_| OnceLock::new()),
+            events,
+            published,
             cost_factor: a.cost_factor,
             game_state: AtomicU8::new(STATE_OPEN),
             current_physics_tick: AtomicU32::new(a.current_physics_tick),
@@ -583,48 +570,28 @@ impl<H: ServerHost> Server<H> {
             ),
             max_players: a.max_players,
             number_of_players: AtomicU8::new(0),
-            game_was_published: AtomicBool::new(false),
             ping: AtomicBool::new(false),
             processing_s2aw: AtomicBool::new(false),
             #[cfg(test)]
             takes_from_all: AtomicBool::new(false),
         });
-        s.verify((a.max_players as u32) < 0xff + 1, 149);
         let me = Arc::downgrade(&s);
         let mm = MsgMgr::new(Back { srv: me.clone() });
         let _ = s.mm.set(mm);
         s.mm().register_slot(SLOT_SERVER);
         let tune = Tune::new(Back { srv: me }, a.send_interval_decrement);
         let _ = s.tune.set(tune);
-        s.new_event(EV_INPUT_AVAILABLE);
-        if s.host.publish(s.ev(EV_INPUT_AVAILABLE)).is_err() {
-            return s;
-        }
-        s.game_was_published.store(true, SeqCst);
-        for e in EVENTS_AFTER_PUBLISH {
-            s.new_event(e);
-        }
         s
     }
 
-    fn new_event(&self, e: usize) {
-        let _ = self.events[e].set(self.host.event_new());
-    }
-
-    /// The destructor's work: a published server's events, threads and server; the input event and the
-    /// message manager
+    /// The destructor's work: a published server's threads and network server, the message manager
     pub fn release(&self) {
-        let published = self.game_was_published.load(SeqCst);
-        if published {
-            for e in EVENTS_FREED {
-                self.free_event(e);
-            }
+        if self.published {
             self.send_thread.free(&self.host);
             self.main_thread.free(&self.host);
         }
-        self.free_event(EV_INPUT_AVAILABLE);
         self.mm().release();
-        if published {
+        if self.published {
             self.host.server_close();
         }
     }
@@ -634,29 +601,6 @@ impl<H: ServerHost> Server<H> {
     }
     pub fn tune(&self) -> &Tune<Back<H>> {
         self.tune.get().unwrap()
-    }
-    fn event(&self, i: usize) -> Option<&H::Event> {
-        self.events[i].get()
-    }
-    /// An event the server made (all of them when published: its threads run only then).
-    fn ev(&self, i: usize) -> &H::Event {
-        self.event(i).expect("the server made its events")
-    }
-    /// `Set()` (nothing for an event an unpublished server never made).
-    fn signal(&self, i: usize) {
-        if let Some(e) = self.event(i) {
-            self.host.event_set(e);
-        }
-    }
-    fn wait_event(&self, i: usize) {
-        if let Some(e) = self.event(i) {
-            self.host.event_wait(e, None);
-        }
-    }
-    fn free_event(&self, i: usize) {
-        if let Some(e) = self.event(i) {
-            self.host.event_free(e);
-        }
     }
     fn verify(&self, ok: bool, line: u32) {
         if !ok {
@@ -669,7 +613,7 @@ impl<H: ServerHost> Server<H> {
     /// A message taken in: the server's own to ProcessLocalUserInput2, the clients' to ProcessPendingPlayerInputs2. A
     /// server whose Publish failed takes none.
     fn take_in(&self, m: H::Msg) {
-        if !self.game_was_published.load(SeqCst) {
+        if !self.published {
             return;
         }
         let slot = self.msg_slot(&m);
@@ -710,7 +654,7 @@ impl<H: ServerHost> Server<H> {
             SvGet::CurrentCommunicationsTick => self.current_ct.load(SeqCst),
             SvGet::CurrentPhysicsTick => self.current_physics_tick.load(SeqCst),
             SvGet::GameState => self.game_state.load(SeqCst) as u32,
-            SvGet::GameWasPublished => self.game_was_published.load(SeqCst) as u32,
+            SvGet::GameWasPublished => self.published as u32,
             SvGet::LastCtMessageId => self.last_ct_message_id.load(SeqCst),
             SvGet::MaxPlayers => self.max_players as u32,
             SvGet::NumberOfPlayers => self.number_of_players.load(SeqCst) as u32,
@@ -754,21 +698,20 @@ impl<H: ServerHost> Server<H> {
     }
     pub fn set_send_interval(&self, interval: u32) {
         self.send_interval.store(interval, SeqCst);
-        self.signal(EV_CHANGE_SEND_INTERVAL);
+        self.host.event_set(&self.events.change_send_interval);
     }
     /// The events the inline members set: StartGame, StopGame, ResumeMigratedGame, ForceNextCT
     pub fn set_event(&self, which: SvEvent) {
-        let e = match which {
-            SvEvent::StartGame => EV_START_GAME,
-            SvEvent::StopGame => EV_STOP_GAME,
-            SvEvent::ResumeMigratedGame => EV_RESUME_MIGRATED,
-            SvEvent::ForceNextCt => EV_SEND_FORCE_CT,
-        };
-        self.signal(e);
+        self.host.event_set(match which {
+            SvEvent::StartGame => &self.events.start_game,
+            SvEvent::StopGame => &self.events.stop_game,
+            SvEvent::ResumeMigratedGame => &self.events.resume_migrated,
+            SvEvent::ForceNextCt => &self.events.send_force_ct,
+        });
     }
     pub fn start_waiting_for_reconnects(&self, time: u32) {
         self.wait_for_reconnects_time.store(time, SeqCst);
-        self.signal(EV_WAIT_FOR_RECONNECTS);
+        self.host.event_set(&self.events.wait_for_reconnects);
     }
     /// Local connection requests enter the same world callback as remote
     /// requests. Take the reentrant tick lock first on both paths.
@@ -1027,7 +970,7 @@ impl<H: ServerHost> Server<H> {
                     let count = self.reconnect_count.fetch_add(1, SeqCst).wrapping_add(1);
                     if count == self.wait_for_reconnects_time.load(SeqCst) {
                         self.comms.set(BaseField::NumHumanPlayers, (count as u8).wrapping_add(1) as u32);
-                        self.signal(EV_RESUME_MIGRATED);
+                        self.host.event_set(&self.events.resume_migrated);
                     }
                 }
             }
@@ -1212,17 +1155,20 @@ impl<H: ServerHost> Server<H> {
         self.with_s2aw(|q| q.push(S2aw { m, timeout, retries }));
     }
 
-    /// StartThreads: the main and send threads of a published server, started and named
+    /// StartThreads: the main and send threads of a published server, started and waited for
     pub fn start_threads(self: &Arc<Self>) {
-        if !self.game_was_published.load(SeqCst) {
+        if !self.published {
             return;
         }
-        let body = |run: fn(&Self), waited_for: [usize; 2]| {
+        let body = |run: fn(&Self), waited_for: fn(&Events<H::Event>) -> [&H::Event; 2]| {
             let (me, lost) = (Arc::clone(self), Arc::clone(self));
-            thread_body(move || run(&me), move || waited_for.into_iter().for_each(|e| lost.signal(e)))
+            thread_body(
+                move || run(&me),
+                move || waited_for(&lost.events).into_iter().for_each(|e| lost.host.event_set(e)),
+            )
         };
-        let main = [EV_MAIN_STARTED, EV_MAIN_FINISHED];
-        let send = [EV_SEND_STARTED, EV_SEND_FINISHED];
+        let main: fn(&Events<H::Event>) -> [&H::Event; 2] = |e| [&e.main_started, &e.main_finished];
+        let send: fn(&Events<H::Event>) -> [&H::Event; 2] = |e| [&e.send_started, &e.send_finished];
         for (kind, name, run, waited_for, slot, line) in [
             (THREAD_SV_MAIN, "CommMain", Self::main_thread as fn(&Self), main, &self.main_thread, 1584),
             (THREAD_SV_SEND, "CommSend", Self::send_thread, send, &self.send_thread, 1585),
@@ -1233,20 +1179,19 @@ impl<H: ServerHost> Server<H> {
         }
         self.main_thread.with(|t| self.host.thread_priority(t));
         self.send_thread.with(|t| self.host.thread_priority(t));
-        self.wait_event(EV_MAIN_STARTED);
-        self.wait_event(EV_SEND_STARTED);
-        self.main_thread.with(|t| self.host.thread_name(t, "CommMain"));
-        self.send_thread.with(|t| self.host.thread_name(t, "CommSend"));
+        self.host.event_wait(&self.events.main_started, None);
+        self.host.event_wait(&self.events.send_started, None);
     }
 
     /// StopThreads: the send and main threads told to end and waited for
     pub fn stop_threads(&self) {
-        if !self.game_was_published.load(SeqCst) {
+        if !self.published {
             return;
         }
-        for (exit, finished) in [(EV_SEND_EXIT, EV_SEND_FINISHED), (EV_MAIN_EXIT, EV_MAIN_FINISHED)] {
-            self.signal(exit);
-            self.wait_event(finished);
+        let e = &self.events;
+        for (exit, finished) in [(&e.send_exit, &e.send_finished), (&e.main_exit, &e.main_finished)] {
+            self.host.event_set(exit);
+            self.host.event_wait(finished, None);
         }
     }
 
@@ -1271,37 +1216,37 @@ impl<H: ServerHost> Server<H> {
         let mut timed_out = false;
         let mut wait_state = 0u32;
         let mut retries: u32 = 0;
-        self.signal(EV_MAIN_STARTED);
+        self.host.event_set(&self.events.main_started);
         let events = [
-            self.ev(EV_START_GAME),
-            self.ev(EV_PAUSE_GAME),
-            self.ev(EV_STOP_GAME),
-            self.ev(EV_MAIN_EXIT),
-            self.ev(EV_INPUT_AVAILABLE),
-            self.ev(EV_WAIT_FOR_RESPONSE),
-            self.ev(EV_WAIT_FOR_RECONNECTS),
-            self.ev(EV_RESUME_MIGRATED),
-            self.ev(EV_UNPAUSE_GAME),
+            &self.events.start_game,
+            &self.events.pause_game,
+            &self.events.stop_game,
+            &self.events.main_exit,
+            &self.events.input_available,
+            &self.events.wait_for_response,
+            &self.events.wait_for_reconnects,
+            &self.events.resume_migrated,
+            &self.events.unpause_game,
         ];
         self.game_state.store(STATE_OPEN, SeqCst);
         self.send_interval.store(self.default_send_interval, SeqCst);
-        self.signal(EV_CHANGE_SEND_INTERVAL);
+        self.host.event_set(&self.events.change_send_interval);
         let mut timeout = None;
         loop {
             self.host.round_to_nearest();
             match self.host.wait_any_real(&events, timeout) {
                 WaitAny::Set(0) => {
-                    self.host.event_clear(events[0]);
+                    self.host.event_clear(&self.events.start_game);
                     self.game_state.store(STATE_RUNNING, SeqCst);
                     self.send_interval.store(self.default_send_interval, SeqCst);
-                    self.signal(EV_CHANGE_SEND_INTERVAL);
+                    self.host.event_set(&self.events.change_send_interval);
                     if wait_state == 2 {
                         timeout = None;
                         wait_state = 0;
                     }
                 }
                 WaitAny::Set(1) => {
-                    self.host.event_clear(events[1]);
+                    self.host.event_clear(&self.events.pause_game);
                     if wait_state != 2 && self.game_state.load(SeqCst) == STATE_RUNNING {
                         self.game_state.store(STATE_PAUSED, SeqCst);
                         self.comms.set(BaseField::IsGamePaused, 1);
@@ -1310,22 +1255,22 @@ impl<H: ServerHost> Server<H> {
                 WaitAny::TimedOut => timed_out = true,
                 WaitAny::Failed => {}
                 WaitAny::Set(2) => {
-                    self.host.event_clear(events[2]);
+                    self.host.event_clear(&self.events.stop_game);
                     if wait_state != 2 {
                         let mut m = self.host.msg_new(MSG_STOP_GAME, &[]);
                         self.host.msg_set_slot(&mut m, true, SLOT_SERVER);
                         self.mm().send(&m, true);
                         self.game_state.store(STATE_OPEN, SeqCst);
                         self.send_interval.store(NO_TICKS, SeqCst);
-                        self.signal(EV_CHANGE_SEND_INTERVAL);
+                        self.host.event_set(&self.events.change_send_interval);
                     }
                 }
                 WaitAny::Set(3) => {
-                    self.host.event_clear(events[3]);
+                    self.host.event_clear(&self.events.main_exit);
                     exit = true;
                 }
                 WaitAny::Set(4) => {
-                    self.host.event_clear(events[4]);
+                    self.host.event_clear(&self.events.input_available);
                     self.process_pending_player_inputs();
                     if wait_state == 1 {
                         timed_out = true;
@@ -1335,11 +1280,11 @@ impl<H: ServerHost> Server<H> {
                     }
                 }
                 WaitAny::Set(5) => {
-                    self.host.event_clear(events[5]);
+                    self.host.event_clear(&self.events.wait_for_response);
                     saved_send_interval = self.send_interval.load(SeqCst);
                     if self.multiplayer() {
                         self.send_interval.store(3000, SeqCst);
-                        self.signal(EV_CHANGE_SEND_INTERVAL);
+                        self.host.event_set(&self.events.change_send_interval);
                     }
                     timeout = wait_ms(saved_send_interval);
                     deadline = self.host.real_time().wrapping_add(self.awaited().timeout);
@@ -1347,13 +1292,13 @@ impl<H: ServerHost> Server<H> {
                     wait_state = 1;
                 }
                 WaitAny::Set(6) => {
-                    self.host.event_clear(events[6]);
+                    self.host.event_clear(&self.events.wait_for_reconnects);
                     timeout = Some(Duration::from_secs(1));
                     deadline = self.host.real_time().wrapping_add(20000);
                     wait_state = 2;
                 }
                 WaitAny::Set(7) => {
-                    self.host.event_clear(events[7]);
+                    self.host.event_clear(&self.events.resume_migrated);
                     self.wait_for_reconnects_time.store(0, SeqCst);
                     let now = self.host.real_time();
                     if now < deadline && deadline.wrapping_sub(now) > 3500 {
@@ -1361,7 +1306,7 @@ impl<H: ServerHost> Server<H> {
                     }
                 }
                 WaitAny::Set(8) => {
-                    self.host.event_clear(events[8]);
+                    self.host.event_clear(&self.events.unpause_game);
                     if wait_state != 2 && self.game_state.load(SeqCst) == STATE_PAUSED {
                         self.comms.set(BaseField::IsGamePaused, 0);
                         self.game_state.store(STATE_RUNNING, SeqCst);
@@ -1377,16 +1322,16 @@ impl<H: ServerHost> Server<H> {
                             let _l = self.s2aw_lock.lock();
                             match self.awaited().kind {
                                 MSG_PAUSE_GAME if self.game_state.load(SeqCst) != STATE_PAUSED => {
-                                    self.signal(EV_PAUSE_GAME);
+                                    self.host.event_set(&self.events.pause_game);
                                 }
                                 MSG_UNPAUSE_GAME if self.game_state.load(SeqCst) == STATE_PAUSED => {
-                                    self.signal(EV_UNPAUSE_GAME);
+                                    self.host.event_set(&self.events.unpause_game);
                                 }
                                 _ => {}
                             }
                             self.processing_s2aw.store(false, SeqCst);
                             self.send_interval.store(saved_send_interval, SeqCst);
-                            self.signal(EV_CHANGE_SEND_INTERVAL);
+                            self.host.event_set(&self.events.change_send_interval);
                             timeout = None;
                             wait_state = 0;
                         } else if self.host.real_time() > deadline {
@@ -1394,7 +1339,7 @@ impl<H: ServerHost> Server<H> {
                             if retries >= self.awaited().retries {
                                 self.boot_all_laggers(number);
                                 self.send_interval.store(self.default_send_interval, SeqCst);
-                                self.signal(EV_CHANGE_SEND_INTERVAL);
+                                self.host.event_set(&self.events.change_send_interval);
                                 timeout = None;
                             } else {
                                 self.mm().resend(number);
@@ -1411,7 +1356,7 @@ impl<H: ServerHost> Server<H> {
                 break;
             }
         }
-        self.signal(EV_MAIN_FINISHED);
+        self.host.event_set(&self.events.main_finished);
     }
 
     /// The send thread ("CommSend"): a tick every send interval (50 ms early, the lateness carried to the next),
@@ -1426,8 +1371,8 @@ impl<H: ServerHost> Server<H> {
         let mut timeout = wait(send_interval, 0);
         let mut last_time = self.host.time();
         let mut next_checksum = FIRST_CHECKSUM;
-        self.signal(EV_SEND_STARTED);
-        let events = [self.ev(EV_CHANGE_SEND_INTERVAL), self.ev(EV_SEND_EXIT), self.ev(EV_SEND_FORCE_CT)];
+        self.host.event_set(&self.events.send_started);
+        let events = [&self.events.change_send_interval, &self.events.send_exit, &self.events.send_force_ct];
         loop {
             self.host.round_to_nearest();
             let result = self.host.wait_any(&events, timeout);
@@ -1435,18 +1380,18 @@ impl<H: ServerHost> Server<H> {
             let drift = last_time.wrapping_sub(now).wrapping_add(send_interval) as i32;
             match result {
                 WaitAny::Set(0) => {
-                    self.host.event_clear(events[0]);
+                    self.host.event_clear(&self.events.change_send_interval);
                     send_interval = self.send_interval.load(SeqCst);
                     timeout = wait(send_interval, 0);
                     last_time = now;
                 }
                 WaitAny::Set(1) => {
-                    self.host.event_clear(events[1]);
-                    self.signal(EV_SEND_FINISHED);
+                    self.host.event_clear(&self.events.send_exit);
+                    self.host.event_set(&self.events.send_finished);
                     return;
                 }
                 WaitAny::Set(2) => {
-                    self.host.event_clear(events[2]);
+                    self.host.event_clear(&self.events.send_force_ct);
                     if !(self.host.sim_mode() && self.sim_game_running()) {
                         self.send_communications_tick(false, true);
                     }

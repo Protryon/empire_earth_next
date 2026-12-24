@@ -85,9 +85,6 @@ impl<M: Message> QHost for ClFfiHost<M> {
     fn event_new(&self) -> native::Event {
         self.q.event_new()
     }
-    fn event_free(&self, e: &native::Event) {
-        self.q.event_free(e)
-    }
     fn event_set(&self, e: &native::Event) {
         self.q.event_set(e)
     }
@@ -99,9 +96,6 @@ impl<M: Message> QHost for ClFfiHost<M> {
     }
     fn thread_new(&self, kind: u32, name: &str, body: ThreadBody) -> Option<native::Thread> {
         self.q.thread_new(kind, name, body)
-    }
-    fn thread_name(&self, t: &native::Thread, name: &str) {
-        self.q.thread_name(t, name)
     }
     fn thread_free(&self, t: native::Thread) {
         self.q.thread_free(t)

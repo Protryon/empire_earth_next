@@ -177,9 +177,6 @@ impl<H: ClientHost> QHost for ClientQ<H> {
     fn event_new(&self) -> H::Event {
         self.c().host.event_new()
     }
-    fn event_free(&self, e: &H::Event) {
-        self.c().host.event_free(e)
-    }
     fn event_set(&self, e: &H::Event) {
         self.c().host.event_set(e)
     }
@@ -202,9 +199,6 @@ impl<H: ClientHost> QHost for ClientQ<H> {
             }),
         )
     }
-    fn thread_name(&self, t: &H::Thread, name: &str) {
-        self.c().host.thread_name(t, name)
-    }
     fn thread_free(&self, t: H::Thread) {
         self.c().host.thread_free(t)
     }
@@ -225,19 +219,39 @@ impl<H: ClientHost> LagHost for ClientQ<H> {
     }
 }
 
-// the events, by the original's member order
-const EV_INCOMING_MESSAGE_AVAILABLE: usize = 0;
-const EV_MAIN_EXIT: usize = 1;
-const EV_MAIN_STARTED: usize = 2;
-const EV_MAIN_FINISHED: usize = 3;
-const EV_MAIN_START_CONNECT: usize = 4;
-const EV_MAIN_END_CONNECT: usize = 5;
-const EV_INCOMING_PACKET_AVAILABLE: usize = 6;
-const EV_RECEIVE_CAN_GO: usize = 7;
-const EV_RECEIVE_EXIT: usize = 8;
-const EV_RECEIVE_STARTED: usize = 9;
-const EV_RECEIVE_FINISHED: usize = 10;
-const EVENTS: usize = 11;
+/// The events the client's threads wait for, and those that say how far they are.
+struct Events<E> {
+    incoming_message_available: E,
+    main_exit: E,
+    main_started: E,
+    main_finished: E,
+    main_start_connect: E,
+    main_end_connect: E,
+    incoming_packet_available: E,
+    receive_can_go: E,
+    receive_exit: E,
+    receive_started: E,
+    receive_finished: E,
+}
+
+impl<E> Events<E> {
+    /// Each made by `make`, in this order (the record gives every event its number).
+    fn new(make: impl Fn() -> E) -> Self {
+        Self {
+            incoming_message_available: make(),
+            main_exit: make(),
+            main_started: make(),
+            main_finished: make(),
+            main_start_connect: make(),
+            main_end_connect: make(),
+            incoming_packet_available: make(),
+            receive_can_go: make(),
+            receive_exit: make(),
+            receive_started: make(),
+            receive_finished: make(),
+        }
+    }
+}
 
 /// The receive thread's packet buffer (`unsigned char theBuffer[0x240]`)
 const PACKET_SIZE: usize = 0x240;
@@ -295,7 +309,7 @@ pub struct Client<H: ClientHost> {
     start_connect_message: Mutex<Option<H::Msg>>,
     main_thread: ThreadSlot<H::Thread>,
     receive_thread: ThreadSlot<H::Thread>,
-    events: [H::Event; EVENTS],
+    events: Events<H::Event>,
     current_physics_tick: AtomicU32,
     current_communications_tick: AtomicU32,
     throttle: Mutex<Throttle>,
@@ -309,7 +323,7 @@ impl<H: ClientHost> Client<H> {
     /// The constructor: the threads' events, the lag simulator with lag and loss off, the
     /// receive thread allowed to go.
     pub fn new(host: H, comms: Arc<Comms>) -> Arc<Self> {
-        let events: [H::Event; EVENTS] = std::array::from_fn(|_| host.event_new());
+        let events = Events::new(|| host.event_new());
         let c = Arc::new(Client {
             host,
             comms,
@@ -337,27 +351,21 @@ impl<H: ClientHost> Client<H> {
         c.lag().disable_lag(false);
         c.lag().disable_receive_loss();
         c.lag().disable_send_loss();
-        c.host.event_set(c.ev(EV_RECEIVE_CAN_GO));
+        c.host.event_set(&c.events.receive_can_go);
         c
     }
 
-    /// The destructor's work: the last tick reply dropped, the threads, the lag
-    /// simulator and the events freed.
+    /// The destructor's work: the last tick reply dropped, the threads and the lag
+    /// simulator freed.
     pub fn release(&self) {
         drop(lock(&self.last_tick_response).take());
         self.receive_thread.free(&self.host);
         self.main_thread.free(&self.host);
         self.lag().release();
-        for e in &self.events {
-            self.host.event_free(e);
-        }
     }
 
     pub fn lag(&self) -> &LagLoss<ClientQ<H>> {
         self.lag.get().unwrap()
-    }
-    fn ev(&self, i: usize) -> &H::Event {
-        &self.events[i]
     }
     fn verify(&self, ok: bool, line: u32) {
         if !ok {
@@ -410,40 +418,41 @@ impl<H: ClientHost> Client<H> {
 
     /// `SendStartConnectMessage`: the main thread told to time the connect request (which this holds).
     pub fn send_start_connect_message(&self, m: H::Msg) {
-        self.host.event_set(self.ev(EV_MAIN_START_CONNECT));
+        self.host.event_set(&self.events.main_start_connect);
         self.host.set_connection_state(ConnectionState::Connecting);
         *lock(&self.start_connect_message) = Some(m);
     }
 
     /// `SendExitMessage` and `StopThreads`: the receive thread, then the main thread, told to exit and waited for.
     pub fn stop_threads(&self) {
-        self.host.event_set(self.ev(EV_RECEIVE_EXIT));
-        self.host.event_wait(self.ev(EV_RECEIVE_FINISHED), None);
-        self.host.event_set(self.ev(EV_MAIN_EXIT));
-        self.host.event_wait(self.ev(EV_MAIN_FINISHED), None);
+        self.host.event_set(&self.events.receive_exit);
+        self.host.event_wait(&self.events.receive_finished, None);
+        self.host.event_set(&self.events.main_exit);
+        self.host.event_wait(&self.events.main_finished, None);
     }
 
-    /// `StartThreads`: the main and receive threads made at time-critical priority, waited for and named.
+    /// `StartThreads`: the main and receive threads made at time-critical priority and waited for.
     pub fn start_threads(self: &Arc<Self>) {
-        let body = |run: fn(&Self), waited_for: &'static [usize]| {
+        let body = |run: fn(&Self), waited_for: fn(&Events<H::Event>) -> Vec<&H::Event>| {
             let (me, lost) = (Arc::clone(self), Arc::clone(self));
-            thread_body(move || run(&me), move || waited_for.iter().for_each(|&e| lost.host.event_set(lost.ev(e))))
+            thread_body(
+                move || run(&me),
+                move || waited_for(&lost.events).into_iter().for_each(|e| lost.host.event_set(e)),
+            )
         };
         // (the receive thread waits for the main thread's word, too)
-        let main = &[EV_MAIN_STARTED, EV_MAIN_FINISHED, EV_RECEIVE_CAN_GO];
-        let t = self.host.thread_new(THREAD_CL_MAIN, "CommMain", body(Self::main_thread, main));
+        let main = body(Self::main_thread, |e| vec![&e.main_started, &e.main_finished, &e.receive_can_go]);
+        let t = self.host.thread_new(THREAD_CL_MAIN, "CommMain", main);
         self.verify(t.is_some(), 1245);
         self.main_thread.put(t);
-        let receive = &[EV_RECEIVE_STARTED, EV_RECEIVE_FINISHED];
-        let t = self.host.thread_new(THREAD_CL_RECEIVE, "CommRecv", body(Self::receive_thread, receive));
+        let receive = body(Self::receive_thread, |e| vec![&e.receive_started, &e.receive_finished]);
+        let t = self.host.thread_new(THREAD_CL_RECEIVE, "CommRecv", receive);
         self.verify(t.is_some(), 1246);
         self.receive_thread.put(t);
         self.main_thread.with(|t| self.host.thread_priority(t));
         self.receive_thread.with(|t| self.host.thread_priority(t));
-        self.host.event_wait(self.ev(EV_MAIN_STARTED), None);
-        self.host.event_wait(self.ev(EV_RECEIVE_STARTED), None);
-        self.main_thread.with(|t| self.host.thread_name(t, "CommMain"));
-        self.receive_thread.with(|t| self.host.thread_name(t, "CommRecv"));
+        self.host.event_wait(&self.events.main_started, None);
+        self.host.event_wait(&self.events.receive_started, None);
     }
 
     // ---- the connections
@@ -451,7 +460,7 @@ impl<H: ClientHost> Client<H> {
     /// `Connect`: a failed one leaves the connection there was.
     pub fn connect(&self, name: &[u8]) -> Result<(), ProtocolError> {
         let timeout = self.host.connect_timeout();
-        let new = self.host.connect(name, self.ev(EV_INCOMING_PACKET_AVAILABLE), timeout)?;
+        let new = self.host.connect(name, &self.events.incoming_packet_available, timeout)?;
         *lock(&self.connection) = Some(new);
         Ok(())
     }
@@ -495,18 +504,18 @@ impl<H: ClientHost> Client<H> {
     /// connect request's timing: 10 s after its start, then a retry every 5 s while tries are left, else it fails.
     pub fn main_thread(&self) {
         let mut timeout = None;
-        self.host.event_set(self.ev(EV_MAIN_STARTED));
+        self.host.event_set(&self.events.main_started);
         let events = [
-            self.ev(EV_INCOMING_MESSAGE_AVAILABLE),
-            self.ev(EV_MAIN_EXIT),
-            self.ev(EV_MAIN_START_CONNECT),
-            self.ev(EV_MAIN_END_CONNECT),
+            &self.events.incoming_message_available,
+            &self.events.main_exit,
+            &self.events.main_start_connect,
+            &self.events.main_end_connect,
         ];
         loop {
             self.host.round_to_nearest();
             match self.host.wait_any_real(&events, timeout) {
                 WaitAny::Set(0) => {
-                    self.host.event_clear(events[0]);
+                    self.host.event_clear(&self.events.incoming_message_available);
                     {
                         let _g = self.incoming_lock.lock();
                         while let Some(m) = self.with_incoming(|q| q.pop_front()) {
@@ -515,19 +524,19 @@ impl<H: ClientHost> Client<H> {
                             }
                         }
                     }
-                    self.host.event_set(self.ev(EV_RECEIVE_CAN_GO));
+                    self.host.event_set(&self.events.receive_can_go);
                 }
                 WaitAny::Set(1) => {
-                    self.host.event_clear(events[1]);
-                    self.host.event_set(self.ev(EV_MAIN_FINISHED));
+                    self.host.event_clear(&self.events.main_exit);
+                    self.host.event_set(&self.events.main_finished);
                     return;
                 }
                 WaitAny::Set(2) => {
-                    self.host.event_clear(events[2]);
+                    self.host.event_clear(&self.events.main_start_connect);
                     timeout = Some(Duration::from_secs(10));
                 }
                 WaitAny::Set(3) => {
-                    self.host.event_clear(events[3]);
+                    self.host.event_clear(&self.events.main_end_connect);
                     self.host.set_connection_state(ConnectionState::Connected);
                     timeout = None;
                 }
@@ -564,16 +573,16 @@ impl<H: ClientHost> Client<H> {
         let mut elapsed: u32 = 0;
         let mut timeout: u32 = SILENCE_STEP;
         let mut buffer = [0u8; PACKET_SIZE];
-        self.host.event_set(self.ev(EV_RECEIVE_STARTED));
-        let events = [self.ev(EV_INCOMING_PACKET_AVAILABLE), self.ev(EV_RECEIVE_EXIT)];
+        self.host.event_set(&self.events.receive_started);
+        let events = [&self.events.incoming_packet_available, &self.events.receive_exit];
         loop {
             self.host.round_to_nearest();
             self.host.real_time();
             match self.host.wait_any_real(&events, Some(Duration::from_millis(timeout.into()))) {
                 WaitAny::Set(0) => 'packets: {
-                    self.host.event_clear(events[0]);
-                    self.host.event_wait(self.ev(EV_RECEIVE_CAN_GO), None);
-                    self.host.event_clear(self.ev(EV_RECEIVE_CAN_GO));
+                    self.host.event_clear(&self.events.incoming_packet_available);
+                    self.host.event_wait(&self.events.receive_can_go, None);
+                    self.host.event_clear(&self.events.receive_can_go);
                     let mut count = 0u32;
                     if let Some(c) = self.connection() {
                         while let Ok(length) = self.host.conn_receive(c, &mut buffer) {
@@ -585,7 +594,7 @@ impl<H: ClientHost> Client<H> {
                             }
                         }
                         if count > 0 {
-                            self.host.event_set(self.ev(EV_INCOMING_MESSAGE_AVAILABLE));
+                            self.host.event_set(&self.events.incoming_message_available);
                             timeout = SILENCE_STEP;
                             last_time = self.host.real_time();
                             elapsed = 0;
@@ -597,12 +606,12 @@ impl<H: ClientHost> Client<H> {
                     } else {
                         timed_out = true;
                     }
-                    self.host.event_set(self.ev(EV_RECEIVE_CAN_GO));
+                    self.host.event_set(&self.events.receive_can_go);
                 }
                 WaitAny::Set(1) => {
                     timeout = SILENCE_STEP;
                     elapsed = 0;
-                    self.host.event_clear(events[1]);
+                    self.host.event_clear(&self.events.receive_exit);
                     exit = true;
                 }
                 WaitAny::TimedOut => timed_out = true,
@@ -635,7 +644,7 @@ impl<H: ClientHost> Client<H> {
                 break;
             }
         }
-        self.host.event_set(self.ev(EV_RECEIVE_FINISHED));
+        self.host.event_set(&self.events.receive_finished);
     }
 
     // ---- the game's inputs
@@ -776,7 +785,7 @@ impl<H: ClientHost> Client<H> {
                     self.my_send_to_slot.store(self.host.msg_get(&m, CONNECTION_SEND_TO_SLOT) as u8, SeqCst);
                 }
                 self.comms.set(BaseField::LastTickReceived, -2i32 as u32);
-                self.host.event_set(self.ev(EV_MAIN_END_CONNECT));
+                self.host.event_set(&self.events.main_end_connect);
                 self.host.handle_message(&m);
                 if self.host.msg_get(&m, CONNECTION_ERROR) as i32 == CONNECTION_ACCEPTED {
                     let ct = self.host.msg_get(&m, CONNECTION_CT) as u32;

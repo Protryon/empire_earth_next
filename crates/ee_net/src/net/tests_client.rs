@@ -4,6 +4,7 @@
 //! receive threads are real threads here too, handed the baton where the record's `sw` lines say; the client's state
 //! after each step must be the recorded one. The file transfers were taken out of the record with their code; where a
 //! transfer's bytes woke the receive thread it now has a failed wait (-2), which leaves the same silence timing.
+//! The freeing of the events and the naming of the threads were taken out, too: neither is a step of its own now.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -142,9 +143,6 @@ impl QHost for Replay {
     fn event_new(&self) -> usize {
         id(&self.op("4".into()))
     }
-    fn event_free(&self, e: &usize) {
-        self.num(format!("5 e{e}"));
-    }
     fn event_set(&self, e: &usize) {
         self.num(format!("6 e{e}"));
     }
@@ -173,9 +171,6 @@ impl QHost for Replay {
         });
         self.0.threads.lock().unwrap().insert(k, handle);
         (r == "0").then_some(k)
-    }
-    fn thread_name(&self, t: &usize, name: &str) {
-        self.num(format!("10 t{t} {name}"));
     }
     fn thread_free(&self, t: usize) {
         self.num(format!("11 t{t}"));
