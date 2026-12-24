@@ -34,8 +34,7 @@ use crate::gfx::effect_draw::{draw_effect, EffectPictures, EffectQueue};
 use crate::gfx::effect_game::EffectGame;
 use crate::gfx::effect_icons::EeGfxEffectMarching;
 use crate::gfx::effect_live::{self, LiveHost};
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart, EffectTask};
-use crate::gfx::effect_particles;
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectTask};
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace};
 use crate::gfx::effect_record::{IconState, ParticleState};
 use crate::gfx::effect_sprite::{self, EeGfx2DPoint};
@@ -207,7 +206,7 @@ pub struct EeGfxEffectAsk<'e> {
 impl EeGfxEffectAsk<'_> {
     /// Only initialization and restoration may select fallback media. A
     /// queue, draw, step or save must reuse the media already on the effect.
-    fn media_setup<'a>(&self, token: EffectScope<'a>) -> Option<EffectMediaSetup<'a>> {
+    pub(super) fn media_setup<'a>(&self, token: EffectScope<'a>) -> Option<EffectMediaSetup<'a>> {
         use EffectOp::{Rebuild, Repair, SetUp};
         if !matches!(self.task, EffectTask::Load | EffectTask::Op(SetUp | Repair | Rebuild)) {
             return None;
@@ -1138,7 +1137,7 @@ impl EffectRef<'_> {
 
 /// `CreateParts`: one sprite part per tag point of the effect's kind on the unit's model (else one at the unit, tag
 /// 10000), a buried position lifted by `lift`; the position and the height (the farthest part plus the effect's size).
-fn create_parts(
+pub(super) fn create_parts(
     token: EffectScope<'_>,
     ask: &EeGfxEffectAsk,
     lift: f32,
@@ -1234,7 +1233,12 @@ fn create_parts(
 
 /// Part `index` on the unit's current frame: its model's tag point (the unit itself for tag 10000) under the unit's
 /// location (`EEE2DFire::UpdatePart`; nothing without a complex unit).
-fn part_follow(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32, sim_world: &ee_sim::World) -> EeGfx2DPoint {
+pub(super) fn part_follow(
+    token: EffectScope<'_>,
+    ask: &EeGfxEffectAsk,
+    index: u32,
+    sim_world: &ee_sim::World,
+) -> EeGfx2DPoint {
     let unit = attached_unit(token, &ask.head());
     let physical =
         unit.read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (Some(c.key()), effect_reads::physical(&c))));
@@ -1336,121 +1340,6 @@ fn facts_at(
     f
 }
 
-// the answers this module gives (the tables' entries it replaces)
-pub(super) fn a_base_queue(
-    token: EffectScope<'_>,
-    ask: &EeGfxEffectAsk,
-    r: &mut EffectBase,
-    sim_world: &ee_sim::World,
-) -> OpResult {
-    r.base_queue(token, ask, true, sim_world)
-}
-pub(super) fn a_effect_queue(
-    token: EffectScope<'_>,
-    ask: &EeGfxEffectAsk,
-    r: &mut EffectBase,
-    sim_world: &ee_sim::World,
-) -> OpResult {
-    r.base_queue(token, ask, false, sim_world)
-}
-/// pushes the effect on render queue `index` under its graphic effect's object's texture for `gScreenIndex`
-pub(super) fn a_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, queue: EffectQueue) {
-    let g = ask.head().graphic_effect;
-    let object = token.graphic(g).object();
-    let texture = object.and_then(|o| o.texture(ask.effect.game().screen()));
-    ask.pending_queues.borrow_mut().push((queue, texture));
-}
-/// Icon setup already selected and loaded the object. Drawing another
-/// frame must neither reroll its material nor advance the physics stream.
-pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, queue: EffectQueue) {
-    let object = Gobj::of(token.session.graphics.active(), ask.head().graphic_object);
-    let texture = object.and_then(|o| o.texture(ask.effect.game().screen()));
-    ask.pending_queues.borrow_mut().push((queue, texture));
-}
-/// the graphic object is `GetGraphicObject()`
-pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &mut ee_sim::World) -> Result<()> {
-    let Some(media) = ask.media_setup(token) else { return Err(Error::BeyondEnd) };
-    let object = media.select(sim_world);
-    ask.edit_head(|head| head.graphic_object = object);
-    Ok(())
-}
-/// the graphic object is the graphic effect's own (not `GetGraphicObject`)
-pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) {
-    let g = ask.head().graphic_effect;
-    let object = token.graphic(g).object().map(|o| o.handle());
-    ask.edit_head(|head| head.graphic_object = object);
-}
-/// the additive pass's unit model (`mUnit->GetModel()`)
-pub(super) fn a_unit_model_media(ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) {
-    let unit = ask.head().unit.handle();
-    let model = ee_sim::units::uu_body::unit_graphic(sim_world, unit);
-    ask.edit_head(|head| head.unit_model = model);
-}
-/// the tracer beam's target as its saved id (`USavedPointer`: sign-extended, so a saved "none" is the -1 pointer)
-pub(super) fn a_tracer_saved_target(ask: &EeGfxEffectAsk, id: u32) {
-    ask.edit_head(|head| head.target = EffectUnitSlot::Saved(id));
-}
-pub(super) fn a_march_set_unit(ask: &EeGfxEffectAsk, end: effect_particles::LineEnd, id: u32) {
-    ask.edit_head(|head| match end {
-        effect_particles::LineEnd::From => head.from_unit = EffectUnitSlot::Saved(id),
-        effect_particles::LineEnd::To => head.to_unit = EffectUnitSlot::Saved(id),
-    });
-}
-pub(super) fn a_create_parts(
-    token: EffectScope<'_>,
-    ask: &EeGfxEffectAsk,
-    lift: f32,
-    sim_world: &mut ee_sim::World,
-) -> EeGfx2DPlace {
-    create_parts(token, ask, lift, sim_world)
-}
-pub(super) fn a_part_count(ask: &EeGfxEffectAsk) -> u32 {
-    ask.parts.borrow().len() as u32
-}
-pub(super) fn a_part(ask: &EeGfxEffectAsk, index: u32) -> EeGfx2DPart {
-    let p = ask.parts.borrow()[index as usize];
-    EeGfx2DPart {
-        position: p.position,
-        tag: p.tag,
-        frame: p.frame,
-        draw_frame: p.draw_frame,
-        time: p.time,
-        done: p.done,
-    }
-}
-pub(super) fn a_set_part(ask: &EeGfxEffectAsk, index: u32, p: &EeGfx2DPart) {
-    let mut parts = ask.parts.borrow_mut();
-    let q = &mut parts[index as usize];
-    q.position = p.position;
-    q.tag = p.tag;
-    q.frame = p.frame;
-    q.draw_frame = p.draw_frame;
-    q.time = p.time;
-    q.done = p.done;
-}
-pub(super) fn a_part_frames(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> EeGfxFrames {
-    Gobj::of(token.session.graphics.active(), ask.part_object(index)).as_ref().map(|g| g.frames(0)).unwrap_or_default()
-}
-pub(super) fn a_parts_snapshot(ask: &EeGfxEffectAsk) {
-    for p in ask.parts.borrow_mut().iter_mut() {
-        p.draw_frame = p.frame;
-    }
-}
-pub(super) fn a_part_follow(
-    token: EffectScope<'_>,
-    ask: &EeGfxEffectAsk,
-    index: u32,
-    sim_world: &ee_sim::World,
-) -> EeGfx2DPoint {
-    part_follow(token, ask, index, sim_world)
-}
-
-/// The graphic effect's linked effect `i` (0..2; none: unset).
-fn linked(token: EffectScope<'_>, ask: &EeGfxEffectAsk, i: usize) -> Option<GraphicEffectId> {
-    let g = ask.head().graphic_effect;
-    token.graphic(g).linked(i)
-}
-
 pub(super) fn place(
     token: EffectScope<'_>,
     graphic_effect: Option<GraphicEffectId>,
@@ -1467,90 +1356,6 @@ pub(super) fn place(
     create_current(token, &args, sim_world)
 }
 
-fn line_effect(
-    token: EffectScope<'_>,
-    graphic_effect: Option<GraphicEffectId>,
-    start: Ge3DPoint,
-    direction: GeVector,
-    sim_world: &mut ee_sim::World,
-) -> OpResult {
-    use crate::gfx::manager_obj::{create_current, EeGfxEffectArgs};
-    let args = EeGfxEffectArgs {
-        entry: ee_sim::world::effect_store::EffectEntry::Line,
-        graphic_effect,
-        line: Ge3DLine { start, direction },
-        ..EeGfxEffectArgs::default()
-    };
-    create_current(token, &args, sim_world)
-}
-
-/// `CreateLineEffect` from `start` along `direction` with linked effect 1 or 2
-pub(super) fn a_line(
-    token: EffectScope<'_>,
-    ask: &EeGfxEffectAsk,
-    start: &Ge3DPoint,
-    direction: &GeVector,
-    which: u32,
-    sim_world: &mut ee_sim::World,
-) {
-    let (start, direction) = (*start, *direction);
-    let _ = line_effect(token, linked(token, ask, if which == 1 { 0 } else { 1 }), start, direction, sim_world);
-}
-/// the linked effect 1 placed at `point`, when there is one
-pub(super) fn a_place_linked(
-    token: EffectScope<'_>,
-    ask: &EeGfxEffectAsk,
-    point: &Ge3DPoint,
-    sim_world: &mut ee_sim::World,
-) {
-    if let g @ Some(_) = linked(token, ask, 0) {
-        let _ = place(token, g, *point, sim_world);
-    }
-}
-/// the linked effect 1 placed at `point`: the placement's result
-pub(super) fn a_spawn(
-    token: EffectScope<'_>,
-    ask: &EeGfxEffectAsk,
-    point: &Ge3DPoint,
-    sim_world: &mut ee_sim::World,
-) -> OpResult {
-    place(token, linked(token, ask, 0), *point, sim_world)
-}
-/// a line effect of the linked effect 1 from `start` along `direction`: its result
-pub(super) fn a_emitter_line(
-    token: EffectScope<'_>,
-    ask: &EeGfxEffectAsk,
-    start: &Ge3DPoint,
-    direction: &Ge3DPoint,
-    sim_world: &mut ee_sim::World,
-) -> OpResult {
-    let (start, d) = (*start, *direction);
-    line_effect(token, linked(token, ask, 0), start, GeVector { x: d.x, y: d.y, z: d.z }, sim_world)
-}
-/// the multi-effect's linked effect `index` (1..3) through its constructor's entry point (on its unit, at its
-/// point, along its line: the operation's)
-pub(super) fn a_create_linked(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32, sim_world: &mut ee_sim::World) {
-    use crate::gfx::manager_obj::{create_current, EeGfxEffectArgs};
-    use ee_sim::world::effect_store::EffectEntry;
-    let g = linked(token, ask, index as usize - 1);
-    let mut args = EeGfxEffectArgs { graphic_effect: g, ..EeGfxEffectArgs::default() };
-    match ask.task {
-        EffectTask::Op(EffectOp::Start(EffectStart::Along(line))) => {
-            args.entry = EffectEntry::Line;
-            args.line = line;
-        }
-        EffectTask::Op(EffectOp::Start(EffectStart::At(at))) => {
-            args.entry = EffectEntry::Placed;
-            args.at = at;
-        }
-        EffectTask::Op(EffectOp::Start(EffectStart::OnUnit(unit))) => {
-            args.entry = EffectEntry::Unit;
-            args.unit = unit;
-        }
-        task => unreachable!("linked effects are made as their effect starts, not in {task:?}"),
-    }
-    let _ = create_current(token, &args, sim_world);
-}
 pub(crate) fn decal_host(token: EffectScope<'_>) -> crate::gfx::effect_placement::EeGfxDecalHost<'_> {
     crate::gfx::effect_placement::EeGfxDecalHost { token }
 }
@@ -1566,73 +1371,6 @@ pub(crate) fn current_next(
         None => m.first(),
         Some(e) => m.next(e),
     }
-}
-
-/// The particles' move facts at `position` (`EEParticleTick`: the game clock, the wind, the graphic effect's).
-pub(super) fn particle_tick(
-    token: EffectScope<'_>,
-    ask: &EeGfxEffectAsk,
-    position: Ge3DPoint,
-    sim_world: &ee_sim::World,
-) -> effect_state::EeGfxParticleTick {
-    let tick = ask.tick.unwrap_or_else(|| effect_world::tick(token, sim_world));
-    let g = ask.head().graphic_effect;
-    let f = token.graphic(g).fields();
-    effect_state::EeGfxParticleTick {
-        now: tick.game_clock,
-        game_over: tick.game_over,
-        wind: tick.wind,
-        position,
-        duration: f.duration as u32,
-        param4: f.param4,
-        param8: f.param8,
-        param9: f.param9,
-        param10: f.param10,
-        param11: f.param11,
-        flag2: f.flag2,
-    }
-}
-pub(super) fn a_wind(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> Ge3DPoint {
-    ask.tick.unwrap_or_else(|| effect_world::tick(token, sim_world)).wind
-}
-
-/// the emitter on a unit (`EEE3DParticleEmitter`'s unit constructor): at its complex unit's location unless it follows
-/// the tag point (the identity then); a unit without a complex unit at its tile's centre on the map (0 off it)
-pub(super) fn a_emitter_place(
-    token: EffectScope<'_>,
-    ask: &EeGfxEffectAsk,
-    r: &mut EffectBase,
-    sim_world: &ee_sim::World,
-) {
-    let g = ask.head().graphic_effect;
-    let flag1 = token.graphic(g).fields().flag1;
-    let (location, size, (tx, ty)) = attached_unit(token, &ask.head()).read(sim_world, |w, u| {
-        let size = u.class_in(w).expect("a unit's class").unit_class().fields.tile_size;
-        (u.complex_unit_in(w).map(|c| effect_reads::physical(&c).location), size, u.tile_xy())
-    });
-    let t = match location {
-        Some(l) => {
-            if flag1 {
-                GeTransformation::IDENTITY
-            } else {
-                l
-            }
-        }
-        None => {
-            let half = size as f32 * 0.5;
-            let mut at = Ge3DPoint { x: tx as i32 as f32 + half, y: ty as i32 as f32 + half, z: 0.0 };
-            let terrain = effect_reads::terrain(sim_world);
-            if terrain.is_valid_tile(tx as _, ty as _) {
-                at.z = terrain.mesh_z(at.x, at.y);
-            }
-            let mut t = GeTransformation::IDENTITY;
-            t.m[0][3] = at.x;
-            t.m[1][3] = at.y;
-            t.m[2][3] = at.z;
-            t
-        }
-    };
-    set_transformation_in(ask.effect, r, t);
 }
 
 fn attached_unit<'a>(token: EffectScope<'a>, h: &EeGfxEffectHead) -> EffectUnit<'a> {

@@ -19,14 +19,13 @@ use crate::gfx::effect_icon::IconHost;
 use crate::gfx::effect_icons::{EeGfxIconUnit, MarchingIconsHost};
 use crate::gfx::effect_multi::MultiHost;
 use crate::gfx::effect_nuclear::{BlastHost, EeGfxUnitTile};
-use crate::gfx::effect_obj::EeGfxEffectAsk;
-use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
+use crate::gfx::effect_obj::{EeGfxEffectAsk, EeGfxEffectTick, EffectUnitSlot};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart, EffectTask};
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital, OrbitHost};
-use crate::gfx::effect_particles::LineEnd;
-use crate::gfx::effect_particles::{MarchingLineHost, ParticleEmitterHost};
+use crate::gfx::effect_particles::{LineEnd, MarchingLineHost, ParticleEmitterHost};
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace, PartsHost};
 use crate::gfx::effect_quake::QuakeHost;
-use crate::gfx::effect_reads::{Ask, EffectUnit, TagKind};
+use crate::gfx::effect_reads::{Ask, EffectScope, EffectUnit, Gobj, GraphicEffect, TagKind};
 use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectOf, EffectState as S};
 use crate::gfx::effect_rising::RisingHost;
 use crate::gfx::effect_shockwave::ShockwaveHost;
@@ -41,6 +40,7 @@ use crate::gfx::effect_vortex::VortexHost;
 use crate::gfx::effect_wall::{EnergyWallHost, WallHost};
 use crate::gfx::effect_weather::WeatherHost;
 use crate::gfx::effects::EeGfxColor;
+use crate::gfx::manager_obj::{self, EeGfxEffectArgs};
 use crate::gfx::raster::EeGfxTexture;
 use crate::gfx::volcano::EeGfxVolcanoArea;
 use crate::gfx::{
@@ -51,10 +51,11 @@ use crate::gfx::{
     effect_vortex, effect_wall, effect_weather, effect_world,
 };
 use crate::renderer::system::System;
-use ee_base::fs::{FileIo, Result};
-use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation, GeVector};
+use ee_base::fs::{Error, FileIo, Result};
+use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::ids::PlayerId;
 use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
+use ee_sim::world::effect_store::EffectEntry;
 use ee_sim::world::graphic_effects::GraphicKind;
 
 /// The answers for one operation: from the call, the effect's unit and the World.
@@ -69,17 +70,52 @@ impl<'a> LiveHost<'a> {
     fn ask(&self) -> Ask<'a> {
         Ask { head: &self.call.head, unit: self.unit }
     }
+    fn token(&self) -> EffectScope<'a> {
+        self.unit.token
+    }
+    /// The effect's row.
+    fn graphic(&self) -> GraphicEffect<'a> {
+        self.token().graphic(self.call.head().graphic_effect)
+    }
+    /// The effect filed in `queue` with the picture that its object shows now.
+    fn file(&self, queue: EffectQueue, object: Option<Gobj>) {
+        let texture = object.and_then(|o| o.texture(self.call.effect.game().screen()));
+        self.call.pending_queues.borrow_mut().push((queue, texture));
+    }
+    /// The graphic object is the row's own, not one chosen for this effect.
+    fn take_own_media(&self) {
+        let object = self.graphic().object().map(|o| o.handle());
+        self.call.edit_head(|head| head.graphic_object = object);
+    }
+    fn tick(&self) -> EeGfxEffectTick {
+        self.call.tick.unwrap_or_else(|| effect_world::tick(self.token(), self.world))
+    }
+    /// The row's linked effect `index` (0 to 2) made as `args` say.
+    fn make_linked(&mut self, index: usize, args: EeGfxEffectArgs<'_>) -> OpResult {
+        let args = EeGfxEffectArgs { graphic_effect: self.graphic().linked(index), ..args };
+        manager_obj::create_current(self.token(), &args, self.world)
+    }
+    fn place_first_linked(&mut self, at: Ge3DPoint) -> OpResult {
+        self.make_linked(0, EeGfxEffectArgs { entry: EffectEntry::Placed, at, ..Default::default() })
+    }
+    fn send_linked(&mut self, index: usize, start: Ge3DPoint, direction: GeVector) -> OpResult {
+        let line = Ge3DLine { start, direction };
+        self.make_linked(index, EeGfxEffectArgs { entry: EffectEntry::Line, line, ..Default::default() })
+    }
 }
 
 impl EffectHost for LiveHost<'_> {
     fn base_queue(&mut self, r: &mut EffectBase) -> OpResult {
-        effect_obj::a_base_queue(self.unit.token, self.call, r, self.world)
+        r.base_queue(self.token(), self.call, true, self.world)
     }
     fn queue(&mut self, queue: EffectQueue) {
-        effect_obj::a_queue(self.unit.token, self.call, queue)
+        self.file(queue, self.graphic().object());
     }
     fn load_media(&mut self) -> Result<()> {
-        effect_obj::a_media(self.unit.token, self.call, self.world)
+        let Some(media) = self.call.media_setup(self.token()) else { return Err(Error::BeyondEnd) };
+        let object = media.select(self.world);
+        self.call.edit_head(|head| head.graphic_object = object);
+        Ok(())
     }
     fn move_to(&mut self, r: &mut EffectBase, at: Ge3DPoint) {
         effect_obj::move_to_region(self.call.effect, r, at.x, at.y)
@@ -124,13 +160,26 @@ impl MeshHost for LiveHost<'_> {
 
 impl WindHost for LiveHost<'_> {
     fn wind(&mut self) -> Ge3DPoint {
-        effect_obj::a_wind(self.unit.token, self.call, self.world)
+        self.tick().wind
     }
 }
 
 impl ParticleHost for LiveHost<'_> {
     fn particle_tick(&mut self, at: Ge3DPoint) -> EeGfxParticleTick {
-        effect_obj::particle_tick(self.unit.token, self.call, at, self.world)
+        let (tick, f) = (self.tick(), self.graphic().fields());
+        EeGfxParticleTick {
+            now: tick.game_clock,
+            game_over: tick.game_over,
+            wind: tick.wind,
+            position: at,
+            duration: f.duration as u32,
+            param4: f.param4,
+            param8: f.param8,
+            param9: f.param9,
+            param10: f.param10,
+            param11: f.param11,
+            flag2: f.flag2,
+        }
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround<'_> {
         EeGfxParticleGround::Terrain(effect_reads::terrain(self.world))
@@ -139,7 +188,9 @@ impl ParticleHost for LiveHost<'_> {
 
 impl AdditiveHost for LiveHost<'_> {
     fn unit_model_media(&mut self) -> Result<()> {
-        effect_obj::a_unit_model_media(self.call, self.world);
+        let unit = self.call.head().unit.handle();
+        let model = ee_sim::units::uu_body::unit_graphic(self.world, unit);
+        self.call.edit_head(|head| head.unit_model = model);
         Ok(())
     }
     fn unit_scale(&mut self) -> f32 {
@@ -170,13 +221,15 @@ impl BeamHost for LiveHost<'_> {
         self.unit.with_views(self.world, |v| effect_views::beam_hidden(v.world, v.source(), v.player()))
     }
     fn place_linked(&mut self, point: &Ge3DPoint) {
-        effect_obj::a_place_linked(self.unit.token, self.call, point, self.world)
+        if self.graphic().linked(0).is_some() {
+            let _ = self.place_first_linked(*point);
+        }
     }
 }
 
 impl ConfirmHost for LiveHost<'_> {
     fn own_media(&mut self) -> Result<()> {
-        effect_obj::a_own_media(self.unit.token, self.call);
+        self.take_own_media();
         Ok(())
     }
     fn selection_size(&mut self) -> f32 {
@@ -195,7 +248,7 @@ impl ConfirmHost for LiveHost<'_> {
         effect_reads::terrain(self.world).mesh_z(x, y)
     }
     fn effect_queue(&mut self, r: &mut EffectBase) -> OpResult {
-        effect_obj::a_effect_queue(self.unit.token, self.call, r, self.world)
+        r.base_queue(self.token(), self.call, false, self.world)
     }
 }
 
@@ -281,7 +334,7 @@ impl HurricaneHost for LiveHost<'_> {
         self.ask().spawn_at(index, frame, self.world)
     }
     fn spawn(&mut self, point: &Ge3DPoint) -> OpResult {
-        effect_obj::a_spawn(self.unit.token, self.call, point, self.world)
+        self.place_first_linked(*point)
     }
 }
 
@@ -296,7 +349,9 @@ impl IconHost for LiveHost<'_> {
         self.unit.with_views(self.world, |v| effect_views::market_unbuilt(v.world, v.source()))
     }
     fn queue_screen(&mut self, queue: EffectQueue) {
-        effect_obj::a_queue_screen(self.unit.token, self.call, queue)
+        // The setup already chose and loaded the object. Drawing another frame must neither choose again nor advance
+        // the simulation's random numbers.
+        self.file(queue, Gobj::of(self.token().session.graphics.active(), self.call.head().graphic_object));
     }
 }
 
@@ -320,7 +375,19 @@ impl MarchingIconsHost for LiveHost<'_> {
 
 impl MultiHost for LiveHost<'_> {
     fn create_linked(&mut self, index: u32) {
-        effect_obj::a_create_linked(self.unit.token, self.call, index, self.world)
+        let args = match self.call.task {
+            EffectTask::Op(EffectOp::Start(EffectStart::Along(line))) => {
+                EeGfxEffectArgs { entry: EffectEntry::Line, line, ..Default::default() }
+            }
+            EffectTask::Op(EffectOp::Start(EffectStart::At(at))) => {
+                EeGfxEffectArgs { entry: EffectEntry::Placed, at, ..Default::default() }
+            }
+            EffectTask::Op(EffectOp::Start(EffectStart::OnUnit(unit))) => {
+                EeGfxEffectArgs { entry: EffectEntry::Unit, unit, ..Default::default() }
+            }
+            task => unreachable!("linked effects are made as their effect starts, not in {task:?}"),
+        };
+        let _ = self.make_linked(index as usize - 1, args);
     }
 }
 
@@ -357,7 +424,28 @@ impl OrbitHost for LiveHost<'_> {
 
 impl ParticleEmitterHost for LiveHost<'_> {
     fn emitter_place(&mut self, r: &mut EffectBase) {
-        effect_obj::a_emitter_place(self.unit.token, self.call, r, self.world)
+        let (location, size, (tx, ty)) = self.unit.read(self.world, |w, u| {
+            let size = u.class_in(w).expect("a unit's class").unit_class().fields.tile_size;
+            (u.complex_unit_in(w).map(|c| effect_reads::physical(&c).location), size, u.tile_xy())
+        });
+        let t = match location {
+            Some(_) if self.graphic().fields().flag1 => GeTransformation::IDENTITY, // it follows its tag point
+            Some(location) => location,
+            None => {
+                let half = size as f32 * 0.5;
+                let mut at = Ge3DPoint { x: tx as i32 as f32 + half, y: ty as i32 as f32 + half, z: 0.0 };
+                let terrain = effect_reads::terrain(self.world);
+                if terrain.is_valid_tile(tx as _, ty as _) {
+                    at.z = terrain.mesh_z(at.x, at.y);
+                }
+                let mut t = GeTransformation::IDENTITY;
+                t.m[0][3] = at.x;
+                t.m[1][3] = at.y;
+                t.m[2][3] = at.z;
+                t
+            }
+        };
+        effect_obj::set_transformation_in(self.call.effect, r, t);
     }
     fn emitter_unit(&mut self, tag_point: u32) -> EeGfxEmitterUnit {
         self.ask().emitter_unit(tag_point, self.world)
@@ -369,16 +457,19 @@ impl ParticleEmitterHost for LiveHost<'_> {
 
 impl MarchingLineHost for LiveHost<'_> {
     fn effect_queue(&mut self, r: &mut EffectBase) -> OpResult {
-        effect_obj::a_effect_queue(self.unit.token, self.call, r, self.world)
+        r.base_queue(self.token(), self.call, false, self.world)
     }
     fn march_media(&mut self) {
-        effect_obj::a_own_media(self.unit.token, self.call);
+        self.take_own_media();
     }
     fn march_ends(&mut self, from: &Ge3DPoint, to: &Ge3DPoint) -> [Ge3DPoint; 2] {
         self.ask().march_ends(from, to, self.world)
     }
     fn march_set_unit(&mut self, end: LineEnd, id: u32) {
-        effect_obj::a_march_set_unit(self.call, end, id)
+        self.call.edit_head(|head| match end {
+            LineEnd::From => head.from_unit = EffectUnitSlot::Saved(id),
+            LineEnd::To => head.to_unit = EffectUnitSlot::Saved(id),
+        });
     }
     fn march_unit_id(&mut self, end: LineEnd) -> Option<u32> {
         self.ask().march_unit_id(end, self.world)
@@ -387,25 +478,43 @@ impl MarchingLineHost for LiveHost<'_> {
 
 impl PartsHost for LiveHost<'_> {
     fn create_parts(&mut self, lift: f32) -> EeGfx2DPlace {
-        effect_obj::a_create_parts(self.unit.token, self.call, lift, self.world)
+        effect_obj::create_parts(self.token(), self.call, lift, self.world)
     }
     fn part_count(&mut self) -> u32 {
-        effect_obj::a_part_count(self.call)
+        self.call.parts.borrow().len() as u32
     }
     fn part(&mut self, index: u32) -> EeGfx2DPart {
-        effect_obj::a_part(self.call, index)
+        let p = self.call.parts.borrow()[index as usize];
+        EeGfx2DPart {
+            position: p.position,
+            tag: p.tag,
+            frame: p.frame,
+            draw_frame: p.draw_frame,
+            time: p.time,
+            done: p.done,
+        }
     }
     fn set_part(&mut self, index: u32, part: &EeGfx2DPart) {
-        effect_obj::a_set_part(self.call, index, part)
+        let mut parts = self.call.parts.borrow_mut();
+        let p = &mut parts[index as usize];
+        p.position = part.position;
+        p.tag = part.tag;
+        p.frame = part.frame;
+        p.draw_frame = part.draw_frame;
+        p.time = part.time;
+        p.done = part.done;
     }
     fn part_frames(&mut self, index: u32) -> EeGfxFrames {
-        effect_obj::a_part_frames(self.unit.token, self.call, index)
+        let object = Gobj::of(self.token().session.graphics.active(), self.call.part_object(index));
+        object.as_ref().map(|g| g.frames(0)).unwrap_or_default()
     }
     fn parts_snapshot(&mut self) {
-        effect_obj::a_parts_snapshot(self.call)
+        for p in self.call.parts.borrow_mut().iter_mut() {
+            p.draw_frame = p.frame;
+        }
     }
     fn part_follow(&mut self, index: u32) -> EeGfx2DPoint {
-        effect_obj::a_part_follow(self.unit.token, self.call, index, self.world)
+        effect_obj::part_follow(self.token(), self.call, index, self.world)
     }
     fn max_hit_points(&mut self) -> i32 {
         self.unit.with_views(self.world, |v| effect_views::max_hit_points(v.source()))
@@ -435,7 +544,7 @@ impl RisingHost for LiveHost<'_> {
         self.ask().model_height()
     }
     fn create_line(&mut self, start: &Ge3DPoint, direction: &GeVector, linked: u32) {
-        effect_obj::a_line(self.unit.token, self.call, start, direction, linked, self.world)
+        let _ = self.send_linked(if linked == 1 { 0 } else { 1 }, *start, *direction);
     }
 }
 
@@ -484,7 +593,7 @@ impl TracerHost for LiveHost<'_> {
         ends
     }
     fn tracer_saved_target(&mut self, id: u32) {
-        effect_obj::a_tracer_saved_target(self.call, id)
+        self.call.edit_head(|head| head.target = EffectUnitSlot::Saved(id));
     }
     fn tracer_target_id(&mut self) -> u32 {
         self.ask().tracer_target_id(self.world)
@@ -496,7 +605,9 @@ impl VentHost for LiveHost<'_> {
         self.ask().unit_position(self.world)
     }
     fn place_linked(&mut self, point: &Ge3DPoint) {
-        effect_obj::a_place_linked(self.unit.token, self.call, point, self.world)
+        if self.graphic().linked(0).is_some() {
+            let _ = self.place_first_linked(*point);
+        }
     }
     fn vent_unit(&mut self) -> EeGfxVentUnit {
         self.unit.with_views(self.world, |v| effect_views::vent_unit(v.world, v.source()))
@@ -567,23 +678,16 @@ impl SmokeHost for LiveHost<'_> {
         self.ask().smoke_tag_point(i, self.world)
     }
     fn place(&mut self, point: Ge3DPoint) -> OpResult {
-        effect_obj::a_spawn(self.unit.token, self.call, &point, self.world)
+        self.place_first_linked(point)
     }
     fn line(&mut self, start: Ge3DPoint, direction: Ge3DPoint) {
-        effect_obj::a_line(
-            self.unit.token,
-            self.call,
-            &start,
-            &GeVector::new(direction.x, direction.y, direction.z),
-            1,
-            self.world,
-        )
+        let _ = self.send_linked(0, start, GeVector::new(direction.x, direction.y, direction.z));
     }
 }
 
 impl EmitterHost for LiveHost<'_> {
     fn line(&mut self, start: Ge3DPoint, direction: Ge3DPoint) -> OpResult {
-        effect_obj::a_emitter_line(self.unit.token, self.call, &start, &direction, self.world)
+        self.send_linked(0, start, GeVector { x: direction.x, y: direction.y, z: direction.z })
     }
 }
 

@@ -473,6 +473,9 @@ pictures, and each commit says what a mod could do or no longer do after it.
     `world/graphic_kinds.rs`). They had up to three in `gfx/`, one more in `ee_sim`, and were bare numbers in the tables
     of entry points, saves and queues; two kinds were both called LINEAR_PROJECTILE. It stays a number, since a mod's row
     may name a kind that the game does not know.
+17. Done. The game's answers to the effects are methods of `LiveHost` themselves. Twenty-six functions in
+    `gfx/effect_obj.rs` stood between, left over from a table of function pointers; that file now holds the effect as an
+    object, not what its families ask.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.

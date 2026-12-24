@@ -11,6 +11,9 @@ use std::sync::{Mutex, MutexGuard};
 
 use super::*;
 use crate::gfx::effect_game::{EffectVisibility, NoMedia};
+use crate::gfx::effect_host::EffectHost;
+use crate::gfx::effect_icon::IconHost;
+use crate::gfx::effect_op::EffectStart;
 use crate::gfx::effect_reads::tests::push_loaded;
 use crate::gfx::effect_record::{own_mut, EffectState};
 use crate::gfx::effects::EeGfxColor;
@@ -514,26 +517,31 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     e.begin(GraphicKind::HURRICANE);
     with_ask(e, EffectTask::Op(EffectOp::SetUp), |ask, _| {
         ask.edit_head(|head| head.graphic_effect = Some(fallback));
-        assert_eq!(a_media(token, ask, sim_world), Ok(()));
+        assert_eq!(answers(token, ask, sim_world).load_media(), Ok(()));
         assert_eq!(ask.head().graphic_object, handle);
     });
     let seed = sim_world.gameplay_seed();
     for task in [EffectTask::Op(EffectOp::Step), EffectTask::Save, EffectTask::Op(EffectOp::Queue)] {
         with_ask(e, task, |ask, _| {
             assert!(ask.media_setup(token).is_none());
-            assert_eq!(a_media(token, ask, sim_world), Err(Error::BeyondEnd));
+            assert_eq!(answers(token, ask, sim_world).load_media(), Err(Error::BeyondEnd));
             assert_eq!(ask.head().graphic_object, handle);
         });
     }
     table.file_media(&[]);
     for _ in 0..3 {
         with_ask(e, EffectTask::Op(EffectOp::Queue), |ask, _| {
-            a_queue_screen(token, ask, EffectQueue::Water);
+            answers(token, ask, sim_world).queue_screen(EffectQueue::Water);
             assert_eq!(ask.pending_queues.take(), [(EffectQueue::Water, AnimatedTextureId::from_raw(0x7100))]);
         });
         assert_eq!(sim_world.gameplay_seed(), seed);
     }
     e.release(sim_world);
+}
+
+/// The game's answers during `ask`.
+fn answers<'a>(token: EffectScope<'a>, call: &'a EeGfxEffectAsk<'a>, world: &'a mut ee_sim::World) -> LiveHost<'a> {
+    LiveHost { world, call, unit: attached_unit(token, &call.head()) }
 }
 
 /// What a camera ten tiles before the edge `y = 0` of the map sees of it, looking at the edge's tile `x`.
@@ -1321,7 +1329,7 @@ fn the_kinds_without_a_family_of_their_own() {
     let g = EeGfxGraphicFacts::default();
     let run = |op, sim_world: &mut ee_sim::World| {
         with_ask(e, EffectTask::Op(op), |call, r| {
-            let mut h = LiveHost { world: sim_world, call, unit: attached_unit(token, &call.head()) };
+            let mut h = answers(token, call, sim_world);
             let result = effect_live::effect(op, r, &g, &mut h, None);
             assert!(call.pending_queues.borrow().is_empty());
             result
@@ -1335,7 +1343,7 @@ fn the_kinds_without_a_family_of_their_own() {
     for base in [Ok(()), Err(Error::AlreadyOpen)] {
         for (task, load) in [(EffectTask::Load, true), (EffectTask::Save, false)] {
             let result = with_ask(e, task, |call, r| {
-                let mut h = LiveHost { world: &mut *sim_world, call, unit: attached_unit(token, &call.head()) };
+                let mut h = answers(token, call, sim_world);
                 let f = &mut crate::gfx::effect_file_mock::NoFile;
                 effect_live::effect_file(load, base, r, f, SaveVersion::default(), &mut h)
             });
