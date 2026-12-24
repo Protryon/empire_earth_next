@@ -460,7 +460,7 @@ pub fn start_workers(
     let physics = crate::physics::new_physics(owner, sim_world);
     owner.install_physics(&physics);
     sim_world.publish_clock();
-    physics.rts.start_thread_main_loop.get().expect("physics start event").set();
+    physics.rts.start_thread_main_loop.set();
     let preload = owner.preload.clone();
     shutdown.register(move || shut_down_workers(owner, &preload, physics, music));
     crate::sim_world::set_enforce_guard(owner, true);
@@ -593,13 +593,12 @@ pub(crate) fn shut_down_workers(
     stop_physics_timer(owner);
     super::comm_delete(false);
     pause_graphics();
-    let thread = physics.rts.thread.get().expect("live physics thread");
-    let done = physics.rts.thread_done.get().expect("physics completion event");
+    let worker = physics.clone();
     let retiring = physics.clone();
     shut_down_physics(
         move || {
-            thread.post(THREAD_MESSAGE_QUIT, 0, 0, true);
-            done.wait();
+            worker.rts.thread.get().expect("live physics thread").post(THREAD_MESSAGE_QUIT, 0, 0, true);
+            worker.rts.thread_done.wait();
         },
         || owner.detach_physics(&retiring),
         move || stop_workers(owner, preload, physics, music, &mut ReleasedWorld::new(owner)),
