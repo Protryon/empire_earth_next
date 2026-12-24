@@ -3234,3 +3234,44 @@ the reserve and outpost interventions. `copper_dispatch.py` checks the
 first launch and the siege and defense decisions. Use `copper_after.py`
 on a paired games table with first differing order times. A report
 without a change of orders contributes no before-and-after observation.
+
+### Vary the draws at the guard decision itself
+
+On 1728 at 6,049,754 ms a seven-soldier group could go to an
+unattended foundation. Both arms lost the building. At 150 minutes
+the control had inflicted many more losses in raids. At 300 minutes
+both games still had no winner. Neither a single good later fight
+nor a reversal on one map can price the order reliably.
+
+Freeze the mining release, first player, draw zero through that
+decision. Compare `home` and `postgoal`, plus ten pairs with one
+through ten extra Lua draws at the first matching dispatch. Use
+the same draw count for both sides of each pair. Check the entire
+prefix against the original positions, every overlapping random
+value, the site and membership on the first dispatch, and the
+original settlement's loss time. Inspect any deviation. Track
+armed land forces and ordinary economy samples separately for
+both players. Also report raid members, civilian losses, military
+exchange and deposits. Show the 20-minute effect separately
+from the final 150-minute snapshot. Treat these as sensitivity
+tests of one decision, never as eleven independent maps.
+
+### Follow the home guard before a raid
+
+The passive departure trace for 1720, draw 5, with `jobpay`
+has a different explanation for the two hits just before launch.
+At 5,361,308 ms the centroid of the 18 selected troops was
+(55,51), about 30 tiles from (69,78). Seventeen were attacking
+the same Sampson from the enemy's retreating party. The home
+fight checks could not fire at this location.
+
+Instrument the home pool as it fights. Track how many guards
+are given one target, the current and desired orders, the
+distance from the defended town, and whether the target
+threatens a citizen. Compare the earlier `nearhand` pursuit
+check on this exact opening and on control 1720. Require the
+passive trace to replay the original commands and every tick.
+If that rule changes an earlier encounter, isolate the decision
+during this particular return. Keep direct worker defense.
+Check the time until the next departure and actual results
+of subsequent raids as well as losses at home.

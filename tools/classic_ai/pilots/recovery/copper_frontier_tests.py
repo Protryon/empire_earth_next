@@ -57,6 +57,22 @@ class Frontier(unittest.TestCase):
             events("sitecase", line(msg))
         self.assertEqual(len(events("sitecase", line(msg, 6049754))), 1)
 
+    def test_no_order_change_permits_only_a_smaller_empty_package_count(self):
+        report = "army groups=4 units=0 slots=99 packages=2 allowance=0 room=189"
+        before = line(report)
+        after_report = line(report.replace("packages=2", "packages=1"))
+        decision = line("aid.empty town=6 x=40 y=52")
+        compare = frontier.package_changes
+        self.assertEqual(compare([before], [decision, after_report], 1, 100), 1)
+        for changed in (after_report.replace("units=0", "units=1"), after_report.replace("p1", "p2"),
+                        after_report.replace("slots=99", "slots=98"), after_report.replace("packages=1", "packages=3")):
+            with self.assertRaises(ValueError):
+                compare([before], [changed], 1, 100)
+        with self.assertRaises(ValueError):
+            compare([before], [after_report], 1, 101)
+        with self.assertRaises(ValueError):
+            compare([before], [], 1, 100)
+
     def test_repair_only_after_successful_command_for_same_site_this_step(self):
         hold = line("repair.held worker=21 site=32")
         build = "build n=1 a=43 b=32 first=21 result=ok reason=none"
