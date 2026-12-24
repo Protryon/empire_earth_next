@@ -901,13 +901,13 @@ mod tests {
             crate::units::player_units::loaded_numbers_fit(&w, &players)
         };
         assert!(fit([&[4, 1], &[0x100_0002, 0x100_0000]], [5, 3]));
-        assert!(fit([&[], &[]], [0, 0xff_ffff]));
+        assert!(fit([&[], &[]], [0, 0x7f_ffff]));
         // a unit that came from another player, or from one who is not in the file
         assert!(fit([&[0x100_0001], &[4, 0x700_0009]], [5, 3]));
         for (gaia, one) in [(&[5][..], &[][..]), (&[], &[0x100_0003]), (&[0x100_0003], &[]), (&[4], &[4])] {
             assert!(!fit([gaia, one], [5, 3]), "{gaia:x?} {one:x?}");
         }
-        assert!(!fit([&[], &[]], [5, 1 << 24]));
+        assert!(!fit([&[], &[]], [5, 1 << 23]));
     }
 
     #[test]

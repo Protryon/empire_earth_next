@@ -294,9 +294,9 @@ pub(crate) fn next_unit_in(
 }
 
 /// Whether each unit of the loaded `players` (in the order of their numbers) has a number of its own, and none that its
-/// player's counter has yet to give.
+/// player's counter has yet to give. No game gives half of the numbers there are, and the rest must last to its end.
 pub fn loaded_numbers_fit(world: &crate::World, players: &[PlayerHandle]) -> bool {
-    const COUNTER_END: u32 = 1 << 24;
+    const COUNTER_END: u32 = 1 << 23;
     let counters: Vec<u32> = players
         .iter()
         .map(|&player| world.player_by_handle(player).map_or(0, |player| player.rts.next_unique_id))
