@@ -587,6 +587,20 @@ The number forms that were kept for other lanes (`player_at`, `map::local_player
 
 What remains there: the editor gate tool's `unit_class`, and the `player` of the render lists.
 
+### The scenario editor's triggers and areas
+
+The trigger page and the area page get a place in the scenario's list from their combo box. Each action looks it up once (`trigger_at`, `area_at`), and everything after that takes the `ScenarioElementId`. Lines with `trigger: u32` or `area: u32` in the pages' four files, tests included, went from 34 to 0:
+
+```
+cat crates/ee_game/src/editor/editor_{trigger,trigger_ffi,area,area_ffi}.rs | grep -cE '\b(trigger|area): u32'
+```
+
+The places themselves stay numbers: the selection, `ListEdit`, and the condition and effect that a trigger's clause holds, which the scenario saves as places in its lists.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A row's button with no trigger selected | Wrote nothing, but could move the first shown row | Does nothing |
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
@@ -620,6 +634,16 @@ Watch for mocks that returned 0 by default from a function that always creates a
 - `mEffectManager`, a slot of the game crate.
 - The media tables of `ee_data`, which hold a graphic object as a `usize`.
 - Player numbers at the edges: Gaia in `ai/units_bind.rs`, the loaded selections, and the accessors of `world/view.rs` that the game crate reads.
+
+## Numbers that stay
+
+These are borders. A number here is the format, so it is read into a handle or an id right behind the border and not before it.
+
+- **Messages:** the fields of a record up to `decode_order` (`ee_sim::netmsg::bodies`), and the network slots (`NESlot`) of `ee_net`. A slot is a machine and not a player.
+- **Lua:** the arguments and results in `ai/units_bind.rs` and in `ee_mods`. A script sees numbers.
+- **Files:** saved games, `config.yaml`, the rows and ids of the db tables in `ee_data`, and the places a scenario saves.
+- **The test driver:** the lines of `test.command`, the simulation driver's dumps and digests, and the recorded traces that the golden tests replay.
+- **Text ids:** the number of a line in the language catalogs. They are the largest group left and stay on purpose: a type for them is much work for little.
 
 ## Validation
 
