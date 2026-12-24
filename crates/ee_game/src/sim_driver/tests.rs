@@ -3,11 +3,11 @@
 
 use super::driver::{
     count_unit, is_building_category, realtime_factor, screen_for_a_player, way_back, SampleUnit, StandingMessage,
-    FORM_CAMPAIGN_SELECT, FORM_MAIN, FORM_PLAY_CAMPAIGN, FORM_SINGLE,
 };
 use super::lobby::{lobby_options, lower, resolve};
 use super::options::*;
 use super::report::*;
+use crate::iced_ui::ScreenId;
 use ee_sim::unit_ids::EEUnitCategory;
 
 fn s(v: &[&str]) -> Vec<String> {
@@ -27,9 +27,9 @@ fn speed_counts_only_the_simulated_interval() {
 #[test]
 fn the_screens_of_a_campaign_are_left_for_the_menu() {
     use crate::menu::{menus::MenuCommand, scenario_screens::CampaignEvent};
-    assert_eq!(way_back(FORM_CAMPAIGN_SELECT), Some(CampaignEvent::Back.into()));
-    assert_eq!(way_back(FORM_PLAY_CAMPAIGN), Some(MenuCommand::LeaveCampaign.into()));
-    assert_eq!((way_back(FORM_SINGLE), way_back(FORM_MAIN)), (None, None));
+    assert_eq!(way_back(ScreenId::CampaignScenario), Some(CampaignEvent::Back.into()));
+    assert_eq!(way_back(ScreenId::Campaign), Some(MenuCommand::LeaveCampaign.into()));
+    assert_eq!((way_back(ScreenId::SinglePlayer), way_back(ScreenId::MainMenu)), (None, None));
 }
 
 #[test]
@@ -51,19 +51,18 @@ fn a_wait_ends_at_a_message_that_stays() {
 
 #[test]
 fn a_game_that_waits_for_a_civilization_is_ended() {
-    use crate::iced_ui::{FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_MAIN_GAME};
     let start = std::time::Instant::now();
     let mut standing = StandingMessage::default();
-    let mut look = |form, seconds| {
-        let screen = screen_for_a_player(form).map(str::to_owned);
+    let mut look = |screen, seconds| {
+        let screen = screen_for_a_player(screen).map(str::to_owned);
         standing.seen(screen, start + std::time::Duration::from_secs(seconds)).map(str::to_owned)
     };
-    assert_eq!(look(FORM_MAIN_GAME, 0), None);
-    assert_eq!(look(FORM_CIV_CHOICE, 1), None, "it may close again");
-    assert_eq!(look(FORM_CIV_CHOICE, 2).as_deref(), Some("the choice of a civilization"));
-    assert_eq!(look(FORM_MAIN_GAME, 3), None);
-    assert_eq!(look(FORM_CIV_BUILDER, 4), None);
-    assert_eq!(look(FORM_CIV_BUILDER, 5).as_deref(), Some("the civilization builder"));
+    assert_eq!(look(ScreenId::Hud, 0), None);
+    assert_eq!(look(ScreenId::CivChoice, 1), None, "it may close again");
+    assert_eq!(look(ScreenId::CivChoice, 2).as_deref(), Some("the choice of a civilization"));
+    assert_eq!(look(ScreenId::Hud, 3), None);
+    assert_eq!(look(ScreenId::CivBuilder, 4), None);
+    assert_eq!(look(ScreenId::CivBuilder, 5).as_deref(), Some("the civilization builder"));
 }
 
 #[test]

@@ -11,7 +11,7 @@ pub fn at(world: &crate::World, player: Option<PlayerHandle>, i: usize) -> Optio
 pub(super) struct ClassSlot {
     pub count: usize,
     pub handle: Option<UnitClassHandle>,
-    pub details: Option<(u32, i32)>,
+    pub details: Option<(ClassId, i32)>,
     pub(super) upgrade: Option<StatsHandle>,
 }
 
@@ -42,6 +42,7 @@ use super::player::ImprovementOrder;
 use super::player::{Class, Improvement, PlayerQuery};
 use crate::game_ids::EEImprovementKind;
 use crate::ids::{ClassId, PlayerHandle, StatsHandle, TechnologyId, UnitClassHandle, UnitHandle};
+use ee_data::known;
 
 /// ResearchAll skips empty class slots, but still drops queued improvements
 /// for classes without a player upgrade. Resolve both from the same world.
@@ -66,7 +67,7 @@ pub fn next_research_class(world: &crate::World, player: Option<PlayerHandle>, s
 pub struct HealthUpgrade {
     pub index: usize,
     pub upgrade: StatsHandle,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub factor: f32,
 }
 
@@ -89,7 +90,7 @@ impl NextUpgrade {
 
 pub fn next_upgrade(world: &crate::World, player: Option<PlayerHandle>, start: usize) -> Option<HealthUpgrade> {
     let (index, upgrade, class) = NextUpgrade(start).find(world, player)?;
-    let unit_type = class.map_or(0, |id| u32::from(id.raw()));
+    let unit_type = class.unwrap_or_default();
     let factor = super::player_civ::variant_factor(world, unit_type);
     Some(HealthUpgrade { index, upgrade, unit_type, factor })
 }
@@ -107,7 +108,7 @@ impl PlayerQuery for ClassAt {
             tech: w.technology_of(w.player_by_handle(player), class),
             weight: f.weight as i64,
             population: f.weight,
-            teleporter: f.unit_type == ee_data::known::unit::B_TELEPORTER as u32,
+            teleporter: f.unit_type == known::unit::B_TELEPORTER,
             hero: f.ai_kind == crate::unit_ids::AiKind::HERO,
             improvements: class.links.improvements.is_some(),
         })
@@ -117,7 +118,7 @@ impl PlayerQuery for ClassAt {
 /// End of upgrades and an empty slot are distinct during a wonder scan.
 pub(crate) struct UpgradeAt(pub usize);
 impl PlayerQuery for UpgradeAt {
-    type Output = Option<Option<u32>>;
+    type Output = Option<Option<ClassId>>;
     fn read(self, w: &crate::World, p: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let up = *w.player_by_handle(p)?.objects.upgrades.get(self.0)?;
         Some(w.upgrade(up).and_then(|u| w.class(u.class_id()?)).map(|c| c.fields.unit_type))
@@ -237,7 +238,7 @@ pub(super) fn class_upgrade_in(
 ) -> Option<Option<StatsHandle>> {
     let u = crate::units::rec::unit_in(world, unit)?;
     let class = u.unit.unit_class?;
-    let ty = world.class(class)?.fields.unit_type as usize;
+    let ty = world.class(class)?.fields.unit_type.index();
     let owner = player.or_else(|| world.player_key(u.rts.player?));
     Some(world.player_by_handle(owner).and_then(|p| p.objects.upgrades.get(ty)).copied().flatten())
 }
@@ -260,7 +261,7 @@ pub(super) fn assign_stats_in(world: &mut crate::World, unit: UnitHandle, owner:
 /// The class remains usable before its player upgrade is installed.
 #[derive(Default)]
 pub(crate) struct Launcher {
-    pub unit_type: u64,
+    pub unit_type: ClassId,
     pub pitch: f32,
     pub speed: Option<f32>,
 }
@@ -272,10 +273,10 @@ pub(crate) fn launcher_in(world: &crate::World, unit: UnitHandle) -> Option<Laun
     let owner = u.rts.player.and_then(|id| world.player_key(id));
     let speed = world
         .player_by_handle(owner)
-        .and_then(|player| player.objects.upgrades.get(kind as usize))
+        .and_then(|player| player.objects.upgrades.get(kind.index()))
         .and_then(|handle| world.upgrade(*handle))
         .map(|upgrade| upgrade.fields.launch_speed);
-    Some(Launcher { unit_type: u64::from(kind), pitch: class.fields.launch_pitch, speed })
+    Some(Launcher { unit_type: kind, pitch: class.fields.launch_pitch, speed })
 }
 
 #[cfg(test)]

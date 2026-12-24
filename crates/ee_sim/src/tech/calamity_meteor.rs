@@ -60,7 +60,7 @@ pub(super) fn launch(
 #[cfg(not(test))]
 fn spawn(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    index: i32,
+    class: Option<crate::ids::ClassId>,
     caster: Option<crate::ids::UnitHandle>,
     start: Ge3DPoint,
     goal_at: Ge3DPoint,
@@ -70,7 +70,8 @@ fn spawn(
     use ee_base::math::um::floor;
 
     let tile = [floor(start.x), floor(start.y)];
-    let Some(created) = uck_dispatch::game::create_for_gaia(owner, index, caster, tile, sim_world) else {
+    let Some(class) = class else { return };
+    let Some(created) = uck_dispatch::game::create_for_gaia(owner, class, caster, tile, sim_world) else {
         return;
     };
     let Some(part) = created.unit else { return };

@@ -243,7 +243,7 @@ impl Snapshot {
             check_labels: RULE_LABELS.map(|(id, fallback)| heading(id, fallback)),
             diplomacy_cells,
         };
-        let history_label = heading(20555, "History");
+        let history_label = heading(string_ids::IDS_SE_HISTORY, "History");
 
         Self {
             page,

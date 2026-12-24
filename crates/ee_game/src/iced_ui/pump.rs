@@ -3,9 +3,9 @@
 use super::*;
 
 #[cfg(not(test))]
-/// The top form and its id (0 when there is none).
-pub(super) fn top_form() -> (Option<FormKey>, u32) {
-    world_stack::current().map_or((None, 0), |form| (Some(form.key()), form.id()))
+/// The world form on top.
+pub(super) fn top_form() -> Option<FormKey> {
+    world_stack::current().map(|form| form.key())
 }
 
 /// The UI thread, before each window event: the iced screens up (and the forms the toolkit draws), each new one's
@@ -53,13 +53,13 @@ pub(super) fn pump_pass(sim_world: &mut ee_sim::World) {
         sync_top_covered();
         // the fixture's iclick / itype name the screen's form: a lobby screen stands in for the lobby's own window (its
         // stack entry carries the toolkit's form under the lobby), so it names its own
-        let top_form = stack.last().map_or(0, |&(screen, form)| {
+        let top_form = stack.last().and_then(|&(screen, form)| {
             if lobby_screens::is_lobby_screen(screen) {
-                screen.toolkit_form().unwrap_or(lan_lobby::FORM_LAN_LOBBY)
+                Some(if screen.toolkit_form().is_some() { screen } else { ScreenId::LanLobby })
             } else if screen.is_model_backed() {
-                screen.toolkit_form().unwrap_or(0)
+                Some(screen)
             } else {
-                form_id_of(form)
+                crate::ui_runtime::world_form::find(form).map(|form| form.screen())
             }
         });
         if let Some(covers) = areas_over_hud(&ids, &bridge::mod_form::areas()) {
@@ -99,17 +99,11 @@ pub(super) fn pump_pass(sim_world: &mut ee_sim::World) {
     bridge::dispatch_actions(sender, || crate::gamecpp::with_world_read_lock(iced_stack).last().copied(), sim_world);
 }
 
-/// The toolkit id of `form` (0 for none).
-#[cfg(not(test))]
-pub(super) fn form_id_of(form: Option<FormKey>) -> u32 {
-    form.and_then(crate::ui_runtime::world_form::get).map_or(0, |f| f.id())
-}
-
 /// Visible layers, bottom first. Lobby layers replace the underlying world forms.
 #[cfg(not(test))]
 pub(super) fn iced_stack() -> Vec<(ScreenId, Option<FormKey>)> {
     if let Some(lobby) = lobby_screens::lobby_screens() {
-        let (top, _) = top_form();
+        let top = top_form();
         return lobby.into_iter().map(|screen| (screen, top)).collect();
     }
     if crate::ui_runtime::ui_objects::manager().is_none() {
@@ -119,13 +113,13 @@ pub(super) fn iced_stack() -> Vec<(ScreenId, Option<FormKey>)> {
     let mut toolkit = Vec::with_capacity(stack.len());
     let mut visible = Vec::new();
     for (index, (form, shown)) in stack.into_iter().enumerate() {
-        let id = form.id();
-        toolkit.push(id);
+        let screen = form.screen();
+        toolkit.push(screen);
         if shown {
-            visible.push((id, Some(form.key()), index));
+            visible.push((screen, Some(form.key()), index));
         }
     }
-    let layers = visible_layers(&visible, |&(id, _, _)| screen_for(id));
+    let layers = visible_layers(&visible, |&(screen, _, _)| Some(screen_for(screen)));
     let toolkit_iced: Vec<(ScreenId, Option<FormKey>, usize)> =
         layers.into_iter().map(|(screen, (_, form, index))| (screen, form, index)).collect();
     // Model-backed screens are interleaved with the world stack and have no form key.
@@ -146,15 +140,15 @@ pub(super) fn areas_over_hud(ids: &[ScreenId], mod_forms: &[[f32; 4]]) -> Option
 
 /// The active scenario editor tab selects the shell, a sub-dialog, or the trigger page.
 #[cfg(not(test))]
-pub(super) fn screen_for(id: u32) -> Option<ScreenId> {
-    if id == FORM_SCENARIO_EDITOR {
+pub(super) fn screen_for(form: ScreenId) -> ScreenId {
+    if form == ScreenId::ScenarioEditor {
         let tab = crate::editor::editor_form_ffi::editor_snapshot().current_tab;
-        return Some(editor_screen(
+        return editor_screen(
             tab == crate::editor::editor_groups::EditorPage::Triggers,
             editor_subscreens::is_subscreen_tab(tab),
-        ));
+        );
     }
-    ScreenId::from_form(id)
+    form
 }
 
 /// Map-editing tabs leave clicks over the map to the editor shell.

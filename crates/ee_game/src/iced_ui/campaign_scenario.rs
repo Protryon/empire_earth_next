@@ -3,6 +3,7 @@
 //! combo box, optional campaign progress line, and gold Start Game / Back buttons. All interactions dispatch
 //! through `menu::scenario_screens`.
 
+use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{ButtonSkin, ComboSkin, Element, ProbeWrap, SkinnedButton, SkinnedCombo, UiRenderer};
 use iced_core::{Border, Color, Length, Rectangle, Size};
@@ -13,9 +14,6 @@ use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::menu_event::MenuEvent;
 use crate::menu::scenario_screens::{CampaignControl as Control, CampaignEvent, CampaignView};
-
-/// Form ID (`dbuiforms.csv`, `campaign_scenario_select_form`).
-pub const FORM_CAMPAIGN_SCENARIO: u32 = 33;
 
 /// The screen event of form 33's control `control` (the fixture's `click 33 n`, EE-SIM's), if it has one.
 pub(crate) fn control_event(control: u32) -> Option<CampaignEvent> {
@@ -205,7 +203,7 @@ pub struct CampaignScenarioScreen {
 /// The fonts of the form's text controls, from their `dbuicontrols` records.
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     db.screen_fonts(&[(
-        FORM_CAMPAIGN_SCENARIO,
+        ScreenId::CampaignScenario,
         &[
             Control::Title,
             Control::ScenariosLabel,
@@ -321,11 +319,11 @@ impl CampaignScenarioScreen {
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let sy = size.height / DESIGN.height;
         let fonts = &self.assets.fonts;
-        let font = |index: u32| fonts.of(FORM_CAMPAIGN_SCENARIO, index);
+        let font = |index: u32| fonts.of(ScreenId::CampaignScenario, index);
         let tk = TextLayout {
             fonts: &self.fonts,
             window_height: size.height,
-            designed_height: fonts.designed_height(FORM_CAMPAIGN_SCENARIO),
+            designed_height: fonts.designed_height(ScreenId::CampaignScenario),
         };
         let box_font = |index: u32, rect: Rectangle| {
             self.fonts.control(font(index), rect, BOX_BORDER, tk.window_height, tk.designed_height)

@@ -37,7 +37,7 @@ impl Manifest {
             container_tile: load.container_tile,
             unit_tile: load.unit_tile,
             distance: load.distance,
-            upgrade: load.upgrade,
+            upgrade: load.upgrade_number(),
             cost: load.cost,
             valid: load.valid,
         })
@@ -75,7 +75,7 @@ impl Manifest {
             container_tile: self.container_tile,
             unit_tile: self.unit_tile,
             distance: self.distance,
-            upgrade: self.upgrade,
+            upgrade: Load::upgrade_from_number(self.upgrade),
             cost: self.cost,
             valid: self.valid,
         }

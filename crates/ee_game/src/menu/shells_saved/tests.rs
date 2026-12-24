@@ -26,7 +26,7 @@ fn simulation_and_hotkeys_publish_the_first_unit_portrait_without_a_live_button(
     }
     assert!(!refresh(&mut f, 222, false, |_, _| panic!("not a group"), sim_world));
     for i in 212..=221 {
-        assert!(!crate::iced_ui::creates_toolkit_control(11, i));
+        assert!(crate::iced_ui::hud_model::owns_control(i));
     }
 }
 

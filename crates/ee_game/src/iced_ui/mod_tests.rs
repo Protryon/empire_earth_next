@@ -6,6 +6,7 @@ use super::runtime::{MailboxClipboard, Runtime, Screen};
 use super::*;
 use crate::editor::editor_groups::EditorPage;
 use crate::menu::settings_ids::{SettingsId, SettingsTab};
+use ee_base::string_ids;
 
 #[test]
 fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() {
@@ -19,7 +20,7 @@ fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() 
     model.set_bar_value(crate::menu::splash::Control::LoadStatus.number(), 15);
     state.publish_splash();
     assert_eq!(state.stack, [ScreenId::Splash]);
-    assert_eq!(state.top_form, splash::FORM_SPLASH);
+    assert_eq!(state.top_form, Some(ScreenId::Splash));
     assert!(!state.text_focused);
     assert!(!state.hud_mouse_captured);
     let [OpenedTexts::Splash(snapshot)] = &state.opened[..] else { panic!("expected the loading screen") };
@@ -27,7 +28,7 @@ fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() 
     assert_eq!(snapshot.load_current, 15);
     assert_eq!(state.last_splash.as_ref(), Some(snapshot));
     // A regular poll after an immediate opening must not discard the unconsumed screen.
-    state.publish_stack(vec![ScreenId::Splash], splash::FORM_SPLASH, vec![], false);
+    state.publish_stack(vec![ScreenId::Splash], Some(ScreenId::Splash), vec![], false);
     assert!(matches!(state.opened.as_slice(), [OpenedTexts::Splash(_)]));
 }
 
@@ -79,6 +80,35 @@ fn every_toolkit_form_names_its_screen_and_the_pseudo_screens_have_none() {
     assert_eq!(ScreenId::ScenarioEditor.toolkit_form(), Some(u32::MAX));
     assert_eq!(ScreenId::from_form(0), None);
     assert_eq!(ScreenId::from_form(999), None);
+}
+
+/// The numbers that the live tests, EE-SIM and the mods' scripts use.
+#[test]
+fn a_screens_number_is_its_forms_in_the_database() {
+    let db = ui_db::UiDb::repo();
+    for screen in ALL_SCREENS {
+        let past_the_database = matches!(
+            screen,
+            ScreenId::ScenarioEditor
+                | ScreenId::EditorSubscreens
+                | ScreenId::EditorTriggers
+                | ScreenId::ModalDialog
+                | ScreenId::ModForm
+                | ScreenId::LobbyDialogs
+                | ScreenId::LobbyStaging
+        );
+        assert_eq!(db.form(screen).is_none(), past_the_database, "{screen:?}");
+    }
+    use ScreenId::*;
+    let named =
+        [SaveGame, InGameLoad, Settings, SinglePlayer, CivBuilder, Campaign, GameTools, Hud, MainMenu, LoadSave];
+    assert_eq!(named.map(ScreenId::number), [3, 4, 5, 6, 7, 8, 9, 11, 12, 13]);
+    let named = [CivName, CivSave, CivLoad, ChatInput, ScenarioIntro, ScenarioPicker, DebugSound, Splash];
+    assert_eq!(named.map(ScreenId::number), [15, 16, 17, 18, 19, 20, 22, 23]);
+    let named = [CampaignEditor, PostGame, RandomMap, Diplomacy, PauseMenu, ChatLog, LanLobby, LobbyInternet];
+    assert_eq!(named.map(ScreenId::number), [24, 25, 26, 27, 28, 29, 30, 31]);
+    let named = [CampaignScenario, CustomCampaign, CivChoice, ModForm, ModalDialog, ScenarioEditor, LobbyStaging];
+    assert_eq!(named.map(ScreenId::number), [33, 34, 35, 0x7e00, u32::MAX - 1, u32::MAX, 0]);
 }
 
 /// A runtime whose main menu and single player pictures are the tests' (no files, no fonts from disk).
@@ -136,13 +166,14 @@ fn the_hud_stays_under_a_dialog_and_comes_back_alone() {
 
 #[test]
 fn visible_layers_keep_stack_order_and_resolve_each_layer_once() {
-    let ids = |forms: &[u32]| {
-        visible_layers(forms, |&id| ScreenId::from_form(id)).into_iter().map(|l| l.0).collect::<Vec<_>>()
+    // (`None`: a form of no screen)
+    let ids = |forms: &[Option<ScreenId>]| {
+        visible_layers(forms, |&screen| screen).into_iter().map(|l| l.0).collect::<Vec<_>>()
     };
-    assert_eq!(ids(&[FORM_MAIN_GAME, FORM_PAUSE_MENU]), [ScreenId::Hud, ScreenId::PauseMenu]);
-    assert_eq!(ids(&[FORM_CIV_BUILDER, FORM_CIV_NAME]), [ScreenId::CivName]);
-    assert_eq!(ids(&[FORM_SCENARIO_EDITOR]), [ScreenId::ScenarioEditor]);
-    assert_eq!(ids(&[FORM_MAIN_GAME, 999, FORM_PAUSE_MENU]), [ScreenId::PauseMenu]);
+    assert_eq!(ids(&[Some(ScreenId::Hud), Some(ScreenId::PauseMenu)]), [ScreenId::Hud, ScreenId::PauseMenu]);
+    assert_eq!(ids(&[Some(ScreenId::CivBuilder), Some(ScreenId::CivName)]), [ScreenId::CivName]);
+    assert_eq!(ids(&[Some(ScreenId::ScenarioEditor)]), [ScreenId::ScenarioEditor]);
+    assert_eq!(ids(&[Some(ScreenId::Hud), None, Some(ScreenId::PauseMenu)]), [ScreenId::PauseMenu]);
     assert!(ids(&[]).is_empty());
 }
 
@@ -436,20 +467,12 @@ fn the_model_backed_screens_and_the_others() {
     for screen in ALL_SCREENS {
         assert_eq!(screen.is_model_backed(), backed.contains(&screen), "{screen:?}");
     }
-    assert!(!creates_toolkit_form(FORM_GAME_TOOLS));
-    assert!(!creates_toolkit_form(FORM_MAIN_MENU));
-    assert!(!creates_toolkit_form(FORM_SINGLE_PLAYER));
-    assert!(!creates_toolkit_form(FORM_CAMPAIGN) && !creates_toolkit_form(FORM_CUSTOM_CAMPAIGN));
-    assert!(!creates_toolkit_form(FORM_CAMPAIGN_SCENARIO) && !creates_toolkit_form(FORM_SCENARIO_INTRO));
-    assert!(!creates_toolkit_form(FORM_CIV_CHOICE) && !creates_toolkit_form(FORM_CIV_BUILDER));
-    assert!(!creates_toolkit_form(FORM_CIV_LOAD) && !creates_toolkit_form(FORM_SETTINGS));
-    assert!(!creates_toolkit_form(FORM_CAMPAIGN_EDITOR));
-    assert!(!creates_toolkit_form(FORM_PAUSE_MENU) && !creates_toolkit_form(FORM_CHAT_LOG));
-    assert!(!creates_toolkit_form(FORM_CHAT_INPUT) && !creates_toolkit_form(FORM_DIPLOMACY));
-    assert!(!creates_toolkit_form(FORM_SPLASH));
-    assert!(!creates_toolkit_form(FORM_MODAL_DIALOG));
+    // Only the game and the editor have a form of their own.
+    for screen in ALL_SCREENS {
+        let expected = matches!(screen, Hud | ScenarioEditor | EditorSubscreens);
+        assert_eq!(has_world_form(screen), expected, "{screen:?}");
+    }
     assert!(row_music(ModalDialog).is_empty());
-    assert!(creates_toolkit_form(FORM_MAIN_GAME));
 }
 
 #[test]
@@ -536,10 +559,6 @@ fn the_hud_and_the_editors_pass_clicks_through() {
     assert_eq!(ScreenId::CivSave.layer(), ScreenId::CivBuilder.layer());
     assert_ne!(ScreenId::LoadSave.layer(), ScreenId::ScenarioPicker.layer());
     assert_ne!(ScreenId::InGameLoad.layer(), ScreenId::LoadSave.layer());
-    assert_eq!(ScreenId::from_form(FORM_IN_GAME_LOAD), Some(ScreenId::InGameLoad));
-    assert_eq!(ScreenId::InGameLoad.toolkit_form(), Some(FORM_IN_GAME_LOAD));
-    assert_eq!(ScreenId::from_form(FORM_MODAL_DIALOG), Some(ScreenId::ModalDialog));
-    assert_eq!(ScreenId::ModalDialog.toolkit_form(), Some(FORM_MODAL_DIALOG));
 }
 
 #[test]
@@ -936,10 +955,10 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn is_power_level(&mut self, _level: u32) -> bool {
             false
         }
-        fn is_visible(&mut self, _control: u32) -> bool {
+        fn is_visible(&mut self, _: civ_choice::Control) -> bool {
             false
         }
-        fn label_text(&mut self, _control: u32) -> String {
+        fn label_text(&mut self, _: civ_choice::Control) -> String {
             String::new()
         }
     }
@@ -977,12 +996,12 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn control_help_id(&mut self, control: u32) -> u32 {
             match control {
-                hud::CTL_DIPLOMACY => hud::IDS_HELP_DIPLOMACY,
-                hud::CTL_CHAT => hud::IDS_HELP_CHAT,
-                hud::CTL_OPTIONS => hud::IDS_HELP_OPTIONS,
-                hud::CTL_CIV_BUILDER => hud::IDS_HELP_CIV_BUILDER,
-                hud::CTL_BRIEFING => hud::IDS_HELP_BRIEFING,
-                hud::CTL_PREV_MESSAGES => hud::IDS_HELP_PREV_MESSAGES,
+                hud::CTL_DIPLOMACY => string_ids::IDS_ALLIANCES_TRIBUTES,
+                hud::CTL_CHAT => string_ids::IDS_CHAT_ENTER_KEY,
+                hud::CTL_OPTIONS => string_ids::IDS_GAME_OPTIONS_F10,
+                hud::CTL_CIV_BUILDER => string_ids::IDS_CIVILIZATION_SELECTIONS,
+                hud::CTL_BRIEFING => string_ids::IDS_INGAME_BRIEFING,
+                hud::CTL_PREV_MESSAGES => string_ids::IDS_PREVIOUS_MESSAGES_PAGE_UP,
                 _ => 0,
             }
         }
@@ -1267,8 +1286,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             false
         }
         fn stop_options_blinking(&mut self) {}
-        fn clear_hot_keys(&mut self) {}
-        fn add_hot_key(&mut self, _: u32, _: crate::menu::main_game_options::OptionsEvent) {}
+        fn set_escape_event(&mut self, _: crate::menu::main_game_options::OptionsEvent) {}
         fn set_button_event(
             &mut self,
             _: crate::menu::main_game_options::Button,
@@ -1285,69 +1303,37 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl crate::lobby::lobby_form::LobbyHost for RealStringHost {
+    impl crate::lobby::lobby_form::SetupValues for RealStringHost {
         fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
             ee_sim::tech::tech_ids::EpochTitles::from_ids(vec![], 30145)
         }
 
-        fn call(
-            &mut self,
-            _form: u32,
-            _request: crate::lobby::lobby_form::LobbyCall,
-            _sim_world: &mut ee_sim::World,
-        ) -> u32 {
+        fn rule(&mut self, _rule: crate::lobby::lobby_form::LobbyRule) -> u32 {
             0
         }
-        fn close_form(&mut self) {
-            panic!("unexpected lobby close while reading snapshot")
+        fn engine_name(&mut self, _choice: u32) -> Vec<u8> {
+            Vec::new()
         }
-        fn text_checked(
-            &mut self,
-            _form: u32,
-            field: crate::lobby::lobby_form::LobbyText,
-            _sim_world: &mut ee_sim::World,
-        ) -> Option<Vec<u8>> {
-            let _ = field;
-            None
+        fn generator_display(&mut self, _line: u32) -> Vec<u8> {
+            Vec::new()
         }
-        fn put_text(
+        fn find_generator(
             &mut self,
-            _form: u32,
-            _target: crate::lobby::lobby_form::TextTarget,
-            _text: &[u8],
-            _sim_world: &mut ee_sim::World,
-        ) {
-        }
-        fn check_file(
-            &mut self,
-            _load: crate::lobby::lobby_form::LobbyLoad,
-            _file: &[u8],
-            _directory: &[u8],
-            _sim_world: &mut ee_sim::World,
-        ) -> crate::lobby::lobby_form::LoadOutcome {
-            panic!("unexpected file check while reading snapshot")
+            _source: crate::lobby::lobby_form::LobbySource,
+            _sim_world: &ee_sim::World,
+        ) -> Option<u32> {
+            Some(0)
         }
         fn string(&mut self, id: u32) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
-        fn selection(&mut self, _form: u32, _control: u32) -> (bool, u32) {
-            (false, 0)
-        }
         fn player(
             &mut self,
             _source: crate::lobby::lobby_form::LobbySource,
-            _index: u32,
+            _seat: ee_sim::ids::LobbySeat,
             _sim_world: &ee_sim::World,
         ) -> crate::lobby::lobby_form::LobbyPlayer {
             crate::lobby::lobby_form::LobbyPlayer::default()
-        }
-        fn put_player(
-            &mut self,
-            _source: crate::lobby::lobby_form::LobbySource,
-            _index: u32,
-            _player: &crate::lobby::lobby_form::LobbyPlayer,
-            _sim_world: &mut ee_sim::World,
-        ) {
         }
         fn options(
             &mut self,
@@ -1508,13 +1494,13 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     // 7. In-game HUD (form 11 + all hover help IDs)
     let _ = hud::Snapshot::read(&mut host, sim_world);
     for id in [
-        hud::IDS_HELP_DIPLOMACY,
-        hud::IDS_HELP_CHAT,
-        hud::IDS_HELP_OPTIONS,
-        hud::IDS_HELP_CIV_BUILDER,
-        hud::IDS_HELP_BRIEFING,
-        hud::IDS_HELP_PREV_MESSAGES,
-        hud::IDS_HELP_CANCEL_MODE,
+        string_ids::IDS_ALLIANCES_TRIBUTES,
+        string_ids::IDS_CHAT_ENTER_KEY,
+        string_ids::IDS_GAME_OPTIONS_F10,
+        string_ids::IDS_CIVILIZATION_SELECTIONS,
+        string_ids::IDS_INGAME_BRIEFING,
+        string_ids::IDS_PREVIOUS_MESSAGES_PAGE_UP,
+        string_ids::IDS_CANCEL_ACTION,
     ] {
         host.resolve(id);
     }
@@ -1633,10 +1619,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             // Strip trailing `//` comments on the line.
             let line_code = trimmed.split("//").next().unwrap_or("");
             // 1. `const IDS_*` or `const STR_*` (u32 or [u32; N])
-            let is_id_const = (line_code.contains("const IDS_") || line_code.contains("const STR_"))
-                && !line_code.contains("IDS_HELP_")
-                && line_code.contains('=');
-            if is_id_const || line_code.contains("const IDS_HELP_") {
+            let is_id_const =
+                (line_code.contains("const IDS_") || line_code.contains("const STR_")) && line_code.contains('=');
+            if is_id_const {
                 if let Some((_, rhs)) = line_code.split_once('=') {
                     for tok in rhs.split(|c: char| !c.is_ascii_digit()) {
                         if tok.len() >= 3 {
@@ -2205,8 +2190,8 @@ fn chat_fixture_reads_the_opening_snapshot_and_live_recipient_controls() {
         let model = m.nav.model_of(ScreenId::ChatInput).unwrap();
         if is_observer {
             assert_eq!(chat_input_line(model).as_deref(), Some("chat_input observer 1 radios 4\n"));
-            for c in [chat_input::CTL_ALLY, chat_input::CTL_ALL, chat_input::CTL_ENEMY, chat_input::CTL_CUSTOM] {
-                model.set_display_mode(c, 0);
+            for recipient in chat_input::Recipient::ALL {
+                model.set_display_mode(recipient.control(), 0);
             }
             assert_eq!(chat_input_line(model).as_deref(), Some("chat_input observer 1 radios 0\n"));
         } else {
@@ -2221,7 +2206,7 @@ fn order_fixture_only_targets_the_viewport_of_the_active_drawn_hud() {
     let mut m = mailbox::Mailbox::default();
     let point = Point::new(30.0, 25.0);
     m.stack.push(ScreenId::Hud);
-    m.top_form = hud::FORM_MAIN_GAME;
+    m.top_form = Some(ScreenId::Hud);
     assert_eq!(hud_mouseover(&m, point), None);
     let bounds = Rectangle { x: 20.0, y: 10.0, width: 80.0, height: 40.0 };
     m.hud_hit_rects.push(bounds);
@@ -2251,20 +2236,20 @@ fn fixture_world_events_use_the_action_for_their_screen() {
     let resume = crate::menu::main_game_options::OptionsEvent::ReturnToEditorYes;
     use actions::{EditorAction, InGameAction};
     assert_eq!(
-        fixture_world_action(FORM_MAIN_GAME, cancel.number()),
+        fixture_world_action(ScreenId::Hud, cancel.number()),
         Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::MainGameEvent(cancel))))
     );
     assert_eq!(
-        fixture_world_action(FORM_MAIN_GAME, resume.number()),
+        fixture_world_action(ScreenId::Hud, resume.number()),
         Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(resume))))
     );
     assert_eq!(
-        fixture_world_action(FORM_SCENARIO_EDITOR, play.number()),
+        fixture_world_action(ScreenId::ScenarioEditor, play.number()),
         Some(ScreenAction::Editor(EditorAction::ScenarioEditor(scenario_editor::Action::ScenarioEvent(play))))
     );
-    assert_eq!(fixture_world_action(FORM_SETTINGS, play.number()), None);
-    assert_eq!(fixture_world_action(FORM_MAIN_GAME, play.number()), None);
-    assert_eq!(fixture_world_action(FORM_SCENARIO_EDITOR, cancel.number()), None);
+    assert_eq!(fixture_world_action(ScreenId::Settings, play.number()), None);
+    assert_eq!(fixture_world_action(ScreenId::Hud, play.number()), None);
+    assert_eq!(fixture_world_action(ScreenId::ScenarioEditor, cancel.number()), None);
 }
 
 #[test]
@@ -2533,12 +2518,13 @@ fn every_dialog_over_the_hud_gives_it_the_place_of_its_form() {
         [left, top, right, bottom]
     };
     let mut dialogs = Vec::new();
-    for form in (0..64).chain([FORM_MODAL_DIALOG]).filter(|&form| !nav::covers(form)) {
-        let Some(screen) = ScreenId::from_form(form).filter(|screen| !screen.covers_frame()) else { continue };
+    // (a mod's form gives its own place)
+    let over = |screen: &ScreenId| !nav::covers(*screen) && !screen.covers_frame() && *screen != ScreenId::ModForm;
+    for screen in ALL_SCREENS.into_iter().filter(over) {
         dialogs.push(screen);
         let areas = areas_over_hud(&[ScreenId::SinglePlayer, ScreenId::Hud, screen], &[]);
         // The message boxes are built by the code.
-        let expected = if screen == ScreenId::ModalDialog { modal_dialog::RECT_PANEL } else { place(form) };
+        let expected = if screen == ScreenId::ModalDialog { modal_dialog::RECT_PANEL } else { place(screen.number()) };
         assert_eq!(areas, Some(vec![expected]), "{screen:?}");
     }
     assert_eq!(dialogs.len(), 7, "{dialogs:?}");

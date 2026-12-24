@@ -8,6 +8,7 @@
 use crate::ids::{ClassId, GoalId, GraphicObjectHandle, PlayerId, UnitClassHandle, UnitHandle};
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
+use ee_data::known;
 
 use super::cu_small::ModelChange;
 use super::dop_records::RecordUpdate;
@@ -112,7 +113,7 @@ pub(super) fn pay_class(
                 .and_then(|p| p.objects.technologies)
                 .and_then(|tree| world.tech().tree_get(tree, technology?));
             if let Some(player) = Some(player) {
-                crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
+                crate::cp::player_game::pay_in(world, player, node, Some(known::unit::CITIZEN), 1.);
             }
         },
         sim_world,
@@ -174,7 +175,7 @@ pub(crate) fn restore_cloaks(
                 ) && crate::app::unit_sets::contains_in(
                     world,
                     power.unit_set as u32 as usize,
-                    class.map_or(0, |c| c.fields.unit_type),
+                    class.map(|c| c.fields.unit_type).unwrap_or_default(),
                 )
             })
         {
@@ -357,7 +358,7 @@ pub(super) fn placement_upgrade(world: &crate::World, player: PlayerId, phase: P
     };
     let player = super::rec::order_player(world, player.index());
     let class = world.unit_classes().at(unit_type.index());
-    let slot = class.map_or(0, |k| k.fields.unit_type as usize);
+    let slot = class.map_or(0, |k| k.fields.unit_type.index());
     let upgrade = player
         .as_ref()
         .and_then(|p| world.player_by_handle(p.key()))

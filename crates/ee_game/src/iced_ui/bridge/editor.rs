@@ -402,7 +402,7 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
                 (engine.labels(menu, string, crate::cp_engine::choice_name), Some(engine.index(menu)))
             }
             Combo::Media(file) => {
-                let none = string(20009);
+                let none = string(string_ids::IDS_SE_MAP_NONE);
                 let files = &form::instructions(editor).files[file as usize];
                 (files.lines(none), Some(files.selection()))
             }

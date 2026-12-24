@@ -41,17 +41,17 @@ pub const EE_SIM_DRIVER_LIST_SCENARIO: i32 = 1;
 pub const EE_SIM_DRIVER_LIST_CAMPAIGN: i32 = 2;
 
 /// The game as the driver sees it.
+use crate::iced_ui::ScreenId;
 use crate::menu::menu_event::MenuEvent;
 use crate::sim_world::ReleasedWorld;
 
 pub trait Game: Send + Sync {
-    fn top_form(&self) -> u32;
-    fn top_form_class(&self) -> String;
+    fn top_form(&self) -> Option<ScreenId>;
     /// The text of the message box on top that waits for its OK.
     fn message(&self) -> Option<String>;
     /// The control's trigger fired on the UI thread: 0, 1 not on top or no such control, 2 no trigger. None: the UI
     /// thread did not answer.
-    fn click(&self, form: u32, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32>;
+    fn click(&self, screen: ScreenId, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32>;
     fn combo_lines(&self, control: i32) -> Option<(Vec<String>, i32)>;
     /// A lobby combo's line picked on the UI thread; false when the lobby is not on top. None as for `click`.
     fn combo_select(&self, control: i32, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool>;
@@ -63,7 +63,7 @@ pub trait Game: Send + Sync {
     fn loading_settled(&self, owner: &crate::sim_world::WorldCell) -> bool;
     fn list_lines(&self, which: i32) -> Option<(Vec<String>, u32)>;
     fn list_select(&self, which: i32, index: u32) -> bool;
-    fn control_with_event(&self, form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32;
+    fn control_with_event(&self, screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32;
     /// The clock of `sim_world`, for the samples and the end of the run.
     fn physics(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> EeSimDriverPhysics;
     /// The same for the driver's own thread, which has no World: as of the last finished edit.
@@ -173,7 +173,7 @@ pub trait Game: Send + Sync {
         &self,
         player: ee_sim::ids::PlayerHandle,
         technology: Option<ee_sim::ids::TechnologyId>,
-        unit_type: u32,
+        unit_type: ee_sim::ids::ClassId,
         sim_world: &ee_sim::World,
     ) -> i32;
 }
@@ -182,17 +182,14 @@ pub trait Game: Send + Sync {
 pub struct CppGame;
 
 impl Game for CppGame {
-    fn top_form(&self) -> u32 {
+    fn top_form(&self) -> Option<ScreenId> {
         super::sim_host::top_form()
-    }
-    fn top_form_class(&self) -> String {
-        super::sim_host::top_form_class()
     }
     fn message(&self) -> Option<String> {
         super::sim_host::message()
     }
-    fn click(&self, form: u32, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32> {
-        super::sed_run::on_ui(released, move |sim_world| super::sim_host::click(form, control, sim_world))
+    fn click(&self, screen: ScreenId, control: u32, released: &mut ReleasedWorld<'_>) -> Option<i32> {
+        super::sed_run::on_ui(released, move |sim_world| super::sim_host::click(screen, control, sim_world))
     }
     fn combo_lines(&self, control: i32) -> Option<(Vec<String>, i32)> {
         super::sim_host::combo_lines(control)
@@ -215,8 +212,8 @@ impl Game for CppGame {
     fn list_select(&self, which: i32, index: u32) -> bool {
         super::sim_host::list_select(which, index)
     }
-    fn control_with_event(&self, form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
-        super::sim_host::control_with_event(form, event, sim_world)
+    fn control_with_event(&self, screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
+        super::sim_host::control_with_event(screen, event, sim_world)
     }
     fn physics(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> EeSimDriverPhysics {
         super::sim_host::physics(owner, crate::gamecpp::records::PhysicsStatus::of(sim_world))
@@ -401,7 +398,7 @@ impl Game for CppGame {
         &self,
         player: ee_sim::ids::PlayerHandle,
         technology: Option<ee_sim::ids::TechnologyId>,
-        unit_type: u32,
+        unit_type: ee_sim::ids::ClassId,
         sim_world: &ee_sim::World,
     ) -> i32 {
         super::sim_host::unit_value(player, technology, unit_type, sim_world)

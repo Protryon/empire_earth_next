@@ -26,11 +26,15 @@ fn launcher(world: &crate::World, links: &EeCalamityLinks) -> Option<UnitHandle>
 impl EeCalamityLinks {
     /// Resolve the caster, trajectory and owner before the class lookup. The
     /// CBDP record is still emitted if the class or owner proves unavailable.
-    pub(crate) fn drop_site(&self, world: &crate::World, index: i32) -> Option<crate::units::uck_dispatch::DropSite> {
+    pub(crate) fn drop_site(
+        &self,
+        world: &crate::World,
+        class: Option<crate::ids::ClassId>,
+    ) -> Option<crate::units::uck_dispatch::DropSite> {
         use crate::units::{rec::ClassRef, uck_dispatch::DropSite};
         let creator = launcher(world, self)?;
         let (target, at) = crate::combat::leaves::DropPlan::explicit_in(world, self.target_unit?);
-        let class = ClassRef::at(usize::try_from(index).ok()?)?;
+        let class = ClassRef::Slot(class?);
         let player = world.player(world.units().get_by_handle(creator)?.rts.player?)?;
         Some(DropSite { creator: Some(creator), target, at, class, player: player.raw_id() as i32 })
     }
@@ -255,11 +259,11 @@ mod tests {
         world.set_player(seat, player);
         world.units_mut().get_mut(complex).unwrap().rts.player = Some(seat);
         let (victim, at) = crate::combat::leaves::DropPlan::explicit_in(&world, target);
-        let drop = links.drop_site(&world, 1).unwrap();
+        let drop = links.drop_site(&world, Some(crate::ids::ClassId::new(1))).unwrap();
         assert_eq!((drop.creator, drop.player), (Some(dropper), 2));
         assert_eq!((drop.target, drop.at), (victim, at));
         assert!(matches!(drop.class,crate::units::rec::ClassRef::Slot(id) if id == crate::ids::ClassId::new(1)));
-        assert!(links.drop_site(&world, -1).is_none());
+        assert!(links.drop_site(&world, None).is_none());
         world.units_mut().remove(target_id);
         assert_eq!(launcher(&world, &links), None);
     }

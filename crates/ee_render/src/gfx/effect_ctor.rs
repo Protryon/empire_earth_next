@@ -9,6 +9,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
+use ee_data::known;
+use ee_sim::ids::ClassId;
 use ee_sim::world::graphic_effects::GraphicKind;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
@@ -67,7 +69,7 @@ pub(crate) enum Geometry {
     Smoke { at: Ge3DPoint, radius: f32 },
     Particle { at: Option<Ge3DPoint>, tile: (i64, i64), half: f32 },
     Launch(ProjectileLaunch),
-    Breath { physical: effect_reads::Physical, animation: usize, unit_type: u64, moving: bool },
+    Breath { physical: effect_reads::Physical, animation: usize, unit_type: ClassId, moving: bool },
     Projectile { target: effect_reads::Physical, high_arc: bool },
 }
 
@@ -102,7 +104,7 @@ pub(crate) fn geometry(
             Geometry::Breath {
                 physical: effect_reads::physical(&c),
                 animation: effect_reads::animation(&c),
-                unit_type: class().unit_type as u64,
+                unit_type: class().unit_type,
                 moving: c.complex_fields().velocity != 0.0,
             }
         }
@@ -327,15 +329,11 @@ fn unit_to_point(
 
 /// The unit's mouth under `t`, with the offsets of the cavalry archer, the chariot archer, the bronze spear cavalry
 /// and the knight (`EEE2DWinterBreath::GetMouthPoint`).
-fn mouth_point(unit_type: u64, t: &GeTransformation) -> Ge3DPoint {
-    const CAVALRY_ARCHER: u64 = ee_data::known::unit::ARCH06_CAVALRY_ARCHER as u64;
-    const CHARIOT_ARCHER: u64 = ee_data::known::unit::ARCH04_CHARIOT_ARCHER as u64;
-    const BRONZE_SPEAR_CAVALRY: u64 = ee_data::known::unit::CAV04_BRONZE_SPEAR_CAVALRY as u64;
-    const KNIGHT: u64 = ee_data::known::unit::CAV06_KNIGHT as u64;
+fn mouth_point(unit_type: ClassId, t: &GeTransformation) -> Ge3DPoint {
     let (y, z) = match unit_type {
-        CAVALRY_ARCHER => (0.465, 0.385),
-        CHARIOT_ARCHER => (0.872, 0.465),
-        BRONZE_SPEAR_CAVALRY | KNIGHT => (0.272, 0.235),
+        known::unit::ARCH06_CAVALRY_ARCHER => (0.465, 0.385),
+        known::unit::ARCH04_CHARIOT_ARCHER => (0.872, 0.465),
+        known::unit::CAV04_BRONZE_SPEAR_CAVALRY | known::unit::CAV06_KNIGHT => (0.272, 0.235),
         _ => (0.4, 0.405),
     };
     t.apply_point(Ge3DPoint { x: 0.0, y, z })
@@ -510,9 +508,9 @@ mod tests {
     fn the_mouth_offsets_follow_the_unit_type() {
         let mut t = GeTransformation::IDENTITY;
         t.m[0][3] = 10.0;
-        assert_eq!(mouth_point(0xb, &t), Ge3DPoint { x: 10.0, y: 0.465, z: 0.385 });
-        assert_eq!(mouth_point(0xc, &t), Ge3DPoint { x: 10.0, y: 0.872, z: 0.465 });
-        assert_eq!(mouth_point(0x89, &t), mouth_point(0x8b, &t));
-        assert_eq!(mouth_point(0x50, &t), Ge3DPoint { x: 10.0, y: 0.4, z: 0.405 });
+        assert_eq!(mouth_point(ClassId::new(0xb), &t), Ge3DPoint { x: 10.0, y: 0.465, z: 0.385 });
+        assert_eq!(mouth_point(ClassId::new(0xc), &t), Ge3DPoint { x: 10.0, y: 0.872, z: 0.465 });
+        assert_eq!(mouth_point(ClassId::new(0x89), &t), mouth_point(ClassId::new(0x8b), &t));
+        assert_eq!(mouth_point(ClassId::new(0x50), &t), Ge3DPoint { x: 10.0, y: 0.4, z: 0.405 });
     }
 }

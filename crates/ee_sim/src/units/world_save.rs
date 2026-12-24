@@ -22,7 +22,7 @@ use crate::app::{active::StepList, active_ffi};
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TechnologyId;
-use crate::ids::{MapHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
+use crate::ids::{ClassId, MapHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
@@ -164,7 +164,8 @@ pub trait WorldHost: SaveIo {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsWorldGhost {
     pub id: u32,
-    pub unit_type: u32,
+    /// `None` for a unit whose class is gone (`u32::MAX` in a save)
+    pub unit_type: Option<ClassId>,
     pub player: u32,
     pub hit_points: i32,
     pub tile_x: i32,
@@ -239,6 +240,8 @@ pub struct PlayerRules {
 /// a civilization bonus. Replaying just the levels in a fixed order can change the last bit of
 /// a float, enough for a hit to round to a different integer. Keep the direct floating-point
 /// inputs to `change_level_records` on improved classes, keyed by class within this player.
+/// Technology and civilization bonuses can also change movement without buying a level.
+/// A one-bit speed difference changes collisions on the first tick after loading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ImprovedStats {
     class: crate::ids::ClassId,
@@ -247,13 +250,16 @@ struct ImprovedStats {
 }
 
 impl ImprovedStats {
-    fn capture(upgrade: &crate::world::UnitClassUpgrade) -> Option<Self> {
-        if !upgrade.levels.iter().any(|&level| level > 1) {
+    fn capture(world: &crate::World, upgrade: &crate::world::UnitClassUpgrade) -> Option<Self> {
+        let class = upgrade.class_id()?;
+        let f = &upgrade.fields;
+        if !upgrade.levels.iter().any(|&level| level > 1)
+            && f.max_velocity.to_bits() == world.class(class)?.fields.max_velocity.to_bits()
+        {
             return None;
         }
-        let f = &upgrade.fields;
         let values = [f.area_effect, f.attack, f.leadership, f.range, f.line_of_sight, f.max_velocity];
-        Some(Self { class: upgrade.class_id()?, values: values.map(f32::to_bits), armor: f.armor.map(f32::to_bits) })
+        Some(Self { class, values: values.map(f32::to_bits), armor: f.armor.map(f32::to_bits) })
     }
 
     fn load<F: SaveIo + ?Sized>(file: &mut F) -> Result<Self, i32> {
@@ -355,7 +361,7 @@ impl PlayerRules {
                         .objects
                         .upgrades
                         .iter()
-                        .filter_map(|&key| ImprovedStats::capture(world.upgrade(key)?))
+                        .filter_map(|&key| ImprovedStats::capture(world, world.upgrade(key)?))
                         .collect(),
                 })
             })
@@ -829,7 +835,9 @@ fn read_ghosts(
         let mut g = EeUnitsWorldGhost::default();
         result = h.read_ulong(&mut g.id);
         if result == OK {
-            result = h.read_ulong(&mut g.unit_type);
+            let mut unit_type = 0;
+            result = h.read_ulong(&mut unit_type);
+            g.unit_type = ClassId::from_record(unit_type as i32);
         }
         if result == OK {
             result = h.read_ulong(&mut g.player);
@@ -1191,7 +1199,7 @@ fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H, sim_world: &crate::World) {
         let is_complex = i < complex;
         let g = h.ghost_fields(unit, is_complex, sim_world);
         h.write_ulong(g.id);
-        h.write_ulong(g.unit_type);
+        h.write_ulong(g.unit_type.map_or(u32::MAX, |unit_type| unit_type.raw().into()));
         h.write_ulong(g.player);
         h.write_long(g.hit_points);
         h.write_long(g.tile_x);
@@ -1699,7 +1707,7 @@ impl GhostInit {
     /// Resolve against the loading roster, including players pending installation.
     fn lookup(w: &crate::World, id: u32) -> Option<Self> {
         let ghost = w.world_save_ghosts.records.iter().find(|r| r.id == id)?;
-        let class = w.unit_classes().handle_at(ghost.unit_type as usize)?;
+        let class = w.class(ghost.unit_type?)?.as_handle();
         let view = crate::world::WorldView::from_world(w)?;
         if u64::from(ghost.player) >= view.num_players() {
             return None;

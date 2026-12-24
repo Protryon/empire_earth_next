@@ -7,7 +7,7 @@ use ee_sim::astar::continent_grid::TilePoint;
 use ee_sim::astar::kinds::{ContinentCategory, TileKind};
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, TechnologyId};
-use ee_sim::message_ids::EEMessageID;
+use ee_sim::message_ids::{GameMessageKind, MessageKind};
 use ee_sim::netmsg::batch::TickHeader;
 use ee_sim::netmsg::bodies::replay::{Cursor, LocalInputs, Message, Rules, Supplement};
 use ee_sim::netmsg::ffi::{self, Incoming};
@@ -49,7 +49,7 @@ pub fn small_world() -> WorldStore {
     for (class, category) in CLASSES {
         let mut row = UnitClass::new();
         row.fields.category = category;
-        row.fields.unit_type = class.into();
+        row.fields.unit_type = ClassId::new(class);
         row.fields.terrain_types[0] = true;
         row.fields.domains = Domains::LAND;
         row.fields.is_complex = 1;
@@ -68,7 +68,7 @@ pub fn small_world() -> WorldStore {
             let node = world.tech_mut().prepare_node(epoch);
             let data = &mut world.tech_mut().node_data_mut(node).expect("a new node").fields;
             (data.id, data.makes_unit, data.unit_class) =
-                (TechnologyId::new(i32::from(class) + 100), true, class.into());
+                (TechnologyId::new(i32::from(class) + 100), true, Some(ClassId::new(class)));
             world.tech_mut().index_database_node(epoch, 0, node);
         }
         world.set_player(id, player);
@@ -149,7 +149,7 @@ fn add_unit(store: &WorldStore, owner: PlayerId, number: u16, class: ClassId) {
 
 /// A received game message as the game takes it apart: the record's bytes, its list and its text.
 struct Received<'a> {
-    kind: u8,
+    kind: GameMessageKind,
     fast: u8,
     fields: [u8; EE_NETMSG_RECORD_BYTES],
     list: &'a [u8],
@@ -158,20 +158,19 @@ struct Received<'a> {
 
 /// (`ee_game::gamecpp::mrecord::new_record_from`, over the same tables.)
 fn receive(data: &[u8]) -> Option<Received<'_>> {
-    let kind = *data.get(1)?;
-    let class = records::netmsg_record_class(kind);
-    if class == u32::MAX {
-        return None;
-    }
-    let imported = ffi::try_import(class, data).ok()?;
+    let kind = GameMessageKind::from_byte(*data.get(1)?)?;
+    let imported = ffi::try_import(records::info(kind).class, data).ok()?;
     let mut message = Received { kind, fast: 0, fields: [0; EE_NETMSG_RECORD_BYTES], list: &[], text: None };
-    for (index, member) in (0..).zip(&imported.members) {
-        let field = records::record_field(class, index);
+    let (first, members) = imported.members.split_first()?;
+    if let Incoming::Fixed(bytes) = first {
+        message.fast = bytes[0];
+    }
+    for (index, member) in (1..).zip(members) {
+        let field = records::record_member(kind, index)?;
         match *member {
-            Incoming::Fixed(bytes) if index == 0 => message.fast = bytes[0],
-            Incoming::Fixed(bytes) => message.fields[field.offset as usize..][..bytes.len()].copy_from_slice(bytes),
+            Incoming::Fixed(bytes) => message.fields[field.offset..][..bytes.len()].copy_from_slice(bytes),
             Incoming::Str { offset, len } => message.text = Some(&data[offset + 4..][..len]),
-            Incoming::Records { offset, count } => message.list = &data[offset..][..count * field.size as usize],
+            Incoming::Records { offset, count } => message.list = &data[offset..][..count * field.size],
             Incoming::Blob { bytes, .. } => message.list = bytes,
             Incoming::Inputs { .. } => {}
         }
@@ -196,31 +195,31 @@ pub fn run_messages(data: &[u8]) {
 
 /// The messages that only the host sends, for a player or in its own name, and the selections they may need.
 pub fn run_host_messages(data: &[u8]) {
-    let sent = |kind| !players_send(kind) || kind == EEMessageID::kMessageSelectTheseUnits as u8;
+    let sent = |kind| !players_send(kind) || kind == GameMessageKind::SelectTheseUnits.into();
     drop(run(data, sent, |slot| if slot % 4 == 3 { NetSlot::Host.raw() } else { slot % 4 }));
 }
 
 /// The messages that `pass`, one after the other, in the small world. A second goes by after each.
-fn run(data: &[u8], pass: fn(u8) -> bool, sender: fn(u8) -> u8) -> WorldStore {
+fn run(data: &[u8], pass: fn(MessageKind) -> bool, sender: fn(u8) -> u8) -> WorldStore {
     let store = small_world();
     let mut cursor = Cursor::default();
     let rules = Rules { ticks_per_second: 2, cheats_enabled: false, victory: None };
     for (slot, packet) in packets(data).take(32) {
         let Some(received) = receive(packet) else { continue };
         let Received { kind, fast, fields, list, text } = received;
-        if !pass(kind) {
+        if !pass(kind.into()) {
             continue;
         }
         let slot = sender(slot);
         // An order for another selection than the player's last one does not run, which would be nearly all of them.
-        let selects = kind == EEMessageID::kMessageSelectTheseUnits as u8;
+        let selects = kind == GameMessageKind::SelectTheseUnits;
         let fast = if selects { fast } else { cursor.selection.get(usize::from(slot)).copied().unwrap_or(fast) };
-        let mut message = Message { slot, target: 0xff, kind, fast, fields, list };
+        let mut message = Message { slot, target: 0xff, kind: kind.into(), fast, fields, list };
         let extra = [match text {
             None => Supplement::None,
-            Some(text) if kind == EEMessageID::kMessageInGameChat as u8 => Supplement::Chat(text),
+            Some(text) if kind == GameMessageKind::InGameChat => Supplement::Chat(text),
             // (no resource: the player's own name)
-            Some(name) if kind == EEMessageID::kMessageCivUpgradesPurchased as u8 => {
+            Some(name) if kind == GameMessageKind::CivUpgradesPurchased => {
                 Supplement::Civilization { name, resource: 0, can_buy: true, allow_custom: true }
             }
             Some(text) => Supplement::Text(text),

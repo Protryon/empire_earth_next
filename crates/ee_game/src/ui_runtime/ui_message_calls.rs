@@ -148,7 +148,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         let _ = world;
         crate::hud::main_form_fields::with_group(panel, |g| g.fields.reset.set(true));
     }
-    fn bind_dock(&mut self, dock: Option<i32>) {
+    fn bind_dock(&mut self, dock: Option<ee_sim::ids::ClassId>) {
         #[cfg(not(test))]
         crate::input::hud_shortcuts::live::dock(dock);
         #[cfg(test)]
@@ -177,7 +177,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn set_bar(&mut self, screen: iced_ui::ScreenId, bar: u32, value: i32) {
         iced_ui::with_nav_model(screen, |model| model.set_bar_value(bar, value));
     }
-    fn show_loading_text(&mut self, text: i32) {
+    fn show_loading_text(&mut self, text: u32) {
         self.0.c.uim_show_loading_text(text);
     }
     fn select_editor_tab(&mut self, tab: u8, page: i32, world: &mut World) {
@@ -235,9 +235,6 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     }
     fn quit(&mut self) {
         self.0.ui.is_quitting.store(true, Ordering::Release);
-    }
-    fn queue_done(&mut self) {
-        self.0.ui.message_queue_done.set();
     }
 
     fn post_load(&mut self) {

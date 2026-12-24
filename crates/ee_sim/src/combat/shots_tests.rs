@@ -400,7 +400,7 @@ fn missile_hit_releases_population_after_action_change_and_before_hiding() {
     for (goal, ty, hp, cost, expected) in [
         (
             EEUnitGoalKind::kGoalAttackUnit,
-            0,
+            ClassId::new(0),
             1,
             3,
             vec![Fire, Start(crate::unit_ids::EEUnitActionID::kActionDead), ActionChanged, Population(3), Hide],
@@ -412,7 +412,7 @@ fn missile_hit_releases_population_after_action_change_and_before_hiding() {
             0,
             vec![Start(crate::unit_ids::EEUnitActionID::kActionDead), ActionChanged, Hide],
         ),
-        (EEUnitGoalKind::kGoalAttackGround, 0, 1, 0, vec![Fire]),
+        (EEUnitGoalKind::kGoalAttackGround, ClassId::new(0), 1, 0, vec![Fire]),
     ] {
         let mut m = Shot::new(crate::unit_ids::EEUnitActionID::kActionHitTarget);
         m.state.goal = Some(goal);
@@ -509,7 +509,7 @@ fn the_shots_plain_reads_come_from_the_unit_store() {
         command: crate::unit_ids::EEUnitActionID::kActionUnitRotting,
         location: [1.0f32.to_bits(), 2.0f32.to_bits(), (-0.5f32).to_bits()],
         goal_kind: None,
-        unit_type: Some(0x2d5),
+        unit_type: Some(ClassId::new(0x2d5)),
         hit_points: 12,
         tile: None,
         rotting_away_time: 300,
@@ -520,7 +520,7 @@ fn the_shots_plain_reads_come_from_the_unit_store() {
     let record = Flight::read(&world, Some(UnitHandle::fixture(0x700)));
     assert_eq!(record.command, Some(EEUnitActionID::kActionUnitRotting));
     assert_eq!(record.location, [1., 2., -0.5]);
-    assert_eq!((record.goal, record.unit_type, record.health), (None, 0x2d5, 12));
+    assert_eq!((record.goal, record.unit_type, record.health), (None, ClassId::new(0x2d5), 12));
     assert_eq!((record.flight_time, record.cloak), (77, i32::MIN + 5));
     assert_eq!(Flight::read(&world, Some(UnitHandle::fixture(0x701))).command, None);
 }

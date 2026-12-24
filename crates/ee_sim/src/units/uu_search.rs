@@ -790,7 +790,7 @@ pub mod game {
             let stats = &self.0.upgrade(u.unit.stats).expect("a candidate's stats").fields;
             EeCombatSearchTarget {
                 multiple: i32::from(class.tile_size > 1),
-                unit_type: class.unit_type as i32,
+                unit_type: class.unit_type,
                 attack: stats.attack,
                 max_velocity: stats.max_velocity,
             }

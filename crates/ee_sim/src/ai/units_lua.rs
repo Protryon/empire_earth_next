@@ -12,6 +12,7 @@
 use std::ffi::CStr;
 
 use crate::ai::lua_api::*;
+use crate::ids::ClassId;
 
 /// The ids one call takes (`kMaxIds`).
 pub(crate) const MAX_IDS: usize = 4000;
@@ -40,12 +41,35 @@ pub struct EeAiUnitsSortEntry {
     pub id: i32,
 }
 
+/// The unit types that a filter's `type` lets through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TypeFilter {
+    Any,
+    /// The script named one that does not exist.
+    Nothing,
+    One(ClassId),
+    /// One of the first `count`; the script gave a list.
+    OneOf {
+        types: [ClassId; MAX_TYPES],
+        count: usize,
+    },
+}
+
+impl TypeFilter {
+    pub fn takes(&self, unit_type: Option<ClassId>) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Nothing => false,
+            Self::One(wanted) => unit_type == Some(*wanted),
+            Self::OneOf { types, count } => unit_type.is_some_and(|class| types[..*count].contains(&class)),
+        }
+    }
+}
+
 /// `EECPUnitsFilter` (ai.units' and ai.seen's filter).
 #[derive(Clone, Copy, Debug)]
 pub struct EeAiUnitsFilter<'a> {
-    pub kind_type: i32,
-    pub types: [i32; 16], // MAX_TYPES
-    pub type_count: i32,
+    pub unit_type: TypeFilter,
     pub category: Option<&'a CStr>,
     pub has_near: bool,
     pub x: i32,
@@ -65,9 +89,7 @@ pub struct EeAiUnitsFilter<'a> {
 impl Default for EeAiUnitsFilter<'_> {
     fn default() -> Self {
         Self {
-            kind_type: -1,
-            types: [0; MAX_TYPES],
-            type_count: 0,
+            unit_type: TypeFilter::Any,
             category: None,
             has_near: false,
             x: 0,
@@ -86,8 +108,9 @@ impl Default for EeAiUnitsFilter<'_> {
     }
 }
 
-/// `EECPUnitsClassArg`: an integer (a class id) or a class name at `index` -> the class (negative: none).
-pub(crate) fn class_arg(l: LuaCtx<'_>, index: i32, by_name: impl Fn(&CStr) -> i32 + Copy) -> i32 {
+/// An integer or the name of a unit type at `index`, as a number (negative: none). `units_bind::class_arg` gives the unit
+/// type.
+pub(crate) fn class_number(l: LuaCtx<'_>, index: i32, by_name: impl Fn(&CStr) -> i32 + Copy) -> i32 {
     if l.type_of(index) == LUA_TNUMBER && l.is_integer(index) {
         return l.to_integer(index) as i32;
     }
@@ -291,25 +314,22 @@ pub(crate) fn read_filter<'a>(
         // a list of class names (or ids): any of them; the unknown ones are left out (none known: nothing)
         let list = l.get_top();
         let length = l.raw_len(list) as i64;
+        let (mut types, mut count) = ([ClassId::default(); MAX_TYPES], 0);
         let mut k: i64 = 1;
-        while k <= length && (f.type_count as usize) < MAX_TYPES {
+        while k <= length && count < MAX_TYPES {
             l.raw_geti(list, k);
-            let t = class_arg(l, l.get_top(), by_name);
+            let number = class_number(l, l.get_top(), by_name);
             l.pop(1);
-            if t >= 0 {
-                f.types[f.type_count as usize] = t;
-                f.type_count += 1;
+            if let Some(class) = ClassId::from_record(number) {
+                types[count] = class;
+                count += 1;
             }
             k += 1;
         }
-        f.kind_type = -3;
-    } else {
-        if !l.is_nil(-1) {
-            f.kind_type = class_arg(l, l.get_top(), by_name);
-        }
-        if !l.is_nil(-1) && f.kind_type < 0 {
-            f.kind_type = -2; // an unknown name: matches nothing
-        }
+        f.unit_type = TypeFilter::OneOf { types, count };
+    } else if !l.is_nil(-1) {
+        f.unit_type =
+            ClassId::from_record(class_number(l, l.get_top(), by_name)).map_or(TypeFilter::Nothing, TypeFilter::One);
     }
     l.pop(1);
     f.category = opt_string(l, table, c"category");
@@ -473,14 +493,21 @@ mod tests {
                     let a = opt_amount(ctx, 1, c"food");
                     write!(s, "optamount food={a} gold={b} x={c}").unwrap();
                 }
-                6 => write!(s, "classarg {}", class_arg(ctx, 1, class_by_name)).unwrap(),
+                6 => write!(s, "classarg {}", class_number(ctx, 1, class_by_name)).unwrap(),
                 7 => write!(s, "layer {}", layer_arg(ctx, 1)).unwrap(),
                 _ => {
                     let mut f = EeAiUnitsFilter::default();
                     read_filter(ctx, 1, &mut f, class_by_name);
-                    write!(s, "filter type={} types={}:", f.kind_type, f.type_count).unwrap();
-                    for t in &f.types[..f.type_count as usize] {
-                        write!(s, "{t},").unwrap();
+                    // (the recording's numbers for a filter without one unit type)
+                    let (number, listed) = match &f.unit_type {
+                        TypeFilter::Any => (-1, &[][..]),
+                        TypeFilter::Nothing => (-2, &[][..]),
+                        TypeFilter::One(class) => (class.raw().into(), &[][..]),
+                        TypeFilter::OneOf { types, count } => (-3, &types[..*count]),
+                    };
+                    write!(s, "filter type={number} types={}:", listed.len()).unwrap();
+                    for class in listed {
+                        write!(s, "{},", class.raw()).unwrap();
                     }
                     write!(
                         s,

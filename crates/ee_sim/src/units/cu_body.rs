@@ -16,16 +16,9 @@ use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_records::{
     Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query, RecordQuery, SlotPlayer,
 };
+use ee_data::known;
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
-/// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
-const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
-const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
-const UNIT_TYPE_CITIZEN: i64 = ee_data::known::unit::CITIZEN as i64;
-
-const UNIT_TYPE_FEMALE_CITIZEN: i64 = ee_data::known::unit::FEMALE_CITIZEN as i64;
-const UNIT_TYPE_GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
-const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 /// the building categories of the dead-unit statistics (building, building 19, gate, mining building, fortress)
 const BUILDING_CATEGORIES: [EEUnitCategory; 5] = [
     EEUnitCategory::kUnitCategoryBuilding,
@@ -413,7 +406,9 @@ impl DeathCount {
             Self::Unit { special } | Self::Cargo { special, .. } => special,
             Self::Garrison { .. } => return None,
         };
-        if read(Query::Class(ClassField::UnitType)) == UNIT_TYPE_PATH_POINT || special {
+        if super::cu_records::unit_type_in(read(Query::Class(ClassField::UnitType))) == Some(known::unit::PATHPOINT)
+            || special
+        {
             return None;
         }
         let category = EEUnitCategory::from_id(read(Query::Class(ClassField::Category)) as u32);
@@ -1222,7 +1217,9 @@ impl Insurance {
 
     fn coverage(power: &crate::tech::civ::EeTechCivPower, mut query: impl FnMut(Query) -> i64) -> Option<f32> {
         (query(Query::InUnitSet(power.unit_set as u32)) != 0
-            && (query(Query::Class(ClassField::UnitType)) != UNIT_TYPE_FARM || query(Query::Built) != 0))
+            && (super::cu_records::unit_type_in(query(Query::Class(ClassField::UnitType)))
+                != Some(known::unit::B_FARM)
+                || query(Query::Built) != 0))
             .then_some(power.amount)
     }
 }
@@ -1887,10 +1884,7 @@ impl Product {
         }) {
             return None;
         }
-        Some(Self {
-            scale,
-            citizen: selected.is_some_and(|unit| i64::from(unit.fields.unit_type) == UNIT_TYPE_CITIZEN),
-        })
+        Some(Self { scale, citizen: selected.is_some_and(|unit| unit.fields.unit_type == known::unit::CITIZEN) })
     }
 
     #[cfg(test)]
@@ -1911,8 +1905,8 @@ impl Product {
             }
         }
         let selected = UnitClassHandle::from_u64(h.read_record(unit, Query::LookupClass(kind), sim_world) as u64);
-        let citizen = h.read_record(unit, Query::SelectedClass(selected, ClassField::UnsignedType), sim_world)
-            == UNIT_TYPE_CITIZEN;
+        let citizen = h.read_record(unit, Query::SelectedClass(selected, ClassField::UnitType), sim_world)
+            == i64::from(known::unit::CITIZEN.raw());
         Some(Self { scale, citizen })
     }
 }
@@ -1926,7 +1920,7 @@ impl RecordQuery for FemaleCitizen {
     type Value = Option<TechnologyId>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         use super::player::PlayerQuery;
-        let class = world.class(crate::ids::ClassId::new(UNIT_TYPE_FEMALE_CITIZEN as u16))?;
+        let class = world.class(known::unit::FEMALE_CITIZEN)?;
         let technology = class.fields.technology?;
         let node = crate::tech::nodes::PlayerTechnology(technology)
             .query_in(world, super::player_units::Roster::OwnerOf(unit))?;
@@ -1939,7 +1933,7 @@ impl RecordQuery for FemaleCitizen {
         mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
     ) -> Self::Value {
         use super::cu_records::Trace;
-        let other = Query::LookupClass(UNIT_TYPE_FEMALE_CITIZEN as i32).recorded(peer, &mut read) as u64;
+        let other = Query::LookupClass(Some(known::unit::FEMALE_CITIZEN)).recorded(peer, &mut read) as u64;
         let other = UnitClassHandle::from_u64(other)?;
         let field = Query::SelectedClass(Some(other), ClassField::Technology);
         let technology = field.recorded(peer, &mut read);
@@ -1956,9 +1950,9 @@ impl RecordQuery for FemaleCitizen {
 }
 
 #[cfg(not(test))]
-fn producer(world: &crate::World, handle: Option<UnitHandle>) -> (Option<PlayerHandle>, i32) {
-    let Some((unit, class)) = super::rec::unit_and_class_in(world, handle) else { return (None, 0) };
-    (unit.rts.player.and_then(|id| world.player_key(id)), class.map_or(0, |c| c.fields.unit_type as i32))
+fn producer(world: &crate::World, handle: Option<UnitHandle>) -> (Option<PlayerHandle>, Option<crate::ids::ClassId>) {
+    let Some((unit, class)) = super::rec::unit_and_class_in(world, handle) else { return (None, None) };
+    (unit.rts.player.and_then(|id| world.player_key(id)), class.map(|c| c.fields.unit_type))
 }
 
 #[cfg(not(test))]
@@ -1996,7 +1990,7 @@ impl ProductionRecords for super::step::UnitStep<'_> {
     }
     fn edit(&mut self, node: TechNodeId, field: Field) -> Option<ProductionNotice> {
         self.change(Change::Field(field));
-        (super::tech_cases::node_class(self.world, Some(node)) <= 0).then(ProductionNotice::new)
+        super::tech_cases::node_class(self.world, Some(node)).is_none().then(ProductionNotice::new)
     }
     fn refund(&mut self, node: TechNodeId) {
         refund_order(self.world, self.handle, Some(node), 1.);
@@ -2299,8 +2293,9 @@ impl Completion {
                 }
                 PartPhase::Completed => {
                     self.phase = PartPhase::Pay;
-                    let kind = Query::Class(ClassField::UnitType).get(step.world, self.part);
-                    if matches!(kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY) {
+                    let kind =
+                        super::cu_records::unit_type_in(Query::Class(ClassField::UnitType).get(step.world, self.part));
+                    if matches!(kind, Some(known::unit::B_GRANARY_IMPROVED | known::unit::B_GRANARY)) {
                         step.world.request_replant(step.id);
                         return PartAction::Publish;
                     }

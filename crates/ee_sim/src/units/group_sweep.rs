@@ -10,7 +10,7 @@
 //! with its field carry-over between cases (each case's record holds the fields its body reads).
 
 use crate::app::capture::Divergence;
-use crate::ids::{ClassId, PlayerHandle, PlayerId, SavedUnitId, TechnologyId};
+use crate::ids::{CalamityId, ClassId, PlayerHandle, PlayerId, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::dry::DryHost;
 use ee_data::known;
@@ -46,12 +46,6 @@ pub const SWEEP_TAG: u32 = 0x4347_5355;
 pub const SWEEP_NO_UNIT: i32 = 0x7e00_0001;
 
 const NONE: i32 = -1;
-const UNIT_TYPE_FARM: u64 = ee_data::known::unit::B_FARM as u64;
-const UNIT_TYPE_GRANARY: u64 = ee_data::known::unit::B_GRANARY as u64;
-const UNIT_TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
-const UNIT_TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
-const UNIT_TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
-const UNIT_TYPE_GRANARY_IMPROVED: u64 = ee_data::known::unit::B_GRANARY_IMPROVED as u64;
 /// Build Unit's technology no tree has a node of
 const NO_TECHNOLOGY: TechnologyId = TechnologyId::new(0x7e00);
 /// Hack A New Unit's class past the table
@@ -104,7 +98,7 @@ pub struct OwnUnit {
 /// The class facts the sweep reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct OwnClass {
-    pub unit_type: u64,
+    pub unit_type: ClassId,
     /// `IsLandBuilding()`
     pub land_building: bool,
     /// `garrison_capacity > 0`
@@ -135,7 +129,7 @@ pub struct PlayerFacts {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WorldFacts {
     /// the first unit of any list with resources left, and its class's type (None: no class)
-    pub resource: Option<(u32, Option<u64>)>,
+    pub resource: Option<(u32, Option<ClassId>)>,
     /// the map's size (tiles per side)
     pub map_size: i64,
 }
@@ -155,7 +149,8 @@ pub fn player_cases(
 ) -> Result<(), Divergence> {
     let own: Vec<u32> = p.own.iter().map(|u| u.id).collect();
     let tile_of = |id: u32| p.own.iter().find(|u| u.id == id).map(|u| u.tile);
-    let path_point = p.own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == UNIT_TYPE_PATH_POINT)).map(|u| u.id);
+    let path_point =
+        p.own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == known::unit::PATHPOINT)).map(|u| u.id);
     let reversed: Vec<u32> = own.iter().rev().copied().collect();
     let from_point: Vec<u32> = match path_point {
         Some(pp) => std::iter::once(pp).chain(own.iter().copied()).collect(),
@@ -323,8 +318,9 @@ pub fn player_cases(
             p.own
                 .iter()
                 .find(|u| {
-                    u.class
-                        .is_some_and(|c| c.unit_type == UNIT_TYPE_GRANARY || c.unit_type == UNIT_TYPE_GRANARY_IMPROVED)
+                    u.class.is_some_and(|c| {
+                        c.unit_type == known::unit::B_GRANARY || c.unit_type == known::unit::B_GRANARY_IMPROVED
+                    })
                 })
                 .map(|u| u.id as i32),
         );
@@ -379,11 +375,11 @@ pub fn player_cases(
             let Some(cl) = u.class else { continue };
             let id = u.id as i32;
             let tests = [
-                cl.unit_type == UNIT_TYPE_AIRPORT,
-                cl.unit_type == UNIT_TYPE_NAVY_YARD,
+                cl.unit_type == known::unit::B_AIRPORT,
+                cl.unit_type == known::unit::B_NAVY_YARD,
                 cl.land_building,
                 cl.garrison,
-                cl.unit_type == UNIT_TYPE_FARM,
+                cl.unit_type == known::unit::B_FARM,
                 cl.land_building && u.damaged,
             ];
             for (slot, hit) in found.iter_mut().zip(tests) {
@@ -471,15 +467,15 @@ pub fn player_cases(
         // the table, at the first point, the centre, the corner and the far edge
         let mut classes = vec![NONE];
         if let Some(cl) = p.own.first().and_then(|u| u.class) {
-            classes.push(cl.unit_type as i32);
+            classes.push(cl.unit_type.raw().into());
         }
         if found[2] != NONE {
             if let Some(cl) = p.own.iter().find(|u| u.id as i32 == found[2]).and_then(|u| u.class) {
-                classes.push(cl.unit_type as i32);
+                classes.push(cl.unit_type.raw().into());
             }
         }
         if let Some((_, Some(t))) = w.resource {
-            classes.push(t as i32);
+            classes.push(t.raw().into());
         }
         classes.push(NO_CLASS);
         let edge = w.map_size as f32 - 0.5;
@@ -666,9 +662,6 @@ fn run_body(
 
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
 
-const UNIT_TYPE_HOUSE: u64 = ee_data::known::unit::B_HOUSE as u64;
-const UNIT_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
-
 fn land_building(c: &ClassView<'_>) -> bool {
     crate::units::cls_dispatch::is_land_building(c.category())
 }
@@ -725,7 +718,7 @@ struct PlayerInput {
     handle: PlayerHandle,
     facts: PlayerFacts,
     tiles: [Option<(i64, i64)>; 3],
-    calamity_indices: Vec<(TechnologyId, u32)>,
+    calamities_by_tech: Vec<(TechnologyId, CalamityId)>,
     teleport: bool,
 }
 
@@ -740,22 +733,22 @@ impl PlayerInput {
         let tiles = [
             own.first(),
             own.last(),
-            own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == UNIT_TYPE_PATH_POINT)),
+            own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == known::unit::PATHPOINT)),
         ]
         .map(|unit| {
             let (x, y) = unit?.tile;
             w.map()?.tile(x, y).map(|_| (x, y))
         });
         let nodes = nodes(world, &p);
-        let find = |unit_type: u64| {
-            nodes.iter().find(|(_, d)| d.is_some_and(|d| d.unit_class as i64 == unit_type as i64)).map(|(id, _)| *id)
+        let find = |unit_type: ClassId| {
+            nodes.iter().find(|(_, d)| d.is_some_and(|d| d.unit_class == Some(unit_type))).map(|(id, _)| *id)
         };
-        let build_techs = [find(UNIT_TYPE_GRANARY), find(UNIT_TYPE_HOUSE), find(UNIT_TYPE_CAPITOL)];
-        let calamity_indices = nodes
+        let build_techs = [find(known::unit::B_GRANARY), find(known::unit::B_HOUSE), find(known::unit::B_CAPITOL)];
+        let calamities_by_tech = nodes
             .iter()
             .filter_map(|(id, d)| {
-                let index = d.as_ref()?.calamity;
-                (index != 0 && *id != known::tech::TELEPORT).then_some((*id, index))
+                let calamity = d.as_ref()?.calamity?;
+                (*id != known::tech::TELEPORT).then_some((*id, calamity))
             })
             .collect();
         let teleport = p
@@ -768,15 +761,14 @@ impl PlayerInput {
             let mut by_kind = [None; 11];
             for (id, d) in &nodes {
                 let Some(d) = d else { continue };
-                let (kind, class) = (d.kind as i64, d.unit_class as i64);
+                let kind = d.kind as i64;
                 if (0..10).contains(&kind) && by_kind[kind as usize].is_none() {
                     by_kind[kind as usize] = Some(*id);
                 }
                 if by_kind[10].is_none()
-                    && class > 0
-                    && world
-                        .unit_classes()
-                        .at(class as usize)
+                    && d.unit_class
+                        .filter(|&class| class != ClassId::default())
+                        .and_then(|class| world.class(class))
                         .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO)
                 {
                     by_kind[10] = Some(*id);
@@ -796,7 +788,7 @@ impl PlayerInput {
             },
             handle: p.key(),
             tiles,
-            calamity_indices,
+            calamities_by_tech,
             teleport,
         })
     }
@@ -804,8 +796,8 @@ impl PlayerInput {
     fn resolve(&mut self, classes: &crate::tech::calamity_record::CalamityClasses) {
         use crate::tech::calamity_class::ClassKey;
         let mut slots = [None; 3];
-        for &(tech, index) in &self.calamity_indices {
-            let Some(class) = classes.class(ClassKey::Index(index)).filter(|c| c.handle.is_some()) else { continue };
+        for &(tech, calamity) in &self.calamities_by_tech {
+            let Some(class) = classes.class(ClassKey::Index(calamity)).filter(|c| c.handle.is_some()) else { continue };
             let slot = if class.kind == Some(crate::game_ids::EECalamityEnum::kCalamitySpecialAttack) {
                 0
             } else if class.cast_by_all {

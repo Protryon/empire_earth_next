@@ -9,7 +9,7 @@ pub(crate) enum SetupAction {
     RandomMap(random_map::Action),
     /// The fixture's act on a control of the lobby's form (its model's): picked, checked or clicked, its event run.
     LobbyAct {
-        control: u32,
+        control: crate::lobby::lobby_form::Control,
         act: crate::lobby::setup_model::LobbyAct,
     },
     CivBuilder(civ_builder::Action),

@@ -93,7 +93,14 @@ fn ru_units_effects(g: &mut System) {
 
 /// The frame's render lists drawn by ee_gfx (the models and rings, or the labels) with the scene's settings, in the
 /// graphics system the caller holds (`g`).
-pub fn render_units_draw(g: &mut System, lists: &FrameLists, frame: &Snapshot, labels: bool) {
+pub fn render_units_draw(
+    g: &mut System,
+    lists: &FrameLists,
+    frame: &Snapshot,
+    window: &ee_render::window::GameWindow,
+    labels: bool,
+) {
+    let (window_width, window_height) = window.client_size().unwrap_or_default();
     let camera = &g.renderer().media().camera.clone();
     let (grid_phase, camera_yaw) = {
         let scene = g.renderer().game_scene();
@@ -110,8 +117,8 @@ pub fn render_units_draw(g: &mut System, lists: &FrameLists, frame: &Snapshot, l
         panel_active: frame.unit_panel,
         grid_phase,
         camera_yaw,
-        window_width: super::gfxops_direct::window_size(false),
-        window_height: super::gfxops_direct::window_size(true),
+        window_width,
+        window_height,
         lists,
         draw_effects: &ru_units_effects,
         models: scene_models,
@@ -124,9 +131,14 @@ pub fn render_units_draw(g: &mut System, lists: &FrameLists, frame: &Snapshot, l
 }
 
 /// EEROUnits::FrameDone: the unit labels (not in cinematics), in the graphics system the caller holds (`g`).
-pub fn render_units_frame_done(g: &mut System, lists: &FrameLists, frame: &Snapshot) {
+pub fn render_units_frame_done(
+    g: &mut System,
+    lists: &FrameLists,
+    frame: &Snapshot,
+    window: &ee_render::window::GameWindow,
+) {
     if !frame.in_cinematic {
-        render_units_draw(g, lists, frame, true);
+        render_units_draw(g, lists, frame, window, true);
     }
     g.flush_world2d();
 }

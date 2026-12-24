@@ -1,18 +1,23 @@
 //! The scenario's introduction: its texts, its map picture and its sound, and what its screen was opened for. The
 //! screens' mailbox owns it, from its first use on.
 
+use crate::menu::form_managers::CampaignManager;
 use crate::menu::scenario_screens::{IntroFlags, IntroPage};
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::spec::TempSpec;
+use ee_sim::scenario::elements::EESMMediaStrings;
+use ee_sim::wide_text::WideText;
 
-/// A scenario's media strings: the aftermath, the hints, the history, the movie, the sound, the instructions and the
-/// map.
-pub(crate) type MediaStrings = [Vec<u8>; 7];
-const HINTS: usize = 1;
-const HISTORY: usize = 2;
-const SOUND: usize = 4;
-const INSTRUCTIONS: usize = 5;
-const MAP: usize = 6;
+/// What the introduction shows and plays of a scenario's media strings.
+#[derive(Default)]
+struct Media {
+    instructions: Vec<u8>,
+    hints: Vec<u8>,
+    history: Vec<u8>,
+    /// The names of the sound and of the map's picture.
+    sound: Vec<u8>,
+    map: Vec<u8>,
+}
 
 /// The introduction's files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +32,7 @@ pub(crate) enum IntroFile {
 #[derive(Default)]
 pub(crate) struct ScenarioIntro {
     pub(crate) flags: IntroFlags,
-    media: MediaStrings,
+    media: Media,
     /// The scenario's file name.
     scenario: Option<Vec<u8>>,
     /// The scenario as last found, for the game that starts with it.
@@ -38,24 +43,30 @@ pub(crate) struct ScenarioIntro {
 
 impl ScenarioIntro {
     /// Each string up to its first 0 byte.
-    pub(crate) fn set_media(&mut self, media: MediaStrings) {
-        self.media = media.map(|text| super::form_managers::CampaignManager::text(&text));
+    pub(crate) fn set_media(&mut self, media: &EESMMediaStrings) {
+        let text = |text: &WideText| CampaignManager::text(text.bytes());
+        self.media = Media {
+            instructions: text(&media.instructions),
+            hints: text(&media.hints),
+            history: text(&media.history),
+            sound: text(&media.sound_file),
+            map: text(&media.map_file),
+        };
     }
 
     /// The sound's and the map's names below the campaign's scenario prefix.
     pub(crate) fn prefix_media(&mut self, prefix: &[u8]) {
-        for which in [SOUND, MAP] {
-            let name = [prefix, &self.media[which]].concat();
-            self.media[which] = super::form_managers::CampaignManager::text(&name);
+        for name in [&mut self.media.sound, &mut self.media.map] {
+            *name = CampaignManager::text(&[prefix, &name[..]].concat());
         }
     }
 
     pub(crate) fn text(&self, page: IntroPage) -> &[u8] {
-        &self.media[match page {
-            IntroPage::Briefing => INSTRUCTIONS,
-            IntroPage::Hints => HINTS,
-            IntroPage::History => HISTORY,
-        }]
+        match page {
+            IntroPage::Briefing => &self.media.instructions,
+            IntroPage::Hints => &self.media.hints,
+            IntroPage::History => &self.media.history,
+        }
     }
 
     fn has_text(&self) -> bool {
@@ -76,14 +87,14 @@ pub(crate) trait IntroFiles {
 pub(crate) fn open(h: &mut impl IntroFiles, which: IntroFile) -> Option<TempSpec> {
     let paths = match which {
         IntroFile::Map => {
-            let name = h.with(|intro| intro.media[MAP].clone());
+            let name = h.with(|intro| intro.media.map.clone());
             [&b".jpg"[..], b".png"].map(|extension| [b"Scenarios\\", &name[..], extension].concat()).to_vec()
         }
         IntroFile::Scenario => {
             let name = h.with(|intro| intro.scenario.take())?;
             vec![[b"Scenarios\\", &name[..]].concat(), name]
         }
-        IntroFile::Sound => vec![h.with(|intro| [b"Sounds\\", &intro.media[SOUND][..], b".mp3"].concat())],
+        IntroFile::Sound => vec![h.with(|intro| [b"Sounds\\", &intro.media.sound[..], b".mp3"].concat())],
     };
     let found = paths.iter().find_map(|path| h.find(path))?;
     if which == IntroFile::Scenario {
@@ -242,8 +253,8 @@ mod tests {
 
     fn disk(present: &[&'static [u8]]) -> Disk {
         let mut disk = Disk { present: present.to_vec(), ..Disk::default() };
-        disk.intro.media[MAP] = b"m".to_vec();
-        disk.intro.media[SOUND] = b"v".to_vec();
+        disk.intro.media.map = b"m".to_vec();
+        disk.intro.media.sound = b"v".to_vec();
         disk
     }
 
@@ -285,9 +296,10 @@ mod tests {
 
     #[test]
     fn files_are_looked_for_only_without_a_text() {
-        for which in [HINTS, HISTORY, INSTRUCTIONS] {
+        for page in 0..3 {
             let mut h = disk(&[]);
-            h.intro.media[which] = b"text".to_vec();
+            let media = &mut h.intro.media;
+            *[&mut media.instructions, &mut media.hints, &mut media.history][page] = b"text".to_vec();
             assert!(has_media(&mut h));
             assert!(h.log.is_empty());
         }
@@ -299,13 +311,15 @@ mod tests {
     #[test]
     fn a_prefix_only_changes_the_sound_and_map_names() {
         let mut intro = ScenarioIntro::default();
-        let mut media: MediaStrings = std::array::from_fn(|_| b"original\0rest".to_vec());
-        media[MAP] = "東京".as_bytes().to_vec();
-        media[SOUND].clear();
-        intro.set_media(media);
+        let mut media = EESMMediaStrings::new();
+        for text in [&mut media.instructions, &mut media.hints, &mut media.history] {
+            text.assign_bytes(b"original\0rest");
+        }
+        media.map_file.assign_str("東京");
+        intro.set_media(&media);
         intro.prefix_media(b"folder/");
-        assert_eq!(intro.media[SOUND], b"folder/");
-        assert_eq!(intro.media[MAP], "folder/東京".as_bytes());
+        assert_eq!(intro.media.sound, b"folder/");
+        assert_eq!(intro.media.map, "folder/東京".as_bytes());
         for page in [IntroPage::Briefing, IntroPage::Hints, IntroPage::History] {
             assert_eq!(intro.text(page), b"original");
         }

@@ -93,6 +93,10 @@ to price that trade confidently.
 
 ## Full games
 
+The [two-seat Orders comparison](CLASSIC_GROUP_ORDERS.md) follows
+the same soldiers and extends all unfinished games on 16 additional
+maps. It also shows how the early and late exchanges differ.
+
 Starting from Prehistoric gives earlier orders time to change
 everything that follows. Use the [four selected games](results/classic_escort_full_games.csv)
 with heavy siege contact for diagnosis. Include both seats across
@@ -232,3 +236,7 @@ In the second, `keepaim` adds Orders to `home`. Only the latter
 allows an earlier difference in Copper timing. Testing the private
 module with unchanged orders in seat one on 1841 and seat two on
 1842 gave identical game logs and all 19,193 checks.
+
+[Follow the individual assaults](CLASSIC_SIEGE_SORTIES.md) for the
+cost of withdrawing an entire group, holding the gun in place and
+intercepting enemies near the battery.

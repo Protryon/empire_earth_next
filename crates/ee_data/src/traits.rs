@@ -2,6 +2,8 @@
 //! have, the tags of the premade ones, and the premade ones that mods add. `ee_mods` fills it, the simulation reads it.
 //! Without mods it is empty. The texture layers are here too, since a trait may have some: only the drawing reads them.
 
+use crate::ids::ClassId;
+
 /// Everything of it, in the order the mods declared it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CivilizationMods {
@@ -65,8 +67,8 @@ pub struct Trait {
 /// A unit that a player has in the place of another, by their unit types.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Replacement {
-    pub old: i32,
-    pub new: i32,
+    pub old: ClassId,
+    pub new: ClassId,
     /// The row of dbbuttons with the new unit's picture at the old one's place; None when one of them has no button.
     pub button: Option<i32>,
     /// The string that names an upgrade into the new unit.
@@ -76,7 +78,7 @@ pub struct Replacement {
 /// A unit drawn as something else.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Look {
-    pub unit: i32,
+    pub unit: ClassId,
     pub model: LookModel,
     /// The epochs it is drawn so in, by their places, in order.
     pub epochs: Vec<i32>,
@@ -87,7 +89,7 @@ pub struct Look {
 /// A unit drawn with another texture on the parts that have its graphic's own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Retexture {
-    pub unit: i32,
+    pub unit: ClassId,
     /// The texture's name as the tables have one (`textures\\name`), without an extension.
     pub texture: String,
     /// The epochs it is drawn so in, by their places, in order.
@@ -97,7 +99,7 @@ pub struct Retexture {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LookModel {
     /// The model of another unit type.
-    Unit(i32),
+    Unit(ClassId),
     /// A row of dbgraphics.
     Graphic(i32),
 }

@@ -122,12 +122,9 @@ impl OptionsHost for FakeOptionsHost {
     }
 
     fn stop_options_blinking(&mut self) {}
-    fn clear_hot_keys(&mut self) {
+    fn set_escape_event(&mut self, event: OptionsEvent) {
         self.model.clear_hot_keys();
-    }
-    fn add_hot_key(&mut self, key: u32, event: OptionsEvent) {
-        use crate::iced_ui::nav::HotKey;
-        self.model.add_hot_key(HotKey { key, modifier: HotKey::NO_MODIFIER, event: event.into() });
+        self.model.add_hot_key(crate::iced_ui::nav::HotKey::Escape, event);
     }
     fn set_button_event(&mut self, button: Button, event: OptionsEvent) {
         self.model.set_trigger(button.control(), crate::iced_ui::nav::Trigger::ButtonUp, event);
@@ -202,7 +199,7 @@ fn texts_read_single_player_host() {
     let sim_world = &mut ee_sim::World::new();
     let (t, model) = FakeOptionsHost { is_server: true, ..Default::default() }.opened(sim_world);
     assert_eq!(
-        model.hot_key(1, crate::iced_ui::nav::HotKey::NO_MODIFIER),
+        model.hot_key(crate::iced_ui::nav::HotKey::Escape),
         Some(OptionsEvent::ReturnToGame.into()),
         "Escape returns to the game"
     );

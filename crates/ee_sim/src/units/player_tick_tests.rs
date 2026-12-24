@@ -288,7 +288,7 @@ fn healing(amount: i32) -> (World, PlayerHandle, [UnitId; 4]) {
     ReplaceSets(&[DbUnitSet { id: 1, unit_types: [1, 0, 0, 0, 0, 0, 0, 0], ..Default::default() }]).apply_in(&mut w);
     for ty in [1u16, 2] {
         let mut class = UnitClass::new();
-        class.fields.unit_type = u32::from(ty);
+        class.fields.unit_type = ClassId::new(ty);
         w.unit_classes_mut().insert(ClassId::new(ty), class);
     }
     let mut stats = UnitClassUpgrade::new(None);

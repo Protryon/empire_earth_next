@@ -109,8 +109,7 @@ impl ag::AgRecords for crate::World {
         let cost = self.calamity_classes.class(calamity).map_or(0, |c| c.cost);
         unit.complex.power >= cost
             && class.is_some_and(|ty| {
-                node.and_then(|id| self.tech().node_data(id))
-                    .is_some_and(|d| d.contains_class(ty.fields.unit_type as i32))
+                node.and_then(|id| self.tech().node_data(id)).is_some_and(|d| d.contains_class(ty.fields.unit_type))
             })
     }
     fn location_fields(&self, goal: Option<GoalId>) -> LocationFields {
@@ -659,7 +658,7 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
     if let Some(c) = class {
         let f = &c.unit_class().fields;
         o.category = c.category();
-        o.unit_type = c.unit_type() as u32;
+        o.unit_type = c.unit_type();
         o.set_roles = f.set_roles;
         o.ai_kind = c.ai_kind();
         o.family = c.family();

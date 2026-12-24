@@ -82,7 +82,7 @@ impl Arrow {
     ) -> Self {
         let model = crate::ui_host::ui15a_direct::arrow_mesh_model(&graphics);
         obj_direct::reference_arrow(&graphics, model);
-        let texture = AnimatedTextureId::from_raw(obj_direct::cu_load_texture(&graphics.media().textures));
+        let texture = obj_direct::arrow_texture(&graphics.media().textures);
         Self { graphics, camera, model, texture }
     }
 

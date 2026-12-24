@@ -46,11 +46,6 @@ pub struct EeAppOptionsLimits {
     pub engine_choices: u32,
 }
 
-/// Campaign, scenario and map name in the options record.
-pub const EE_APP_OPTIONS_CAMPAIGN: u32 = 0;
-pub const EE_APP_OPTIONS_SCENARIO: u32 = 1;
-pub const EE_APP_OPTIONS_MAP_NAME: u32 = 2;
-
 const OK: i32 = 0;
 const CHOICE_CLASSIC: u32 = 0;
 const CHOICE_RANDOM: u32 = 1;
@@ -149,7 +144,7 @@ pub fn set_defaults(o: &mut EeAppOptionsFields, l: &EeAppOptionsLimits, preferre
 pub fn load_player<H: LoadHost + ?Sized>(
     h: &mut H,
     p: &mut EeAppOptionsPlayerFields,
-    slot: u32,
+    slot: usize,
     major: u32,
     minor: u32,
     l: &EeAppOptionsLimits,
@@ -203,7 +198,7 @@ pub fn load_player<H: LoadHost + ?Sized>(
 }
 
 /// `EEGameOptionsPlayer::Save`; the first write error.
-pub fn save_player<H: SaveHost + ?Sized>(h: &mut H, p: &EeAppOptionsPlayerFields, slot: u32) -> i32 {
+pub fn save_player<H: SaveHost + ?Sized>(h: &mut H, p: &EeAppOptionsPlayerFields, slot: usize) -> i32 {
     let mut r = h.write_ulong(p.kind);
     if r == OK {
         r = h.save_text(Text::Slot(slot));
@@ -242,7 +237,7 @@ pub fn load<H: LoadHost + ?Sized>(
         if r != OK {
             break;
         }
-        r = load_player(h, p, i as u32, major, minor, l);
+        r = load_player(h, p, i, major, minor, l);
     }
     if r == OK {
         r = h.read_ulong(&mut o.game_speed);
@@ -292,10 +287,10 @@ pub fn load<H: LoadHost + ?Sized>(
         }
     }
     if r == OK {
-        r = h.load_text(Text::Option(EE_APP_OPTIONS_CAMPAIGN));
+        r = h.load_text(Text::Campaign);
     }
     if r == OK {
-        r = h.load_text(Text::Option(EE_APP_OPTIONS_SCENARIO));
+        r = h.load_text(Text::Scenario);
     }
     if r == OK {
         r = h.read_ulong(&mut o.campaign_checksum);
@@ -304,7 +299,7 @@ pub fn load<H: LoadHost + ?Sized>(
         r = h.read_bool(&mut o.is_scenario_game);
     }
     if r == OK && !(major == 0 && minor < 200) {
-        r = h.load_text(Text::Option(EE_APP_OPTIONS_MAP_NAME));
+        r = h.load_text(Text::MapName);
     }
     // port: Lock Difficulty from 0.287 (an older save's game had none: off)
     o.lock_difficulty = false;
@@ -326,7 +321,7 @@ pub fn save<H: SaveHost + ?Sized>(h: &mut H, o: &EeAppOptionsFields, players: &[
         if r != OK {
             break;
         }
-        r = save_player(h, p, i as u32);
+        r = save_player(h, p, i);
     }
     let steps: [&dyn Fn(&mut H) -> i32; 24] = [
         &|h| h.write_ulong(o.game_speed),
@@ -347,11 +342,11 @@ pub fn save<H: SaveHost + ?Sized>(h: &mut H, o: &EeAppOptionsFields, players: &[
         &|h| h.write_bool(o.record_games),
         &|h| h.write_bool(o.allow_custom_civs),
         &|h| h.write_bool(o.is_multiplayer),
-        &|h| h.save_text(Text::Option(EE_APP_OPTIONS_CAMPAIGN)),
-        &|h| h.save_text(Text::Option(EE_APP_OPTIONS_SCENARIO)),
+        &|h| h.save_text(Text::Campaign),
+        &|h| h.save_text(Text::Scenario),
         &|h| h.write_ulong(o.campaign_checksum),
         &|h| h.write_bool(o.is_scenario_game),
-        &|h| h.save_text(Text::Option(EE_APP_OPTIONS_MAP_NAME)),
+        &|h| h.save_text(Text::MapName),
         // port: from 0.287
         &|h| h.write_bool(o.lock_difficulty),
     ];

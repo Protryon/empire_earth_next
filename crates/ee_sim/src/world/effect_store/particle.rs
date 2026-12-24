@@ -33,13 +33,13 @@ pub struct Particle {
     pub moved: bool,
 }
 
-/// What a particle's set-up reads from its graphic effect: `int_param1` (0: random turn), `GetParam2()`,
-/// `GetParam3()` and (the 3D particle's other spelling of the same values) `param2`, `param3`.
+/// What a particle's set-up reads from its graphic effect. The brightness is drawn at random within the spread on both
+/// sides.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ParticleSetUp {
-    pub int_param1: i32,
-    pub param2: f32,
-    pub param3: f32,
+    pub fixed_turn: bool,
+    pub brightness: f32,
+    pub brightness_spread: f32,
 }
 
 /// What a particle's move reads (the C++ fills it per call).
@@ -52,44 +52,47 @@ pub struct ParticleTick {
     pub wind: Ge3DPoint,
     /// the effect's position (2D: `position`; 3D: the transformation's)
     pub position: Ge3DPoint,
-    /// the graphic effect's `duration`, `param4`, `param8`, `GetParam9()`, `GetParam10()`, `param11`, `flag2`
+    /// the graphic effect's from here on (see [`ParticleMotion`])
     pub duration: u32,
-    pub param4: f32,
-    pub param8: f32,
-    pub param9: f32,
-    pub param10: f32,
-    pub param11: f32,
-    pub flag2: bool,
+    pub rise: f32,
+    pub gravity: f32,
+    pub wind_share: f32,
+    pub restitution: f32,
+    pub drag: f32,
+    pub bounces: bool,
 }
 
-/// What a particle or emitter move reads: the wind and the graphic effect's `GetParam4()`, `GetParam8()`, `GetParam9()`,
-/// `GetParam10()`, `param11`, `flag2`.
+/// What a particle's or an emitter's move reads: the wind and the graphic effect's own numbers, in tiles and seconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ParticleMotion {
     pub wind: Ge3DPoint,
-    pub param4: f32,
-    pub param8: f32,
-    pub param9: f32,
-    pub param10: f32,
-    pub param11: f32,
-    pub flag2: bool,
+    /// how fast it rises whatever its velocity
+    pub rise: f32,
+    pub gravity: f32,
+    /// how much of the wind carries it
+    pub wind_share: f32,
+    /// how much of its speed a bounce gives back
+    pub restitution: f32,
+    pub drag: f32,
+    /// off the ground; it then also ends off the map
+    pub bounces: bool,
 }
 
 impl ParticleMotion {
     pub fn advance(&self, velocity: &mut Ge3DPoint, origin: Ge3DPoint, step: f32) -> Ge3DPoint {
-        let drag = -self.param11;
+        let drag = -self.drag;
         let v = *velocity;
-        let fall = -self.param8 + v.z * drag;
+        let fall = -self.gravity + v.z * drag;
         *velocity = Ge3DPoint { x: v.x * drag * step + v.x, y: v.y * drag * step + v.y, z: fall * step + v.z };
         Ge3DPoint {
-            x: self.param9 * self.wind.x * step + velocity.x * step + origin.x,
-            y: self.param9 * self.wind.y * step + velocity.y * step + origin.y,
-            z: self.param9 * self.wind.z * step + self.param4 * step + velocity.z * step + origin.z,
+            x: self.wind_share * self.wind.x * step + velocity.x * step + origin.x,
+            y: self.wind_share * self.wind.y * step + velocity.y * step + origin.y,
+            z: self.wind_share * self.wind.z * step + self.rise * step + velocity.z * step + origin.z,
         }
     }
 
     pub fn terrain_tile(&self, position: Ge3DPoint) -> Option<[u32; 2]> {
-        self.flag2.then(|| [um::floor_unsigned(position.x), um::floor_unsigned(position.y)])
+        self.bounces.then(|| [um::floor_unsigned(position.x), um::floor_unsigned(position.y)])
     }
 }
 
@@ -167,17 +170,17 @@ impl Contact {
 
 impl Particle {
     pub fn set_up(&mut self, kind: GraphicKind, rng: &EffectRandom, s: &ParticleSetUp) {
-        let turn = || if s.int_param1 == 0 { rng.random() * std::f32::consts::TAU } else { 0.0 };
+        let turn = || if !s.fixed_turn { rng.random() * std::f32::consts::TAU } else { 0.0 };
         self.age = 0.0;
         self.yaw = turn();
         let maximum = if kind == GraphicKind::PARTICLE_3D {
             self.pitch = turn();
             self.roll = turn();
-            s.param3 + s.param2
+            s.brightness_spread + s.brightness
         } else {
-            s.param2 + s.param3
+            s.brightness + s.brightness_spread
         };
-        let minimum = s.param2 - s.param3;
+        let minimum = s.brightness - s.brightness_spread;
         let b = rng.random() * (maximum - minimum) + minimum;
         self.brightness = if b > 0.0 { b.min(1.0) } else { 0.0 };
     }
@@ -202,16 +205,16 @@ impl Particle {
         }
         let motion = ParticleMotion {
             wind: t.wind,
-            param4: t.param4,
-            param8: t.param8,
-            param9: t.param9,
-            param10: t.param10,
-            param11: t.param11,
-            flag2: t.flag2,
+            rise: t.rise,
+            gravity: t.gravity,
+            wind_share: t.wind_share,
+            restitution: t.restitution,
+            drag: t.drag,
+            bounces: t.bounces,
         };
         let position = motion.advance(&mut self.velocity, t.position, elapsed / 1000.0);
         if let Some(tile) = motion.terrain_tile(position) {
-            Update::Terrain(Contact { position, tile, model, duration, restitution: t.param10 })
+            Update::Terrain(Contact { position, tile, model, duration, restitution: t.restitution })
         } else {
             self.queue(position, duration);
             Update::Complete
@@ -238,7 +241,7 @@ mod tests {
     fn contact_and_step_consume_a_bounce_once() {
         let mut p =
             Particle { duration: 1000.0, velocity: Ge3DPoint { x: 0.0, y: 0.0, z: -2.0 }, ..Default::default() };
-        let tick = ParticleTick { duration: 1000, now: 500.0, flag2: true, param10: 0.5, ..Default::default() };
+        let tick = ParticleTick { duration: 1000, now: 500.0, bounces: true, restitution: 0.5, ..Default::default() };
         let Update::Terrain(contact) = p.update(GraphicKind::PARTICLE_3D, &tick) else {
             panic!("expected terrain query")
         };
@@ -256,7 +259,7 @@ mod tests {
     #[test]
     fn sprites_check_space_and_expire_off_map() {
         let mut p = Particle::default();
-        let tick = ParticleTick { duration: 1000, now: 500.0, flag2: true, ..Default::default() };
+        let tick = ParticleTick { duration: 1000, now: 500.0, bounces: true, ..Default::default() };
         let Update::Terrain(contact) = p.update(GraphicKind::PARTICLE_2D, &tick) else {
             panic!("expected terrain query")
         };

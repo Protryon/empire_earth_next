@@ -23,7 +23,7 @@ def classes():
 
 
 _WANTED = re.compile(r" (?:party\.|group flee |army\.raid done |fort\.|combat hit "
-                       r"|cp unit\.death |next next\.death |cp building\.lost |next\.cmd build )")
+                       r"|cp unit\.death |next next\.death |cp building\.lost |next\.cmd (?:build|repair) )")
 
 
 def events(lines, until):
@@ -56,7 +56,7 @@ def audit(lines, seat, group, gun, at, until, costs):
     stream = list(events(lines, until))
     for ms, who, verb, body, d in stream:
         if who == 3-seat:
-            if verb == "next.cmd" and d["result"] == "ok":
+            if verb == "next.cmd" and body.startswith("build ") and d["result"] == "ok":
                 name, ident = classes().get(d["a"], ""), d["b"]
             elif verb == "building.lost":
                 name, ident = d["unit"], d["id"]
@@ -179,12 +179,137 @@ def audit(lines, seat, group, gun, at, until, costs):
                                          "citizen_kills", "boat_kills", "escort_losses")})
 
 
+def regular_roster(lines, seat, group, gun, cutoff, *, max_age_ms=45000):
+    """Read every chunk of the last attack roster before saving, including any intervening deaths."""
+    stamp, size, members = None, None, []
+    removed = set()
+    for line in lines:
+        if f" p{seat} " not in line or (" next.print group" not in line and " cp unit.death " not in line):
+            continue
+        e = play.pressure.EVENT.match(line)
+        if not e or int(e[1]) >= cutoff:
+            continue
+        ms, body = int(e[1]), e[5].partition(" |")[0]
+        d = play.KV(body)
+        if e[4] == "unit.death":
+            if stamp and d.get("id") in members:
+                removed.add(d["id"])
+        elif d.get("id") == str(group):
+            if body.startswith("group id="):
+                stamp, size = ms, int(d["units"]) if d["task"] == "attack" else None
+                members, removed = [], set()
+            elif body.startswith("group.roster ") and ms == stamp:
+                members.extend(d["units"].split(","))
+    known = set(members)
+    if (not size or size != len(members) or len(known) != size or cutoff-stamp > max_age_ms
+            or str(gun) not in known-removed or not all(x.isdecimal() for x in members)):
+        raise ValueError("missing, stale or incomplete pre-save attack roster")
+    return stamp, known-removed
+
+
+def field(lines, seat, group, gun, at, until, costs, roster):
+    """Follow the pre-save members and a named gun separately from all losses on the map."""
+    if until <= at or seat not in (1, 2):
+        raise ValueError("invalid duel combat window")
+    group, gun = str(group), str(gun)
+    stamp, original = roster
+    own, enemy, counts = Counter(), Counter(), Counter()
+    towers, dealt, received = set(), Counter(), Counter()
+    first_hit, last_hit, repairs = {}, {}, []
+    first = last = step = death = killer = None
+    for ms, who, verb, body, d in events(lines, until):
+        # An ID can become identifiable only after a shot, on a kill
+        # or a later sighting. Keep this a lower bound for this window.
+        if who == 3-seat and verb == "building.lost" and d["unit"].startswith("b_guard_tower_"):
+            towers.add(d["id"])
+        elif who == seat and verb in ("unit.death", "next.death"):
+            if d["killer"].startswith(f"{3-seat}:b_guard_tower_") and d.get("last"):
+                towers.add(d["last"])
+        elif who == seat and verb == "next.print" and d.get("target"):
+            if (body.startswith(("fort.withdraw ", "fort.stand ", "fort.reply ", "fort.reform ", "fort.rally "))
+                    or body.startswith("fort.volley ") and d["type"].startswith("b_guard_tower_")):
+                towers.add(d["target"])
+        if ms < at or who not in (seat, 3-seat):
+            continue
+        if verb == "hit":
+            if who == seat and d["source"] in original and int(d["owner"]) == 3-seat:
+                counts["party_damage"] += int(d["hp"])
+            if who == 3-seat and d["victim"] in original and int(d["owner"]) == seat:
+                received[d["source"]] += int(d["hp"])
+            if who == seat and d["source"] == gun and int(d["owner"]) == 3-seat:
+                counts["gun_dealt"] += int(d["hp"])
+                dealt[d["victim"]] += int(d["hp"])
+                first_hit.setdefault(d["victim"], ms)
+                last_hit[d["victim"]] = ms
+                counts["shots"] += 1
+                last = ms
+            if who == 3-seat and d["victim"] == gun and int(d["owner"]) == seat:
+                first = first or ms
+                counts["gun_received"] += int(d["hp"])
+        elif verb == "next.cmd" and who == 3-seat and body.startswith("repair ") and d["result"] == "ok":
+            repairs.append((d["a"], ms))
+        elif verb == "building.lost" and who == 3-seat and d["last_owner"] == str(seat):
+            if d["unit"].startswith("b_guard_tower_"):
+                key = "towers" if int(d["built"]) else "foundations"
+                counts[key] += 1
+                if d.get("last") == gun:
+                    counts["gun_"+key] += 1
+            elif not int(d["built"]):
+                continue
+            elif d["unit"].startswith(("b_wall_", "b_gate_")):
+                counts["barriers"] += 1
+            else:
+                counts["other"] += 1
+        elif verb in ("unit.death", "next.death"):
+            name = "citizen" if d["unit"] in play.pressure.CITIZENS else d["unit"]
+            exchange.charge(own if who == seat else enemy, name, costs)
+            if who == seat and d.get("id") in original and name != "pathpoint":
+                counts["party_losses"] += 1
+                counts["party_cost"] += costs[name]
+                counts["party_guns"] += name.startswith("gun_siege")
+                counts["party_tower"] += d["killer"].startswith(f"{3-seat}:b_guard_tower_")
+            if who == seat and name.startswith("gun_siege"):
+                counts["guns_lost"] += 1
+                if d["id"] == gun:
+                    death, killer = ms, d["killer"]
+            if who == seat and name != "pathpoint" and d["killer"].startswith(f"{3-seat}:b_guard_tower_"):
+                counts["tower_losses"] += 1
+        elif who == seat and verb == "next.print" and d.get("group") == group:
+            if body.startswith("fort.draw "):
+                counts["moves"] += 1
+                if d["gun"] == gun:
+                    step = step or ms
+            elif body.startswith("fort.withdraw "):
+                counts["withdrawn"] += int(d["n"])
+            elif body.startswith(("fort.reform ", "fort.rally ")):
+                counts["reforms"] += 1
+            elif body.startswith(("fort.reply ", "fort.stand ")):
+                counts["responses"] += 1
+            elif body.startswith("fort.passage "):
+                counts["passages"] += 1
+    return dict(seat=seat, group=group, at=at, until=until, roster_ms=stamp, tracked=len(original),
+                gun=gun, first_incoming=first, last_hit=last,
+                moved_ms=step, lost_ms=death, killer=killer, army_lost=own["military"],
+                enemy_lost=enemy["military"], worker_cost=own["worker"], enemy_worker_cost=enemy["worker"],
+                gun_to_tower=sum(dealt[t] for t in towers), tower_to_party=sum(received[t] for t in towers),
+                # Accepted orders between hits establish a response, not the amount healed.
+                repair_orders=sum(t in towers and t in dealt and first_hit[t] <= ms <= last_hit[t]
+                                  for t, ms in repairs),
+                foundations=counts["foundations"], gun_foundations=counts["gun_foundations"],
+                gun_towers=counts["gun_towers"],
+                towers_firing=sum(received[t] > 0 for t in towers),
+                reforms=counts["reforms"], responses=counts["responses"],
+                **{k: counts[k] for k in ("gun_dealt", "gun_received", "shots", "guns_lost", "tower_losses",
+                                          "towers", "barriers", "other", "moves", "withdrawn", "passages",
+                                          "party_damage", "party_losses", "party_cost", "party_guns", "party_tower")})
+
+
 def verify_scripts(info, detail, seat, scripts, groups=None):
     """Only declared changes on the selected seat may differ from the original."""
     expected = info["scripts"].copy()
     engine = duel.ENGINES[seat-1]
     group = f"{engine}/trial_groups.lua"
-    if group not in expected or not (groups or detail.get("siege_code")):
+    if (groups and group not in expected) or not (groups or detail.get("siege_code")):
         raise ValueError("missing private groups module or change declaration")
     if groups:
         expected[group] = duel.copper.digest(groups)
@@ -195,7 +320,7 @@ def verify_scripts(info, detail, seat, scripts, groups=None):
         if key in detail:
             expected[name] = detail[key]
     if (expected != duel.pair.fingerprint(scripts)
-            or expected[group] != detail["group_code"]
+            or expected.get(group) != detail["group_code"]
             or info["manifest"] != duel.copper.digest(scripts/"ais.json")):
         raise ValueError("unexpected change to combat scripts or manifest")
 
@@ -218,7 +343,8 @@ def verified_prefix(shorter, longer):
     return ticks
 
 
-def compare(base, requested, seat, group, gun, at, seconds, branches, *, earlier=None, original=None, groups=None):
+def compare(base, requested, seat, group, gun, at, seconds, branches, *, earlier=None, original=None,
+            groups=None, regular=False):
     """Check the replay before measuring either side of the first contact."""
     checkpoint = base / f"checkpoint-{requested}.sav"
     resume = base / f"resume-{requested}"
@@ -244,9 +370,15 @@ def compare(base, requested, seat, group, gun, at, seconds, branches, *, earlier
         raise ValueError("unexpected group script label")
     costs = exchange.prices()
     lines = list(fort.audit.LOG.path_lines(base/"game.log"))
+    roster = regular_roster(lines, seat, group, gun, requested) if regular else None
+
+    def measure(log):
+        args = (log, seat, group, gun, at, end, costs)
+        return field(*args, roster) if regular else audit(*args)
+
     prefix = [line for line in lines if int(line.split()[1]) <= info["at_ms"]]
     rows = [dict(**record, arm="base", equal=info["ticks"], active=0, siege_code=None, raid_code=None, prefix=None,
-                 **audit(lines, seat, group, gun, at, end, costs))]
+                 **measure(lines))]
     for label, path in branches.items():
         detail = json.loads((path/"branch.json").read_text())
         if (detail["seat"] != seat or detail["seed"] != seed or detail["save"] != info["save"]
@@ -267,7 +399,7 @@ def compare(base, requested, seat, group, gun, at, seconds, branches, *, earlier
         rows.append(dict(**record, arm=label, equal=result if same else result["equal_ticks"],
                          active=int(not same), siege_code=detail.get("siege_code"), raid_code=detail.get("raid_code"),
                          prefix=verified_prefix(earlier[label], path) if earlier else None,
-                         **audit(sample, seat, group, gun, at, end, costs)))
+                         **measure(sample)))
     if groups:
         for row in rows:
             code = groups.get(row["arm"])
@@ -287,6 +419,7 @@ if __name__ == "__main__":
     parser.add_argument("--groups", nargs=2, action="append", metavar=("NAME", "SCRIPT"), default=[],
                         help="verify the declared groups.lua for a branch that changes group orders")
     parser.add_argument("--original", type=Path, help="uninterrupted game before requesting the checkpoint")
+    parser.add_argument("--regular", action="store_true", help="follow a named gun and its pre-save attack roster")
     args = parser.parse_args()
     trials = {label: Path(path) for label, path in args.branch}
     previous = {label: Path(path) for label, path in args.earlier}
@@ -296,4 +429,4 @@ if __name__ == "__main__":
         parser.error("use distinct branch labels other than base")
     fort.panel.write(args.output, compare(args.source, args.checkpoint, args.seat, args.group, args.gun,
                                          args.at_ms, args.seconds, trials, earlier=previous, original=args.original,
-                                         groups=modules))
+                                         groups=modules, regular=args.regular))

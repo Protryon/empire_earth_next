@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::ClassId;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -933,7 +934,7 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
     let mut world = crate::World::new();
     let key = crate::ids::ClassId::new(3);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = 2;
+    class.fields.unit_type = ClassId::new(2);
     world.unit_classes_mut().insert(key, class);
     let mut insert = |slot: u8, upgrade: usize| {
         let mut owner = Box::new(crate::world::Player::new());
@@ -1127,7 +1128,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut world = crate::World::new();
     let key = crate::ids::ClassId::new(3);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = 2;
+    class.fields.unit_type = ClassId::new(2);
     class.fields.tile_size = 3;
     class.fields.domains = Domains::SEA;
     class.fields.water_kind = 2;

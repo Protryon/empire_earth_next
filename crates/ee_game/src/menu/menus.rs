@@ -4,6 +4,8 @@
 //! host call because opening a screen may synchronously open another.
 
 use crate::iced_ui::ScreenId;
+#[cfg(test)]
+use crate::ui_host::screen_numbers::{EE_SCREENS_TEXT_CAMPAIGN, EE_SCREENS_TEXT_PLAYER, EE_SCREENS_TEXT_VERSION};
 use ee_base::string_ids;
 use std::cell::RefCell;
 
@@ -176,68 +178,6 @@ pub enum CampaignField {
     Description,
     FirstScenario,
 }
-
-// Original navigation operations used by the recording tests.
-
-#[cfg(test)]
-pub const EE_SCREENS_GAME_EXTERNAL_LOBBY: u32 = 2; // EEStartExternalLobby()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_SINGLE: u32 = 4; // gGameState.game_options.is_multiplayer = false
-#[cfg(test)]
-pub const EE_SCREENS_GAME_MULTI: u32 = 5; // ... = true
-#[cfg(test)]
-pub const EE_SCREENS_GAME_DELETE_EDITOR: u32 = 6; // the manager's DeleteScenarioEditor()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_DELETE_WON: u32 = 7; // delete gWonNet (when there is one), gWonNet = NULL
-#[cfg(test)]
-pub const EE_SCREENS_GAME_CREATE_EDITOR: u32 = 8; // the manager's CreateScenarioEditor()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_START_EDITOR: u32 = 9; // the manager's StartScenarioEditor()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_CIV_BUILDER: u32 = 10; // a fresh custom civilization into OpenCivilizationBuilder
-#[cfg(test)]
-pub const EE_SCREENS_GAME_FORGET_MAIN_FORM: u32 = 11; // gSavedMainGameForm = NULL
-#[cfg(test)]
-pub const EE_SCREENS_GAME_LOBBY_BEGIN: u32 = 12; // gGameOptions = the last game's
-#[cfg(test)]
-pub const EE_SCREENS_GAME_SHOW_SINGLE_PLAYER: u32 = 14; // EEShowSinglePlayerScreen()
-#[cfg(test)]
-pub const EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN: u32 = 15; // (open) the campaign form manager's mAllScenariosOpen
-
-/// The game's texts (MenuHost::text).
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_VERSION: u32 = 1; // gGameVersion
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_PLAYER: u32 = 2; // gPlayerName (put: sets it)
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_CAMPAIGN: u32 = 8; // (0..3) gCampaignAOCRoman, ..Pacific, ..Asian, gCampaignEELearning
-
-// ---- the traces' toolkit calls (the game's are above) and texts, by number
-
-#[cfg(test)]
-pub const EE_SCREENS_OP_PUSH: u32 = 0x101; // (form)
-#[cfg(test)]
-pub const EE_SCREENS_OP_POP: u32 = 0x102;
-#[cfg(test)]
-pub const EE_SCREENS_OP_SWITCH: u32 = 0x103; // (form)
-#[cfg(test)]
-pub const EE_SCREENS_OP_OPEN_EVENT: u32 = 0x104; // (form, event)
-#[cfg(test)]
-pub const EE_SCREENS_OP_SHOW: u32 = 0x105; // (control, mode)
-#[cfg(test)]
-pub const EE_SCREENS_OP_CLOSE_EVENT: u32 = 0x107; // (form, event)
-#[cfg(test)]
-pub const EE_SCREENS_OP_TRIGGER: u32 = 0x108; // (form, control, trigger, event): SetTriggerEvent
-#[cfg(test)]
-pub const EE_SCREENS_OP_OPEN_FORM: u32 = 0x109; // (form): gUserInterface->OpenForm
-#[cfg(test)]
-pub const EE_SCREENS_OP_ENTITY_INDEX: u32 = 0x10a; // -> the event's entity's control index
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_STRING: u32 = 4; // (id) a resource string
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_LABEL: u32 = 5; // put (control): a text label's text
-#[cfg(test)]
-pub const EE_SCREENS_TEXT_MESSAGE: u32 = 6; // put (the last flag): the message box
 
 /// The control of the single player menu's name box.
 pub(super) const SP_NAME_BOX: u32 = 8;

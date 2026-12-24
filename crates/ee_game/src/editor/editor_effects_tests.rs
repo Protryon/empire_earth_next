@@ -1,5 +1,6 @@
 //! Unit tests of the effect types (`editor_effects*.rs`) over a recording host: no game, data or window.
 
+use ee_sim::ids::ClassId;
 use ee_sim::scenario::kinds::{ComputerAction, EffectKind, GameAction, PlayerAction};
 
 use ee_sim::scenario::fields::EeScenarioEffectFields;
@@ -420,7 +421,10 @@ fn favorite_unit_choices_keep_class_order_and_prefer_air_for_mixed_domains() {
     use ee_sim::units::uc_rest::ScenarioUnitType;
     let mut m = Mock {
         unit_types: [(17, 5), (13, 2), (8, 4), (9, 0x81)]
-            .map(|(unit_type, domains)| ScenarioUnitType { unit_type, domains: Domains::from_bits(domains) })
+            .map(|(unit_type, domains)| ScenarioUnitType {
+                unit_type: ClassId::new(unit_type),
+                domains: Domains::from_bits(domains),
+            })
             .to_vec(),
         ..Default::default()
     };

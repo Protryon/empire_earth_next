@@ -71,8 +71,6 @@ pub mod effect_weather;
 pub mod effect_world;
 pub mod effects;
 pub mod farm;
-pub mod ffi_mesh;
-pub mod ffi_scene;
 #[cfg(test)]
 pub(crate) mod geffect_table;
 pub mod goal_markers;

@@ -20,19 +20,19 @@
 //! original's rule applied to the objects: of the box's ids, the local player's own units that are their own complex
 //! unit, built, not a path point and valid, in mode 1 with the group before the box (those still valid).
 
+use crate::iced_ui::ScreenId;
+use ee_data::known;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use ee_base::math::types::{Ge2DPoint, GeRectangle};
-use ee_sim::ids::UnitHandle;
+use ee_base::math::types::Ge2DPoint;
+use ee_sim::ids::PlayerHandle;
 use ee_sim::world::UnitView;
 
-use super::host::{self, Call, EeFixtureOp as Op};
+use super::game::{self, Held, Message};
+use super::host;
 use super::text;
-
-/// `kUnitTypePathPoint` (ee/EEUnitClassIDs.h)
-pub const EE_FIXTURE_TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
 
 #[derive(Clone, Debug, Default)]
 struct BoxState {
@@ -73,7 +73,7 @@ pub static LASSO_ON: AtomicBool = AtomicBool::new(false);
 
 /// The box selection message's ids (EEMSelectUnits' ctor, the UI thread, before the lasso posts its action); in
 /// mode 2 the dead unit's selection and deletion are posted here, after the pick.
-pub fn lasso(fixture_owner: &crate::sim_world::WorldCell, ids: &[i64], sim_world: &mut ee_sim::World) {
+pub fn lasso(ids: &[i64]) {
     let dead = {
         let mut s = shared();
         if !s.boxed.armed {
@@ -90,37 +90,20 @@ pub fn lasso(fixture_owner: &crate::sim_world::WorldCell, ids: &[i64], sim_world
     };
     if dead >= 0 {
         // (the lock is released: these messages' ctors reach this hook too, disarmed now)
-        Call::new(Op::Post).i(&[0]).ids(&[dead]).go(fixture_owner, sim_world);
-        Call::new(Op::Post).i(&[1]).go(fixture_owner, sim_world); // EEMKillUnit(0): the first selected unit
+        game::send(Message::Select(&[dead]));
+        game::send(Message::Kill);
     }
 }
 
 /// Runs `f` on the unit `id` of `player`'s list when it is its own complex unit.
 fn with_own_complex<R>(
-    fixture_owner: &crate::sim_world::WorldCell,
-    player: u64,
+    player: PlayerHandle,
     id: i64,
     f: impl FnOnce(&UnitView) -> R,
-    sim_world: &mut ee_sim::World,
+    sim_world: &ee_sim::World,
 ) -> Option<R> {
-    let handle = Call::new(Op::PlayerUnit).h(player).i(&[id]).go(fixture_owner, sim_world) as u64;
-    let u = UnitView::from_world_handle(sim_world, UnitHandle::from_u64(handle))?;
+    let u = UnitView::from_world_handle(sim_world, game::player_unit(player, id, sim_world))?;
     (u.complex_key() == Some(u.key())).then(|| f(&u))
-}
-
-/// The handles of the local player's active group (None: no player or group).
-pub fn active_group(
-    fixture_owner: &crate::sim_world::WorldCell,
-    sim_world: &mut ee_sim::World,
-) -> Option<Vec<UnitHandle>> {
-    let a = Call::new(Op::ActiveGroup).run(fixture_owner, sim_world);
-    (a.result != 0).then(|| a.sink.ids.iter().filter_map(|&h| UnitHandle::from_u64(h as u64)).collect())
-}
-
-/// The view's rectangle (left, top, right, bottom).
-pub fn view_rect(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> GeRectangle {
-    let a = Call::new(Op::ViewRect).run(fixture_owner, sim_world);
-    GeRectangle { left: a.f(0), top: a.f(1), right: a.f(2), bottom: a.f(3) }
 }
 
 /// The selection lines (under the world's read lock) -> the text for the ui-state file.
@@ -130,8 +113,8 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
         return String::new();
     }
     let text = (|| {
-        let player = ee_sim::world::WorldView::from_world(sim_world)?.current_player()?.key().raw_u64();
-        let handles = active_group(fixture_owner, sim_world)?;
+        let player = ee_sim::world::WorldView::from_world(sim_world)?.current_player()?.key();
+        let handles = game::active_group(sim_world)?;
         let mut group = Vec::new();
         let mut kinds = String::new();
         let (mut candidate, mut fallback) = (-1i64, -1i64); // a living unit it may delete; else any living one
@@ -139,14 +122,14 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
             // what each selected unit is: its class's unit type, a building or not, its training queue's length
             let Some(u) = UnitView::from_world_handle(sim_world, h) else { continue };
             let class = u.class();
-            let unit_type = class.as_ref().map_or(0, |c| c.unit_type());
+            let unit_type = class.as_ref().map_or(0, |c| c.unit_type().raw());
             let building = class.as_ref().is_some_and(|c| c.land_building());
             let queue = if u.is_complex() { u.build_queue_len() } else { 0 };
             let id = i64::from(u.id());
             kinds.push_str(&format!("selinfo {id} type {unit_type} building {} queue {queue}\n", i32::from(building)));
             let living = u.valid() && u.hit_points() > 0;
             group.push(id);
-            if candidate < 0 && living && Call::new(Op::CanDelete).h(h.raw_u64()).go(fixture_owner, sim_world) != 0 {
+            if candidate < 0 && living && game::can_delete(h, sim_world) {
                 candidate = id;
             }
             if fallback < 0 && living {
@@ -168,7 +151,7 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
             let mut expected = Vec::new();
             if boxed.mode == 1 {
                 for &id in &boxed.before {
-                    if with_own_complex(fixture_owner, player, id, |u| u.valid(), sim_world).unwrap_or(false) {
+                    if with_own_complex(player, id, |u| u.valid(), sim_world).unwrap_or(false) {
                         expected.push(id);
                     }
                 }
@@ -176,12 +159,11 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
             if boxed.phase == 3 {
                 for &id in &boxed.lasso {
                     let keep = with_own_complex(
-                        fixture_owner,
                         player,
                         id,
                         |u| {
                             u.is_built()
-                                && u.class().map_or(0, |c| c.unit_type()) != EE_FIXTURE_TYPE_PATH_POINT
+                                && u.class().is_none_or(|c| c.unit_type() != known::unit::PATHPOINT)
                                 && u.valid()
                         },
                         sim_world,
@@ -199,8 +181,8 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
             let matched = boxed.phase == 3 && sorted_group == sorted_expected;
             let mut dead_state = "none";
             if boxed.dead >= 0 {
-                let h = Call::new(Op::PlayerUnit).h(player).i(&[boxed.dead]).go(fixture_owner, sim_world) as u64;
-                dead_state = UnitView::from_world_handle(sim_world, UnitHandle::from_u64(h))
+                let dead = game::player_unit(player, boxed.dead, sim_world);
+                dead_state = UnitView::from_world_handle(sim_world, dead)
                     .map(|u| {
                         if !u.valid() {
                             "invalid"
@@ -230,26 +212,26 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
         Some(out)
     })();
     let Some(mut out) = text else { return String::new() };
-    let v = view_rect(fixture_owner, sim_world);
+    let v = game::view_rect(fixture_owner);
     out.push_str(&format!("view {} {} {} {}\n", v.left as i64, v.top as i64, v.right as i64, v.bottom as i64));
     out
 }
 
-pub(super) fn supports(screen: u32) -> bool {
-    matches!(screen, crate::iced_ui::FORM_MAIN_GAME | crate::iced_ui::FORM_SCENARIO_EDITOR)
+pub(super) fn supports(screen: ScreenId) -> bool {
+    matches!(screen, ScreenId::Hud | ScreenId::ScenarioEditor)
 }
 
 /// The box of the screen, as its thread last showed it.
-fn selection(screen: u32) -> Option<crate::editor::editor_object::selection::Selection> {
+fn selection(screen: ScreenId) -> Option<crate::editor::editor_object::selection::Selection> {
     match screen {
-        crate::iced_ui::FORM_MAIN_GAME => Some(crate::iced_ui::hud_model::world_selection()),
+        ScreenId::Hud => Some(crate::iced_ui::hud_model::world_selection()),
         #[cfg(not(test))]
-        crate::iced_ui::FORM_SCENARIO_EDITOR => crate::iced_ui::editor_view().map(|view| view.selection),
+        ScreenId::ScenarioEditor => crate::iced_ui::editor_view().map(|view| view.selection),
         _ => None,
     }
 }
 
-fn drag_state(screen: u32) -> (bool, bool, Ge2DPoint) {
+fn drag_state(screen: ScreenId) -> (bool, bool, Ge2DPoint) {
     let state = selection(screen).unwrap_or_default();
     (state.active(), state.outline().is_some(), state.end)
 }
@@ -273,10 +255,6 @@ fn wait(seq: u64, stage: &str, mut reached: impl FnMut() -> bool, waits: &mut St
     ok
 }
 
-fn modifiers(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> i64 {
-    Call::new(Op::Modifiers).go(fixture_owner, sim_world)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn drag(
     seq: u64,
@@ -286,19 +264,19 @@ fn drag(
     x1: f32,
     y1: f32,
     dead: i64,
-    screen: u32,
+    screen: ScreenId,
     worker: &crate::sim_world::WorldCell,
 ) {
     const LEFT_SHIFT: i64 = 0x2a; // DIK_LSHIFT
     let mut waits = String::new();
     let mut reached = if mode == 1 {
         host::input(host::EE_FIXTURE_KEY_DOWN, LEFT_SHIFT);
-        wait(seq, "shift-held", || worker.command(|sim_world| modifiers(worker, sim_world)) == 1, &mut waits)
+        wait(seq, "shift-held", || Held::now() == Held::Shift, &mut waits)
     } else {
-        wait(seq, "no-modifier", || worker.command(|sim_world| modifiers(worker, sim_world)) == 0, &mut waits)
+        wait(seq, "no-modifier", || Held::now() == Held::Nothing, &mut waits)
     };
     if reached {
-        worker.command(|sim_world| host::mouse_set(worker, x0, y0, sim_world));
+        worker.command(|_| game::mouse_set(worker, x0, y0));
         host::ui_update();
         host::input(host::EE_FIXTURE_MOUSE_DOWN, 1);
         reached = wait(seq, "press", || drag_state(screen).0, &mut waits);
@@ -306,15 +284,12 @@ fn drag(
     if reached {
         for k in 1..=12 {
             // as a player drags (the UI may see any number of these points)
-            worker.command(|sim_world| {
-                host::mouse_set(worker, x0 + (x1 - x0) * k as f32 / 12.0, y0 + (y1 - y0) * k as f32 / 12.0, sim_world)
+            worker.command(|_| {
+                game::mouse_set(worker, x0 + (x1 - x0) * k as f32 / 12.0, y0 + (y1 - y0) * k as f32 / 12.0)
             });
             host::sleep_ms(50);
         }
-        let end = ee_render::view::select::drag_end(
-            Ge2DPoint { x: x1, y: y1 },
-            &worker.command(|sim_world| view_rect(worker, sim_world)),
-        );
+        let end = ee_render::view::select::drag_end(Ge2DPoint { x: x1, y: y1 }, &game::view_rect(worker));
         reached = wait(
             seq,
             "drag-end",
@@ -342,8 +317,7 @@ fn drag(
     }
     if mode == 1 {
         host::input(host::EE_FIXTURE_KEY_UP, LEFT_SHIFT);
-        let released =
-            wait(seq, "shift-released", || worker.command(|sim_world| modifiers(worker, sim_world)) == 0, &mut waits);
+        let released = wait(seq, "shift-released", || Held::now() == Held::Nothing, &mut waits);
         reached = reached && released;
     }
     shared().boxed.armed = false;
@@ -359,7 +333,7 @@ fn drag(
 pub fn start(
     seq: u64,
     line: &[u8],
-    screen: u32,
+    screen: ScreenId,
     worker: &'static crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> &'static str {
@@ -394,12 +368,11 @@ pub fn start(
     "box-started"
 }
 
-fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: u32, worker: &crate::sim_world::WorldCell) {
+fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: ScreenId, worker: &crate::sim_world::WorldCell) {
     let mut waits = String::new();
-    let mut reached =
-        wait(seq, "no-modifier", || worker.command(|sim_world| modifiers(worker, sim_world)) == 0, &mut waits);
+    let mut reached = wait(seq, "no-modifier", || Held::now() == Held::Nothing, &mut waits);
     if reached {
-        worker.command(|sim_world| host::mouse_set(worker, x0, y0, sim_world));
+        worker.command(|_| game::mouse_set(worker, x0, y0));
         host::ui_update();
         host::input(host::EE_FIXTURE_MOUSE_DOWN, 1);
         reached = wait(seq, "press", || drag_state(screen).0, &mut waits);
@@ -407,15 +380,12 @@ fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: u32, worker: 
     let mut end = Ge2DPoint { x: x1, y: y1 };
     if reached {
         for k in 1..=12 {
-            worker.command(|sim_world| {
-                host::mouse_set(worker, x0 + (x1 - x0) * k as f32 / 12.0, y0 + (y1 - y0) * k as f32 / 12.0, sim_world)
+            worker.command(|_| {
+                game::mouse_set(worker, x0 + (x1 - x0) * k as f32 / 12.0, y0 + (y1 - y0) * k as f32 / 12.0)
             });
             host::sleep_ms(30);
         }
-        end = ee_render::view::select::drag_end(
-            Ge2DPoint { x: x1, y: y1 },
-            &worker.command(|sim_world| view_rect(worker, sim_world)),
-        );
+        end = ee_render::view::select::drag_end(Ge2DPoint { x: x1, y: y1 }, &game::view_rect(worker));
         reached = wait(
             seq,
             "drag-end",
@@ -433,7 +403,7 @@ fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: u32, worker: 
     if reached {
         let hold_start = Instant::now();
         while !DRAG_HOLD_RELEASE.load(Ordering::SeqCst) && hold_start.elapsed() < Duration::from_secs(60) {
-            worker.command(|sim_world| Call::new(Op::MouseFix).f(&[end.x, end.y]).go(worker, sim_world));
+            worker.command(|_| game::mouse_fix(worker, (end.x, end.y)));
             host::sleep_ms(10);
         }
     }
@@ -456,7 +426,7 @@ fn drag_hold(seq: u64, x0: f32, y0: f32, x1: f32, y1: f32, screen: u32, worker: 
 pub fn start_hold(
     seq: u64,
     line: &[u8],
-    screen: u32,
+    screen: ScreenId,
     worker: &'static crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> &'static str {

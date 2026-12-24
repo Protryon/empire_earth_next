@@ -10,6 +10,8 @@ use crate::units::uc_create::FarmPlot;
 #[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
 use crate::World;
+#[cfg(test)]
+use ee_data::known;
 
 /// One accepted queue entry. The driver consumes it at its original input
 /// position, after fast-selection checks. Equal farm IDs in separate accepted
@@ -21,7 +23,7 @@ pub struct AcceptedReplant {
 }
 
 impl AcceptedReplant {
-    /// The two fields of an accepted kMessageReplantFarms. The high bits
+    /// The two fields of an accepted ReplantFarms. The high bits
     /// of a saved unit ID are significant. Only all ones means selection.
     pub fn new(slot: u8, target: u32) -> Self {
         Self { slot, target }
@@ -166,7 +168,7 @@ mod tests {
         let class = ClassId::new(1);
         if world.class(class).is_none() {
             let mut building = UnitClass::new();
-            building.fields.unit_type = super::super::UNIT_TYPE_GRANARY;
+            building.fields.unit_type = known::unit::B_GRANARY;
             world.unit_classes_mut().insert(class, building);
         }
         let mut unit = Box::new(Unit::new(true));

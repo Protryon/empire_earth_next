@@ -2,8 +2,6 @@
 //! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
 use crate::combat::EeCombatElevationIn;
-#[cfg(not(test))]
-use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
@@ -17,7 +15,7 @@ use ee_base::math::um::lrintf;
 /// A selectable unit class in the localized order used by the scenario editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScenarioUnitType {
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub domains: Domains,
 }
 
@@ -46,14 +44,14 @@ impl ScenarioUnitCatalog {
                 category: f.category,
                 selectable: f
                     .is_scenario_selectable
-                    .then_some(ScenarioUnitType { unit_type: f.unit_type as i32, domains: f.domains }),
+                    .then_some(ScenarioUnitType { unit_type: f.unit_type, domains: f.domains }),
             });
         }
         ScenarioUnitCatalog { slots, registered: table.sorted_types().to_vec() }
     }
 
-    pub fn class_name(&self, slot: i32) -> Option<i32> {
-        self.slots.get(usize::try_from(slot).ok()?)?.map(|c| c.name)
+    pub fn class_name(&self, class: ClassId) -> Option<i32> {
+        self.slots.get(class.index())?.map(|c| c.name)
     }
 
     pub fn favorites(&self) -> Vec<ScenarioUnitType> {
@@ -63,7 +61,7 @@ impl ScenarioUnitCatalog {
     /// Class zero means "any class" even when the table has no slot zero.
     pub fn objects(&self) -> Vec<(ClassId, Option<i32>)> {
         use EEUnitCategory::{kUnitCategoryMissile, kUnitCategoryProjectile};
-        let mut entries = vec![(ClassId::new(0), self.class_name(0))];
+        let mut entries = vec![(ClassId::new(0), self.class_name(ClassId::new(0)))];
         for (index, slot) in self.slots.iter().enumerate().skip(1) {
             let Some(class) = slot else { continue };
             if class.selectable.is_some() && !matches!(class.category, kUnitCategoryProjectile | kUnitCategoryMissile) {
@@ -148,7 +146,7 @@ impl VolcanoSite {
         use crate::tech::calamity_class::ClassKey;
         let target = crate::units::unit_queries::UnitQueries { unit, class: None }.resolve(world);
         let view = target.view()?;
-        let class = world.calamity_classes.class(ClassKey::Index(Calamity::kCalamityVolcano as u32))?;
+        let class = world.calamity_classes.class(ClassKey::Index(ee_data::known::calamity::VOLCANO))?;
         Some(Self { radii: class.radii, center: super::unit_geom::position(&view) })
     }
 
@@ -737,7 +735,7 @@ use super::selection::{UpgradeCursor, UpgradeValues};
 
 fn upgrade_values(upgrade: &crate::world::UnitClassUpgrade, base: Option<&crate::world::UnitClass>) -> UpgradeValues {
     let f = &upgrade.fields;
-    let unit_type = base.map_or(0, |c| c.fields.unit_type as i32 as i64);
+    let unit_type = base.map(|c| c.fields.unit_type).unwrap_or_default();
     UpgradeValues { flight: f.flight_time, hit_points: f.max_hit_points, kind: f.area_effect_templates[0], unit_type }
 }
 

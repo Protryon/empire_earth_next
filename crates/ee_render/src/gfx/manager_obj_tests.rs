@@ -91,3 +91,17 @@ fn capture_preserves_header_endianness_and_appends_save_bytes() {
     assert_eq!(capture_payload(&[EFMU, EFST, 0x7856_3412], &[0, 0xff]), b"EFMUEFST\x12\x34\x56\x78\0\xff");
     assert_eq!(capture_payload(&[EFST], &[]), b"EFST");
 }
+
+#[test]
+fn the_manager_s_capture_folds_the_index_the_list_and_the_queue() {
+    let mut s = EffectStore::new();
+    let a = s.add(0x100, true, 0);
+    let b = s.add(0x200, true, 0);
+    s.queue_destroy(a);
+    let words = capture_words(&s, &|e| (e / 0x100, if e == 0x100 { a } else { b }));
+    assert_eq!(words[0], s.last_handle());
+    assert_eq!(words[1..4], [2, 2, 1]);
+    let empty = capture_words(&EffectStore::<u32>::new(), &|_| (0, 0));
+    assert_eq!(empty[4..], [0x84222325, 0xcbf29ce4]);
+    assert_ne!(words[4..], empty[4..]);
+}

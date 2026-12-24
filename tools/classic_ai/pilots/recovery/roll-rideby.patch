@@ -1,0 +1,13 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -984,7 +984,9 @@
+         local tower = conversion_cover(g.x, g.y)
+         if tower then
+             local x, y = M.raid_place(view, mem, g.target, g.x, g.y, g.same_land and {cx, cy} or nil)
+-            if not x or conversion_cover(x, y) then
++            -- The town fallback can send us back to the same tower
++            -- if the next uncovered spot is already behind us.
++            if not x or near(cx, cy, x, y, M.ARRIVE) or conversion_cover(x, y) then
+                 x, y, g.task = home_x, home_y, "retreat"
+             end
+             print(string.format("classic_lua temple.veer id=%d tower=%d at=%d,%d from=%d,%d to=%d,%d task=%s",

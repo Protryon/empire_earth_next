@@ -1,6 +1,6 @@
 use super::*;
 
-const MAIN: u32 = 12;
+const MAIN: ScreenId = ScreenId::MainMenu;
 
 /// A control's event outside a game (`super::control_event` before the game screen and the editor).
 fn control_event(screen: ScreenId, control: u32) -> Option<u32> {
@@ -11,21 +11,8 @@ fn control_event(screen: ScreenId, control: u32) -> Option<u32> {
 fn event_control(screen: ScreenId, event: u32) -> Option<u32> {
     super::event_control(event.into(), |c| control_event(screen, c).map(MenuEvent::from))
 }
-const CIV_BUILDER: u32 = 7;
-const EDITOR: u32 = u32::MAX;
-
-#[test]
-fn the_model_backed_forms() {
-    assert_eq!(model_backed(FORM_GAME_TOOLS), Some(ScreenId::GameTools));
-    assert_eq!(model_backed(MAIN), Some(ScreenId::MainMenu));
-    assert_eq!(model_backed(6), Some(ScreenId::SinglePlayer));
-    assert_eq!(model_backed(FORM_CIV_CHOICE), Some(ScreenId::CivChoice));
-    assert_eq!(model_backed(33), Some(ScreenId::CampaignScenario));
-    assert_eq!(model_backed(19), Some(ScreenId::ScenarioIntro));
-    let builder = [FORM_CIV_BUILDER, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_CIV_LOAD].map(model_backed);
-    assert_eq!(builder, [ScreenId::CivBuilder, ScreenId::CivName, ScreenId::CivSave, ScreenId::CivLoad].map(Some));
-    assert_eq!(model_backed(EDITOR), None);
-}
+const CIV_BUILDER: ScreenId = ScreenId::CivBuilder;
+const EDITOR: ScreenId = ScreenId::ScenarioEditor;
 
 #[test]
 fn the_main_menu_is_the_root_under_every_form() {
@@ -34,20 +21,20 @@ fn the_main_menu_is_the_root_under_every_form() {
     nav.push(ScreenId::MainMenu, &[]);
     assert_eq!(nav.top(&[]), Some(ScreenId::MainMenu));
     assert_eq!(nav.merged(&[]), vec![MAIN]);
-    let single = [6];
+    let single = [ScreenId::SinglePlayer];
     assert_eq!(nav.top(&single), None);
     assert!(nav.drawn(&single).is_empty());
-    assert_eq!(nav.merged(&single), vec![MAIN, 6]);
+    assert_eq!(nav.merged(&single), vec![MAIN, ScreenId::SinglePlayer]);
     // a pop with a form on top is the toolkit's; the root is never gone
     assert_eq!(nav.pop(&single), None);
-    nav.prune(&[11]);
+    nav.prune(&[ScreenId::Hud]);
     assert_eq!(nav.top(&[]), Some(ScreenId::MainMenu));
     // the game tools over it, and the civilization builder over both
     nav.push(ScreenId::GameTools, &[]);
-    assert_eq!(nav.merged(&[]), vec![MAIN, FORM_GAME_TOOLS]);
+    assert_eq!(nav.merged(&[]), vec![MAIN, ScreenId::GameTools]);
     // only the game tools drawn: they cover the main menu
     assert_eq!(nav.drawn(&[]), vec![(ScreenId::GameTools, 0)]);
-    assert_eq!(nav.merged(&[CIV_BUILDER]), vec![MAIN, FORM_GAME_TOOLS, CIV_BUILDER]);
+    assert_eq!(nav.merged(&[CIV_BUILDER]), vec![MAIN, ScreenId::GameTools, CIV_BUILDER]);
     assert_eq!(nav.pop(&[]), Some(ScreenId::GameTools));
     assert_eq!(nav.top(&[]), Some(ScreenId::MainMenu));
 }
@@ -56,13 +43,13 @@ fn the_main_menu_is_the_root_under_every_form() {
 fn a_form_that_opens_again_is_told_from_the_one_before() {
     let mut nav = Nav::default();
     nav.push(ScreenId::MainMenu, &[]);
-    nav.push(ScreenId::PauseMenu, &[11]);
-    let before = nav.openings(&[11]);
-    assert_eq!(before, [(MAIN, 1), (11, 0), (FORM_PAUSE_MENU, 2)]);
-    assert_eq!(nav.openings(&[11]), before);
-    nav.pop(&[11]);
-    nav.push(ScreenId::PauseMenu, &[11]);
-    assert_eq!(nav.openings(&[11]), [(MAIN, 1), (11, 0), (FORM_PAUSE_MENU, 3)]);
+    nav.push(ScreenId::PauseMenu, &[ScreenId::Hud]);
+    let before = nav.openings(&[ScreenId::Hud]);
+    assert_eq!(before, [(MAIN, 1), (ScreenId::Hud, 0), (ScreenId::PauseMenu, 2)]);
+    assert_eq!(nav.openings(&[ScreenId::Hud]), before);
+    nav.pop(&[ScreenId::Hud]);
+    nav.push(ScreenId::PauseMenu, &[ScreenId::Hud]);
+    assert_eq!(nav.openings(&[ScreenId::Hud]), [(MAIN, 1), (ScreenId::Hud, 0), (ScreenId::PauseMenu, 3)]);
 }
 
 #[test]
@@ -89,10 +76,9 @@ fn a_model_backed_dialog_leaves_the_screen_under_it_drawn() {
     for screen in [ScreenId::MainMenu, ScreenId::SinglePlayer, ScreenId::Campaign, ScreenId::CustomCampaign] {
         nav.push(screen, &[]);
     }
-    assert_eq!(model_backed(34), Some(ScreenId::CustomCampaign));
     assert_eq!(nav.drawn(&[]), vec![(ScreenId::Campaign, 0), (ScreenId::CustomCampaign, 0)]);
     assert_eq!(nav.top(&[]), Some(ScreenId::CustomCampaign));
-    assert_eq!(nav.merged(&[]), vec![MAIN, 6, 8, 34]);
+    assert_eq!(nav.merged(&[]), vec![MAIN, ScreenId::SinglePlayer, ScreenId::Campaign, ScreenId::CustomCampaign]);
     assert_eq!(nav.pop(&[]), Some(ScreenId::CustomCampaign));
     assert_eq!(nav.drawn(&[]), vec![(ScreenId::Campaign, 0)]);
 }
@@ -167,7 +153,7 @@ fn a_screens_combo_boxes_display_modes_and_backdrop_are_its_models() {
 #[test]
 fn the_intros_labels_backgrounds_groups_and_tab_stop_are_its_models() {
     let mut nav = Nav::default();
-    nav.push(ScreenId::ScenarioIntro, &[11]);
+    nav.push(ScreenId::ScenarioIntro, &[ScreenId::Hud]);
     let m = nav.model_of(ScreenId::ScenarioIntro).unwrap();
     // the page's text and its line count (none for no text), the first line shown
     assert_eq!(m.label_line_count(7), 0);
@@ -221,14 +207,14 @@ fn only_the_top_builder_form_supplies_the_shared_layer_snapshot() {
 fn the_modal_dialog_leaves_the_screen_drawn_under_it() {
     let mut nav = Nav::default();
     nav.push(ScreenId::MainMenu, &[]);
-    let boxed = [FORM_MODAL_DIALOG];
+    let boxed = [ScreenId::ModalDialog];
     // drawn, under the box, but not the top: the box has the keys and the pops
     assert_eq!(nav.drawn(&boxed), vec![(ScreenId::MainMenu, 0)]);
     assert_eq!(nav.top(&boxed), None);
     assert_eq!(nav.pop(&boxed), None);
-    assert!(covers(6) && !covers(FORM_MODAL_DIALOG));
+    assert!(covers(ScreenId::SinglePlayer) && !covers(ScreenId::ModalDialog));
     // a box over a full-screen form over the screen: covered
-    assert!(nav.drawn(&[6, FORM_MODAL_DIALOG]).is_empty());
+    assert!(nav.drawn(&[ScreenId::SinglePlayer, ScreenId::ModalDialog]).is_empty());
 }
 
 #[test]
@@ -307,7 +293,7 @@ fn a_pushed_screen_is_up_over_its_forms() {
     nav.push(ScreenId::GameTools, &[MAIN]);
     assert_eq!(nav.up(&[MAIN]), vec![ScreenId::GameTools]);
     assert_eq!(nav.top(&[MAIN]), Some(ScreenId::GameTools));
-    assert_eq!(nav.merged(&[MAIN]), vec![MAIN, FORM_GAME_TOOLS]);
+    assert_eq!(nav.merged(&[MAIN]), vec![MAIN, ScreenId::GameTools]);
 }
 
 #[test]
@@ -318,12 +304,12 @@ fn a_form_pushed_over_the_screen_covers_it_until_it_closes() {
     let covered = [MAIN, CIV_BUILDER];
     assert!(nav.up(&covered).is_empty());
     assert_eq!(nav.top(&covered), None);
-    assert_eq!(nav.merged(&covered), vec![MAIN, FORM_GAME_TOOLS, CIV_BUILDER]);
+    assert_eq!(nav.merged(&covered), vec![MAIN, ScreenId::GameTools, CIV_BUILDER]);
     // a pop with the builder on top is the toolkit's
     assert_eq!(nav.pop(&covered), None);
     // the builder closed: game tools is up again
     assert_eq!(nav.top(&[MAIN]), Some(ScreenId::GameTools));
-    assert_eq!(nav.merged(&[MAIN, EDITOR]), vec![MAIN, FORM_GAME_TOOLS, EDITOR]);
+    assert_eq!(nav.merged(&[MAIN, EDITOR]), vec![MAIN, ScreenId::GameTools, EDITOR]);
 }
 
 #[test]
@@ -366,7 +352,7 @@ fn the_screen_goes_with_a_form_under_it() {
     let mut nav = Nav::default();
     nav.push(ScreenId::GameTools, &[MAIN]);
     // the main menu closed (a game started from elsewhere): the stack no longer starts with it
-    assert_eq!(nav.merged(&[6, 11]), vec![6, 11]);
+    assert_eq!(nav.merged(&[ScreenId::SinglePlayer, ScreenId::Hud]), vec![ScreenId::SinglePlayer, ScreenId::Hud]);
     nav.prune(&[]);
     assert!(nav.entries.is_empty() && nav.open_events.is_empty());
     // and a later main menu does not bring it back
@@ -378,10 +364,10 @@ fn screens_pushed_over_one_another_pop_in_turn() {
     let mut nav = Nav::default();
     nav.push(ScreenId::GameTools, &[MAIN]);
     nav.push(ScreenId::GameTools, &[MAIN, CIV_BUILDER]);
-    assert_eq!(nav.merged(&[MAIN, CIV_BUILDER]), vec![MAIN, FORM_GAME_TOOLS, CIV_BUILDER, FORM_GAME_TOOLS]);
+    assert_eq!(nav.merged(&[MAIN, CIV_BUILDER]), vec![MAIN, ScreenId::GameTools, CIV_BUILDER, ScreenId::GameTools]);
     assert_eq!(nav.top(&[MAIN, CIV_BUILDER]), Some(ScreenId::GameTools));
     assert_eq!(nav.pop(&[MAIN, CIV_BUILDER]), Some(ScreenId::GameTools));
-    assert_eq!(nav.merged(&[MAIN, CIV_BUILDER]), vec![MAIN, FORM_GAME_TOOLS, CIV_BUILDER]);
+    assert_eq!(nav.merged(&[MAIN, CIV_BUILDER]), vec![MAIN, ScreenId::GameTools, CIV_BUILDER]);
     assert_eq!(nav.pop(&[MAIN]), Some(ScreenId::GameTools));
     assert!(nav.entries.is_empty() && nav.open_events.is_empty());
 }
@@ -391,15 +377,19 @@ fn the_campaign_screen_is_drawn_under_the_custom_campaign_dialog() {
     use crate::menu::menus::*;
     // the play campaign screen (form 8) over the single player screen; the custom campaign dialog (34) over it leaves
     // it drawn, the campaign scenario screen (33) covers it
-    assert_eq!(model_backed(8), Some(ScreenId::Campaign));
     let mut nav = Nav::default();
     nav.push(ScreenId::MainMenu, &[]);
     nav.push(ScreenId::SinglePlayer, &[]);
     nav.push(ScreenId::Campaign, &[]);
-    assert_eq!(nav.merged(&[]), vec![MAIN, 6, 8]);
-    assert_eq!(nav.drawn(&[34]), vec![(ScreenId::Campaign, 0)]);
-    assert!(nav.drawn(&[33]).is_empty());
-    assert!(!covers(34) && !covers(28) && covers(33) && covers(26));
+    assert_eq!(nav.merged(&[]), vec![MAIN, ScreenId::SinglePlayer, ScreenId::Campaign]);
+    assert_eq!(nav.drawn(&[ScreenId::CustomCampaign]), vec![(ScreenId::Campaign, 0)]);
+    assert!(nav.drawn(&[ScreenId::CampaignScenario]).is_empty());
+    assert!(
+        !covers(ScreenId::CustomCampaign)
+            && !covers(ScreenId::PauseMenu)
+            && covers(ScreenId::CampaignScenario)
+            && covers(ScreenId::RandomMap)
+    );
     // its buttons: controls 3, 4, 5 (the campaigns), 7, 8, 9
     assert_eq!(control_event(ScreenId::Campaign, 3), Some(MenuCommand::Play(BuiltInCampaign::Roman).number()));
     assert_eq!(control_event(ScreenId::Campaign, 6), None);
@@ -410,12 +400,8 @@ fn the_campaign_screen_is_drawn_under_the_custom_campaign_dialog() {
 
 #[test]
 fn the_load_and_save_screens_are_model_backed() {
-    assert_eq!(model_backed(FORM_SP_LOAD), Some(ScreenId::LoadSave));
-    assert_eq!(model_backed(FORM_IN_GAME_LOAD), Some(ScreenId::InGameLoad));
-    assert_eq!(model_backed(FORM_SCENARIO_LOAD), Some(ScreenId::ScenarioPicker));
-    assert_eq!(model_backed(FORM_SAVE_GAME), Some(ScreenId::SaveGame));
     // full-screen: they cover the screens under them
-    for form in [FORM_SP_LOAD, FORM_IN_GAME_LOAD, FORM_SCENARIO_LOAD, FORM_SAVE_GAME] {
+    for form in [ScreenId::LoadSave, ScreenId::InGameLoad, ScreenId::ScenarioPicker, ScreenId::SaveGame] {
         assert!(covers(form));
     }
     // their buttons' events, as their factories made them (Load, Cancel, Delete; the save form's Delete, Save, Cancel)
@@ -508,8 +494,7 @@ fn an_openers_triggers_and_open_event_are_kept() {
 
 #[test]
 fn the_loading_screen_is_model_backed_and_its_bars_are_its_models() {
-    assert_eq!(model_backed(FORM_SPLASH), Some(ScreenId::Splash));
-    assert!(covers(FORM_SPLASH));
+    assert!(covers(ScreenId::Splash));
     let mut m = Model::default();
     assert_eq!(m.bar(20), Bar::default(), "at 0, its row's colour");
     m.set_bar_value(20, 40);
@@ -525,14 +510,13 @@ fn the_loading_screen_is_model_backed_and_its_bars_are_its_models() {
 fn an_in_game_overlay_is_drawn_over_the_main_game_form() {
     // the chat log (form 29) pushed over the main game form (11, the toolkit's): drawn over it, its form id on top of
     // the merged stack, popped back to the game; the model's label holds the log
-    const GAME: u32 = 11;
-    assert_eq!(model_backed(FORM_CHAT_LOG), Some(ScreenId::ChatLog));
+    const GAME: ScreenId = ScreenId::Hud;
     let mut nav = Nav::default();
     nav.push(ScreenId::MainMenu, &[]);
     nav.push(ScreenId::ChatLog, &[GAME]);
     assert_eq!(nav.top(&[GAME]), Some(ScreenId::ChatLog));
     assert_eq!(nav.drawn(&[GAME]), vec![(ScreenId::ChatLog, 1)]);
-    assert_eq!(nav.merged(&[GAME]), vec![MAIN, GAME, FORM_CHAT_LOG]);
+    assert_eq!(nav.merged(&[GAME]), vec![MAIN, GAME, ScreenId::ChatLog]);
     let model = nav.model_of(ScreenId::ChatLog).unwrap();
     model.label_append(1, b"  - a\n");
     model.label_append(1, b"  - b\n");
@@ -548,8 +532,7 @@ fn an_in_game_overlay_is_drawn_over_the_main_game_form() {
 #[test]
 fn the_campaign_editor_is_model_backed_and_its_model_keeps_its_controls() {
     use crate::menu::campaign_editor::CampaignEditorEvent;
-    assert_eq!(model_backed(24), Some(ScreenId::CampaignEditor));
-    assert!(covers(24));
+    assert!(covers(ScreenId::CampaignEditor));
     assert_eq!(control_event(ScreenId::CampaignEditor, 37), Some(CampaignEditorEvent::New.number()));
     assert_eq!(event_control(ScreenId::CampaignEditor, CampaignEditorEvent::ToMain.number()), Some(21));
     let mut m = Model::default();
@@ -608,7 +591,7 @@ fn delete_question_tracks_the_original_file_and_screen_instance() {
 
 #[test]
 fn stacked_modal_dialogs_share_a_layer_but_keep_private_inputs_and_answers() {
-    use super::super::modal_dialog::{Action, CTL_OK};
+    use super::super::modal_dialog::{Action, DialogButton};
     use crate::menu::dialog::{request::Request, Display};
     let prompt = |message: &str| {
         let display = Display::Prompt { masked: true };
@@ -619,13 +602,13 @@ fn stacked_modal_dialogs_share_a_layer_but_keep_private_inputs_and_answers() {
     nav.push_entry(ScreenId::ModalDialog, &[], Some(prompt("first")));
     assert!(!nav.modal_action(&[], Action::SetEditText("private".into())));
     nav.push_entry(ScreenId::ModalDialog, &[], Some(prompt("second")));
-    assert_eq!(nav.merged(&[]), [MAIN, FORM_MODAL_DIALOG, FORM_MODAL_DIALOG]);
+    assert_eq!(nav.merged(&[]), [MAIN, ScreenId::ModalDialog, ScreenId::ModalDialog]);
     assert_eq!(nav.drawn(&[]), [(ScreenId::MainMenu, 0), (ScreenId::ModalDialog, 0)]);
     assert_eq!(nav.modal().unwrap().snapshot.message, "second");
     assert!(nav.modal().unwrap().snapshot.edit_text.is_empty());
-    assert!(!nav.modal_action(&[EDITOR], Action::TriggerButton(CTL_OK)));
-    assert!(nav.modal_action(&[], Action::TriggerButton(CTL_OK)));
-    assert!(!nav.modal_action(&[], Action::TriggerButton(CTL_OK)));
+    assert!(!nav.modal_action(&[EDITOR], Action::TriggerButton(DialogButton::Ok)));
+    assert!(nav.modal_action(&[], Action::TriggerButton(DialogButton::Ok)));
+    assert!(!nav.modal_action(&[], Action::TriggerButton(DialogButton::Ok)));
     assert_eq!(nav.pop(&[]), Some(ScreenId::ModalDialog));
     assert_eq!(nav.modal().unwrap().snapshot.message, "first");
     assert_eq!(nav.modal().unwrap().snapshot.edit_text, "private");
@@ -644,7 +627,7 @@ fn a_modal_dialog_is_pruned_with_its_toolkit_anchor() {
     let ScreenRequest::Modal(model) = queued else { unreachable!() };
     let mut nav = Nav::default();
     nav.push_entry(ScreenId::ModalDialog, &[EDITOR], Some(model));
-    assert_eq!(nav.merged(&[EDITOR]), [EDITOR, FORM_MODAL_DIALOG]);
+    assert_eq!(nav.merged(&[EDITOR]), [EDITOR, ScreenId::ModalDialog]);
     nav.prune(&[]);
     assert!(nav.modal().is_none());
     assert_eq!(nav.merged(&[EDITOR]), [EDITOR]);

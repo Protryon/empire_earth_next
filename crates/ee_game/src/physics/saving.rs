@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The host's auto-save request to every client and itself (`SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame,
+/// The host's auto-save request to every client and itself (`SendToAllAndWait(new EEMRecord(LoadOrSaveGame,
 /// {0, 1, CTs processed, TMGetTime(), 1, 0, name}), 15000, 12)`; the record's string a UWideString of `name`, a C
 /// string).
 fn send_auto_save(name: &[u8]) {
@@ -18,7 +18,7 @@ fn send_auto_save(name: &[u8]) {
         V::integer(0),
         V::string(name),
     ];
-    let record = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
+    let record = new_record(ee_sim::message_ids::GameMessageKind::LoadOrSaveGame, &values);
     if let Some(s) = net.server {
         s.send_to_all_and_wait(record, 15000, 12).ok();
     }
@@ -154,7 +154,7 @@ pub(super) fn serve_load_save_requests(p: &EePhysicsObject, frame: PhysicsFrame<
     else {
         return;
     };
-    let mut response = int_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGameResponse, &[i64::from(tick)]);
+    let mut response = int_record(ee_sim::message_ids::GameMessageKind::LoadOrSaveGameResponse, &[i64::from(tick)]);
     nemsg::set_originating_slot(&mut response, frame.current_slot(sim_world));
     let net = gc::net::global();
     if let Some(server) = net.server {

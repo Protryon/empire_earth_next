@@ -1,5 +1,6 @@
 //! Integration tests exercise ee_sim as a dependency, outside its unit-test cfg.
 use ee_sim::game_ids::ResourceType;
+use ee_sim::ids::ClassId;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitGoalKind;
@@ -225,8 +226,10 @@ fn standalone_worlds_keep_tech_pricing_and_unit_lookups_isolated_without_hooks()
     let node_b = setup(&second, 350);
     assert_eq!(node_a, node_b);
 
-    let cost_a = first.inspect(|w| PreparedCost::in_world(w, node_a, 3).resource(w, ResourceType::FOOD, 1.0));
-    let cost_b = second.inspect(|w| PreparedCost::in_world(w, node_b, 3).resource(w, ResourceType::FOOD, 1.0));
+    let cost_a = first
+        .inspect(|w| PreparedCost::in_world(w, node_a, Some(ClassId::new(3))).resource(w, ResourceType::FOOD, 1.0));
+    let cost_b = second
+        .inspect(|w| PreparedCost::in_world(w, node_b, Some(ClassId::new(3))).resource(w, ResourceType::FOOD, 1.0));
     assert_eq!(cost_a, 120);
     assert_eq!(cost_b, 350);
 
@@ -258,7 +261,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     let setup = |owner: &WorldStore, unit_type: u32| {
         owner.update(|w| {
             let mut cls = UnitClass::new();
-            cls.fields.unit_type = unit_type;
+            cls.fields.unit_type = ClassId::new(unit_type as u16);
             let cls_handle = w.unit_classes_mut().insert(ClassId::new(1), cls);
             let pid = PlayerId::new(1).unwrap();
             let tree = w.tech_mut().new_tree();
@@ -307,8 +310,14 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     first.update(|w| w.player_by_handle_mut(player_a).unwrap().lists = None);
     assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 0);
 
-    assert_eq!(first.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.unit_type), 111);
-    assert_eq!(second.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.unit_type), 222);
+    assert_eq!(
+        first.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.unit_type),
+        ClassId::new(111)
+    );
+    assert_eq!(
+        second.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.unit_type),
+        ClassId::new(222)
+    );
     assert!(first.inspect(|w| ClassRef::Handle(Some(cls_b)).resolve(w).is_none()));
     assert!(second.inspect(|w| ClassRef::Handle(Some(cls_a)).resolve(w).is_none()));
 
@@ -859,7 +868,7 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
     let group = store.update(|world| {
         let class = ClassId::new(1);
         let mut granary = UnitClass::new();
-        granary.fields.unit_type = 0x34;
+        granary.fields.unit_type = ClassId::new(0x34);
         world.unit_classes_mut().insert(class, granary);
         let mut record = Box::new(Unit::new(true));
         record.rts.player = Some(slot);

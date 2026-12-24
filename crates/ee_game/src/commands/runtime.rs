@@ -6,10 +6,12 @@ use ee_sim::world::game_hooks::SharedWorld;
 
 use crate::commands::game_actions_ffi::Preparation;
 use crate::commands::queue::{ActionHost, Actions, LobbyTransition, MinimapAction};
+use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields};
 
-/// The UI thread's queue (one user interface). Its lock stays: every thread posts here, and it is held for one push or
-/// pop, never while an action runs.
-static ACTIONS: Actions<GameAction> = Actions::new();
+/// The running interface's queue. Without an interface nobody would run what is posted, so it is dropped.
+fn queue() -> Option<&'static Actions<GameAction>> {
+    ui_objects::ui().map(|ui| &ui.actions)
+}
 
 struct Host(Option<&'static crate::sim_world::WorldCell>);
 
@@ -49,19 +51,27 @@ impl ActionHost for Host {
 
 /// Give an action to the queue, from any thread.
 pub(crate) fn post(action: GameAction) {
-    ACTIONS.post(action);
+    if let Some(queue) = queue() {
+        queue.post(action);
+    }
 }
 
 pub(crate) fn post_sim(action: crate::sim_driver::sed_run::Act) {
-    ACTIONS.post_sim(action);
+    if let Some(queue) = queue() {
+        queue.post_sim(action);
+    }
 }
 
 pub(crate) fn post_lobby(action: LobbyTransition) {
-    ACTIONS.post_lobby(action);
+    if let Some(queue) = queue() {
+        queue.post_lobby(action);
+    }
 }
 
 pub(crate) fn post_minimap(action: MinimapAction) {
-    ACTIONS.post_minimap(action);
+    if let Some(queue) = queue() {
+        queue.post_minimap(action);
+    }
 }
 
 /// `EEUserInterface::ProcessActions`: runs the queued actions under the world's write lock.
@@ -70,10 +80,19 @@ pub(crate) fn process(
     session: &SharedWorld,
     world: &mut ReleasedWorld<'_>,
 ) {
-    ACTIONS.process(&mut Host(Some(owner)), owner, session, world);
+    if let Some(queue) = queue() {
+        queue.process(&mut Host(Some(owner)), owner, session, world);
+    }
 }
 
-/// `EEUserInterface::ClearQueue`: every queued action goes without a run.
+/// `EEUserInterface::ClearQueue`: every action queued for the running interface goes without a run.
 pub fn clear(sim_world: &mut ee_sim::World) {
-    ACTIONS.clear(&mut Host(None), sim_world);
+    if let Some(ui) = ui_objects::ui() {
+        clear_queue(ui, sim_world);
+    }
+}
+
+/// Every action queued for `ui` goes without a run.
+pub(crate) fn clear_queue(ui: &EeScreensUserInterfaceFields, sim_world: &mut ee_sim::World) {
+    ui.actions.clear(&mut Host(None), sim_world);
 }

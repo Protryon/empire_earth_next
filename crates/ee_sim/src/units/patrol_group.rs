@@ -8,6 +8,8 @@ use super::goal_obj::GoalMutation;
 use super::player::PlayerMutation;
 use crate::arena::Arena;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+#[cfg(not(test))]
+use ee_data::known;
 
 /// The patrol group's fields that the bodies read and write (`id`, `mIsLoop`, `mIsTownPatrol`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -506,10 +508,6 @@ fn remove_point(world: &mut crate::World, group: PatrolGroupId, unit: UnitHandle
     true
 }
 
-/// `kUnitTypePathPoint`
-#[cfg(not(test))]
-const UNIT_TYPE_PATH_POINT: u16 = ee_data::known::unit::PATHPOINT as u16;
-
 fn tile_of(world: &crate::World, handle: UnitHandle) -> (i64, i64) {
     world.units().get_by_handle(handle).map_or((0, 0), |u| u.rts.tile_or_far().map(i64::from).into())
 }
@@ -674,7 +672,7 @@ impl<'a> Ffi<'a> {
         let owner = self.owner;
         crate::units::uck_dispatch::game::create_from_slot(
             owner,
-            crate::ids::ClassId::new(UNIT_TYPE_PATH_POINT),
+            known::unit::PATHPOINT,
             tile,
             player as i32,
             sim_world,

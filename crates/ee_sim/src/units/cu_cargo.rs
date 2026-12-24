@@ -9,6 +9,7 @@
 
 use super::step::UnitStep;
 use super::tech_cases::{queued_node, CurrentResearch};
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
@@ -19,13 +20,8 @@ use crate::units::cu_body::{CuHost, ProductionNotice};
 use crate::units::cu_records::production_entry;
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query};
 use crate::world::unit_fields::EeUnitsProductionEntry;
+use ee_data::known;
 use ee_data::mod_events::SimEvent;
-
-const UNIT_TYPE_FORTRESS: i64 = ee_data::known::unit::B_FORTRESS as i64;
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-#[cfg(test)]
-pub(super) const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
-const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = ee_data::known::unit::SP15_SPACE_FIGHTER as i64;
 
 /// `ee_units_uu_find_placement`'s arguments (the point is the origin: the callers' `thePoint(0, 0, 0)`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -105,15 +101,18 @@ impl crate::units::cu_records::RecordQuery for HeroLimit {
     }
 }
 
+/// The unit type in a recorded answer; neither -1 nor 0 names one.
+#[cfg(test)]
+fn made_class(number: i32) -> Option<ClassId> {
+    ClassId::from_record(number).filter(|&class| class != ClassId::default())
+}
+
 #[derive(Clone, Copy)]
-struct HeroClass(i32);
+struct HeroClass(ClassId);
 impl crate::units::cu_records::RecordQuery for HeroClass {
     type Value = bool;
     fn resolve(self, world: &crate::World, _unit: Option<UnitHandle>) -> bool {
-        u16::try_from(self.0)
-            .ok()
-            .and_then(|id| world.class(crate::ids::ClassId::new(id)))
-            .is_some_and(|class| class.fields.ai_kind == AiKind::HERO)
+        world.class(self.0).is_some_and(|class| class.fields.ai_kind == AiKind::HERO)
     }
     #[cfg(test)]
     fn recorded(
@@ -121,7 +120,7 @@ impl crate::units::cu_records::RecordQuery for HeroClass {
         peer: Option<u64>,
         mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
     ) -> bool {
-        let class = UnitClassHandle::from_u64(Query::LookupClass(self.0).recorded(peer, &mut read) as u64);
+        let class = UnitClassHandle::from_u64(Query::LookupClass(Some(self.0)).recorded(peer, &mut read) as u64);
         class.is_some()
             && Query::SelectedClass(class, ClassField::AiKind).recorded(peer, read) == i64::from(AiKind::HERO.number())
     }
@@ -146,8 +145,8 @@ impl crate::units::cu_records::RecordQuery for ResearchAdmission {
         if !world.tech().fields(node).is_allowed {
             return Eligibility::Disallowed;
         }
-        let kind = world.tech().node_data(node).map_or(0, |d| d.fields.unit_class);
-        if kind > 0 && HeroClass(kind).resolve(world, unit) {
+        let kind = super::tech_cases::node_class(world, Some(node));
+        if kind.is_some_and(|kind| HeroClass(kind).resolve(world, unit)) {
             return HeroLimit.resolve(world, unit).map_or(Eligibility::Allowed, Eligibility::CheckHeroes);
         }
         Eligibility::Allowed
@@ -164,7 +163,7 @@ impl crate::units::cu_records::RecordQuery for ResearchAdmission {
             return Eligibility::Disallowed;
         }
         let kind = long(read(Trace::NodeUnitClass, TechNodeId::tag(self.0), 0));
-        if kind > 0 && HeroClass(kind).recorded(peer, &mut read) {
+        if made_class(kind).is_some_and(|kind| HeroClass(kind).recorded(peer, &mut read)) {
             return HeroLimit.recorded(peer, read).map_or(Eligibility::Allowed, Eligibility::CheckHeroes);
         }
         Eligibility::Allowed
@@ -175,8 +174,7 @@ impl crate::units::cu_records::RecordQuery for ResearchAdmission {
 /// be disabled after payment and announced to the UI.
 fn finish_paid_research(world: &mut crate::World, node: TechNodeId) -> bool {
     let data = world.tech().node_data(node).map(|d| &d.fields);
-    let index = data.map_or(0, |d| d.unit_class);
-    let class = u16::try_from(index).ok().and_then(|id| world.class(crate::ids::ClassId::new(id)));
+    let class = data.and_then(|d| world.class(d.unit_class?));
     if class.is_some() || data.is_some_and(|d| d.kind() == Some(EETechKind::kTechKindRepeatable)) {
         return false;
     }
@@ -198,9 +196,8 @@ impl HeroSlot {
         }
     }
     fn apply_node(self, step: &mut UnitStep<'_>, node: Option<TechNodeId>) {
-        let index = super::tech_cases::node_class(step.world, node);
-        if index > 0 {
-            self.apply_in(step, HeroClass(index));
+        if let Some(made) = super::tech_cases::node_class(step.world, node) {
+            self.apply_in(step, HeroClass(made));
         }
     }
 
@@ -212,11 +209,8 @@ impl HeroSlot {
         node: Option<TechNodeId>,
         sim_world: &mut crate::World,
     ) {
-        let index = long(h.node_unit_class(unit, node, sim_world));
-        if index <= 0 {
-            return;
-        }
-        if !h.read_record(unit, HeroClass(index), sim_world) {
+        let Some(made) = made_class(long(h.node_unit_class(unit, node, sim_world))) else { return };
+        if !h.read_record(unit, HeroClass(made), sim_world) {
             return;
         }
         if self == Self::Release && long(h.read_record(unit, Query::HeroesInProduction, sim_world)) <= 0 {
@@ -253,14 +247,14 @@ enum Refund {
 
 impl Refund {
     fn release_in(self, step: &mut UnitStep<'_>, node: Option<TechNodeId>) -> bool {
-        let index = super::tech_cases::node_class(step.world, node);
-        if self == Self::Cancel || index <= 0 {
+        let made = super::tech_cases::node_class(step.world, node);
+        if self == Self::Cancel || made.is_none() {
             step.world.tech_mut().fields_mut(node.expect("live node")).is_allowed = true;
         }
-        if index > 0 {
-            HeroSlot::Release.apply_in(step, HeroClass(index));
+        if let Some(made) = made {
+            HeroSlot::Release.apply_in(step, HeroClass(made));
         }
-        index <= 0
+        made.is_none()
     }
 
     #[cfg(test)]
@@ -276,7 +270,7 @@ impl Refund {
             HeroSlot::Release.apply(h, unit, node, sim_world);
             return false;
         }
-        if long(h.node_unit_class(unit, node, sim_world)) <= 0 {
+        if made_class(long(h.node_unit_class(unit, node, sim_world))).is_none() {
             h.set_node_allowed(unit, node, true, sim_world);
             return true;
         }
@@ -923,8 +917,8 @@ pub fn queue_research<H: CuHost + ?Sized>(
             (node, notice)
         };
         let changed = {
-            let index = long(h.node_unit_class(unit, node, sim_world));
-            let no_class = index < 0 || h.read_record(unit, Query::LookupClass(index), sim_world) == 0;
+            let made = ClassId::from_record(long(h.node_unit_class(unit, node, sim_world)));
+            let no_class = made.is_none() || h.read_record(unit, Query::LookupClass(made), sim_world) == 0;
             if no_class
                 && h.record(
                     super::cu_records::Trace::NodeKind,
@@ -957,13 +951,13 @@ pub(super) enum Stow {
 }
 
 impl Stow {
-    fn reason(self, carrier: impl FnOnce() -> (bool, i64)) -> Option<i32> {
+    fn reason(self, carrier: impl FnOnce() -> (bool, Option<ClassId>)) -> Option<i32> {
         match self {
             Self::Garrison => Some(7),
             Self::Load { .. } => match carrier() {
-                (true, UNIT_TYPE_FORTRESS) => Some(6),
+                (true, Some(known::unit::B_FORTRESS)) => Some(6),
                 (true, _) => Some(1),
-                (false, UNIT_TYPE_AIRPORT) => Some(5),
+                (false, Some(known::unit::B_AIRPORT)) => Some(5),
                 _ => None,
             },
         }
@@ -971,7 +965,10 @@ impl Stow {
     pub(super) fn apply(self, world: &mut crate::World, unit: Option<UnitHandle>, cargo: Option<UnitHandle>) {
         let reason = self.reason(|| {
             let class = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c);
-            (class.is_some_and(|c| c.fields.is_transport()), Query::Class(ClassField::UnitType).get(world, unit))
+            (
+                class.is_some_and(|c| c.fields.is_transport()),
+                super::cu_records::unit_type_in(Query::Class(ClassField::UnitType).get(world, unit)),
+            )
         });
         if let Some((cargo, reason)) = cargo.zip(reason) {
             super::player_lists::set_reason_in(world, cargo, reason);
@@ -1000,7 +997,7 @@ impl Stow {
             let reason = self.reason(|| {
                 (
                     h.record(Trace::IsTransport, unit, 0, 0, 0, &mut [0.; 4], sim_world) != 0,
-                    h.read_record(unit, Query::Class(ClassField::UnitType), sim_world),
+                    super::cu_records::unit_type_in(h.read_record(unit, Query::Class(ClassField::UnitType), sim_world)),
                 )
             });
             if let Some(reason) = reason {
@@ -1546,7 +1543,8 @@ impl Landing {
         long(read(Query::HitPoints)) > 0
             && (read(Query::IsHuman) != 0
                 || (!Domains::from_bits(read(Query::Class(ClassField::Domains)) as u8).has(Domains::AIR)
-                    && read(Query::Class(ClassField::UnitType)) != UNIT_TYPE_SP15_SPACE_FIGHTER))
+                    && super::cu_records::unit_type_in(read(Query::Class(ClassField::UnitType)))
+                        != Some(known::unit::SP15_SPACE_FIGHTER)))
     }
 }
 
@@ -1940,8 +1938,12 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(
             && (h.read_peer(unit, cargo, Query::IsHuman, sim_world) != 0
                 || (!Domains::from_bits(h.read_peer(unit, cargo, Query::Class(ClassField::Domains), sim_world) as u8)
                     .has(Domains::AIR)
-                    && h.read_peer(unit, cargo, Query::Class(ClassField::UnitType), sim_world)
-                        != UNIT_TYPE_SP15_SPACE_FIGHTER))
+                    && super::cu_records::unit_type_in(h.read_peer(
+                        unit,
+                        cargo,
+                        Query::Class(ClassField::UnitType),
+                        sim_world,
+                    )) != Some(known::unit::SP15_SPACE_FIGHTER)))
         {
             h.unit_start_action(cargo, EEUnitActionID::kActionIdle, sim_world);
             h.unit_action_changed(unit, cargo, sim_world);
@@ -2212,7 +2214,9 @@ impl super::cu_records::RecordQuery for UnloadWalk {
     #[cfg(test)]
     fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
         if let Some(cargo) = self.arrival {
-            if Query::Class(ClassField::UnitType).recorded(None, &mut read) == UNIT_TYPE_TELEPORTER {
+            if super::cu_records::unit_type_in(Query::Class(ClassField::UnitType).recorded(None, &mut read))
+                == Some(known::unit::B_TELEPORTER)
+            {
                 return UnloadAction::Arrival(cargo);
             }
         }

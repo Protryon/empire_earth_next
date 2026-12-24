@@ -3,6 +3,10 @@
 use super::{daylight_hour, requested_attribute, trigger_changes};
 #[cfg(not(test))]
 use crate::game_ids::EECalamityEnum as Calamity;
+#[cfg(not(test))]
+use crate::ids::CalamityId;
+#[cfg(not(test))]
+use crate::ids::ClassId;
 use crate::ids::{PlayerId, ScenarioElementId};
 use crate::scenario::condition::PlayerChoice;
 use crate::scenario::fields::EeScenarioEffectFields;
@@ -178,24 +182,17 @@ fn installed_classes(
     // The final predicates may reject every candidate. Validate the class
     // name fallback as well, without making its optional random draw.
     let classes = match records.class_pick(&records.current_lists(), e.object, sim_world) {
-        ClassPick::Fixed(id) if id >= 0 => vec![id],
-        ClassPick::Fixed(_) => return false,
+        ClassPick::Fixed(Some(class)) => vec![class],
+        ClassPick::Fixed(None) => return false,
         ClassPick::Draw(ids) => ids,
     };
     PlayerChoice::installed_players(world, (fields.owner as i32).into()).all(|player| {
         classes.iter().all(|&ty| {
             if rename {
-                let Some(class) = u16::try_from(ty).ok().and_then(|id| world.class(crate::ids::ClassId::new(id)))
-                else {
-                    return false;
-                };
-                player
-                    .objects
-                    .upgrades
-                    .get(class.fields.unit_type as usize)
-                    .is_some_and(|&h| world.upgrade(h).is_some())
+                let Some(class) = world.class(ty) else { return false };
+                player.objects.upgrades.get(class.fields.unit_type.index()).is_some_and(|&h| world.upgrade(h).is_some())
             } else {
-                installed_upgrade(world, player, ty as u32, e.attribute)
+                installed_upgrade(world, player, ty, e.attribute)
             }
         })
     })
@@ -232,8 +229,8 @@ fn check_object(
             // object_order then skips the cast. Unit casts require the caster's tech nodes.
             match task {
                 TaskAction::Normal | TaskAction::Patrol | TaskAction::AttackMove | TaskAction::Load => {}
-                TaskAction::Calamity(index) => {
-                    let class = world.calamity_classes.class(ClassKey::Index(index)).ok_or(unsupported)?;
+                TaskAction::Calamity(id) => {
+                    let class = world.calamity_classes.class(ClassKey::Index(id)).ok_or(unsupported)?;
                     if class.handle.is_none() || class.kind.map(target_kind) != Some(TargetKind::Location) {
                         return Err(unsupported);
                     }
@@ -268,10 +265,10 @@ fn check_object(
                     .ok()
                     .and_then(PlayerId::from_index)
                     .and_then(|id| world.player(id));
-                return if e.attribute_unit_type != 0
-                    && player.is_some_and(|p| {
-                        crate::scenario::class_effects::installed_upgrade(world, p, e.attribute_unit_type, e.attribute)
-                    }) {
+                let class = ClassId::from_record(e.attribute_unit_type as i32).filter(|&c| c != ClassId::default());
+                return if class.zip(player).is_some_and(|(class, p)| {
+                    crate::scenario::class_effects::installed_upgrade(world, p, class, e.attribute)
+                }) {
                     Ok(())
                 } else {
                     Err(unsupported)
@@ -519,9 +516,9 @@ fn check_placement(
         use crate::tech::calamity_class::ClassKey;
         // Row zero draws a random class, which can require other systems.
         // Do not consume that draw until all possible classes are supported.
-        let class = world.calamity_classes.class(ClassKey::Index(e.placed_effect)).ok_or(unsupported)?;
-        if e.placed_effect == 0
-            || !matches!(class.kind, Some(Calamity::kCalamityPlague | Calamity::kCalamityLeprosy))
+        let id = CalamityId::from_record(e.placed_effect as i32).ok_or(unsupported)?;
+        let class = world.calamity_classes.class(ClassKey::Index(id)).ok_or(unsupported)?;
+        if !matches!(class.kind, Some(Calamity::kCalamityPlague | Calamity::kCalamityLeprosy))
             || class.handle.is_none()
             || class.functor.is_none()
             || !crate::units::rec::standalone_orders(world)

@@ -1751,6 +1751,7 @@ mod tests {
     #[test]
     fn a_view_written_into_the_script_iterates_like_its_tree() {
         use crate::ai::next_value::*;
+        use crate::ids::ClassId;
         let row = |n: i32| [n, n + 1, n + 2, n + 3, n + 4];
         let mut view =
             View { player: 2, stock: row(10), income: row(20), wood_x: 3, wood_drop: 1, ..Default::default() };
@@ -1764,11 +1765,16 @@ mod tests {
                 holds: row(-n),
                 ..Default::default()
             });
-            view.buildings.push(Buildings { unit_type: n, queue: n, ..Default::default() });
-            view.costs.push(ClassCost { unit_type: n, producer: n % 3 - 1, cost: row(n), ..Default::default() });
+            view.buildings.push(Buildings { unit_type: ClassId::new(n as u16), queue: n, ..Default::default() });
+            view.costs.push(ClassCost {
+                unit_type: ClassId::new(n as u16),
+                producer: ClassId::from_record(n % 3 - 1),
+                cost: row(n),
+                ..Default::default()
+            });
             view.enemies.push(Enemy { player: n, ..Default::default() });
             view.threats.push(Threat { player: n, ..Default::default() });
-            view.soldiers.push(Soldiers { unit_type: 5, count: n, strength: 1 });
+            view.soldiers.push(Soldiers { unit_type: ClassId::new(5), count: n, strength: 1 });
             view.events.push(ViewEvent { kind: n, unit_type: n, count: 2 });
         }
         view.site_units = (0..7).map(|n| (0..n).collect()).collect();

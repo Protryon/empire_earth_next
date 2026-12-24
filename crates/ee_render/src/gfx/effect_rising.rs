@@ -37,6 +37,7 @@ pub(crate) fn rising<H: RisingHost>(
     let warp = r.base.kind == GraphicKind::TIME_WARP;
     match op {
         EffectOp::Start(EffectStart::OnUnit(_)) => {
+            let &EeGfxGraphicFacts { param1: speed, flag1: sinking, .. } = g;
             if warp {
                 // the warp's age starts at zero (the original left it unset)
                 r.own.age = 0.0;
@@ -47,7 +48,7 @@ pub(crate) fn rising<H: RisingHost>(
             t.m[1][3] = point.y;
             t.m[2][3] = point.z;
             let height = h.model_height() * g.size;
-            if g.flag1 {
+            if sinking {
                 t.m[2][3] = if warp { point.z - TIME_WARP_DROP } else { point.z };
                 point.z = point.z + height;
             } else {
@@ -56,7 +57,7 @@ pub(crate) fn rising<H: RisingHost>(
             r.base.transformation = t;
             h.move_to_transformation(r.base);
             r.base.bounding_radius = g.size;
-            let direction = GeVector { x: 0.0, y: 0.0, z: if g.flag1 { -g.param1 } else { g.param1 } };
+            let direction = GeVector { x: 0.0, y: 0.0, z: if sinking { -speed } else { speed } };
             h.create_line(&point, &direction, 1);
             h.create_line(&point, &direction, 2);
             Ok(())

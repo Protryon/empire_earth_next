@@ -49,7 +49,7 @@ pub struct EeUnitsPlayerUnit {
     pub complex: Option<UnitHandle>,
     /// the class (`unit_class`): `unit_type`, `technology`, `GetPopulationCost()`, `category`, `ai_kind`,
     /// `wonder_bonus`, `wonder_unit_set`
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub technology: Option<TechnologyId>,
     pub population: i32,
     pub category: Option<EEUnitCategory>,
@@ -264,17 +264,9 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
         );
     }
 }
-/// `kUnitTypeTeleporter`, `kUnitTypeTownCenter`, `kUnitTypeCapitol`, `kUnitTypeHouse`
-const TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
-pub(super) const TYPE_TOWN_CENTER: u32 = ee_data::known::unit::B_TOWN_CENTER as u32;
-pub(super) const TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
-const TYPE_HOUSE: u32 = ee_data::known::unit::B_HOUSE as u32;
 /// `kCivPowerExploration`, `kCivPowerSlavery`
 pub(super) const POWER_EXPLORATION: i32 = 0x2c;
 pub(super) const POWER_SLAVERY: i32 = 0x27;
-/// `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`
-const TYPE_CITIZEN: i64 = ee_data::known::unit::CITIZEN as i64;
-const TYPE_FEMALE_CITIZEN: i64 = ee_data::known::unit::FEMALE_CITIZEN as i64;
 
 /// Resolve just one link of the player's unit list in the caller's arena.
 /// Do not retain a cursor across host calls that can remove the next unit.
@@ -900,7 +892,7 @@ impl Removal {
             ),
         };
         let step = if self == Self::AreaEffects {
-            if u.unit_type == TYPE_HOUSE {
+            if u.unit_type == known::unit::B_HOUSE {
                 super::uu_body::mark_generated(world, player);
             }
             Self::Wall
@@ -972,7 +964,7 @@ impl Removal {
                     if facts.hero && fields.num_heroes > 0 {
                         fields.num_heroes -= 1;
                     }
-                    if u.unit_type == TYPE_TELEPORTER {
+                    if u.unit_type == known::unit::B_TELEPORTER {
                         fields.num_teleporters = fields.num_teleporters.wrapping_sub(1);
                     }
                     let site = u.complex.filter(|_| u.wall && u.on_tile && !u.built);
@@ -980,7 +972,7 @@ impl Removal {
                 }
                 Self::AreaEffects => {
                     #[cfg(test)]
-                    if u.unit_type == TYPE_HOUSE {
+                    if u.unit_type == known::unit::B_HOUSE {
                         return Some(RosterCall::Recompute);
                     }
                     Self::Wall
@@ -1004,9 +996,9 @@ struct HeroCounts {
 }
 
 impl HeroCounts {
-    fn add(&mut self, unit_type: u32, ai_kind: AiKind, orders: impl Iterator<Item = bool>) {
+    fn add(&mut self, unit_type: ClassId, ai_kind: AiKind, orders: impl Iterator<Item = bool>) {
         self.living = self.living.wrapping_add(i32::from(ai_kind == AiKind::HERO));
-        self.teleporters = self.teleporters.wrapping_add(i32::from(unit_type == TYPE_TELEPORTER));
+        self.teleporters = self.teleporters.wrapping_add(i32::from(unit_type == known::unit::B_TELEPORTER));
         for hero in orders {
             self.in_production = self.in_production.wrapping_add(i32::from(hero));
         }
@@ -1061,7 +1053,8 @@ impl HeroCounts {
             let Some(node) = tree.and_then(|id| store.tree_get(id, tech)).and_then(|id| store.node_data(id)) else {
                 return false;
             };
-            ClassId::from_record(node.fields.unit_class)
+            node.fields
+                .unit_class
                 .filter(|&class| class != ClassId::new(0))
                 .and_then(|class| super::player_upgrades::ClassAt(class).read(w, Some(player)))
                 .is_some_and(|c| c.hero)
@@ -1079,7 +1072,7 @@ impl HeroCounts {
                 .into_iter()
                 .chain(fields.build_queue.iter().rev().map(|entry| entry.technology));
             counts.add(
-                source.class_in(w).map_or(0, |c| c.unit_type() as u32),
+                source.class_in(w).map(|c| c.unit_type()).unwrap_or_default(),
                 unit.class_in(w).map_or(AiKind::NONE, |c| c.ai_kind()),
                 orders.map(makes_hero),
             );
@@ -1139,7 +1132,7 @@ impl Population {
 #[derive(Clone, Copy)]
 struct NextProducer {
     pub previous: Option<UnitHandle>,
-    pub producer: u32,
+    pub producer: ClassId,
 }
 impl super::player::PlayerQuery for NextProducer {
     type Output = Option<UnitHandle>;
@@ -1168,7 +1161,7 @@ impl super::player::PlayerQuery for ImprovedUnits {
         crate::world::PlayerView::from_player(p)
             .units_in(w)
             .map(|u| (u.key(), crate::units::player_views::unit_info(w, u.key())))
-            .filter(|(_, info)| info.unit_type == u32::from(self.0.raw()))
+            .filter(|(_, info)| info.unit_type == self.0)
             .collect()
     }
 }
@@ -1235,7 +1228,7 @@ impl CapitolChange {
             let saved = &mut world.player_by_handle_mut(player).expect("placed unit owner").saved;
             saved.end_of_game_count = saved.end_of_game_count.wrapping_add(1);
         }
-        if !CitizenContains(u.unit_type as i32).read(world, player) {
+        if !CitizenContains(u.unit_type).read(world, player) {
             return false;
         }
         let saved = &mut world.player_by_handle_mut(player).expect("capitol owner").saved;
@@ -1286,7 +1279,7 @@ fn count_placed(f: &mut EeUnitsPlayerFields, u: EeUnitsPlayerUnit) {
     if u.ai_kind == AiKind::HERO {
         f.num_heroes = f.num_heroes.wrapping_add(1);
     }
-    if u.unit_type == TYPE_TELEPORTER {
+    if u.unit_type == known::unit::B_TELEPORTER {
         f.num_teleporters = f.num_teleporters.wrapping_add(1);
     }
 }
@@ -1329,7 +1322,7 @@ fn note_placement(step: super::step::UnitStep<'_>, player: Option<PlayerHandle>)
         .and_then(|key| step.world.units().get(key))
         .and_then(|row| step.world.units().get(row.unit.complex_unit?))
         .is_some_and(|part| part.complex.is_foundation);
-    if u.complex.is_some() && (u.ai_kind == AiKind::HERO || u.unit_type == TYPE_TELEPORTER) {
+    if u.complex.is_some() && (u.ai_kind == AiKind::HERO || u.unit_type == known::unit::B_TELEPORTER) {
         count_placed(&mut step.world.player_by_handle_mut(player).expect("placement owner").fields, u);
     }
     Some((u.complex, foundation))
@@ -1376,7 +1369,7 @@ fn register_completion(
     step: &mut super::step::UnitStep<'_>,
     player: Option<PlayerHandle>,
     pending: Option<wonders::Pending>,
-) -> std::ops::ControlFlow<(u32, bool), wonders::Pause> {
+) -> std::ops::ControlFlow<(ClassId, bool), wonders::Pause> {
     use super::player::PlayerQuery;
     use std::ops::ControlFlow::{Break, Continue};
     let power = pending.or_else(|| {
@@ -1435,7 +1428,7 @@ impl RosterWalk {
                 Break(result) => result,
             };
             self.edit = Clear;
-            if first || matches!(kind, TYPE_TOWN_CENTER | TYPE_CAPITOL) {
+            if first || matches!(kind, known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL) {
                 return RosterResult::Pulse { player, camouflage: first };
             }
         }
@@ -1445,7 +1438,7 @@ impl RosterWalk {
             }
             // A movement callback may have replaced the building.
             let unit = step.roster_info();
-            if unit.unit_type == TYPE_HOUSE {
+            if unit.unit_type == known::unit::B_HOUSE {
                 super::uu_body::mark_generated(step.world, player);
             }
             if unit.wall {
@@ -1618,8 +1611,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     /// the exploration power's pulse at a new town center or capitol
     #[cfg(test)]
-    fn exploration_pulse(&mut self, unit: UnitHandle, unit_type: u32, sim_world: &mut crate::World) {
-        if unit_type != TYPE_TOWN_CENTER && unit_type != TYPE_CAPITOL {
+    fn exploration_pulse(&mut self, unit: UnitHandle, unit_type: ClassId, sim_world: &mut crate::World) {
+        if unit_type != known::unit::B_TOWN_CENTER && unit_type != known::unit::B_CAPITOL {
             return;
         }
         #[cfg(test)]
@@ -1888,7 +1881,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             };
             self.exploration_pulse(c, current, sim_world);
             self.h.changes().clear_footprint(owner, c);
-            if self.unit(c).unit_type == TYPE_HOUSE {
+            if self.unit(c).unit_type == known::unit::B_HOUSE {
                 self.h.changes().recompute();
             }
             if self.unit(c).wall {
@@ -2067,22 +2060,22 @@ impl FreeUnitPower {
                     if saved.free_unit_counter < saved.free_unit_interval {
                         return None;
                     }
-                    Self::Search(NextProducer { previous: None, producer: TYPE_CAPITOL })
+                    Self::Search(NextProducer { previous: None, producer: known::unit::B_CAPITOL })
                 }
                 Self::Search(mut cursor) => {
                     if let Some(unit) = cursor.read(world, Some(player)) {
                         cursor.previous = Some(unit);
                         return Some(Continue(cursor));
                     }
-                    if cursor.producer == TYPE_TOWN_CENTER {
+                    if cursor.producer == known::unit::B_TOWN_CENTER {
                         return None;
                     }
-                    Self::Search(NextProducer { previous: None, producer: TYPE_TOWN_CENTER })
+                    Self::Search(NextProducer { previous: None, producer: known::unit::B_TOWN_CENTER })
                 }
                 Self::Drawn(cursor, draw) => {
-                    let made = if draw >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
+                    let made = if draw >= 0.5 { known::unit::CITIZEN } else { known::unit::FEMALE_CITIZEN };
                     let source = super::unit_queries::UnitQueries { unit: cursor.previous, class: None };
-                    if let Some(order) = source.resolve(world).production(made as usize) {
+                    if let Some(order) = source.resolve(world).production(made.index()) {
                         return Some(Break(FreeUnitAction::Produce(cursor, order)));
                     }
                     Self::Search(cursor)

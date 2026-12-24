@@ -2,7 +2,7 @@
 //! The shortest queue wins for kinds 0, 2, 7, 8 and non-scenario heroes.
 //! Other orders visit every eligible building and may enqueue five times.
 
-use crate::ids::{PlayerHandle, SavedUnitId, TechnologyId};
+use crate::ids::{ClassId, PlayerHandle, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::host::{GroupRef, Host, EE_UNIT_ID_NONE};
 
@@ -36,7 +36,7 @@ impl Candidate {
     pub(super) fn check(
         complex: u32,
         selected: Option<super::store::EeUnitRecord>,
-        building_type: i64,
+        building_type: Option<ClassId>,
         shares: impl FnOnce() -> bool,
         built: impl FnOnce() -> bool,
     ) -> Self {
@@ -50,10 +50,10 @@ impl Candidate {
 
 /// The live implementation borrows a World. Fixtures use their own records.
 pub(super) trait ResearchRead {
-    fn building(&mut self, id: u32) -> Option<i64>;
+    fn building(&mut self, id: u32) -> Option<ClassId>;
     fn members(&mut self, selection: GroupRef, ids: &mut Vec<u32>);
     fn research_node(&mut self, player: Option<PlayerHandle>, technology: TechnologyId) -> Option<ResearchNode>;
-    fn research_candidate(&mut self, unit: u32, building_type: i64) -> Candidate;
+    fn research_candidate(&mut self, unit: u32, building_type: Option<ClassId>) -> Candidate;
     fn unit_research_state(&mut self, unit: u32) -> (usize, Option<TechnologyId>, bool);
     fn alive(&mut self, unit: u32) -> bool;
 }
@@ -70,7 +70,7 @@ pub(super) struct Research {
     technology: TechnologyId,
     five: bool,
     start: Option<(Selection, SavedUnitId)>,
-    building: i64,
+    building: Option<ClassId>,
     ids: std::vec::IntoIter<u32>,
     single: bool,
     power: bool,
@@ -106,7 +106,7 @@ impl Research {
             technology,
             five,
             start: Some((selection, building)),
-            building: 0,
+            building: None,
             ids: Vec::new().into_iter(),
             single: false,
             power: false,
@@ -119,7 +119,7 @@ impl Research {
     /// every examined candidate, including rejections, in selection order.
     pub(super) fn next(&mut self, view: &mut impl ResearchRead, mut examined: impl FnMut(u32, u32)) -> Option<Queue> {
         if let Some((selection, id)) = self.start.take() {
-            self.building = view.building(id.raw())?;
+            self.building = Some(view.building(id.raw())?);
             let node = view.research_node(self.player, self.technology)?;
             self.single = matches!(node.kind, 0 | 2 | 7 | 8) || (node.hero && !node.scenario);
             self.power = !node.hero && node.kind == 3 && node.bundeswehr;
@@ -201,7 +201,7 @@ mod tests {
 
     const P: usize = 0x500;
     const S: usize = 0x10;
-    const BARRACKS: i64 = 0x30;
+    const BARRACKS: ClassId = ClassId::new(0x30);
     const A: u32 = 0x0100_0001;
     const B: u32 = 0x0100_0002;
     const C: u32 = 0x0100_0003;
@@ -210,13 +210,13 @@ mod tests {
         T::numbered(tag)
     }
 
-    fn unit(id: u32, unit_type: i64) -> EeUnitRecord {
+    fn unit(id: u32, unit_type: ClassId) -> EeUnitRecord {
         EeUnitRecord {
             id,
             owner: id >> 24,
             player: Some(PlayerHandle::fixture(P)),
             object_kind: ObjectKind::ComplexUnit,
-            unit_type,
+            unit_type: Some(unit_type),
             hit_points: 100,
             built: true,
             goal_kind: None,
@@ -228,7 +228,7 @@ mod tests {
         let mut h = MockHost::default();
         h.units.insert(A, unit(A, BARRACKS));
         h.units.insert(B, unit(B, BARRACKS));
-        h.units.insert(C, unit(C, 0x31));
+        h.units.insert(C, unit(C, ClassId::new(0x31)));
         h.groups.insert(S, vec![A, B, C]);
         h.research_nodes.insert(77, ResearchNode { kind, ..Default::default() });
         h
@@ -271,13 +271,13 @@ mod tests {
         h.objects.insert(C, h.units.remove(&C).unwrap());
         h.complex_of.insert(C, B);
         h.shares_research.push(C);
-        let candidate = h.research_candidate(C, BARRACKS);
+        let candidate = h.research_candidate(C, Some(BARRACKS));
         assert_eq!(candidate.complex, B);
         assert!(candidate.eligible);
         h.units.get_mut(&B).unwrap().built = false;
-        assert!(!h.research_candidate(C, BARRACKS).eligible);
+        assert!(!h.research_candidate(C, Some(BARRACKS)).eligible);
         h.complex_of.insert(C, EE_UNIT_ID_NONE);
-        assert!(!h.research_candidate(C, BARRACKS).eligible);
+        assert!(!h.research_candidate(C, Some(BARRACKS)).eligible);
     }
 
     #[test]

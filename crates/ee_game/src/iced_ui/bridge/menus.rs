@@ -62,7 +62,8 @@ pub(crate) fn read_opened(screen: ScreenId, sim_world: &mut ee_sim::World) -> Op
         // model-backed: the log's lines are its label's in the screen's model (its open event wrote them)
         ScreenId::ChatLog => {
             let (log, centered) = super::super::with_nav_model(ScreenId::ChatLog, |m| {
-                (m.label(chat_log::CTL_LOG), m.label_centered(chat_log::CTL_LOG))
+                let log = chat_log::Control::Log.number();
+                (m.label(log), m.label_centered(log))
             })
             .unwrap_or_default();
             OpenedTexts::ChatLog(chat_log::Texts::localized(menu_string, &log, centered))

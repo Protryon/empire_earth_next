@@ -1,9 +1,11 @@
 //! The input cursor follows save order, including batches that do not advance physics.
+use ee_sim::message_ids::GameMessageKind as Kind;
 use ee_sim::netmsg::{batch::TickHeader, bodies::replay::Message};
 use ee_sim::units::tick_driver::offline::{Batch, InputTape, Turn};
 
-fn batch(ticks: u8, order: u8) -> Vec<u8> {
-    let mut messages = [Message { slot: 1, target: 0xff, kind: order, fast: 0, fields: [0; 64], list: b"record" }];
+fn batch(ticks: u8, order: Kind) -> Vec<u8> {
+    let mut messages =
+        [Message { slot: 1, target: 0xff, kind: order.into(), fast: 0, fields: [0; 64], list: b"record" }];
     Batch {
         header: TickHeader { inputs: 1, ticks, speed_divisor: 1 },
         messages: &mut messages,
@@ -28,20 +30,20 @@ fn tape(entries: &[(u32, &[u8])]) -> Vec<u8> {
 fn resume_preserves_all_batches_after_the_first_matching_marker() {
     let bytes = tape(&[
         (1, &[]),
-        (4, &batch(0, 1)),
+        (4, &batch(0, Kind::KillUnit)),
         (4, &[]),
-        (4, &batch(0, 2)),
+        (4, &batch(0, Kind::Patrol)),
         (4, &[]),
-        (4, &batch(2, 3)),
+        (4, &batch(2, Kind::Explore)),
         (6, &[]),
-        (6, &batch(1, 4)),
+        (6, &batch(1, Kind::Resign)),
     ]);
     let mut tape = InputTape::at_save(&bytes, 4).unwrap();
-    for (tick, ticks, kind) in [(4, 0, 2), (4, 2, 3), (6, 1, 4)] {
+    for (tick, ticks, kind) in [(4, 0, Kind::Patrol), (4, 2, Kind::Explore), (6, 1, Kind::Resign)] {
         assert!(tape.next_batch(tick + 1).is_err());
         let mut saved = tape.next_batch(tick).unwrap();
         let (batch, _) = saved.resume(Turn::default());
-        assert_eq!((batch.header.ticks, batch.messages[0].kind), (ticks, kind));
+        assert_eq!((batch.header.ticks, batch.messages[0].kind), (ticks, kind.into()));
         assert_eq!(batch.messages[0].list, b"record");
     }
     assert!(tape.next_batch(7).is_err());
@@ -50,7 +52,7 @@ fn resume_preserves_all_batches_after_the_first_matching_marker() {
 
 #[test]
 fn a_complete_trace_cannot_leave_paused_commands_or_future_markers() {
-    let bytes = tape(&[(1, &[]), (1, &batch(0, 3)), (1, &[])]);
+    let bytes = tape(&[(1, &[]), (1, &batch(0, Kind::Explore)), (1, &[])]);
     let resume = || InputTape::at_save(&bytes, 1).unwrap();
     assert!(resume().finish(1).is_err());
     let mut recorded = resume();
@@ -64,7 +66,7 @@ fn a_complete_trace_cannot_leave_paused_commands_or_future_markers() {
 
 #[test]
 fn reject_missing_save_bad_framing_and_reversed_ticks_before_replay() {
-    let complete = tape(&[(5, &batch(0, 2)), (5, &[])]);
+    let complete = tape(&[(5, &batch(0, Kind::Patrol)), (5, &[])]);
     for n in 0..complete.len() {
         assert!(InputTape::at_save(&complete[..n], 5).is_err());
     }
@@ -76,13 +78,13 @@ fn reject_missing_save_bad_framing_and_reversed_ticks_before_replay() {
     for bytes in [
         tape(&[(5, b"bad"), (5, &[])]),
         tape(&[(5, &[]), (5, b"bad")]),
-        tape(&[(6, &batch(0, 1)), (5, &[])]),
-        tape(&[(5, &[]), (7, &batch(0, 1)), (6, &batch(0, 2))]),
-        tape(&[(5, &[]), (5, &batch(0, 1)), (4, &[])]),
+        tape(&[(6, &batch(0, Kind::KillUnit)), (5, &[])]),
+        tape(&[(5, &[]), (7, &batch(0, Kind::KillUnit)), (6, &batch(0, Kind::Patrol))]),
+        tape(&[(5, &[]), (5, &batch(0, Kind::KillUnit)), (4, &[])]),
     ] {
         assert!(InputTape::at_save(&bytes, 5).is_err());
     }
-    let mut truncated = tape(&[(5, &[]), (5, &batch(0, 1))]);
+    let mut truncated = tape(&[(5, &[]), (5, &batch(0, Kind::KillUnit))]);
     truncated.pop();
     assert!(InputTape::at_save(&truncated, 5).is_err());
 }

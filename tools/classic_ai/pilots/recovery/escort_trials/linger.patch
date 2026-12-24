@@ -1,0 +1,27 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -389,7 +389,15 @@
+ -- Leave the others free to protect the gun.
+ local function shelter(g, recs, view)
+     local h, hits, now = g.shelter, view.guard_hits, view.time
+-    if h and (not same_goal(g, h) or now >= h.until_ms) then
++    -- Keep the escort out while its gun is still engaging the
++    -- same visible tower. Drop a stalled approach after 30 seconds.
++    if h and now >= h.until_ms and now < h.until_ms + 22000 then
++        local u = ai.unit(h.gun)
++        if not u or u.action ~= "attack" or u.target ~= h.id or not ai.unit(h.id) then
++            g.shelter, h = nil, nil
++        end
++    end
++    if h and (not same_goal(g, h) or now >= h.until_ms + 22000) then
+         g.shelter, h = nil, nil
+     end
+     if not h and not hits then return end
+@@ -454,7 +462,6 @@
+         end
+     end
+ end
+-
+ -- A separate attack with the same approach can see the same
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)

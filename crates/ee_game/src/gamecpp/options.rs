@@ -148,24 +148,23 @@ pub(crate) fn can_buy_civilization(options: &EeAppOptionsFields) -> bool {
     !crate::ui_runtime::ui_objects::in_scenario_editor() && !options.is_scenario_game
 }
 
-/// The options' text with this place in a saved game's file (`EE_APP_OPTIONS_CAMPAIGN`, `_SCENARIO`, `_MAP_NAME`).
+/// One of the options' texts in a saved game's file; none for a slot that the options do not have.
 fn text(options: &GameOptions, text: Text) -> Option<&WideText> {
     match text {
-        Text::Slot(index) => options.players.get(index as usize).map(|player| &player.name),
-        Text::Option(index) => {
-            [&options.campaign_name, &options.scenario_name, &options.map_name].get(index as usize).copied()
-        }
+        Text::Slot(index) => options.players.get(index).map(|player| &player.name),
+        Text::Campaign => Some(&options.campaign_name),
+        Text::Scenario => Some(&options.scenario_name),
+        Text::MapName => Some(&options.map_name),
     }
 }
 
 /// As [`text`], to change it.
 fn text_mut(options: &mut GameOptions, text: Text) -> Option<&mut WideText> {
     match text {
-        Text::Slot(index) => options.players.get_mut(index as usize).map(|player| &mut player.name),
-        Text::Option(index) => {
-            let names = [&mut options.campaign_name, &mut options.scenario_name, &mut options.map_name];
-            names.into_iter().nth(index as usize)
-        }
+        Text::Slot(index) => options.players.get_mut(index).map(|player| &mut player.name),
+        Text::Campaign => Some(&mut options.campaign_name),
+        Text::Scenario => Some(&mut options.scenario_name),
+        Text::MapName => Some(&mut options.map_name),
     }
 }
 
@@ -230,7 +229,6 @@ pub(crate) fn save(options: &GameOptions, file: &mut ee_base::fs::GameFile) -> i
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::game_options::{EE_APP_OPTIONS_CAMPAIGN, EE_APP_OPTIONS_MAP_NAME, EE_APP_OPTIONS_SCENARIO};
 
     #[test]
     fn random_and_final_epoch_follow_the_database_for_each_session() {
@@ -251,26 +249,21 @@ mod tests {
     }
 
     #[test]
-    fn invalid_string_indices_fail_before_reading_options_or_file() {
+    fn a_slot_past_the_last_fails_before_reading_options_or_file() {
         let mut file = crate::gamecpp::persistent::MemFile::new(1, 1);
         let mut options = GameOptions::default();
-        for which in [Text::Slot(LobbySeat::COUNT as u32), Text::Option(3)] {
-            let load = OptionsFile { options: &mut options, file: file.file() }.load_text(which);
-            let save = OptionsFile { options: &options, file: file.file() }.save_text(which);
-            assert_eq!([load, save], [ee_base::fs::Error::Failed.code(); 2]);
-        }
+        let which = Text::Slot(LobbySeat::COUNT);
+        let load = OptionsFile { options: &mut options, file: file.file() }.load_text(which);
+        let save = OptionsFile { options: &options, file: file.file() }.save_text(which);
+        assert_eq!([load, save], [ee_base::fs::Error::Failed.code(); 2]);
     }
 
     #[test]
-    fn the_strings_are_in_the_files_order() {
+    fn each_string_is_its_own() {
         let mut options = GameOptions::default();
-        for (index, name) in [
-            (EE_APP_OPTIONS_CAMPAIGN, "campaign"),
-            (EE_APP_OPTIONS_SCENARIO, "scenario"),
-            (EE_APP_OPTIONS_MAP_NAME, "map"),
-        ] {
-            text_mut(&mut options, Text::Option(index)).unwrap().assign_str(name);
-            assert_eq!(text(&options, Text::Option(index)).unwrap().bytes(), name.as_bytes());
+        for (which, name) in [(Text::Campaign, "campaign"), (Text::Scenario, "scenario"), (Text::MapName, "map")] {
+            text_mut(&mut options, which).unwrap().assign_str(name);
+            assert_eq!(text(&options, which).unwrap().bytes(), name.as_bytes());
         }
         text_mut(&mut options, Text::Slot(15)).unwrap().assign_str("last");
         assert_eq!(options.campaign_name.bytes(), b"campaign");

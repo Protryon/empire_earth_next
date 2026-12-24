@@ -13,6 +13,7 @@
 
 use crate::ai::switches::AiCheats;
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
@@ -24,34 +25,37 @@ use ee_data::era::Era;
 
 use super::fields::EeCpFields;
 use super::place_host::{distance_squared, CitizenTarget, EeCpUnitInfo, Layout, PlaceHost, Tile};
-use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS};
 use super::player_ops::Domain;
+use crate::rmap::kinds::MapCharacteristics;
 
 pub(crate) mod names {
+    use crate::ids::ClassId;
+    use ee_data::known;
+
     /// gCPBehaviors' population cap weights (`kCPBehaviorPopulationCapOtherWeight`, `..OwnWeight`)
     #[cfg(not(test))]
     pub(crate) const CP_BEHAVIOR_POP_OTHER: i32 = 92;
     #[cfg(not(test))]
     pub(crate) const CP_BEHAVIOR_POP_OWN: i32 = 93;
     /// the obsolete unit types the retire cheat kills
-    pub(crate) const CP_RETIRED_TYPES: [i32; 17] = [
-        ee_data::known::unit::ARCH06_CAVALRY_ARCHER,
-        ee_data::known::unit::GUN_SPEAR04_STONE_THROWER,
-        ee_data::known::unit::ARCH05_CROSS_BOW,
-        ee_data::known::unit::ARCH06_LONG_BOW,
-        ee_data::known::unit::INF04_PHALANX,
-        ee_data::known::unit::B_ARCHERY_RANGE,
-        ee_data::known::unit::B_STABLE,
-        ee_data::known::unit::INF05_PILUM,
-        ee_data::known::unit::GUN_SIEGE06_TREBUCHET,
-        ee_data::known::unit::GUN_SIEGE09_SERPENTINE_CANNON,
-        ee_data::known::unit::CAV06_KNIGHT,
-        ee_data::known::unit::GUN_CANNON09_BRONZE_CANNON,
-        ee_data::known::unit::GUN_SPEAR06_BALISTAE,
-        ee_data::known::unit::S09_ROYAL_GALLEON,
-        ee_data::known::unit::CAV07_CARABINEERS_GUN,
-        ee_data::known::unit::CAV09_IMPERIAL_CUIRASSIER_SWORD,
-        ee_data::known::unit::INF08_HALBERDIER,
+    pub(crate) const CP_RETIRED_TYPES: [ClassId; 17] = [
+        known::unit::ARCH06_CAVALRY_ARCHER,
+        known::unit::GUN_SPEAR04_STONE_THROWER,
+        known::unit::ARCH05_CROSS_BOW,
+        known::unit::ARCH06_LONG_BOW,
+        known::unit::INF04_PHALANX,
+        known::unit::B_ARCHERY_RANGE,
+        known::unit::B_STABLE,
+        known::unit::INF05_PILUM,
+        known::unit::GUN_SIEGE06_TREBUCHET,
+        known::unit::GUN_SIEGE09_SERPENTINE_CANNON,
+        known::unit::CAV06_KNIGHT,
+        known::unit::GUN_CANNON09_BRONZE_CANNON,
+        known::unit::GUN_SPEAR06_BALISTAE,
+        known::unit::S09_ROYAL_GALLEON,
+        known::unit::CAV07_CARABINEERS_GUN,
+        known::unit::CAV09_IMPERIAL_CUIRASSIER_SWORD,
+        known::unit::INF08_HALBERDIER,
     ];
 }
 pub(crate) use names::*;
@@ -148,8 +152,8 @@ pub(super) fn dominant_region(ids: impl IntoIterator<Item = u16>) -> u16 {
     best.map_or(0, |b| b.0)
 }
 
-fn water_map(flags: u32) -> bool {
-    flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS || flags & CP_MAP_PLANETS == CP_MAP_PLANETS
+fn water_map(flags: MapCharacteristics) -> bool {
+    flags.has_any(MapCharacteristics::ISLANDS_OR_PLANETS)
 }
 
 /// Only the selected handles and layout cross the centre callbacks.
@@ -241,7 +245,7 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
             && (!water || h.citizen_connected(center, CitizenTarget::Tile(town)));
         h.center_set_active(c, active);
     }
-    let fishing = count >= 10 && flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS;
+    let fishing = count >= 10 && flags.has_any(MapCharacteristics::ISLANDS);
     rec_mut(h, |f| f.uses_fishing = fishing);
 }
 
@@ -487,7 +491,7 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
         let tree = owner.objects.technologies?;
         let class = complex.class_in(world)?;
         let node = world.tech().tree_get(tree, world.technology_of(Some(owner), class.unit_class())?)?;
-        (world.tech().is_obsolete(node) && complex.hit_points() > 0).then(|| (complex.key(), class.unit_type() as i32))
+        (world.tech().is_obsolete(node) && complex.hit_points() > 0).then(|| (complex.key(), class.unit_type()))
     });
     unseen_retirements(&humans, candidates, |unit, viewer| {
         crate::combat::leaves::seen_by_in(world, Some(unit), Some(Some(viewer)), true)
@@ -496,7 +500,7 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
 
 pub(super) fn unseen_retirements(
     humans: &[PlayerHandle],
-    candidates: impl Iterator<Item = (UnitHandle, i32)>,
+    candidates: impl Iterator<Item = (UnitHandle, ClassId)>,
     mut seen: impl FnMut(UnitHandle, PlayerHandle) -> bool,
 ) -> Vec<UnitHandle> {
     if humans.is_empty() {

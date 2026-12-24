@@ -1,6 +1,7 @@
 //! The Interface tab.
 
 use super::*;
+use ee_base::string_ids;
 
 impl SettingsScreen {
     pub(super) fn view_interface<'a, R: UiRenderer + 'static>(
@@ -243,7 +244,12 @@ impl SettingsScreen {
             .collect();
         let title = [253.0, 465.0, 772.0, 491.0];
         layers.push(place(
-            tk_label(strings::resource_string(33181).unwrap_or_default(), 90, Align::Center, title),
+            tk_label(
+                strings::resource_string(string_ids::IDS_LANGUAGE as u16).unwrap_or_default(),
+                90,
+                Align::Center,
+                title,
+            ),
             title,
         ));
         let rect = [382.0, 494.0, 642.0, 517.0];
@@ -256,7 +262,12 @@ impl SettingsScreen {
         ));
         if self.save_failed || self.language != active {
             let note = [173.0, 526.0, 851.0, 556.0];
-            let text = strings::resource_string(if self.save_failed { 33183 } else { 33182 }).unwrap_or_default();
+            let text = strings::resource_string(if self.save_failed {
+                string_ids::IDS_LANGUAGE_NOT_SAVED as u16
+            } else {
+                string_ids::IDS_LANGUAGE_RESTART as u16
+            })
+            .unwrap_or_default();
             layers.push(place(tk_label(text, 90, Align::Center, note), note));
         }
     }

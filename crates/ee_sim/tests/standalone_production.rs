@@ -22,7 +22,7 @@ fn definitions(roster: &Roster) -> (World, [TechNodeId; 3]) {
     roster.install(&mut world).unwrap();
     let class = ClassId::new(52);
     let mut data = UnitClass::new();
-    data.fields.unit_type = 52;
+    data.fields.unit_type = ClassId::new(52);
     // Registering the completed producer must not research epoch zero
     // before the first paid order starts.
     data.fields.technology = None;
@@ -36,10 +36,10 @@ fn definitions(roster: &Roster) -> (World, [TechNodeId; 3]) {
         let node = world.tech_mut().prepare_node(epoch);
         let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
         fields.id = TechnologyId::new(technology);
-        fields.unit_class = -1;
+        fields.unit_class = None;
         fields.build_time = 1200;
         fields.costs[3] = price;
-        world.tech_mut().node_data_mut(node).unwrap().classes.classes.push(52);
+        world.tech_mut().node_data_mut(node).unwrap().classes.classes.push(ClassId::new(52));
         world.tech_mut().fields_mut(node).is_available = true;
         world.tech_mut().fields_mut(node).is_allowed = true;
         world.tech_mut().index_database_node(epoch, 0, node);
@@ -178,7 +178,7 @@ fn training_ground(world: &mut World) {
     world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().fields.tile_size = 2;
     let mut class = UnitClass::new();
     let f = &mut class.fields;
-    f.unit_type = 31;
+    f.unit_type = ClassId::new(31);
     f.category = EEUnitCategory::kUnitCategoryLand;
     f.tile_size = 1;
     f.is_complex = 1;
@@ -204,7 +204,7 @@ fn training_ground(world: &mut World) {
     let tree = world.player(slot).unwrap().objects.technologies.unwrap();
     let node = world.tech().tree_get(tree, TechnologyId::new(1130)).unwrap();
     let data = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
-    data.unit_class = 31;
+    data.unit_class = Some(ClassId::new(31));
     data.makes_unit = true;
     data.build_time = 1;
     let research = world.tech().tree_get(tree, TechnologyId::new(1131)).unwrap();
@@ -588,10 +588,10 @@ fn paid_epoch_research_requires_the_same_tree_progress_before_install() {
         let epoch = tech.prepare_epoch(tree, 1);
         let data = &mut tech.node_data_mut(epoch).unwrap().fields;
         data.id = TechnologyId::new(1);
-        data.unit_class = -1;
+        data.unit_class = None;
         data.build_time = 500;
         data.costs[3] = 2;
-        tech.node_data_mut(epoch).unwrap().classes.classes.push(52);
+        tech.node_data_mut(epoch).unwrap().classes.classes.push(ClassId::new(52));
         let fields = tech.fields_mut(epoch);
         fields.required_sol = 4;
         fields.current_sol = 4;

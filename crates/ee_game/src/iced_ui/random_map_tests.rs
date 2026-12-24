@@ -1,10 +1,11 @@
-//! The iced Random Map Setup screen: its logic, snapshot reading over a fake `LobbyHost`, layout scaling,
+//! The iced Random Map Setup screen: its logic, snapshot reading over fake values, layout scaling,
 //! interaction through iced's headless simulator on the CPU renderer, fixture probe ordering, and pixel
 //! snapshots against the golden hashes in `crates/ee_game/snapshots/`.
 
 use super::*;
 use crate::iced_ui::drop_list::{LIST_BEVEL, LIST_LINE_PITCH, LIST_MAX_LINES};
 use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer};
+use ee_sim::ids::LobbySeat;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -12,10 +13,14 @@ type Cpu = iced_tiny_skia::Renderer;
 
 const SIZE: Size = Size::new(1024.0, 768.0);
 
+fn seat(index: usize) -> Seat {
+    Seat::new(index).unwrap()
+}
+
 fn sample_snapshot() -> Snapshot {
     let mut slots = Vec::with_capacity(VISIBLE_SLOTS);
     slots.push(PlayerSlot {
-        slot: 0,
+        seat: seat(0),
         kind: PlayerKind::Human,
         is_local: true,
         name: "Unknown".into(),
@@ -30,7 +35,7 @@ fn sample_snapshot() -> Snapshot {
         engine: 0,
     });
     slots.push(PlayerSlot {
-        slot: 1,
+        seat: seat(1),
         kind: PlayerKind::Computer,
         is_local: false,
         name: "Computer".into(),
@@ -44,9 +49,9 @@ fn sample_snapshot() -> Snapshot {
         show_engine: true,
         engine: 0,
     });
-    for s in 2..VISIBLE_SLOTS {
+    for seat in Seat::all().skip(2) {
         slots.push(PlayerSlot {
-            slot: s,
+            seat,
             kind: PlayerKind::Closed,
             is_local: false,
             name: "Closed".into(),
@@ -156,16 +161,15 @@ fn simulator(s: &RandomMap) -> Simulator<'_, Message, Theme, Cpu> {
     Simulator::with_size(Settings::default(), SIZE, s.view::<Cpu>(SIZE))
 }
 
-// ---- fake LobbyHost for Snapshot::read
+// ---- fake values for Snapshot::read
 
 #[derive(Default)]
-struct FakeLobbyHost {
-    mutations: usize,
+struct FakeValues {
     random_start: bool,
     engine: u32,
 }
 
-impl LobbyHost for FakeLobbyHost {
+impl SetupValues for FakeValues {
     fn engine_choices(&self) -> &'static [u32] {
         &[0, 1, 3]
     }
@@ -174,18 +178,8 @@ impl LobbyHost for FakeLobbyHost {
         ee_sim::tech::tech_ids::EpochTitles::sequential(3, 300)
     }
 
-    fn call(
-        &mut self,
-        _form: u32,
-        request: crate::lobby::lobby_form::LobbyCall,
-        _sim_world: &mut ee_sim::World,
-    ) -> u32 {
+    fn rule(&mut self, rule: LobbyRule) -> u32 {
         use LobbyRule::*;
-        let rule = match request {
-            LobbyCall::FindGenerator(_) => return 1,
-            LobbyCall::Rule(rule) => rule,
-            _ => return 0,
-        };
         match rule {
             MapSizes | WondersMaximum | Variants | Difficulties => 3,
             MapSizeName(i) => 100 + i,
@@ -201,49 +195,22 @@ impl LobbyHost for FakeLobbyHost {
         }
     }
 
-    fn close_form(&mut self) {
-        panic!("unexpected lobby close while reading snapshot")
+    fn engine_name(&mut self, choice: u32) -> Vec<u8> {
+        format!("Eng{choice}").into_bytes()
     }
-    fn text_checked(
-        &mut self,
-        _form: u32,
-        field: crate::lobby::lobby_form::LobbyText,
-        _sim_world: &mut ee_sim::World,
-    ) -> Option<Vec<u8>> {
-        Some(match field {
-            LobbyText::Engine(arg) => format!("Eng{arg}").into_bytes(),
-            LobbyText::GeneratorDisplay(arg) => format!("Map{arg}").into_bytes(),
-            _ => Vec::new(),
-        })
+    fn generator_display(&mut self, line: u32) -> Vec<u8> {
+        format!("Map{line}").into_bytes()
     }
-    fn put_text(
-        &mut self,
-        _form: u32,
-        _target: crate::lobby::lobby_form::TextTarget,
-        _text: &[u8],
-        _sim_world: &mut ee_sim::World,
-    ) {
-        self.mutations += 1;
-    }
-    fn check_file(
-        &mut self,
-        _load: crate::lobby::lobby_form::LobbyLoad,
-        _file: &[u8],
-        _directory: &[u8],
-        _sim_world: &mut ee_sim::World,
-    ) -> crate::lobby::lobby_form::LoadOutcome {
-        panic!("unexpected file check while reading snapshot")
+    fn find_generator(&mut self, _source: LobbySource, _sim_world: &ee_sim::World) -> Option<u32> {
+        Some(1)
     }
 
     fn string(&mut self, id: u32) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 
-    fn selection(&mut self, _form: u32, _control: u32) -> (bool, u32) {
-        (false, 0)
-    }
-
-    fn player(&mut self, _source: LobbySource, index: u32, _sim_world: &ee_sim::World) -> LobbyPlayer {
+    fn player(&mut self, _source: LobbySource, seat: LobbySeat, _sim_world: &ee_sim::World) -> LobbyPlayer {
+        let index = u32::from(seat.raw());
         if index == 0 {
             LobbyPlayer {
                 r: EeScreensLobbyPlayerRecord {
@@ -283,10 +250,6 @@ impl LobbyHost for FakeLobbyHost {
         }
     }
 
-    fn put_player(&mut self, _source: LobbySource, _index: u32, _player: &LobbyPlayer, _sim_world: &mut ee_sim::World) {
-        self.mutations += 1;
-    }
-
     fn options(&mut self, _source: LobbySource, _sim_world: &ee_sim::World) -> EeScreensLobbyOptionsRecord {
         EeScreensLobbyOptionsRecord {
             map_size: 2,
@@ -321,8 +284,8 @@ fn start_game_and_cancel_emit_setup_commands() {
 fn cycle_color_dispatches_color_up_for_slot() {
     let mut s = screen();
     assert_eq!(
-        s.update(Message::CycleColor { slot: 0, back: false }),
-        Some(Action::CycleColor { seat: Seat::new(0).unwrap(), back: false })
+        s.update(Message::CycleColor { seat: seat(0), back: false }),
+        Some(Action::CycleColor { seat: seat(0), back: false })
     );
 }
 
@@ -330,22 +293,22 @@ fn cycle_color_dispatches_color_up_for_slot() {
 fn combo_toggle_and_select_updates_state_and_emits_lobby_combo() {
     let mut s = screen();
     assert_eq!(s.open_combo(), None);
-    assert_eq!(s.update(Message::ToggleCombo(ComboId::Option(0))), None);
-    assert_eq!(s.open_combo(), Some(ComboId::Option(0)));
-    assert_eq!(s.update(Message::ToggleCombo(ComboId::Option(0))), None);
+    assert_eq!(s.update(Message::ToggleCombo(Choice::MapSize)), None);
+    assert_eq!(s.open_combo(), Some(Choice::MapSize));
+    assert_eq!(s.update(Message::ToggleCombo(Choice::MapSize)), None);
     assert_eq!(s.open_combo(), None);
 
-    s.update(Message::ToggleCombo(ComboId::Option(0)));
+    s.update(Message::ToggleCombo(Choice::MapSize));
     assert_eq!(
-        s.update(Message::SelectCombo(ComboId::Option(0), 2)),
+        s.update(Message::SelectCombo(Choice::MapSize, 2)),
         Some(Action::Select { choice: Choice::MapSize, line: 2 })
     );
     assert_eq!(s.open_combo(), None);
     assert_eq!(s.snapshot.combos[0].selected, 2);
 
     assert_eq!(
-        s.update(Message::SelectCombo(ComboId::Engine(1), 2)),
-        Some(Action::Select { choice: Choice::Engine(Seat::new(1).unwrap()), line: 2 })
+        s.update(Message::SelectCombo(Choice::Engine(seat(1)), 2)),
+        Some(Action::Select { choice: Choice::Engine(seat(1)), line: 2 })
     );
     assert_eq!(s.snapshot.slots[1].engine, 2);
 }
@@ -354,29 +317,34 @@ fn combo_toggle_and_select_updates_state_and_emits_lobby_combo() {
 fn checkbox_toggle_flips_state_and_emits_lobby_checkbox() {
     let mut s = screen();
     assert!(!s.snapshot.checks[0].checked);
-    assert_eq!(s.update(Message::ToggleCheck(0)), Some(Action::Set { flag: Flag::RevealMap, checked: true }));
+    assert_eq!(
+        s.update(Message::ToggleCheck(Flag::RevealMap)),
+        Some(Action::Set { flag: Flag::RevealMap, checked: true })
+    );
     assert!(s.snapshot.checks[0].checked);
-    assert_eq!(s.update(Message::ToggleCheck(0)), Some(Action::Set { flag: Flag::RevealMap, checked: false }));
+    assert_eq!(
+        s.update(Message::ToggleCheck(Flag::RevealMap)),
+        Some(Action::Set { flag: Flag::RevealMap, checked: false })
+    );
     assert!(!s.snapshot.checks[0].checked);
 }
 
 #[test]
 fn set_snapshot_closes_open_combo_while_refresh_preserves_it() {
     let mut s = screen();
-    s.update(Message::ToggleCombo(ComboId::Option(2)));
-    assert_eq!(s.open_combo(), Some(ComboId::Option(2)));
+    s.update(Message::ToggleCombo(Choice::Resources));
+    assert_eq!(s.open_combo(), Some(Choice::Resources));
     s.refresh_snapshot(sample_snapshot());
-    assert_eq!(s.open_combo(), Some(ComboId::Option(2)));
+    assert_eq!(s.open_combo(), Some(Choice::Resources));
     s.set_snapshot(sample_snapshot());
     assert_eq!(s.open_combo(), None);
 }
 
 #[test]
-fn snapshot_reads_strings_options_and_slots_from_lobby_host() {
+fn snapshot_reads_strings_options_and_slots() {
     let sim_world = &mut ee_sim::World::new();
-    let mut host = FakeLobbyHost { engine: 1, ..Default::default() };
+    let mut host = FakeValues { engine: 1, ..Default::default() };
     let snap = Snapshot::read(&mut host, sim_world);
-    assert_eq!(host.mutations, 0, "reading snapshot must not mutate host");
     assert_eq!(snap.title, "S30239");
     assert_eq!(snap.start_game_label, "S30238");
     assert_eq!(snap.cancel_label, "S7004");
@@ -408,7 +376,7 @@ fn snapshot_reads_strings_options_and_slots_from_lobby_host() {
 #[test]
 fn unavailable_computer_engine_falls_back_to_classic_like_the_lobby() {
     let sim_world = &mut ee_sim::World::new();
-    let mut host = FakeLobbyHost { engine: 2, ..Default::default() };
+    let mut host = FakeValues { engine: 2, ..Default::default() };
     let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(snap.engine_options, ["Eng0", "Eng1", "Eng3"]);
     assert_eq!(snap.slots[1].engine, 0);
@@ -421,14 +389,14 @@ fn unavailable_computer_engine_falls_back_to_classic_like_the_lobby() {
 #[test]
 fn end_epoch_lines_are_relative_to_the_start_unless_it_is_random() {
     let sim_world = &mut ee_sim::World::new();
-    let mut host = FakeLobbyHost::default();
+    let mut host = FakeValues::default();
     let mut s = screen();
     s.set_snapshot(Snapshot::read(&mut host, sim_world));
     assert_eq!(s.snapshot.combos[3].options, ["S300", "S301", "S302", "S303"]);
     assert_eq!(s.snapshot.combos[4].options, ["S301", "S302"]);
     assert_eq!(s.snapshot.combos[4].selected, 1);
 
-    let id = ComboId::Option(4);
+    let id = Choice::EpochEnd;
     s.update(Message::ToggleCombo(id));
     let mut ui = simulator(&s);
     let rect = theme::scale_rect(OPTION_COMBOS[4].box_rect, SIZE);
@@ -455,8 +423,8 @@ fn layout_rects_scale_with_viewport() {
     let wide = theme::scale_rect(START_GAME_RECT, Size::new(1366.0, 768.0));
     assert!((wide.x - 545.0 * 1366.0 / 1024.0).abs() < 1e-2);
     assert_eq!(wide.y, 710.0);
-    let slot0 = player_type_rect(0, SIZE);
-    let slot1 = player_type_rect(1, SIZE);
+    let slot0 = player_type_rect(seat(0), SIZE);
+    let slot1 = player_type_rect(seat(1), SIZE);
     assert!(slot1.y > slot0.y + slot0.height);
 }
 
@@ -482,7 +450,7 @@ fn clicking_checkbox_emits_toggle_check() {
     let mut ui = simulator(&s);
     ui.click("Reveal Map").expect("Reveal Map checkbox");
     let msgs: Vec<Message> = ui.into_messages().collect();
-    assert_eq!(msgs, vec![Message::ToggleCheck(0)]);
+    assert_eq!(msgs, vec![Message::ToggleCheck(Flag::RevealMap)]);
 }
 
 #[test]
@@ -496,17 +464,17 @@ fn opening_combo_and_selecting_option_emits_select_combo() {
         ui.simulate(ee_iced::events::click_at(map_size_centre));
         ui.into_messages().collect()
     };
-    assert_eq!(msgs, vec![Message::ToggleCombo(ComboId::Option(0))]);
+    assert_eq!(msgs, vec![Message::ToggleCombo(Choice::MapSize)]);
     for m in msgs {
         s.update(m);
     }
-    assert_eq!(s.open_combo(), Some(ComboId::Option(0)));
+    assert_eq!(s.open_combo(), Some(Choice::MapSize));
 
     // Click "Large" in the open popup
     let mut ui = simulator(&s);
     ui.click("Large").expect("Large option in open Map Size dropdown");
     let msgs: Vec<Message> = ui.into_messages().collect();
-    assert_eq!(msgs, vec![Message::SelectCombo(ComboId::Option(0), 3)]);
+    assert_eq!(msgs, vec![Message::SelectCombo(Choice::MapSize, 3)]);
 }
 
 #[test]
@@ -514,9 +482,9 @@ fn scrolling_citizens_reaches_twenty_and_preserves_the_lobby_index() {
     use iced_core::{mouse, Event, Point};
 
     let mut s = screen();
-    let id = ComboId::Citizens(1);
+    let id = Choice::Citizens(seat(1));
     s.update(Message::ToggleCombo(id));
-    let rect = citizens_rect(1, SIZE);
+    let rect = citizens_rect(seat(1), SIZE);
     let last = Point::new(
         rect.center().x,
         rect.y + rect.height + LIST_BEVEL + (LIST_MAX_LINES as f32 - 0.5) * LIST_LINE_PITCH,
@@ -529,7 +497,7 @@ fn scrolling_citizens_reaches_twenty_and_preserves_the_lobby_index() {
     assert_eq!(messages, [Message::SelectCombo(id, 19)]);
     assert_eq!(
         s.update(messages.into_iter().next().unwrap()),
-        Some(Action::Select { choice: Choice::Citizens(Seat::new(1).unwrap()), line: 19 })
+        Some(Action::Select { choice: Choice::Citizens(seat(1)), line: 19 })
     );
     assert_eq!(s.snapshot.slots[1].citizens, 19);
     assert_eq!(s.open_combo(), None);
@@ -538,12 +506,12 @@ fn scrolling_citizens_reaches_twenty_and_preserves_the_lobby_index() {
 #[test]
 fn clicking_color_swatch_emits_cycle_color() {
     let s = screen();
-    let centre = color_rect(0, SIZE).center();
+    let centre = color_rect(seat(0), SIZE).center();
     let mut ui = simulator(&s);
     ui.point_at(centre);
     ui.simulate(ee_iced::events::click_at(centre));
     let msgs: Vec<Message> = ui.into_messages().collect();
-    assert_eq!(msgs, vec![Message::CycleColor { slot: 0, back: false }]);
+    assert_eq!(msgs, vec![Message::CycleColor { seat: seat(0), back: false }]);
 }
 
 #[test]
@@ -552,17 +520,14 @@ fn right_clicking_color_swatch_steps_back_on_release() {
 
     let mut s = screen();
     let mut ui = simulator(&s);
-    ui.point_at(color_rect(0, SIZE).center());
+    ui.point_at(color_rect(seat(0), SIZE).center());
     ui.simulate([
         Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
         Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
     ]);
     let messages: Vec<_> = ui.into_messages().collect();
-    assert_eq!(messages, [Message::CycleColor { slot: 0, back: true }]);
-    assert_eq!(
-        s.update(messages.into_iter().next().unwrap()),
-        Some(Action::CycleColor { seat: Seat::new(0).unwrap(), back: true })
-    );
+    assert_eq!(messages, [Message::CycleColor { seat: seat(0), back: true }]);
+    assert_eq!(s.update(messages.into_iter().next().unwrap()), Some(Action::CycleColor { seat: seat(0), back: true }));
 }
 
 #[test]
@@ -623,7 +588,7 @@ fn pixels_plain_and_combo_open() {
         let mut ui = simulator(&s);
         check_snapshot(&mut ui, "random_map_plain")
     };
-    s.update(Message::ToggleCombo(ComboId::Option(0)));
+    s.update(Message::ToggleCombo(Choice::MapSize));
     let combo_open = {
         let mut ui = simulator(&s);
         check_snapshot(&mut ui, "random_map_combo_open")
@@ -634,34 +599,19 @@ fn pixels_plain_and_combo_open() {
 #[test]
 fn named_setup_actions_match_their_layout_and_sound() {
     let mut s = screen();
-    for (index, spec) in OPTION_COMBOS.iter().enumerate() {
-        let command = s.update(Message::SelectCombo(ComboId::Option(index), 0)).unwrap();
+    for spec in &OPTION_COMBOS {
+        let command = s.update(Message::SelectCombo(spec.choice, 0)).unwrap();
         assert_eq!(command, Action::Select { choice: spec.choice, line: 0 });
-        assert_eq!(spec.choice.control(), spec.control);
         assert!(!command.plays_click_sound());
     }
     for (index, spec) in OPTION_CHECKS.iter().enumerate() {
         let checked = !s.snapshot.checks[index].checked;
-        let command = s.update(Message::ToggleCheck(index)).unwrap();
+        let command = s.update(Message::ToggleCheck(spec.flag)).unwrap();
         assert_eq!(command, Action::Set { flag: spec.flag, checked });
-        assert_eq!(spec.flag.control(), spec.control);
         assert!(!command.plays_click_sound());
     }
-    for msg in [Message::StartGame, Message::Cancel, Message::CycleColor { slot: 1, back: true }] {
+    for msg in [Message::StartGame, Message::Cancel, Message::CycleColor { seat: seat(1), back: true }] {
         assert!(s.update(msg).unwrap().plays_click_sound());
-    }
-}
-
-#[test]
-fn invalid_rows_cannot_address_another_setup_control() {
-    let mut s = screen();
-    for msg in [
-        Message::CycleColor { slot: VISIBLE_SLOTS, back: false },
-        Message::SelectCombo(ComboId::PlayerType(VISIBLE_SLOTS), 0),
-        Message::SelectCombo(ComboId::Option(OPTION_COMBOS.len()), 0),
-        Message::ToggleCheck(OPTION_CHECKS.len()),
-    ] {
-        assert_eq!(s.update(msg), None);
     }
 }
 

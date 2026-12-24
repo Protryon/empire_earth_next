@@ -10,8 +10,6 @@
 pub mod llm;
 /// The Internet lobby service for the UI (docs/progress/lobby-protocol-plan.md P2).
 pub mod lobby;
-/// The Network Engine's named constants (message ids, slots, connection results).
-pub mod msgid;
 /// The crate ee_net before the restructure.
 pub mod net;
 /// The single async networking runtime (`tokio`, docs/progress/c2-tokio-plan.md C2.1).

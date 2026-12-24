@@ -58,7 +58,7 @@ impl Session {
             d.id = TechnologyId::new(1001);
             d.kind = 4;
             d.makes_unit = false;
-            d.unit_class = 0;
+            d.unit_class = Some(ee_sim::ids::ClassId::default());
             d.counts_toward_epoch = false;
             let f = tech.fields_mut(node);
             f.scen_editor_obsoleted = true;

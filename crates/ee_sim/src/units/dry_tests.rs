@@ -27,7 +27,7 @@ fn mobile_filter_respects_reload_shadowing_and_preserves_duplicate_airports() {
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32;
+    class.fields.unit_type = known::unit::B_AIRPORT;
     world.unit_classes_mut().insert(class_id, class);
     let mut add = |hp| {
         let mut u = Box::new(crate::world::Unit::new(true));
@@ -210,7 +210,7 @@ fn the_dry_answers_never_ask_the_game() {
     let sim_world = &mut crate::World::new();
     let mut h = dry(&[]);
     assert!(h.can_produce(player(), TechnologyId::new(12)));
-    assert_eq!(h.make_building(player(), 3, [4, 5], sim_world), DRY_BUILDING);
+    assert_eq!(h.make_building(player(), ClassId::new(3), [4, 5], sim_world), DRY_BUILDING);
     let mut farms = Vec::new();
     h.free_farms(EE_UNIT_ID_NONE, &mut farms, sim_world);
     assert_eq!(farms, DRY_FARMS.to_vec());
@@ -300,12 +300,12 @@ fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
         Some((42, known::unit::B_CAPITOL, 2))
     );
     h.game.object_hp.insert(42, 1);
-    h.game.object_types.insert(42, 3);
+    h.game.object_types.insert(42, ClassId::new(3));
     h.game.power.insert(42, 7);
     h.game.cost = 9;
     assert!(h.caster(player(), TechnologyId::new(8), 42, CastCheck::RejectedTarget, sim_world).is_none());
     assert!(!h.caster(player(), TechnologyId::new(8), 42, CastCheck::All, sim_world).unwrap().allowed());
-    h.game.contains.push(3);
+    h.game.contains.push(ClassId::new(3));
     assert!(!h
         .caster(
             player(),
@@ -325,7 +325,7 @@ fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
             7,
             8,
             1,
-            known::unit::B_CAPITOL as u32,
+            known::unit::B_CAPITOL.raw().into(),
             CAPITOLS,
             7,
             2,

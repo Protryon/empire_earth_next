@@ -32,7 +32,7 @@ fn empty() -> World {
     Roster { seats: vec![Seat::human(slot())], teams: vec![] }.install(&mut w).unwrap();
     let mut class = UnitClass::new();
     class.fields.is_complex = 1;
-    class.fields.unit_type = 91;
+    class.fields.unit_type = ClassId::new(91);
     class.fields.is_inactive = false;
     w.unit_classes_mut().insert(CLASS, class);
     w
@@ -194,7 +194,7 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
         worker.links.physics_model = Some(pm::Kind::Land);
         let mut carrier = UnitClass::new();
         carrier.fields.is_complex = 1;
-        carrier.fields.unit_type = 0x2a0;
+        carrier.fields.unit_type = ClassId::new(0x2a0);
         carrier.fields.category = EEUnitCategory::kUnitCategoryFortress;
         carrier.fields.transport_capacity = 5;
         world.unit_classes_mut().insert(FORTRESS, carrier);
@@ -256,7 +256,7 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
 fn saved_and_network_selections_resume_shared_formation_orders() {
     use ee_sim::{
         formations::units::{formation_fields_in, formation_fields_mut_in},
-        message_ids::EEMessageID,
+        message_ids::GameMessageKind,
         netmsg::{
             batch::FastSelection,
             bodies::{AcceptedCommand, AcceptedSelection, Record},
@@ -264,14 +264,14 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
         },
         units::placement::link_in,
     };
-    const SELECT: u8 = EEMessageID::kMessageSelectTheseUnits as u8;
-    const SAVE: u8 = EEMessageID::kMessageSavedGroupCreate as u8;
-    const RECALL: u8 = EEMessageID::kMessageSavedGroupSelect as u8;
-    const FORM: u8 = 0x78;
-    fn select(store: &WorldStore, kind: u8, id: u32) {
+    const SELECT: GameMessageKind = GameMessageKind::SelectTheseUnits;
+    const SAVE: GameMessageKind = GameMessageKind::SavedGroupCreate;
+    const RECALL: GameMessageKind = GameMessageKind::SavedGroupSelect;
+    const FORM: GameMessageKind = GameMessageKind::ChangeFormation;
+    fn select(store: &WorldStore, kind: GameMessageKind, id: u32) {
         let mut fields = [0; EE_NETMSG_RECORD_BYTES];
         if kind != SELECT {
-            fields[record_member(kind, 1).offset as usize] = 3;
+            fields[record_member(kind, 1).unwrap().offset] = 3;
         }
         store.update(|sim_world| {
             AcceptedSelection::decode(1, kind, &mut fields, &id.to_le_bytes(), false).unwrap().apply(store, sim_world)
@@ -334,7 +334,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
                 let g = w.groups().get(key.unwrap()).unwrap();
                 assert_eq!(g.saved_group, ee_sim::world::group::HotKeyLink::Group(hot.unwrap()));
                 assert_eq!(g.units, saved.units);
-                assert_eq!(g.type_counts.get(&91), Some(&1));
+                assert_eq!(g.type_counts.get(&ClassId::new(91)), Some(&1));
             }
             let active = w.groups().get(p.active_group).unwrap();
             assert_eq!(active.formation, saved.formation);
