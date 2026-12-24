@@ -52,7 +52,7 @@ pub fn release_loaded(
 pub mod held {
     use ee_render::renderer::system::System;
 
-    /// [`super::scene_shadows`] on the held system.
+    /// The block of the scene's shadows: `on` begins it, else it ends.
     pub fn scene_shadows(g: &mut System, on: bool) {
         #[cfg(not(test))]
         super::live::block(g, on, ee_render::renderer::RecordTarget::Shadows, ee_render::renderer::Pass::Shadows);
@@ -60,7 +60,7 @@ pub mod held {
         let _ = (g, on);
     }
 
-    /// [`super::scene_models`] on the held system.
+    /// The block of the scene's models: `on` begins it, else it ends.
     pub fn scene_models(g: &mut System, on: bool) {
         #[cfg(not(test))]
         super::live::block(g, on, ee_render::renderer::RecordTarget::Models, ee_render::renderer::Pass::Models);
@@ -68,7 +68,7 @@ pub mod held {
         let _ = (g, on);
     }
 
-    /// [`super::scene_effects`] on the held system.
+    /// The block of the scene's effects: `on` begins it, else it ends.
     pub fn scene_effects(g: &mut System, on: bool) {
         #[cfg(not(test))]
         super::live::block(g, on, ee_render::renderer::RecordTarget::Effects, ee_render::renderer::Pass::Effects);
@@ -90,7 +90,7 @@ pub mod held {
     }
 
     /// Records a model draw of the active scene (`model_draw(model, detail)`). Returns `false` when no scene block is
-    /// currently recording (so standalone callers draw immediately via [`held::draw_model`]).
+    /// currently recording (so standalone callers draw immediately via [`draw_model`]).
     pub fn record(g: &mut System, model: ee_render::gfx::raster::EeGfxModel, detail: f32) -> bool {
         #[cfg(not(test))]
         return super::live::record(g, model, detail);

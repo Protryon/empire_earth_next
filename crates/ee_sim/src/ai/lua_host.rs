@@ -1097,7 +1097,7 @@ impl LuaHost {
             && token.matches_world(world)
     }
 
-    /// Makes a state (`EECPLuaState::EECPLuaState`): check [`is_open`].
+    /// Makes a state (`EECPLuaState::EECPLuaState`): check [`Self::is_open`].
     pub(crate) fn new(config: Config, owner: Option<&BindingOwner>) -> LuaHost {
         let mut host = Self::allocate(config);
         if !host.is_open() {
@@ -1429,7 +1429,7 @@ impl LuaHost {
         true
     }
 
-    /// `RestoreMemory`: the memory and the RNG state back from [`save_memory`]'s bytes (a loaded game: after the
+    /// `RestoreMemory`: the memory and the RNG state back from [`Self::save_memory`]'s bytes (a loaded game: after the
     /// personality's load, instead of its init).
     pub(crate) fn restore_memory(&mut self, owner: Option<&BindingOwner>, b: &[u8]) -> bool {
         if !self.is_open() {

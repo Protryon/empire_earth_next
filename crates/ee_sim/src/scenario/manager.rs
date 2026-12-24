@@ -1,7 +1,7 @@
 //! The scenario manager's own numbers (`class EEScenarioManager : public FSPersistent, public EeScenarioManagerFields`,
 //! ee/EEScenarioManager.h: the clocks, the id counters, the cinematic and dialog flags, with their C++ names and
 //! types), its timed effects' queue ([`EeScenarioTimedQueue`]), `Reset`'s numbers, and the manager's `Load` and `Save`
-//! over the [`crate::stream`] (the elements, media strings and dialog messages by operation).
+//! over the [`super::stream`] (the elements, media strings and dialog messages by operation).
 
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]

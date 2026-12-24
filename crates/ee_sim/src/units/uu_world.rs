@@ -7,7 +7,7 @@
 //!
 //! The world is the round-1 [`UuHost`] and the [`UuWorld`] questions and writes below (one C++ function each,
 //! `ee_units_uu_host_world`). Determinism (RUST_PLAN 2.1): the C++'s statements and float operations in order, its
-//! sorts as MSVC sorts them ([`crate::msvc_sort`]), every C++ leaf with a record of its own (`EEGetTileLine`'s CBTL)
+//! sorts as MSVC sorts them ([`super::msvc_sort`]), every C++ leaf with a record of its own (`EEGetTileLine`'s CBTL)
 //! called as often and in the same order.
 
 // `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there. The C++'s negated float comparisons

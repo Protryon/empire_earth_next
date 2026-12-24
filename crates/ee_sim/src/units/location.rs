@@ -3,9 +3,8 @@
 //! goal is every move order, the group paths' slots, forced moves, facing on arrival and the automatic waypoints.
 //!
 //! The original's members are the record's fields (`location`, `mYaw`, `mIsForcedMove`, `mShouldFace`,
-//! `mIsAutoWaypoint`, `mUseGroupMovement`, `mGroupPathState`). Its callers read and write them through C++ accessors
-//! over [`ee_units_location_goal_get`] / [`ee_units_location_goal_set`] (no host call: the record is copied out and
-//! back). The bodies: the copy, the out-of-synch dump and checksum, the debug texts, the goal location, the start, the
+//! `mIsAutoWaypoint`, `mUseGroupMovement`, `mGroupPathState`). Its callers read and write them through the
+//! functions of `goal_calls.rs`. The bodies: the copy, the out-of-synch dump and checksum, the debug texts, the goal location, the start, the
 //! save and load by version, the facing triggers and `FaceYaw` (the transformation's arithmetic over ee_ge, the
 //! C++'s `Apply`, `UMArcTan2` and `SetOrientationYPR` forward there). The rest is the base goal's (`GetDestination`
 //! told to the group, `Step`, `SetOwner`, `Abandon`, `ReplaceUnit`, `Suits` true, three path attempts).

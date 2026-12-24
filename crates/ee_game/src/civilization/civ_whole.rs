@@ -1,8 +1,8 @@
 //! The civilization builder whole: the original `EECivilizationBuilder.cpp` (the builder forms' helpers, the
 //! civilization timer, the upgrade moves) and the builder's half of `EECBCivilizationFiles.cpp` (its state, the
 //! saved civilization files' writing, the load into the builder, its open and close, its buy, return, delete and
-//! accept), with the edited civilization ([`crate::civ_edit`], the original `EECBEditableCivilization` and
-//! `EECBCivilizationCreator`) and the upgrade list box's logic ([`crate::civ_list`], `EECBUIListBox`), over the
+//! accept), with the edited civilization ([`super::civ_edit`], the original `EECBEditableCivilization` and
+//! `EECBCivilizationCreator`) and the upgrade list box's logic ([`super::civ_list`], `EECBUIListBox`), over the
 //! builder's forms ([`CivBuilderForms`]) and three layers of host calls: the civilization tables and the language
 //! ([`CivCatalog`]), the game, its sounds and the saved file ([`CivGame`]), and the screen stack ([`CbHost`]).
 //!

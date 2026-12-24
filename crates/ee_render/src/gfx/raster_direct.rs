@@ -278,7 +278,7 @@ impl RasterTables<'_> {
         (points, uvs)
     }
 
-    /// Each vertex's coordinate `axis` moved by `delta`; with `keep`, given back by [`restore`] after the draw. A loaded
+    /// Each vertex's coordinate `axis` moved by `delta`; with `keep`, given back by [`Self::restore`] after the draw. A loaded
     /// model's scroll is a vertex edit in its draw state (R4.5b step 6: the loaded mesh is never written); a built model's
     /// is its own mesh's.
     fn scroll(&mut self, m: EeGfxModel, axis: TexAxis, delta: f32, keep: bool) {

@@ -1,6 +1,6 @@
 //! The unit utilities over the world (the unit utilities lane, round 1): the tile and unit searches, the placement
 //! tests and the wall lines of `src/Empire Earth/User Interface Thread/EEFOFindNewTargetNearOldTarget.cpp` (the
-//! original's "EEUnitUtilities.cpp"), whole. Their pure geometry is [`crate::uu_tiles`].
+//! original's "EEUnitUtilities.cpp"), whole. Their pure geometry is [`super::uu_tiles`].
 //!
 //! The world is the [`UuHost`]: the map's tiles and their unit lists (walked in node order, as the C++ did), the
 //! virtuals a body called (`IsPassableBy`, `CanMoveOnTerrain`, `GetPosition`, `GetSurroundingTiles`), the continent

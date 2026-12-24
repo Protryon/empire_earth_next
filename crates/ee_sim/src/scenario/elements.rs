@@ -332,8 +332,7 @@ impl Default for EESMDialogMessage {
     }
 }
 
-/// The manager's dialog messages (`std::vector<EESMDialogMessage>` until scenario/RTS round 4), by value: a
-/// Rust-owned array (zeroed by the manager's constructor, freed by [`ee_scenario_messages_free`]).
+/// The manager's dialog messages (the original's `std::vector<EESMDialogMessage>`), by value.
 #[derive(Debug)]
 pub struct EeScenarioMessages {
     pub items: Vec<EESMDialogMessage>,

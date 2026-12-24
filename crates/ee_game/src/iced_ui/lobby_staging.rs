@@ -830,7 +830,7 @@ pub struct Snapshot {
     pub local_player_name: String,
     pub is_host: bool,
     pub slots: Vec<PlayerSlot>,
-    /// port: the AIs the host's slot menu offers ([`WonStagingHost::computer_ais`])
+    /// port: the AIs the host's slot menu offers ([`LobbyStagingHost::computer_ais`])
     pub computer_ais: Vec<ComputerAi>,
     pub observers: Vec<ObserverSlot>,
     pub settings: GameSettings,

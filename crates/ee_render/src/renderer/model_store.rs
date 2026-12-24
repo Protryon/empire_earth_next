@@ -221,7 +221,7 @@ fn transform_bounds(bounds: ModelBounds, t: &[[f32; 4]; 4]) -> ([f32; 3], [f32; 
     (minimum.to_array(), maximum.to_array())
 }
 
-/// Per-material runtime override applied during a [`ModelStore`] walk (unset fields fall back to [`LoadedMaterial`]).
+/// Per-material runtime override applied during a [`ModelStore`] walk (unset fields fall back to [`LoadedMaterial`](super::gltf_mesh::LoadedMaterial)).
 /// The texture's stage comes with the texture ([`TextureStage`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MaterialDrawOverride {

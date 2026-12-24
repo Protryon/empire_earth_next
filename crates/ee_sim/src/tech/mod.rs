@@ -17,7 +17,6 @@
 //! - [`contagion_functor`]: the six contagion functors as one record: their numbers, getters and `Apply`'s hit.
 //! - [`nodes`]: the tree's, the epochs' and the nodes' members as records and the tree's walks over them (research,
 //!   availability, obsolescence, the epochs, the saved game, the checksum, the media table).
-//! - [`node_media`]: a node's media walk and cost text, an epoch's media of one kind.
 //! - [`nodes_capture`]: the tree's capture records where its walks run (TNRS, TNPR, TSOL, TTRS, TEPO, TRTE, TNWK).
 //! - [`tech_ids`]: the epoch count and each node id's epoch (`gEpochCount`, `EETechTreeEpochOf`).
 //! - [`area_effect`]: the area effects' eight kinds as one record over a host of world calls, their templates'

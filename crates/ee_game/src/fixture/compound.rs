@@ -1,5 +1,5 @@
 //! The fixture's compound operations (game core round 9): what EETestFixture.cpp's host computed in a case of several
-//! statements is done here over finer operations, one C++ statement each ([`EeFixtureOp`]'s second half). The callers
+//! statements is done here over finer operations, one C++ statement each ([`EeFixtureOp`](super::host::EeFixtureOp)'s second half). The callers
 //! keep their operations: [`super::host::Call::run`] answers a compound one here, with the same result, outputs and
 //! sink the C++ case gave.
 //!

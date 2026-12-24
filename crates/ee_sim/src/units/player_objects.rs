@@ -1,6 +1,6 @@
 //! `EEPlayer`'s pointer members (and, round 6, its two colours) as a Rust record ([`EeUnitsPlayerObjects`], the data
-//! records pilot, player/tech round 5), after [`EeUnitsRtsPlayerFields`], [`EeUnitsPlayerSaved`] and
-//! [`EeUnitsPlayerFields`] (world player_fields.rs).
+//! records pilot, player/tech round 5), after `EeUnitsRtsPlayerFields`, `EeUnitsPlayerSaved` and
+//! `EeUnitsPlayerFields` (`world/player_fields.rs`).
 //!
 //! [`crate::world::Player`] owns every record. Resolve a player's handle in its world to read them.
 

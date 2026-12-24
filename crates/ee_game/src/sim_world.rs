@@ -532,8 +532,7 @@ pub fn is_lock_ready() -> bool {
     LOCK_READY.load(Ordering::Acquire)
 }
 
-/// Enables or disables debug-build enforcement that every [`with_world`] / [`with_world_mut`] hook
-/// runs on a thread already holding a [`WorldCell`] read or write guard.
+/// Enables or disables debug-build enforcement that every read or write of the world runs on a thread already holding a [`WorldCell`] read or write guard.
 pub fn set_enforce_guard(owner: &WorldCell, enforce: bool) {
     owner.enforce_guard.store(enforce, Ordering::Release);
 }
