@@ -1502,3 +1502,78 @@ citizen losses for both players. If current visibility is too
 rare to steer raids, test a short memory of observed crews.
 Do not pick winners on this sample. Use other maps before any
 decision about defaults.
+
+## Give a party one minute and a half to use a mine sighting
+
+On the four selected maps, several parties made a new choice
+while almost no enemy workers were still visible. On 1559,
+the first change turned toward six workers at 85,65.
+The ordinary party named a spot just over three tiles from the mine
+about 51 seconds later. Another change shifted the destination
+only one tile along each axis.
+
+Try a second destination rule on the same sample. Require
+three citizens of the same opponent last seen within two
+tiles of the same mine and within two seconds of each
+other in the last 90 seconds. Memory has positions but
+no activities. Discard a sighting contradicted by current
+vision. Leave an ordinary goal within six tiles alone.
+Keep the reach, previous destination, arrival and tower
+checks. Do not change where a fight is pursued. Check the
+first different target and all the ordinary metrics. A hit
+taken by the party locates one of its members and a hit
+delivered locates its victim. Neither proves that the
+whole group arrived.
+
+## What could a Bronze town buy before the cavalry arrived?
+
+Across the five games where paying earlier for a Copper guard
+changed play on 1545–1560, citizens lost in the first ten
+minutes fell by 21 while later deaths rose by 171. The largest
+two-minute loss on 1549 P1 offset one included 45 victims of
+Knights while the defender was in Bronze. The defender had
+food and wood and very little gold. The army was already
+outnumbered by a wide margin. A late collapse cannot by itself
+show whether the early guard should have been purchased.
+
+Replay the five changed pairs with the existing observation
+of land requests, available classes, producer queues and the
+actual post-order stock. Require the observation to preserve
+ticks and orders. Inspect the ten minutes before each side's
+worst later two-minute interval. Look for interrupted mining,
+budget and queue constraints, an idle producer that could
+make a different class, and the age and force gap before the
+first deaths. Treat these games as diagnosis. Use neither the
+timing of a later loss nor the opponent's accounts in a rule.
+
+## Train in a second building when one queue is full
+
+On 1549 P1, before one of the larger cavalry losses, one
+building was already training a land soldier. The town
+still had outstanding requests and a free building able to
+train a Phalanx with food and iron. Counting all soldiers in
+a queue as available protection can leave another building
+idle. This is distinct from the [empty queue test](CLASSIC_SUBSTITUTES.md).
+
+Test a change to the ordinary Bronze policy only. Require
+exactly one producer actively training a land soldier,
+an outmatched army with fewer than four soldiers, a
+regular land request and no ready requested class. Count
+active producers separately from the paid orders behind
+them. At an idle producer try the cheapest eligible regular
+soldier without an existing request. Respect the normal
+budget and keep food for two citizens. When both the new
+unit and a pending request need the same resource, leave
+enough for one unit of each requested class considered
+individually. A shortage of one resource should not freeze
+an idle producer that needs none of it.
+
+Use ordinary home controls on 1546, 1549, 1551 and 1557
+with the four Copper offsets. These are diagnostics selected
+from the earlier guard study. Count purchases, active
+production, exposure, the first ten minutes and the rest
+of the game. Also check food and iron, civilian and building
+losses, army strength, military trade and outcomes. Do not
+change what the AI trains before Bronze. If the second
+building helps, try the rule on other maps before any
+decision about a default.
