@@ -272,9 +272,6 @@ each loaded or refused as the Python converter (`gltf.import_`, `sst.from_png`) 
 with three shared-frame maps, the texture's frames, or the refusal message) equal to `cppgate/golden_store.json`,
 recorded by a run that also decoded every case the old way (7,104 of 7,104 equal).
 
-A second part, the store gate, linked the C++ game's own model and texture managers. It went with the C++ build on
-2026-12-07; its sources and digests are still in `tools/eemodel/storegate/`, and `--build` and `--no-store` do nothing.
-
 `--subset N` runs every Nth model and texture. The recorded digests apply to that tree (its `open_data.json` hash) and the
 current case generator: a new tree or a deliberate change of what is stored needs `cppgate --record-golden FILE`, checked
 by hand against what changed.
