@@ -159,7 +159,7 @@ impl Model {
         self.dirty(control);
         self.icons[i].pressed = e.bitmap + 1;
         self.dirty(control);
-        self.icons[i].attribute = e.improvement;
+        self.icons[i].attribute = e.improvement as i32;
         let mut q = self.icons[i].queued;
         self.queued_zero(control, &mut q);
         self.icons[i].queued = q;
@@ -199,7 +199,7 @@ impl Model {
         self.armor = start;
         if let Some(c) = c {
             let icons = armor_icons(start, c.unit.upgrades_armor);
-            for e in &icons.icons[..icons.count as usize] {
+            for e in &icons.icons {
                 self.show_icon(e);
             }
             self.armor = icons.next;
@@ -249,7 +249,7 @@ impl Model {
                 self.mode(1, 1);
             }
             let icons = fill_icons(u);
-            for e in &icons.icons[..icons.count as usize] {
+            for e in &icons.icons {
                 self.show_icon(e);
             }
             self.count = icons.next;

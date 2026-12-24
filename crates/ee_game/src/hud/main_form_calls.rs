@@ -18,7 +18,7 @@ use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::{self, FormKey};
 use ee_audio::sound::managerobj::{current as sound_manager, PlayTime, SampleId};
 use ee_base::lle_enums::KeyCode;
-use ee_sim::ids::{PlayerHandle, PlayerId};
+use ee_sim::ids::{CalamityId, PlayerHandle, PlayerId, TechnologyId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -218,7 +218,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn set_hot_key_mode_field(&mut self, mode: HotKeyMode) {
         self.write(|r| r.hot_key_mode = mode);
     }
-    fn set_build_technology(&mut self, technology: i64) {
+    fn set_build_technology(&mut self, technology: TechnologyId) {
         self.c.mf_set_build_tech(self.rec, technology);
     }
 
@@ -538,15 +538,15 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
 
     // ---- the build, gate, wall and calamity modes
 
-    fn hold_node(&mut self, technology: i64, world: &mut World) -> bool {
+    fn hold_node(&mut self, technology: TechnologyId, world: &mut World) -> bool {
         self.c.mf_node_load(self.rec, technology, world);
         self.c.mf_has_node(self.rec)
     }
     fn node_has_class(&mut self, world: &mut World) -> bool {
         self.c.mf_has_node(self.rec) && self.c.mf_node_class_exists(self.rec, world)
     }
-    fn node_calamity(&mut self, world: &mut World) -> i32 {
-        self.c.mf_node_calamity(self.rec, world) as i32
+    fn node_calamity(&mut self, world: &mut World) -> Option<CalamityId> {
+        self.c.mf_node_calamity(self.rec, world)
     }
     fn hold_unit(&mut self, unit: i64, world: &mut World) -> HeldUnit {
         self.c.mf_unit_load(self.rec, unit as u32, world);
@@ -556,7 +556,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
             Some(_) => HeldUnit::Simple,
         }
     }
-    fn can_produce(&mut self, technology: i64, world: &mut World) -> bool {
+    fn can_produce(&mut self, technology: TechnologyId, world: &mut World) -> bool {
         self.c.mf_can_produce(self.rec, technology, world) != 0
     }
     fn log_held_text(&mut self) {
@@ -572,14 +572,14 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
             self.c.mf_ghost_of_calamity(self.rec, world);
         }
     }
-    fn begin_gate(&mut self, technology: i64, world: &mut World) {
-        self.c.mf_gate_set_technology(self.rec, technology as i32);
+    fn begin_gate(&mut self, technology: TechnologyId, world: &mut World) {
+        self.c.mf_gate_set_technology(self.rec, technology);
         self.c.mf_gate_wall_type_from_node(self.rec, world);
         self.c.mf_gate_class_from_node(self.rec, world);
         self.c.mf_gate_initialize(self.rec, world);
     }
-    fn begin_wall(&mut self, technology: i64, world: &mut World) {
-        self.c.mf_wall_set_technology(self.rec, technology as i32);
+    fn begin_wall(&mut self, technology: TechnologyId, world: &mut World) {
+        self.c.mf_wall_set_technology(self.rec, technology);
         self.c.mf_wall_initialize(self.rec, world);
     }
     fn end_gate(&mut self, world: &mut World) {
@@ -596,12 +596,12 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         }
         self.c.mf_has_caster(self.rec)
     }
-    fn hold_calamity(&mut self, calamity: i32, world: &mut World) -> bool {
-        self.c.mf_calamity_load(self.rec, calamity.into(), world);
+    fn hold_calamity(&mut self, calamity: CalamityId, world: &mut World) -> bool {
+        self.c.mf_calamity_load(self.rec, calamity, world);
         self.c.mf_has_calamity(self.rec)
     }
-    fn set_calamity(&mut self, technology: i64, world: &mut World) -> Option<TargetKind> {
-        self.c.mf_calamity_set(self.rec, technology as i32);
+    fn set_calamity(&mut self, technology: TechnologyId, world: &mut World) -> Option<TargetKind> {
+        self.c.mf_calamity_set(self.rec, technology);
         self.c.mf_calamity_set_caster(self.rec, world);
         self.c.mf_calamity_target_kind(self.rec, world)
     }

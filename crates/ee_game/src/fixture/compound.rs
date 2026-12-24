@@ -126,7 +126,7 @@ pub(super) fn run(
             };
             // a UI action sends it as local input, as the UI's own buttons do (on the UI thread)
             crate::sim_driver::sed_run::post_call(move || {
-                crate::gamecpp::net::global().local_input(message, 255).ok();
+                crate::gamecpp::net::global().local_input(message, None).ok();
             });
             0
         }
@@ -260,7 +260,7 @@ pub(super) fn run(
         }
         Op::FxTownPatrolGroup => sim_world
             .towns()
-            .get(c.h)
+            .get(ee_sim::ids::TownHandle::from_u64(c.h))
             .and_then(|obj| obj.town.patrol_group)
             .map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64,
         Op::FxCommsValue => {

@@ -1040,14 +1040,13 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
             p.saved.resource_trade[1] = 0;
             p.rts.slot = 7;
             p.fields.population_limit_bonus = 1;
-            let handle = p.as_handle();
+            let handle = p.handle();
             let cp = p.computer_mut().unwrap();
             cp.fields.is_started = true;
             cp.fields.lists = Some(Box::default());
             cp.fields.population_cap = 0;
             cp.fields.next_population_time = 0;
-            cp.objects.placement =
-                Some(Arc::new(EeCpPlacementObj::new(ee_sim::ids::PlayerHandle::from_u64(handle).unwrap())));
+            cp.objects.placement = Some(Arc::new(EeCpPlacementObj::new(handle)));
         });
     }
     live.update(schedule::collect_computer_players);
@@ -1933,10 +1932,10 @@ fn installed_gather_orders_require_explored_registered_resources() {
                 rts.tile_x = 0;
                 rts.tile_y = 0;
             }
-            (world.player_handle(PlayerId::new(0).unwrap()), resource)
+            (world.player_key(PlayerId::new(0).unwrap()), resource)
         });
         if registered {
-            with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(neutral)).unwrap(), |p| {
+            with_ref(&refs_of(store.as_ref(), neutral).unwrap(), |p| {
                 store.update(|sim_world| p.add_unit(store.as_ref(), resource, true, sim_world))
             });
             if matches!(patch, Patch::Classless) {
@@ -1959,7 +1958,7 @@ fn installed_gather_orders_require_explored_registered_resources() {
             let mut groups = groups.pending.iter().chain(&groups.running);
             if reason == "none" {
                 let group = *groups.next().expect("worker order");
-                assert_eq!(world.groups().get(group).unwrap().units, [worker].map(|unit| unit));
+                assert_eq!(world.groups().get(group).unwrap().units, [worker]);
                 let goal = group_obj::goal_of(world, group);
                 assert_eq!(gather::gather_units_in(world, goal), (Some(resource), None));
             }
@@ -2206,7 +2205,7 @@ fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
             }
             let groups = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
             let group = *groups.pending.iter().chain(&groups.running).next().expect("group order");
-            assert_eq!(world.groups().get(group).unwrap().units, [worker].map(|unit| unit));
+            assert_eq!(world.groups().get(group).unwrap().units, [worker]);
             let goal = group_obj::goal_of(world, group);
             match world.goals().kind_state(goal).unwrap() {
                 GoalKind::Heal(heal) if width == 30 => {
@@ -2777,7 +2776,7 @@ fn installed_dropoff_orders_distinguish_finished_storage_from_foundations() {
             let mut groups = groups.pending.iter().chain(&groups.running);
             if built {
                 let group = *groups.next().expect("dropoff order");
-                assert_eq!(world.groups().get(group).unwrap().units, [worker].map(|unit| unit));
+                assert_eq!(world.groups().get(group).unwrap().units, [worker]);
                 let goal = group_obj::goal_of(world, group);
                 assert_eq!(gather::gather_units_in(world, goal), (None, Some(granary)));
             }
@@ -2800,9 +2799,9 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
     let granary = add_granary(&store, player, true);
     let (neutral, resource) = store.update(|world| {
         let resource = resource_on_map(world);
-        (world.player_handle(PlayerId::new(0).unwrap()), resource)
+        (world.player_key(PlayerId::new(0).unwrap()), resource)
     });
-    with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(neutral)).unwrap(), |p| {
+    with_ref(&refs_of(store.as_ref(), neutral).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store.as_ref(), resource, true, sim_world))
     });
     let goal = store.update(|sim_world| goal_calls::gather_in(store.as_ref(), false, Some(resource), None, sim_world));
@@ -3030,7 +3029,7 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
         let groups = p.group_lists.as_ref().unwrap();
         assert_eq!(groups.running.len(), 1);
         let group = world.groups().get(groups.running[0]).unwrap();
-        assert_eq!(group.units, [worker].map(|unit| unit));
+        assert_eq!(group.units, [worker]);
         use ee_sim::units::group_obj::GroupRecords;
         assert_eq!(world.path_member(0x0100_0001), Some(worker));
         assert_eq!(world.path_member(0x0200_0001), None);
@@ -3102,7 +3101,7 @@ fn check_wall_order(funded: bool) {
         assert!(groups.pending.is_empty());
         assert_eq!(groups.running.len(), 1);
         let wall = world.groups().get(groups.running[0]).unwrap();
-        assert_eq!(wall.units, [worker].map(|unit| unit));
+        assert_eq!(wall.units, [worker]);
         assert_eq!(wall.player, Some(player));
         let mut pieces = world.units().iter().filter(|(_, unit)| unit.unit.unit_class == Some(ClassId::new(32)));
         if funded {
@@ -3201,7 +3200,7 @@ fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
     let worker = Some(worker);
     store.update(|world| {
         let site = world.units().iter().find(|(_, unit)| unit.unit.unit_class == Some(ClassId::new(32))).unwrap().1;
-        let site = UnitHandle::from_u64(site.as_handle());
+        let site = site.key();
         let goal = goal_calls::build_in(store.as_ref(), true, Some(player), site, world);
         goal_obj::invoke_in(store.as_ref(), goal, GoalAction::Work, GoalArgs::Unit(worker), world);
     });
@@ -4715,7 +4714,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
         ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
     world.tech_mut().index_database_node(epoch, 0, citizen);
-    let player = world.player_handle(owner);
+    let player = world.player_key(owner);
     let mut site = Box::new(Unit::new(true));
     site.rts.player = Some(owner);
     site.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
@@ -4736,7 +4735,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     let input = TickInputs { scripts: Some(merchant.scripts()), ..Default::default() };
     assert!(advance(&source, input).unwrap().is_some());
     drop(source.update(World::take_outputs));
-    with_ref(&refs_of(source.as_ref(), PlayerHandle::from_u64(player)).unwrap(), |p| {
+    with_ref(&refs_of(source.as_ref(), player).unwrap(), |p| {
         source.update(|sim_world| p.add_unit(source.as_ref(), handle, true, sim_world))
     });
     source.update(|w| w.units_mut().release_holder(key).unwrap());

@@ -4,7 +4,7 @@
 
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
-use ee_sim::ids::{PlayerHandle, StatsHandle, UnitHandle, UnitId};
+use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle, UnitId};
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use ee_sim::units::dm_body;
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -43,7 +43,7 @@ pub(crate) fn tick(scope: EffectScope<'_>, world: &ee_sim::World) -> EeGfxEffect
 pub fn shown(timing: EeGfxEffectTick, world: &ee_sim::World) -> EeGfxEffectTick {
     let wind = world.world_record.wind_direction;
     EeGfxEffectTick {
-        viewer: world.world_record.current_player,
+        viewer: usize::try_from(world.world_record.current_player).ok().and_then(PlayerId::from_index),
         world_speed: world.rts_record.game_speed,
         wind: Ge3DPoint { x: wind.x, y: wind.y, z: wind.z },
         ..timing
@@ -307,7 +307,7 @@ pub(crate) fn damaged_tick(
     let placed = units.get(unit).expect("live damaged unit").rts.tile_node.is_some();
     let damaged = units.get(if placed { outer_part(units, unit) } else { unit }).expect("live damaged unit");
     tick.hit_points = damaged.unit.hit_points;
-    let stats = world.upgrade(StatsHandle::opt_u64(damaged.unit.stats)).expect("live damaged unit");
+    let stats = world.upgrade(damaged.unit.stats).expect("live damaged unit");
     tick.max_hit_points = stats.fields.max_hit_points;
     let is_foundation = damaged.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT && damaged.complex.is_foundation;
     let model = if is_foundation {

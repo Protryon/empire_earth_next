@@ -1180,7 +1180,7 @@ fn trigger_uses_the_borrowed_record_for_contact_terrain_and_distance() {
     source.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let owner = crate::ids::PlayerId::new(1).unwrap();
     let mut cp = Box::new(crate::world::Player::new_computer());
-    cp.objects.computer_player = crate::ids::PlayerHandle::from_raw(1);
+    cp.objects.computer_player = Some(crate::ids::PlayerHandle::fixture(1));
     cp.computer_mut().unwrap().fields.max_attack_response_range = 26.;
     world.set_player(owner, cp);
     source.rts.player = Some(owner);

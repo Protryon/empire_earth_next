@@ -128,7 +128,10 @@ mod links_tests {
             links.set_media(MediaLink::Sound(slot, SoundObjectHandle::fixture(i + 3)));
         }
         let sounds = |tags: [usize; 2]| tags.map(SoundObjectHandle::from_raw);
-        assert_eq!((links.button, links.model), (ButtonHandle::from_raw(1), GraphicObjectHandle::from_raw(2)));
+        assert_eq!(
+            (links.button, links.model),
+            (Some(ButtonHandle::fixture(1)), Some(GraphicObjectHandle::fixture(2)))
+        );
         assert_eq!(slots.map(|slot| links.sound(slot)), [3, 4, 5, 6, 7, 8].map(SoundObjectHandle::from_raw));
         assert_eq!([links.creation_sound, links.death_sound], sounds([3, 4]));
         assert_eq!(links.acknowledge_sounds, sounds([5, 6]));

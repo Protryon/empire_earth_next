@@ -1081,8 +1081,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         tf.player_index = 1;
         tf.player = Some(staged_handle);
 
-        let key = |handle| crate::ids::PlayerHandle::from_u64(handle).unwrap();
-        (key(live_handle.raw_u64()), live_tree, key(staged_handle.raw_u64()), staged_tree)
+        (live_handle, live_tree, staged_handle, staged_tree)
     }
 
     let first = TestOwner::new();
@@ -1199,7 +1198,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         title_base: i32,
         civ_cost: i32,
         civ_value: f32,
-    ) -> (u64, UnitHandle, TechTreeId, TechNodeId, TechNodeId) {
+    ) -> (PlayerHandle, UnitHandle, TechTreeId, TechNodeId, TechNodeId) {
         let epoch_slots = 4usize;
         let store = world.tech_mut();
         let global = store.global_tree();
@@ -1300,7 +1299,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
 
         let n1074 = world.tech().tree_get(tree, 1074).unwrap();
         let n2080 = world.tech().tree_get(tree, 2080).unwrap();
-        (player_handle.raw_u64(), unit_handle, tree, n1074, n2080)
+        (player_handle, unit_handle, tree, n1074, n2080)
     }
 
     let first = TestOwner::new();
@@ -1373,9 +1372,9 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
 
     // Satisfy scenario prerequisite 9999 for 2080 in `first` only; `second` keeps 2080 unavailable.
     first_owner.update(|sim_world| bound_first.walk_in(first_owner).require(2080, 9999, sim_world));
-    assert!(first_owner.inspect(|w| technology_available(w, PlayerHandle::from_u64(p1), 2080)));
-    assert!(!second_owner.inspect(|w| technology_available(w, PlayerHandle::from_u64(p2), 2080)));
-    assert!(second_owner.inspect(|w| technology_available(w, PlayerHandle::from_u64(p2), 1074)));
+    assert!(first_owner.inspect(|w| technology_available(w, Some(p1), 2080)));
+    assert!(!second_owner.inspect(|w| technology_available(w, Some(p2), 2080)));
+    assert!(second_owner.inspect(|w| technology_available(w, Some(p2), 1074)));
 
     // The selected upgrade belongs to this world's event table. Class 1
     // requires 2080, which only the first world has unlocked.
@@ -1414,7 +1413,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
                 Completion::Building(u1).plan(w, u1).unwrap().finish(first_owner, sim_world)
             })
             .player,
-        PlayerHandle::from_u64(p1)
+        Some(p1)
     );
 
     first_owner.inspect(|w| {

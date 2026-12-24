@@ -24,7 +24,7 @@ use ee_base::math::um::lrintf;
 use ee_base::string_ids;
 use ee_data::known;
 use ee_sim::game_ids::EESoundID;
-use ee_sim::ids::{PlayerHandle, PlayerId};
+use ee_sim::ids::{CalamityId, PlayerHandle, PlayerId, TechnologyId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -312,7 +312,7 @@ pub(crate) trait FormHost {
     fn set_b5f0(&mut self, value: bool);
     fn hot_key_mode(&mut self) -> HotKeyMode;
     fn set_hot_key_mode_field(&mut self, mode: HotKeyMode);
-    fn set_build_technology(&mut self, technology: i64);
+    fn set_build_technology(&mut self, technology: TechnologyId);
 
     // ---- the frame
 
@@ -487,15 +487,15 @@ pub(crate) trait FormHost {
     // ---- the build, gate, wall and calamity modes
 
     /// The current player's tech tree node of `technology`, held: it exists.
-    fn hold_node(&mut self, technology: i64, world: &mut World) -> bool;
+    fn hold_node(&mut self, technology: TechnologyId, world: &mut World) -> bool;
     /// The held node exists and its unit class too.
     fn node_has_class(&mut self, world: &mut World) -> bool;
     /// The held node's `mData->mCalamity`.
-    fn node_calamity(&mut self, world: &mut World) -> i32;
+    fn node_calamity(&mut self, world: &mut World) -> Option<CalamityId>;
     /// The current player's unit, held.
     fn hold_unit(&mut self, unit: i64, world: &mut World) -> HeldUnit;
     /// `CanProduce(technology, the held unit's complex class's type, 1, true, 3, &error)`, the error the held text.
-    fn can_produce(&mut self, technology: i64, world: &mut World) -> bool;
+    fn can_produce(&mut self, technology: TechnologyId, world: &mut World) -> bool;
     /// `gUserInterface->AddChatLogEntry(held text, 0)`.
     fn log_held_text(&mut self);
     /// A ghost at the mouse of the held node's unit class.
@@ -503,9 +503,9 @@ pub(crate) trait FormHost {
     /// A ghost at the mouse of the held calamity's volcano class.
     fn ghost_of_calamity(&mut self, world: &mut World);
     /// `mBuildGate`'s technology, wall type and class, then `Initialize(the player's id)`.
-    fn begin_gate(&mut self, technology: i64, world: &mut World);
+    fn begin_gate(&mut self, technology: TechnologyId, world: &mut World);
     /// `mBuildWall.technology`, then `Initialize(the player's id)`.
-    fn begin_wall(&mut self, technology: i64, world: &mut World);
+    fn begin_wall(&mut self, technology: TechnologyId, world: &mut World);
     /// `mBuildGate.Terminate()`.
     fn end_gate(&mut self, world: &mut World);
     /// `mBuildWall.Terminate()`.
@@ -513,10 +513,10 @@ pub(crate) trait FormHost {
     /// The caster (the selected group's first unit when it has units), held: it exists.
     fn hold_caster(&mut self, world: &mut World) -> bool;
     /// The calamity manager's class of the calamity, held: it exists.
-    fn hold_calamity(&mut self, calamity: i32, world: &mut World) -> bool;
+    fn hold_calamity(&mut self, calamity: CalamityId, world: &mut World) -> bool;
     /// `mCalamity->SetCalamity(technology, the held class)`, `SetCasterID(the caster's id)`: the class's
     /// `GetTargetKind()`.
-    fn set_calamity(&mut self, technology: i64, world: &mut World) -> Option<TargetKind>;
+    fn set_calamity(&mut self, technology: TechnologyId, world: &mut World) -> Option<TargetKind>;
     /// `mCalamity->Cast(GetMouseLocation())`.
     fn cast_calamity(&mut self, world: &mut World);
 
@@ -1057,7 +1057,7 @@ pub(crate) fn set_entity_group(h: &mut impl FormHost, group: ControlGroup, world
 
 /// `EEUIFMainGame::BuildUnit` (0x266384): the build mode for a unit's tech when the player can produce it (a click,
 /// the tech, mode 1, the building's ghost at the mouse), else the refusal's sound and its text in the chat log.
-pub(crate) fn build_unit(h: &mut impl FormHost, unit: i64, tech: i64, world: &mut World) {
+pub(crate) fn build_unit(h: &mut impl FormHost, unit: i64, tech: TechnologyId, world: &mut World) {
     let node = h.hold_node(tech, world);
     let unit = h.hold_unit(unit, world);
     if unit != HeldUnit::Complex || !node {
@@ -1075,13 +1075,13 @@ pub(crate) fn build_unit(h: &mut impl FormHost, unit: i64, tech: i64, world: &mu
 }
 
 /// The tech's node is held and has a unit class.
-fn hold_node_with_class(h: &mut impl FormHost, tech: i64, world: &mut World) -> bool {
+fn hold_node_with_class(h: &mut impl FormHost, tech: TechnologyId, world: &mut World) -> bool {
     let node = h.hold_node(tech, world);
     h.node_has_class(world) && node
 }
 
 /// `EEUIFMainGame::StartGate` (0x2664b4): the gate placement (mode 0xb) of a tech whose node has a unit class.
-pub(crate) fn start_gate(h: &mut impl FormHost, tech: i64, world: &mut World) {
+pub(crate) fn start_gate(h: &mut impl FormHost, tech: TechnologyId, world: &mut World) {
     if !hold_node_with_class(h, tech, world) {
         return;
     }
@@ -1092,7 +1092,7 @@ pub(crate) fn start_gate(h: &mut impl FormHost, tech: i64, world: &mut World) {
 }
 
 /// `EEUIFMainGame::StartWall` (0x266594): the wall placement (mode 6) of a tech whose node has a unit class.
-pub(crate) fn start_wall(h: &mut impl FormHost, tech: i64, world: &mut World) {
+pub(crate) fn start_wall(h: &mut impl FormHost, tech: TechnologyId, world: &mut World) {
     if !hold_node_with_class(h, tech, world) {
         return;
     }
@@ -1105,13 +1105,13 @@ pub(crate) fn start_wall(h: &mut impl FormHost, tech: i64, world: &mut World) {
 /// `EEUIFMainGame::StartCalamity` (0x26662d): a tech's calamity with the selection's first unit as its caster, cast
 /// at once at the mouse when it targets nothing, else the calamity mode (5) with the cancel
 /// button (and the volcano's ghost).
-pub(crate) fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World) {
+pub(crate) fn start_calamity(h: &mut impl FormHost, tech: TechnologyId, world: &mut World) {
     let node = h.hold_node(tech, world);
     if !h.hold_caster(world) || !node {
         return;
     }
-    let calamity = h.node_calamity(world);
-    if calamity <= 0 || !h.hold_calamity(calamity, world) {
+    let Some(calamity) = h.node_calamity(world) else { return };
+    if !h.hold_calamity(calamity, world) {
         return;
     }
     if h.set_calamity(tech, world) == Some(TargetKind::Global) {
@@ -1121,7 +1121,7 @@ pub(crate) fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World
     set_ui_state(h, MouseMode::Calamity, world);
     h.set_shown(HudControl::CancelMode, true);
     // the volcano stays where it is cast: its ghost is shown
-    if tech == i64::from(ee_data::known::tech::ZZZVOLCANO) {
+    if tech.raw() == ee_data::known::tech::ZZZVOLCANO {
         h.ghost_of_calamity(world);
     }
     h.refresh_main_form();

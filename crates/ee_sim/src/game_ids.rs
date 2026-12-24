@@ -242,8 +242,10 @@ pub enum EESoundID {
     kSoundSlavery = 0x422,
 }
 
+with_from_id! {
 /// Unit-class improvement kinds (the EEUnitClassImprovement switches, EEUIBUpgrade::mAttribute): names from
 /// EEUnitClassImprovement::GetName (Language.rc strings); the armour kinds as setrilo unit_class_upgrade.h UpgradeKind.
+/// The number is the improvement's place among a class's 16 levels; 13 has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEImprovementKind {
     /// EEUnitClassImprovement::GetName case 0: IDS_AREA_EFFECT
@@ -276,6 +278,7 @@ pub enum EEImprovementKind {
     kImprovementSpeed = 14,
     /// EEUnitClassImprovement::GetName case 15: IDS_TRANSPORT
     kImprovementTransport = 15,
+}
 }
 
 /// FSPersistent::mTagID of the saved-game chunks (EEGameStateLoader::RestorePersistents switches on it; each

@@ -502,8 +502,8 @@ mod tests {
             let object = w.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects);
             let id = w.units().get(f.soldier_id).unwrap().rts.unit_id;
             let first = f.soldier_addr;
-            w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap().buckets
-                [id as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first: Some(first), count: 1 };
+            w.player_by_handle_mut(f.player_key).unwrap().buckets[id as usize & 0x7f] =
+                crate::units::player_objects::EeRtsUnitBucket { first: Some(first), count: 1 };
             assert_eq!(speaker(w, object, Some(view), false), None);
             w.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().units.items.push(id);
             let effect = w.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Effects);

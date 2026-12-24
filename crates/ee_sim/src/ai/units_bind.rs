@@ -1309,10 +1309,10 @@ impl PlayerMutation for ResourceList<'_, '_> {
             let counts = room
                 .then(|| super::next_game::Assignments::collect(world, g.me.view(world).expect("registered player")));
             let mut scan = crate::ai::next_scan::Scan::new(&gaia);
-            let gaia = gaia.handle();
+            let gaia = Some(gaia.key());
             while let Some(u) = (&mut scan).select_in(world).and_then(|mut walk| walk.next()) {
                 tested += 1;
-                if !g.is_resource(&u, u.player_in(world), PlayerHandle::from_u64(gaia))
+                if !g.is_resource(&u, u.player_in(world), gaia)
                     || u.tile_xy().0 == NO_TILE
                     || !u.tile_in(world).is_some_and(|tile| g.tile_explored(&tile))
                     || (f.kind >= 0 && u.resource_type().stock_index() != f.kind)

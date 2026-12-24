@@ -304,15 +304,15 @@ mod tests {
                 s.civ_mut().powers_category = food_cost as u32;
                 (db, e, n)
             });
-            let player_addr = owner.update(|w| {
+            let player_key = owner.update(|w| {
                 let slot = crate::ids::PlayerId::new(1).expect("player slot 1");
                 let mut player = Box::new(crate::world::Player::new());
                 player.objects.technologies = Some(tree);
-                let addr = w.name_player(&mut player).raw();
+                let key = w.name_player(&mut player);
                 w.set_player(slot, player);
-                addr
+                key
             });
-            (tree, epoch, node, player_addr)
+            (tree, epoch, node, player_key)
         };
 
         let (tree_a, _epoch_a, node_a, player_a) = setup(&first, (2, 120), 41001);
@@ -333,7 +333,7 @@ mod tests {
         {
             (owner as &dyn GameWorld).inspect(|world| {
                 let s = world.tech();
-                let player = world.player_by_handle(PlayerHandle::from_raw(player)).unwrap();
+                let player = world.player_by_handle(player).unwrap();
                 assert_eq!(player.objects.technologies, Some(tree));
                 assert_eq!(s.epoch_of(1074), 1);
                 assert_eq!(s.tree_fields(tree).current_epoch, epoch);

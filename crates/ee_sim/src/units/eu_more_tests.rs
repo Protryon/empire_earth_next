@@ -115,7 +115,6 @@ fn copy_from_scales_the_health_fraction() {
     u.unit.hit_points = 7;
     u.unit.resource_type = ResourceType::WOOD;
     u.unit.resource_amount = 91;
-    let [from, to] = [from, to].map(|unit| unit);
     copy_from(&mut h.world, to, Some(from));
     let u = &h.unit(to).unit;
     assert_eq!((u.hit_points, u.resource_type, u.resource_amount), (10, ResourceType::WOOD, 91));

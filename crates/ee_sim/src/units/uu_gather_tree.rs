@@ -419,7 +419,7 @@ mod tests {
         }
         fn player(&mut self, unit: Option<UnitHandle>) -> Option<PlayerHandle> {
             if unit == Some(UnitHandle::fixture(6)) {
-                PlayerHandle::from_raw(77)
+                Some(PlayerHandle::fixture(77))
             } else {
                 None
             }

@@ -6,7 +6,7 @@ use super::{attacks::Attack, group_lists::GroupLists, group_order::GroupOrder, U
 use crate::unit_ids::UnitKinds;
 use crate::{
     formations::units::{self as formations, EeFormationFields, FormationSource},
-    ids::{GroupId, PlayerHandle, PlayerId, SavedUnitId, UnitHandle},
+    ids::{GroupId, PlayerId, SavedUnitId, UnitHandle},
     units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS,
     world::{
         group::{GroupKind, HotKeyLink},
@@ -360,11 +360,11 @@ impl Selections {
             }
             w.initialize_player_groups(seat);
             let mut keys = handles(w.player(seat).unwrap()).to_vec();
-            let owner = w.player_handle(seat);
+            let owner = w.player_key(seat);
             if let Some(selection) = desired {
                 for (i, slot) in selection.slots[SLOTS..].iter().enumerate() {
                     let order = slot.order.as_ref().unwrap();
-                    let key = crate::units::group_obj::new_active_group(w, PlayerHandle::from_u64(owner));
+                    let key = crate::units::group_obj::new_active_group(w, owner);
                     let goal = order.bind(w, ids, &slot.members);
                     let group = w.groups_mut().get_mut(key).unwrap();
                     group.fields = order.fields;

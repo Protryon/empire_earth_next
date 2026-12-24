@@ -14,7 +14,7 @@ use crate::{
     },
 };
 use ee_sim::{
-    ids::PlayerId,
+    ids::{NetSlot, PlayerId},
     message_ids::EEMessageID as Kind,
     netmsg::{
         batch::TickHeader,
@@ -166,7 +166,7 @@ impl Input {
             }
             // Retain the original engine packet for diagnostics, including
             // unsupported kinds. Only player removal has a simulation body.
-            (nemsg::originating_slot(input), 0, fields, nemsg::export_msg_bytes(input), Extra::None)
+            (NetSlot::to_wire(nemsg::originating_slot(input)), 0, fields, nemsg::export_msg_bytes(input), Extra::None)
         };
         let message = Message { slot, target, kind, fast, fields, list: &[] };
         Self { message, list, extra }
@@ -230,10 +230,11 @@ mod tests {
         use mrecord::{EeGamecppMrValue as V, Ids};
         let snapshot = |kind: Kind, values: &[V<'_>]| {
             let mut m = mrecord::new_record(kind as u8, values);
-            nemsg::set_originating_slot(&mut m, 8);
+            nemsg::set_originating_slot(&mut m, NetSlot::from_wire(8));
             nemsg::set_slot(&mut m, false, 4);
             mrecord::set_fast_id(&mut m, 0xf1);
-            Input::snapshot(&m, nemsg::for_specific_slot(&m), nemsg::message_type(&m), sim_world)
+            let target = NetSlot::to_wire(nemsg::for_specific_slot(&m));
+            Input::snapshot(&m, target, nemsg::message_type(&m), sim_world)
         };
         let request = snapshot(
             Kind::kMessageCivUpgradesRequested,

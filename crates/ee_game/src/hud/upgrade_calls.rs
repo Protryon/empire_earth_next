@@ -7,7 +7,7 @@ pub(crate) fn node(c: &mut impl Cpp, unit: UnitHandle, sim_world: &ee_sim::World
     if !c.up_class_exists(unit_type, sim_world) {
         return None;
     }
-    let technology = c.up_class_technology(unit_type, sim_world);
+    let technology = c.up_class_technology(unit_type, sim_world)?;
     c.up_node(technology, sim_world)
 }
 
@@ -27,10 +27,12 @@ mod tests {
         assert_eq!(f.calls(), "up_unit_type(UnitHandle(16))\nup_class_exists(7)");
         let mut f = Fake::default();
         f.answer("up_class_exists", &[1]).answer("up_node", &[tree_node.to_raw() as i64]);
+        assert_eq!(node(&mut f, unit, sim_world), None, "a class without a technology has no node either");
+        f.answer("up_class_exists", &[1]).answer("up_class_technology", &[55]);
         assert_eq!(node(&mut f, unit, sim_world), Some(tree_node));
         let mut f = Fake::default();
         f.answer("up_class_exists", &[1]).answer("up_class_technology", &[55]);
         assert_eq!(node(&mut f, unit, sim_world), None);
-        assert!(f.calls().ends_with("up_class_technology(0)\nup_node(55)"));
+        assert!(f.calls().ends_with("up_class_technology(0)\nup_node(TechnologyId(55))"));
     }
 }

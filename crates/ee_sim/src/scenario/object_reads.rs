@@ -130,7 +130,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         use crate::world::group::Group;
         let f = crate::world::view_tests::fixture(sim_world);
-        let player = crate::ids::PlayerHandle::from_raw(f.player_addr);
+        let player = Some(f.player_key);
         let unit = f.soldier_addr;
         super::super::world_views::write_world(|world| {
             assert!(!selected_by(world, player, Some(unit)));

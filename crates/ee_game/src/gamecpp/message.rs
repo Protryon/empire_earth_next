@@ -31,11 +31,10 @@ use ee_base::string_ids::{
 };
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
-use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 use ee_sim::app::options_fields::SlotField;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{PlayerHandle, PlayerKey};
+use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle, PlayerId, PlayerKey};
 use ee_sim::netmsg::bodies::*;
 
 use ee_sim::units::{group_host as gh, group_obj, selection};
@@ -91,12 +90,7 @@ fn world_player(i: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
 }
 
 fn sender(m: &NetMessage, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-    player_by_slot(i64::from(crate::lle::nemsg::originating_slot(m)), sim_world)
-}
-
-/// `gWorld.GetPlayerBySlot(slot)` (gamecpp world.rs, which the inline member calls).
-pub(super) fn player_by_slot(slot: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-    super::world::player_by_slot(slot as u8, sim_world)
+    super::world::player_by_slot(crate::lle::nemsg::originating_slot(m), sim_world)
 }
 
 pub(super) fn num_players(sim_world: &ee_sim::World) -> u32 {
@@ -159,7 +153,6 @@ fn civ_upgrades_purchased(
     m: &NetMessage,
     sim_world: &mut ee_sim::World,
 ) {
-    use ee_sim::ids::PlayerId;
     use ee_sim::tech::{civ_file::Civilization, civ_session::GrantRules};
     let Some(slot) = PlayerId::new(get_byte(m, 1)) else { return };
     let rules = GrantRules {
@@ -276,7 +269,7 @@ fn load_main_screen(
                 super::mrecord::EeGamecppMrValue::integer(sim_world.world_record.current_player as i64),
             ],
         );
-        super::net::global().local_input(response, SLOT_SERVER).ok();
+        super::net::global().local_input(response, Some(NetSlot::Host)).ok();
     }
 }
 
@@ -304,9 +297,9 @@ fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_
     let format = new_str();
     let index = get_byte(m, 1) as i64;
     let migration = ee_sim::units::game_over::Migration { seat: index as u8, slot: get_byte(m, 2) };
-    if migration.slot == SLOT_NONE {
+    if NetSlot::from_wire(migration.slot).is_none() {
         let slot = super::records::player_rts(world_player(index, sim_world), sim_world).slot;
-        if slot != SLOT_NONE && slot != SLOT_SERVER {
+        if NetSlot::from_wire(slot).is_some_and(|slot| slot != NetSlot::Host) {
             res(&format, IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME);
             format_into(
                 text.0,
@@ -344,7 +337,7 @@ pub(super) fn apply_selection(
     sim_world: &mut ee_sim::World,
 ) {
     let local = input.recall().and_then(|recall| {
-        let pl = player_by_slot(i64::from(recall.slot), sim_world)?;
+        let pl = super::world::player_by_slot(NetSlot::from_wire(recall.slot), sim_world)?;
         (recall.slot == super::records::player_rts(current(sim_world), sim_world).slot)
             .then_some((pl, recall.center_camera))
     });
@@ -430,7 +423,7 @@ fn apply_start_seed(
 /// the host (the server's slot: the server stamps its clients' messages with their own), so every machine decides
 /// alike from the message and the world's options.
 fn computer_ai(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &mut ee_sim::World) {
-    let from_host = crate::lle::nemsg::originating_slot(m) == SLOT_SERVER;
+    let from_host = crate::lle::nemsg::originating_slot(m) == Some(NetSlot::Host);
     let multiplayer = super::records::world_options(world(sim_world)).is_multiplayer;
     if crate::computer_menu::difficulty_locked(sim_world) || (multiplayer && !from_host) {
         crate::cp_engine::log(&sim_world.shared.log, b"computer change ignored: Lock Difficulty, or not the host's");
@@ -635,7 +628,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
             let message =
                 crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageStartGame as u8, &[(time as u32)]);
             with_host_tail(|t| t.load_state = 0);
-            super::net::global().local_input(message, SLOT_NONE).ok();
+            super::net::global().local_input(message, None).ok();
             super::net::global().sv_set(EeNetSvSet::GameState, 2);
         }
         WorldCommand::ClearSendToSlots => {
@@ -647,9 +640,10 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
             with_host_tail(|t| t.num_load_responses = count);
         }
         WorldCommand::SendToSlot { player, index } => {
-            let to = super::session_objs::current_send_to_slot(index as u8) as i64;
+            let seat = LobbySeat::from_index(index as usize);
+            let to = seat.and_then(super::session_objs::current_send_to_slot);
             if let Some(server) = super::net::global().server {
-                server.set_send_to_slot_for_player(player as u8, to as u8).ok();
+                server.set_send_to_slot_for_player(player as u8, NetSlot::to_wire(to)).ok();
             }
         }
         WorldCommand::AllLoaded => {
@@ -661,7 +655,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
                 &[super::mrecord::EeGamecppMrValue::integer(0)],
             );
-            super::net::global().local_input(message, SLOT_NONE).ok();
+            super::net::global().local_input(message, None).ok();
         }
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
@@ -836,8 +830,8 @@ pub(crate) fn group_marker(
             sim_world,
         )
     };
-    if let Some(handle) = made {
-        fx_world::set_local(owner, handle, marker.player_id as i32, sim_world);
+    if let Some((handle, player)) = made.zip(PlayerId::from_index(marker.player_id as usize)) {
+        fx_world::set_local(owner, handle, player, sim_world);
     }
 }
 

@@ -16,7 +16,7 @@ use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_audio::sound::managerobj::SampleId;
 use ee_base::lle_enums::KeyCode;
 use ee_sim::game_ids::EESoundID;
-use ee_sim::ids::{PlayerHandle, PlayerId};
+use ee_sim::ids::{CalamityId, PlayerHandle, PlayerId, TechnologyId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -568,8 +568,8 @@ impl<T: Trace> FormHost for T {
     fn set_hot_key_mode_field(&mut self, mode: HotKeyMode) {
         self.set_field(Field::HotKeyMode, mode as i64)
     }
-    fn set_build_technology(&mut self, technology: i64) {
-        self.set_field(Field::BuildTech, technology)
+    fn set_build_technology(&mut self, technology: TechnologyId) {
+        self.set_field(Field::BuildTech, technology.raw().into())
     }
     fn poll(&mut self) -> u32 {
         self.a(Op::Poll, 0) as u32
@@ -820,14 +820,14 @@ impl<T: Trace> FormHost for T {
     fn update_icon_bar(&mut self, _: &mut World) {
         self.a(Op::IconBarUpdate, 0);
     }
-    fn hold_node(&mut self, technology: i64, _: &mut World) -> bool {
-        self.a(Op::Node, technology) != 0
+    fn hold_node(&mut self, technology: TechnologyId, _: &mut World) -> bool {
+        self.a(Op::Node, technology.raw().into()) != 0
     }
     fn node_has_class(&mut self, _: &mut World) -> bool {
         self.t(Op::NodeClass)
     }
-    fn node_calamity(&mut self, _: &mut World) -> i32 {
-        self.a(Op::NodeCalamity, 0) as i32
+    fn node_calamity(&mut self, _: &mut World) -> Option<CalamityId> {
+        CalamityId::of_technology(self.a(Op::NodeCalamity, 0) as i32)
     }
     fn hold_unit(&mut self, unit: i64, _: &mut World) -> HeldUnit {
         match self.a(Op::Unit, unit) {
@@ -836,8 +836,8 @@ impl<T: Trace> FormHost for T {
             _ => HeldUnit::Simple,
         }
     }
-    fn can_produce(&mut self, technology: i64, _: &mut World) -> bool {
-        self.a(Op::CanProduce, technology) != 0
+    fn can_produce(&mut self, technology: TechnologyId, _: &mut World) -> bool {
+        self.a(Op::CanProduce, technology.raw().into()) != 0
     }
     fn log_held_text(&mut self) {
         self.a(Op::ChatLogError, 0);
@@ -848,11 +848,11 @@ impl<T: Trace> FormHost for T {
     fn ghost_of_calamity(&mut self, _: &mut World) {
         self.a(Op::Ghost, 1);
     }
-    fn begin_gate(&mut self, technology: i64, _: &mut World) {
-        self.a(Op::GateBegin, technology);
+    fn begin_gate(&mut self, technology: TechnologyId, _: &mut World) {
+        self.a(Op::GateBegin, technology.raw().into());
     }
-    fn begin_wall(&mut self, technology: i64, _: &mut World) {
-        self.a(Op::WallBegin, technology);
+    fn begin_wall(&mut self, technology: TechnologyId, _: &mut World) {
+        self.a(Op::WallBegin, technology.raw().into());
     }
     fn end_gate(&mut self, _: &mut World) {
         self.a(Op::BuildTerminate, 1);
@@ -863,11 +863,11 @@ impl<T: Trace> FormHost for T {
     fn hold_caster(&mut self, _: &mut World) -> bool {
         self.t(Op::Caster)
     }
-    fn hold_calamity(&mut self, calamity: i32, _: &mut World) -> bool {
-        self.a(Op::CalamityClass, calamity.into()) != 0
+    fn hold_calamity(&mut self, calamity: CalamityId, _: &mut World) -> bool {
+        self.a(Op::CalamityClass, calamity.raw().into()) != 0
     }
-    fn set_calamity(&mut self, technology: i64, _: &mut World) -> Option<TargetKind> {
-        match self.a(Op::CalamitySet, technology) {
+    fn set_calamity(&mut self, technology: TechnologyId, _: &mut World) -> Option<TargetKind> {
+        match self.a(Op::CalamitySet, technology.raw().into()) {
             1 => Some(TargetKind::Global),
             2 => Some(TargetKind::Location),
             3 => Some(TargetKind::Unit),

@@ -349,7 +349,7 @@ mod tests {
     #[test]
     fn continent_handles_are_not_truncated() {
         let areas = [0, 12, usize::MAX].map(AreaHandle::from_raw);
-        assert_eq!(lookup(&areas, 1), AreaHandle::from_raw(12));
+        assert_eq!(lookup(&areas, 1), Some(AreaHandle::fixture(12)));
         assert_eq!(lookup(&areas, 2), AreaHandle::from_raw(usize::MAX));
     }
     const LAND: AreaHandle = AreaHandle::issued(0x8500);

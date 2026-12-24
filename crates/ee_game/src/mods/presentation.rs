@@ -270,9 +270,8 @@ pub(crate) fn gathers(world: &World, target: impl ee_sim::ids::UnitHandleKey) ->
     if !hears(ViewEvent::CanGather) {
         return true;
     }
-    let player = ee_sim::world::WorldView::from_world(world).and_then(|w| w.current_player_handle());
-    let player =
-        player.and_then(ee_sim::ids::PlayerHandle::from_u64).map_or(ScriptValue::Nil, |p| world.script_player(p));
+    let player = ee_sim::world::WorldView::from_world(world).and_then(|w| w.current_player_key());
+    let player = player.map_or(ScriptValue::Nil, |p| world.script_player(p));
     let resource = world.units().get_by_handle(target).map_or(0, |u| i64::from(u.unit.resource_type.raw()));
     let args = [player, world.script_unit(target), ScriptValue::Whole(resource)];
     ask_yes(world, ViewEvent::CanGather, &args, true)

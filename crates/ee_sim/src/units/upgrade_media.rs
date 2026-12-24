@@ -170,8 +170,8 @@ mod tests {
         use ee_data::tables::SimulationData;
         let first = SimulationData { media: vec![17], ..Default::default() };
         let second = SimulationData { media: vec![19], ..Default::default() };
-        assert_eq!(GraphicObjectHandle::from_media_index(&first, 0), GraphicObjectHandle::from_raw(17));
-        assert_eq!(GraphicObjectHandle::from_media_index(&second, 0), GraphicObjectHandle::from_raw(19));
+        assert_eq!(GraphicObjectHandle::from_media_index(&first, 0), Some(GraphicObjectHandle::fixture(17)));
+        assert_eq!(GraphicObjectHandle::from_media_index(&second, 0), Some(GraphicObjectHandle::fixture(19)));
     }
 
     #[test]

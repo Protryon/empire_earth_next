@@ -1,7 +1,7 @@
 //! Actions accepted by the cheat decoder. Only message delivery and
 //! presentation need the application, including for the capture sweep.
 use super::CheatAction;
-use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
+use crate::ids::{NetSlot, PlayerHandle, PlayerId, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::player::ImprovementOrder;
 use crate::units::player_units;
@@ -13,7 +13,7 @@ use crate::World;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheatOutput {
     List,
-    MakeVisible { slot: u8 },
+    MakeVisible { slot: Option<NetSlot> },
     EndGame { victory: bool },
 }
 
@@ -109,7 +109,7 @@ impl CheatAction {
             }
             Self::Explore => Some(Pending::Explore(pl)),
             Self::MakeVisible => {
-                let slot = world.player_by_handle(pl)?.rts.slot;
+                let slot = NetSlot::from_wire(world.player_by_handle(pl)?.rts.slot);
                 (local == Some(pl)).then_some(Pending::Output(CheatOutput::MakeVisible { slot }))
             }
             Self::ResearchAll => {

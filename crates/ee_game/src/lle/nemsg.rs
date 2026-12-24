@@ -9,9 +9,10 @@ use std::sync::Arc;
 
 use super::netrecord::EngineMessage;
 use crate::gamecpp::mrecord::GameMessage;
-use ee_net::msgid::{NEMessageID, NESlot};
+use ee_net::msgid::NEMessageID;
 use ee_net::net::ffi::MessageIo;
 use ee_net::net::ffi_comms::EeNetCommsField;
+use ee_sim::ids::NetSlot;
 use ee_sim::netmsg::ffi::{message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
 use ee_sim::netmsg::ne_records::{ne_type, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
 use ee_sim::netmsg::records::{record_flags, EE_NETMSG_RECORD_PAUSED};
@@ -139,14 +140,14 @@ pub fn message_type(m: &NetMessage) -> u8 {
     m.header().message_type
 }
 
-/// `GetForSpecificSlot()`.
-pub fn for_specific_slot(m: &NetMessage) -> u8 {
-    m.header().for_specific_slot
+/// The machine that runs the message, none when all do (`GetForSpecificSlot()`).
+pub fn for_specific_slot(m: &NetMessage) -> Option<NetSlot> {
+    NetSlot::from_wire(m.header().for_specific_slot)
 }
 
-/// `GetOriginatingSlot()`.
-pub fn originating_slot(m: &NetMessage) -> u8 {
-    m.header().originating_slot
+/// The machine that sent the message (`GetOriginatingSlot()`).
+pub fn originating_slot(m: &NetMessage) -> Option<NetSlot> {
+    NetSlot::from_wire(m.header().originating_slot)
 }
 
 fn kind(m: &NetMessage) -> u8 {
@@ -154,14 +155,14 @@ fn kind(m: &NetMessage) -> u8 {
 }
 
 /// `SetOriginatingSlot(slot)`.
-pub fn set_originating_slot(m: &mut NetMessage, slot: u8) {
-    m.header_mut().originating_slot = slot;
+pub fn set_originating_slot(m: &mut NetMessage, slot: Option<NetSlot>) {
+    m.header_mut().originating_slot = NetSlot::to_wire(slot);
 }
 
-/// `SetOriginatingSlot(slot)` (`originating`) or `SetForSpecificSlot(slot)`.
+/// `SetOriginatingSlot(slot)` (`originating`) or `SetForSpecificSlot(slot)`, for the network engine: with its number.
 pub(crate) fn set_slot(m: &mut NetMessage, originating: bool, slot: u8) {
     if originating {
-        set_originating_slot(m, slot);
+        m.header_mut().originating_slot = slot;
     } else {
         m.header_mut().for_specific_slot = slot;
     }
@@ -171,7 +172,7 @@ pub(crate) fn set_slot(m: &mut NetMessage, originating: bool, slot: u8) {
 pub(crate) fn set_from_client(m: &mut NetMessage, slot: u8) {
     let header = m.header_mut();
     header.originating_slot = slot;
-    header.for_specific_slot = ee_sim::netmsg::session::client_destination(header.message_type);
+    header.for_specific_slot = NetSlot::to_wire(ee_sim::netmsg::session::client_destination(header.message_type));
 }
 
 /// `EEGameMessageCast(m) != NULL`: a game type's message (an `EEMRecord`).
@@ -342,7 +343,7 @@ pub(crate) fn new_response(server: crate::gamecpp::session_objs::SessionId, kind
         };
         make_fixed(t as u8, &[sent])
     };
-    set_originating_slot(&mut response, NESlot::kSlotServer as u8);
+    set_originating_slot(&mut response, Some(NetSlot::Host));
     response
 }
 
@@ -380,7 +381,8 @@ mod tests {
                 set_slot(&mut m, true, named);
                 set_slot(&mut m, false, named);
                 set_from_client(&mut m, 2);
-                assert_eq!((originating_slot(&m), for_specific_slot(&m)), (2, runs), "{message_type:#x}");
+                let slots = [originating_slot(&m), for_specific_slot(&m)].map(NetSlot::to_wire);
+                assert_eq!(slots, [2, runs], "{message_type:#x}");
             }
         }
     }
@@ -418,8 +420,9 @@ mod tests {
         let mut first = make_fixed(0x39, &[]);
         let held = first.clone();
         assert!(held.is_same(&first));
-        set_originating_slot(&mut first, 3);
-        assert_eq!((originating_slot(&first), originating_slot(&held)), (3, 0xff));
+        let sender = NetSlot::from_wire(3);
+        set_originating_slot(&mut first, sender);
+        assert_eq!((originating_slot(&first), originating_slot(&held)), (sender, None));
         let still_held = held.watch();
         drop(held);
         assert!(!still_held());

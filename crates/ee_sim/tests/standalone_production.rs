@@ -1,6 +1,5 @@
 //! Paid research survives rebuilding both the seat and the producing unit.
 use ee_sim::game_ids::TerrainType;
-use ee_sim::ids::PlayerHandle;
 use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
@@ -247,7 +246,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, UnitHandle) {
     let id = SavedUnitId::from_parts(slot, 7);
     let (mut source, _) = definitions(&Roster { seats: vec![Seat::human(slot)], teams: vec![] });
     training_ground(&mut source);
-    let player = source.player_handle(slot);
+    let player = source.player_key(slot);
     let owner = source.player_mut(slot).unwrap();
     owner.saved.resource_caps[3] = 20;
     owner.rts.next_unique_id = 8;
@@ -268,7 +267,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, UnitHandle) {
     source.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     source.set_standalone_rate(10, 1.);
     let store = Rc::new(WorldStore::new(source));
-    with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(player)).unwrap(), |p| {
+    with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store.as_ref(), handle, true, sim_world))
     });
     store.update(|w| assert_eq!(w.units_mut().release_holder(key), Some(2)));
@@ -548,10 +547,7 @@ fn trained_unit_and_following_paid_order_survive_a_fresh_restart() {
             assert_eq!(child.unit.unit_class, Some(ClassId::new(31)));
             assert_eq!(child.unit.hit_points, 70);
             let tile = world.map().unwrap().tile_at_pos(child.rts.tile.unwrap()).unwrap();
-            assert_eq!(
-                tile.unit_snapshot().iter().filter(|&&h| h == UnitHandle::from_u64(child.as_handle()).unwrap()).count(),
-                1
-            );
+            assert_eq!(tile.unit_snapshot().iter().filter(|&&h| h == child.key().unwrap()).count(), 1);
         }
     };
     live.inspect(|w| check(w, 200, 9));

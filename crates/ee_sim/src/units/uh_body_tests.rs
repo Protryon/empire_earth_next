@@ -710,6 +710,6 @@ fn order_targets_follow_live_registry_replacements_but_explicit_queries_keep_the
     let (_, replacement) = world.units_mut().insert(second, true);
     world.unit_ids.register(23, Some(replacement));
     assert_eq!(order.resolve(&world).unit().unwrap().key(), Some(replacement));
-    assert_eq!(direct.resolve(&world).unit().unwrap().as_handle(), original.raw_u64());
+    assert_eq!(direct.resolve(&world).unit().unwrap().key(), Some(original));
     assert_eq!(ids_of(&world, &[Some(original), Some(replacement), Some(original)]), [23, 23, 23]);
 }

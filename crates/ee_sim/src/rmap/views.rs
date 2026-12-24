@@ -146,10 +146,10 @@ mod tests {
     fn the_map_tiles_classes_units_and_players_from_the_views() {
         let sim_world = &mut crate::World::new();
         let f = fixture(sim_world);
-        let map = f.map_addr;
+        let map = f.map_key;
         let mut names = Vec::new();
         let slots = crate::world::game_hooks::with_world_mut(|world| {
-            let installed = MapSource::Installed(crate::ids::MapHandle::from_raw(map)).select(world);
+            let installed = MapSource::Installed(Some(map)).select(world);
             let grid = installed.unwrap();
             let dims = dimensions(grid);
             assert_eq!((dims.l195610, dims.l195614, dims.size), (7, 8, 2));
@@ -172,7 +172,7 @@ mod tests {
                 .is_none());
             assert_eq!(
                 crate::units::uc_create::ClassProfile::in_world(world, rec::ClassRef::at(0).unwrap()).unwrap().handle,
-                crate::ids::UnitClassHandle::from_u64(f.class_addr as u64)
+                Some(f.class_key)
             );
             let (_, tree_site) = wall_site(world, grid, 0, 0).unwrap();
             assert!(tree_site.is_some());
@@ -180,7 +180,7 @@ mod tests {
             let units = world.units();
             let soldier = units.get_by_handle(f.soldier_addr).unwrap();
             assert_eq!(Placement::read(units, soldier).complex, Some(f.soldier_addr));
-            assert_eq!(PlayerHandle::opt_raw(rec::player_key_in(world, soldier.rts.player)), f.player_addr);
+            assert_eq!(rec::player_key_in(world, soldier.rts.player), Some(f.player_key));
             let tree = Placement::read(units, units.get_by_handle(f.tree_addr).unwrap());
             assert_eq!((tree.complex, tree.resource_type, tree.resource_amount), (None, ResourceType::FOOD, 300));
             classes(world.unit_classes(), &mut names)

@@ -20,6 +20,7 @@ use ee_base::lle_enums::KeyCode;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::floor;
 use ee_base::string_ids;
+use ee_sim::ids::PlayerId;
 use ee_sim::World;
 use std::sync::{Arc, Mutex};
 
@@ -294,8 +295,8 @@ pub struct EeScreensBuildWallFields {
     pub start: EeScreensPoint,
     pub end: EeScreensPoint,
     /// None until one is started.
-    pub technology: Option<i32>,
-    pub player: i32,
+    pub technology: Option<ee_sim::ids::TechnologyId>,
+    pub player: Option<PlayerId>,
     pub editor: bool,
 }
 
@@ -309,10 +310,10 @@ pub struct EeScreensBuildGateFields {
     pub tile_x: i32,
     pub tile_y: i32,
     /// None until one is started.
-    pub technology: Option<i32>,
+    pub technology: Option<ee_sim::ids::TechnologyId>,
     pub wall_type: i32,
     pub direction: i32,
-    pub player: i32,
+    pub player: Option<PlayerId>,
     pub editor: bool,
 }
 
@@ -365,7 +366,7 @@ impl EeScreensBuildWallFields {
     /// `EEUIBuildWall()`: no start, no points (-99, -99), no technology.
     pub const fn new(editor: bool) -> Self {
         let none = EeScreensPoint { x: -99.0, y: -99.0 };
-        Self { state: 0, start: none, end: none, technology: None, player: 0, editor }
+        Self { state: 0, start: none, end: none, technology: None, player: None, editor }
     }
 }
 
@@ -379,7 +380,7 @@ impl EeScreensBuildGateFields {
             technology: None,
             wall_type: 0,
             direction: 2,
-            player: 0,
+            player: None,
             editor,
         }
     }

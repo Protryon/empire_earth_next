@@ -6,7 +6,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::ids::{PlayerHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -1206,7 +1206,7 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn wall_owner(&self, slot: i32, class: Option<UnitClassHandle>) -> Option<PlayerHandle> {
+    pub(super) fn wall_owner(&self, slot: i32, class: Option<crate::ids::UnitClassHandle>) -> Option<PlayerHandle> {
         if self.offline.is_none() && self.view.is_none() {
             return None;
         }

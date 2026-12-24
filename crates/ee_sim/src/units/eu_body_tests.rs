@@ -343,7 +343,7 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     assert!(matches!(start, Some(DepartureStart::OffMap { tile: None, player: None })));
     assert_eq!(world.units().get(id).unwrap().unit.hit_points, 5);
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.links.death_sound = crate::ids::SoundObjectHandle::from_raw(55);
+    stats.links.death_sound = Some(crate::ids::SoundObjectHandle::fixture(55));
     let stats = world.register_upgrade(stats);
     world.units_mut().get_mut(id).unwrap().unit.stats = Some(stats);
     assert!(matches!(

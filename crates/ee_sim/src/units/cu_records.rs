@@ -576,7 +576,7 @@ impl Query {
             }
         };
         let player =
-            |handle| rec::unit_in(world, handle).and_then(|u| u.rts.player).map_or(0, |id| world.player_handle(id));
+            |handle| rec::unit_in(world, handle).and_then(|u| u.rts.player).and_then(|id| world.player_key(id));
         let units = world.units();
         match self {
             Self::WorldClearing => {
@@ -639,7 +639,7 @@ impl Query {
         }
         let Some(x) = source() else {
             return match self {
-                Self::SamePlayer(other) => i64::from(player(other) == 0),
+                Self::SamePlayer(other) => i64::from(player(other).is_none()),
                 Self::ContactMissing(_) | Self::Friend(_) => 1,
                 Self::FindHeld(_) | Self::PassengerIndex(_) => -1,
                 _ => 0,
@@ -719,7 +719,7 @@ impl Query {
                 l.towns.get(index).copied().flatten().map_or(0, |town| town.raw_u64() as i64)
             }),
             Self::SamePlayer(other) => {
-                i64::from(player(other) == x.rts.player.map_or(0, |id| world.player_handle(id)))
+                i64::from(player(other) == x.rts.player.and_then(|id| world.player_key(id)))
             }
             Self::SameType(other) => {
                 i64::from(classes(other).is_some_and(|(a, b)| a.fields.unit_type == b.fields.unit_type))
@@ -2047,7 +2047,7 @@ mod tests {
     fn area_effect_replacement_installs_the_retained_handles() {
         let mut unit = Unit::new(true);
         let mut list = crate::tech::area_effect::EeAreaEffectList::default();
-        list.items.push(crate::ids::AreaEffectHandle::from_raw(1).unwrap());
+        list.items.push(crate::ids::AreaEffectHandle::fixture(1));
         Field::ReplaceAffecting(list.clone()).apply(&mut unit);
         assert_eq!(unit.complex.affecting_area_effects.items, list.items);
     }
@@ -2064,23 +2064,23 @@ mod tests {
             let mut record = Box::new(Unit::new(true));
             record.rts.player = Some(id);
             let (_, unit) = world.units_mut().insert(record, true);
-            (unit, world.player_handle(id), id)
+            (unit, world.player_key(id), id)
         };
         let (a, pa, _) = add(1);
         let (b, pb, second) = add(2);
         assert_eq!(Query::Stance(Some(b)).get(&world, a), 7);
-        assert_eq!(Query::StanceToward(PlayerHandle::from_u64(pb)).get(&world, a), 7);
+        assert_eq!(Query::StanceToward(pb).get(&world, a), 7);
         assert!(!crate::units::uai_cond::OwnerState::read(&world, world.units().get_by_handle(a)).flags.human);
-        assert_eq!(Query::EnemyState(PlayerHandle::from_u64(pa)).get(&world, b), 7);
+        assert_eq!(Query::EnemyState(pa).get(&world, b), 7);
         assert_eq!(Query::Hostile(Some(b)).get(&world, a), 1);
         assert_eq!(Query::Hostile(Some(a)).get(&world, b), 0);
         assert_eq!(Query::Hostile(Some(b)).get(&world, b), 0);
-        assert_eq!(Query::Friend(PlayerHandle::from_u64(pb)).get(&world, b), 1);
-        assert_eq!(Query::Friend(PlayerHandle::from_u64(pb)).get(&world, a), 0);
+        assert_eq!(Query::Friend(pb).get(&world, b), 1);
+        assert_eq!(Query::Friend(pb).get(&world, a), 0);
         world.take_player(second);
         assert_eq!(Query::Stance(Some(b)).get(&world, a), 0);
-        assert_eq!(Query::Friend(PlayerHandle::from_u64(pb)).get(&world, a), 1);
-        assert_eq!(Query::Friend(PlayerHandle::from_u64(pa)).get(&world, None::<UnitHandle>), 1);
+        assert_eq!(Query::Friend(pb).get(&world, a), 1);
+        assert_eq!(Query::Friend(pa).get(&world, None::<UnitHandle>), 1);
     }
 
     #[test]
