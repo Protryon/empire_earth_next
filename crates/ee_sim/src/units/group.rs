@@ -859,12 +859,12 @@ mod tests {
         world.unit_players.set(PlayerHandle::fixture(11), PlayerRecord { id: 1, ..Default::default() });
         crate::units::store::stage(
             &mut world,
-            EeUnitRecord { id, owner: 2, player: PlayerHandle::from_raw(22), ..Default::default() },
+            EeUnitRecord { id, owner: 2, player: Some(PlayerHandle::fixture(22)), ..Default::default() },
         );
-        let (_, enemy) = world.command_unit(id, PlayerHandle::from_raw(11)).target(id).unwrap();
+        let (_, enemy) = world.command_unit(id, Some(PlayerHandle::fixture(11))).target(id).unwrap();
         assert!(enemy);
-        assert!(!world.command_unit(id, PlayerHandle::from_raw(22)).hostile);
-        assert!(world.command_unit(id, PlayerHandle::from_raw(11)).target(0x0100_0001).is_none());
+        assert!(!world.command_unit(id, Some(PlayerHandle::fixture(22))).hostile);
+        assert!(world.command_unit(id, Some(PlayerHandle::fixture(11))).target(0x0100_0001).is_none());
     }
 
     #[test]

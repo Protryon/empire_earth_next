@@ -101,8 +101,8 @@ fn only_a_loaded_model_is_placed_and_clamped_to_its_last_frame() {
         let r = image(&owner, dop).complex;
         let expected = match frames {
             None => (24, None),
-            Some(0) => (24, GraphicObjectHandle::from_raw(40)),
-            _ => (11, GraphicObjectHandle::from_raw(40)),
+            Some(0) => (24, Some(GraphicObjectHandle::fixture(40))),
+            _ => (11, Some(GraphicObjectHandle::fixture(40))),
         };
         assert_eq!((r.frame, r.model.live()), expected);
     }

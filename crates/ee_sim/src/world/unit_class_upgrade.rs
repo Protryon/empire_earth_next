@@ -132,10 +132,10 @@ mod tests {
     #[test]
     fn upgrade_store_allocates_accesses_and_removes_handles() {
         let mut w = World::new();
-        assert!(!w.is_live_upgrade(0));
-        assert!(w.upgrade(0).is_none());
-        assert!(w.upgrade_mut(0).is_none());
-        assert!(w.remove_upgrade(0).is_none());
+        assert!(!w.is_live_upgrade(None::<crate::ids::StatsHandle>));
+        assert!(w.upgrade(None::<crate::ids::StatsHandle>).is_none());
+        assert!(w.upgrade_mut(None::<crate::ids::StatsHandle>).is_none());
+        assert!(w.remove_upgrade(None::<crate::ids::StatsHandle>).is_none());
 
         let h = w.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(7))));
         assert!(w.is_live_upgrade(h));

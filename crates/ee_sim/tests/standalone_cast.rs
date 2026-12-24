@@ -1,6 +1,6 @@
 //! Exercise production spell payment and effects without a connected output sink.
 use ee_sim::game_ids::EECalamityEnum as Calamity;
-use ee_sim::ids::{CalamityClassHandle, ClassId, PlayerId, UnitHandle, UnitId};
+use ee_sim::ids::{CalamityClassHandle, ClassId, PlayerId, UnitId};
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
@@ -456,16 +456,11 @@ impl Session {
             caster.rts.tile = Some(ee_sim::ids::TilePos::new(5, 5));
             caster.complex.is_built = true;
             caster.complex.sight = 1.;
-            caster.as_handle()
+            caster.key().unwrap()
         });
         // Seed the original circle. The spell must remove it before adding the larger one.
         session.store.update(|sim_world| {
-            ee_sim::units::unit_calls::game::sight_here_in(
-                &session.store,
-                ee_sim::ids::UnitHandle::from_u64(caster).unwrap(),
-                true,
-                sim_world,
-            )
+            ee_sim::units::unit_calls::game::sight_here_in(&session.store, caster, true, sim_world)
         });
         session
     }
@@ -828,7 +823,7 @@ impl Session {
                     .as_ref()
                     .unwrap()
                     .read(|t| std::sync::Arc::ptr_eq(t, template))));
-                assert_eq!(fields.unit.unwrap().raw() as u64, caster.as_handle());
+                assert_eq!(fields.unit, caster.key());
                 assert_eq!(fields.player, 1);
             }
         });
@@ -871,16 +866,16 @@ fn capitol_cloak_skips_dead_roster_members_and_emits_once_on_the_caster() {
         let first = world.units_mut().get_mut(caster).unwrap();
         first.unit.unit_class = Some(id);
         first.rts.next = Some(target);
-        let handle = first.as_handle();
+        let handle = first.key().unwrap();
         let other = world.units_mut().get_mut(target).unwrap();
         other.unit.unit_class = Some(id);
         other.rts.previous = Some(caster);
         other.unit.hit_points = 0;
-        let last = other.as_handle();
+        let last = other.key().unwrap();
         let player = world.player_mut(PlayerId::new(1).unwrap()).unwrap();
         player.rts.unit_count = 2;
-        player.objects.first_unit = ee_sim::ids::UnitHandle::from_u64(handle);
-        player.objects.last_unit = ee_sim::ids::UnitHandle::from_u64(last);
+        player.objects.first_unit = Some(handle);
+        player.objects.last_unit = Some(last);
         handle
     });
     session.cast_global();
@@ -889,7 +884,7 @@ fn capitol_cloak_skips_dead_roster_members_and_emits_once_on_the_caster() {
     assert!(matches!(events.as_slice(), [Output::Effect {
         request: EffectRequest { place: EffectPlace::Unit { unit, keeps_unit: false, .. }, .. },
         reserved: None
-    }] if *unit == UnitHandle::from_u64(handle)));
+    }] if *unit == Some(handle)));
     session.advance_casts(10.);
     session.check_cloaking(false);
 }
@@ -1021,8 +1016,8 @@ impl Session {
             caster.rts.tile = Some(ee_sim::ids::TilePos::new(3, 4));
             caster.physical_model.location.m[0][3] = 3.25;
             caster.physical_model.location.m[1][3] = 4.75;
-            let unit = caster.as_handle();
-            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(UnitHandle::from_u64(unit).unwrap());
+            let unit = caster.key().unwrap();
+            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(unit);
         });
         session
     }
@@ -1139,8 +1134,8 @@ impl Session {
             target.rts.tile = Some(ee_sim::ids::TilePos::new(3, 4));
             target.physical_model.location.m[0][3] = 3.25;
             target.physical_model.location.m[1][3] = 4.75;
-            let unit = target.as_handle();
-            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(UnitHandle::from_u64(unit).unwrap());
+            let unit = target.key().unwrap();
+            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(unit);
         });
         session
     }
@@ -1489,7 +1484,7 @@ fn hurricane_spawns_one_built_storm_and_tracks_it_without_a_renderer() {
         assert_eq!(pending.len(), 1);
         let (key, unit) =
             world.units().iter().find(|(_, unit)| unit.unit.unit_class == Some(id)).expect("spawned hurricane");
-        assert_eq!(pending[0].raw_u64(), unit.as_handle());
+        assert_eq!(pending[0], unit.key().unwrap());
         assert_eq!(unit.rts.player, Some(seat));
         assert_eq!(unit.unit.complex_unit, Some(key));
         assert!(unit.complex.is_built);

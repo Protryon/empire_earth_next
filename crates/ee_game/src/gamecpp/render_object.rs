@@ -36,12 +36,12 @@ use super::map::terrain_in;
 use super::rast::game_viewport;
 use super::records::{dop, read_unit_in, UnitKey};
 use super::ro_lists::{FrameLists, Layer};
-use super::{set_position, P};
+use super::set_position;
 use crate::mods::presentation;
 use crate::mods::textures::{ModTextures, UnitTextures};
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_data::mod_events::ViewEvent;
-use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle, UnitId};
+use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, PlayerId, StatsHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::tech_consts::EEAreaEffectKind;
 
 /// `gMouse->mPosition`.
@@ -817,7 +817,7 @@ fn fill_live(
 ) {
     enum Filled {
         Tree { selected: bool, transformation: GeTransformation },
-        Unit { fighting: f32, circle_draw: Option<(GeTransformation, P)>, is_foundation: bool },
+        Unit { fighting: f32, circle_draw: Option<(GeTransformation, StatsHandle)>, is_foundation: bool },
     }
     let unit = candidate.unit;
     let complex = candidate.complex;
@@ -881,7 +881,7 @@ fn fill_live(
                 } else {
                     sim_world.units().get_by_handle(complex).expect("complex unit")
                 };
-                (owner.physical_model.location, ee_sim::ids::StatsHandle::opt_raw(record.unit.stats))
+                (owner.physical_model.location, record.unit.stats.expect("unit stats"))
             });
             let is_foundation = complex.is_some()
                 && record.unit.complex_unit.is_some_and(|id| {
@@ -918,7 +918,7 @@ fn fill_live(
                     &info.scene,
                     sim_world,
                     &location,
-                    sim_world.upgrade(stats as u64).expect("unit stats").fields.range,
+                    sim_world.upgrade(stats).expect("unit stats").fields.range,
                 );
             }
             let head = &mut lists.units[pool_index as usize].head;

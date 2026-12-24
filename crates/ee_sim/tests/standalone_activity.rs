@@ -1,6 +1,6 @@
 //! Use production registration and queue transfers. The temporary creator
 //! references are released before saving, leaving only roster and list holds.
-use ee_sim::ids::{PathRequestId, UnitHandle};
+use ee_sim::ids::PathRequestId;
 use ee_sim::unit_ids::Domains;
 use ee_sim::{
     app::{
@@ -205,13 +205,13 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
     let [fortress, worker] = source.update(|world| {
         let key = world.units().id_by_saved(SavedUnitId::new(A)).unwrap();
         world.units_mut().get_mut(key).unwrap().complex.cargo_room = 5;
-        [A, B].map(|id| world.units().get_by_saved(SavedUnitId::new(id)).unwrap().as_handle())
+        [A, B].map(|id| world.units().get_by_saved(SavedUnitId::new(id)).unwrap().key().unwrap())
     });
     assert_eq!(
         source.update(|sim_world| load_cargo(
             &mut Game::for_owner(&source),
-            ee_sim::ids::UnitHandle::from_u64(fortress),
-            ee_sim::ids::UnitHandle::from_u64(worker),
+            Some(fortress),
+            Some(worker),
             false,
             false,
             sim_world
@@ -286,8 +286,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
             let row = w.units_mut().get_mut(key).unwrap();
             row.rts.tile_node = Some(key);
             row.tile_node = Some(Default::default());
-            let handle = row.as_handle();
-            let handle = UnitHandle::from_u64(handle).unwrap();
+            let handle = row.key().unwrap();
             link_in(w, handle, after);
             after = ee_sim::world::unit::Before::Unit(handle);
         }
@@ -369,11 +368,9 @@ fn issue_movement_groups(source: &WorldStore) {
     // Allocate the pending group first so restore must rebind both goals
     // and memberships by identity, even with the same initial arena size.
     for (id, list, x) in [(B, GroupList::Pending, 4.), (A, GroupList::Running, 7.)] {
-        let unit = source.inspect(|w| w.units().get_by_saved(SavedUnitId::new(id)).unwrap().as_handle());
+        let unit = source.inspect(|w| w.units().get_by_saved(SavedUnitId::new(id)).unwrap().key().unwrap());
         let group = source.update(|sim_world| group_obj::new(&mut host, GroupKind::Active, owner, 0, sim_world));
-        source.update(|sim_world| {
-            group_obj::add_member(&mut host, group, ee_sim::ids::UnitHandle::from_u64(unit).unwrap(), false, sim_world)
-        });
+        source.update(|sim_world| group_obj::add_member(&mut host, group, unit, false, sim_world));
         let goal = source.update(|sim_world| {
             goal_new_location_in(
                 source,
@@ -897,22 +894,12 @@ fn group_gather_rebinds_two_holds_on_the_same_farm_and_releases_both() {
     let source = registered();
     source.update(|sim_world| update_active_units(&source, sim_world));
     let (owner, [actor, farm]) = source.inspect(|w| {
-        (w.player_key(slot()), [A, B].map(|id| w.units().get_by_saved(SavedUnitId::new(id)).unwrap().as_handle()))
+        (w.player_key(slot()), [A, B].map(|id| w.units().get_by_saved(SavedUnitId::new(id)).unwrap().key().unwrap()))
     });
     let mut host = GameGroups::for_owner(&source);
     let group = source.update(|sim_world| group_obj::new(&mut host, GroupKind::Active, owner, 0, sim_world));
-    source.update(|sim_world| {
-        group_obj::add_member(&mut host, group, ee_sim::ids::UnitHandle::from_u64(actor).unwrap(), false, sim_world)
-    });
-    let goal = source.update(|sim_world| {
-        goal_calls::gather_in(
-            &source,
-            true,
-            ee_sim::ids::UnitHandle::from_u64(farm),
-            ee_sim::ids::UnitHandle::from_u64(farm),
-            sim_world,
-        )
-    });
+    source.update(|sim_world| group_obj::add_member(&mut host, group, actor, false, sim_world));
+    let goal = source.update(|sim_world| goal_calls::gather_in(&source, true, Some(farm), Some(farm), sim_world));
     source.update(|sim_world| group_obj::set_goal(&mut host, group, Some(goal), false, sim_world));
     source.update(|sim_world| host.player_groups_push(owner.unwrap(), GroupList::Pending, group, sim_world));
     let bytes = save(&source);
@@ -926,12 +913,9 @@ fn group_gather_rebinds_two_holds_on_the_same_farm_and_releases_both() {
         check(store, [vec![A, B], vec![], vec![]], [4, 5]);
         let key = store.inspect(|w| {
             let key = w.player(slot()).unwrap().group_lists.as_ref().unwrap().pending[0];
-            let farm = w.units().get_by_saved(SavedUnitId::new(B)).unwrap().as_handle();
+            let farm = w.units().get_by_saved(SavedUnitId::new(B)).unwrap().key().unwrap();
             let goal = w.groups().get(key).unwrap().goal;
-            assert_eq!(
-                gather_units_in(w, goal),
-                (ee_sim::ids::UnitHandle::from_u64(farm), ee_sim::ids::UnitHandle::from_u64(farm))
-            );
+            assert_eq!(gather_units_in(w, goal), (Some(farm), Some(farm)));
             key
         });
         store.update(|sim_world| group_obj::clear_goal(&mut GameGroups::for_owner(store), key, sim_world));

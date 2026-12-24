@@ -1,6 +1,5 @@
 //! A preinstalled match owns the roster and the units. Only supported unit
 //! properties and stable identities cross the checkpoint boundary.
-use ee_sim::ids::UnitHandle;
 use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, StatsHandle, UnitId},
@@ -281,9 +280,9 @@ fn linked(tiles: [bool; 2]) -> (World, [UnitId; 2]) {
         u.rts.tile_y = 1;
         u.rts.tile_node = Some(key);
         u.tile_node = Some(Default::default());
-        let handle = u.as_handle();
+        let handle = u.key().unwrap();
         let complex = u.is_complex_alloc();
-        let linked = UnitHandle::from_u64(handle).unwrap();
+        let linked = handle;
         link_in(&mut world, linked, after);
         after = ee_sim::world::unit::Before::Unit(linked);
         if !tiled {
@@ -291,12 +290,8 @@ fn linked(tiles: [bool; 2]) -> (World, [UnitId; 2]) {
         }
         world.units_mut().add_holder(key);
         let map = world.map_mut().unwrap();
-        map.tile_mut(2, 1).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
-        map.unit_regions_mut().unwrap().add(
-            1,
-            0,
-            if complex { ee_sim::ids::UnitHandle::from_u64(handle) } else { None },
-        );
+        map.tile_mut(2, 1).unwrap().add_unit_raw(handle);
+        map.unit_regions_mut().unwrap().add(1, 0, if complex { Some(handle) } else { None });
     }
     world.units_mut().get_mut(keys[1]).unwrap().complex.reload_timer = 472;
     (world, keys)
@@ -650,10 +645,10 @@ fn resource_footprint_rebinds_tile_only_occupants_without_fabricating_regions() 
         unit.rts.tile = Some(TilePos::new(2, 1));
         unit.rts.tile_x = 2;
         unit.rts.tile_y = 1;
-        let h = unit.as_handle();
+        let h = unit.key().unwrap();
         let count = if key == keys[0] { 1 } else { 3 };
         for (x, y) in [(2, 1), (3, 1), (2, 2)].into_iter().take(count) {
-            source.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(UnitHandle::from_u64(h).unwrap());
+            source.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(h);
             source.units_mut().add_holder(key);
         }
     }

@@ -229,8 +229,8 @@ mod tests {
     #[test]
     fn a_header_reads_the_edits_made_since_it_was_taken() {
         let mut rts =
-            EeRtsWorldFields { num_players: 2, map: crate::ids::MapHandle::from_raw(51), ..Default::default() };
-        rts.players[1] = crate::ids::PlayerHandle::from_raw(41);
+            EeRtsWorldFields { num_players: 2, map: Some(crate::ids::MapHandle::fixture(51)), ..Default::default() };
+        rts.players[1] = Some(crate::ids::PlayerHandle::fixture(41));
         let manager = crate::ids::ScenarioManagerId::from_parts(61, 1);
         let fields = EeWorldFields { scenario_manager: Some(manager), ..Default::default() };
         let mut world = World::new();
@@ -240,7 +240,7 @@ mod tests {
         let before = *header.of(&world).rts().get();
         assert_eq!(
             (before.players[1], before.map),
-            (crate::ids::PlayerHandle::from_raw(41), crate::ids::MapHandle::from_raw(51))
+            (Some(crate::ids::PlayerHandle::fixture(41)), Some(crate::ids::MapHandle::fixture(51)))
         );
         assert_eq!(header.of(&world).fields().get().scenario_manager, Some(manager));
         world.rts_record.num_players = 3;

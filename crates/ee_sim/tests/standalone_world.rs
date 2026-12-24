@@ -336,7 +336,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     assert!(first.inspect(|sim_world| ee_sim::units::rec::with_unit_in(
         &first,
         unit_a,
-        |u| u.as_handle() == unit_a.raw_u64(),
+        |u| u.key() == Some(unit_a),
         sim_world
     )
     .unwrap_or(false)));

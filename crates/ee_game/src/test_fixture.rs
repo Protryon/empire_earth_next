@@ -126,7 +126,10 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(gc::map::Sight::capture(gc::map::local(sim_world), sim_world).seen(c.h, sim_world))
+            i64::from(
+                gc::map::Sight::capture(gc::map::local(sim_world), sim_world)
+                    .seen(ee_sim::ids::TileHandle::from_u64(c.h), sim_world),
+            )
         }
         Op::CanDelete => {
             if c.h == 0 {
@@ -207,7 +210,8 @@ pub fn fixture_direct(
             let world: &ee_sim::World = sim_world;
             PlayerHandle::from_u64(c.h)
                 .and_then(|player| ee_sim::units::player_units::player_unit_in(world, player, i[0] as u32))
-                .map_or(0, |record| record.as_handle() as i64)
+                .and_then(|record| record.key())
+                .map_or(0, |unit| unit.raw() as i64)
         }
         #[cfg(test)]
         Op::PlayerUnit => 0,

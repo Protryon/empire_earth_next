@@ -687,7 +687,7 @@ fn target_tile(
 fn service_aircraft(world: &mut crate::World, handle: Option<UnitHandle>) {
     let Some(unit) = crate::units::rec::unit_in(world, handle) else { return };
     let Some(id) = unit.unit.complex_unit else { return };
-    let fuel = unit.unit.stats.and_then(|stats| world.upgrade(stats.raw() as u64)).map(|u| u.fields.flight_time);
+    let fuel = unit.unit.stats.and_then(|stats| world.upgrade(stats)).map(|u| u.fields.flight_time);
     let ammo = unit.unit.unit_class.and_then(|class| world.class(class)).map(|c| c.fields.ammunition as u32);
     let Some(plane) = world.units_mut().get_mut(id) else { return };
     if let Some(fuel) = fuel {

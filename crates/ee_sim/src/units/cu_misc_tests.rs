@@ -36,7 +36,7 @@ impl Mock {
 
 impl CuHost for Mock {
     fn graphic_components(&mut self, graphic: &crate::units::cu_body::AnimationModel) -> GraphicComponents {
-        assert_eq!(graphic.handle, crate::ids::GraphicObjectHandle::from_raw(30));
+        assert_eq!(graphic.handle, Some(crate::ids::GraphicObjectHandle::fixture(30)));
         assert_eq!(self.ops().last(), Some(&Trace::SetGraphicModel));
         self.components.take().expect("one media snapshot")
     }
@@ -264,7 +264,7 @@ fn the_camouflage_clock() {
     update_camouflage(
         &mut h,
         Some(UnitHandle::fixture(1)),
-        CamouflageCommand::Script(crate::ids::ActionHandle::from_raw(0x77)),
+        CamouflageCommand::Script(Some(crate::ids::ActionHandle::fixture(0x77))),
         sim_world,
     );
     assert_eq!(h.count(Trace::ScriptAction), 1);

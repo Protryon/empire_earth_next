@@ -2,6 +2,7 @@
 //! units with their records), each checked against the C++ body's statements worked by hand.
 
 use super::*;
+use crate::units::host::Numbered;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use std::collections::BTreeMap;
 
@@ -119,7 +120,7 @@ impl TransportMap for Mock {
         TrUnit {
             uu: EeUnitsUuUnit {
                 obj,
-                player: crate::ids::PlayerHandle::from_u64(u.player),
+                player: Option::<crate::ids::PlayerHandle>::numbered(u.player as usize),
                 location: u.location,
                 ..Default::default()
             },
@@ -139,7 +140,7 @@ impl TransportMap for Mock {
         x == 0 || y == 0
     }
     fn tile_visible_to(&mut self, _tile: TileHandle, player: Option<crate::ids::PlayerHandle>) -> bool {
-        player == crate::ids::PlayerHandle::from_raw(5)
+        player == Some(crate::ids::PlayerHandle::fixture(5))
     }
     fn tile_location(&mut self, x: i32, y: i32) -> Ge3DPoint {
         Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: 0.0 }

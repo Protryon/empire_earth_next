@@ -1347,7 +1347,10 @@ pub(super) mod tests {
                 )
             })
             .unwrap();
-        assert_eq!((goal.from, goal.to), (crate::ids::AreaHandle::from_raw(1), crate::ids::AreaHandle::from_raw(5)));
+        assert_eq!(
+            (goal.from, goal.to),
+            (Some(crate::ids::AreaHandle::fixture(1)), Some(crate::ids::AreaHandle::fixture(5)))
+        );
         assert_eq!((goal.start.x, goal.goal.x), (10, 50));
         // These sector fields are reversed in the saved game layout.
         assert_eq!((goal.goal_sector, goal.start_sector), (1, 5));

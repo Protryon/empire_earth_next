@@ -383,7 +383,7 @@ fn an_armed_building_ticks_and_rots() {
         [
             TickCall::Physics(Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2))),
             TickCall::Orbitals(Some(UnitHandle::fixture(2))),
-            TickCall::Camouflage(UnitClassHandle::from_raw(1), Some(UnitHandle::fixture(2))),
+            TickCall::Camouflage(Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2))),
             TickCall::CombatTimers(Some(UnitHandle::fixture(2))),
             TickCall::Rot(Some(UnitHandle::fixture(2)))
         ]

@@ -406,7 +406,7 @@ mod tests {
         store.update(|world| {
             let p = world.player_by_handle_mut(player).unwrap();
             assert!(p.fields.heals_units);
-            assert_eq!(p.objects.healed_unit_set, crate::ids::UnitSetHandle::from_raw(2));
+            assert_eq!(p.objects.healed_unit_set, Some(crate::ids::UnitSetHandle::fixture(2)));
             assert_eq!(p.saved.heal_timer, EE_UNITS_PLAYER_HEAL_INTERVAL);
             assert_eq!(p.fields.wonder_state.powers, [6]);
             p.saved.heal_timer = 3.0;

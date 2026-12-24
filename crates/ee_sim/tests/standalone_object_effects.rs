@@ -158,34 +158,31 @@ fn explicit_target_bypasses_the_unsupported_object_scan_and_unfreeze_resolves_th
     });
 }
 
-fn install_upgrades(session: &Session) -> u64 {
+fn install_upgrades(session: &Session) -> ee_sim::ids::StatsHandle {
     use ee_sim::{
         ids::ClassId,
         world::{UnitClass, UnitClassUpgrade},
     };
-    session
-        .owner
-        .update(|w| {
-            let slot = PlayerId::new(1).unwrap();
-            let class = ClassId::new(3);
-            let mut kind = UnitClass::new();
-            kind.fields.unit_type = 3;
-            kind.fields.hit_points = 100;
-            kind.fields.attack = 12;
-            kind.fields.is_scenario_selectable = true;
-            w.unit_classes_mut().insert(class, kind);
-            let mut upgrade = UnitClassUpgrade::new(Some(class));
-            upgrade.fields.max_hit_points = 120;
-            upgrade.fields.attack = 15.;
-            let stats = w.register_upgrade(upgrade);
-            w.player_mut(slot).unwrap().objects.upgrades = vec![None, None, None, Some(stats)];
-            let unit = &mut w.units_mut().get_mut(session.key).unwrap().unit;
-            unit.unit_class = Some(class);
-            unit.stats = Some(stats);
-            w.scenario_mut().manager_mut(session.round.victory.manager).unwrap().fields.b234 = false;
-            stats
-        })
-        .raw_u64()
+    session.owner.update(|w| {
+        let slot = PlayerId::new(1).unwrap();
+        let class = ClassId::new(3);
+        let mut kind = UnitClass::new();
+        kind.fields.unit_type = 3;
+        kind.fields.hit_points = 100;
+        kind.fields.attack = 12;
+        kind.fields.is_scenario_selectable = true;
+        w.unit_classes_mut().insert(class, kind);
+        let mut upgrade = UnitClassUpgrade::new(Some(class));
+        upgrade.fields.max_hit_points = 120;
+        upgrade.fields.attack = 15.;
+        let stats = w.register_upgrade(upgrade);
+        w.player_mut(slot).unwrap().objects.upgrades = vec![None, None, None, Some(stats)];
+        let unit = &mut w.units_mut().get_mut(session.key).unwrap().unit;
+        unit.unit_class = Some(class);
+        unit.stats = Some(stats);
+        w.scenario_mut().manager_mut(session.round.victory.manager).unwrap().fields.b234 = false;
+        stats
+    })
 }
 
 #[test]
@@ -683,7 +680,7 @@ fn prepare_task(action: u32, task: u32) -> (Session, ScenarioElementId, UnitId) 
         unit.rts.tile = Some(TilePos::new(3, 4));
         unit.unit.hit_points = 1;
         unit.unit.unit_class = Some(class);
-        unit.unit.stats = ee_sim::ids::StatsHandle::from_u64(stats);
+        unit.unit.stats = Some(stats);
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
         let bucket = &mut world.player_mut(slot).unwrap().buckets[6];
@@ -2643,10 +2640,10 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
             unit.rts.is_valid = true;
             unit.unit.unit_class = Some(class);
             unit.complex.is_deletable = true;
-            let handle = unit.as_handle();
+            let handle = unit.key().unwrap();
             let map = world.map_mut().unwrap();
             map.init_unit_regions(1, 8);
-            map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(handle));
+            map.unit_regions_mut().unwrap().add(0, 0, Some(handle));
             let store = world.scenario_mut();
             let id = store.new_element(Areas);
             store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(id);
@@ -2943,13 +2940,13 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     let mover = SavedUnitId::from_parts(slot, 6);
     let install_course = |w: &mut World| {
         if naval {
-            let ship = w.units().get_by_saved(mover).map(|unit| unit.as_handle());
+            let ship = w.units().get_by_saved(mover).and_then(|unit| unit.key());
             let map = w.map_mut().unwrap();
             // The ship was placed before the course was installed. During
             // restore the archive itself will populate the region index.
             map.init_unit_regions(2, 4);
             if let Some(ship) = ship {
-                map.unit_regions_mut().unwrap().add(0, 1, ee_sim::ids::UnitHandle::from_u64(ship));
+                map.unit_regions_mut().unwrap().add(0, 1, Some(ship));
             }
             for x in 0..8 {
                 for y in 0..8 {
@@ -3018,7 +3015,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         unit.complex.current_physics_action = 3;
         unit.waypoints = Some(Box::default());
         ee_sim::units::goals::grow_unit_goal_queues(unit, 1);
-        let upgrade = unit.unit.stats.unwrap().raw_u64();
+        let upgrade = unit.unit.stats.unwrap();
         let stats = &mut w.upgrade_mut(upgrade).unwrap().fields;
         stats.max_velocity = 1.;
         stats.acceleration = 2.;
@@ -3083,17 +3080,11 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             })
             .collect();
         assert_eq!(actual, [(mover.raw() + 1, 3, 4), (mover.raw() + 2, 3, 2), (mover.raw() + 3, 5, 3)]);
-        (member, unit.as_handle(), [points[0], points[1], points[2]])
+        (member, unit.key().unwrap(), [points[0], points[1], points[2]])
     };
     let (member, actor, [first, _, _]) = s.owner.inspect(inspect);
     s.owner.update(|sim_world| {
-        invoke_in(
-            &s.owner,
-            member,
-            GoalAction::Start,
-            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(actor)),
-            sim_world,
-        )
+        invoke_in(&s.owner, member, GoalAction::Start, ee_sim::units::rust_goal::GoalArgs::Unit(Some(actor)), sim_world)
     });
     assert_eq!(s.owner.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), Some(first));
     let command = |w: &World| {
@@ -3104,12 +3095,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     // On arrival at the first point the patrol step reads the active script
     // command to decide whether to advance. Save before that step runs.
     s.owner.update(|sim_world| {
-        start_action(
-            &mut Game::for_owner(&s.owner),
-            ee_sim::ids::UnitHandle::from_u64(actor),
-            kActionGetNextPatrolPoint as i64,
-            sim_world,
-        )
+        start_action(&mut Game::for_owner(&s.owner), Some(actor), kActionGetNextPatrolPoint as i64, sim_world)
     });
     assert_eq!(s.owner.inspect(command), Some(kActionGetNextPatrolPoint as u32));
     let bytes = s.owner.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
@@ -3178,13 +3164,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         let (member, actor, [_, second, _]) = store.inspect(inspect);
         assert_eq!(store.inspect(command), Some(kActionGetNextPatrolPoint as u32));
         store.update(|sim_world| {
-            invoke_in(
-                store,
-                member,
-                GoalAction::Step,
-                ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(actor)),
-                sim_world,
-            )
+            invoke_in(store, member, GoalAction::Step, ee_sim::units::rust_goal::GoalArgs::Unit(Some(actor)), sim_world)
         });
         assert_eq!(store.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), Some(second));
         assert_eq!(store.inspect(command), Some(kActionPrepareToMove as u32));

@@ -130,7 +130,7 @@ impl PlayerHost for World {
         self.me
     }
     fn player_at(&mut self, index: u32) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(100 + index as usize)
+        Some(PlayerHandle::fixture(100 + index as usize))
     }
     fn pending_population(&mut self) -> i32 {
         self.pending.iter().copied().fold(0, i32::wrapping_add)
@@ -849,12 +849,12 @@ fn arena_bucket_stops_at_count_and_stale_next_id() {
 
 fn visit_pending(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: PlayerHandle,
     pass: PendingPass,
     mut visit: impl FnMut(PendingPass, u64),
 ) {
     let mut cursor = PendingCursor::new(pass, false);
-    while let Some((pass, unit)) = owner.update(|world| cursor.next(world, PlayerHandle::from_u64(player).unwrap())) {
+    while let Some((pass, unit)) = owner.update(|world| cursor.next(world, player)) {
         visit(pass, unit.raw_u64());
     }
 }
@@ -870,7 +870,7 @@ fn pending_entries_are_reloaded_after_each_add() {
     pl.lists = Some(lists);
     let player = owner.update(|w| w.register_unplaced_player(pl));
     let mut seen = Vec::new();
-    visit_pending(owner, player.raw_u64(), PendingPass::Add { release: false }, |_, unit| {
+    visit_pending(owner, player, PendingPass::Add { release: false }, |_, unit| {
         seen.push(unit);
         if unit == 11 {
             owner.update(|world| {
@@ -902,7 +902,7 @@ fn pending_groups_and_units_transition_together_but_callbacks_may_append() {
     let player = owner.update(|w| w.register_unplaced_player(pl));
     let mut seen = Vec::new();
     let add = Add { release: true };
-    visit_pending(owner, player.raw_u64(), add, |pass, u| {
+    visit_pending(owner, player, add, |pass, u| {
         seen.push((pass, u));
         owner.update(|world| {
             crate::units::player::with_player_mut_in(world, player, |p| {
@@ -922,7 +922,7 @@ fn pending_groups_and_units_transition_together_but_callbacks_may_append() {
             p.group_lists.as_mut().unwrap().pending.push(crate::ids::GroupId::from_parts(21, 1))
         })
     });
-    visit_pending(owner, player.raw_u64(), add, |_, _| panic!("no units queued"));
+    visit_pending(owner, player, add, |_, _| panic!("no units queued"));
     owner.update(|w| {
         let p = w.take_player_by_addr(player).unwrap();
         let groups = p.group_lists.as_ref().unwrap();

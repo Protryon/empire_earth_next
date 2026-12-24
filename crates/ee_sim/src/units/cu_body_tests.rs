@@ -122,17 +122,17 @@ fn death_pass_rechecks_remaining_enemies_after_each_power_callback() {
             |(), q| match q {
                 Query::WorldClearing => 0,
                 Query::InUnitSet(0x92) => 1,
-                Query::EnemyState(player) if player == PlayerHandle::from_raw(11) => 1,
+                Query::EnemyState(player) if player == Some(PlayerHandle::fixture(11)) => 1,
                 Query::NumPlayers => 3,
                 _ => panic!("unexpected query {q:?}"),
             },
             |(), slot| match slot {
                 0 => None,
-                1 => PlayerHandle::from_raw(11),
+                1 => Some(PlayerHandle::fixture(11)),
                 _ => panic!("unexpected slot {slot}"),
             },
         ),
-        PlayerHandle::from_raw(11)
+        Some(PlayerHandle::fixture(11))
     );
     assert_eq!(
         pass.next_enemy(
@@ -787,8 +787,8 @@ fn animation_and_command_use_the_live_unit_and_preserve_repeated_swim() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.is_foundation = true;
-    unit.complex.command = crate::ids::ActionHandle::from_u64(7);
-    unit.complex.sound = crate::ids::SoundInstanceHandle::from_raw(2);
+    unit.complex.command = Some(crate::ids::ActionHandle::fixture(7));
+    unit.complex.sound = Some(crate::ids::SoundInstanceHandle::fixture(2));
     let (id, handle) = world.units_mut().insert(unit, true);
     UnitStep::new(&mut world, handle, false).install_command(5);
     assert!(world.units().get(id).unwrap().complex.command.is_none());

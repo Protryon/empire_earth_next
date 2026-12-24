@@ -1734,7 +1734,7 @@ mod tests {
         citizen.unit.stats = Some(stats);
         citizen.unit.resource_amount = 12;
         citizen.complex.container = Some(crate::ids::UnitId::from_parts(9, 1));
-        citizen.complex.herd = crate::ids::HerdHandle::from_raw(1);
+        citizen.complex.herd = Some(crate::ids::HerdHandle::fixture(1));
         citizen.complex.command = Some(crate::units::script::fixture_command(&mut w, ACTION_GATHER_RESOURCE));
         let goal = crate::units::goal_obj::goal_new_in(&mut w, GOAL_LOCATION as u8, false, 12);
         citizen.complex.goal_state = Some(goal);

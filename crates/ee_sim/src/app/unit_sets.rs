@@ -559,7 +559,7 @@ mod tests {
         let s = crate::world::game_hooks::with_world(|w| {
             assert_eq!((set_handle_in(w, 1), set_handle_in(w, 7)), (None, None));
             let s = set_handle_in(w, 0);
-            assert_eq!(s, UnitSetHandle::from_raw(1), "an id, not an address");
+            assert_eq!(s, Some(UnitSetHandle::fixture(1)), "an id, not an address");
             assert!(contains_handle_in(w, s, 12) && !contains_handle_in(w, s, 13) && !contains_handle_in(w, None, 12));
             assert_eq!(unit_types_in(w, 0), [12, 14]);
             assert!(unit_types_in(w, 1).is_empty());

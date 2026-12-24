@@ -93,7 +93,7 @@ impl CuHost for Mock {
     }
 
     fn graphic_components(&mut self, graphic: &crate::units::cu_body::AnimationModel) -> GraphicComponents {
-        assert_eq!(graphic.handle, crate::ids::GraphicObjectHandle::from_raw(30));
+        assert_eq!(graphic.handle, Some(crate::ids::GraphicObjectHandle::fixture(30)));
         GraphicComponents {
             turrets: 3,
             orbitals: vec![EeUnitsOrbital { speed: 8.0, ..Default::default() }],
@@ -325,7 +325,7 @@ fn init_offsets_a_large_units_placement() {
         Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(50)),
         placement,
-        PlayerHandle::from_raw(60),
+        Some(PlayerHandle::fixture(60)),
         4,
         sim_world,
     );
@@ -451,7 +451,7 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
     assert!(step_aside(
         &mut h,
         Some(UnitHandle::fixture(1)),
-        PlayerHandle::from_raw(9),
+        Some(PlayerHandle::fixture(9)),
         Some(UnitClassHandle::fixture(50)),
         10,
         10,
@@ -472,7 +472,7 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
     assert!(!step_aside(
         &mut h,
         Some(UnitHandle::fixture(1)),
-        PlayerHandle::from_raw(9),
+        Some(PlayerHandle::fixture(9)),
         Some(UnitClassHandle::fixture(50)),
         10,
         10,
@@ -495,7 +495,7 @@ fn waiting_worker_only_changes_action_when_the_gather_callback_succeeds() {
         assert!(!step_aside(
             &mut h,
             Some(UnitHandle::fixture(1)),
-            PlayerHandle::from_raw(9),
+            Some(PlayerHandle::fixture(9)),
             Some(UnitClassHandle::fixture(50)),
             10,
             10,

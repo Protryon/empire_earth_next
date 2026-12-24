@@ -497,7 +497,7 @@ fn area_sequences_are_world_owned_and_only_consume_valid_requests() {
     };
     let town = world.towns().get(handle).unwrap();
     assert_eq!(town.town.town_id, i32::MIN);
-    assert_eq!(town.town.player, PlayerHandle::from_raw(77));
+    assert_eq!(town.town.player, Some(PlayerHandle::fixture(77)));
     assert_eq!(town.town.reach, 0x100);
     assert!(town.town.patrol_group.is_none());
     assert_eq!(town.area.area.area_type, 5);

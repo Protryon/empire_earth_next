@@ -108,7 +108,7 @@ impl Numbered for GroupRef {
 #[cfg(test)]
 impl Numbered for Option<PlayerHandle> {
     fn numbered(tag: usize) -> Self {
-        PlayerHandle::from_raw(tag)
+        (tag != 0).then(|| PlayerHandle::fixture(tag))
     }
 }
 #[cfg(test)]

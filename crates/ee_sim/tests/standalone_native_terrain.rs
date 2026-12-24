@@ -9,7 +9,7 @@
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
-use ee_sim::ids::{PathRequestId, UnitHandle};
+use ee_sim::ids::PathRequestId;
 use ee_sim::{
     ai::manifest,
     app::storm::StormSchedule,
@@ -67,14 +67,7 @@ fn check_placement(setup: &world_save::NativeSetup, roster: &world_save::NativeR
     use world_save::Pending;
     let map = setup.map().unwrap();
     let table = map.unit_regions_ref().unwrap();
-    let handle = |&id: &u32| {
-        UnitHandle::from_u64(if id == u32::MAX {
-            0
-        } else {
-            setup.unit(ee_sim::ids::SavedUnitId::new(id)).unwrap().as_handle()
-        })
-        .unwrap()
-    };
+    let handle = |&id: &u32| setup.unit(ee_sim::ids::SavedUnitId::new(id)).unwrap().key().unwrap();
     let (Pending::TileOrder(tiles), Pending::RegionOrder(regions)) = (&roster.tiles, &roster.regions) else {
         panic!("unexpected native placement sections");
     };

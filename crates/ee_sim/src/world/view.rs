@@ -1197,7 +1197,7 @@ impl<'t> PlayerView<'t> {
     }
     /// [`Self::key`] as an integer, for the callers that still pass one.
     pub fn handle(&self) -> u64 {
-        self.player.as_handle() as u64
+        self.player.handle().raw_u64()
     }
     pub fn key(&self) -> PlayerHandle {
         self.player.handle()

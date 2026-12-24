@@ -1,6 +1,7 @@
 //! Terrain tests use the world map. Gate callbacks use a mock unit roster.
 
 use super::*;
+use crate::units::host::Numbered;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
@@ -57,7 +58,7 @@ impl BuildingHost for Mock {
             unit: *u.unit,
             class_fields: Some(*u.class),
             complex: obj,
-            player: crate::ids::PlayerHandle::from_u64(u.player),
+            player: Option::<crate::ids::PlayerHandle>::numbered(u.player as usize),
             player_id: u.player_id,
             location: u.location,
             stats_max_velocity: u.max_velocity,

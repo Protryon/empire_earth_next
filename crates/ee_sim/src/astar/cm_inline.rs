@@ -757,8 +757,8 @@ mod tests {
     fn ids_of_a_table_entry() {
         let mut r = record();
         r.tables_mut().tables[EeAStarCmTable::Continents as usize].resize(3, None);
-        r.tables_mut().tables[EeAStarCmTable::Continents as usize][2] = AreaHandle::from_raw(0x50);
-        assert_eq!(r.continent_of_id(2), AreaHandle::from_raw(0x50));
+        r.tables_mut().tables[EeAStarCmTable::Continents as usize][2] = Some(AreaHandle::fixture(0x50));
+        assert_eq!(r.continent_of_id(2), Some(AreaHandle::fixture(0x50)));
         assert_eq!(r.continent_of_id(0), None);
         assert_eq!(r.continent_of_id(7), None);
         assert_eq!(r.sub_sector_of_id(0), None);

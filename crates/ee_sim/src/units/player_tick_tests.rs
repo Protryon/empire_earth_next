@@ -268,7 +268,7 @@ fn healing(amount: i32) -> (World, PlayerHandle, [UnitId; 4]) {
     let head = w.units().key_of(ids[0]).unwrap();
     let player = w.player_by_handle_mut(p).unwrap();
     player.objects.first_unit = Some(head);
-    player.objects.healed_unit_set = UnitSetHandle::from_raw(1);
+    player.objects.healed_unit_set = Some(UnitSetHandle::fixture(1));
     player.fields.heals_units = true;
     player.saved.heal_timer = 50.0;
     (w, p, ids)

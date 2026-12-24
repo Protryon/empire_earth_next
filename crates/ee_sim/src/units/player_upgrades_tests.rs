@@ -8,8 +8,8 @@ use crate::world::unit::Unit;
 use crate::world::unit_class::UnitClass;
 
 /// The upgrades (fake addresses) at unit type 2 of the old world's player 1 and of the reload's.
-const OLD_UPGRADE: Option<StatsHandle> = StatsHandle::from_raw(0x0a1d_0000);
-const NEW_UPGRADE: Option<StatsHandle> = StatsHandle::from_raw(0x0e40_0000);
+const OLD_UPGRADE: Option<StatsHandle> = Some(StatsHandle::fixture(0x0a1d_0000));
+const NEW_UPGRADE: Option<StatsHandle> = Some(StatsHandle::fixture(0x0e40_0000));
 
 fn player(upgrade: Option<StatsHandle>) -> Box<Player> {
     let mut p = Box::new(Player::new());

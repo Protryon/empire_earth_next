@@ -2044,7 +2044,7 @@ mod tests {
     fn area_effect_replacement_installs_the_retained_handles() {
         let mut unit = Unit::new(true);
         let mut list = crate::tech::area_effect::EeAreaEffectList::default();
-        list.items.push(crate::ids::AreaEffectHandle::from_raw(1).unwrap());
+        list.items.push(crate::ids::AreaEffectHandle::fixture(1));
         Field::ReplaceAffecting(list.clone()).apply(&mut unit);
         assert_eq!(unit.complex.affecting_area_effects.items, list.items);
     }
