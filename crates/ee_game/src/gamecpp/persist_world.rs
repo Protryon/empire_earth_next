@@ -17,6 +17,7 @@ use ee_sim::astar::pm::{CFile, LoadedPaths, SavedPart};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
 use ee_sim::ids::{MapHandle, PlayerHandle, TechnologyId, UnitHandle, UnitId};
 use ee_sim::save_versions::*;
+use ee_sim::unit_ids::EEUnitGoalKind;
 use ee_sim::units::group_host::{groups_save_active, read_active_groups};
 use ee_sim::units::world_save::*;
 #[cfg(test)]
@@ -623,7 +624,7 @@ fn gather_ghosts(
                     let goals = super::with_goal_queue(owner, cx, q, |queue| queue.len(), sim_world);
                     for g in 0..goals {
                         let goal = super::with_goal_queue(owner, cx, q, |queue| queue.goal(g).flatten(), sim_world);
-                        let attack = super::goal_cast(owner, goal, 2, sim_world);
+                        let attack = super::goal_cast(owner, goal, EEUnitGoalKind::kGoalAttackUnit, sim_world);
                         if attack.is_some() {
                             add_held_ghost(
                                 ee_sim::combat::goal_attack::attack_of_for(owner, attack, sim_world).target,

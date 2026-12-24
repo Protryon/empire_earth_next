@@ -119,7 +119,9 @@ mod imp {
         goal: Option<ee_sim::ids::GoalId>,
         sim_world: &ee_sim::World,
     ) -> Option<ee_sim::ids::GoalId> {
-        goal.filter(|&goal| crate::gamecpp::goal_kind(goal, sim_world) == 6)
+        goal.filter(|&goal| {
+            crate::gamecpp::goal_kind(goal, sim_world) == Some(ee_sim::unit_ids::EEUnitGoalKind::kGoalGather)
+        })
     }
 
     /// A gather goal's resource and storage (`GetGatherResource()`, `GetGatherStorage()`).

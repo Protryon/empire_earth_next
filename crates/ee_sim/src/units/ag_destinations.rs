@@ -6,6 +6,7 @@ use crate::astar::{
     world_view::search_terrain,
 };
 use crate::unit_ids::Domains;
+use crate::unit_ids::EEUnitGoalKind;
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap};
 
@@ -118,10 +119,13 @@ pub(super) fn keep_berths(world: &crate::World, slots: &mut [Slot]) {
         // a repeated fleet command from a move to a new destination.
         let goal = other
             .active_goal_in(world)
-            .filter(|g| g.0 == super::location::GOAL_LOCATION)
+            .filter(|g| g.0 == Some(EEUnitGoalKind::kGoalLocation))
             .and_then(|_| other.active_goal_id())
             .or_else(|| {
-                other.goal_in(world).filter(|g| g.0 == super::location::GOAL_LOCATION).and_then(|_| other.goal_id())
+                other
+                    .goal_in(world)
+                    .filter(|g| g.0 == Some(EEUnitGoalKind::kGoalLocation))
+                    .and_then(|_| other.goal_id())
             });
         let Some(goal) = goal else { continue };
         let order = super::location::get_in(world, goal);
@@ -648,7 +652,7 @@ mod tests {
             world.units_mut().get_by_handle_mut(peer).unwrap().rts.tile_y = 8;
             keep_berths(&world, slots);
             assert_eq!(slots, original);
-            let goal = world.goals_mut().alloc(crate::units::location::GOAL_LOCATION, false, 0);
+            let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
             world.goals_mut().set_kind_state(
                 goal,
                 crate::world::goal::GoalKind::Location(crate::units::location::EeUnitsLocationGoal {
@@ -703,10 +707,7 @@ mod tests {
 
     #[test]
     fn ships_complete_clear_short_fallbacks_but_never_cut_corners_or_extend_auto_legs() {
-        use crate::units::{
-            location::{EeUnitsLocationGoal, GOAL_LOCATION},
-            step::UnitStep,
-        };
+        use crate::units::{location::EeUnitsLocationGoal, step::UnitStep};
         for domain in [Domains::SEA, Domains::SPACE] {
             for (blocked, auto, near, heading_x) in [
                 (false, false, false, 0.),
@@ -720,7 +721,7 @@ mod tests {
             ] {
                 let (mut world, slots) = coast(domain);
                 let ship = slots[0].unit;
-                let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+                let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
                 let location = if near { [4.5, 5.5, 0.] } else { [4.25, 3.75, 0.] };
                 world.goals_mut().set_kind_state(
                     goal,

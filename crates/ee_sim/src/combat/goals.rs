@@ -70,7 +70,7 @@ pub struct EeCombatConditionIn {
     /// the target's id (0 without one)
     pub target_id: u32,
     /// the unit's goal's `kind` (-1 without one)
-    pub goal_kind: i32,
+    pub goal_kind: Option<EEUnitGoalKind>,
     /// the unit's player `IsHuman`
     pub human: i32,
     /// the unit's `mStats->mRange`
@@ -404,9 +404,9 @@ fn goal_base(trigger: Trigger) -> bool {
 }
 
 /// The answer of an attack goal to a trigger it leaves to the base goal. `None`: [`condition`] answers.
-pub(crate) fn known_answer(goal_kind: u8, event: Trigger) -> Option<bool> {
-    let own = match EEUnitGoalKind::from_id(goal_kind.into()) {
-        Some(EEUnitGoalKind::kGoalAttackUnit) => matches!(
+pub(crate) fn known_answer(goal_kind: EEUnitGoalKind, event: Trigger) -> Option<bool> {
+    let own = match goal_kind {
+        EEUnitGoalKind::kGoalAttackUnit => matches!(
             event,
             Trigger::kTriggerUnitInWeaponRange
                 | Trigger::kTriggerEnemyUnitReachable
@@ -430,7 +430,7 @@ pub(crate) fn known_answer(goal_kind: u8, event: Trigger) -> Option<bool> {
                 | Trigger::kTriggerEnemyUnitMoved
                 | Trigger::kTriggerEnemyUnitHasNotMovedOneTile
         ),
-        Some(EEUnitGoalKind::kGoalAttackGround) => matches!(
+        EEUnitGoalKind::kGoalAttackGround => matches!(
             event,
             Trigger::kTriggerLocationInsideFiringArch
                 | Trigger::kTriggerLocationInWeaponRange
@@ -544,11 +544,11 @@ fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool, sim_world: &mut crate:
         Trigger::kTriggerDyingAnimationFinished
         | Trigger::kTriggerResourcesRottedAway
         | Trigger::kTriggerUnitRottedAway => {
-            i.goal_kind == EEUnitGoalKind::kGoalAttackUnit as i32 || r.base(sim_world) != 0
+            i.goal_kind == Some(EEUnitGoalKind::kGoalAttackUnit) || r.base(sim_world) != 0
         }
         Trigger::kTriggerFlightTimeAlarm if !missile => i.flight_time >= i.flight_time_max,
         Trigger::kTriggerUnitTargetNoLongerValid => {
-            i.goal_kind == EEUnitGoalKind::kGoalAttackUnit as i32
+            i.goal_kind == Some(EEUnitGoalKind::kGoalAttackUnit)
                 && (i.target_hp < 1 || (i.target_complex != 0 && i.target_container != 0))
         }
         Trigger::kTriggerNewTargetSelected => true,

@@ -10,6 +10,7 @@ use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::graphic_effects::GraphicEffectId;
 
@@ -1157,7 +1158,10 @@ impl<'a> ScenarioRecords<'a> {
 
     /// Decide whether to reuse a load goal against the same generation of
     /// the container that will receive a replacement.
-    pub(super) fn load_target(&self, source: ScenarioUnit) -> (Option<UnitHandle>, Option<(u8, crate::ids::GoalId)>) {
+    pub(super) fn load_target(
+        &self,
+        source: ScenarioUnit,
+    ) -> (Option<UnitHandle>, Option<(EEUnitGoalKind, crate::ids::GoalId)>) {
         let Some((handle, unit)) = self.complex(source) else { return (None, None) };
         let goal = unit.complex.goal_state.and_then(|id| self.world.goals().get(id).map(|goal| (goal.kind, id)));
         (Some(handle), goal)
@@ -2235,12 +2239,9 @@ pub(super) fn capture_unit(w: &crate::World, unit: impl UnitHandleKey) -> Captur
     }
 }
 
+/// The number captures and dumps have for a goal: its kind, -1 for none, 0 when it is gone.
 fn capture_goal_kind(world: &crate::World, goal: Option<crate::ids::GoalId>) -> i32 {
-    if goal.is_none() {
-        -1
-    } else {
-        crate::units::goal_obj::goal_kind_at_in(world, goal) as i32
-    }
+    goal.map_or(-1, |goal| world.goals().kind(goal).map_or(0, |kind| kind as i32))
 }
 
 #[cfg(test)]

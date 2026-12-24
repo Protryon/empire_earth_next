@@ -7,6 +7,7 @@
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -249,9 +250,9 @@ impl tr::TransportMap for TransportView<'_> {
     fn queue_goals(&mut self, unit: Option<UnitHandle>, index: i32) -> i32 {
         crate::units::goals::with_queue_in(self.world, unit, index as u32 as usize, |q| q.len()).unwrap_or(0) as i32
     }
-    fn goal_kind(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> i32 {
+    fn goal_kind(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<EEUnitGoalKind> {
         use super::uu::PlacementReader;
-        super::uu_cases::View(self.world).goal(unit)
+        super::uu_cases::View(self.world).goal(unit).flatten()
     }
 }
 
@@ -473,7 +474,7 @@ pub(super) enum ConditionAction {
     Launch(bool),
     Select(Option<UnitClassHandle>),
 }
-type AttackSearch = (u8, Option<super::uu_search::game::PreparedSearch>);
+type AttackSearch = (Option<EEUnitGoalKind>, Option<super::uu_search::game::PreparedSearch>);
 enum ConditionEffect {
     Attack(Option<crate::ids::GoalId>, Option<Box<AttackSearch>>),
     Launch(uai_cond::Departure),

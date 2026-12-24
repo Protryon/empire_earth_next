@@ -95,8 +95,9 @@ pub(crate) fn fixture(sim_world: &mut crate::World) -> Fixture {
 }
 
 pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut crate::World) -> Fixture {
-    let goal =
-        crate::world::game_hooks::with_world_mut(|sim_world| crate::units::goal_obj::goal_new(11, false, sim_world));
+    let goal = crate::world::game_hooks::with_world_mut(|sim_world| {
+        crate::units::goal_obj::goal_new(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity, false, sim_world)
+    });
     crate::units::goal_obj::goal_set_id(goal, 0x1234);
     let (tree_id, tree_h, soldier_id, soldier_h, cargo_id, _cargo_h) = crate::world::game_hooks::with_world_mut(|w| {
         let (tid, th) = w.units_mut().insert(Box::new(Unit::new(false)), false);
@@ -362,7 +363,11 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         assert_eq!(s.location(), [10.0, 20.0, 30.0]);
         assert_eq!(
             (s.command_type(), s.goal(), s.active_goal()),
-            (crate::unit_ids::EEUnitActionID::kActionIdle, Some((11, 0x1234)), None)
+            (
+                crate::unit_ids::EEUnitActionID::kActionIdle,
+                Some((Some(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity), 0x1234)),
+                None
+            )
         );
         assert_eq!(s.complex_unit().map(|u| u.handle()), Some(s.handle()));
         assert_eq!(s.container_id(), Some(crate::ids::UnitId::from_parts(1, 1)));
@@ -1155,4 +1160,25 @@ fn script_commands_reject_another_arenas_player_binding() {
     let replacement = Rc::new(WorldStore::default());
     let token = super::view::WorldPublication::none().read_for_vm(&Rc::downgrade(&original));
     let _command = token.script_command(&Rc::downgrade(&replacement));
+}
+
+/// The AI scripts, the checksums and the wall builders tell a unit without a goal from one whose goal is gone.
+#[test]
+fn a_goal_that_is_gone_is_still_a_goal_without_a_kind() {
+    use crate::unit_ids::EEUnitGoalKind;
+    let mut world = crate::World::new();
+    let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let read = |world: &crate::World| {
+        let unit = UnitView::from_world_id(world, id).unwrap();
+        (unit.goal_in(world), unit.active_goal_in(world))
+    };
+    assert_eq!(read(&world), (None, None));
+    let goal = crate::units::goal_obj::goal_new_in(&mut world, EEUnitGoalKind::kGoalPatrol, false, 12);
+    let complex = &mut world.units_mut().get_mut(id).unwrap().complex;
+    (complex.goal_state, complex.active_goal) = (Some(goal), Some(goal));
+    let number = world.goals().get(goal).unwrap().id;
+    let live = Some((Some(EEUnitGoalKind::kGoalPatrol), number));
+    assert_eq!(read(&world), (live, live));
+    crate::units::goal_obj::dealloc_in(&mut world, goal);
+    assert_eq!(read(&world), (Some((None, 0)), Some((None, 0))));
 }

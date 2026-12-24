@@ -190,7 +190,7 @@ mod tests {
                 hit_points: 10,
                 object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
                 complex: true,
-                goal_kind: -1,
+                goal_kind: None,
                 // of the class that a staged unit gets
                 category: Some(crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient),
                 ..Default::default()

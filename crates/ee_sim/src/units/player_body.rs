@@ -2566,7 +2566,7 @@ fn restored_patrol_retains_its_point_before_replacing_a_goal_installed_by_filter
     let route = world.patrol_groups_mut().alloc(Default::default());
     let (id, point) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let held = world.units().holders(id).unwrap();
-    let old = world.goals_mut().alloc(1, true, 0);
+    let old = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation, true, 0);
     world.groups_mut().get_mut(group).unwrap().goal = Some(old);
     let target = PatrolTarget { unit: UnitHandle::fixture(999), point, patrol: route };
     let mut restore = PatrolRestore { remaining: Some(0), phase: PatrolPhase::Goal { group, target } };

@@ -6,12 +6,10 @@ use super::host::OrderMember;
 use crate::game_ids::EECalamityEnum;
 use crate::ids::{PlayerHandle, SavedUnitId, TechnologyId};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::group::{unit_type, world_complex_unit, world_unit};
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE};
 use ee_data::known;
-
-/// `kGoalBuildRepair` (`EEUnitGoal::mKind`)
-pub const EE_GOAL_KIND_VALUE_BUILD_REPAIR: i32 = 4;
 
 fn is_granary(unit_type: i32) -> bool {
     unit_type == known::unit::B_GRANARY || unit_type == known::unit::B_GRANARY_IMPROVED
@@ -30,7 +28,7 @@ impl super::player::PlayerQuery for BuildingTechnology {
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let player = world.player_by_handle(player)?;
         let tech = world.tech();
-        let node = tech.tree_get(player.objects.technologies?, self.0.raw())?;
+        let node = tech.tree_get(player.objects.technologies?, self.0)?;
         Some((tech.node_data(node).map_or(-1, |d| d.fields.unit_class), player.saved.num_capitols))
     }
 }
@@ -44,11 +42,8 @@ pub(super) struct SplitTarget {
 impl super::player::PlayerQuery for SplitTarget {
     type Output = (Option<crate::ids::TechNodeId>, Option<crate::ids::UnitHandle>);
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
-        let node = super::player::PlayerQuery::read(
-            crate::tech::nodes::PlayerTechnology(self.technology.raw()),
-            world,
-            player,
-        );
+        let node =
+            super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.technology), world, player);
         (node, super::ffi::UnitLookup::Live.resolve_in(world, self.target))
     }
 }
@@ -187,7 +182,7 @@ impl super::player::PlayerQuery for Caster {
             world
                 .player_by_handle(player)
                 .and_then(|p| p.objects.technologies)
-                .and_then(|tree| tech.tree_get(tree, self.technology.raw()))
+                .and_then(|tree| tech.tree_get(tree, self.technology))
                 .and_then(|node| tech.node_data(node))
                 .is_some_and(|data| data.contains_class(kind as i32))
         };
@@ -243,8 +238,8 @@ impl BuildJob<'_> {
         let Self { queued, building, farms, ordinal, .. } = self;
         if queued {
             host.unit_add_build_target(worker, building, sim_world);
-            let kind = host.unit(worker, sim_world).map_or(-1, |u| u.goal_kind);
-            if kind != -1 && kind != EE_GOAL_KIND_VALUE_BUILD_REPAIR {
+            let kind = host.unit(worker, sim_world).and_then(|u| u.goal_kind);
+            if kind.is_some_and(|kind| kind != EEUnitGoalKind::kGoalBuildRepair) {
                 host.unit_start_action(worker, EEUnitActionID::kActionIdle, sim_world);
             }
         } else {
@@ -407,7 +402,7 @@ fn cast_goal(
     technology: TechnologyId,
     sim_world: &mut crate::World,
 ) -> Option<GoalHandle> {
-    let spec = EeGoalSpec::Cast { caster: unit, target, tile: [x, y], technology: technology.raw(), b1c: true };
+    let spec = EeGoalSpec::Cast { caster: unit, target, tile: [x, y], technology, b1c: true };
     host.goal_new(&spec, sim_world)
 }
 
@@ -479,7 +474,7 @@ pub fn cast_calamity(
     }
     let caster_player = host.unit_player(caster, sim_world);
     let group = host.active_group_new(caster_player, sim_world);
-    if technology.raw() != known::tech::TELEPORT && !cast_by_all {
+    if technology != known::tech::TELEPORT && !cast_by_all {
         host.group_ids(selection, &mut ids, sim_world);
         let count = ids.len();
         let mut i = 0usize;
@@ -494,7 +489,7 @@ pub fn cast_calamity(
                     host.unit_set_goal(unit, goal, sim_world);
                 }
                 let action = if unit_type(host, unit, sim_world) == i64::from(known::unit::B_CAPITOL)
-                    || technology.raw() == known::tech::CONQUISTADORS_SPELL
+                    || technology == known::tech::CONQUISTADORS_SPELL
                 {
                     EEUnitActionID::kActionCalamityPreCast
                 } else {
@@ -607,7 +602,7 @@ mod tests {
             hit_points: 10,
             tile_x: (id & 0xff) as i64,
             tile_y: 7,
-            goal_kind: -1,
+            goal_kind: None,
             unit_type: 3,
             ..Default::default()
         }
@@ -696,8 +691,8 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let (a, b) = (0x0100_0001, 0x0100_0002);
         let mut host = host_with(&[a, b]);
-        host.units.get_mut(&a).unwrap().goal_kind = 6;
-        host.units.get_mut(&b).unwrap().goal_kind = EE_GOAL_KIND_VALUE_BUILD_REPAIR;
+        host.units.get_mut(&a).unwrap().goal_kind = Some(EEUnitGoalKind::kGoalGather);
+        host.units.get_mut(&b).unwrap().goal_kind = Some(EEUnitGoalKind::kGoalBuildRepair);
         host.fills.insert(0, vec![a, b]);
         host.citizens = vec![a, b];
         host.tech_classes.insert(5, 0x25);

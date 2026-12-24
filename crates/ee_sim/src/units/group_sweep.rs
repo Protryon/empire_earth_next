@@ -592,16 +592,9 @@ fn run_body(
             sim_world,
         ),
         SWEEP_UNLOAD_TRANSPORT => group::unload_transport(host, player, selection, x as i64, y as i64, sim_world),
-        SWEEP_BUILD_UNIT => commands::build_unit(
-            host,
-            player,
-            selection,
-            TechnologyId::new(c.technology),
-            x as i64,
-            y as i64,
-            c.queued,
-            sim_world,
-        ),
+        SWEEP_BUILD_UNIT => {
+            commands::build_unit(host, player, selection, c.technology, x as i64, y as i64, c.queued, sim_world)
+        }
         SWEEP_SMART_FARMERS => {
             commands::smart_farmers(host, player, selection, SavedUnitId::new(c.target as u32), sim_world)
         }
@@ -613,7 +606,7 @@ fn run_body(
             SavedUnitId::from_record(c.target),
             x as i32,
             y as i32,
-            TechnologyId::new(c.technology),
+            c.technology,
             sim_world,
         ),
         SWEEP_DROPOFF_RESOURCE => {
@@ -660,7 +653,7 @@ fn run_body(
             hack::hack_new_unit(
                 host,
                 player,
-                ClassId::from_record(c.technology),
+                ClassId::from_record(c.class),
                 x,
                 y,
                 usize::try_from(c.target).ok().and_then(PlayerId::from_index),
@@ -883,13 +876,7 @@ impl GroupSweep {
             let player = Some(player);
             let mut host = DryHost::new(GameHost::for_sweep(arena), units, &inputs);
             if c.body == SWEEP_RESEARCH_TECHNOLOGY {
-                host.research(
-                    player,
-                    SavedUnitId::new(c.target as u32),
-                    TechnologyId::new(c.technology),
-                    c.queued,
-                    sim_world,
-                );
+                host.research(player, SavedUnitId::new(c.target as u32), c.technology, c.queued, sim_world);
             } else {
                 run_body(c, player, &mut host, sim_world);
             }

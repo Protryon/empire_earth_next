@@ -5,6 +5,7 @@ use crate::ids::{
     CalamityClassHandle, ClassId, GoalId, PatrolGroupId, PlayerHandle, PlayerId, TechnologyId, UnitHandle,
 };
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 
 fn player(number: u8) -> PlayerId {
     PlayerId::new(number).unwrap()
@@ -56,7 +57,7 @@ struct Mock {
     answers: BTreeMap<(Trace, u64, u64, i64), i64>,
     floats: BTreeMap<Trace, f32>,
     rust: Vec<&'static str>,
-    loads: Vec<(u8, u64, Vec<u64>, bool)>,
+    loads: Vec<(EEUnitGoalKind, u64, Vec<u64>, bool)>,
 }
 
 impl Mock {
@@ -138,7 +139,7 @@ impl UhHost for Mock {
     }
     fn new_load(
         &mut self,
-        kind: u8,
+        kind: EEUnitGoalKind,
         carrier: u32,
         passengers: &[u32],
         arg: bool,
@@ -284,7 +285,7 @@ fn the_garrison_rally_load() {
     let mut h = Mock::default().answer(Trace::Complex, 6, 0, 0, 66).answer(Trace::NewLoad, 66, 0, 0, 60);
     assert_eq!(garrison_rally_load(&mut h, 6, sim_world), None);
     assert_eq!(*h.ops().last().unwrap(), Trace::DeleteGoal);
-    assert_eq!(h.loads, vec![(GOAL_LOAD_GARRISON, 66, vec![], true)]);
+    assert_eq!(h.loads, vec![(EEUnitGoalKind::kGoalLoadGarrison, 66, vec![], true)]);
     let mut h = Mock::default()
         .answer(Trace::Complex, 6, 0, 0, 66)
         .answer(Trace::NewLoad, 66, 0, 0, 60)
@@ -657,7 +658,6 @@ fn live_actor_stops_at_the_first_blocking_footprint() {
 
 #[test]
 fn boarding_uses_live_class_stats_and_the_requested_goal_generation() {
-    use crate::units::boarding::GOAL_LOAD_TRANSPORT;
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
@@ -669,20 +669,20 @@ fn boarding_uses_live_class_stats_and_the_requested_goal_generation() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.stats = Some(world.register_upgrade(stats));
     unit.unit.unit_class = Some(class_id);
-    let queued = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
-    let active = world.goals_mut().alloc(GOAL_LOAD_TRANSPORT, false, 0);
+    let queued = world.goals_mut().alloc(EEUnitGoalKind::kGoalLoadGarrison, false, 0);
+    let active = world.goals_mut().alloc(EEUnitGoalKind::kGoalLoadTransport, false, 0);
     unit.complex.goal_state = Some(queued);
     unit.complex.active_goal = Some(active);
     let (_, handle) = world.units_mut().insert(unit, false);
     world.unit_ids.register(3, Some(handle));
     let order = UnitQueries::order(3).resolve(&world);
     assert_eq!(order.load_traits(), LoadTraits { can_garrison: true, transport: true, moves: true });
-    assert_eq!(order.load_goal(GOAL_LOAD_GARRISON), Some(queued));
-    assert_eq!(order.load_goal(GOAL_LOAD_TRANSPORT), Some(active));
-    assert_eq!(order.load_goal(4), None);
+    assert_eq!(order.load_goal(EEUnitGoalKind::kGoalLoadGarrison), Some(queued));
+    assert_eq!(order.load_goal(EEUnitGoalKind::kGoalLoadTransport), Some(active));
+    assert_eq!(order.load_goal(EEUnitGoalKind::kGoalBuildRepair), None);
     world.goals_mut().remove(queued);
-    world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
-    assert_eq!(UnitQueries::order(3).resolve(&world).load_goal(GOAL_LOAD_GARRISON), None);
+    world.goals_mut().alloc(EEUnitGoalKind::kGoalLoadGarrison, false, 0);
+    assert_eq!(UnitQueries::order(3).resolve(&world).load_goal(EEUnitGoalKind::kGoalLoadGarrison), None);
     assert_eq!(UnitQueries::order(4).resolve(&world).load_traits(), LoadTraits::default());
 }
 

@@ -74,7 +74,7 @@ fn only_a_missile_with_an_eligible_goal_yields_for_location() {
     let (mut world, class, unit) = shot(EEUnitCategory::kUnitCategoryMissile, 3.);
     let Some(ImpactPhase::Ready(result)) = ImpactRequest::start(&world, class, Some(unit), false) else { panic!() };
     assert_eq!(result.output.stage, 0);
-    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     let id = world.units().id_of_handle(unit).unwrap();
     world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
     let Some(ImpactPhase::Locate { goal: retained, request }) = ImpactRequest::start(&world, class, Some(unit), false)
@@ -168,7 +168,7 @@ fn attack_checks_the_whole_chain_even_when_the_goal_points_to_the_last_piece() {
     let (tail, target) = world.units_mut().insert(tail, true);
     world.units_mut().get_mut(tail).unwrap().unit.complex_unit = Some(tail);
     world.units_mut().get_mut(front).unwrap().complex.next_part = Some(tail);
-    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world.goals_mut().set_kind_state(
         goal,
         GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {

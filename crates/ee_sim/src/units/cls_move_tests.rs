@@ -5,6 +5,7 @@ use super::*;
 use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
@@ -28,7 +29,7 @@ pub(crate) struct MockUnit {
 
 #[derive(Default, Clone)]
 pub(crate) struct MockGoal {
-    pub(crate) kind: i32,
+    pub(crate) kind: Option<EEUnitGoalKind>,
     pub(crate) location: Ge3DPoint,
     pub(crate) b1c: bool,
     pub(crate) b1d: bool,
@@ -187,7 +188,7 @@ impl MoveHost for Mock {
         if fields.is_melee
             && self.u(unit).cx.velocity > 0.0
             && attack.is_some()
-            && self.g(attack).kind == MV_GOAL_ATTACK_UNIT
+            && self.g(attack).kind == Some(EEUnitGoalKind::kGoalAttackUnit)
         {
             Some((fields.inner_collision_sphere, self.g(attack).sidestep == 0))
         } else {
@@ -305,7 +306,7 @@ impl MoveHost for Mock {
         attack: Option<GoalId>,
         sim_world: &mut crate::World,
     ) -> (i32, Option<Ge3DPoint>) {
-        if attack.is_some() && self.g(attack).kind == MV_GOAL_ATTACK_UNIT {
+        if attack.is_some() && self.g(attack).kind == Some(EEUnitGoalKind::kGoalAttackUnit) {
             self.sidestep(attack, Sidestep::Reset, sim_world);
         }
         self.route(class, unit, |route| route.start(), sim_world)
@@ -476,7 +477,7 @@ impl MoveHost for Mock {
         previous: Option<GoalId>,
         _sim_world: &mut crate::World,
     ) {
-        let keep = previous.is_some() && self.g(previous).kind == MV_GOAL_EXPLORE;
+        let keep = previous.is_some() && self.g(previous).kind == Some(EEUnitGoalKind::kGoalExplore);
         self.say(format!("flee {} {} {keep}", to[0], to[1]));
     }
 }
@@ -487,8 +488,12 @@ impl Mock {
             self.say(format!("contact {} {}", location.x(), location.y()));
         }
         let g = self.g(goal);
-        let PathOptions { revs, graph, arg8 } =
-            PathOptions::prepare(g.kind == MV_GOAL_LOCATION, g.b1d, g.auto_waypoint, &mut g.group_path_state);
+        let PathOptions { revs, graph, arg8 } = PathOptions::prepare(
+            g.kind == Some(EEUnitGoalKind::kGoalLocation),
+            g.b1d,
+            g.auto_waypoint,
+            &mut g.group_path_state,
+        );
         self.g(goal).path_attempts += 1;
         self.say(format!("request {} {} {revs} {graph} {arg8}", to[0], to[1]));
     }
@@ -506,7 +511,7 @@ fn motion_keeps_nonarrival_state_and_waits_for_the_blocker_callback_on_retry() {
     let u = m.add(2.5, 3.5, c);
     m.u(u).cx.collision_resolution_count = 4.0;
     m.u(u).cx.velocity = f32::NAN;
-    let attack = m.goal(MockGoal { kind: MV_GOAL_ATTACK_UNIT, ..Default::default() });
+    let attack = m.goal(MockGoal { kind: Some(EEUnitGoalKind::kGoalAttackUnit), ..Default::default() });
     assert_eq!(m.melee_approach(Some(u), attack), None);
     assert_eq!(m.motion(Some(u), |motion| motion.arrive([3, 2]), sim_world), Some(false));
     assert!(!m.u(u).cx.has_arrived);
@@ -537,7 +542,7 @@ fn find_path_on_the_goal_tile_arrives() {
     let c = m.class(|_| {});
     let u = m.add(2.5, 2.5, c);
     let g = m.goal(MockGoal {
-        kind: MV_GOAL_LOCATION,
+        kind: Some(EEUnitGoalKind::kGoalLocation),
         location: Ge3DPoint { x: 2.2, y: 2.8, z: 0.0 },
         ..Default::default()
     });
@@ -557,7 +562,7 @@ fn find_path_takes_a_bounded_path_ending_at_the_tile() {
     let c = m.class(|_| {});
     let u = m.add(2.5, 2.5, c);
     let g = m.goal(MockGoal {
-        kind: MV_GOAL_LOCATION,
+        kind: Some(EEUnitGoalKind::kGoalLocation),
         location: Ge3DPoint { x: 5.5, y: 2.5, z: 0.0 },
         ..Default::default()
     });
@@ -663,12 +668,13 @@ fn melee_sidestep_takes_the_freer_side() {
     let u = m.add(5.5, 5.5, c);
     let target = m.add(7.5, 5.5, wall_class);
     let g = m.goal(MockGoal {
-        kind: MV_GOAL_LOCATION,
+        kind: Some(EEUnitGoalKind::kGoalLocation),
         location: Ge3DPoint { x: 7.5, y: 5.5, z: 0.0 },
         b1c: true,
         ..Default::default()
     });
-    let a = m.goal(MockGoal { kind: MV_GOAL_ATTACK_UNIT, target: Some(target), ..Default::default() });
+    let a =
+        m.goal(MockGoal { kind: Some(EEUnitGoalKind::kGoalAttackUnit), target: Some(target), ..Default::default() });
     m.u(u).goal = g;
     m.u(u).active_goal = a;
     m.u(u).cx.velocity = 1.0;
@@ -690,11 +696,16 @@ fn melee_sidestep_retargets_first() {
     let u = m.add(5.5, 5.5, c);
     let target = m.add(6.5, 5.5, other);
     let g = m.goal(MockGoal {
-        kind: MV_GOAL_LOCATION,
+        kind: Some(EEUnitGoalKind::kGoalLocation),
         location: Ge3DPoint { x: 6.5, y: 5.5, z: 0.0 },
         ..Default::default()
     });
-    let a = m.goal(MockGoal { kind: MV_GOAL_ATTACK_UNIT, target: Some(target), sidestep: 0, ..Default::default() });
+    let a = m.goal(MockGoal {
+        kind: Some(EEUnitGoalKind::kGoalAttackUnit),
+        target: Some(target),
+        sidestep: 0,
+        ..Default::default()
+    });
     m.u(u).goal = g;
     m.u(u).active_goal = a;
     m.u(u).cx.velocity = 1.0;
@@ -779,9 +790,9 @@ fn has_arrived_cases() {
     unit.waypoints.as_mut().unwrap().add([2.6, 2.6, 0.0], [2.5, 2.5, 0.0]);
     assert!(base_has_arrived(&world, &unit, 0.5, 0.01));
     assert!(!base_has_arrived(&world, &unit, 0.5, 0.3));
-    unit.complex.goal_state = Some(world.goals_mut().alloc(MV_GOAL_EXPLORE as u8, true, 0));
+    unit.complex.goal_state = Some(world.goals_mut().alloc(EEUnitGoalKind::kGoalExplore, true, 0));
     assert!(base_has_arrived(&world, &unit, 0.5, 0.3));
-    unit.complex.goal_state = Some(world.goals_mut().alloc(MV_GOAL_LOCATION as u8, true, 0));
+    unit.complex.goal_state = Some(world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, true, 0));
     assert!(!base_has_arrived(&world, &unit, 0.5, 0.3));
     unit.complex.goal_state = None;
     unit.waypoints.as_mut().unwrap().add([5.0, 5.0, 0.0], [2.6, 2.6, 0.0]);
@@ -873,7 +884,7 @@ fn human_path_request_charges_original_goal_and_returns_source_tile_immediately(
     let mut player = Box::new(crate::world::Player::new());
     player.kind.kind = EeUnitsPlayerKindTag::Human;
     world.set_player(owner, player);
-    let goal = world.goals_mut().alloc(MV_GOAL_LOCATION as u8, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.player = Some(owner);
     unit.rts.tile_x = -10;
@@ -892,7 +903,7 @@ fn path_request_uses_original_goal_generation_before_avoidance() {
     let mut world = crate::World::new();
     let order =
         GoalKind::Location(EeUnitsLocationGoal { group_path_state: 1, auto_waypoint: true, ..Default::default() });
-    let requested = world.goals_mut().alloc(MV_GOAL_LOCATION as u8, false, 0);
+    let requested = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     world.goals_mut().set_kind_state(requested, order);
     let mut unit = Box::new(crate::world::Unit::new(true));
     let owner = crate::ids::PlayerId::new(1).unwrap();
@@ -901,7 +912,7 @@ fn path_request_uses_original_goal_generation_before_avoidance() {
     world.set_player(owner, player);
     unit.rts.player = Some(owner);
     unit.complex.initial_contact_heading = MV_HEADING_UNSET;
-    unit.complex.goal_state = Some(world.goals_mut().alloc(MV_GOAL_EXPLORE as u8, false, 0));
+    unit.complex.goal_state = Some(world.goals_mut().alloc(EEUnitGoalKind::kGoalExplore, false, 0));
     let (id, unit) = world.units_mut().insert(unit, false);
     let mut location = GeTransformation::default();
     location.m[1][1] = 1.0;
@@ -913,7 +924,7 @@ fn path_request_uses_original_goal_generation_before_avoidance() {
     assert_eq!(original.path_attempts, 0);
     assert!(matches!(&original.state, GoalKind::Location(l) if l.group_path_state==2));
     world.goals_mut().remove(requested);
-    let replacement = world.goals_mut().alloc(MV_GOAL_LOCATION as u8, false, 0);
+    let replacement = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     world.goals_mut().get_mut(replacement).unwrap().b1d = true;
     world.units_mut().get_mut(id).unwrap().rts.tile_y = -9;
     let tile = UnitStep::new(&mut world, unit, false).finish_path_request(Some(requested));
@@ -932,7 +943,7 @@ fn path_to_goal_requests_or_cancels() {
     let c = m.class(|_| {});
     let u = m.add(1.5, 1.5, c);
     let g = m.goal(MockGoal {
-        kind: MV_GOAL_LOCATION,
+        kind: Some(EEUnitGoalKind::kGoalLocation),
         location: Ge3DPoint { x: 1.5, y: 1.5, z: 0.0 },
         group_path_state: 1,
         ..Default::default()
@@ -958,7 +969,7 @@ fn path_to_goal_requests_or_cancels() {
     path_to_goal(&mut m, c, Some(u), sim_world);
     assert_eq!(m.log, ["drop_path", "request 8 3 -1 false true"]);
     m.log.clear();
-    m.g(g).kind = MV_GOAL_EXPLORE;
+    m.g(g).kind = Some(EEUnitGoalKind::kGoalExplore);
     path_to_goal(&mut m, c, Some(u), sim_world);
     assert_eq!(m.log, ["drop_path", "request 8 3 -1 false false"]);
 }
@@ -1046,8 +1057,8 @@ fn flee_attacker_releases_the_attacker() {
 #[test]
 fn retarget_reads_the_live_path_goal_after_release() {
     let mut world = crate::World::new();
-    let path = world.goals_mut().alloc(MV_GOAL_LOCATION as u8, true, 0);
-    let attack = world.goals_mut().alloc(MV_GOAL_ATTACK_UNIT as u8, false, 0);
+    let path = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, true, 0);
+    let attack = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     assert_eq!(retarget_candidate(&world, Some(attack), Some(path)), None);
     world.goals_mut().get_mut(path).unwrap().b1c = false;
     assert_eq!(retarget_candidate(&world, Some(attack), Some(path)), Some(None));
@@ -1074,7 +1085,7 @@ fn fleeing_preserves_only_the_original_explore_generation() {
     use crate::units::goal_obj::GoalMutation;
     let mut world = crate::World::new();
     world.goals_mut().enable_fixture_orders();
-    let explore = world.goals_mut().alloc(MV_GOAL_EXPLORE as u8, true, 0);
+    let explore = world.goals_mut().alloc(EEUnitGoalKind::kGoalExplore, true, 0);
     let flee = || FleeGoal { previous: Some(explore), to: [5., 6.] };
     let (location, keep) = flee().prepare_in(&mut world);
     assert!(keep);
@@ -1084,7 +1095,7 @@ fn fleeing_preserves_only_the_original_explore_generation() {
     assert_eq!(record.location, [5., 6., 0.]);
     assert!(record.forced_move && !record.group_movement);
     world.goals_mut().remove(explore).unwrap();
-    let replacement = world.goals_mut().alloc(MV_GOAL_EXPLORE as u8, true, 0);
+    let replacement = world.goals_mut().alloc(EEUnitGoalKind::kGoalExplore, true, 0);
     assert_ne!(explore, replacement);
     assert!(!flee().prepare_in(&mut world).1);
 }
@@ -1092,7 +1103,7 @@ fn fleeing_preserves_only_the_original_explore_generation() {
 #[test]
 fn starting_a_route_does_not_reset_an_unrelated_goal() {
     let mut world = crate::World::new();
-    let explore = world.goals_mut().alloc(MV_GOAL_EXPLORE as u8, true, 0);
+    let explore = world.goals_mut().alloc(EEUnitGoalKind::kGoalExplore, true, 0);
     let step = crate::units::step::UnitStep::for_tick(&mut world, None::<UnitHandle>);
     let (count, first) = step.begin_route(None, Some(explore));
     assert_eq!(count, 0);
@@ -1191,7 +1202,7 @@ fn routing_final_approach_uses_only_open_sides_of_the_last_step() {
 
 #[test]
 fn routing_retry_does_not_reinstall_a_blocked_last_step_or_override_combat() {
-    use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+    use crate::units::location::EeUnitsLocationGoal;
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.0));
     map.rts.size = 10;
@@ -1211,7 +1222,7 @@ fn routing_retry_does_not_reinstall_a_blocked_last_step_or_override_combat() {
     c.fields.domains = Domains::LAND;
     c.fields.terrain_types[0] = true;
     world.unit_classes_mut().insert(class, c);
-    let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
     world.goals_mut().set_kind_state(
         goal,
         crate::world::GoalKind::Location(EeUnitsLocationGoal { location: [6.8, 4.5, 0.], ..Default::default() }),
@@ -1234,7 +1245,7 @@ fn routing_retry_does_not_reinstall_a_blocked_last_step_or_override_combat() {
     }
     path = original;
     assert!(!retry_final_leg(&world, Some(handle), &mut path));
-    let attack = world.goals_mut().alloc(MV_GOAL_ATTACK_UNIT as u8, false, 0);
+    let attack = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(attack);
     assert!(retry_final_leg(&world, Some(handle), &mut path));
     assert_eq!(path.len(), 2);
@@ -1249,7 +1260,7 @@ fn ship_detours_leave_cardinal_exits_open_but_respect_the_blocker() {
         let blocker = m.add(3.5, 2.5, c);
         m.u(u).blocking = Some(blocker);
         let g = m.goal(MockGoal {
-            kind: MV_GOAL_LOCATION,
+            kind: Some(EEUnitGoalKind::kGoalLocation),
             location: Ge3DPoint { x: 3.5, y: 3.5, z: 0. },
             ..Default::default()
         });

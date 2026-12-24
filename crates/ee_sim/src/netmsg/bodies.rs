@@ -490,9 +490,6 @@ impl<'a> Record<'a> {
         let b: [u8; 8] = self.get(index);
         (f32::from_le_bytes(b[..4].try_into().unwrap()), f32::from_le_bytes(b[4..].try_into().unwrap()))
     }
-    fn technology(&self, index: u32) -> TechnologyId {
-        TechnologyId::new(self.i32(index))
-    }
     pub(crate) fn gate_order(&self) -> GateOrder {
         let (x, y) = self.point(1);
         GateOrder {

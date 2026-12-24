@@ -43,6 +43,7 @@ use crate::game_ids::TerrainType;
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
@@ -378,7 +379,7 @@ pub struct CollisionMotion {
     pub immune_until: u32,
     pub max_velocity: f32,
     pub melee: bool,
-    pub goal_kind: u8,
+    pub goal_kind: Option<EEUnitGoalKind>,
 }
 
 /// Turning follows the complex unit's position or the plain target's tile centre.
@@ -420,7 +421,7 @@ pub enum MotionAim {
 /// Location handlers that can reenter still run after the read.
 #[derive(Clone, Copy, Default)]
 pub struct MotionGoal {
-    pub kind: u8,
+    pub kind: Option<EEUnitGoalKind>,
     pub attack: AttackTarget,
     pub heal: Option<Ge3DPoint>,
     pub facing: Option<(f32, f32)>,
@@ -436,13 +437,13 @@ impl MotionGoal {
             MotionAim::Turn { with_tile, calamity } => {
                 if self.attack.unit.is_some() && (self.attack.complex || with_tile) {
                     None
-                } else if calamity && self.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8 {
+                } else if calamity && self.kind == Some(EEUnitGoalKind::kGoalCastCalamity) {
                     Some(GoalAction::CalamityTargetLocation)
                 } else {
                     self.heal.is_none().then_some(GoalAction::Location)
                 }
             }
-            MotionAim::Melee if self.kind == GOAL_ATTACK_UNIT => Some(GoalAction::Location),
+            MotionAim::Melee if self.kind == Some(EEUnitGoalKind::kGoalAttackUnit) => Some(GoalAction::Location),
             _ => None,
         }
     }
@@ -453,7 +454,10 @@ impl MotionGoal {
     ) -> (Self, Option<super::goal_obj::GoalCall>) {
         let link = target.current_goal();
         let mut goal = Self::linked(&target, &link);
-        if matches!(aim, MotionAim::AfterClear) && goal.kind == GOAL_GATHER && goal.work_target.is_some() {
+        if matches!(aim, MotionAim::AfterClear)
+            && goal.kind == Some(EEUnitGoalKind::kGoalGather)
+            && goal.work_target.is_some()
+        {
             goal.wood = crate::world::UnitView::from_world_handle(target.world, goal.work_target)
                 .is_some_and(|u| u.resource_type() == ResourceType::WOOD);
         }
@@ -474,9 +478,9 @@ impl MotionGoal {
         use crate::unit_ids::EEUnitGoalKind;
         use crate::world::GoalKind;
         let Some(record) = goal.record else { return Self::default() };
-        let mut out = Self { kind: record.kind, ..Self::default() };
+        let mut out = Self { kind: Some(record.kind), ..Self::default() };
         match &record.state {
-            GoalKind::AttackUnit(attack) if record.kind == GOAL_ATTACK_UNIT => {
+            GoalKind::AttackUnit(attack) if record.kind == EEUnitGoalKind::kGoalAttackUnit => {
                 out.attack = AttackTarget::read(target.world, attack.target);
             }
             GoalKind::Heal(heal) if goal.is_kind(EEUnitGoalKind::kGoalHealUnit) && heal.target.is_some() => {
@@ -485,11 +489,15 @@ impl MotionGoal {
                     .unwrap_or_default();
                 out.heal = Some(Ge3DPoint::new(pose.x(), pose.y(), 0.));
             }
-            GoalKind::Gather(_) if record.kind == GOAL_GATHER => out.work_target = goal.gather_resource(),
-            GoalKind::Build(build) if record.kind == GOAL_BUILD_REPAIR => out.work_target = build.target(),
+            GoalKind::Gather(_) if record.kind == EEUnitGoalKind::kGoalGather => {
+                out.work_target = goal.gather_resource()
+            }
+            GoalKind::Build(build) if record.kind == EEUnitGoalKind::kGoalBuildRepair => {
+                out.work_target = build.target()
+            }
             _ => {}
         }
-        if record.kind == crate::units::location::GOAL_LOCATION || goal.is_kind(EEUnitGoalKind::kGoalHealUnit) {
+        if record.kind == EEUnitGoalKind::kGoalLocation || goal.is_kind(EEUnitGoalKind::kGoalHealUnit) {
             out.facing =
                 goal.movement().map(|movement| (movement.yaw, target.unit().map_or(0., |u| u.complex.velocity)));
         }
@@ -569,7 +577,7 @@ impl PushInputs {
         let mut allowed = true;
         if peer.unit().is_some_and(|u| u.complex.is_citizen) {
             let goal = MotionGoal::linked(peer, &peer.current_goal());
-            if matches!(goal.kind, GOAL_GATHER | GOAL_BUILD_REPAIR) {
+            if matches!(goal.kind, Some(EEUnitGoalKind::kGoalGather | EEUnitGoalKind::kGoalBuildRepair)) {
                 allowed = mover.unit().is_some_and(|u| u.complex.is_citizen) && {
                     let own = MotionGoal::linked(mover, &mover.current_goal());
                     own.kind == goal.kind && own.work_target == goal.work_target
@@ -671,7 +679,7 @@ impl CollisionMotion {
             immune_until: cx.push_immune_until,
             max_velocity,
             melee: cls.is_some_and(|c| c.fields.is_melee),
-            goal_kind: cx.goal_state.map_or(0, |id| crate::units::goal_obj::goal_kind_at_in(w, id)),
+            goal_kind: w.goals().kind(cx.goal_state),
         }
     }
 }
@@ -973,9 +981,6 @@ pub(crate) const CONTACT_WINDOW: f32 = 0.25;
 /// `kMoveDistance` (motion.rs's push past the move distance: the USST note's word)
 const MOVE_DISTANCE: f32 = 0.03;
 
-pub(crate) const GOAL_ATTACK_UNIT: u8 = 2;
-pub(crate) const GOAL_BUILD_REPAIR: u8 = 4;
-pub(crate) const GOAL_GATHER: u8 = 6;
 pub(crate) const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 pub(crate) const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
 pub(crate) const UNIT_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
@@ -2152,9 +2157,9 @@ impl super::step::UnitStep<'_> {
             cx.angular_velocity.yaw,
             || {
                 class.is_some_and(|c| c.fields.is_melee)
-                    && cx
-                        .goal_state
-                        .is_some_and(|id| super::goal_obj::goal_kind_at_in(self.world, id) == GOAL_ATTACK_UNIT)
+                    && cx.goal_state.is_some_and(|id| {
+                        super::goal_obj::goal_kind_at_in(self.world, id) == Some(EEUnitGoalKind::kGoalAttackUnit)
+                    })
             },
             || {
                 crate::world::UnitView::from_world_handle(self.world, self.handle)
@@ -2399,7 +2404,10 @@ impl Contact {
                 }
                 ContactResult::Aim(geometry) => {
                     let goal = c.h.sample_goal(u, MotionAim::Melee, sim_world);
-                    ContactStage::Melee(geometry, (goal.kind == GOAL_ATTACK_UNIT).then_some(goal.location))
+                    ContactStage::Melee(
+                        geometry,
+                        (goal.kind == Some(EEUnitGoalKind::kGoalAttackUnit)).then_some(goal.location),
+                    )
                 }
                 ContactResult::Trample => {
                     c.h.trample(u, o, sim_world);
@@ -2536,7 +2544,7 @@ impl Contact {
         // A stopped unit's heading says nothing about its course. Use its
         // actual position and relative velocity to avoid backing both ships
         // into each other. The terrain clip still checks the lateral push.
-        if avoid_friendly && own.goal_kind == super::location::GOAL_LOCATION {
+        if avoid_friendly && own.goal_kind == Some(EEUnitGoalKind::kGoalLocation) {
             let dx = other_location.x() - location.x();
             let dy = other_location.y() - location.y();
             let ahead = dx * direction.x + dy * direction.y;
@@ -2642,7 +2650,7 @@ impl Contact {
             return Break(ContactResult::Done(false));
         }
         let movable = if naval {
-            (other.immune_until) < tick.game_time as u32 && other.goal_kind != GOAL_ATTACK_UNIT
+            (other.immune_until) < tick.game_time as u32 && other.goal_kind != Some(EEUnitGoalKind::kGoalAttackUnit)
         } else {
             other.max_velocity > 0.
         };
@@ -2884,7 +2892,7 @@ impl Contact {
             && !stop
             && own.velocity > 0.
             && other_reloading
-            && other.goal_kind == GOAL_ATTACK_UNIT
+            && other.goal_kind == Some(EEUnitGoalKind::kGoalAttackUnit)
         {
             return Break(ContactResult::Aim(geometry));
         }
@@ -2932,7 +2940,7 @@ impl Contact {
             let mut other_move_x = move_x;
             let mut other_move_y = move_y;
             let goal = arena.inspected_goal(u);
-            if goal.kind == GOAL_ATTACK_UNIT && goal.attack.unit == Some(o) {
+            if goal.kind == Some(EEUnitGoalKind::kGoalAttackUnit) && goal.attack.unit == Some(o) {
                 other_move_x = move_x * 0.25;
                 other_move_y = move_y * 0.25;
             }

@@ -291,9 +291,9 @@ impl UcHost for Mock {
         assert!(!self.path_dropped);
         self.goal
     }
-    fn goal_type(&mut self, goal: Option<GoalId>, _sim_world: &crate::World) -> u8 {
+    fn goal_type(&mut self, goal: Option<GoalId>, _sim_world: &crate::World) -> Option<EEUnitGoalKind> {
         assert_eq!(goal, Some(GoalId::fixture(7)));
-        crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8
+        Some(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit)
     }
     fn drop_unit_path(&mut self, unit: Option<UnitHandle>) {
         assert_eq!(unit, Some(UnitHandle::fixture(1)));
@@ -404,7 +404,7 @@ fn heal_step_drops_path_even_when_patient_has_moved_out_of_range() {
     use crate::world::{GoalKind, Unit};
     let mut world = crate::World::new();
     let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8, true, 9);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit, true, 9);
     world.goals_mut().set_kind_state(
         goal,
         GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal { target: Some(handle), ..Default::default() }),
