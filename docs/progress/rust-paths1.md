@@ -109,6 +109,8 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
     Two defaults changed with it. A producer or a class that nothing filled in researched the first epoch (0) and researches nothing now; this only happens in tests, since every table row and every save writes the field. And a granted unit whose class has no technology is done at once, where the walk looked for a node 100000 that is never there.
 
+27. A storm's kind is `StormKind`. `None` is a storm that was loaded with a number of no kind: it stays in the list, but no route starts from it, as before. The constants `STORM_*`, the enum `EEStormType` and the names that `type_name` gave to kinds that never existed are gone.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.
