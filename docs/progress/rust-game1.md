@@ -214,7 +214,7 @@ These stay, because more than one thread uses the value:
 | (gone) `GRABS`, `AIRPORT_SHIFT`, `RALLY_SHIFT` | `input` | done: the grab scrolls are in the session's `UiRegistration` |
 | (gone) `TECHS` | `editor/editor_seplx.rs` | done: a field of the World's `EditorInput` |
 | `PENDING_INPUTS`, `NESTED_WRITES` | `gamecpp` | arguments of the network callback |
-| `CONTENT`, `TEXT_DIRECTORY` | `gamecpp/db_text.rs` | fields of the database's load |
+| (gone) `CONTENT`, `TEXT_DIRECTORY` | `gamecpp/db_text.rs` | done: a `TableCompiler`, made by the start of the program and handed down to what loads a table; the HUD's two tables have one of their own |
 | `CLOCK` | `sim_driver/sed_run.rs` | a field of the scripted editor |
 | `RUNTIME` | `iced_ui/runtime.rs` | a field of `GraphicsWorker` |
 | `DEPTH`, `IN_RENDER_DRAW_PASS`, `COUNTS`, `GATED_EDITS`, `SIMULATING`, `THREAD` | `app`, `sim_world.rs`, `mods`, `sgvw.rs` | stay: what this thread is doing now |
