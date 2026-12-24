@@ -53,6 +53,7 @@ to its own [result tables](results/).
 * [Trace repeat farm orders through the worker's last job](CLASSIC_FIELD_DISPATCH.md).
 * [Measure what happens if new builders pause after a death](CLASSIC_FARM_PAUSE.md).
 * [Compare a first warning, two deaths and a failed replacement](CLASSIC_FARM_RETURNS.md).
+* [Follow the first farm warning to five hours and check 16 fresh maps](CLASSIC_FARM_FINISHES.md).
 * [Locate farm dispatches that followed earlier deaths](CLASSIC_PLOT_RISK.md).
 * [Test emergency training and iron shortages before Copper](CLASSIC_STONE_RESCUES.md).
 * [Trace the cost of emergency guards and gold spending in Stone](CLASSIC_STONE_BUDGETS.md).

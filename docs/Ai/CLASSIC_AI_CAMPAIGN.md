@@ -22,6 +22,11 @@ across four High starts but cost 76 on Low. On eight
 other maps the same policy changed just three games.
 Keep the ordinary assignment rule.
 
+[Following the first warning to five hours](CLASSIC_FARM_FINISHES.md)
+found a town with 96 workers and 80 troops where the
+control lost. No game turned into a win. Only two
+repeat deaths met the strict test on 16 fresh High maps.
+
 [Profile-guided builds](CLASSIC_GUIDED_BUILDS.md) reproduced
 16 games on two simulator revisions. They ran 24% and 27%
 more simulated time per hour on this host.
