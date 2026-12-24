@@ -2,9 +2,8 @@
 //! (FillRenderLists: the visible tiles' units, map objects and remembered ones, the ghost units, the music and the
 //! ambient sounds), the scene's clocks, fade, letterbox, camera and time-of-day lights (Fn10C036), the terrain pass's
 //! set-up (Fn10E8D1), the effects' rows, the lighting set-ups' rasterizer calls, the scene's start and release, the
-//! render objects' posts, and the fill host's answers that were more than one C++ statement.
-//! Each C++ call or member is a case of EERenderObject.cpp's `EECore9OpA`; the C++ functions
-//! forward here. The arithmetic is ee_gfx's (scene.rs, capture.rs, fill.rs, lighting.rs), called as the C++ called it.
+//! render objects' posts, and the fill host's longer answers. The arithmetic is ee_render's (gfx/scene.rs, capture.rs,
+//! fill.rs, lighting.rs).
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
@@ -33,12 +32,12 @@ use ee_render::renderer::textures::TextureStage;
 
 use super::map::terrain_in;
 use super::records::{dop, read_unit_in, UnitKey};
-use super::{set_position, P};
+use super::set_position;
 use crate::mods::presentation;
 use crate::mods::textures::{ModTextures, UnitTextures};
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_data::mod_events::ViewEvent;
-use ee_sim::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle, UnitId};
+use ee_sim::ids::{PlayerHandle, PlayerId, StatsHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::tech_consts::EEAreaEffectKind;
 
 /// `gMouse->mPosition`.
@@ -53,7 +52,7 @@ fn pointer_position() -> Ge2DPoint {
 }
 
 /// A player's colour (`color`).
-fn player_color(player: P, sim_world: &ee_sim::World) -> [f32; 3] {
+fn player_color(player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> [f32; 3] {
     super::pcolor(player, sim_world)
 }
 
@@ -79,7 +78,7 @@ fn music_follows_battle() -> bool {
     super::global_objects::with_settings(|p| p.music_enabled)
 }
 
-/// `kUnitTypeRoboticFarm`, `kUnitTypeSpaceTurret`, `kUnitTypeOrbitalSpaceStation` (static_asserted by the C++).
+/// `kUnitTypeRoboticFarm`, `kUnitTypeSpaceTurret`, `kUnitTypeOrbitalSpaceStation`.
 const RO_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 const RO_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
 const RO_TYPE_ORBITAL_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
@@ -708,8 +707,17 @@ fn fill_live(
     sim_world: &ee_sim::World,
 ) {
     enum Filled {
-        Tree { object: RenderObject, selected: bool, transformation: GeTransformation },
-        Unit { slot: UnitSlot, fighting: f32, circle_draw: Option<(GeTransformation, P)>, is_foundation: bool },
+        Tree {
+            object: RenderObject,
+            selected: bool,
+            transformation: GeTransformation,
+        },
+        Unit {
+            slot: UnitSlot,
+            fighting: f32,
+            circle_draw: Option<(GeTransformation, StatsHandle)>,
+            is_foundation: bool,
+        },
     }
     let unit = candidate.unit;
     let complex = candidate.complex;
@@ -770,7 +778,7 @@ fn fill_live(
                 } else {
                     sim_world.units().get_by_handle(complex).expect("complex unit")
                 };
-                (owner.physical_model.location, ee_sim::ids::StatsHandle::opt_raw(record.unit.stats))
+                (owner.physical_model.location, record.unit.stats.expect("unit stats"))
             });
             let is_foundation = complex.is_some()
                 && record.unit.complex_unit.is_some_and(|id| {
@@ -805,7 +813,7 @@ fn fill_live(
                     &info.scene,
                     sim_world,
                     &location,
-                    sim_world.upgrade(stats as u64).expect("unit stats").fields.range,
+                    sim_world.upgrade(stats).expect("unit stats").fields.range,
                 );
             }
             let filled = lists.unit(slot);
@@ -978,9 +986,7 @@ fn remembered_unit(
         transformation: t,
         player_color: player_color(image.owner, sim_world),
         graphic: Some(graphic.clone()),
-        scaffolding: scaffolded
-            .then(|| scaffolding_graphic(class.handle, PlayerHandle::from_raw(image.owner), sim_world))
-            .flatten(),
+        scaffolding: scaffolded.then(|| scaffolding_graphic(class.handle, image.owner, sim_world)).flatten(),
         scale,
         shadow_scale: if foundation { 0.0 } else { class.shadow },
         ground_z,
@@ -1026,14 +1032,13 @@ fn fill_ghost_records(
         } else if i64::from(uc.unit_type) == RO_TYPE_ORBITAL_STATION {
             t.m[2][3] += SPACE_STATION_HEIGHT;
         }
-        let player = PlayerHandle::opt_raw(g.player);
         let texture = graphic.as_ref().and_then(|graphic| {
             let own = graphic.texture(g.animation as usize);
             textures.drawn(sim_world, seat_of(g.player, sim_world), uc.unit_type as i32, graphic, own)
         });
         let unit = RenderUnit {
             transformation: t,
-            player_color: player_color(player, sim_world),
+            player_color: player_color(g.player, sim_world),
             graphic,
             texture,
             scale: stats.fields.scale,
@@ -1152,7 +1157,7 @@ fn drawn_unit(
     part: Part,
     tile: Option<ee_sim::ids::TileHandle>,
     drawn: &mut BTreeSet<UnitHandle>,
-    player: P,
+    player: Option<PlayerHandle>,
     camera_yaw: f32,
     sim_world: &ee_sim::World,
 ) -> Option<DrawnUnit> {
@@ -1163,7 +1168,7 @@ fn drawn_unit(
         |w, anchor| {
             let u = part.resolve(w, anchor)?;
             let t = ee_sim::world::TileView::from_world_handle(w, tile).expect("a tile");
-            let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
+            let p = ee_sim::world::PlayerView::from_world_handle(w, player).expect("a player");
             let facts = ee_render::frame::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
             let complex = u.complex_key_in(w);
             let physical = u.unit_fields().complex_unit.and_then(|id| w.units().get(id)).map(|c| {
@@ -1197,7 +1202,7 @@ pub(crate) fn fill_render_lists(
 ) {
     let mut drawn: BTreeSet<UnitHandle> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<ee_sim::ids::DoppelgangerId> = BTreeSet::new();
-    let player = PlayerHandle::opt_raw(crate::gamecpp::map::local(sim_world));
+    let player = crate::gamecpp::map::local(sim_world);
     let mut count = 0.0f32;
     let time = now();
     if session.camera.lists_current() {
@@ -1219,8 +1224,8 @@ pub(crate) fn fill_render_lists(
     let free_camera = camera.free();
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
     let (rectangle, scope) = if !free_camera {
-        let scope = PlayerHandle::from_raw(player)
-            .map_or(super::picker::PickScope::Pickable, |player| super::picker::PickScope::Owned(Some(player)));
+        let scope =
+            player.map_or(super::picker::PickScope::Pickable, |player| super::picker::PickScope::Owned(Some(player)));
         (crate::iced_ui::hud_model::world_selection().outline(), scope)
     } else {
         #[cfg(not(test))]
@@ -1276,9 +1281,7 @@ pub(crate) fn fill_render_lists(
             if !sight.seen(tile, sim_world) && !free_camera {
                 for d in super::map::tile_doppelgangers(tile, sim_world) {
                     let image = dop::image(sim_world, d);
-                    if PlayerHandle::opt_raw(image.object.base.player.live()) != player
-                        || (image.live_foundation && image.owner != player)
-                    {
+                    if image.object.base.player.live() != player || (image.live_foundation && image.owner != player) {
                         continue;
                     }
                     let class = image.class.expect("live remembered unit");
@@ -1425,9 +1428,9 @@ mod tests {
             player.objects.upgrades = vec![None, Some(upgrade)];
             let id = PlayerId::from_index(player_id).unwrap();
             world.set_player(id, player);
-            world.player_handle(id) as P
+            world.player_key(id)
         });
-        let image = |owner: P, hit_points: i32| {
+        let image = |owner, hit_points: i32| {
             let mut image = dop::Image { owner, maximum: Some(100), ..Default::default() };
             image.object.base.is_complex = true;
             image.object.complex.packed_hit_points = hit_points;

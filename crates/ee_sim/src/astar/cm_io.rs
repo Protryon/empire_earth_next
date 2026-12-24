@@ -1297,7 +1297,7 @@ pub(super) fn read_regions(world: &mut crate::World, r: &mut EeAStarCmRecord, by
             t.sector_tiles.insert(at, crate::astar::cm::SectorTiles { id: key, tiles: Vec::new() });
         }
     }
-    // the serial table: the manager's own areas now, the herds and towns returned to the C++
+    // the serial table: the manager's own areas now, the herds and towns returned to the caller
     let n = i.count()?;
     for _ in 0..n {
         let serial = i.u32()? as u32;

@@ -1,11 +1,11 @@
 //! The tech tree's state as Rust records and its walks over them (RUST_PLAN R5b.2/R5b.4, the twenty-ninth round of
 //! the world lane).
 //!
-//! The C++ classes derive from the records, so the members keep their names, C++ types and order:
+//! The records:
 //! - [`EeTechNodeFields`]: `RTSTechTreeNode`'s, `EETechTreeNode`'s and `EETechTreeEpoch`'s plain members (an epoch is
 //!   a node; a node's epoch counters stay 0);
-//! - [`EeTechNodeDataFields`]: `RTSTechTreeNodeData`'s plain members (the class cost tables and the unit class list
-//!   stay C++ containers);
+//! - [`EeTechNodeDataFields`]: `RTSTechTreeNodeData`'s plain members (without the class cost tables and the unit class
+//!   list);
 //! - [`EeTechTreeFields`]: `EETechTree`'s plain members and the saved game's research lists (Rust-owned, behind
 //!   `saved`).
 //!
@@ -68,8 +68,7 @@ impl EeTechNodeDataFields {
     }
 }
 
-/// A node's and an epoch's members (ee/EEPlayer.h: `EETechTreeNode` derives from it and adds none; the nodes and
-/// epochs are made and freed by Rust: tree_objects.rs).
+/// A node's and an epoch's members (made and freed in tree_objects.rs).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeTechNodeFields {
     pub is_researched: bool,
@@ -113,7 +112,7 @@ pub struct EeTechTreeSaved {
     pub sols: Vec<(i32, i32)>,
 }
 
-/// `EETechTree`'s plain members (ee/EEPlayer.h: `EETechTree` derives from it).
+/// `EETechTree`'s plain members.
 #[derive(Debug, Default)]
 pub struct EeTechTreeFields {
     pub current_epoch: i32,
@@ -1920,8 +1919,8 @@ pub fn fill_data(d: &mut EeTechNodeDataFields, r: &EeTechTreeRecord) {
     d.researched_with_epoch = r.researched_with_epoch != 0;
 }
 
-/// `EETechTreeNode::Load`'s own members (its epoch and button stay the C++'s): the obsolete epoch, the editor flag
-/// of a node obsoleted by default, the flags of its empty prerequisites, no research delay.
+/// `EETechTreeNode::Load`'s own members (without its epoch and button): the obsolete epoch, the editor flag of a node
+/// obsoleted by default, the flags of its empty prerequisites, no research delay.
 pub fn fill_node(n: &mut EeTechNodeFields, r: &EeTechTreeRecord) {
     n.obsolete_epoch = r.obsolete_epoch as i32;
     if r.obsoleted_by_default != 0 {

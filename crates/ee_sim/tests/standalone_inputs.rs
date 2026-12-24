@@ -1,6 +1,6 @@
 //! Replay accepted input records without network queues. Selection IDs and
 //! removal notices belong to the session. Gameplay edits must land in its World.
-use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, UnitHandle, UnitId};
+use ee_sim::ids::{ClassId, PlayerId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader};
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, Record};
@@ -770,9 +770,9 @@ fn register_citizen(store: &WorldStore) -> UnitHandle {
         unit.complex.is_commandable = true;
         let (key, worker) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
-        (world.player(player_id).unwrap().as_handle(), worker)
+        (world.player(player_id).unwrap().key(), worker)
     });
-    with_ref(&refs_of(store, PlayerHandle::from_u64(player)).unwrap(), |p| {
+    with_ref(&refs_of(store, player).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store, worker, true, sim_world))
     });
     worker

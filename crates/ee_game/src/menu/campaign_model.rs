@@ -1,7 +1,7 @@
-//! The campaign editor's model whole (the original's `EECampaignEditorBehavior`, `Campaign/EECampaignEditorBehavior.cpp`,
-//! 0x28d82d..0x28f0cb): the campaigns on disk, the scenarios not in the campaign, the entered password and the
-//! new/edited flags, over the edited campaign (`EECampaign`, which stays C++: its file format) and the files, both
-//! behind [`CampaignModelHost`] (`UI Events/EEScreens.cpp`'s `ee_screenscpp_ce_campaign`).
+//! The campaign editor's model whole (the original's `EECampaignEditorBehavior`,
+//! `Campaign/EECampaignEditorBehavior.cpp`, 0x28d82d..0x28f0cb): the campaigns on disk, the scenarios not in the
+//! campaign, the entered password and the new/edited flags, over the edited campaign (its file format) and the files,
+//! both behind [`CampaignModelHost`].
 //!
 //! The editor reads the entered password separately from the password stored in the campaign.
 //! Scenario lists are sorted in byte order.

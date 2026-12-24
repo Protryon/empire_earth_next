@@ -394,15 +394,15 @@ mod tests {
     use super::*;
 
     fn listing(slot: u32, object: usize, player: usize) -> Listing {
-        let (object, player) = (UnitHandle::fixture(object), PlayerHandle::from_raw(player));
-        Listing { unit: UnitId::from_parts(slot, 1), object, owner: 1, player }
+        let player = crate::units::host::Numbered::numbered(player);
+        Listing { unit: UnitId::from_parts(slot, 1), object: UnitHandle::fixture(object), owner: 1, player }
     }
 
     fn complex(id: u32) -> EeUnitRecord {
         EeUnitRecord {
             id,
             owner: 2,
-            player: PlayerHandle::from_raw(22),
+            player: Some(PlayerHandle::fixture(22)),
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             ..Default::default()
         }

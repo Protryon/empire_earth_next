@@ -1,13 +1,13 @@
-//! The game's options (`EEGameOptions`, `EEGameOptionsPlayer`; ee/EEGameOptions.h) as Rust records the C++ classes
-//! derive from, and their bodies: the constructors' defaults, the validating copy (`operator=`), the lobby's
-//! defaults (`SetDefaults`) and the saved game's `Load` and `Save`.
+//! The game's options (`EEGameOptions`, `EEGameOptionsPlayer`; ee/EEGameOptions.h) as records, and their bodies: the
+//! constructors' defaults, the validating copy (`operator=`), the lobby's defaults (`SetDefaults`) and the saved game's
+//! `Load` and `Save`.
 //!
-//! The C++ classes keep what is not plain data: the player's name, the four option strings, the read/write lock and
+//! What is not plain data is outside the records: the player's name, the four option strings, the read/write lock and
 //! the sixteen slots as an array. The bodies reach them through the host by operation (the strings' loads and saves,
-//! the map type's check), and the file through typed fields (save_io.rs); the rules'
-//! limits arrive as one [`EeAppOptionsLimits`] record the C++ fills from gameoptions.yaml and the tables.
+//! the map type's check), and the file through typed fields (save_io.rs); the rules' limits arrive as one
+//! [`EeAppOptionsLimits`] record filled from gameoptions.yaml and the tables.
 
-use crate::app::save_io::{SaveHost, Text};
+use crate::app::save_io::{LoadHost, SaveHost, Text};
 
 /// The records (ee_sim app options_fields.rs: the world's views read them too).
 pub use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
@@ -58,24 +58,6 @@ const OK: i32 = 0;
 const CHOICE_CLASSIC: u32 = 0;
 const CHOICE_RANDOM: u32 = 1;
 const CHOICE_FIRST_AI: u32 = 2;
-
-/// The slot's constructor (`EEGameOptionsPlayer()`): empty and closed.
-pub fn player_default() -> EeAppOptionsPlayerFields {
-    EeAppOptionsPlayerFields {
-        kind: 3,
-        loaded_type: 3,
-        ping: 0.0,
-        slot: 0,
-        color: 0,
-        team: 0,
-        starting_citizens: 0,
-        is_local: false,
-        is_ready: false,
-        b36: true,
-        engine: CHOICE_CLASSIC,
-        computer_difficulty: None,
-    }
-}
 
 /// The options' constructor (`EEGameOptions()`): random epochs, the rules' map size, wonders and speed, unit limit 50.
 pub fn options_default(l: &EeAppOptionsLimits) -> EeAppOptionsFields {
@@ -167,7 +149,7 @@ pub fn set_defaults(o: &mut EeAppOptionsFields, l: &EeAppOptionsLimits, preferre
 
 /// `EEGameOptionsPlayer::Load`: the slot's fields in file order, the engine choice from 0.251 (renumbered in 0.253),
 /// the loaded type remembered; the first read error.
-pub fn load_player<H: SaveHost + ?Sized>(
+pub fn load_player<H: LoadHost + ?Sized>(
     h: &mut H,
     p: &mut EeAppOptionsPlayerFields,
     slot: u32,
@@ -250,7 +232,7 @@ pub fn save_player<H: SaveHost + ?Sized>(h: &mut H, p: &EeAppOptionsPlayerFields
 
 /// `EEGameOptions::Load`: the sixteen slots, then the options in file order (saves before 0.200 lack the map name);
 /// a resource level out of range is the first, an unknown variant the first; the first read error.
-pub fn load<H: SaveHost + ?Sized>(
+pub fn load<H: LoadHost + ?Sized>(
     h: &mut H,
     o: &mut EeAppOptionsFields,
     players: &mut [EeAppOptionsPlayerFields],

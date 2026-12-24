@@ -1,10 +1,9 @@
-//! The battlefield decal (kind 0x32, `EEE2DBattlefieldAmbient`) and the pooled 2D particle (kind 0x2e,
-//! `EEE2DParticle`) whole in Rust on `EEE2DRust` (R4.4, twenty-first round), their classes deleted. Their state was
-//! already the record's (`effect_state.rs`: the decal's placement on the terrain, tick, load and save; the particle's
-//! set-up, move, tick, load and save); this adds their virtuals: the queues, the draws (the decal's ground sprite
-//! fading over its last fifth, the particle's glow or blended sprite growing and fading), the set-ups and the files.
-//! The C++ keeps the decal's placement helpers (`EEPlaceImpactDecal`, `EEPlaceTrackDecal`), its constructor's
-//! terrain walk, and the particle's pool.
+//! The battlefield decal (kind 0x32, `EEE2DBattlefieldAmbient`) and the pooled 2D particle (kind 0x2e, `EEE2DParticle`)
+//! whole in Rust on `EEE2DRust` (R4.4, twenty-first round), their classes deleted. Their state was already the record's
+//! (`effect_state.rs`: the decal's placement on the terrain, tick, load and save; the particle's set-up, move, tick,
+//! load and save); this adds their virtuals: the queues, the draws (the decal's ground sprite fading over its last
+//! fifth, the particle's glow or blended sprite growing and fading), the set-ups and the files. The decal's placement
+//! (`EEPlaceImpactDecal`, `EEPlaceTrackDecal`), its constructor's terrain walk and the particle's pool are not here.
 
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::{OpResult, SaveVersion};

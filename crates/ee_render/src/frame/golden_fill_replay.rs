@@ -21,6 +21,16 @@ use crate::gfx::effects::EeGfxColor;
 
 const GOLDEN: &str = include_str!("golden_fill.txt");
 
+/// The driver also gave its units 6010, which names no action. A unit can't hold it any more, so the replay puts in one
+/// that the game knows, for the unit and for what the C++ copied of it. The fill only asks for the dead one (6003).
+fn known_action(number: i64) -> i64 {
+    if number == 6010 {
+        ee_sim::unit_ids::EEUnitActionID::kActionFadingOutInSpace as i64
+    } else {
+        number
+    }
+}
+
 fn hex(s: &str) -> f32 {
     f32::from_bits(u32::from_str_radix(s.trim_end_matches(']'), 16).expect("a hex word"))
 }
@@ -329,7 +339,7 @@ fn parse_unit(t: &[&str]) -> KUnit {
         c.research = num(t[i + 1], "res");
         c.production = num(t[i + 2], "pt");
         c.next_frame = num(t[i + 3], "nf");
-        c.command = num(t[i + 4], "cmd");
+        c.command = known_action(num(t[i + 4], "cmd"));
         c.animation = num(t[i + 5], "an");
         i += 7; // past "ae"
         while !t[i].starts_with("prev") {
@@ -681,7 +691,7 @@ fn parse_entry(g: &Golden, t: &[String]) -> Entry {
     let n: Vec<i64> = t[i + 14..i + 27].iter().map(|s| s.parse().unwrap()).collect();
     h.category = EEUnitCategory::from_id(n[0] as u32).unwrap();
     h.unit_class_index = n[1] as u32;
-    h.command_type = n[3] as i32;
+    h.command_type = known_action(n[3]) as i32;
     h.animation = n[5] as i32;
     h.grid_size = n[6] as i32;
     h.current_frame = n[7] as u32;

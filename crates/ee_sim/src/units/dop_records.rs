@@ -591,14 +591,14 @@ mod tests {
         w.unit_classes_mut().insert(cid, cls);
         rec::unit_mut_in(&mut w, source).unwrap().unit.unit_class = Some(cid);
         ImageEdit::PackAmount(Some(source)).apply(&mut w, id);
-        let model = GraphicObjectHandle::from_raw(37);
+        let model = Some(GraphicObjectHandle::fixture(37));
         assert_eq!(
             Observation { unit: Some(source), model, appearance: Appearance::Complex(Some(source)) }.apply(&mut w, id),
             model
         );
         let d = &w.doppelganger(id).unwrap().complex;
         assert!(d.is_foundation);
-        assert_eq!(d.model.live(), GraphicObjectHandle::from_raw(37));
+        assert_eq!(d.model.live(), Some(GraphicObjectHandle::fixture(37)));
         assert_eq!((d.packed_hit_points, d.frame, d.animation, d.scale), (i32::MIN | 55, 11, 48, 1.25));
         assert_eq!(
             (&d.parts.orbitals[..], &d.parts.wheels[..], &d.parts.turrets[..]),

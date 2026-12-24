@@ -1,6 +1,6 @@
-//! The game options' plain members (`EEGameOptions`, `EEGameOptionsPlayer`; ee/EEGameOptions.h) as the records
-//! the C++ classes derive from. Their bodies are ee_game's (app game_options.rs, which re-exports them); the records
-//! are here so the simulation reads the options through the world's view (`WorldView::game_options`).
+//! The game options' plain members (`EEGameOptions`, `EEGameOptionsPlayer`; ee/EEGameOptions.h) as records. Their
+//! bodies are ee_game's (app game_options.rs, which re-exports them); the records are here so the simulation reads the
+//! options through the world's view (`WorldView::game_options`).
 
 /// `EEGameOptionsPlayer`'s plain members (its name stays a C++ `UWideString`), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -26,7 +26,7 @@ pub struct EeAppOptionsPlayerFields {
     pub computer_difficulty: Option<u8>,
 }
 
-/// `EEGameOptions`' plain members (the slots, strings and lock stay C++), in the class's order.
+/// `EEGameOptions`' plain members (without the slots, strings and lock), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAppOptionsFields {
     pub game_speed: u32,
@@ -71,6 +71,24 @@ pub enum PlayerKind {
 }
 
 impl EeAppOptionsPlayerFields {
+    /// A slot anyone may take, with nothing chosen.
+    pub const fn open() -> Self {
+        Self {
+            kind: PlayerKind::Open as u32,
+            loaded_type: PlayerKind::Open as i32,
+            ping: 0.0,
+            slot: 0,
+            color: 0,
+            team: 0,
+            starting_citizens: 0,
+            is_local: false,
+            is_ready: false,
+            b36: true,
+            engine: 0,
+            computer_difficulty: None,
+        }
+    }
+
     pub fn kind(&self) -> PlayerKind {
         PlayerKind::from_number(self.kind)
     }

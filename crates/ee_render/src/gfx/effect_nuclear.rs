@@ -10,9 +10,8 @@
 //!   duration; drawn after the water by `AddGroundQuad` at its corners' heights (param 3, 0 over a space tile, taken by
 //!   the queue) raised by param 5, not for a cloaked enemy's unit (also taken by the queue).
 //!
-//! `EEE3DRust` holds the graphic object and answers the world (`EeGfxEffect3DHost`); the draws go through the
-//! rasterizer table (`raster.rs`). The record is reached through its raw pointer field by field: the C++ reads it
-//! during the host calls (the region move), so no Rust reference to it lives across one.
+//! `EeGfxEffect3DHost` answers for the graphic object and the world; the draws go through the rasterizer table
+//! (`raster.rs`).
 
 use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;

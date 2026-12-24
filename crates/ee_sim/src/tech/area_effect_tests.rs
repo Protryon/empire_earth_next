@@ -325,8 +325,8 @@ fn clearing_generated_effects_leaves_incoming_effects_in_order() {
     assert_send_sync::<EeAreaEffectList>();
     assert_send_sync::<EeAreaEffectTemplateList>();
     let mut unit = crate::world::unit_fields::EeUnitsComplexUnitFields::default();
-    let first = AreaEffectHandle::from_raw(41).unwrap();
-    let second = AreaEffectHandle::from_raw(51).unwrap();
+    let first = AreaEffectHandle::fixture(41);
+    let second = AreaEffectHandle::fixture(51);
     Generated.get_mut(&mut unit).items.push(first);
     Affecting.get_mut(&mut unit).items.extend([second, first]);
     Generated.get_mut(&mut unit).clear();

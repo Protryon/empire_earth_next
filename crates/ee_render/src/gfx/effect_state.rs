@@ -219,9 +219,9 @@ fn save_transformation<F: FileIo>(f: &mut F, t: &GeTransformation) -> Result<()>
     t.m.iter().flatten().try_for_each(|&value| f.write_f32(value))
 }
 
-/// What `EEEffect::Load` read for the C++: the graphic effect's id (when read: the C++ resolves, references and
-/// loads it) and the unit's saved id (when its read was made: the C++ keeps it in the unit pointer for
-/// RepairPointers, even after a failed read, as the original).
+/// What `EEEffect::Load` read for the caller: the graphic effect's id (when read: the caller resolves, references and
+/// loads it) and the unit's saved id (when its read was made: the caller keeps it for `RepairPointers`, even after a
+/// failed read, as the original).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGfxEffectLoaded {
     pub graphic_effect_id: u32,
@@ -284,7 +284,7 @@ pub struct EeGfxEffectPart {
 
 /// The C++'s parts (`EEEffect2D::mParts`) as `load_2d` and `save_2d` use them.
 pub trait EffectParts {
-    /// a loaded part: the C++ gives it the effect's graphic object, loads its media and keeps it when that
+    /// a loaded part: the caller gives it the effect's graphic object, loads its media and keeps it when that
     /// succeeded; the media's result
     fn push(&mut self, part: &EeGfxEffectPart) -> Result<()>;
     fn count(&mut self) -> u32;
@@ -490,7 +490,7 @@ pub const EE_GFX_EFFECT_KIND_CIRCULAR_ICONS: EffectKind = EffectKind(0x10);
 /// The icons on a square (the original's `EEE2DSquareMarchingIcons`).
 pub const EE_GFX_EFFECT_KIND_SQUARE_ICONS: EffectKind = EffectKind(0xf);
 
-/// `ComputeOffsets`' candidates in order (the C++ keeps those `IsIconShown` takes): `count` icons spaced evenly from
+/// `ComputeOffsets`' candidates in order (the caller keeps those `IsIconShown` takes): `count` icons spaced evenly from
 /// `angle`, on the circle of `radius` (the effect's bounding radius) or the square of half side `half_side` (the
 /// graphic effect's param 1).
 pub fn marching_offsets(kind: EffectKind, count: i32, angle: f32, radius: f32, half_side: f32) -> Vec<Ge3DPoint> {
@@ -985,7 +985,7 @@ pub const EE_GFX_EFFECT_KIND_TELEPORT: EffectKind = EffectKind(0x3f);
 /// The time warp.
 pub const EE_GFX_EFFECT_KIND_TIME_WARP: EffectKind = EffectKind(0x44);
 
-/// The blast wave's, teleport's and time warp's `Step` (the blast wave follows its unit first, in the C++):
+/// The blast wave's, teleport's and time warp's `Step` (the blast wave follows its unit first, in the caller):
 /// - the blast wave, while aging, ages by the tick over the duration; it ends once past 1;
 /// - the teleport and the time warp age by the tick in ms and, within the duration, move down (flag 1) or up by the
 ///   speed times the tick in seconds; they end past the duration.
@@ -1076,19 +1076,18 @@ mod tests {
     fn new_records_hold_init_s_values() {
         let r = EeGfxEffectRecord::new(EffectKind(9));
         assert_eq!(
-            (r.base.kind, r.base.handle, r.base.player, r.base.tile_x, r.base.tile_y),
-            (EffectKind(9), 0, 0, -1, -1)
+            (r.base.kind, r.base.handle, r.base.local_to, r.base.tile_x, r.base.tile_y),
+            (EffectKind(9), 0, None, -1, -1)
         );
-        assert!(!r.base.keeps_unit && !r.base.local_only && r.base.saved);
+        assert!(!r.base.keeps_unit && r.base.saved);
         assert_eq!(r.base.transformation, identity());
         let mut s = sample();
-        s.base.player = 4;
-        s.base.local_only = true;
+        s.base.local_to = ee_sim::ids::PlayerId::new(4);
         s.base.saved = false;
         s.base.init();
         assert_eq!(
-            (s.base.handle, s.base.player, s.base.tile_x, s.base.keeps_unit, s.base.local_only, s.base.saved),
-            (0, 0, -1, false, false, true)
+            (s.base.handle, s.base.local_to, s.base.tile_x, s.base.keeps_unit, s.base.saved),
+            (0, None, -1, false, true)
         );
         assert_eq!(s.base.kind, EffectKind(0x2b));
     }

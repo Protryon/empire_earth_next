@@ -3,7 +3,7 @@
 //! resolves its units again.
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
-use ee_sim::ids::{GroupId, UnitId};
+use ee_sim::ids::{GroupId, PlayerId, UnitId};
 use ee_sim::world::{Unit, WorldView};
 use ee_sim::World;
 
@@ -24,9 +24,9 @@ pub(super) fn player_count(world: &World) -> u32 {
     WorldView::from_world(world).expect("live marker world").num_players() as u32
 }
 
-pub(super) fn selection(world: &World) -> (u32, Option<GroupId>, EeGfxGoalPlayer) {
+pub(super) fn selection(world: &World) -> (PlayerId, Option<GroupId>, EeGfxGoalPlayer) {
     let view = WorldView::from_world(world).expect("live marker world");
-    let index = view.current_player_index() as u32;
+    let id = view.current_player_id().expect("live marker player");
     let player = view.current_player().expect("live marker player");
     let group = player.selected_group_id();
     let epoch = player.tech_tree_in(world).map_or(0, |t| t.current_epoch());
@@ -35,7 +35,7 @@ pub(super) fn selection(world: &World) -> (u32, Option<GroupId>, EeGfxGoalPlayer
         shift_mode: player.player().fields.shift_mode,
         unit_count: group.and_then(|id| world.group_len(id)).unwrap_or(0) as u32,
     };
-    (index, group, facts)
+    (id, group, facts)
 }
 
 pub(super) fn unit(group: GroupId, index: u32, world: &World) -> EeGfxGoalUnit {

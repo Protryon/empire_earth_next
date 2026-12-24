@@ -20,12 +20,14 @@ MESSAGES = {"settled": ("aid.site",), "sitecase": ("aid.site",), "foreman": ("re
             "oneguard": ("guard.budget", "guard.soldier"), "rearm": ("guard.rearm",), "pace": ("guard.rearm",),
             "postcare": ("aid.empty",), "postgoal": ("aid.empty",)}
 AFTER_GUARD = ("standpay", "drypay", "faithpay")
+MODULES["bridge"] = MODULES["pace"]
+MESSAGES["bridge"] = MESSAGES["pace"]
 for variant in AFTER_GUARD:
     MODULES[variant] = ("units.lua",)
     MESSAGES[variant] = ("reserve.defer",)
 
 
-def refill(d, old, paid):
+def refill(d, old, paid, late=None):
     """Reconstruct a single purchase from charged amounts and pre-purchase balances."""
     amounts = [audit.LOG.five(d[k]) for k in ("rates", "stock", "goal")]
     if any(len(vec) != 5 or min(vec) < 0 for vec in amounts):
@@ -33,24 +35,30 @@ def refill(d, old, paid):
     rate, stock, goal = amounts
     lag = max((min(5000, (g-s)*1000//r) if r else 5000
                for r, s, g in zip(rate, stock, goal) if g > s), default=0)
-    if int(d["delay"]) != lag or lag < 2000:
+    if int(d["delay"]) != lag or not any(g > s+2*r for r, s, g in zip(rate, stock, goal)):
         raise ValueError("unexpected age delay")
     draws = False
-    for r, s, g, a, b in zip(rate, stock, goal, old, paid, strict=True):
+    current = list(late) if late is not None else None
+    for i, (r, s, g, a, b) in enumerate(zip(rate, stock, goal, old, paid, strict=True)):
         cost = b - a
         if not 0 <= cost <= s:
             raise ValueError("unaffordable replacement")
         if cost and g > s-cost:
             draws = True
             if (g-s+cost)*1000 > (lag-1000)*r:
-                raise ValueError("spending the last window")
+                if current is None or current[i]+cost > r:
+                    raise ValueError("spending the last window")
+                current[i] += cost
     if not draws:
         raise ValueError("purchase did not require a reserve exception")
+    if current is not None and current != list(audit.LOG.five(d["late"])):
+        raise ValueError("incorrect charge to the scarce resource")
+    return current
 
 
 def decisions(lines, seat, arm, names):
     """Match the guard allowance to accepted orders, and reassignments to a prior build."""
-    spent, limits = Counter(), {}
+    spent, limits, late = Counter(), {}, {}
     previous = {}
     labels = tuple("classic_lua "+s+" " for s in MESSAGES[arm])
     for line in lines:
@@ -112,6 +120,8 @@ def decisions(lines, seat, arm, names):
                     raise ValueError(f"over budget at {ms}")
                 if arm == "pace":
                     refill(d, old, paid)
+                elif arm == "bridge":
+                    late[n, since] = refill(d, old, paid, late.get((n, since), [0]*5))
                 limits[n, since] = paid
             elif label == "guard.budget":
                 left = audit.LOG.five(d["limit"])
@@ -171,7 +181,7 @@ def score(root, seeds, arm, offsets, seconds=9000, seat=None):
                     raise ValueError("experimental diagnostics on the baseline")
                 first = events[0]["ms"] if events else None
                 before = first if first is not None else reference
-                if arm in ("oneguard", "rearm", "pace", "loneaid", "outaid", "postcare", "postgoal", *AFTER_GUARD):
+                if arm in ("oneguard", "rearm", "pace", "bridge", "loneaid", "outaid", "postcare", "postgoal", *AFTER_GUARD):
                     if a.roll_ms != b.roll_ms or a.draws != b.draws or (
                             first is not None and (not g.roll_ms or first < g.roll_ms)):
                         raise ValueError("guard trial changed the opening")
@@ -187,7 +197,8 @@ def score(root, seeds, arm, offsets, seconds=9000, seat=None):
                 if g is b and delta["order_ms"] is not None and not events:
                     raise ValueError("changed without a decision")
                 pos = audit.position(g, end)
-                if arm in ("rearm", "pace") and first is not None and (not pos["bronze_ms"] or first < pos["bronze_ms"]):
+                if arm in ("rearm", "pace", "bridge") and first is not None and (
+                        not pos["bronze_ms"] or first < pos["bronze_ms"]):
                     raise ValueError("replacements started before Bronze")
                 if pos["sample_ms"] != reference:
                     raise ValueError("unequal cutoffs")

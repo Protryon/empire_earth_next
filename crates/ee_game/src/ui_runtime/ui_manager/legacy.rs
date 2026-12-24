@@ -118,7 +118,7 @@ impl<T: RecordHost> EditorHost for T {
     fn starting_citizens(&mut self) -> u32 {
         self.op(EE_SCREENS_UM_OP_CITIZENS, 0) as u32
     }
-    fn set_player(&mut self, p: EditorPlayer, _: &World) {
+    fn set_player(&mut self, p: EditorPlayer, _: &mut World) {
         // the slot, the colour, the type, the citizens, then a byte each: local, ready, the name
         let flags = u32::from_le_bytes([p.human as u8, 1, !p.human as u8, 0]);
         self.record(

@@ -135,12 +135,12 @@ mod tests {
         let saved = crate::ids::SavedUnitId::new(42);
         w.remove_stored_unit(unit);
         assert!(w.unit_store.is_empty());
-        insert(&mut w, unit, Some((3, PlayerHandle::from_raw(0x80))));
+        insert(&mut w, unit, Some((3, Some(PlayerHandle::fixture(0x80)))));
         assert!(w.units().get(id).unwrap().rts.in_unit_store);
         assert_eq!(w.units().id_by_saved(saved), Some(id));
         assert_eq!(w.unit_store.object_of(42), Some(unit));
         let record = w.unit_record(42).unwrap();
-        assert_eq!((record.owner, record.player, record.hit_points), (3, PlayerHandle::from_raw(0x80), 71));
+        assert_eq!((record.owner, record.player, record.hit_points), (3, Some(PlayerHandle::fixture(0x80)), 71));
         w.remove_stored_unit(unit);
         assert!(w.unit_store.is_empty());
         assert!(!w.units().get(id).unwrap().rts.in_unit_store);
@@ -171,8 +171,8 @@ mod tests {
         let entry = |list| listing(&w, unit, list).unwrap().0;
         assert_eq!(entry(None), Listing { unit: id, object: unit, owner: 2, player: Some(handle) });
         assert_eq!(
-            entry(Some((5, PlayerHandle::from_raw(0x80)))),
-            Listing { unit: id, object: unit, owner: 5, player: PlayerHandle::from_raw(0x80) }
+            entry(Some((5, Some(PlayerHandle::fixture(0x80))))),
+            Listing { unit: id, object: unit, owner: 5, player: Some(PlayerHandle::fixture(0x80)) }
         );
         // An object below EEUnit has no owner of its own.
         w.units_mut().get_mut(id).unwrap().rts.object_kind.value = 0;

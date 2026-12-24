@@ -11,6 +11,7 @@ use super::*;
 use crate::commands::game_actions::ActionKind;
 use crate::editor::editor_actions::{PaintRef, SePaintKind};
 use crate::gamecpp::game_actions_cpp_host::GameAction;
+use ee_sim::ids::TechnologyId;
 
 /// The trace names the actions by number: here one stands for the action. Its poster's reference is the number given
 /// to the queue, and its release the queue's end of it.
@@ -259,10 +260,13 @@ fn a_posted_action_is_the_queues_until_run_or_cancellation() {
 fn an_action_from_another_thread_runs_as_it_was_posted() {
     let actions = Actions::new();
     std::thread::scope(|scope| {
-        scope.spawn(|| actions.post(GameAction::new_with(ActionKind::Build, |build| build.technology = 37)));
+        scope.spawn(|| {
+            actions
+                .post(GameAction::new_with(ActionKind::Build, |build| build.technology = Some(TechnologyId::new(37))))
+        });
     });
     let Some(Pending::Action(build)) = actions.pop() else { panic!() };
-    assert_eq!((build.kind, build.technology), (ActionKind::Build, 37));
+    assert_eq!((build.kind, build.technology), (ActionKind::Build, Some(TechnologyId::new(37))));
 }
 
 /// The largest batch of the full record had 13 actions, one of them queued twice.

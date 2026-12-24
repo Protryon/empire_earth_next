@@ -28,7 +28,6 @@ use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{floor, floor_unsigned};
 
 /// The categories, unit types, terrains, movement bits and continent categories the bodies test (the C++ enums).
-/// cbindgen:ignore
 pub mod k {
     pub const TR_TYPE_SIEGE_TOWER: u32 = ee_data::known::unit::SIEGE04_TOWER as u32;
     pub const TR_TYPE_HEAVY_SIEGE_TOWER: u32 = ee_data::known::unit::SIEGE06_HEAVY_TOWER as u32;

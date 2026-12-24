@@ -114,7 +114,7 @@ pub struct EeFixtureCall {
     pub f: [f32; 6],
 }
 
-/// The texts and ids a call answers with (`ee_fixture_sink_text`, `ee_fixture_sink_id`).
+/// The texts and ids a call answers with.
 #[derive(Debug, Default)]
 pub struct EeFixtureSink {
     pub texts: Vec<Vec<u8>>,

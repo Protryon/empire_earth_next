@@ -109,7 +109,6 @@ pub mod ro_media;
 pub mod ro_terrain;
 pub mod ro_units;
 pub mod shadows;
-/// cbindgen:ignore
 pub mod sim_effects;
 #[cfg(test)]
 mod sim_effects_tests;

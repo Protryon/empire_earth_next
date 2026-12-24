@@ -1,0 +1,47 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -898,7 +898,7 @@
+ end
+
+ -- Give only an escorted weapon a shot from its present position.
+--- A visible tower comes first, then a gate, then a piece of wall
++-- A visible tower comes first, then a piece of wall or a gate
+ -- crossing the group's route. Never advance to reach a target here.
+ local function shell(g, recs, gun)
+     local escort = 0
+@@ -922,12 +922,18 @@
+                 and dd*10000 <= range*range then
+                 local r
+                 if t.type:find("^b_guard_tower_") or t.type:find("^b_priest_tower_") then r = 1
+-                elseif t.type:find("^b_gate_") then r = 2
+-                elseif t.type:find("^b_wall_") and g.x >= 0 then
++                elseif is_wall(t.type) and g.x >= 0 then
+                     local sx, sy = g.x - gun.x, g.y - gun.y
+                     local dot, cross = dx*sx + dy*sy, dx*sy - dy*sx
+                     local len = sx*sx + sy*sy
+-                    if dot > 0 and dot <= len and cross*cross <= 4*len then r = 3 end
++                    local gate = t.type:find("^b_gate_")
++                    local width = gate and 2 or 5
++                    -- Ordinary walls have half the health of a gate.
++                    -- Work on one exposed piece, then let the group through.
++                    if dot > 0 and dot <= len and cross*cross <= width*width*len
++                        and (not g.breach or g.breach.id == id or ai.time() > g.breach.until_t) then
++                        r = gate and 3 or 2
++                    end
+                 end
+                 if r and ai.can_hurt(gun.type, t.type) and (not rank or r < rank
+                     or (r == rank and (dd < dist or (dd == dist and id < best.id)))) then
+@@ -940,11 +946,12 @@
+     if gun.action ~= "attack" or gun.target ~= best.id then
+         if ai.attack({gun.id}, best.id) ~= "ok" then return end
+         print(string.format("classic_lua fort.fire gun=%d at=%d,%d range=%d escorts=%d target=%d type=%s site=%d,%d"
+-            .. " group=%d task=%s goal=%d,%d", gun.id, gun.x, gun.y, range, escort, best.id, best.type, best.x,
++            .. " group=%d task=%s goal=%d,%d gap=1", gun.id, gun.x, gun.y, range, escort, best.id, best.type, best.x,
+             best.y, g.id, g.task, g.x, g.y))
+     else
+         print(string.format("classic_lua fort.hold gun=%d target=%d", gun.id, best.id))
+     end
++    if rank ~= 1 then g.breach = {id = best.id, until_t = ai.time() + 120000} end
+     M.committed[gun.id], g.aims[gun.id] = true, best.id
+     return gun
+ end

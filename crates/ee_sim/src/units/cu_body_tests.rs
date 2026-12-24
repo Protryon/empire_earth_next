@@ -123,17 +123,17 @@ fn death_pass_rechecks_remaining_enemies_after_each_power_callback() {
             |(), q| match q {
                 Query::WorldClearing => 0,
                 Query::InUnitSet(0x92) => 1,
-                Query::EnemyState(player) if player == PlayerHandle::from_raw(11) => 1,
+                Query::EnemyState(player) if player == Some(PlayerHandle::fixture(11)) => 1,
                 Query::NumPlayers => 3,
                 _ => panic!("unexpected query {q:?}"),
             },
             |(), slot| match slot {
                 0 => None,
-                1 => PlayerHandle::from_raw(11),
+                1 => Some(PlayerHandle::fixture(11)),
                 _ => panic!("unexpected slot {slot}"),
             },
         ),
-        PlayerHandle::from_raw(11)
+        Some(PlayerHandle::fixture(11))
     );
     assert_eq!(
         pass.next_enemy(
@@ -175,12 +175,12 @@ fn free_unit_power_visits_sparse_installed_enemies_and_rechecks_diplomacy() {
     assert_eq!(scan(&world, &mut DeathPass::default()), None, "staged slots");
     world.set_standalone_rate(2, 1.);
     let mut pass = DeathPass::default();
-    assert_eq!(scan(&world, &mut pass), PlayerHandle::from_u64(world.player_handle(first)));
+    assert_eq!(scan(&world, &mut pass), world.player_key(first));
     world.player_mut(last).unwrap().saved.enemies[1] = 0;
     assert_eq!(scan(&world, &mut pass), None, "new ally after the first power");
     world.player_mut(last).unwrap().saved.enemies[1] = 1;
     assert!(world.take_player(first).is_some());
-    assert_eq!(scan(&world, &mut DeathPass::default()), PlayerHandle::from_u64(world.player_handle(last)));
+    assert_eq!(scan(&world, &mut DeathPass::default()), world.player_key(last));
     GameSession::publish(&mut world, WorldView::fixture(&published).fixture_records());
     assert_eq!(scan(&world, &mut DeathPass::default()), None, "published empty roster");
 }
@@ -294,8 +294,8 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     assert_eq!(Insurance.resolve(&world, Some(unit)), None);
     world.units_mut().get_mut(uid).unwrap().complex.is_built = true;
     assert_eq!(Insurance.resolve(&world, Some(unit)), None, "without the purchased power");
-    let player = world.player_handle(slot);
-    crate::units::player_civ::grant_for_test(&mut world, PlayerHandle::from_u64(player).unwrap(), Insurance::POWER);
+    let player = world.player_key(slot).unwrap();
+    crate::units::player_civ::grant_for_test(&mut world, player, Insurance::POWER);
     world.units_mut().get_mut(uid).unwrap().complex.is_built = false;
     assert_eq!(Insurance.resolve(&world, Some(unit)), None, "unbuilt farm");
     world.units_mut().get_mut(uid).unwrap().complex.is_built = true;
@@ -561,7 +561,7 @@ fn completion_restores_sight_then_notifies_and_replants_each_live_granary_before
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(slot, Box::default());
-    let player = world.player_handle(slot);
+    let player = world.player_key(slot);
     let mut granary = |kind: i64, id: u32| {
         let class_id = crate::ids::ClassId::new(kind as u16);
         let mut class = crate::world::UnitClass::new();
@@ -587,7 +587,7 @@ fn completion_restores_sight_then_notifies_and_replants_each_live_granary_before
         assert!(!world.units().get(key).unwrap().complex.is_built);
         assert_eq!(walk.resume(&mut world), PartAction::Sight { on: true });
         assert!(world.units().get(key).unwrap().complex.is_built);
-        assert_eq!(walk.resume(&mut world), PartAction::Notify { player: PlayerHandle::from_u64(player) });
+        assert_eq!(walk.resume(&mut world), PartAction::Notify { player: player });
         assert!(world.take_outputs().is_none());
         assert_eq!(walk.resume(&mut world), PartAction::Publish);
         assert!(
@@ -614,14 +614,14 @@ fn completion_resolves_the_live_granary_id_after_notification() {
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(slot, Box::default());
-    let player = world.player_handle(slot);
+    let player = world.player_key(slot);
     let mut record = Box::new(crate::world::Unit::new(true));
     record.rts.player = Some(slot);
     record.complex.is_built = false;
     record.complex.is_paid_for = false;
     let (key, unit) = world.units_mut().insert(record, true);
     let mut walk = Completion { part: Some(unit), phase: PartPhase::Inspect, update_sight: false };
-    assert_eq!(walk.resume(&mut world), PartAction::Notify { player: PlayerHandle::from_u64(player) });
+    assert_eq!(walk.resume(&mut world), PartAction::Notify { player: player });
     let class_id = crate::ids::ClassId::new(3);
     let mut class = crate::world::UnitClass::new();
     class.fields.unit_type = UNIT_TYPE_GRANARY as u32;
@@ -788,8 +788,8 @@ fn animation_and_command_use_the_live_unit_and_preserve_repeated_swim() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.is_foundation = true;
-    unit.complex.command = crate::ids::ActionHandle::from_u64(7);
-    unit.complex.sound = crate::ids::SoundInstanceHandle::from_raw(2);
+    unit.complex.command = Some(crate::ids::ActionHandle::fixture(7));
+    unit.complex.sound = Some(crate::ids::SoundInstanceHandle::fixture(2));
     let (id, handle) = world.units_mut().insert(unit, true);
     UnitStep::new(&mut world, handle, false).install_command(EEUnitActionID::kActionIdle);
     assert!(world.units().get(id).unwrap().complex.command.is_none());

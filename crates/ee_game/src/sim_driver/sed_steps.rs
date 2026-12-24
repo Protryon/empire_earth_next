@@ -1,8 +1,8 @@
 //! TEST ONLY: the scripted scenario editor's steps (EE-SIM.exe --editor-script; was EESimEditor.cpp's
-//! `EESimEditorStep`): one script line's command built and run as a step on the UI thread (the host's
-//! `ee_simcpp_sed_run`: an action of its own in the UI thread's action queue, so under the
-//! world's write lock, as every editor action runs, then a marker; the clock pinned by step). The language is
-//! [`super::editor`]'s; the C++ objects are reached through [`super::sed_host`].
+//! `EESimEditorStep`): one script line's command built and run as a step on the UI thread
+//! (sed_run.rs: an action of its own in the UI thread's action queue, so under the world's write lock, as every
+//! editor action runs, then a marker; the clock pinned by step). The language is [`super::editor`]'s; the objects are
+//! reached through [`super::sed_host`].
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 #[cfg(not(test))]
@@ -748,7 +748,7 @@ fn with_command(
                 start: (f(3), f(4)),
                 end: (f(5), f(6)),
                 player: player_slot(l(1)),
-                technology: l(2),
+                technology: ee_sim::ids::TechnologyId::new(l(2)),
             });
             #[cfg(test)]
             let _ = a;
@@ -758,7 +758,13 @@ fn with_command(
             let a = sea_new(SewKind::PlaceGate { gates: Vec::new() }, sim_world);
             #[cfg(not(test))]
             a.place_gate(
-                SewGate { x: l(3), y: l(4), player: player_slot(l(1)), technology: l(2), direction: l(5) },
+                SewGate {
+                    x: l(3),
+                    y: l(4),
+                    player: player_slot(l(1)),
+                    technology: ee_sim::ids::TechnologyId::new(l(2)),
+                    direction: l(5),
+                },
                 placement(),
                 sim_world,
             );

@@ -1,0 +1,52 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4897,6 +4897,49 @@
+                 local u = ai.unit(id)
+                 local squad = roster[id]
+                 if u and u.x then
++                    if squad and not squad.sea and (squad.task == "attack" or squad.task == "raid"
++                        or squad.task == "push") then
++                        local escort, young, nearby, sx, sy, n = 0, 0, 0, 0, 0, 0
++                        for _, who in ipairs(squad.units) do
++                            local v = ai.unit(who)
++                            if v and v.player == ai.me() and v.inside == nil then
++                                sx, sy, n = sx + v.x, sy + v.y, n + 1
++                                if not TAC.SIEGE[v.type] and (v.attack or 0) > 0 then
++                                    local d = (v.x-u.x)^2+(v.y-u.y)^2
++                                    if d <= 36 then escort = escort + 1 end
++                                    if d <= 144 then nearby = nearby + 1 end
++                                    if d <= 9 then young = young + 1 end
++                                end
++                            end
++                        end
++                        if n > 0 then
++                            local cx, cy = sx//n, sy//n
++                            local walls, road, towers, far, armed, threat, nearest = 0, 0, 0, 0, 0, 0, 1000
++                            for _, foe in ipairs(ai.seen{enemy=true,near={cx,cy,12}}) do
++                                local v = ai.unit(foe)
++                                if v and v.category == "building" then
++                                    if v.armed then
++                                        towers = towers + 1
++                                        if (v.range or 0)+50 >= u.range then far = far + 1 end
++                                    elseif v.type:find("^b_wall_") or v.type:find("^b_gate_") then
++                                        walls = walls + 1
++                                        local dx, dy, tx, ty = v.x-u.x, v.y-u.y, squad.x-u.x, squad.y-u.y
++                                        local dot, cross, len = dx*tx+dy*ty, dx*ty-dy*tx, tx*tx+ty*ty
++                                        if dot > 0 and dot <= len and cross*cross <= 9*len then road = road + 1 end
++                                    end
++                                elseif v and v.armed then
++                                    armed = armed + 1
++                                    threat = threat + v.hp*(v.attack or 0)
++                                    nearest = math.min(nearest,(v.x-u.x)^2+(v.y-u.y)^2)
++                                end
++                            end
++                            print(string.format("classic_lua fort.line id=%d group=%d task=%s gun=%d,%d goal=%d,%d"
++                                .. " center=%d,%d members=%d guards=%d/%d/%d walls=%d road=%d towers=%d far=%d"
++                                .. " armed=%d threat=%d nearest=%d own=%d manual=%d", u.id, squad.id, squad.task,
++                                u.x, u.y, squad.x, squad.y, cx, cy, n, young, escort, nearby, walls, road, towers,
++                                far, armed, threat, nearest, squad.strength or 0, squad.manual and 1 or 0))
++                        end
++                    end
+                     local target = u.target and ai.unit(u.target)
+                     print(string.format("classic_lua fort.gun id=%d type=%s at=%d,%d range=%d action=%s target=%d kind=%s"
+                         .. " group=%d size=%d task=%s role=%s site=%d,%d",

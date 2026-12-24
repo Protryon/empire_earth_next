@@ -1,5 +1,5 @@
-//! The campaign scenario select and scenario intro forms' host over the C++ calls (`scenario_screens.rs`;
-//! `UI Events/EEScreens.cpp`), their state and the intro's control-event table.
+//! The campaign scenario select and scenario intro forms' host (for `scenario_screens.rs`), their state and the intro's
+//! control-event table.
 
 use std::cell::RefCell;
 

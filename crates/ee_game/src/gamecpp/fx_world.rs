@@ -7,7 +7,7 @@ use ee_render::gfx::effect_arena::LiveEffects;
 use ee_render::gfx::effect_reads::GraphicEffectId;
 use ee_render::gfx::effect_state::SaveVersion;
 use ee_render::gfx::manager_obj::{EeGfxEffectArgs, EeGfxEffectManager};
-use ee_sim::ids::{EffectManagerHandle, UnitHandle};
+use ee_sim::ids::{EffectManagerHandle, PlayerId, UnitHandle};
 use ee_sim::world::effect_store::EffectEntry;
 use ee_sim::world::game_hooks::SharedWorld;
 use std::sync::Arc;
@@ -177,7 +177,7 @@ fn weather_args(tiles: &[[i32; 2]], graphic: Option<GraphicEffectId>) -> EeGfxEf
 }
 
 /// EEEffect::SetLocalTo on the live effect with `handle`: shown only to `player`, not saved.
-pub(crate) fn set_local(owner: &WorldCell, handle: u32, player: i32, sim_world: &ee_sim::World) {
+pub(crate) fn set_local(owner: &WorldCell, handle: u32, player: PlayerId, sim_world: &ee_sim::World) {
     if let Some(manager) = current(owner, sim_world) {
         manager.set_local(handle, player);
     }

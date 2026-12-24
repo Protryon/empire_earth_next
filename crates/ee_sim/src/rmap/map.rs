@@ -1,6 +1,6 @@
-//! The generator's state: the scalar settings (`Settings`, the C ABI's record too), the grids as flat arrays and the
-//! record lists. `unsigned long` is `u32` and `long` is `i32` here on every target: the width the Windows build, the
-//! recorded gate and the original 32-bit generator have.
+//! The generator's state: the scalar settings (`Settings`), the grids as flat arrays and the record lists. `unsigned
+//! long` is `u32` and `long` is `i32` here on every target: the width the Windows build, the recorded gate and the
+//! original 32-bit generator have.
 
 use crate::rmap::math::Point;
 use ee_base::random::URandom;

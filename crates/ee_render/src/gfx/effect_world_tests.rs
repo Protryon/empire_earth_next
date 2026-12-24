@@ -70,13 +70,17 @@ fn admitted_effect_time_is_independent_of_later_creation_and_both_display_rates(
         world.rts_record.game_speed = speed;
         shown(timing, &world)
     };
+    let [two, three] = [2, 3].map(ee_sim::ids::PlayerId::new);
     let frame = show(admitted, 2, wind, 1.25);
     let created = show(now, 3, Ge3DPoint::default(), 1.);
     assert_eq!((created.speed, created.world_speed), (2., 1.));
     assert_eq!((frame.game_time, frame.game_time_bits, frame.game_clock), (-1, u32::MAX, 50.25));
     assert_eq!(
         (frame.tick_seconds, frame.viewer, frame.wind, frame.speed, frame.world_speed),
-        (0.125, 2, wind, 1.5, 1.25)
+        (0.125, two, wind, 1.5, 1.25)
     );
-    assert_eq!((created.game_time, created.game_clock, created.tick_seconds, created.viewer), (201, 201.5, 0.25, 3));
+    assert_eq!(
+        (created.game_time, created.game_clock, created.tick_seconds, created.viewer),
+        (201, 201.5, 0.25, three)
+    );
 }

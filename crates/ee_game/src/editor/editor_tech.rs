@@ -129,13 +129,12 @@ pub(crate) fn set_ai_flag(player: PlayerId, flag: usize, on: bool, sim_world: &m
     });
 }
 
-pub(crate) fn owner_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> i32 {
+pub(crate) fn owner_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<PlayerId> {
     crate::hud::hud_views::unit_owner(
         crate::gamecpp::records::UnitKey::of(unit),
-        |_, _, player| Some(player.id() as i32),
+        |_, _, player| player.player_id(),
         sim_world,
     )
-    .unwrap_or(0)
 }
 
 pub(crate) fn start_epoch(player: PlayerHandle, sim_world: &ee_sim::World) -> i32 {

@@ -1,9 +1,7 @@
 //! The game map's own bodies in Rust (game core lane, round 9; was EEMap.cpp): the destructor's frees and terrain
 //! unloads, the tile array and its visibility words, the region tables, the screen line and the tile under a screen
 //! point, the ground's pitch and roll, the terrain sets' registration, the tile terrain, the saved tiles, the
-//! out-of-sync dump, the save's and the map host's compound operations, the sight capture's tile index. Each C++
-//! call or member is a case of EEEffectHost.cpp's `EECore9OpB`; the C++
-//! methods forward here (`ee_gamecpp_map_*`).
+//! out-of-sync dump, the save's and the map host's compound operations, the sight capture's tile index.
 //!
 //! Simulation code (RUST_PLAN 2.1): the pitch and roll are the C++'s float operations in its order (the inline
 //! `GETransformation::Apply`, `UMArcCos`).
@@ -351,7 +349,7 @@ pub fn prepare_save(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
                 for i in 1..world.of(sim_world).in_arena(sim_world).map().expect("save map").player_count() as usize {
                     let sweep = {
                         let arena = &*sim_world;
-                        let player = world.of(sim_world).player_handle(i).and_then(PlayerHandle::from_u64);
+                        let player = world.of(sim_world).player_key(i);
                         ee_sim::units::dm_body::ImageSweep::prepare(arena, player)
                     };
                     sweep.apply(&mut ee_sim::units::dm_body::game::Game::for_owner(owner), sim_world);

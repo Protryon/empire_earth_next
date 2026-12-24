@@ -1,0 +1,63 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -976,7 +976,9 @@
+                 local dot, cross = wx*dx + wy*dy, wx*dy - wy*dx
+                 if line and id == line.id then
+                     wall, wd = t, -1
+-                elseif dot > 0 and dot <= len and cross*cross <= 9*len then
++                elseif dot > 0 and dot <= len and cross*cross <= 9*len
++                        and (not g.opening or now >= (g.through_t or 0)
++                        or (t.x-g.opening.x)*dx + (t.y-g.opening.y)*dy > 4*math.sqrt(len)) then
+                     local rank = (t.type:find("^b_gate_") and 10000 or 0) + cross*cross*10//len + dd
+                     if not wd or rank < wd then wall, wd = t, rank end
+                 end
+@@ -989,11 +991,24 @@
+         if tile and tile.visible then
+             print(string.format("classic_lua fort.passage group=%d task=%s target=%d at=%d,%d", g.id, g.task, line.id, line.x, line.y))
+             g.opening = {x=line.x, y=line.y, at=now}
++            if not tower then
++                local x, y = (2*line.x+sx)//3, (2*line.y+sy)//3
++                if not near(sx, sy, x, y, 1) and ai.reach(sx, sy, x, y) then
++                    local advance = {}
++                    for _, u in ipairs(guns) do advance[#advance+1] = u.id end
++                    ai.move(advance, x, y, {forced=true})
++                end
++            end
+             g.through_t, g.line, line = now + 180000, nil, nil
+             g.way_t = 0
+         end
+     end
+-    if not tower and now < (g.through_t or 0) then
++    if line and not line.wall and not tower and not ai.unit(line.id) and now < (g.through_t or 0) then
++        g.through_t, g.line, line, g.way_t = now + 176000, nil, nil, 0
++    end
++    if not tower and now < (g.through_t or 0) and (not wall or not g.opening or
++            now - g.opening.at < 5000 or (wall.x-g.opening.x)*dx + (wall.y-g.opening.y)*dy <= 4*math.sqrt(len)) then
++        if now + 176000 < g.through_t then return true end
+         if now + 148000 >= g.through_t or near(cx, cy, g.x, g.y, M.ARRIVE) then return end
+         g.aims = {}
+         set_state(g, "moving")
+@@ -1076,6 +1091,11 @@
+     -- through the same opening if its objective lies beyond it.
+     if g.wait_gun and now - g.pause_time <= 300000 then
+         local other = mem.groups[g.wait_gun]
++        local prev = other and other.line
++        if prev and prev.firing and now - prev.firing <= 1800 and now - g.pause_time <= 2000
++                and not ai.unit(prev.id) then
++            return true
++        end
+         local hole = other and other.opening
+         if hole and hole.at >= g.pause_time and now-hole.at < 5000 then
+             local dx, dy = g.x - g.cx, g.y - g.cy
+@@ -1091,7 +1111,11 @@
+             end
+         end
+     end
++    if not any and g.pause_time and now-g.pause_time <= 2200 and now < (g.through_t or 0) then
++        g.through_t, g.way_t, g.pause_time = now + 176000, 0, now - 3000
++    end
+     if not any and now + 148000 < (g.through_t or 0) and not near(g.cx, g.cy, g.x, g.y, M.ARRIVE) then
++        if now + 176000 < g.through_t then return true end
+         set_state(g, "moving")
+         move(g, g.cx, g.cy, g.x, g.y, true)
+         return true

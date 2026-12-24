@@ -111,7 +111,7 @@ impl crate::menu::menus::MenuHost for RealAuditHost {
         _slots: &[crate::menu::single_player::StartSlot; 16],
         _h: &[u8],
         _c: &[u8],
-        _sim_world: &ee_sim::World,
+        _sim_world: &mut ee_sim::World,
     ) {
     }
     fn start_local_server(&mut self, _human: &[u8], _sim_world: &mut ee_sim::World) {}
@@ -206,7 +206,7 @@ impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
         _source: crate::lobby::lobby_form::LobbySource,
         _index: u32,
         _player: &crate::lobby::lobby_form::LobbyPlayer,
-        _sim_world: &ee_sim::World,
+        _sim_world: &mut ee_sim::World,
     ) {
     }
     fn options(

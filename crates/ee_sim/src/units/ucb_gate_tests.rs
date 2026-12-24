@@ -341,7 +341,7 @@ fn the_middle_wall_of_the_one_fitting_direction_is_highlighted() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { player_lists: [handles(&[50]), handles(&[40])].into(), ..Default::default() };
     h.sides[1] = Some(handles(&[50, 51, 52, 53]));
-    highlight_gate_walls(&mut h, PlayerHandle::from_raw(9), 0x30, sim_world);
+    highlight_gate_walls(&mut h, Some(PlayerHandle::fixture(9)), 0x30, sim_world);
     assert_eq!(h.colors, [(50, None), (51, Some(2))]);
     assert_eq!(h.fits[1], ([0, 0], 2, 0x30));
 }

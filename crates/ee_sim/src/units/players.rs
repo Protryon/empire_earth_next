@@ -136,7 +136,7 @@ mod tests {
         let mut p = Box::new(crate::world::Player::new());
         p.rts.player_id = 1;
         w.set_player(slot, p);
-        let live = w.player_handle(slot);
+        let live = w.player_key(slot).unwrap();
         let mut staged = Box::new(crate::world::Player::new());
         staged.rts.player_id = 1;
         let staged = w.register_unplaced_player(staged);
@@ -150,7 +150,7 @@ mod tests {
         assert_eq!(w.unit_players.enemy(staged, 3), Some(9));
         assert_eq!(w.unit_players.get(staged).unwrap().enemies, w.player_by_handle(staged).unwrap().saved.enemies);
         assert!(!w.player_by_handle(staged).unwrap().saved.send_chat_message[2]);
-        assert!(w.unit_players.get(PlayerHandle::from_u64(live).unwrap()).is_none());
+        assert!(w.unit_players.get(live).is_none());
     }
 
     #[test]

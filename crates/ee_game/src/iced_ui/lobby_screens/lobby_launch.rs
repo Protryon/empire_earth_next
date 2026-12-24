@@ -5,7 +5,7 @@
 //!
 //! 1. The sockets: an Internet launch's relay opens off the UI thread (`relay_host::open` blocks on the runtime)
 //!    and becomes the socket layer of the next network session (`Protocol::begin_session`, when the session's
-//!    server or client is made). A LAN or Direct Connect launch ([`Route::Direct`]) keeps `tokio_host`'s own LAN
+//!    server or client is made). A LAN or Direct Connect launch (`LaunchRoute::Direct`) keeps `tokio_host`'s own LAN
 //!    sockets: the host's server listens on the game port (33334 plus the harness offset), a client
 //!    connects to the host's address as it reached the host's pocket lobby, a moment after the launch (the host's
 //!    server is made on its own UI thread at the same time).
@@ -158,7 +158,7 @@ fn write_game_file(load_type: u32, name: &str, bytes: &[u8]) -> Result<(), Strin
 }
 
 /// Once a pump (the UI thread): the next step of the launch.
-pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) {
+pub(super) fn pump(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) {
     let next = match LAUNCH.with(|launch| launch.phase.take()) {
         Phase::Opening { making, opened } => match opened.try_recv() {
             Ok(Ok(relay)) => match ee_net::net::protocol::current() {

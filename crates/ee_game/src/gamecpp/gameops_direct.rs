@@ -6,7 +6,6 @@ pub(crate) use imp::*;
 #[cfg(test)]
 pub(crate) use stubs::*;
 
-/// cbindgen:ignore
 #[cfg(test)]
 mod stubs {
     use ee_sim::ids::{UnitClassHandle, UnitHandle, UnitHandleKey};

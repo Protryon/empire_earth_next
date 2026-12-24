@@ -1,10 +1,10 @@
-//! The path manager's path splicing (`src/Empire Earth/AI Thread/EEPathManager.cpp`), line by line: where a new
-//! path is cut at the unit's tile (`TrimPath` 0x4a75f4), how the unit's old waypoints are appended to it
-//! (`AppendWaypoints` 0x4a777f), where a detour joins it (`JoinPaths` 0x4a8bf4 and `FinishFailedPath`'s search for
-//! the detour's start, 0x4a7fd3), the searches' step budgets (`SetGraphRevs` 0x4a6010, `SetPathRevs` 0x4a6157)
-//! and the bounded searches' revolutions and bounds (`TryShortPath` 0x4a78c1, `FinishFailedPath`). The C++ keeps
-//! the control flow, the machines, the path history and every call on the unit (`DropPath`, `TakePath`), and calls
-//! these for the decisions and the point lists.
+//! The path manager's path splicing (`src/Empire Earth/AI Thread/EEPathManager.cpp`), line by line: where a new path is
+//! cut at the unit's tile (`TrimPath` 0x4a75f4), how the unit's old waypoints are appended to it (`AppendWaypoints`
+//! 0x4a777f), where a detour joins it (`JoinPaths` 0x4a8bf4 and `FinishFailedPath`'s search for the detour's start,
+//! 0x4a7fd3), the searches' step budgets (`SetGraphRevs` 0x4a6010, `SetPathRevs` 0x4a6157) and the bounded searches'
+//! revolutions and bounds (`TryShortPath` 0x4a78c1, `FinishFailedPath`). The control flow, the machines, the path
+//! history and every call on the unit (`DropPath`, `TakePath`) are the path manager's, which calls these for the
+//! decisions and the point lists.
 //!
 //! Part of the deterministic game (RUST_PLAN 2.1): the points are compared by their tiles through `UMFloor`
 //! (`lrintf`, then one down when that went up), `long` is `i32`, the loops walk as the C++'s.
