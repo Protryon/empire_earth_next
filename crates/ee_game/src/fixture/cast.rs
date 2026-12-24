@@ -11,7 +11,7 @@ use ee_sim::tech::calamity_class::{kind_number, target_kind, ClassKey, TargetKin
 use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
 use ee_sim::world::WorldView;
 
-use super::host::{self, Call, EeFixtureOp as Op};
+use super::{game, host};
 
 /// The local player's first living unit, the caster.
 fn caster(_owner: &crate::sim_world::WorldCell, world: &WorldView, sim_world: &ee_sim::World) -> Option<UnitHandle> {
@@ -84,9 +84,9 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
                 result = "no-caster";
                 break;
             };
-            let camera = Call::new(Op::Camera).run(owner, sim_world);
-            x = camera.f(0) as i32 as i64 + offset;
-            y = camera.f(1) as i32 as i64;
+            let [at_x, at_y, _] = game::camera(owner, sim_world).unwrap_or_default().focus;
+            x = at_x as i32 as i64 + offset;
+            y = at_y as i32 as i64;
             let player = world.of(sim_world).in_arena(sim_world).current_player().map_or(0, |p| p.id());
             let destination = match class.kind.map(target_kind) {
                 Some(TargetKind::Unit) => {

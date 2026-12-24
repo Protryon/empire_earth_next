@@ -543,7 +543,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                     splash.stop();
                 }
                 world.command(|sim_world| super::startup::initialize_runtime(world, &mut shutdown, sim_world));
-                world.command(|sim_world| crate::fixture::ffi::fixture_start(world, sim_world)); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
+                crate::fixture::ffi::fixture_start(world); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
                 if sim {
                     crate::sim_driver::ffi::sim_driver_start(world); // TEST ONLY: the simulation driver's thread
                 }

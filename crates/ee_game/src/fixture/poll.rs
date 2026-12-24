@@ -7,8 +7,7 @@ use std::time::Instant;
 use ee_base::plat_ui::event::{Event, KeyEvent, Modifiers};
 use ee_sim::world::Header;
 
-use super::host::{self, Call, EeFixtureOp as Op};
-use super::text;
+use super::{game, host, text};
 
 // the renderer's TEST ONLY frame hook and read-back
 use ee_render::renderer::settings::{FrameImage, PresentedFrame};
@@ -31,7 +30,7 @@ pub fn configure(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
     if dir.is_empty() {
         return;
     }
-    Call::new(Op::Install).i(&[0]).go(owner, sim_world);
+    game::install_reports();
     let var = |name: &str| std::env::var(name).ok();
     if let Some(factor) = var("EE_TEST_TIME_FACTOR") {
         let parsed = text::time_factor(&factor);
@@ -49,7 +48,7 @@ pub fn configure(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
             host::stderr(&format!("TEST UI EE_TEST_SEED={seed} is not a 32-bit number\n"));
             host::exit(3);
         }
-        Call::new(Op::SetSwitch).i(&[0, value as i64]).go(owner, sim_world);
+        sim_world.start_seed = Some(value as u32);
         host::stderr(&format!("TEST UI seed {}\n", value as u32));
     }
     if let Some(flag) = var("EE_TEST_NO_HUMAN_DEFEAT") {
@@ -72,7 +71,7 @@ pub fn configure(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
             host::stderr(&format!("TEST UI EE_TEST_PORT_OFFSET={offset} is not a port offset in 0..4095\n"));
             host::exit(3);
         }
-        Call::new(Op::SetSwitch).i(&[2, value]).go(owner, sim_world);
+        ee_base::plat_core::sim::SIM_PORT_OFFSET.set(value as i32);
         host::stderr(&format!(
             "TEST UI port offset {value} (game {}, LAN broadcast {}, lobby {})\n",
             33334 + value,
@@ -101,11 +100,11 @@ fn write_checksums(path: &str, every: u32, owner: &crate::sim_world::WorldCell) 
 }
 
 /// The fixture's start (EETestFixtureStart): the frame hook, the game's test hooks, the poll thread.
-pub fn start(worker: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+pub fn start(worker: &'static crate::sim_world::WorldCell) {
     let Some(dir) = std::env::var("EE_TEST_UI").ok().filter(|d| !d.is_empty()) else { return };
     let _ = DIRECTORY.set(dir.clone());
     worker.graphics().settings().set_capture_hook(Some(present_hook));
-    Call::new(Op::Install).i(&[1]).go(worker, sim_world);
+    game::install_hooks();
     host::stderr(&format!("TEST UI fixture on {dir}\n"));
     let poll_loop = move || {
         let mut last = 0u64;
@@ -194,17 +193,13 @@ fn hold_loop(worker: &crate::sim_world::WorldCell) {
             fixes = 0;
         }
         let at = *HOLD_AT.lock().unwrap_or_else(|e| e.into_inner());
-        let fixed = if until == 0 || now_ms() >= until {
-            -1
-        } else {
-            worker.command(|sim_world| Call::new(Op::MouseFix).f(&[at.0, at.1]).go(worker, sim_world))
-        };
-        if fixed < 0 {
+        let fixed = if until == 0 || now_ms() >= until { None } else { worker.command(|_| game::mouse_fix(at)) };
+        let Some(fixed) = fixed else {
             report(&mut reported, fixes, seq);
             host::sleep_ms(10);
             continue;
-        }
-        fixes += fixed as u64;
+        };
+        fixes += u64::from(fixed);
         host::sleep_ms(2);
     }
 }
@@ -215,16 +210,9 @@ pub fn hold_release() {
 }
 
 /// The pointer at (x, y) (clamped as the game clamps it), held for `ms` milliseconds when `ms` > 0.
-fn hold_pointer(
-    seq: u64,
-    x: f32,
-    y: f32,
-    ms: u64,
-    worker: &'static crate::sim_world::WorldCell,
-    sim_world: &mut ee_sim::World,
-) {
+fn hold_pointer(seq: u64, x: f32, y: f32, ms: u64, worker: &'static crate::sim_world::WorldCell) {
     hold_release();
-    let Some(at) = host::mouse_set(worker, x, y, sim_world) else { return };
+    let Some(at) = game::mouse_set(x, y) else { return };
     if ms == 0 {
         return;
     }
@@ -255,32 +243,29 @@ fn telemetry(
     let world = header.map(|h| h.of(sim_world));
     let players = world.map_or(0, |w| w.num_players());
     let (map, local) = (world.and_then(|w| w.map_handle()).is_some(), world.map_or(0, |w| w.current_player_index()));
-    let physics = Call::new(Op::Physics).run(fixture_owner, sim_world);
-    let (ms, ticks, over) = if physics.result != 0 { (physics.i(0), physics.i(1), physics.i(2)) } else { (-1, 0, 0) };
+    let physics = game::physics(fixture_owner, sim_world);
+    let (ms, ticks, over) = physics.as_ref().map_or((-1, 0, 0), |p| (p.ms, p.ticks, i32::from(p.over)));
     out.push_str(&format!(
         "game ms {ms} ticks {ticks} over {over} players {players} map {} local {}\n",
         i32::from(map),
         local
     ));
-    let comms = Call::new(Op::Comms).run(fixture_owner, sim_world);
-    if comms.result != 0 {
+    let comms = game::comms();
+    if let Some(comms) = &comms {
         out.push_str(&format!(
             "comm ct {} last {} paused {} multiplayer {}\n",
-            comms.i(0),
-            comms.i(1),
-            comms.i(2),
-            comms.i(3)
+            comms.processed,
+            comms.last,
+            i32::from(comms.paused),
+            i32::from(comms.multiplayer)
         ));
     }
     // the pace (the harness's PT milestones depend on it): the physics' average tick work (ms) and PTs a second, the
     // local server's physics tick and PTs a communications tick (-1 on a client)
-    if physics.result != 0 && comms.result != 0 {
+    if let Some((physics, comms)) = physics.zip(comms) {
         out.push_str(&format!(
             "pace tick_ms {} rate {} server_pt {} per_ct {}\n",
-            physics.i(3),
-            physics.i(4),
-            comms.i(4),
-            comms.i(5)
+            physics.average_ms, physics.per_second, comms.server_tick, comms.server_rate
         ));
     }
     for i in 0..players.min(17) as usize {
@@ -302,28 +287,27 @@ fn telemetry(
             s[6]
         ));
     }
-    let clock = Call::new(Op::Clock).run(fixture_owner, sim_world);
+    let clock = game::clock();
     out.push_str(&format!(
         "clock {}/{} ms {} frames {}\n",
-        clock.i(0),
-        clock.i(1),
-        clock.i(2),
+        clock.factor.0,
+        clock.factor.1,
+        clock.ms,
         FRAMES_WRITTEN.load(Ordering::SeqCst)
     ));
-    let camera = Call::new(Op::Camera).run(fixture_owner, sim_world);
-    if camera.result != 0 {
+    if let Some(camera) = game::camera(fixture_owner, sim_world) {
         out.push_str(&format!(
             "camera {:.3} {:.3} {:.3} target {:.3} {:.3} zoom {:.4} mode {} valid {} {} size {}\n",
-            camera.f(0),
-            camera.f(1),
-            camera.f(2),
-            camera.f(3),
-            camera.f(4),
-            camera.f(5),
-            camera.i(0),
-            camera.i(2),
-            camera.i(3),
-            camera.i(1)
+            camera.focus[0],
+            camera.focus[1],
+            camera.focus[2],
+            camera.end[0],
+            camera.end[1],
+            camera.zoom,
+            camera.mode,
+            i32::from(camera.on_mesh[0]),
+            i32::from(camera.on_mesh[1]),
+            camera.map_size
         ));
         #[cfg(not(test))]
         out.push_str(&mouse_line(sim_world));
@@ -391,9 +375,8 @@ fn poll(
         out.push_str(&format!(" {id}"));
     }
     out.push_str(&format!("\nmouseover {mouseover}\n"));
-    let window = Call::new(Op::Window).run(worker, sim_world);
-    if window.result != 0 {
-        out.push_str(&format!("window {} {}\n", window.i(0), window.i(1)));
+    if let Some((width, height)) = crate::gamecpp::published_window_size() {
+        out.push_str(&format!("window {width} {height}\n"));
     }
     // Publish only the visible screen's own model. HUD controls are exposed by widget probes.
     if let Some((combos, checks)) = crate::iced_ui::fixture_lobby_view(form_id) {
@@ -461,12 +444,9 @@ fn poll(
     out.push_str(&super::lobby::services());
     out.push_str(&telem);
     out.push_str(&selection);
-    let lobby = Call::new(Op::LobbySnapshot).run(worker, sim_world);
-    if lobby.result != 0 {
+    if let Some(lobby) = super::lobby::snapshot() {
         out.push_str("lobbyopen 1\n");
-        for t in &lobby.sink.texts {
-            out.push_str(&String::from_utf8_lossy(t));
-        }
+        out.push_str(&lobby);
     }
     let pump = top.is_some_and(|screen| execute(command, screen, last, worker, sim_world));
     (Some(out), pump)
@@ -555,7 +535,7 @@ fn execute(
     let five = cmd.fields >= 5;
     if op.starts_with("lobby") {
         // a lobby command, run on the lobby's message loop (the verdict comes from there)
-        let posted = Call::new(Op::LobbyPost).i(&[seq as i64]).s(&format!("{op} {a} {b}")).go(worker, sim_world) != 0;
+        let posted = super::lobby::post(&format!("{op} {a} {b}"), seq);
         verdict(if posted { "lobby-posted" } else { "rejected" }, op, a, b, 0, seq, form_id);
         return false;
     }
@@ -578,12 +558,12 @@ fn execute(
         crate::gamecpp::camera_io::set_zoom(c as f32 / 100.0, sim_world, worker); // the camera zoom (100 = the original's farthest)
         result = "zoomed";
     } else if op == "pointer" && five && on_form && mouse {
-        hold_pointer(seq, b as f32, c as f32, if cmd.fields >= 6 && d <= 60000 { d } else { 0 }, worker, sim_world);
+        hold_pointer(seq, b as f32, c as f32, if cmd.fields >= 6 && d <= 60000 { d } else { 0 }, worker);
         host::ui_update();
         result = "pointer-moved";
     } else if op == "lclick" && five && on_form && mouse {
         hold_release();
-        host::mouse_set(worker, b as f32, c as f32, sim_world);
+        game::mouse_set(b as f32, c as f32);
         host::ui_update();
         std::thread::spawn(|| {
             // without the World: the UI thread reads the button between the two
@@ -634,7 +614,7 @@ fn execute(
             result = "iced-typed";
         }
     } else if op == "chat" && on_form && host::state(worker, sim_world) & host::EE_FIXTURE_STATE_UI != 0 {
-        Call::new(Op::Chat).go(worker, sim_world);
+        game::add_chat_line();
         result = "chat-added";
     } else if op == "boxselect" && on_form && super::boxsel::supports(screen) {
         hold_release();

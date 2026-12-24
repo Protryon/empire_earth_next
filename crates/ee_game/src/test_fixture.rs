@@ -2,22 +2,11 @@
 //!
 //! Answers operations that read Rust-owned records or call Rust FFI directly.
 
-use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
-use ee_sim::unit_ids::EEUnitActionID;
+use ee_base::math::types::Ge2DPoint;
 
-use crate::fixture::host::{EeFixtureCall, EeFixtureOp};
 use crate::gamecpp as gc;
 use crate::sim_driver::sed_host::EeSimDriverSed;
-use ee_sim::ids::{GoalId, PlayerHandle, TileHandle, UnitHandle};
-
-/// `kModifierShift` (lle_enums.h).
-const K_MODIFIER_SHIFT: i64 = 1;
-
-mod sys {
-
-    pub(crate) use ee_sim::combat::goal_objects::ground_target_point_for;
-    pub(crate) use ee_sim::units::pm::missile_step0;
-}
+use ee_sim::ids::{PlayerHandle, TileHandle, UnitHandle};
 
 /// Seat a test's players, the first in slot 0, as the start of a game does.
 #[cfg(not(test))]
@@ -83,243 +72,6 @@ pub fn right_click(
     Some(order.expect("a right click gives an order to units"))
 }
 
-/// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s `EEFixtureHost`.
-/// Returns `None` for operations answered elsewhere.
-pub fn fixture_direct(
-    owner: &crate::sim_world::WorldCell,
-    c: &mut EeFixtureCall,
-    sim_world: &mut ee_sim::World,
-) -> Option<i64> {
-    use gc::records as rec;
-    use EeFixtureOp as Op;
-
-    let i = c.i;
-    let r = match c.op {
-        Op::CanGetTo => {
-            if c.h == 0 {
-                return Some(0);
-            }
-            {
-                let world: &mut ee_sim::World = sim_world;
-                i64::from(ee_sim::astar::cm_unit::can_get_to_unit(
-                    world,
-                    ee_sim::ids::UnitHandle::from_u64(c.h),
-                    i[0] as i32,
-                    i[1] as i32,
-                ))
-            }
-        }
-        Op::FxMouseX => {
-            c.f[0] = crate::rts::mouse::position().x;
-            0
-        }
-        Op::FxMouseY => {
-            c.f[0] = crate::rts::mouse::position().y;
-            0
-        }
-        Op::FxModifierState => (ee_base::input::system::keyboard_modifiers() & (1 | 2)) as i64,
-        Op::FxTileSeenByLocal => {
-            if c.h == 0 {
-                return Some(0);
-            }
-            i64::from(
-                gc::map::Sight::capture(gc::map::local(sim_world), sim_world)
-                    .seen(ee_sim::ids::TileHandle::from_u64(c.h), sim_world),
-            )
-        }
-        Op::CanDelete => {
-            if c.h == 0 {
-                return Some(0);
-            }
-            {
-                let world: &ee_sim::World = sim_world;
-                i64::from(ee_sim::units::cu_world::can_delete(world, ee_sim::ids::UnitHandle::from_u64(c.h)))
-            }
-        }
-        Op::Distance => {
-            if c.h == 0 {
-                c.f[0] = 0.0;
-                return Some(0);
-            }
-            c.f[0] = ee_sim::units::uc_rest::game::distance_3d(
-                owner,
-                ee_sim::ids::UnitHandle::from_u64(c.h),
-                [c.f[0], c.f[1], c.f[2]],
-                sim_world,
-            );
-            0
-        }
-        Op::PatrolAction => rec::read_unit_in(
-            rec::UnitKey::of(UnitHandle::from_u64(c.h)),
-            |world, unit| {
-                let class = world.class(unit.unit.unit_class?)?;
-                Some(i64::from(
-                    ee_sim::units::script::class_action(world, class, EEUnitActionID::kActionGetNextPatrolPoint)
-                        .is_some(),
-                ))
-            },
-            sim_world,
-        )
-        .unwrap_or(0),
-        Op::FxShiftModifier => K_MODIFIER_SHIFT,
-        Op::FxMapSize => {
-            if sim_world.rts_record.map.is_none() {
-                0
-            } else {
-                rec::world_map_rts(sim_world).size as i64
-            }
-        }
-        Op::FxActiveGroup => (|world: &ee_sim::World| {
-            let Some(player) = ee_sim::world::WorldView::from_world(world).and_then(|v| v.current_player()) else {
-                return 0;
-            };
-            ee_sim::units::player_lists::active_group(world, player.key()).map_or(0, |group| group.to_raw() as i64)
-        })(sim_world),
-        Op::FxGroupUnitCount => ee_sim::ids::GroupId::from_raw(c.h)
-            .map_or(0, |group| ee_sim::units::group_obj::members(sim_world, group).len() as i64),
-        Op::FxGroupUnit => ee_sim::ids::GroupId::from_raw(c.h)
-            .and_then(|group| ee_sim::units::group_obj::members(sim_world, group).get(i[0] as i32 as usize))
-            .map_or(0, |&unit| unit.raw_u64() as i64),
-        Op::FxNearestTown => {
-            if c.h == 0 {
-                0
-            } else {
-                ee_sim::ids::TownHandle::opt_u64(ee_sim::units::cu_world::find_nearest_town(
-                    &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                    ee_sim::ids::UnitHandle::from_u64(c.h),
-                    sim_world,
-                )) as i64
-            }
-        }
-        Op::FxGoalAttackTarget => {
-            if c.h == 0 {
-                return Some(0);
-            }
-            let attack = ee_sim::combat::goal_attack::attack_of_for(owner, GoalId::from_raw(c.h), sim_world);
-            ee_sim::ids::UnitHandle::opt_raw(attack.target) as i64
-        }
-        Op::Chat => {
-            gc::wstr::add_chat_text(b"TEST chat line: the chat display (EEUICChatLine)");
-            1
-        }
-        #[cfg(not(test))]
-        Op::PlayerUnit => {
-            let world: &ee_sim::World = sim_world;
-            PlayerHandle::from_u64(c.h)
-                .and_then(|player| ee_sim::units::player_units::player_unit_in(world, player, i[0] as u32))
-                .and_then(|record| record.key())
-                .map_or(0, |unit| unit.raw() as i64)
-        }
-        #[cfg(test)]
-        Op::PlayerUnit => 0,
-        Op::LastQueued => {
-            if c.h == 0 {
-                return Some(0);
-            }
-            rec::try_with_unit_in(
-                UnitHandle::from_u64(c.h),
-                |u| u.owned_goal_queue(0).and_then(|q| *q.goals.last()?).map_or(0, GoalId::to_raw) as i64,
-                sim_world,
-            )
-            .unwrap_or(0)
-        }
-        Op::Window => {
-            let Some((width, height)) = gc::published_window_size() else { return Some(0) };
-            c.i[0] = i64::from(width);
-            c.i[1] = i64::from(height);
-            1
-        }
-        Op::FxViewSide => {
-            let r = owner.camera.viewport().view_rectangle;
-            c.f[0] = match i[0] {
-                0 => r.left,
-                1 => r.top,
-                2 => r.right,
-                _ => r.bottom,
-            };
-            0
-        }
-        #[cfg(not(test))]
-        Op::FxCenterCameraAt => {
-            let kind = crate::commands::game_actions::ActionKind::CenterCamera;
-            let mut camera = gc::game_actions_cpp_host::GameAction::new(kind);
-            crate::commands::game_actions_ffi::set_location(&mut camera, i[0] as i32, i[1] as i32, sim_world);
-            0
-        }
-        #[cfg(test)]
-        Op::FxCenterCameraAt => 0,
-        Op::FxPickUnit => gc::picker::pick_default_at(owner, [c.f[0], c.f[1]], i[0] as i32, false, sim_world)
-            .map_or(0, |unit| unit.raw() as i64),
-        Op::FxPointUnitOrTile => {
-            let screen = Ge2DPoint { x: c.f[0], y: c.f[1] };
-            let pick = gc::utilities::point_unit_or_tile(&owner.camera, screen, true, sim_world);
-            c.h2 = TileHandle::opt_u64(pick.tile.and_then(|tile| tile.key()));
-            c.f[2] = pick.position.x;
-            c.f[3] = pick.position.y;
-            c.f[4] = pick.position.z;
-            i64::from(pick.hit)
-        }
-        Op::FxGoalKind => {
-            GoalId::from_raw(c.h).and_then(|goal| gc::goal_kind(goal, sim_world)).map_or(0, |kind| kind as i64)
-        }
-        Op::FxGoalGatherResource | Op::FxGoalPatrolTarget | Op::FxGoalPatrolGroup if c.h == 0 => 0,
-        Op::FxGoalGatherResource => {
-            UnitHandle::opt_u64(ee_sim::units::gather::gather_units_in(sim_world, GoalId::from_raw(c.h)).0) as i64
-        }
-        Op::FxGoalPatrolTarget => {
-            UnitHandle::opt_u64(ee_sim::units::patrol::route_in(sim_world, GoalId::from_raw(c.h)).1) as i64
-        }
-        Op::FxGoalPatrolGroup => {
-            ee_sim::units::patrol::route_in(sim_world, GoalId::from_raw(c.h)).0.map_or(0, |group| group.to_raw() as i64)
-        }
-        Op::FxGoalLocationAt => {
-            if c.h == 0 {
-                c.f[0] = 0.0;
-                return Some(0);
-            }
-            let pt: Ge3DPoint = ee_sim::units::goal_calls::location_goal_point_in(sim_world, GoalId::from_raw(c.h));
-            c.f[0] = if i[0] == 0 { pt.x } else { pt.y };
-            0
-        }
-        Op::FxGoalGroundAt => {
-            if c.h == 0 {
-                c.f[0] = 0.0;
-                return Some(0);
-            }
-            let pt: Ge3DPoint = sys::ground_target_point_for(owner, GoalId::from_raw(c.h), sim_world);
-            c.f[0] = if i[0] == 0 { pt.x } else { pt.y };
-            0
-        }
-        Op::FxBuildQueueSize => {
-            if c.h == 0 {
-                0
-            } else {
-                crate::gamecpp::records::with_unit(
-                    UnitHandle::from_u64(c.h),
-                    |rec| rec.complex.citizen_build_queue.len(),
-                    sim_world,
-                ) as i64
-            }
-        }
-        Op::FxBuildQueueAt => {
-            if c.h == 0 || i[0] < 0 {
-                return Some(0);
-            }
-            let index = i[0] as usize;
-            rec::with_unit(
-                UnitHandle::from_u64(c.h),
-                |u| u.complex.citizen_build_queue.get(index).copied().flatten(),
-                sim_world,
-            )
-            .map_or(0, |id| UnitHandle::opt_raw(sim_world.units().key_of(id)) as i64)
-        }
-
-        Op::FxLobbyOpen => i64::from(crate::lobby::shell::is_open()),
-        _ => return None,
-    };
-    Some(r)
-}
-
 pub(super) fn ally(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     player: PlayerHandle,
@@ -346,7 +98,7 @@ pub(super) fn class_step(
 ) {
     let kind = gc::records::with_class(class, |rec| rec.links.physics_model, sim_world);
     if let Some((kind, unit)) = kind.zip(sim_world.units().id_of_handle(unit)) {
-        sys::missile_step0(owner, kind, unit, sim_world);
+        ee_sim::units::pm::missile_step0(owner, kind, unit, sim_world);
     }
 }
 
@@ -459,15 +211,7 @@ mod tests {
 
     #[test]
     fn constants_match_cpp_headers() {
-        assert_eq!(EEUnitActionID::kActionGetNextPatrolPoint as u32, 8020);
-        assert_eq!(K_MODIFIER_SHIFT, 1);
-    }
-
-    #[test]
-    fn shift_modifier_direct() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut call = EeFixtureCall { op: EeFixtureOp::FxShiftModifier, h: 0, h2: 0, i: [0; 6], f: [0.0; 6] };
-        assert_eq!(fixture_direct(crate::sim_world::cell(), &mut call, sim_world), Some(1));
+        assert_eq!(ee_sim::unit_ids::EEUnitActionID::kActionGetNextPatrolPoint as u32, 8020);
     }
 
     #[test]
@@ -491,31 +235,6 @@ mod tests {
     #[test]
     fn null_handles_return_defaults_without_panicking() {
         let sim_world = &mut ee_sim::World::new();
-        let mk = |op| EeFixtureCall { op, h: 0, h2: 0, i: [0; 6], f: [0.0; 6] };
-        for op in [
-            EeFixtureOp::CanGetTo,
-            EeFixtureOp::FxMouseX,
-            EeFixtureOp::FxMouseY,
-            EeFixtureOp::FxTileSeenByLocal,
-            EeFixtureOp::CanDelete,
-            EeFixtureOp::Distance,
-            EeFixtureOp::PatrolAction,
-            EeFixtureOp::FxMapSize,
-            EeFixtureOp::FxActiveGroup,
-            EeFixtureOp::FxGroupUnitCount,
-            EeFixtureOp::FxGroupUnit,
-            EeFixtureOp::FxNearestTown,
-            EeFixtureOp::FxGoalAttackTarget,
-            EeFixtureOp::LastQueued,
-            EeFixtureOp::Window,
-            EeFixtureOp::FxGoalKind,
-            EeFixtureOp::FxBuildQueueSize,
-            EeFixtureOp::FxBuildQueueAt,
-        ] {
-            let mut c = mk(op);
-            assert_eq!(fixture_direct(crate::sim_world::cell(), &mut c, sim_world), Some(0), "fixture_direct({op:?})");
-        }
-
         let zeros = [0i64; 6];
         let fzeros = [0.0f32; 4];
         for op in [EeSimDriverSed::OptionsPlayerColor, EeSimDriverSed::PlayerResourceCap, EeSimDriverSed::PlayerEnemy] {

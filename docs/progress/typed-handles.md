@@ -776,11 +776,15 @@ Its first runs failed on what the test expected, not on the game:
 
 ## What remains
 
-- No lookup and no view takes or gives a handle as a number any more. `python -I tools/port/handle_numbers.py -v` lists where the game still makes one from a number, and counts the tests apart. On 2026-12-24 it finds 62 places in the game: the live tests' driver (`fixture/` and `test_fixture.rs`, 35), the scripted editor's driver (9), tables, sound code and textures that number their own rows (12), the fuzz targets (3), the Lua interpreter's seat, a herd in a save, and an animal's model, which `ee_data` holds as a `usize`. The tests have 604.
+- No lookup and no view takes or gives a handle as a number any more. `python -I tools/port/handle_numbers.py -v` lists where the game still makes one from a number, and counts the tests apart. On 2026-12-24 it finds 32 places in the game: the scripted editor's driver (14, in `sim_driver/` and `test_fixture.rs`), tables, sound code and textures that number their own rows (12), the fuzz targets (3), the Lua interpreter's seat, a herd in a save, and an animal's model, which `ee_data` holds as a `usize`. The tests have 603.
 - In the tests, `UnitHandle::from_u64` of a variable or of a mock's constant.
 - `mEffectManager`, a slot of the game crate.
 - The media tables of `ee_data`, which hold a graphic object as a `usize`.
 - Player numbers at the edges: Gaia in `ai/units_bind.rs`, the loaded selections, and the accessors of `world/view.rs` that the game crate reads.
+
+### The live tests' driver
+
+The fixture asked the game through one call with a numbered operation, two handles as `u64`, and six integers and floats whose meaning each operation chose. Its 57 operations are now the functions of `fixture/game.rs`, each with its own arguments and result: a goal is a `Goal`, no camera is `None`. The files and lines that the harness reads stay the same. This took 30 places out of the count.
 
 ## Numbers that stay
 
