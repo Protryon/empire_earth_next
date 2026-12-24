@@ -47,8 +47,6 @@ pub(crate) fn load_database(
     ({
         let w = &mut *sim_world;
         w.tech_mut().finish_database(tree, count as i32);
-        w.tech_mut().set_eras(crate::gamecpp::db_text::eras());
-        w.tech_mut().set_rows(crate::gamecpp::db_text::saved_rows())
     });
     if crate::mods::table("epochs").is_some() {
         let titles = sim_world.tech().epoch_titles();

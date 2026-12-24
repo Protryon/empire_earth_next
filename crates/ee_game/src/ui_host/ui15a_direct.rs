@@ -1341,8 +1341,9 @@ pub(crate) fn um_load_database(manager: crate::ui_runtime::ui_objects::ManagerKe
     use crate::gamecpp::db_text;
     use crate::ui_runtime::ui_manager_calls::{database, EE_SCREENS_UMC_FORM_MAIN_GAME};
     use ee_base::fs::GameFile;
+    let mut text = db_text::DbText::new();
     database::load(
-        db_text::find_in_data_path,
+        |name, sim_world| text.find_in_data_path(name, sim_world),
         |table, file, sim_world| match table {
             database::Table::Hud => {
                 match database::hud_layout(GameFile::of_memory(file), EE_SCREENS_UMC_FORM_MAIN_GAME) {

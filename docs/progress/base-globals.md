@@ -99,7 +99,7 @@ The lines and numbers of the lock's calls were taken out of the recordings from 
 
 ## The values each thread has of its own
 
-`thread_local!` stands in 45 places (24 December). Thirteen are of tests alone: the three in `ee_sim`, the one in
+`thread_local!` stands in 44 places (24 December). Thirteen are of tests alone: the three in `ee_sim`, the one in
 `fs/spec.rs`, both in `ee_net`, `golden_objects.rs`, `golden.rs`, `hotkeyobj_tests.rs`, `effect_reads_tests.rs`,
 `raster.rs`, `picker.rs` and `hud_views.rs`. So the simulation has none. The others:
 
@@ -112,7 +112,6 @@ The lines and numbers of the lock's calls were taken out of the recordings from 
 | `NESTED_WRITES` | `gamecpp/mod.rs` | `world_write_lock` | goes with the paired lock and unlock calls, which only the UI thread has left (`UiLock`, `ui_calls.rs`) |
 | `PENDING_INPUTS` | `gamecpp/net.rs` | `before_local_delivery` | stays: the inputs that this thread sends once its edit of the World is over |
 | `SIMULATING` | `mods/running.rs` | the mods' handlers: does the simulation ask, or the interface | goes when the question carries it as an argument |
-| `TEXT_DIRECTORY`, `CONTENT` | `gamecpp/db_text.rs` | the compiler of the tables at startup | go: the content belongs to the load of the database, and the folder to its reader |
 | `TECHS` | `editor/editor_seplx.rs` | the editor's players form | goes: a copy of what the World knows. It waits for the split of `editor_players.rs` |
 | `KEPT`, `CLOCK` | `sim_driver/sed_steps.rs`, `sed_run.rs` | the editor's scripted steps | stay: a test driver's, between two steps on the UI thread |
 | the random numbers of the menus | `native_runtime.rs`, once for each platform | the UI thread | stay: the game's results never depend on them |
@@ -123,6 +122,9 @@ The lines and numbers of the lock's calls were taken out of the recordings from 
 
 Gone: the depth of the nested map edits (`map_capture.rs`), which is with the capture's other open scopes in the World
 (`World::map_edit_scope`).
+
+The compiler of the db tables (`TEXT_DIRECTORY`, `CONTENT` in `db_text.rs`) is a value of the start, `DbText`, which ends
+with it. Before, the texts of all tables stayed in memory for the whole run.
 
 Two callers of `world_write_lock` are gone as well: a player's slot information (`Lock::WriteWorld`) and the editor's text
 files. Both had `&mut World` in hand. The World is lent only to a thread that holds the gate, so the lock could only count a
