@@ -17,7 +17,7 @@ use ee_sim::ids::PlayerHandle;
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::unit::ModelVolumes;
 
-use crate::view::pick::{self, EeGfxPickHit, EeGfxPickQuestion, EeGfxPickUnit};
+use crate::view::pick::{self, EeGfxPickHit, EeGfxPickQuestion, EeGfxPickUnit, PickPriority};
 
 /// `EEUnitPickerEntry`: its `GEPhysicalModel` (`location`, `model`, `scale`, `frame`) and the
 /// unit's id.
@@ -199,7 +199,7 @@ pub struct EeGfxPickView {
     pub window_width: u32,
 }
 
-fn priority<H: PickHost>(h: &mut H, unit: H::Candidate, facts: &EeGfxPickUnit, prefer: bool) -> i32 {
+fn priority<H: PickHost>(h: &mut H, unit: H::Candidate, facts: &EeGfxPickUnit, prefer: bool) -> PickPriority {
     pick::priority(facts, prefer, |q| h.ask(unit, q))
 }
 
@@ -232,18 +232,11 @@ pub fn find_unit<H: PickHost, M: PickModels>(
         };
         let saved = entries[i].scale;
         let kind = priority(h, unit, &facts.facts, false);
-        entries[i].scale = pick::pick_scale(kind == pick::PRIORITY_TREE, saved);
+        entries[i].scale = pick::pick_scale(kind == PickPriority::Tree, saved);
         let hit = if facts.on_map { a.intersects(&entries[i], &line, 1) } else { None };
         if let Some(distance) = hit {
             let priority = priority(h, unit, &facts.facts, prefer_resources);
-            hits.push(EeGfxPickHit {
-                distance,
-                priority: priority as u32,
-                kind,
-                index: i as u32,
-                exact: false,
-                large: false,
-            });
+            hits.push(EeGfxPickHit { distance, priority, kind, index: i as u32, exact: false, large: false });
             units.push(unit);
         }
         entries[i].scale = saved;
@@ -251,7 +244,7 @@ pub fn find_unit<H: PickHost, M: PickModels>(
     for i in (0..hits.len()).rev() {
         let e = hits[i].index as usize;
         let saved = entries[e].scale;
-        let tree = hits[i].kind == pick::PRIORITY_TREE;
+        let tree = hits[i].kind == PickPriority::Tree;
         if tree {
             entries[e].scale = pick::pick_scale(true, saved);
         }
