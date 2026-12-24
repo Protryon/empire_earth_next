@@ -61,8 +61,8 @@ unit test and no headless game fills a render unit, so all of them passed. It ne
 - Before two locks become one, look for a call from inside the first to the second: through a host or callback trait too.
 - A lock that lends its data to a closure belongs in a `Record` (`gamecpp/record.rs`): a thread that comes back to it
   panics with the record's name instead of waiting.
-- Better still, lock once and hand the value down. The frame's lists do so now (`WorldCell::frame_lists`): the compiler
-  refuses the second access.
+- Better still, lock once and hand the value down. The frame's lists did so first, and need no lock since
+  (`FillState::lists`): the compiler refuses the second access.
 - A slice that touches drawing needs a windowed game (`posix_game.py --exercise random-game`) before it is sent.
 
 ### A wait that did not wait
@@ -117,7 +117,7 @@ deadlock, only cost time.
 | `MANAGERS` | `gamecpp/fx_world.rs` | the World, by a number; G | a field of the session: there is one effect manager a game |
 | (gone) `MANAGER` | `gamecpp/ambient_io.rs` | G plays; UI switches it on and off | done: a field of `GraphicsWorker`, switched by the message `AMBIENT_SOUNDS`; the sounds' records are in `DATABASE` |
 | (gone) `MANAGER` | `gamecpp/music_io.rs` | UI; G and M | done: the signals are `WorldCell::music`, set once; the thread is a value of the shutdown that ends it |
-| `GAME_VIEWPORT` | `gamecpp/rast.rs` | G writes each frame; UI and P read | copy. The camera has the same value (`GameCamera::projection`), so it can go when its readers in `ui_host` and `editor` (about 20) are given the camera |
+| `GAME_VIEWPORT` | `gamecpp/rast.rs` | G writes each frame; UI and P read | copy. The camera has the same value (`GameCamera::projection`), so it can go when its readers (about 36) are given the camera |
 | `DATABASE` | `gamecpp/database.rs` | UI and Lo; all read | copy. Stays: the published tables |
 | (gone) `LAYERED`, `WANTED`, `READ` | `gamecpp/texture_layers.rs`, `mods/textures.rs` | G; the threads that read and make the mods' textures | done: fields of the graphics worker (`FillState`); see "The mods' textures" |
 | `WAITING` | `mods/editor.rs` | UI; a mod's handler on any thread | stays: held for one line, with nothing under it |
@@ -128,6 +128,32 @@ deadlock, only cost time.
 | `NONE` | `mods.rs` | any | no lock in use: the empty set of mods |
 | `SINK` | `ui_host/sgvw.rs` | any | stays: a trace, off unless asked for |
 | `SHARED`, `ORDER`, `HOLD_AT`, `STATE` | `fixture/` | UI and F | tests only; one mailbox between F and UI for the four |
+
+Read again on `92dde033af` for one question: can two threads each wait for a lock the other has? Found by reading, not by a
+run. I found no such pair among the statics above. Each one that stays says so in the code, with its reason.
+
+The three locks of a session (`session_objs.rs` `SessionLock`), every caller followed:
+
+- `Search`: taken by a connection request and by a ping's answer, both inside an edit of the World. It guards nothing more.
+- `Fast`: the tick and a selection take it inside the World. Any other order takes it without the World, but only to read
+  the selection's number, one byte that is written in one step and only inside the World. Without the lock the order gets
+  the old or the new number, as now, and the UI thread no longer waits for the order that is running.
+- `Attempt`: keeps two threads from removing the same player twice. In the open lobby the server's threads boot inside the
+  World as soon as `base-globals-lobby` is in. While a game loads they still do not, so there the lock is needed until the
+  removal starts by taking the player's seat: whoever gets the seat does the rest.
+
+So all three can go, after `base-globals-lobby`. An order in the open lobby runs unframed and does not take `Fast`; if it did,
+it and a boot would take `Fast` and the lobby's lock in opposite orders today.
+
+Two places are worth knowing:
+
+- The message box is held while a UI sound loads and plays, so the graphics thread can wait for a file. The sound work
+  moves outside it (branch `rust-game1-uisound`).
+- The server sends a tick under its tick lock and can wait for the World in it. The host's own connection request wants
+  both too. The order is tick lock, then World, in the engine (`process_pending_player_inputs2`) and in the game
+  (`filter_player_input`). It holds only because the UI delivers its messages after its edit has given the World back:
+  `before_local_delivery` around the UI thread's two dispatches and around the window pump. A new place on the UI thread that
+  asks for a connection inside a plain `WorldCell::command` would break it.
 
 ### Atomics (44)
 
@@ -397,7 +423,7 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | (gone) `TABLE`, `MUSIC` | `preload_media.rs` | - | done: the sounds and the songs are published with the database, and a reader holds no lock. The shuffles belong to the music thread, their only user |
 | (gone) `OUTPUT_NAMES`, `INFO` | `editor/es_direct.rs` | - | done: the names of the sound devices are a value; nothing read the online lobby's counters |
 | (gone) `TABLES`, `MEDIA_STEP` | `gamecpp/db_media.rs` | - | - | done: the terrain tables are published with the database, and a reader holds no lock; buttons count no uses any more |
-| (gone) `FRAME` | `gamecpp/ro_lists.rs` | - | done: `WorldCell::frame_lists`, taken once for a fill or a drawing pass, after the World and never before it |
+| (gone) `FRAME` | `gamecpp/ro_lists.rs` | - | done: the graphics thread's own (`FillState::lists`). Each frame empties and fills them before it draws, so the end of a scene has nothing to do there |
 | `SNAPSHOT`, `RU_UNIT_PANEL_ACTIVE` | `gamecpp/ro_views.rs`, `ro_units.rs` | G | done: a field of the graphics thread's `GraphicsWorker`, handed to each pass. The frame's camera is part of the renderer's `SceneState`, so the raster table asks no callback for it |
 | (gone) `LINKS` | `gamecpp/weather.rs` | - | done: a storm in the World owns its visual |
 | `MANAGERS`, `GAME_VIEWPORT`, `CURRENT`, `DISPLAY` | `gamecpp` render objects, `rast.rs` | G, few by UI | owned by the render objects; the viewport published |

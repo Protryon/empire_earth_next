@@ -88,7 +88,7 @@ fn ru_units_effects(g: &mut System) {
 /// graphics system the caller holds (`g`).
 pub fn ee_gamecpp_ru_draw(
     g: &mut System,
-    owner: &crate::sim_world::WorldCell,
+    lists: &mut super::ro_lists::FrameLists,
     frame: &Snapshot,
     session: &ee_sim::world::game_hooks::SharedWorld,
     labels: bool,
@@ -127,7 +127,6 @@ pub fn ee_gamecpp_ru_draw(
         draw_effects: &ru_units_effects,
         models: super::ro_models::held::scene_models,
     };
-    let mut lists = owner.frame_lists.lock();
     super::gfxops_direct::draw_unit_lists(raster(), g, &lists.view(Some(session.graphics.active())), scene, labels);
 }
 
@@ -135,12 +134,12 @@ pub fn ee_gamecpp_ru_draw(
 /// caller holds (`g`).
 pub fn ee_gamecpp_ru_frame_done(
     g: &mut System,
-    owner: &crate::sim_world::WorldCell,
+    lists: &mut super::ro_lists::FrameLists,
     frame: &Snapshot,
     session: &ee_sim::world::game_hooks::SharedWorld,
 ) {
     if !frame.in_cinematic {
-        ee_gamecpp_ru_draw(g, owner, frame, session, true);
+        ee_gamecpp_ru_draw(g, lists, frame, session, true);
     }
     super::effect_queues_draw_in(g, super::EffectQueue::Labels);
     // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).

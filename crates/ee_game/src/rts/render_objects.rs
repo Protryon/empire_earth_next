@@ -67,7 +67,7 @@ pub(crate) fn pass(
         #[cfg(not(test))]
         {
             ro_views::te_place_sky(g);
-            ro_views::te_place_terrain(g, owner);
+            ro_views::te_place_terrain(g, &fill.lists);
             super::frame::run_pass(g, ee_render::renderer::Pass::Sky);
         }
     }
@@ -86,13 +86,13 @@ pub(crate) fn pass(
         }
         (GroundShadows, RenderScene) => {
             let quad = ee_render::gfx::shadows::shadow_model(g);
-            ro_views::ground_shadows_render_scene(g, owner, frame, session.graphics.active(), quad);
+            ro_views::ground_shadows_render_scene(g, &mut fill.lists, frame, session.graphics.active(), quad);
         }
         (Units, FrameStarting) => {
             owner.command(|sim_world| render_object::fill_render_lists(g, fill, owner, session, sim_world))
         }
-        (Units, RenderScene) => ro_units::ee_gamecpp_ru_draw(g, owner, frame, session, false),
-        (Units, FrameDone) => ro_units::ee_gamecpp_ru_frame_done(g, owner, frame, session),
+        (Units, RenderScene) => ro_units::ee_gamecpp_ru_draw(g, &mut fill.lists, frame, session, false),
+        (Units, FrameDone) => ro_units::ee_gamecpp_ru_frame_done(g, &mut fill.lists, frame, session),
         (Water, FrameStarting) => {
             // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`), on the scene's
             // water clock. Keep the scene borrow separate from the terrain update.

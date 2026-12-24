@@ -439,7 +439,8 @@ pub(crate) fn window_os_op(op: u8) {
     let _ = op;
 }
 
-/// The game window: None before it is made and after it is deleted.
+/// The game window: None before it is made and after it is deleted. Its lock stays: any thread may ask, and it is held
+/// while one handle is copied.
 static GAME_WINDOW: std::sync::Mutex<Option<ee_render::window::SharedWindow>> = std::sync::Mutex::new(None);
 
 /// The game window, or None before the window is made and after it is deleted.

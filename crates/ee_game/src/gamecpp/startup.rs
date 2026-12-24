@@ -338,7 +338,7 @@ pub fn unload_media(graphics: &ee_render::renderer::system::Graphics) {
 }
 
 /// The game's data search path (`gDataPath`). The managers it is handed to keep their own references. A search locks
-/// nothing, and a change publishes another path.
+/// nothing, and a change publishes another path. The lock stays: it is held while one `Arc` is copied.
 static DATA_PATH: std::sync::Mutex<Option<ee_base::fs::path_obj::SharedPath>> = std::sync::Mutex::new(None);
 
 /// The game's data search path, shared (None before startup made it or after shutdown released it).

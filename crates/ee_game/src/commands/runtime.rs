@@ -7,7 +7,8 @@ use ee_sim::world::game_hooks::SharedWorld;
 use crate::commands::game_actions_ffi::Preparation;
 use crate::commands::queue::{ActionHost, Actions, LobbyTransition, MinimapAction};
 
-/// The UI thread's queue (one user interface).
+/// The UI thread's queue (one user interface). Its lock stays: every thread posts here, and it is held for one push or
+/// pop, never while an action runs.
 static ACTIONS: Actions<GameAction> = Actions::new();
 
 struct Host(Option<&'static crate::sim_world::WorldCell>);

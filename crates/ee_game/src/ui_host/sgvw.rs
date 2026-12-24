@@ -233,6 +233,7 @@ mod game {
         lines: Lines,
     }
 
+    /// The trace's file, off unless `EE_SGVW` asks for it. Its lock stays: it keeps whole lines of several threads apart.
     static SINK: OnceLock<Option<Mutex<Sink>>> = OnceLock::new();
     static THREADS: AtomicU32 = AtomicU32::new(0);
 
