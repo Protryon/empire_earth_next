@@ -740,17 +740,19 @@ impl<H: ServerHost> Server<H> {
     /// What the recorded sessions note of the server between two calls.
     #[cfg(test)]
     pub fn recorded_state(&self) -> [u32; 12] {
+        let reconnects = self.reconnects().came;
+        let pts_per_second = self.sct_lock.lock().pts_per_second.get();
         [
             self.current_communications_tick(),
             self.current_physics_tick(),
             self.game_state() as u32,
             self.send_interval.load(SeqCst),
             self.pts_per_ct().into(),
-            self.sct_lock.lock().pts_per_second.get().into(),
+            pts_per_second.into(),
             self.last_ct_message_id().unwrap_or(u32::MAX),
             self.awaited().is_some().into(),
             self.is_oos().into(),
-            self.reconnects().came,
+            reconnects,
             self.reconnects_awaited(),
             self.is_published().into(),
         ]
