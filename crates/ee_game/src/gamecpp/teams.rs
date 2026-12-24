@@ -71,4 +71,16 @@ mod tests {
         assert_eq!(load(&mut loaded, 0, 286, file.file()), Err(ee_base::fs::Error::EndOfFile));
         assert_eq!(loaded, [vec![seat(7)]]);
     }
+
+    #[test]
+    fn a_member_past_the_seats_is_left_out_of_its_team() {
+        let mut file = MemFile::new(64, 1);
+        for word in [2, 3, 1, 17, 3, 1, u32::MAX] {
+            assert_eq!(file.file().write_u32(word), Ok(()));
+        }
+        file.with_state(|f| f.set_position(0, 0).unwrap());
+        let mut loaded = Teams::new();
+        assert_eq!(load(&mut loaded, 0, 286, file.file()), Ok(()));
+        assert_eq!(loaded, [vec![seat(1), seat(3)], vec![]]);
+    }
 }

@@ -815,6 +815,20 @@ A player in a scenario's conditions and effects is a `PlayerId`. The numbers tha
 
 The editor writes no such number.
 
+### The teams and the diplomacy orders
+
+A team is a list of `PlayerId` (`app/teams.rs`), and so is a player in everything that reads the teams: alliances made and broken, the wonders' countdown and its winner, a computer player's rivals, the allies in `ai.players()`.
+
+- An order to change a stance (`WorldStance`, the network's message, the script's `ai.diplomacy`, the editor, a scenario's effect) names its two players by `PlayerId`. The numbers of a message, of a script's argument and of a saved game are checked where they come in.
+- `Player::player_id()` took the low byte of the number, so 256 was player 0. It is none now.
+- `players::set_stance` takes a `PlayerId`, so its test with seat 17 is gone: that call cannot be written.
+- The header of an original save (`native_header.rs`) keeps its numbers. `native_limits::install` checks them as before.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A saved team with a member past the 17 seats | The number stayed in the team for the whole game | Left out of the team |
+| `ai.diplomacy` for a player past the 17 seats | An order that found no player, and `bad_argument` | `bad_argument`, no order |
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
