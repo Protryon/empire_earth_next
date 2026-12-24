@@ -12,7 +12,6 @@ use crate::units::{uc_body::*, unit_queries::UnitQueries};
 const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
-const FAMILY_HELICOPTER: i64 = 0x10;
 /// `k447AFC` (the location's rings per outer sphere)
 const RINGS_PER_SPHERE: f32 = 10.0;
 
@@ -235,7 +234,7 @@ impl ProductionRoute {
         }
         let target = producer.resolve(world);
         let base = target.unit().and_then(|u| world.class(u.unit.unit_class?));
-        let queue = if product.is_some_and(|c| i64::from(c.fields.family) == FAMILY_HELICOPTER)
+        let queue = if product.is_some_and(|c| c.fields.family == ee_data::known::family::HELICOPTER)
             && base.is_none_or(|c| c.fields.unit_type != UNIT_TYPE_NAVY_YARD)
         {
             2

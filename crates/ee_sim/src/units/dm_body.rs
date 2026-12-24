@@ -6,6 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::FamilyId;
 use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 
@@ -13,8 +14,6 @@ use crate::unit_ids::EEUnitCategory;
 const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
 const UNIT_TYPE_WAYPOINT: i64 = ee_data::known::unit::WAYPOINT as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-/// `kUnitFamilyFish`
-const FAMILY_FISH: i64 = 0x12;
 /// a tile out of a player's sight (`GetVisibility` at most this)
 const OUT_OF_SIGHT: i64 = 1;
 
@@ -41,7 +40,7 @@ pub struct Source {
     pub size: i64,
     pub kind: i64,
     pub category: EEUnitCategory,
-    pub family: i64,
+    pub family: FamilyId,
     pub transient: bool,
     pub scaled: bool,
     pub alive: bool,
@@ -345,7 +344,7 @@ pub fn tile_hidden<H: ImageManager + ?Sized>(
 impl Source {
     fn natural(&self) -> bool {
         matches!(self.category, EEUnitCategory::kUnitCategoryResource | EEUnitCategory::kUnitCategoryAmbient)
-            || self.family == FAMILY_FISH
+            || self.family == ee_data::known::family::FISH
     }
 }
 

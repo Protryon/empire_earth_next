@@ -247,7 +247,7 @@ pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> s
         i.unit_type = fields.unit_type as i32;
         i.tile_size = fields.tile_size;
         i.category = fields.category;
-        i.family = fields.family as i32;
+        i.family = fields.family;
         i.technology = fields.technology;
         i.land_building = u8::from(fields.is_land_building_class);
         i.wall = u8::from(fields.is_wall);

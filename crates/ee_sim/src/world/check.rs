@@ -66,7 +66,7 @@ fn unit(f: &mut Fold, world: &crate::World, u: &UnitView) {
         Some(c) => {
             f.word(c.category() as u32);
             f.word(c.unit_type() as u32);
-            f.word(c.family() as u32);
+            f.word(c.family().raw().cast_unsigned());
             f.float(c.range());
         }
         None => f.word(NONE),

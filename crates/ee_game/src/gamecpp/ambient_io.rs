@@ -6,7 +6,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_sim::game_ids::ResourceType;
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitGoalKind};
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use crate::app::ambient::{
@@ -225,7 +225,7 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
     if is_attacker(goal_kind, &k, sim_world.tech().era(k.epoch)) {
         c.num_attackers += 1;
     }
-    if k.family != EEUnitFamily::kUnitFamilyBomber as u32 || k.is_paratrooper_bomber {
+    if k.family != ee_data::known::family::BOMBER || k.is_paratrooper_bomber {
         return;
     }
     let local = crate::gamecpp::map::local(sim_world);

@@ -9,6 +9,7 @@ use crate::game_ids::ResourceType;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
+use ee_data::known;
 
 /// `EECPIsBuildingCategory`
 fn building_category(c: EEUnitCategory) -> bool {
@@ -258,9 +259,9 @@ fn food_slot(k: &ClassView<'_>) -> usize {
     let f = k.family();
     if t == TYPE_FORAGE_BUSH {
         0
-    } else if f == FAMILY_ANIMAL {
+    } else if f == known::family::ANIMAL {
         1
-    } else if f == FAMILY_FISH || t == TYPE_FISH {
+    } else if f == known::family::FISH || t == TYPE_FISH {
         2
     } else if t == TYPE_FARM || t == TYPE_ROBOTIC_FARM {
         3
@@ -474,8 +475,13 @@ impl Activity {
             }
             let k = r.class_in(world);
             let t = k.as_ref().map_or(u64::MAX, |k| k.unit_type());
-            let f = k.as_ref().map_or(u64::MAX, |k| k.family());
-            if f != FAMILY_ANIMAL && f != FAMILY_FISH && t != TYPE_FISH && t != TYPE_FARM && t != TYPE_ROBOTIC_FARM {
+            let f = k.as_ref().map(|k| k.family());
+            if f != Some(known::family::ANIMAL)
+                && f != Some(known::family::FISH)
+                && t != TYPE_FISH
+                && t != TYPE_FARM
+                && t != TYPE_ROBOTIC_FARM
+            {
                 let (x, y) = xy(r);
                 let ready = if rtype == ResourceType::WOOD {
                     drop_in(&ready_drops.regular, x, y, WOOD_SLACK)

@@ -16,10 +16,12 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::player::PlayerMutation;
+use crate::ids::FamilyId;
 use crate::ids::{AtcId, PlayerHandle, SavedUnitId, UnitHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::world::game_hooks::GameWorld;
 use ee_base::math::types::GeTransformation;
+use ee_data::known;
 use std::collections::VecDeque;
 
 /// Allocates a new `EeUnitsAtc` in [`World`](crate::world::World)'s ATC arena and returns its id.
@@ -159,10 +161,6 @@ pub struct Candidate {
 }
 
 // the families and the command `ClearAirportQueue` tests (ee/EEUnitKind.h, ee/EEUnit.h)
-const FAMILY_AIRCRAFT: i64 = 5;
-const FAMILY_SPACE_FIGHTER: i64 = 0x39;
-const FAMILY_BOMBER: i64 = 0x14;
-const FAMILY_ATOMIC_BOMBER: i64 = 0x2a;
 
 /// Queue decisions access only the supplied simulation records. The live
 /// implementation must not reenter the controller or invoke a unit action.
@@ -184,7 +182,7 @@ pub trait PlaneRecords {
     fn cruise_altitude(&self, world: &crate::World, unit: UnitId) -> f32;
     fn hit_points(&self, world: &crate::World, unit: UnitId) -> i32;
     fn command_type(&self, world: &crate::World, unit: UnitId) -> EEUnitActionID;
-    fn family(&self, world: &crate::World, unit: UnitId) -> i64;
+    fn family(&self, world: &crate::World, unit: UnitId) -> FamilyId;
     fn is_aircraft(&self, world: &crate::World, unit: UnitId) -> bool;
     fn unit_id(&self, world: &crate::World, unit: UnitId) -> u32;
     fn weight(&self, world: &crate::World, unit: UnitId) -> i32;
@@ -685,10 +683,10 @@ impl Phase for Departures {
                 let matched = match filter {
                     DepartureFilter::All => true,
                     DepartureFilter::Fighters => {
-                        matches!(t.planes.family(t.world, unit), FAMILY_AIRCRAFT | FAMILY_SPACE_FIGHTER)
+                        matches!(t.planes.family(t.world, unit), known::family::AIRCRAFT | known::family::SPACE_FIGHTER)
                     }
-                    DepartureFilter::Bombers => t.planes.family(t.world, unit) == FAMILY_BOMBER,
-                    DepartureFilter::AtomicBombers => t.planes.family(t.world, unit) == FAMILY_ATOMIC_BOMBER,
+                    DepartureFilter::Bombers => t.planes.family(t.world, unit) == known::family::BOMBER,
+                    DepartureFilter::AtomicBombers => t.planes.family(t.world, unit) == known::family::ATOMIC_BOMBER,
                     DepartureFilter::None => false,
                 };
                 if !matched || t.planes.command_type(t.world, unit) != EEUnitActionID::kActionIdle {
