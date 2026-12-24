@@ -138,7 +138,7 @@ impl hud::HudHost for LiveHudHost<'_> {
             return None;
         }
         let [left, top, right, bottom] = ctl.layout_pixels(self.size);
-        let point = crate::gamecpp::msg_direct::mouse_position();
+        let point = crate::ui_runtime::ui_objects::mouse()?.position();
         if point.x < left || point.x > right || point.y < top || point.y > bottom {
             return None;
         }
@@ -251,6 +251,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
                 event,
                 size_fraction,
                 border,
+                manager.owner,
                 sim_world,
             ) else {
                 return;
@@ -259,7 +260,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
                 HudTarget::Queued(action) => crate::commands::runtime::post_minimap(action),
                 HudTarget::Flare { x, y } => {
                     crate::ui_host::ui14a_direct::mm_send_flare(x, y);
-                    crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
+                    manager.owner.mouse.set_pointer(crate::rts::mouse::PointerShape::Normal);
                     crate::hud::main_form_ffi::set_ui_state_of(
                         crate::ui_runtime::ui_objects::main_game_form(),
                         crate::input::mouse_modes::MouseMode::Normal,

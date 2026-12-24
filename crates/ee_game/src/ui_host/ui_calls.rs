@@ -46,11 +46,12 @@ pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_s
 pub(crate) fn update_interface<C: Cpp + ?Sized>(
     c: &mut C,
     process: impl FnOnce(&mut C, &mut ReleasedWorld<'_>),
+    owner: &crate::sim_world::WorldCell,
     world: &mut ReleasedWorld<'_>,
 ) {
     world.command(|sim_world| {
         c.keyboard_refresh();
-        c.mouse_refresh_and_update();
+        c.mouse_refresh_and_update(owner);
         if !c.lobby_shown() {
             c.manager_update_ui(sim_world);
         }

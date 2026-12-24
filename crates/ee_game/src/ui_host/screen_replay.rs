@@ -186,7 +186,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_MG_POINTER => {
-            mg_pointer(c, crate::rts::mouse::PointerShape::from_slot(a).unwrap());
+            mg_pointer(c, crate::rts::mouse::PointerShape::from_slot(a).unwrap(), crate::sim_world::cell());
             0
         }
         EE_SCREENS_GAME_MG_SHOW_DIALOG => mg_show_dialog(c),
@@ -266,7 +266,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_MOUSE_SENSITIVITY => {
-            mouse_sensitivity(c, f32::from_bits(a));
+            mouse_sensitivity(c, f32::from_bits(a), crate::sim_world::cell());
             0
         }
         EE_SCREENS_GAME_LEFT_HANDED => {

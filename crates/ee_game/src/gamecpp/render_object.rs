@@ -13,7 +13,7 @@ use std::ffi::CStr;
 use std::sync::atomic::Ordering;
 
 use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation, GeVector};
+use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::frame::capture;
 use ee_render::frame::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
@@ -39,17 +39,6 @@ use crate::ui_runtime::ui_objects::UiSignal;
 use ee_data::mod_events::ViewEvent;
 use ee_sim::ids::{PlayerHandle, PlayerId, StatsHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::tech_consts::EEAreaEffectKind;
-
-/// `gMouse->mPosition`.
-#[cfg(not(test))]
-fn pointer_position() -> Ge2DPoint {
-    crate::rts::mouse::position()
-}
-
-#[cfg(test)]
-fn pointer_position() -> Ge2DPoint {
-    unreachable!("no mouse in the tests")
-}
 
 /// A player's colour (`color`).
 fn player_color(player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> [f32; 3] {
@@ -1244,7 +1233,7 @@ pub(crate) fn fill_render_lists(
     }
     // port (R5a.3): no reference: the unit is only compared and read while the world's lock is held
     info.picked_unit = if !free_camera {
-        let at = pointer_position();
+        let at = owner.mouse.position();
         let unit = super::picker::pick_default_at(owner, [at.x, at.y], 1, false, sim_world);
         unit.filter(|_| super::records::with_unit_in(unit, |u| u.unit.hit_points, sim_world) > 0)
     } else {

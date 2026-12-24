@@ -374,7 +374,7 @@ ee_base::seam! {
     fn render_scene(system: &mut FrameSystem, worker: &mut GraphicsWorker) = rust::render_scene;
     fn frame_done(system: &mut FrameSystem, worker: &mut GraphicsWorker) = rust::game_frame_done;
     fn sim_mode() -> bool = crate::rts::ge_direct::sim_mode;
-    fn mouse_follow() = crate::rts::ge_direct::mouse_follow;
+    fn mouse_follow(worker: &GraphicsWorker) = rust::mouse_follow;
     fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
     fn begin_scene(system: &mut FrameSystem) -> bool = crate::rts::ge_direct::begin_scene;
     fn draw_interface(system: &mut FrameSystem, worker: &mut GraphicsWorker) -> Option<crate::iced_ui::FrameLeftovers> = rust::draw_interface;
@@ -406,7 +406,11 @@ mod rust {
         system: &mut FrameSystem,
         worker: &mut GraphicsWorker,
     ) -> Option<crate::iced_ui::FrameLeftovers> {
-        Some(crate::iced_ui::draw_frame(system, &mut worker.screens))
+        let owner = worker.session.as_ref().expect("graphics session").0;
+        Some(crate::iced_ui::draw_frame(system, &mut worker.screens, owner.mouse.position()))
+    }
+    pub fn mouse_follow(worker: &GraphicsWorker) {
+        worker.session.as_ref().expect("graphics session").0.mouse.follow();
     }
     pub fn game_frame_starting(system: &mut FrameSystem, worker: &mut GraphicsWorker) {
         let owner = worker.session.as_ref().expect("graphics session").0;
@@ -496,7 +500,7 @@ fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: &mut
     match next_frame(c, worker, &REDRAW) {
         None => {}
         Some(Frame::Game) => {
-            c.mouse_follow();
+            c.mouse_follow(worker);
             c.render(worker, true, true);
         }
         #[cfg(not(test))]
@@ -510,16 +514,17 @@ fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: &mut
 /// Draw the lobby into the same frame as the game's screens, with the game pointer on top.
 #[cfg(not(test))]
 fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, worker: &mut GraphicsWorker) {
-    let GraphicsWorker { graphics: owner, screens, .. } = worker;
-    let Some((width, height)) = owner.settings().with_screen(|screen| screen.frame).flatten() else { return };
-    // the mouse and the pointer read before the graphics system is held (its lock is not taken under it)
-    c.mouse_follow();
-    let pointer = super::frame::pointer();
+    c.mouse_follow(worker);
+    let GraphicsWorker { graphics, screens, session, .. } = worker;
+    let mouse = &session.as_ref().expect("graphics session").0.mouse;
+    let Some((width, height)) = graphics.settings().with_screen(|screen| screen.frame).flatten() else { return };
+    // the pointer read before the graphics system is held (its lock is not taken under it)
+    let (at, pointer) = (mouse.position(), super::frame::pointer(mouse));
     let whole = ee_base::math::types::GeRectangle { bottom: height as f32, left: 0.0, right: width as f32, top: 0.0 };
-    let leftovers = owner.access(|g| {
+    let leftovers = graphics.access(|g| {
         super::frame::begin(g);
         g.clear_color(&whole, [0.0; 3]);
-        let leftovers = crate::iced_ui::draw_frame(g, screens);
+        let leftovers = crate::iced_ui::draw_frame(g, screens, at);
         super::frame::draw_pointer(g, pointer);
         g.show();
         super::frame::end(g);
@@ -556,7 +561,9 @@ pub fn render<C: GraphicsCpp>(
 ) -> bool {
     // Read the pointer and enter the world before taking the graphics system.
     #[cfg(not(test))]
-    let pointer = draw_mouse.then(super::frame::pointer).flatten();
+    let mouse = worker.session.as_ref().filter(|_| draw_mouse).map(|(owner, _)| &owner.mouse);
+    #[cfg(not(test))]
+    let pointer = mouse.and_then(super::frame::pointer);
     #[cfg(not(test))]
     let paced_tick = worker.session.as_ref().filter(|_| crate::fixture::scene::paced()).map(|(owner, _)| {
         owner.inspect(std::panic::Location::caller(), |world| u64::from(world.saved_physics().num_ticks_done))

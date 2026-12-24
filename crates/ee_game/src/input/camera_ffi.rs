@@ -22,7 +22,12 @@ pub(crate) fn dispatch(event: CameraEvent, sim_world: &mut ee_sim::World) {
     let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return };
     let owner = manager.owner;
     let camera = crate::gamecpp::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera);
-    crate::input::camera::dispatch(&mut Input { targets: &owner.camera, camera }, &owner.ui.grabs, event, sim_world);
+    crate::input::camera::dispatch(
+        &mut Input { owner, targets: &owner.camera, camera },
+        &owner.ui.grabs,
+        event,
+        sim_world,
+    );
 }
 
 /// Route wheel and middle-button input for the active world view.
@@ -44,6 +49,7 @@ pub(crate) fn pointer(view: View, sim_world: &mut ee_sim::World) {
 
 /// Retain one manager's camera across a gesture, including any reentrant form calls.
 struct Input<'a> {
+    owner: &'a crate::sim_world::WorldCell,
     targets: &'a ee_render::camera::GameCamera,
     camera: crate::gamecpp::camera_io::CameraIoHost<'a>,
 }
@@ -69,7 +75,7 @@ impl CameraHost for Input<'_> {
     }
 
     fn freeze(&mut self, frozen: bool) {
-        Ffi.sc_cam_freeze(frozen);
+        Ffi.sc_cam_freeze(frozen, self.owner);
     }
     fn present(&self, axis: Axis) -> bool {
         mouse(axis).is_some()

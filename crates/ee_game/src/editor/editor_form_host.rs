@@ -181,7 +181,7 @@ impl EditorFormHost for Host {
         }
     }
     fn mouse(&mut self) -> [f32; 2] {
-        let at = crate::gamecpp::msg_direct::mouse_position();
+        let at = ui_objects::mouse().map_or_else(Default::default, |mouse| mouse.position());
         [at.x, at.y]
     }
 
@@ -202,7 +202,7 @@ impl EditorFormHost for Host {
     }
 
     fn preview_placement(&mut self, owner: &'static WorldCell, session: &SharedWorld, sim_world: &mut ee_sim::World) {
-        crate::gamecpp::ghost_preview::preview_at(owner, session, crate::rts::mouse::position(), sim_world);
+        crate::gamecpp::ghost_preview::preview_at(owner, session, owner.mouse.position(), sim_world);
     }
     fn open_world(
         &mut self,
@@ -353,7 +353,9 @@ impl EditorStage for Stage {
     }
     fn free_mouse(&mut self) {
         let (right, bottom) = (Ffi.game_window_width() as f32, Ffi.game_window_height() as f32);
-        crate::rts::mouse::with(|m| m.set_bounds(GeRectangle { left: 0.0, top: 0.0, right, bottom }, true));
+        if let Some(owner) = owner_or_ui() {
+            owner.mouse.set_bounds([0.0, 0.0, right, bottom]);
+        }
     }
 }
 

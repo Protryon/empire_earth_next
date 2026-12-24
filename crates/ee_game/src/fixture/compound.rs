@@ -82,7 +82,7 @@ pub(super) fn run(
                     || fl(fixture_owner, Op::FxMouseX, 0, &[], sim_world) != x
                     || fl(fixture_owner, Op::FxMouseY, 0, &[], sim_world) != y
                 {
-                    gc::mouse_set_position_xy(x, y);
+                    fixture_owner.mouse.set_position(ee_base::math::types::Ge2DPoint { x, y });
                 } else {
                     result = 0;
                 }
@@ -253,7 +253,7 @@ pub(super) fn run(
         Op::LobbyPost => super::lobby::post(command, i[0] as u64),
         Op::LobbySnapshot => super::lobby::snapshot(sink),
         // ---- the fine operations whose C++ was a forwarder to Rust or a read of a Rust record (was the C++ host's)
-        Op::FxMousePresent => i64::from(crate::rts::mouse::present()),
+        Op::FxMousePresent => i64::from(fixture_owner.mouse.present()),
         Op::FxCommsPresent => i64::from(gc::net::present()),
         Op::FxUnitPatrolGroup => {
             crate::gamecpp::records::with_unit(UnitHandle::from_u64(c.h), |rec| rec.complex.patrol_group, sim_world)

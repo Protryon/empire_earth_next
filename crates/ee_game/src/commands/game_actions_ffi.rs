@@ -160,7 +160,7 @@ impl SelectHost for CommandContext<'_> {
         crate::commands::runtime::post(action);
     }
     fn mouse(&mut self) -> [f32; 2] {
-        let position = msg_direct::mouse_position();
+        let position = self.owner.map_or_else(Default::default, |owner| owner.mouse.position());
         [position.x, position.y]
     }
     fn pick(&mut self, at: [f32; 2], prefer_resources: bool, world: &mut World) -> Option<UnitHandle> {
@@ -563,7 +563,7 @@ impl ViewHost for CommandContext<'_> {
 
     fn mouse_frozen(&mut self) -> bool {
         // (a window without the focus leaves the pointer where it was, perhaps at an edge)
-        crate::rts::mouse::with(|m| m.frozen()).unwrap_or(false)
+        self.owner.and_then(|owner| owner.mouse.with(|m| m.frozen())).unwrap_or(false)
             || ee_base::input::system::mouse().is_some_and(|mouse| mouse.is_suspended())
     }
     fn scroll_speed(&mut self) -> f32 {

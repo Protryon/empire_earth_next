@@ -1077,20 +1077,24 @@ pub struct FrameLeftovers(
 
 /// The graphics thread, after the game's frame and before its pointer, holding the graphics system: the screens up
 /// drawn into the frame, the top one given the input. What it leaves is dropped after the system is let go.
-pub fn draw_frame(g: &mut ee_render::renderer::system::System, screens: &mut Screens) -> FrameLeftovers {
+pub fn draw_frame(
+    g: &mut ee_render::renderer::system::System,
+    screens: &mut Screens,
+    pointer: ee_base::math::types::Ge2DPoint,
+) -> FrameLeftovers {
     let mut kept = None;
-    draw_frame_into(g, screens, &mut kept);
+    draw_frame_into(g, screens, pointer, &mut kept);
     FrameLeftovers(kept)
 }
 
 fn draw_frame_into(
     g: &mut ee_render::renderer::system::System,
     Screens(slot): &mut Screens,
+    pointer: ee_base::math::types::Ge2DPoint,
     kept: &mut Option<crate::input::command_units::gesture::Gesture>,
 ) {
     #[cfg(test)]
     let _ = kept; // (the tests draw no gesture)
-    let pointer = crate::gamecpp::msg_direct::mouse_position();
     let (
         stack,
         mut clipboard,

@@ -1281,8 +1281,8 @@ pub(crate) fn fixture_navigation() -> Vec<u32> {
 
 /// Reuse the HUD's panel bounds. A drag stays with the world across the edge of a panel.
 #[cfg(not(test))]
-pub(crate) fn cursor_on_map() -> bool {
-    let p = crate::gamecpp::msg_direct::mouse_position();
+pub(crate) fn cursor_on_map(owner: &crate::sim_world::WorldCell) -> bool {
+    let p = owner.mouse.position();
     mailbox(|m| map_cursor(m, Point::new(p.x, p.y)))
 }
 
@@ -1295,11 +1295,8 @@ fn map_cursor(m: &mailbox::Mailbox, point: Point) -> bool {
 
 /// Match the HUD's input routing. Reject order clicks when another screen is up,
 /// input is still starting, or the pointer is captured by the UI.
-pub(crate) fn fixture_mouseover() -> Option<i64> {
-    if !crate::rts::mouse::present() {
-        return None;
-    }
-    let pointer = crate::gamecpp::msg_direct::mouse_position();
+pub(crate) fn fixture_mouseover(owner: &crate::sim_world::WorldCell) -> Option<i64> {
+    let pointer = Some(&owner.mouse).filter(|mouse| mouse.present())?.position();
     let point = Point::new(pointer.x, pointer.y);
     mailbox(|m| hud_mouseover(m, point))
 }
@@ -1651,7 +1648,7 @@ fn update_focus_on_mouse(event: &Event, point: Point, focusable_bounds: &[Rectan
 }
 
 pub(crate) fn offer_mouse(event: Event) -> bool {
-    let pointer = crate::gamecpp::msg_direct::mouse_position();
+    let pointer = crate::ui_runtime::ui_objects::mouse().map_or_else(Default::default, |mouse| mouse.position());
     let point = Point::new(pointer.x, pointer.y);
     mailbox(|m| {
         let Some(top) = m.stack.last().copied() else { return false };

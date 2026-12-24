@@ -234,6 +234,8 @@ pub struct WorldCell {
     pub(crate) graphics_run: crate::graphics_owner::RunGraphics,
     /// The thread that draws, for whoever pauses it or asks something of it.
     pub(crate) graphics_thread: crate::rts::graphics::GraphicsLink,
+    /// The game's pointer in the window.
+    pub(crate) mouse: crate::rts::mouse::GameMouse,
     pub(crate) voices: std::sync::Arc<crate::preload_media::Voices>,
     pub(crate) music: crate::gamecpp::music_io::MusicRequests,
     #[cfg(not(test))]
@@ -389,6 +391,7 @@ impl WorldCell {
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             graphics_thread: Default::default(),
+            mouse: Default::default(),
             voices: Default::default(),
             music: Default::default(),
             physics: Default::default(),
@@ -453,6 +456,7 @@ impl WorldCell {
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             graphics_thread: Default::default(),
+            mouse: Default::default(),
             has_teams: AtomicBool::new(false),
             world: Some(Locked::new(access)),
             shared: Some(shared),

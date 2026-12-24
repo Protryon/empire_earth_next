@@ -393,8 +393,8 @@ pub(crate) fn mg_set_ui_state<C: Cpp + ?Sized>(
     c.sc_mg_set_ui_state(form, mode, sim_world);
 }
 
-pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: PointerShape) {
-    c.sc_mg_pointer(pointer);
+pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: PointerShape, owner: &crate::sim_world::WorldCell) {
+    c.sc_mg_pointer(pointer, owner);
 }
 
 pub(crate) fn mg_show_dialog<C: Cpp + ?Sized>(c: &mut C) -> u32 {
@@ -471,8 +471,8 @@ pub(crate) fn music_stop<C: Cpp + ?Sized>(c: &mut C) {
     c.rc_music_stop();
 }
 
-pub(crate) fn mouse_sensitivity<C: Cpp + ?Sized>(c: &mut C, sensitivity: f32) {
-    c.rc_mouse_sensitivity(sensitivity);
+pub(crate) fn mouse_sensitivity<C: Cpp + ?Sized>(c: &mut C, sensitivity: f32, owner: &crate::sim_world::WorldCell) {
+    c.rc_mouse_sensitivity(sensitivity, owner);
 }
 
 pub(crate) fn left_handed<C: Cpp + ?Sized>(c: &mut C, enabled: bool) {

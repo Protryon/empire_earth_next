@@ -260,12 +260,13 @@ fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput, sim_world
         input.event,
         input.size_fraction,
         MINIMAP_BORDER,
+        manager.owner,
         sim_world,
     ) {
         Some(HudTarget::Queued(action)) => crate::commands::runtime::post_minimap(action),
         Some(HudTarget::Flare { x, y }) => {
             crate::ui_host::ui14a_direct::mm_send_flare(x, y);
-            crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
+            manager.owner.mouse.set_pointer(crate::rts::mouse::PointerShape::Normal);
         }
         None => {}
     }

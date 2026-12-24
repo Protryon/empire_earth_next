@@ -625,7 +625,7 @@ pub fn change_screen(
     host.set_changed();
     set_game_view(&owner.camera, START_VIEW);
     render_states(&graphics);
-    super::app_direct_ops::mouse_set_window_bounds(sim_world);
+    owner.mouse.set_window_bounds();
     fp::round_to_nearest();
 }
 
@@ -1185,12 +1185,13 @@ pub(crate) fn create_game_objects(
     let epochs = sim_world.tech().epoch_count();
     super::options::set_defaults(&mut sim_world.lobby_options, &generators, epochs);
     super::options::set_defaults(&mut sim_world.game_options, &generators, epochs);
-    super::mouse_new();
-    verify(crate::rts::mouse::present(), 0x4ee);
-    super::app_direct_ops::mouse_set_window_bounds(sim_world);
-    super::mouse_set_position_xy(512.0, 384.0);
-    crate::rts::mouse::with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mouse_sensitivity)));
-    crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
+    #[cfg(not(test))]
+    cell.mouse.create();
+    verify(cell.mouse.present(), 0x4ee);
+    cell.mouse.set_window_bounds();
+    cell.mouse.set_position(ee_base::math::types::Ge2DPoint { x: 512.0, y: 384.0 });
+    cell.mouse.with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mouse_sensitivity)));
+    cell.mouse.set_pointer(crate::rts::mouse::PointerShape::Normal);
     crate::gamecpp::sim_calls::create_unit_classes(text, cell, sim_world);
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.

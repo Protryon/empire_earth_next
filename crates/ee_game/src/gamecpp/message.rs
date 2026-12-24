@@ -291,7 +291,7 @@ pub(super) fn apply_selection(
     input.apply(owner, sim_world);
     let Some((pl, center_camera)) = local else { return };
     if sim_world.executing_local_selection {
-        crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
+        owner.mouse.set_pointer(crate::rts::mouse::PointerShape::Normal);
         UiSignal::SelectionRecalled.post();
         UiSignal::HudMode { mode: MouseMode::Normal, cursor_locked: Some(false) }.post();
         let unit = with_selected_members(pl, |members| members.first().copied(), sim_world);
@@ -476,7 +476,7 @@ pub(crate) fn execute_save_request(
     m: &NetMessage,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let position = md::mouse_position();
+    let position = owner.mouse.position();
     md::system_mouse_buffered(false);
     let (name, directory) = (super::mrecord::string(m), b"data\\Saved Games\\");
     let saved = super::persist_save::save_game(owner, name, get_i32(m, 4) as u32, directory, sim_world);
@@ -492,9 +492,10 @@ pub(crate) fn execute_save_request(
         md::ui_close_form();
     }
     // the motion of the save's time is thrown away
-    md::mouse_refresh_and_update();
+    #[cfg(not(test))]
+    owner.mouse.refresh_and_update();
     md::system_mouse_buffered(true);
-    md::mouse_set_position(position);
+    owner.mouse.set_position(position);
     if let Err(failure) = saved {
         md::ui_show_load_save_error(&failure.message);
     }
@@ -658,7 +659,7 @@ pub fn msg_sound(cue: MessageSound) {
 
 /// a player's one action.
 pub fn msg_player_act(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     command: PlayerCommand,
     pl: Option<PlayerHandle>,
     sim_world: &mut ee_sim::World,
@@ -666,7 +667,7 @@ pub fn msg_player_act(
     match command {
         PlayerCommand::ShowShiftMode { enabled } => {
             if pl == current(sim_world) {
-                crate::rts::mouse::with(|m| m.set_shift_mode(enabled));
+                owner.mouse.with(|m| m.set_shift_mode(enabled));
             }
         }
         PlayerCommand::RedrawMinimap => {

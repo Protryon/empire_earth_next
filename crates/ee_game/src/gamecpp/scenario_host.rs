@@ -163,11 +163,11 @@ pub(crate) fn present_cinematic(owner: &crate::sim_world::WorldCell, cue: Cinema
             use crate::input::mouse_modes::MouseMode;
             let mode = if entering { MouseMode::Cinematic } else { MouseMode::Normal };
             crate::ui_runtime::ui_objects::UiSignal::HudMode { mode, cursor_locked: Some(entering) }.post();
-            crate::rts::mouse::set_pointer(if entering { PointerShape::Hidden } else { PointerShape::Normal });
+            owner.mouse.set_pointer(if entering { PointerShape::Hidden } else { PointerShape::Normal });
             if !entering {
                 let x = (window_size(false) / 2) as f32;
                 let y = (window_size(true) / 2) as f32;
-                crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
+                owner.mouse.set_position(ee_base::math::types::Ge2DPoint { x, y });
             }
         }
     }

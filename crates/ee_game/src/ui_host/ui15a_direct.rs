@@ -859,10 +859,14 @@ pub(crate) fn mf_gate_update(call: &FormCallHead, sim_world: &mut ee_sim::World)
     );
 }
 
-pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_world: &ee_sim::World) {
+pub(crate) fn mouse_tile(
+    x: EeScreensShimLongOut,
+    y: EeScreensShimLongOut,
+    sim_world: &ee_sim::World,
+    owner: &crate::sim_world::WorldCell,
+) {
     [*x.0, *y.0] =
-        crate::gamecpp::utilities::point_tile_xy(&game_camera(), crate::rts::mouse::position(), true, sim_world)
-            .position;
+        crate::gamecpp::utilities::point_tile_xy(&game_camera(), owner.mouse.position(), true, sim_world).position;
 }
 
 pub(crate) fn gate_preview_at_mouse(
@@ -871,7 +875,7 @@ pub(crate) fn gate_preview_at_mouse(
     sim_world: &mut ee_sim::World,
 ) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
-    sys::preview_gate_at(owner, session, crate::rts::mouse::position(), direction.0, sim_world);
+    sys::preview_gate_at(owner, session, owner.mouse.position(), direction.0, sim_world);
 }
 
 fn dialog_portrait(call: &FormCallHead, sim_world: &ee_sim::World) -> Option<ee_sim::ids::ButtonHandle> {
@@ -957,7 +961,7 @@ pub(crate) fn mf_find_gate_wall(
 
 pub(crate) fn mf_preview_placement_mouse(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
-    sys::preview_at(owner, session, crate::rts::mouse::position(), sim_world);
+    sys::preview_at(owner, session, owner.mouse.position(), sim_world);
 }
 
 pub(crate) fn mf_population_limit(_rec: &FormCallHead, sim_world: &mut ee_sim::World) -> i64 {

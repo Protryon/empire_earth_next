@@ -29,7 +29,6 @@ mod stubs {
         _sim_world: &mut ee_sim::World,
     ) {
     }
-    pub(crate) fn mouse_set_window_bounds(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn new_data_preloading(_: &'static crate::sim_world::WorldCell, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn preload_delete(_: &crate::preload_queue::PreloadQueue, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn new_user_interface(
@@ -81,8 +80,6 @@ mod imp {
         StPlayerIsLocalName(Option<PlayerHandle>),
         WindowResize(u32, u32),
         DataArchivePresent,
-
-        MouseSetWindowBounds,
         PreloadDelete(&'a crate::preload_queue::PreloadQueue),
         WCreateMiniMap(&'a crate::rts::minimap::Published),
         CreateGameWindow(f32, f32, u32, u32, u32),
@@ -109,14 +106,6 @@ mod imp {
                 // `gU530B88`, the saved-game extension: set once to ".ssa" at start-up
                 path.extend_from_slice(b".ssa");
                 ee_base::plat_sys::game_file::attributes(&path).is_ok() as i64
-            }
-            AppCmd::MouseSetWindowBounds => {
-                let (width, height) = super::super::published_window_size().expect("the game window");
-                let (w, h) = (width as f32, height as f32);
-                crate::rts::mouse::with(|m| {
-                    m.set_bounds(ee_base::math::types::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h }, false)
-                });
-                0
             }
             AppCmd::PreloadDelete(preload) => {
                 crate::preload::preload_destruct(preload);
@@ -175,9 +164,6 @@ mod imp {
         if let Some(player) = player.key() {
             ee_sim::units::player_units::add_pending_units(owner, player, a, b, sim_world);
         }
-    }
-    pub(crate) fn mouse_set_window_bounds(sim_world: &mut ee_sim::World) {
-        exec(AppCmd::MouseSetWindowBounds, sim_world);
     }
     pub(crate) fn new_data_preloading(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
         crate::preload::preload_construct(owner, ee_base::ts::ThreadPriority::Normal, sim_world);

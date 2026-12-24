@@ -27,6 +27,7 @@ pub(crate) fn hud_target(
     event: ee_iced::MinimapEvent,
     size_fraction: (f32, f32),
     border: f32,
+    owner: &crate::sim_world::WorldCell,
     sim_world: &ee_sim::World,
 ) -> Option<HudTarget> {
     let (width, height) = (c.mm_window_width(), c.mm_window_height());
@@ -37,7 +38,7 @@ pub(crate) fn hud_target(
     let local = Ge2DPoint { x: event.u.clamp(0.0, 1.0) * w, y: event.v.clamp(0.0, 1.0) * h };
     let scale = ee_render::view::minimap::map_scale(width, height, w, h);
     let order = event.button == ee_iced::MinimapButton::Right;
-    if !order && c.mm_pointer() == PointerShape::Flare {
+    if !order && c.mm_pointer(owner) == PointerShape::Flare {
         if event.drag {
             return None;
         }

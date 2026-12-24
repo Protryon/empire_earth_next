@@ -283,11 +283,6 @@ pub fn player_name(pl: impl PlayerKey, sim_world: &ee_sim::World) -> Vec<u8> {
     crate::civilization::profile::Text::Name.read(pl, sim_world)
 }
 
-/// Sets `gMouse`'s position and clamps to its bounds.
-pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
-    crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x, y }));
-}
-
 /// Quits the data preloading thread.
 pub(crate) fn preload_shutdown(preload: &crate::preload_queue::PreloadQueue) {
     crate::preload::shutdown(preload);
@@ -510,12 +505,6 @@ pub(crate) fn editor_form() -> Option<crate::ui_runtime::world_form::FormKey> {
     }
     #[cfg(test)]
     None
-}
-
-/// Constructs `gMouse` (`ge_direct::mouse_new`).
-pub(crate) fn mouse_new() {
-    #[cfg(not(test))]
-    crate::rts::ge_direct::mouse_new();
 }
 
 /// Creates the UI manager. It is ready once its constructor has run.

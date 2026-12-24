@@ -83,8 +83,8 @@ pub(crate) fn ug_graphics_paused(owner: &crate::sim_world::WorldCell) -> bool {
 pub(crate) fn gfx_paused(owner: &crate::sim_world::WorldCell) -> bool {
     owner.graphics_thread.is_paused()
 }
-pub(crate) fn mouse_shift_off() {
-    crate::rts::mouse::with(|m| m.set_shift_mode(false));
+pub(crate) fn mouse_shift_off(owner: &crate::sim_world::WorldCell) {
+    owner.mouse.with(|m| m.set_shift_mode(false));
 }
 /// The simulation thread acknowledges stop requests through this flag.
 pub(crate) fn ug_timer_running(owner: &crate::sim_world::WorldCell) -> bool {

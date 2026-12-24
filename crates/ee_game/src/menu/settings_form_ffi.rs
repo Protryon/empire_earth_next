@@ -331,7 +331,9 @@ impl SettingsActions for SettingsSession {
         game_calls::texture_resolution(&mut Ffi, resolution)
     }
     fn mouse_sensitivity(&mut self, sensitivity: f32) {
-        game_calls::mouse_sensitivity(&mut Ffi, sensitivity)
+        if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
+            game_calls::mouse_sensitivity(&mut Ffi, sensitivity, ui.owner);
+        }
     }
     fn left_handed(&mut self, enabled: bool) {
         game_calls::left_handed(&mut Ffi, enabled)

@@ -9,8 +9,6 @@ use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::input::system;
 use ee_base::lle_enums::KeyCode;
 
-use crate::gamecpp::msg_direct;
-
 /// The system keyboard's key (`None` for a code without one, or before initialization).
 pub(crate) fn key(code: u32) -> Option<Entity> {
     Entity::key(ScanCode(code)).ok().flatten()
@@ -77,8 +75,8 @@ pub(crate) fn ui_has_keyboard() -> bool {
 pub(crate) fn ui_has_mouse() -> bool {
     system::mouse().is_some()
 }
-pub(crate) fn ui_has_window_and_mouse() -> bool {
-    crate::gamecpp::game_window().is_some() && crate::rts::mouse::present()
+pub(crate) fn ui_has_window_and_mouse(owner: &crate::sim_world::WorldCell) -> bool {
+    crate::gamecpp::game_window().is_some() && owner.mouse.present()
 }
 pub(crate) fn keyboard_refresh() {
     system::keyboard().inspect(|k| k.refresh());
@@ -98,14 +96,17 @@ pub(crate) fn mouse_suspend() {
 
 // ---- the game's mouse
 
-pub(crate) fn mouse_x() -> f32 {
-    msg_direct::mouse_position().x
+pub(crate) fn mouse_refresh_and_update(owner: &crate::sim_world::WorldCell) {
+    owner.mouse.refresh_and_update();
 }
-pub(crate) fn mouse_y() -> f32 {
-    msg_direct::mouse_position().y
+pub(crate) fn mm_pointer(owner: &crate::sim_world::WorldCell) -> crate::rts::mouse::PointerShape {
+    owner.mouse.pointer()
 }
-pub(crate) fn mf_mouse_position(x: f32, y: f32) {
-    msg_direct::mouse_set_position(ee_base::math::types::Ge2DPoint { x, y })
+pub(crate) fn sc_mg_pointer(pointer: crate::rts::mouse::PointerShape, owner: &crate::sim_world::WorldCell) {
+    owner.mouse.set_pointer(pointer);
+}
+pub(crate) fn mf_mouse_position(x: f32, y: f32, owner: &crate::sim_world::WorldCell) {
+    owner.mouse.set_position(ee_base::math::types::Ge2DPoint { x, y })
 }
 
 // ---- the UI manager, the world's lock, the rasterizer
@@ -116,7 +117,7 @@ pub(crate) fn manager_update_ui(sim_world: &mut ee_sim::World) {
     use ee_base::plat_ui::rect::UiPoint;
 
     if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
-        let p = msg_direct::mouse_position();
+        let p = manager.owner.mouse.position();
         let mut pointer_moved = false;
         // A model-owned drag has no captured toolkit control. Keep sampling it even on
         // frames without a device notification so movement and release are delivered.

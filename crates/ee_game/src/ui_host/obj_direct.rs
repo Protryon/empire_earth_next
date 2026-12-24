@@ -192,8 +192,8 @@ mod round13 {
         x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
     }
     /// The same for `gMouse->mPosition`.
-    pub(crate) fn cur_in_view() -> bool {
-        let p = crate::rts::mouse::position();
+    pub(crate) fn cur_in_view(owner: &crate::sim_world::WorldCell) -> bool {
+        let p = owner.mouse.position();
         rasterizer_view_contains(p.x, p.y)
     }
     /// `gGameWindowWidth` / `gGameWindowHeight` (the preferences' members).

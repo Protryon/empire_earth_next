@@ -18,5 +18,10 @@ pub fn ui_update_interface(
     session: &ee_sim::world::game_hooks::SharedWorld,
     world: &mut crate::sim_world::ReleasedWorld<'_>,
 ) {
-    ui_calls::update_interface(&mut Ffi, |_, world| crate::commands::runtime::process(owner, session, world), world);
+    ui_calls::update_interface(
+        &mut Ffi,
+        |_, world| crate::commands::runtime::process(owner, session, world),
+        owner,
+        world,
+    );
 }

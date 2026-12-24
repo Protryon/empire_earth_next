@@ -123,6 +123,6 @@ pub fn rc_music_stop() {
 }
 
 /// `gMouse->SetSensitivity(value)` (its RTSMouse record's member).
-pub fn rc_mouse_sensitivity(value: f32) {
-    crate::rts::mouse::with(|m| m.set_sensitivity(value));
+pub(crate) fn rc_mouse_sensitivity(value: f32, owner: &crate::sim_world::WorldCell) {
+    owner.mouse.with(|m| m.set_sensitivity(value));
 }

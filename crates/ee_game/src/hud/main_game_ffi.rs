@@ -125,7 +125,7 @@ impl MainGameHost for Form {
         game_calls::mg_set_ui_state(&mut Ffi, self.0, mode, world);
     }
     fn reset_pointer(&mut self, _world: &mut ee_sim::World) {
-        game_calls::mg_pointer(&mut Ffi, crate::rts::mouse::PointerShape::Normal);
+        game_calls::mg_pointer(&mut Ffi, crate::rts::mouse::PointerShape::Normal, event_owner());
     }
     fn dump_media(&mut self, replace: bool, leaks: bool, world: &mut ee_sim::World) -> i32 {
         game_calls::mg_dump_media(&mut Ffi, replace, leaks, world, event_owner()) as i32
