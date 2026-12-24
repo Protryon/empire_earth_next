@@ -7,7 +7,6 @@
 //! the receiving simulation resolves those references against its own roster.
 
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
-#![allow(non_snake_case)]
 
 #[path = "area_restore.rs"]
 mod restore;
@@ -52,13 +51,13 @@ impl<F: FileIo> CalamityIo for FileFieldIo<F> {
 
 impl AreaRecords {
     fn saved_reference(&self, world: &crate::World, effect: AreaEffectHandle) -> EeAreaEffectSavedRef {
-        let Some(handle) = world.area_effects.fields(effect).mUnit else { return Default::default() };
+        let Some(handle) = world.area_effects.fields(effect).unit else { return Default::default() };
         let Some(owner) = world.units().get_by_handle(handle) else {
-            return EeAreaEffectSavedRef { mOwner: 0, mIndex: -1 };
+            return EeAreaEffectSavedRef { owner: 0, index: -1 };
         };
         // The original scan kept the last occurrence when a list contained duplicates.
-        let index = owner.complex.mAreaEffects.items().iter().rposition(|&item| item == effect);
-        EeAreaEffectSavedRef { mOwner: owner.rts.mUnitID, mIndex: index.map_or(-1, |i| i as i32) }
+        let index = owner.complex.area_effects.items().iter().rposition(|&item| item == effect);
+        EeAreaEffectSavedRef { owner: owner.rts.unit_id, index: index.map_or(-1, |i| i as i32) }
     }
 
     /// Snapshot each part's complex owner in player and unit list order. Only
@@ -68,12 +67,12 @@ impl AreaRecords {
         let mut visit = |player: PlayerView<'_>| {
             for part in player.units_in(world) {
                 let Some(unit) = part.complex_unit_id().and_then(|id| world.units().get(id)) else { continue };
-                let own = unit.complex.mAreaEffects.items();
-                let affecting = unit.complex.mAffectingAreaEffects.items();
+                let own = unit.complex.area_effects.items();
+                let affecting = unit.complex.affecting_area_effects.items();
                 if own.is_empty() && affecting.is_empty() {
                     continue;
                 }
-                state.add_unit(unit.rts.mUnitID);
+                state.add_unit(unit.rts.unit_id);
                 for &effect in own {
                     let fields = world.area_effects.fields(effect);
                     state.add_own(EeAreaEffectSavedOwn::capture(&fields));
@@ -106,60 +105,60 @@ impl AreaRecords {
 /// An effect as its owner unit's id (`-1`: none) and its index in the owner's own list (`-1`: not there).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeAreaEffectSavedRef {
-    pub mOwner: u32,
-    pub mIndex: i32,
+    pub owner: u32,
+    pub index: i32,
 }
 
 impl Default for EeAreaEffectSavedRef {
     fn default() -> Self {
-        EeAreaEffectSavedRef { mOwner: u32::MAX, mIndex: -1 }
+        EeAreaEffectSavedRef { owner: u32::MAX, index: -1 }
     }
 }
 
 /// One of a unit's own effects: its location and, for a morale from buildings, its recount flag and count.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAreaEffectSavedOwn {
-    pub mX: f32,
-    pub mY: f32,
-    pub mIsMorale: bool,
-    pub mDirty: bool,
-    pub mCount: i32,
+    pub x: f32,
+    pub y: f32,
+    pub is_morale: bool,
+    pub dirty: bool,
+    pub count: i32,
 }
 
 impl EeAreaEffectSavedOwn {
     pub(super) fn capture(fields: &super::area_effect::EeAreaEffectFields) -> Self {
-        let morale = fields.mKind == Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings);
+        let morale = fields.kind == Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings);
         Self {
-            mX: fields.mLocation.x,
-            mY: fields.mLocation.y,
-            mIsMorale: morale,
-            mDirty: morale && fields.mDirty,
-            mCount: if morale { fields.mCount } else { 0 },
+            x: fields.location.x,
+            y: fields.location.y,
+            is_morale: morale,
+            dirty: morale && fields.dirty,
+            count: if morale { fields.count } else { 0 },
         }
     }
 
     pub(super) fn write(self, h: &mut impl CalamityIo) {
-        write_f32(h, self.mX);
-        write_f32(h, self.mY);
-        write_bool(h, self.mIsMorale);
-        if self.mIsMorale {
-            write_bool(h, self.mDirty);
-            write_long(h, self.mCount);
+        write_f32(h, self.x);
+        write_f32(h, self.y);
+        write_bool(h, self.is_morale);
+        if self.is_morale {
+            write_bool(h, self.dirty);
+            write_long(h, self.count);
         }
     }
 
     pub(super) fn read(&mut self, h: &mut impl CalamityIo) -> i32 {
-        let mut result = read_f32(h, &mut self.mX);
+        let mut result = read_f32(h, &mut self.x);
         if result == 0 {
-            result = read_f32(h, &mut self.mY);
+            result = read_f32(h, &mut self.y);
         }
         if result == 0 {
-            result = read_bool(h, &mut self.mIsMorale);
+            result = read_bool(h, &mut self.is_morale);
         }
-        if result == 0 && self.mIsMorale {
-            result = read_bool(h, &mut self.mDirty);
+        if result == 0 && self.is_morale {
+            result = read_bool(h, &mut self.dirty);
             if result == 0 {
-                result = read_long(h, &mut self.mCount);
+                result = read_long(h, &mut self.count);
             }
         }
         result
@@ -184,8 +183,8 @@ pub struct EeAreaEffectRunning {
 fn write_refs<H: CalamityIo>(h: &mut H, refs: &[EeAreaEffectSavedRef]) {
     write_ulong(h, refs.len() as u32);
     for r in refs {
-        write_ulong(h, r.mOwner);
-        write_long(h, r.mIndex);
+        write_ulong(h, r.owner);
+        write_long(h, r.index);
     }
 }
 
@@ -210,9 +209,9 @@ fn read_refs<H: CalamityIo>(h: &mut H, out: &mut Vec<EeAreaEffectSavedRef>) -> i
     let mut i: u32 = 0;
     while i < count && result == 0 {
         let mut r = EeAreaEffectSavedRef::default();
-        result = read_ulong(h, &mut r.mOwner);
+        result = read_ulong(h, &mut r.owner);
         if result == 0 {
-            result = read_long(h, &mut r.mIndex);
+            result = read_long(h, &mut r.index);
         }
         out.push(r);
         i += 1;
@@ -360,17 +359,14 @@ mod tests {
                 SavedUnit {
                     id: 17,
                     own: vec![
-                        EeAreaEffectSavedOwn { mX: 1.5, mY: 2.5, ..Default::default() },
-                        EeAreaEffectSavedOwn { mX: 3.0, mY: -1.0, mIsMorale: true, mDirty: true, mCount: 4 },
+                        EeAreaEffectSavedOwn { x: 1.5, y: 2.5, ..Default::default() },
+                        EeAreaEffectSavedOwn { x: 3.0, y: -1.0, is_morale: true, dirty: true, count: 4 },
                     ],
-                    affecting: vec![EeAreaEffectSavedRef { mOwner: 17, mIndex: 1 }],
+                    affecting: vec![EeAreaEffectSavedRef { owner: 17, index: 1 }],
                 },
                 SavedUnit { id: 30, own: vec![], affecting: vec![EeAreaEffectSavedRef::default()] },
             ],
-            active: vec![
-                EeAreaEffectSavedRef { mOwner: 17, mIndex: 0 },
-                EeAreaEffectSavedRef { mOwner: 17, mIndex: 1 },
-            ],
+            active: vec![EeAreaEffectSavedRef { owner: 17, index: 0 }, EeAreaEffectSavedRef { owner: 17, index: 1 }],
         }
     }
 
@@ -406,7 +402,7 @@ mod tests {
         let (result, r) = load(&mut m);
         assert_eq!(result, 5);
         assert_eq!(r.units.len(), 1);
-        assert_eq!(r.units[0].own, [sample().units[0].own[0], EeAreaEffectSavedOwn { mX: 3.0, ..Default::default() }]);
+        assert_eq!(r.units[0].own, [sample().units[0].own[0], EeAreaEffectSavedOwn { x: 3.0, ..Default::default() }]);
         assert!(r.units[0].affecting.is_empty() && r.active.is_empty());
         // an empty file
         let (result, r) = load(&mut Mem::default());
@@ -416,16 +412,16 @@ mod tests {
     #[test]
     fn the_game_builds_a_state() {
         let mut r = EeAreaEffectRunning::default();
-        r.add_active(EeAreaEffectSavedRef { mOwner: 5, mIndex: 0 });
+        r.add_active(EeAreaEffectSavedRef { owner: 5, index: 0 });
         r.add_own(EeAreaEffectSavedOwn::default()); // no unit yet: dropped
         r.add_unit(9);
-        r.add_own(EeAreaEffectSavedOwn { mX: 1.0, ..Default::default() });
-        r.add_affecting(EeAreaEffectSavedRef { mOwner: 5, mIndex: 2 });
+        r.add_own(EeAreaEffectSavedOwn { x: 1.0, ..Default::default() });
+        r.add_affecting(EeAreaEffectSavedRef { owner: 5, index: 2 });
         assert_eq!(r.units.len(), 1);
         assert_eq!(r.units[0].id, 9);
         assert_eq!((r.units[0].own.len(), r.units[0].affecting.len()), (1, 1));
-        assert_eq!(r.units[0].own[0].mX, 1.0);
-        assert_eq!(r.units[0].affecting[0].mIndex, 2);
-        assert_eq!(r.active, [EeAreaEffectSavedRef { mOwner: 5, mIndex: 0 }]);
+        assert_eq!(r.units[0].own[0].x, 1.0);
+        assert_eq!(r.units[0].affecting[0].index, 2);
+        assert_eq!(r.active, [EeAreaEffectSavedRef { owner: 5, index: 0 }]);
     }
 }

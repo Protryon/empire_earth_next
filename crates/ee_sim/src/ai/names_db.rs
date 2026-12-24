@@ -84,7 +84,7 @@ mod tests {
     fn reads_only_filled_slots_in_the_requested_world() {
         let mut w = crate::World::new();
         let mut class = crate::world::unit_class::UnitClass::new();
-        class.fields.mTechnology = -3;
+        class.fields.technology = -3;
         w.unit_classes_mut().insert(crate::ids::ClassId::new(2), class);
         assert_eq!(class_at(&w, 2).unwrap().technology(), -3);
         for i in [-1, 1, 3] {

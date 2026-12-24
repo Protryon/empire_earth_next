@@ -15,9 +15,9 @@ use crate::astar::manager;
 use crate::astar::objects;
 use crate::ids::{AreaHandle, AreaRef, UnitHandle};
 
-/// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`) read from `w`.
+/// A unit's id (-1 for none) and tile (`tile_x`, `tile_y`) read from `w`.
 pub(crate) fn unit_facts_in(w: &crate::World, unit: Option<UnitHandle>) -> (i64, i32, i32) {
-    w.units().get_by_handle(unit).map_or((-1, 0, 0), |u| (i64::from(u.rts.mUnitID), u.rts.mTileX, u.rts.mTileY))
+    w.units().get_by_handle(unit).map_or((-1, 0, 0), |u| (i64::from(u.rts.unit_id), u.rts.tile_x, u.rts.tile_y))
 }
 
 /// Resolve the manager and its forest from the same world as the tile.
@@ -191,7 +191,7 @@ pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, uni
     let remaining = tile.is_some_and(|tl| {
         crate::astar::world_view::tile_resource_kind_in(world, Some(tl)) != 0
             && tl.units_in(world).flatten().any(|u| {
-                u.class_in(world).is_some_and(|c| i64::from(c.unit_class().fields.mResourceType) == RESOURCE_WOOD)
+                u.class_in(world).is_some_and(|c| i64::from(c.unit_class().fields.resource_type) == RESOURCE_WOOD)
                     && u.resource_amount() > 0
             })
     });
@@ -381,10 +381,10 @@ mod tests {
         manager.continent_ids = Some(Box::new([1, 1, 2, 2]));
         let (_, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         let mut other = Box::new(crate::world::Unit::new(false));
-        other.rts.mTileX = 1;
+        other.rts.tile_x = 1;
         let (id, second) = world.units_mut().insert(other, false);
         assert!(!in_same_continent(&world, &manager, Some(first), Some(second)));
-        world.units_mut().get_mut(id).unwrap().rts.mTileX = 0;
+        world.units_mut().get_mut(id).unwrap().rts.tile_x = 0;
         assert!(in_same_continent(&world, &manager, Some(first), Some(second)));
     }
 }

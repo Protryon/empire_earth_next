@@ -26,12 +26,12 @@ const WHITE: EeGfxColor = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
 /// One glow (`EEE2DLightGlowSpot`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxGlowSpot {
-    /// `mPosition` and the queue's copy
+    /// `position` and the queue's copy
     pub position: Ge3DPoint,
     pub draw_position: Ge3DPoint,
-    /// `mColor` (the name's 0..255 over 255)
+    /// `color` (the name's 0..255 over 255)
     pub color: EeGfxColor,
-    /// `mOnTime`, `mPeriod`, `mStart` (ms): lit while `(age - start) % period <= on`
+    /// `mOnTime`, `mPeriod`, `start` (ms): lit while `(age - start) % period <= on`
     pub on_time: u32,
     pub period: u32,
     pub start: u32,

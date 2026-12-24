@@ -106,7 +106,7 @@ impl TexturePack {
     }
 
     /// `SetTexturePackSizes` for a texture whose load dropped `mip_levels` more than the caller asked and whose
-    /// `mNumMipLevelsToDrop` is `drop`: the caller's drop as its drop (the 2D code computes the original's size as
+    /// `num_mip_levels_to_drop` is `drop`: the caller's drop as its drop (the 2D code computes the original's size as
     /// `GetWidth() << GetNumMipLevelsToDrop()`) and its logical shift.
     pub fn pack_sizes(&self, drop: u32, mip_levels: i32) -> (u32, u32) {
         let new_drop = if drop as i32 > mip_levels { drop.wrapping_sub(mip_levels as u32) } else { 0 };
@@ -120,11 +120,11 @@ impl TexturePack {
 pub struct TextureRequest {
     /// `mPixelDepth` (16, else 32)
     pub pixel_depth: u32,
-    /// `mHasAlpha`
+    /// `has_alpha`
     pub has_alpha: bool,
     /// `mCreateMIPMaps`
     pub mip_maps: bool,
-    /// `mNumMipLevelsToDrop`
+    /// `num_mip_levels_to_drop`
     pub drop_levels: i32,
     /// `mFrameFormat`: 0 one texture per frame, 1 the frames in one grid surface
     pub frame_format: u32,

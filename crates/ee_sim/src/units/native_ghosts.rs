@@ -53,8 +53,8 @@ fn restore(world: &mut World, id: SavedUnitId, complex: bool) -> Result<GhostHan
         .and_then(|slot| world.player(slot))
         .ok_or("missing native ghost owner")?;
     let class = world.unit_classes().at(record.unit_type as usize).ok_or("missing native ghost class")?;
-    if class.fields.mUnitType != record.unit_type
-        || !player_save::class_fits(Some((record.unit_type, class.fields.mIsComplex)), record.is_complex)
+    if class.fields.unit_type != record.unit_type
+        || !player_save::class_fits(Some((record.unit_type, class.fields.is_complex)), record.is_complex)
     {
         return Err("incompatible native ghost class");
     }
@@ -85,12 +85,12 @@ mod tests {
         let mut world = World::new();
         let owner = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
-        player.rts.mPlayerID = 1;
+        player.rts.player_id = 1;
         player.objects.upgrades.resize(5, None);
         for (index, complex) in [(3, true), (4, false)] {
             let mut class = UnitClass::new();
-            class.fields.mUnitType = index;
-            class.fields.mIsComplex = i32::from(complex);
+            class.fields.unit_type = index;
+            class.fields.is_complex = i32::from(complex);
             let id = ClassId::new(index as u16);
             world.unit_classes_mut().insert(id, class);
             player.objects.upgrades[id.index()] = Some(world.register_upgrade(UnitClassUpgrade::new(Some(id))));
@@ -135,11 +135,11 @@ mod tests {
         assert!(world.units().get_by_saved(attacker).is_none());
         let key = world.units().id_of_handle(handle).unwrap();
         let ghost = world.units().get(key).unwrap();
-        assert_eq!(ghost.unit.mComplexUnit, Some(key));
-        assert_eq!(ghost.rts.mPlayer, attacker.player());
-        assert!(ghost.unit.mStats.is_some());
-        assert!(!ghost.rts.mIsValid && ghost.complex.mIsBuilt);
-        assert_eq!(ghost.unit.mHitPoints, -5);
+        assert_eq!(ghost.unit.complex_unit, Some(key));
+        assert_eq!(ghost.rts.player, attacker.player());
+        assert!(ghost.unit.stats.is_some());
+        assert!(!ghost.rts.is_valid && ghost.complex.is_built);
+        assert_eq!(ghost.unit.hit_points, -5);
         assert_eq!(ghost.physical_model.location.m[1][3], 2.75);
         assert_eq!(ghost.physical_model.scale, 1.25);
         assert_eq!(world.units_mut().add_holder(key), Some(2));
@@ -152,7 +152,7 @@ mod tests {
     fn resource_ghost_keeps_the_tile_without_occupying_it_or_becoming_storage() {
         let (mut world, _, resource) = fixture();
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 4;
+        map.rts.size = 4;
         map.reserve_tiles(1);
         map.reset_grid(16);
         let (index, _) = map.take_next_tile(0.).unwrap();
@@ -162,8 +162,8 @@ mod tests {
         assert!(world.units().is_empty());
         let handle = native_target(&mut world, resource, false).unwrap();
         let tree = world.units().get_by_handle(handle).unwrap();
-        assert_eq!(tree.rts.mTile, Some(TilePos::new(2, 1)));
-        assert_eq!((tree.unit.mResourceType, tree.unit.mResourceAmount), (7, 12));
+        assert_eq!(tree.rts.tile, Some(TilePos::new(2, 1)));
+        assert_eq!((tree.unit.resource_type, tree.unit.resource_amount), (7, 12));
         assert!(world.map().unwrap().tile(2, 1).unwrap().is_units_empty());
         assert!(native_target(&mut world, resource, true).is_err());
         assert_eq!(take_ghost_references(&mut world), [handle]);
@@ -174,15 +174,15 @@ mod tests {
     fn a_citizen_keeps_the_exhausted_resource_whose_load_it_carries() {
         use crate::units::dop_repair::links::Resource;
         let (mut world, _, resource) = fixture();
-        world.player_mut(resource.player().unwrap()).unwrap().rts.mNextUniqueID = 10;
+        world.player_mut(resource.player().unwrap()).unwrap().rts.next_unique_id = 10;
         let mut citizen = Box::new(Unit::new(true));
         citizen.pending_load_refs_mut().last_resource = resource.raw();
         let (id, _) = world.units_mut().insert(citizen, false);
         Resource::Last.stage(&mut world, id).unwrap();
-        let last = world.units().get(id).unwrap().complex.mLastResource.expect("the exhausted resource");
+        let last = world.units().get(id).unwrap().complex.last_resource.expect("the exhausted resource");
         let tree = world.units().get(last).unwrap();
-        assert_eq!((tree.rts.mUnitID, tree.rts.mTileX, tree.rts.mTileY), (resource.raw(), 2, 1));
-        assert!(!tree.rts.mIsValid);
+        assert_eq!((tree.rts.unit_id, tree.rts.tile_x, tree.rts.tile_y), (resource.raw(), 2, 1));
+        assert!(!tree.rts.is_valid);
         // The load's own reference goes at the first tick, the citizen's stays.
         assert_eq!(world.units().holders(last), Some(2));
         assert_eq!(take_ghost_references(&mut world).len(), 1);
@@ -198,8 +198,8 @@ mod tests {
         assert!(native_target(&mut world, SavedUnitId::new(u32::MAX), false).is_err());
         assert!(world.units().is_empty());
         let mut live = Box::new(Unit::new(true));
-        live.rts.mUnitID = attacker.raw();
-        live.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        live.rts.unit_id = attacker.raw();
+        live.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (key, handle) = world.units_mut().insert(live, false);
         world.units_mut().register_saved_id(attacker, key);
         assert_eq!(native_target(&mut world, attacker, true), Ok(handle));

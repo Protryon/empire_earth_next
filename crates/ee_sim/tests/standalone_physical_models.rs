@@ -28,7 +28,7 @@ fn setup(x: f32, shift: bool) -> (World, ModelId) {
         ..Default::default()
     };
     let mut graphic = GraphicDefinition::default();
-    graphic.fields.mMediaIndex = 4;
+    graphic.fields.media_index = 4;
     let mut parts = [b"".as_slice(); EE_DATA_GRAPHIC_STATES];
     (parts[3], parts[4]) = (b"walk", b"walk");
     let mut models = CatalogBuilder::default();
@@ -47,26 +47,26 @@ fn setup(x: f32, shift: bool) -> (World, ModelId) {
     data.media = vec![GraphicObjectHandle::opt_raw(handle)];
     world.install_data(data.into());
     let mut player = Box::new(Player::new());
-    player.rts.mPlayerID = 2;
+    player.rts.player_id = 2;
     world.set_player(seat(), player);
     (world, root)
 }
 
 fn populate(world: &mut World, model: Option<ModelId>) -> UnitId {
     let mut unit = Box::new(Unit::new(false));
-    unit.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    unit.rts.object_kind.value = EE_OBJECT_UNIT;
     let id = SavedUnitId::from_parts(seat(), 1);
-    unit.rts.mUnitID = id.raw();
-    unit.rts.mPlayer = Some(seat());
+    unit.rts.unit_id = id.raw();
+    unit.rts.player = Some(seat());
     unit.physical_model.model = model;
     let (key, handle) = world.units_mut().insert(unit, false);
     world.units_mut().register_saved_id(id, key);
     let player = world.player_mut(seat()).unwrap();
     player.buckets[1].first = Some(handle);
     player.buckets[1].count = 1;
-    player.objects.mFirstUnit = Some(handle);
-    player.objects.mLastUnit = Some(handle);
-    player.rts.mUnitCount = 1;
+    player.objects.first_unit = Some(handle);
+    player.objects.last_unit = Some(handle);
+    player.rts.unit_count = 1;
     key
 }
 
@@ -102,11 +102,11 @@ fn physical_models_reject_geometry_changes_before_publication() {
     let archive = UnitArchive::decode(&archive()).unwrap();
     let (mut world, _) = setup(9., false);
     assert!(archive.install(&mut world).is_err());
-    assert_eq!(world.player(seat()).unwrap().rts.mUnitCount, 0);
+    assert_eq!(world.player(seat()).unwrap().rts.unit_count, 0);
     let key = populate(&mut world, None);
-    world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 77;
+    world.units_mut().get_mut(key).unwrap().unit.hit_points = 77;
     assert!(archive.restore(&mut world).is_err());
-    assert_eq!(world.units().get(key).unwrap().unit.mHitPoints, 77);
+    assert_eq!(world.units().get(key).unwrap().unit.hit_points, 77);
 }
 
 #[test]

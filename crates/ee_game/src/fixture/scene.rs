@@ -1,7 +1,7 @@
 //! The reference scenes' holds (TEST ONLY; docs/progress/renderer-simplification-plan.md R1): what makes a frame
 //! reproducible from run to run, so that two renderers (or two runs of one) can be compared pixel for pixel.
 //!
-//! - `halt <form> 0 <pt>`: the simulation runs no tick past physics tick `pt` (`mNumTicksDone`); 0 lets it run again.
+//! - `halt <form> 0 <pt>`: the simulation runs no tick past physics tick `pt` (`num_ticks_done`); 0 lets it run again.
 //!   The graphics thread keeps drawing the halted world.
 //! - `freeze <form> <on> <ms>`: the graphics thread's clock (`TMGetTime`) pinned to `ms` from its next frame (the
 //!   water's, the sky's and the effects' animation phases); `on` 0 lets it run again.

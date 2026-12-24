@@ -547,8 +547,8 @@ mod tests {
         let p = |x, y| TilePoint { x, y };
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.0));
-        map.rts.mSize = 5;
-        map.rts.mU19561C = 5;
+        map.rts.size = 5;
+        map.rts.u19561c = 5;
         map.reserve_tiles(25);
         map.reset_grid(25);
         for x in [1, 2, 4] {
@@ -593,8 +593,8 @@ mod tests {
         let session = RegionOwner(owner.as_ref());
         let town = session.0.update(|world| {
             let mut map = Box::new(crate::world::Map::new(1.0));
-            map.rts.mSize = 5;
-            map.rts.mU19561C = 5;
+            map.rts.size = 5;
+            map.rts.u19561c = 5;
             map.reserve_tiles(25);
             map.reset_grid(25);
             let (idx, _) = map.take_next_tile(0.0).unwrap();
@@ -671,8 +671,8 @@ mod tests {
         let owner = Arc::new(TestOwner::default());
         let (town, recording) = RegionOwner(owner.as_ref()).0.update(|world| {
             let mut map = Box::new(crate::world::Map::new(1.0));
-            map.rts.mSize = 1;
-            map.rts.mU19561C = 1;
+            map.rts.size = 1;
+            map.rts.u19561c = 1;
             map.reserve_tiles(1);
             map.reset_grid(1);
             let (idx, _) = map.take_next_tile(0.0).unwrap();
@@ -701,7 +701,7 @@ mod tests {
                 objects::with_area_in(w, h, |_, tiles| tiles.set.create(&[TilePoint { x: 6, y: 11 }])).unwrap();
             });
             let picked = sample_point(&owner, h);
-            assert_eq!((picked.mX, picked.mY), (6, 11));
+            assert_eq!((picked.x, picked.y), (6, 11));
         }
         (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| objects::delete_town_storage(&owner, town, sim_world));
@@ -733,11 +733,11 @@ mod tests {
             });
         });
         let picked = sample_point(owner.as_ref(), h);
-        assert_eq!((picked.mX, picked.mY), (2, 7));
+        assert_eq!((picked.x, picked.y), (2, 7));
         let before = draws.load(Ordering::Relaxed);
         assert!(before > 0);
         let missing = sample_point(owner.as_ref(), h);
-        assert_eq!((missing.mX, missing.mY), (0, 0));
+        assert_eq!((missing.x, missing.y), (0, 0));
         assert_eq!(draws.load(Ordering::Relaxed), before);
     }
 
@@ -804,12 +804,12 @@ mod tests {
                 }
                 let cid = crate::ids::ClassId::new(0);
                 let mut cls = crate::world::UnitClass::new();
-                cls.fields.mDomains = Domains::AIR;
-                cls.fields.mUnitType = 0x2f6;
+                cls.fields.domains = Domains::AIR;
+                cls.fields.unit_type = 0x2f6;
                 w.unit_classes_mut().insert(cid, cls);
                 let mut u = Box::new(crate::world::Unit::new(true));
-                u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-                u.unit.mUnitClass = Some(cid);
+                u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                u.unit.unit_class = Some(cid);
                 w.units_mut().insert(u, true).1
             });
             (cell, unit)
@@ -840,18 +840,18 @@ mod tests {
         };
         first.update(|w| w.observe_draws(observer));
         let picked_first = first.update(|sim_world| continent_point_in(first, H1, sim_world));
-        assert_eq!((picked_first.mX, picked_first.mY), (3, 9));
+        assert_eq!((picked_first.x, picked_first.y), (3, 9));
         let draw_count = draws.load(Ordering::Relaxed);
         assert!(draw_count > 0);
         let gone = first.update(|sim_world| continent_point_in(first, H1, sim_world));
         first.update(|w| w.ignore_draws());
-        assert_eq!((gone.mX, gone.mY), (0, 0));
+        assert_eq!((gone.x, gone.y), (0, 0));
         assert_eq!(draws.load(Ordering::Relaxed), draw_count);
 
         // `second` uses the exact same continent handle H1 and keeps its own tiles and RNG state.
         assert_eq!(second.inspect(|w| w.gameplay_seed()), second_seed_before);
         let picked_second = second.update(|sim_world| continent_point_in(second, H1, sim_world));
-        assert_eq!((picked_second.mX, picked_second.mY), (41, 42));
+        assert_eq!((picked_second.x, picked_second.y), (41, 42));
 
         // Restore H1 in `first` and verify exact random draw order against a reference stream.
         first.update(|w| {

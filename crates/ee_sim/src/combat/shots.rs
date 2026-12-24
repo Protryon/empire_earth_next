@@ -249,13 +249,13 @@ impl FlightTimer {
 /// `EEUGHealUnit::Work`'s reads (plain; the target's fields 0 without one).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatHealWorkIn {
-    /// the healer's command's `mType` (0 without one)
+    /// the healer's command's `kind` (0 without one)
     pub command: u32,
     pub has_target: i32,
-    /// `gWorld.mInCinematic`
+    /// `gWorld.in_cinematic`
     pub cinematic: i32,
     pub target_hp: i32,
-    /// the target's player is the healer's; at war with the healer's (`mEnemies[healer's player] != 0`)
+    /// the target's player is the healer's; at war with the healer's (`enemies[healer's player] != 0`)
     pub same_player: i32,
     pub target_enemy_of: i32,
     /// the goal's `mElapsedTime`, `gPhysics->mTickTimeMs`
@@ -339,7 +339,7 @@ impl ShotTick {
         } else {
             0
         };
-        Self { tile_x: unit.rts.mTileX, before }
+        Self { tile_x: unit.rts.tile_x, before }
     }
 }
 

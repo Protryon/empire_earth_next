@@ -405,7 +405,7 @@ pub(super) fn release(p: Patrol, host: &mut dyn PatrolHost, sim_world: &mut crat
     }
 }
 
-/// The current point (`mTarget`; 0: none or not resolved), the group (`mPatrolGroup`), the direction.
+/// The current point (`target`; 0: none or not resolved), the group (`patrol_group`), the direction.
 #[cfg(test)]
 pub fn target(goal: GoalId, sim_world: &crate::World) -> Option<UnitHandle> {
     state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world).target_handle()
@@ -856,7 +856,7 @@ mod tests {
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
         let mut point = Box::new(crate::world::Unit::new(true));
-        point.rts.mUnitID = u32::MAX - 1;
+        point.rts.unit_id = u32::MAX - 1;
         let (key, unit) = world.units_mut().insert(point, false);
         let group =
             world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![unit]));
@@ -867,7 +867,7 @@ mod tests {
             GoalKind::Patrol(Patrol { group: Held::Object(group), target: Held::Object(unit), forward: true }),
         );
         let (_, _, prepared) = GoalRecord::in_world(&world, goal).prepare(Some(goal), GoalAction::Checksum);
-        world.units_mut().get_mut(key).unwrap().rts.mUnitID = 20;
+        world.units_mut().get_mut(key).unwrap().rts.unit_id = 20;
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         assert_eq!(
             (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| prepared.invoke_in(
@@ -932,8 +932,8 @@ mod tests {
         for retained in [false, true] {
             let mut world = crate::World::new();
             let mut actor = Box::new(crate::world::Unit::new(true));
-            actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            actor.complex.mCommand =
+            actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            actor.complex.command =
                 Some(crate::units::script::fixture_command(&mut world, ACTION_GET_NEXT_PATROL_POINT as u32));
             let (_, unit) = world.units_mut().insert(actor, true);
             let (first_id, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), true);
@@ -972,15 +972,15 @@ mod tests {
     fn a_patrol_reads_its_points_and_turns_back_in_the_goal_world() {
         let mut world = crate::World::new();
         let mut actor = Box::new(crate::world::Unit::new(true));
-        actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        actor.complex.mCommand =
+        actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        actor.complex.command =
             Some(crate::units::script::fixture_command(&mut world, ACTION_GET_NEXT_PATROL_POINT as u32));
-        actor.rts.mTileX = 12;
+        actor.rts.tile_x = 12;
         let (_, mover) = world.units_mut().insert(actor, true);
         let point = |world: &mut crate::World, x| {
             let mut p = Box::new(crate::world::Unit::new(true));
-            p.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            p.rts.mTileX = x;
+            p.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            p.rts.tile_x = x;
             world.units_mut().insert(p, true).1
         };
         let first = point(&mut world, 8);
@@ -1203,7 +1203,7 @@ mod tests {
         let mut world = crate::World::new();
         let pid = crate::ids::PlayerId::new(1).unwrap();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mPlayer = Some(pid);
+        unit.rts.player = Some(pid);
         let (key, handle) = world.units_mut().insert(unit, true);
         world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(12, handle)], false);
         let group = super::super::patrol_group::new_group_in(world.patrol_groups_mut());

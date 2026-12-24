@@ -59,13 +59,13 @@ const UNIT_TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
 const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 const FAMILY_WALLS: u32 = 0x2c;
 const RESOURCE_FOOD: i32 = 2;
-/// the flight state 5 (`mCurrentPhysicsOrder`), which the flight state machine enters and leaves at once
+/// the flight state 5 (`current_physics_order`), which the flight state machine enters and leaves at once
 const FLIGHT_STATE_5: u32 = 5;
 /// `kGateOpen`, `kGateClosed`, `kGateStep`
 const GATE_OPEN: f32 = 1.0;
 const GATE_CLOSED: f32 = 0.0;
 const GATE_STEP: f32 = 0.2;
-/// `mTileX` of a unit off the map
+/// `tile_x` of a unit off the map
 pub(super) const OFF_MAP: i32 = -10000;
 
 /// Preserve the distinction between an absent mine and a stale mine link
@@ -213,7 +213,7 @@ impl<T: TickData> Tick<'_, T> {
     }
 }
 
-/// The flight time's count down by the tick (`theTime - mTickTimeMs`, at least 0), as 32-bit `long`s.
+/// The flight time's count down by the tick (`theTime - tick_time_ms`, at least 0), as 32-bit `long`s.
 fn flight_left(time: i32, tick_ms: i32) -> i32 {
     let left = time.wrapping_sub(tick_ms);
     if left < 0 {
@@ -1077,7 +1077,7 @@ mod tests {
         run(UpdateSequence::Land, &mut cached, sim_world);
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.complex.mCloaked = 10;
+        unit.complex.cloaked = 10;
         let (_, handle) = world.units_mut().insert(unit, true);
         world.fanaticism_colors.time = u32::MAX;
         let mut fresh = soldier();

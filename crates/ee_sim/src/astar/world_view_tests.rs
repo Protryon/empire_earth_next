@@ -3,9 +3,9 @@ use super::*;
 #[test]
 fn tile_facts_keep_signed_ai_values_and_null_nodes() {
     let mut map = Map::new(1.);
-    map.rts.mSize = 2;
-    map.rts.mU19561C = 2;
-    map.rts.mF1955F4 = 2.;
+    map.rts.size = 2;
+    map.rts.u19561c = 2;
+    map.rts.f1955f4 = 2.;
     map.reserve_tiles(4);
     map.reset_grid(4);
     let (index, _) = map.take_next_tile(-0.5).unwrap();
@@ -205,7 +205,7 @@ fn bound_views_use_their_own_world_even_when_unit_ids_match() {
     fn session(state: i32) -> (crate::World, Option<crate::ids::UnitId>) {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.complex.mWaterState = state;
+        unit.complex.water_state = state;
         let (id, _) = world.units_mut().insert(unit, false);
         (world, Some(id))
     }
@@ -213,7 +213,7 @@ fn bound_views_use_their_own_world_even_when_unit_ids_match() {
     let (mut b, second) = session(3);
     assert_eq!(first, second);
     let only_in_b = b.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).0;
-    b.units_mut().get_mut(only_in_b).unwrap().complex.mWaterState = 4;
+    b.units_mut().get_mut(only_in_b).unwrap().complex.water_state = 4;
     let mut view = EeAStarWorldView::default();
     let mut left = view.bind(&a);
     let mut other = EeAStarWorldView::default();
@@ -252,7 +252,7 @@ fn a_quiet_modifier_runs_inside_the_search_read_and_only_its_result_is_noted() {
 fn standalone_search_reads_session_continents_and_signed_tile_flags() {
     let mut world = crate::World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 2;
+    map.rts.size = 2;
     map.reserve_tiles(1);
     map.reset_grid(4);
     let (index, _) = map.take_next_tile(0.).unwrap();

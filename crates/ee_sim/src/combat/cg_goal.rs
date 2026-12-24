@@ -255,7 +255,7 @@ pub(crate) mod game {
             record.human = i32::from(
                 w.units()
                     .get_by_handle(unit)
-                    .and_then(|u| u.rts.mPlayer)
+                    .and_then(|u| u.rts.player)
                     .and_then(|id| crate::world::PlayerView::from_slot_in(w, id))
                     .is_some_and(|p| p.player().is_human()),
             );
@@ -387,7 +387,7 @@ pub(crate) mod game {
                 let u = step.key.and_then(|id| w.units().get(id));
                 let set = match source {
                     goals::ShotSource::Unit => crate::units::uc_anim::UnitGraphic::attack_set(w, u) as i32,
-                    goals::ShotSource::Ground { over_walls: true } if u.is_some_and(|u| u.complex.mIsFiringHigh) => {
+                    goals::ShotSource::Ground { over_walls: true } if u.is_some_and(|u| u.complex.is_firing_high) => {
                         goals::HIGH_FIRING_ANIMATION
                     }
                     goals::ShotSource::Ground { .. } => 0,
@@ -419,7 +419,7 @@ pub(crate) mod game {
             // releasing the unit. Animations may replace it before path release.
             let turn = turn.and_then(|(aim, animation)| (!aim.is_some_and(|a| a.faces(false))).then_some(animation));
             let frames = frames.map_or((0, 0), |(set, model)| {
-                let sound = model.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[set as usize] as i32);
+                let sound = model.graphics.fields(model.handle).map_or(0, |g| g.sound1_frames[set as usize] as i32);
                 (set, sound)
             });
             let mut context = ActionContext { owner, unit, goal, turn, frames, path: None };

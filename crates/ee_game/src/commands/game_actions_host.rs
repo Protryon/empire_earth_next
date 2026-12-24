@@ -409,9 +409,9 @@ pub(super) fn migration_player(player: Option<ee_sim::world::PlayerView<'_>>, cu
     let Some(player) = player else { return MigrationPlayer { current, ..Default::default() } };
     let p = player.player();
     MigrationPlayer {
-        slot: MigrationSlot::of(p.rts.mSlot),
-        behind_firewall: p.fields.mBehindFirewall,
-        human: p.objects.mHumanPlayer.is_some(),
+        slot: MigrationSlot::of(p.rts.slot),
+        behind_firewall: p.fields.behind_firewall,
+        human: p.objects.human_player.is_some(),
         current,
     }
 }
@@ -424,12 +424,12 @@ pub(super) fn remembered(tile: TileHandle, world: &World) -> Vec<DoppelgangerId>
 /// Who remembers it. Fog orders match the viewer: the remembered fish itself belongs to Gaia.
 pub(super) fn remembered_by(tile: TileHandle, index: usize, world: &World) -> Option<PlayerHandle> {
     let image = world.doppelganger(remembered(tile, world)[index])?;
-    image.base.mPlayer.live()
+    image.base.player.live()
 }
 
 pub(super) fn remembered_unit(tile: TileHandle, index: usize, world: &World) -> Option<UnitHandle> {
     let image = world.doppelganger(remembered(tile, world)[index])?;
-    image.base.mUnit.live()
+    image.base.unit.live()
 }
 
 /// The centre of a selection's bounds, in the record's order: bottom, left, right, top.
@@ -501,8 +501,8 @@ mod tests {
         assert_eq!(migration_player(None, None), MigrationPlayer { current: true, ..Default::default() });
         assert_eq!(migration_player(None, Some(4)), MigrationPlayer::default());
         let mut p = Player::default();
-        p.rts.mSlot = 0xfe;
-        p.fields.mBehindFirewall = true;
+        p.rts.slot = 0xfe;
+        p.fields.behind_firewall = true;
         World::new().name_player(&mut p);
         let view = PlayerView::from_player(&p);
         let expected =
@@ -603,8 +603,8 @@ mod tests {
         let tile = map.tile_by_array_index_mut(index as usize).unwrap();
         for viewer in [11, 22] {
             let mut image = ee_sim::units::obj_fields::DoppelgangerObj::default();
-            image.base.mPlayer = ImageLink::to(PlayerHandle::from_raw(viewer));
-            image.base.mUnit = ImageLink::to(UnitHandle::from_raw(33));
+            image.base.player = ImageLink::to(PlayerHandle::from_raw(viewer));
+            image.base.unit = ImageLink::to(UnitHandle::from_raw(33));
             tile.add_doppelganger(world.register_doppelganger(image));
         }
         world.install_map(map);

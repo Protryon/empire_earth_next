@@ -382,7 +382,7 @@ pub struct EffectTick {
     /// `gPhysics->mGameTime`, `gPhysics->GetGameClock()`
     pub game_time: i64,
     pub game_clock: f32,
-    /// `gPhysics->mGameOver`, `gWorld.mWindDirection`
+    /// `gPhysics->mGameOver`, `gWorld.wind_direction`
     pub game_over: bool,
     pub wind: ee_base::math::types::Ge3DPoint,
 }
@@ -390,12 +390,12 @@ pub struct EffectTick {
 impl From<crate::units::physics_save::EeUnitsPhysicsSaved> for EffectTick {
     fn from(clock: crate::units::physics_save::EeUnitsPhysicsSaved) -> Self {
         Self {
-            tick_seconds: clock.mTickSeconds,
-            tick_time: clock.mTickTime,
-            game_time_bits: clock.mGameTime as u32,
-            game_time: i64::from(clock.mGameTime),
-            game_clock: clock.mGameClock,
-            game_over: clock.mGameOver,
+            tick_seconds: clock.tick_seconds,
+            tick_time: clock.tick_time,
+            game_time_bits: clock.game_time as u32,
+            game_time: i64::from(clock.game_time),
+            game_clock: clock.game_clock,
+            game_over: clock.game_over,
             ..Default::default()
         }
     }
@@ -476,8 +476,8 @@ impl IconFrame {
     fn project(world: &crate::World, id: crate::ids::UnitId) -> Self {
         fn selected(world: &crate::World, id: crate::ids::UnitId) -> Option<bool> {
             let complex = world.units().get(id)?;
-            let kind = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
-            let group = world.player(complex.rts.mPlayer?)?.objects.mActiveGroup;
+            let kind = world.class(complex.unit.unit_class?)?.fields.unit_type;
+            let group = world.player(complex.rts.player?)?.objects.active_group;
             let group = world.groups().get(group)?;
             let has = |ty: u32| group.type_counts.contains_key(&i64::from(ty));
             // Town centers and capitols share a selection.
@@ -607,8 +607,8 @@ impl<K: Copy + Eq + Hash> EffectUpdate<K> {
         let alive = icon
             .attachment
             .and_then(|key| world.units().get(key))
-            .filter(|unit| unit.unit.mHitPoints > 0)
-            .and_then(|unit| unit.unit.mComplexUnit)
+            .filter(|unit| unit.unit.hit_points > 0)
+            .and_then(|unit| unit.unit.complex_unit)
             .filter(|&id| world.units().get(id).is_some());
         let pending = alive.and_then(|id| crate::units::cu_world::PendingAreaIcon::read(world, id));
         if let (Some(id), None) = (alive, &pending) {
@@ -824,10 +824,10 @@ mod tests {
         use tracer::{BeamClock, ProjectileClock, ShotFlight, Tracer, TracerTick};
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = 2;
+        unit.rts.object_kind.value = 2;
         unit.physical_model.location = GeTransformation::IDENTITY;
         let (id, _) = world.units_mut().insert(unit, true);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let mut store = EffectStore::new();
         let path = Ge3DLine { start: Ge3DPoint::new(0., 2., 0.), direction: GeVector { x: 0., y: 8., z: 0. } };
@@ -931,8 +931,8 @@ mod tests {
         let mut world = crate::World::new();
         let mut insert = |points| {
             let mut unit = Box::new(crate::world::Unit::new(true));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.unit.mHitPoints = points;
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.hit_points = points;
             world.units_mut().insert(unit, false).0
         };
         let base = insert(1);
@@ -940,10 +940,10 @@ mod tests {
         let live = insert(1);
         let dead = insert(0);
         for id in [old, live, dead] {
-            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(if id == old { old } else { base });
+            world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(if id == old { old } else { base });
         }
-        world.units_mut().get_mut(base).unwrap().complex.mNumAreaEffects = 1;
-        world.units_mut().get_mut(old).unwrap().complex.mNumAreaEffects = 1;
+        world.units_mut().get_mut(base).unwrap().complex.num_area_effects = 1;
+        world.units_mut().get_mut(old).unwrap().complex.num_area_effects = 1;
         let owner = super::super::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let mut store = EffectStore::new();
         for (key, id) in [(1, live), (2, old), (3, dead), (4, live)] {
@@ -977,8 +977,8 @@ mod tests {
         assert_eq!(update.advance(&mut store), None);
         assert_eq!(store.count(), 1);
         let world = owner.0.lock().unwrap();
-        assert_eq!(world.units().get(base).unwrap().complex.mNumAreaEffects, 0);
-        assert_eq!(world.units().get(old).unwrap().complex.mNumAreaEffects, 1);
+        assert_eq!(world.units().get(base).unwrap().complex.num_area_effects, 0);
+        assert_eq!(world.units().get(old).unwrap().complex.num_area_effects, 1);
     }
 
     #[test]
@@ -987,24 +987,24 @@ mod tests {
         use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit, UnitClass, WorldView};
         let mut world = crate::World::new();
         let mut header = FakeWorld::default();
-        header.rts.mNumPlayers = 2;
-        header.fields.mCurrentPlayer = 1;
+        header.rts.num_players = 2;
+        header.fields.current_player = 1;
         let slot = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
         let group = world.groups_mut().alloc(Default::default());
-        player.objects.mActiveGroup = Some(group);
-        header.rts.mPlayers[1] = Some(world.name_player(&mut player));
+        player.objects.active_group = Some(group);
+        header.rts.players[1] = Some(world.name_player(&mut player));
         world.set_player(slot, player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let class = ClassId::new(1);
         let mut town = UnitClass::new();
-        town.fields.mUnitType = 0x23;
+        town.fields.unit_type = 0x23;
         world.unit_classes_mut().insert(class, town);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mUnitClass = Some(class);
-        unit.rts.mPlayer = Some(slot);
-        unit.complex.mIsBuilt = true;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.unit_class = Some(class);
+        unit.rts.player = Some(slot);
+        unit.complex.is_built = true;
         let (id, _) = world.units_mut().insert(unit, false);
         assert_eq!(IconFrame::project(&world, id), IconFrame::Hidden);
         world.groups_mut().get_mut(group).unwrap().type_counts.insert(0x29, 1);
@@ -1012,10 +1012,10 @@ mod tests {
         world.groups_mut().get_mut(group).unwrap().type_counts.clear();
         crate::app::ghosts::push_in(&mut world, GhostId::from_parts(1, 1));
         assert_eq!(IconFrame::project(&world, id), IconFrame::Visible);
-        world.units_mut().get_mut(id).unwrap().complex.mIsBuilt = false;
+        world.units_mut().get_mut(id).unwrap().complex.is_built = false;
         assert_eq!(IconFrame::project(&world, id), IconFrame::Hidden);
-        world.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true;
-        world.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
+        world.units_mut().get_mut(id).unwrap().complex.is_built = true;
+        world.units_mut().get_mut(id).unwrap().rts.player = None;
         assert_eq!(IconFrame::project(&world, id), IconFrame::Hidden);
     }
 

@@ -100,7 +100,7 @@ struct Case {
     by_id: BTreeMap<u32, usize>,
     complex: Vec<usize>,
     players: [Player; 4],
-    /// gWorld.mPlayers[0] (the current player is mPlayers[1], player 1)
+    /// gWorld.players[0] (the current player is players[1], player 1)
     gaia: usize,
     entries: [Entry; 32],
     answers: [Answer; 32],

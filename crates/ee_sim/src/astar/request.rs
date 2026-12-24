@@ -157,7 +157,7 @@ impl NodeRequests {
             return Some(EE_PATH_NO_UNIT);
         };
         let key = world.units().id_of_handle(walker)?;
-        let id = world.units().get(key)?.rts.mUnitID;
+        let id = world.units().get(key)?.rts.unit_id;
         if id == EE_PATH_NO_UNIT {
             return None;
         }
@@ -508,7 +508,7 @@ mod tests {
     fn restoring_a_walker_only_exchanges_requests_for_a_live_handle() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mUnitID = 17;
+        unit.rts.unit_id = 17;
         let (key, walker) = world.units_mut().insert(unit, false);
         let previous = from_record_in(&mut world, RequestRecord::default());
         let next = from_record_in(&mut world, RequestRecord::default());

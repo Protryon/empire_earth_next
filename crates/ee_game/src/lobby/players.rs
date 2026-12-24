@@ -7,11 +7,11 @@ use ee_sim::app::options_fields::PlayerKind;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensLobbySlot {
     pub kind: PlayerKind,
-    /// `mSlot`: the slot's index (a row shows only under 8).
+    /// `slot`: the slot's index (a row shows only under 8).
     pub slot: u32,
     pub is_local: bool,
     pub is_ready: bool,
-    /// `mB36`: the slot was a player's in the scenario.
+    /// `b36`: the slot was a player's in the scenario.
     pub b36: bool,
 }
 
@@ -20,9 +20,9 @@ pub struct EeScreensLobbySlot {
 pub struct EeScreensLobbyContext {
     /// `gCommunications->IsServer()`: this machine hosts.
     pub server: bool,
-    /// `gGameOptions.mIsMultiplayer`.
+    /// `gGameOptions.is_multiplayer`.
     pub multiplayer: bool,
-    /// `gGameOptions.mLoadType`: 0 a new random map, 1 a scenario, 2 a saved game.
+    /// `gGameOptions.load_type`: 0 a new random map, 1 a scenario, 2 a saved game.
     pub load_type: u32,
     /// The host's slot (0) is ready.
     pub host_ready: bool,

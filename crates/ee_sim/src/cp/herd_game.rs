@@ -84,7 +84,7 @@ pub fn unit_herd_act_in(owner: &dyn GameWorld, unit: UnitHandle, attack_back: bo
         |world, herd, fields, runtime| {
             let member = super::herd_world::member_record(world, unit);
             let counter = if attack_back {
-                let Some(counter) = super::herd_world::counter_attack(world, &member, &fields.mLists.units) else {
+                let Some(counter) = super::herd_world::counter_attack(world, &member, &fields.lists.units) else {
                     return Break(());
                 };
                 Some(counter)

@@ -63,7 +63,7 @@ impl Terrain for Grid {
 }
 
 fn fields() -> EeUnitsRtsMapFields {
-    EeUnitsRtsMapFields { mF1955F4: 1.0, ..Default::default() }
+    EeUnitsRtsMapFields { f1955f4: 1.0, ..Default::default() }
 }
 
 #[test]
@@ -165,9 +165,9 @@ fn the_spreads_keep_the_corner_rings() {
     let mut f = fields();
     let bottom = spread_down(&mut g, &mut f, (10, 15), 10, 3.0, 0.5);
     assert!(bottom < 10);
-    assert!(f.mL195600 > 0 && f.mL195604 > 0, "the corners moved");
+    assert!(f.l195600 > 0 && f.l195604 > 0, "the corners moved");
     let left = spread_left(&mut g, &f, (10, 15), 10, 3.0, 0.5);
-    assert!(left <= 10 - f.mL195600);
+    assert!(left <= 10 - f.l195600);
 }
 
 fn rect(left: i32, top: i32, right: i32, bottom: i32) -> EeGeAreaRect {

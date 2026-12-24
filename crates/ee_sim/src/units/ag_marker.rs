@@ -37,11 +37,11 @@ fn ground(world: &World, unit: &Unit, goal: Option<crate::ids::GoalId>, direct: 
     }
     let at = crate::terrain::ground::ground_point(&map.terrain, &Ge3DPoint { x, y, z });
     let mut point = [at.x, at.y, at.z];
-    let class = &world.class(unit.unit.mUnitClass?)?.fields;
+    let class = &world.class(unit.unit.unit_class?)?.fields;
     crate::units::uck_dispatch::project_ground(
-        class.mCategory,
-        class.mUnitType,
-        class.mCruiseAltitude,
+        class.category,
+        class.unit_type,
+        class.cruise_altitude,
         &mut point,
         |x, y| map.terrain.mesh_z(x, y),
     );
@@ -57,8 +57,8 @@ fn unload_point(world: &World, goal: Option<crate::ids::GoalId>) -> [f32; 3] {
         let fortress = world
             .units()
             .get_by_handle(transport)
-            .and_then(|u| world.class(u.unit.mUnitClass?))
-            .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryFortress);
+            .and_then(|u| world.class(u.unit.unit_class?))
+            .is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryFortress);
         if fortress {
             return crate::units::unit_geom::position_of_in(world, transport);
         }
@@ -109,7 +109,7 @@ impl MarkerOrder {
         let formation = crate::units::group_obj::marker_formation(world, self.group);
         let has_marker = marker_rule(formation, members.units.len());
         let units = members.units.iter().enumerate().map(|(i, &unit)| {
-            let slot = world.units().get_by_handle(unit).map_or(u32::MAX, |u| u.complex.mFormationSlot);
+            let slot = world.units().get_by_handle(unit).map_or(u32::MAX, |u| u.complex.formation_slot);
             (world.script_unit(unit), has_marker(slot, i))
         });
         let units: Vec<_> = units.collect();
@@ -136,14 +136,14 @@ impl MarkerOrder {
         for (i, &handle) in members.units.iter().enumerate() {
             let Some(id) = world.units().id_of_handle(handle) else { continue };
             let Some(unit) = world.units().get(id) else { continue };
-            let own = || has_marker(unit.complex.mFormationSlot, i);
+            let own = || has_marker(unit.complex.formation_slot, i);
             if !asked.map_or_else(own, |asked| asked.get(i).copied().unwrap_or(false)) {
                 continue;
             }
             // Aircraft and space carriers and airports choose the newest nonempty queue.
-            let scan = unit.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| {
-                matches!(c.fields.mAIKind, AiKind::AIRCRAFT_CARRIER | AiKind::SPACE_CARRIER)
-                    || c.fields.mUnitType == ee_data::known::unit::B_AIRPORT as u32
+            let scan = unit.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|c| {
+                matches!(c.fields.ai_kind, AiKind::AIRCRAFT_CARRIER | AiKind::SPACE_CARRIER)
+                    || c.fields.unit_type == ee_data::known::unit::B_AIRPORT as u32
             });
             if !scan {
                 selection.index = queue as u32;
@@ -239,7 +239,7 @@ mod tests {
             GoalKind::Location(EeUnitsLocationGoal { location: [1., 2., 3.], ..Default::default() }),
         );
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         world.units_mut().name(&mut unit);
         crate::units::goals::grow_unit_goal_queues(&mut unit, 2);
         unit.owned_goal_queue_mut(1).unwrap().goals.push(Some(goal));
@@ -320,7 +320,7 @@ mod tests {
                 10
             ]
         );
-        world.units_mut().get_mut(id).unwrap().complex.mFormationSlot = 15;
+        world.units_mut().get_mut(id).unwrap().complex.formation_slot = 15;
         assert!(MarkerOrder { group, target: None, player_id: 3, command: CommandMarker::Unload, queue: 1 }
             .collect(&world, None)
             .is_empty());

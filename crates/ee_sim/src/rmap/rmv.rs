@@ -3,7 +3,7 @@
 //! `Between`, the `#if` conditions) and `SetRandomMapValues`' defaults and rescaling.
 //!
 //! The reader writes the map's scalar settings in place (`EeRmapScriptScalars`, the twin of `EERandomMap`'s block from
-//! `mMapSize` to `mIsSpaceMap`) and its kind spacing, and returns the lists a script builds (features, walls,
+//! `map_size` to `mIsSpaceMap`) and its kind spacing, and returns the lists a script builds (features, walls,
 //! terrains, forests, herds...) for the C++ host (`Default.cpp`) to store in the map. The host reads the script files
 //! (`FSFileSpec` + `PlatFOpen` in text mode, `fread`) and draws the map's random numbers, so the draws are the
 //! C++'s `URandomIntegers`/`URandom` in the original's order.
@@ -324,7 +324,7 @@ const PI: f32 = 3.1415927;
 
 // ---------------------------------------------------------------------------------------------- the records
 
-/// `EERandomMap`'s scalar block from `mMapSize` (+0x260) to `mIsSpaceMap` (+0x3f8), field for field (`long` is the
+/// `EERandomMap`'s scalar block from `map_size` (+0x260) to `mIsSpaceMap` (+0x3f8), field for field (`long` is the
 /// build's: `c_long`). `Default.cpp` checks the layout against the C++ struct.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeRmapScriptScalars {
@@ -510,7 +510,7 @@ pub struct ScriptLists {
     pub flat_area: [f32; 4],
 }
 
-/// The map's tables the script names (InitializeMapTypes): units by index (with their `mSize`), terrains and
+/// The map's tables the script names (InitializeMapTypes): units by index (with their `size`), terrains and
 /// cliffs by value.
 #[derive(Clone, Debug, Default)]
 pub struct ScriptTables {

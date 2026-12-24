@@ -130,7 +130,7 @@ impl ViewChange {
                     return Some((ViewCallback::Message, Self::EndMessage(saved)));
                 }
                 Self::Select { player, unit } => {
-                    let old = world.player_by_handle(player).and_then(|pl| pl.objects.mSelectedViewedUnit);
+                    let old = world.player_by_handle(player).and_then(|pl| pl.objects.selected_viewed_unit);
                     (old, Self::Install { player, unit, local: None })
                 }
                 Self::EndMessage(None) => {
@@ -144,8 +144,8 @@ impl ViewChange {
                 Self::Install { player, unit, local } => {
                     let mut viewed = None;
                     if let Some(pl) = world.player_by_handle_mut(player) {
-                        pl.objects.mSelectedViewedUnit = unit;
-                        viewed = pl.objects.mViewedUnit;
+                        pl.objects.selected_viewed_unit = unit;
+                        viewed = pl.objects.viewed_unit;
                     }
                     if let Some(id) = unit.and_then(|unit| world.units().id_of_handle(unit)) {
                         world.units_mut().add_holder(id);
@@ -155,7 +155,7 @@ impl ViewChange {
                 Self::RestoreLocal { player, unit } => {
                     // The holder from begin_selection belongs to the restored view.
                     if let Some(pl) = world.player_by_handle_mut(player) {
-                        pl.objects.mViewedUnit = unit;
+                        pl.objects.viewed_unit = unit;
                     }
                     return None;
                 }
@@ -203,12 +203,12 @@ fn begin_selection(
     player: PlayerHandle,
 ) -> (Option<UnitHandle>, Option<crate::ids::GroupId>) {
     let (unit, active) =
-        world.player_by_handle(player).map(|pl| (pl.objects.mViewedUnit, pl.objects.mActiveGroup)).unwrap_or_default();
+        world.player_by_handle(player).map(|pl| (pl.objects.viewed_unit, pl.objects.active_group)).unwrap_or_default();
     if let Some(id) = unit.and_then(|unit| world.units().id_of_handle(unit)) {
         world.units_mut().add_holder(id);
     }
     if let Some(pl) = world.player_by_handle_mut(player) {
-        pl.objects.mActiveGroup = pl.objects.mSelectedGroup;
+        pl.objects.active_group = pl.objects.selected_group;
     }
     world.executing_local_selection = true;
     (unit, active)
@@ -221,9 +221,9 @@ fn end_selection(
 ) -> (Option<UnitHandle>, Option<UnitHandle>) {
     world.executing_local_selection = false;
     let Some(pl) = world.player_by_handle_mut(player) else { return (None, None) };
-    pl.objects.mSelectedGroup = pl.objects.mActiveGroup;
-    pl.objects.mActiveGroup = group;
-    (pl.objects.mViewedUnit, pl.objects.mSelectedViewedUnit)
+    pl.objects.selected_group = pl.objects.active_group;
+    pl.objects.active_group = group;
+    (pl.objects.viewed_unit, pl.objects.selected_viewed_unit)
 }
 
 /// A fast client message already has the correct selection active. The
@@ -296,7 +296,7 @@ pub fn units_swapped<H: PlayerBodyHost>(
 pub(super) fn swap_player_lists(world: &mut crate::World, swap: PlayerListSwap) -> bool {
     let PlayerListSwap { player, old, new } = swap;
     let wall = super::rec::unit_in(world, new).is_some_and(|u| {
-        !u.complex.mIsBuilt && u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| c.fields.mIsWall)
+        !u.complex.is_built && u.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|c| c.fields.is_wall)
     });
     let lists =
         world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live player for mLists");
@@ -359,11 +359,11 @@ fn repatrol_target(world: &crate::World, player: PlayerHandle, index: usize) -> 
     let unit = *lists.repatrol.get(index)?;
     let units = world.units();
     let member = units.get_by_handle(unit)?;
-    if member.complex.mIsDisabled {
+    if member.complex.is_disabled {
         return None;
     }
     let point = nearest_patrol(world, unit)?.1?;
-    let patrol = units.get_by_handle(point)?.complex.mPatrolGroup?;
+    let patrol = units.get_by_handle(point)?.complex.patrol_group?;
     Some(PatrolTarget { unit, point, patrol })
 }
 
@@ -375,9 +375,9 @@ pub(crate) fn nearest_patrol(world: &crate::World, unit: UnitHandle) -> Option<(
     let units = world.units();
     let member = units.get_by_handle(unit)?;
     let town = super::cu_world::NearestTown(GeometryCapture::TopLevel).resolve(world, Some(unit))?;
-    let id = world.towns().get(town)?.town.mPatrolGroup?;
+    let id = world.towns().get(town)?.town.patrol_group?;
     let route = world.patrol_groups().get(id)?;
-    let point = route.closest(units, [member.rts.mTileX, member.rts.mTileY]);
+    let point = route.closest(units, [member.rts.tile_x, member.rts.tile_y]);
     Some((id, point))
 }
 
@@ -491,7 +491,7 @@ impl super::player::PlayerMutation for CreateTechTree {
     type Output = crate::ids::TechTreeId;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let id = world.tech_mut().create_player_tree();
-        world.player_by_handle_mut(self.0).expect("creating player tree").objects.mTechnologies = Some(id);
+        world.player_by_handle_mut(self.0).expect("creating player tree").objects.technologies = Some(id);
         id
     }
 }
@@ -510,11 +510,11 @@ fn reset_records(world: &mut crate::World, player: PlayerHandle) -> Option<super
     let tree = CreateTechTree(player).apply_in(world);
     assert!(world.tech_mut().begin_copy(tree).is_none(), "a fresh tree has no nodes to release");
     super::atc::initialize_player(world, player);
-    let starting = world.data.entry(WORLD_STARTING_CITIZENS).mLongValue;
-    let limit = world.data.entry(WORLD_GATHERERS_MAX).mLongValue;
+    let starting = world.data.entry(WORLD_STARTING_CITIZENS).long_value;
+    let limit = world.data.entry(WORLD_GATHERERS_MAX).long_value;
     let pl = world.player_by_handle_mut(player)?;
     super::player::reset_fields(&mut pl.fields, starting, limit);
-    pl.objects.mHealedUnitSet = None;
+    pl.objects.healed_unit_set = None;
     super::player_events::EventBatch::reset(pl)
 }
 
@@ -620,10 +620,10 @@ fn restore_old_off_map(world: &mut crate::World, player: PlayerHandle) {
     while let Some(unit) = super::player_units::next_unit_in(world, player, previous) {
         let Some(u) = world.units().get_by_handle(unit) else { break };
         previous = Some(unit);
-        if u.rts.mTileX != OFF_MAP {
+        if u.rts.tile_x != OFF_MAP {
             continue;
         }
-        let y = u.rts.mTileY;
+        let y = u.rts.tile_y;
         let Some(lists) = world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()) else { return };
         lists.off_map_add(&mut changes, unit, OFF_MAP, y, time);
         for change in changes.drain(..) {
@@ -776,7 +776,7 @@ impl RepairRecords for crate::World {
     }
     fn has_civ_points(&mut self, player: PlayerHandle) -> bool {
         self.player_by_handle(player)
-            .is_some_and(|pl| !pl.civilization.mNoPointsAdded && pl.civilization.mAvailablePoints != 0)
+            .is_some_and(|pl| !pl.civilization.no_points_added && pl.civilization.available_points != 0)
     }
     fn restore_town_techs(&mut self, player: PlayerHandle) {
         restore_town_techs(self, player)
@@ -808,16 +808,17 @@ impl RosterRepair {
     /// Assign a scenario slot while its player can still be staged.
     pub fn claim_slot(world: &mut crate::World, player: PlayerHandle, name: &[u8]) {
         let seat = world.player_by_handle_mut(player).expect("loaded scenario player");
-        seat.names.mName.assign_bytes(name);
+        seat.names.name.assign_bytes(name);
         if !seat.is_human() {
-            seat.computer_mut().expect("loaded computer player").fields.mReplaceOnLoad = true;
+            seat.computer_mut().expect("loaded computer player").fields.replace_on_load = true;
         }
     }
 
     /// Check again after the player's own repair, just before replacing it.
     pub fn needs_replacement(world: &crate::World, player: PlayerHandle) -> bool {
         let seat = world.player_by_handle(player).expect("loaded roster player");
-        seat.objects.mComputerPlayer.is_some() && seat.computer().expect("linked computer player").fields.mReplaceOnLoad
+        seat.objects.computer_player.is_some()
+            && seat.computer().expect("linked computer player").fields.replace_on_load
     }
 
     pub fn new(world: &crate::World, version: (u32, u32), players: &[PlayerHandle]) -> Self {
@@ -908,7 +909,7 @@ impl PlayerRepair {
                     }
                 }
                 LinkPhase::Buildings(previous) => {
-                    // Re-read mNext only after the previous building joined its town.
+                    // Re-read next only after the previous building joined its town.
                     let Some(unit) = records.next_player_unit(p, *previous) else {
                         self.phase = LinkPhase::Blink;
                         continue;
@@ -1024,10 +1025,10 @@ impl SightPulse {
         };
         let on = matches!(self, Self::Raise(_) | Self::Restore);
         let units = world.units_mut();
-        let part = units.get_by_handle(unit).and_then(|u| u.unit.mComplexUnit);
+        let part = units.get_by_handle(unit).and_then(|u| u.unit.complex_unit);
         let target = if on {
             if let Some(complex) = part.and_then(|id| units.get_mut(id)) {
-                complex.complex.mSight = match self {
+                complex.complex.sight = match self {
                     Self::Raise(value) => value,
                     _ => 0.,
                 };
@@ -1038,9 +1039,9 @@ impl SightPulse {
         };
         let change = target.and_then(|target| {
             let u = units.get_by_handle(target)?;
-            (u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT).then_some(SightChange {
+            (u.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT).then_some(SightChange {
                 unit: target,
-                tile: [u.rts.mTileX as u32, u.rts.mTileY as u32],
+                tile: [u.rts.tile_x as u32, u.rts.tile_y as u32],
                 on,
             })
         });
@@ -1062,14 +1063,14 @@ impl PulseTargets {
         let radius = match self {
             Self::Exploration { player, unit } => {
                 use super::player_units::{TYPE_CAPITOL, TYPE_TOWN_CENTER};
-                let kind = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c).map(|c| c.fields.mUnitType);
+                let kind = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c).map(|c| c.fields.unit_type);
                 if !matches!(kind, Some(TYPE_TOWN_CENTER | TYPE_CAPITOL))
                     || !super::player_civ::has_power_in(world, player, super::player_units::POWER_EXPLORATION)
                 {
                     return Pulses { units: units.into_iter(), radius: 0., current: None };
                 }
-                let amount = world.tech().civ.power(super::player_units::POWER_EXPLORATION).map_or(0., |p| p.mAmount);
-                let id = super::rec::unit_in(world, unit).map_or(0, |u| u.rts.mUnitID);
+                let amount = world.tech().civ.power(super::player_units::POWER_EXPLORATION).map_or(0., |p| p.amount);
+                let id = super::rec::unit_in(world, unit).map_or(0, |u| u.rts.unit_id);
                 let handle = super::uu_cases::world_unit_in(world, id);
                 units.extend(handle);
                 amount
@@ -1163,15 +1164,15 @@ impl MapRules for crate::World {
     }
     fn restrict_docks(&mut self, player: PlayerHandle, dock: Dock) -> bool {
         let forbidden = super::rec::order_map(self).is_some_and(|map| match dock {
-            Dock::Water => map.fields().get().mMapCharacteristics & 2 == 2,
+            Dock::Water => map.fields().get().map_characteristics & 2 == 2,
             Dock::Space => !map.as_map().terrain.is_space_map(),
         });
         if forbidden {
-            if let Some(tree) = self.player_by_handle(player).and_then(|p| p.objects.mTechnologies) {
+            if let Some(tree) = self.player_by_handle(player).and_then(|p| p.objects.technologies) {
                 for tech in dock.technologies() {
                     // A scenario may supply a partial tree, and a mod may leave the space docks out.
                     if let Some(node) = self.tech().tree_get(tree, tech as i32) {
-                        self.tech_mut().fields_mut(node).mIsAllowed = false;
+                        self.tech_mut().fields_mut(node).is_allowed = false;
                     }
                 }
             }
@@ -1236,7 +1237,7 @@ impl Dock {
 
 fn restore_town_techs(world: &mut crate::World, player: PlayerHandle) {
     let Some(pl) = world.player_by_handle(player) else { return };
-    if pl.objects.mTechnologies.is_some() {
+    if pl.objects.technologies.is_some() {
         repair_town_techs(world, player).expect("the tree's town tech nodes");
     }
 }
@@ -1245,18 +1246,18 @@ fn restore_town_techs(world: &mut crate::World, player: PlayerHandle) {
 /// standalone catalog can fail without modifying any technology.
 pub(super) fn repair_town_techs(world: &mut crate::World, player: PlayerHandle) -> Option<()> {
     let pl = world.player_by_handle(player)?;
-    let tree = pl.objects.mTechnologies?;
-    let capitols = pl.saved.mNumCapitols;
+    let tree = pl.objects.technologies?;
+    let capitols = pl.saved.num_capitols;
     let tech = world.tech_mut();
     let capitol = tech.tree_get(tree, TECH_CAPITOL as i32)?;
     let settlement = tech.tree_get(tree, TECH_SETTLEMENT as i32)?;
     let town = tech.tree_get(tree, TECH_TOWN_CENTER as i32)?;
-    tech.fields_mut(capitol).mIsAllowed = capitols == 0;
+    tech.fields_mut(capitol).is_allowed = capitols == 0;
     let obsolete = tech.is_obsolete(settlement);
     if !obsolete {
-        tech.fields_mut(settlement).mIsAllowed = capitols > 0;
+        tech.fields_mut(settlement).is_allowed = capitols > 0;
     }
-    tech.fields_mut(town).mIsAllowed = obsolete && capitols > 0;
+    tech.fields_mut(town).is_allowed = obsolete && capitols > 0;
     Some(())
 }
 
@@ -1273,7 +1274,7 @@ fn distance_squared(a: (i32, i32), b: (i32, i32)) -> i32 {
 
 /// `GetNearestConstructionSite(unit)`: the first nearest site within a squared distance below 100 .
 pub(super) fn nearest_construction_site(world: &crate::World, p: PlayerHandle, unit: UnitHandle) -> Option<UnitHandle> {
-    let tile = |u| super::rec::unit_in(world, u).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
+    let tile = |u| super::rec::unit_in(world, u).map(|u| (u.rts.tile_x, u.rts.tile_y)).unwrap_or_default();
     let center = tile(unit);
     let lists = world.player_by_handle(p).and_then(|pl| pl.lists.as_deref()).expect("live player for mLists");
     lists
@@ -1289,7 +1290,7 @@ pub(super) fn nearest_construction_site(world: &crate::World, p: PlayerHandle, u
 pub(crate) fn citizen_passability_in(world: &crate::World, p: PlayerHandle) -> i32 {
     use super::player::PlayerQuery;
     let stats = super::player_upgrades::SlotAt(TYPE_CITIZEN).read(world, Some(p)).upgrade;
-    world.upgrade(stats).map_or(0, |s| passability(s.fields.mTerrainMask))
+    world.upgrade(stats).map_or(0, |s| passability(s.fields.terrain_mask))
 }
 
 fn passability(flags: u32) -> i32 {
@@ -1330,8 +1331,8 @@ pub(super) fn copy_visibility(map: &mut crate::world::Map, index: usize) {
 #[test]
 fn visibility_copies_the_selected_players_byte_and_skips_grid_holes() {
     let mut map = crate::world::Map::new(1.0);
-    map.rts.mSize = 4;
-    map.rts.mU19561C = 4;
+    map.rts.size = 4;
+    map.rts.u19561c = 4;
     map.reserve_tiles(16);
     map.reset_grid(16);
     let (index, _) = map.take_next_tile(2.5).unwrap();
@@ -1377,7 +1378,7 @@ impl crate::units::player::PlayerQuery for PatrolById {
 /// `DamageTaken(from, amount, unit)`: the damage counted against its player; an enemy's puts the player in combat.
 pub(crate) fn record_damage(world: &mut crate::World, player: PlayerHandle, from: usize, amount: i32) {
     let Some(pl) = world.player_by_handle_mut(player) else { return };
-    pl.fields.mDamageFrom[from] += amount;
+    pl.fields.damage_from[from] += amount;
     if from == 0 {
         return;
     }
@@ -1396,8 +1397,8 @@ pub(crate) fn record_damage(world: &mut crate::World, player: PlayerHandle, from
     }
     let index = attacker.map_or(0, |other| other.id()) as usize;
     let pl = world.player_by_handle_mut(player).expect("damage recipient");
-    if pl.saved.mEnemies[index] != 0 {
-        pl.saved.mCombatState = 2;
+    if pl.saved.enemies[index] != 0 {
+        pl.saved.combat_state = 2;
     }
 }
 
@@ -1408,7 +1409,7 @@ pub(super) fn next_complex_unit(
     player: PlayerHandle,
     mut previous: Option<UnitHandle>,
 ) -> Option<UnitHandle> {
-    if world.player_by_handle(player).is_none_or(|pl| pl.objects.mLastUnit.is_none()) {
+    if world.player_by_handle(player).is_none_or(|pl| pl.objects.last_unit.is_none()) {
         return None;
     }
     while let Some(unit) = super::player_units::next_unit_in(world, player, previous) {
@@ -1430,12 +1431,12 @@ pub enum NewKind {
 }
 
 fn prepare_controller(pl: &mut crate::world::Player, kind: NewKind) {
-    pl.objects.mComputerPlayer = None;
-    pl.objects.mHumanPlayer = None;
+    pl.objects.computer_player = None;
+    pl.objects.human_player = None;
     if kind == NewKind::Human {
-        pl.kind.mKind = super::player_kind::EeUnitsPlayerKindTag::Human;
-        pl.names.mHumanName.assign_str("");
-        pl.objects.mHumanPlayer = pl.key();
+        pl.kind.kind = super::player_kind::EeUnitsPlayerKindTag::Human;
+        pl.names.human_name.assign_str("");
+        pl.objects.human_player = pl.key();
     }
 }
 
@@ -1447,8 +1448,8 @@ impl RegisterPlayer {
     fn install(self, w: &mut crate::World) -> PlayerHandle {
         let mut player = self.0;
         player.events = super::player_events::EeUnitsPlayerEventList::new(w);
-        player.objects.mViewedUnit = None;
-        player.objects.mSelectedViewedUnit = None;
+        player.objects.viewed_unit = None;
+        player.objects.selected_viewed_unit = None;
         reset_queues(&mut player);
         player.lists = Some(Box::default());
         player.group_lists = Some(go::EeUnitsPlayerGroups::default());
@@ -1477,11 +1478,11 @@ impl StagePlayer {
         if let Some(initial) = self.initial {
             let player = world.player_by_handle_mut(self.handle).expect("new player registered before staging");
             if let Some(points) = initial.civ_points {
-                player.civilization.mMaxPoints = points;
-                player.civilization.mAvailablePoints = points;
+                player.civilization.max_points = points;
+                player.civilization.available_points = points;
             }
-            player.fields.mMaxStartingCitizens = initial.citizens;
-            player.saved.mResourceCaps[2..].copy_from_slice(&initial.caps);
+            player.fields.max_starting_citizens = initial.citizens;
+            player.saved.resource_caps[2..].copy_from_slice(&initial.caps);
         }
         if let Some(id) = crate::ids::PlayerId::from_index(self.index) {
             world.stage_player(id, self.handle);
@@ -1534,7 +1535,7 @@ struct TreeOwner {
 impl TreeOwner {
     fn of(player: &crate::world::Player) -> Self {
         Self {
-            tree: player.objects.mTechnologies.expect("player has a technology tree"),
+            tree: player.objects.technologies.expect("player has a technology tree"),
             player: player.key(),
             index: player.raw_id() as i32,
         }
@@ -1542,8 +1543,8 @@ impl TreeOwner {
 
     fn bind(self, world: &mut crate::World) -> crate::ids::TechTreeId {
         let record = world.tech_mut().tree_fields_mut(self.tree);
-        record.mPlayer = self.player;
-        record.mPlayerIndex = self.index;
+        record.player = self.player;
+        record.player_index = self.index;
         self.tree
     }
 }
@@ -1573,9 +1574,9 @@ impl FinishReset {
         match self.target {
             ResetTarget::Controller(kind) => prepare_controller(player, kind),
             ResetTarget::Economy => {
-                player.fields.mBB44 = false;
-                player.fields.mPopulationLimitBonus = 0;
-                player.fields.mTributeFee = super::player::EE_UNITS_PLAYER_TRIBUTE_FEE;
+                player.fields.bb44 = false;
+                player.fields.population_limit_bonus = 0;
+                player.fields.tribute_fee = super::player::EE_UNITS_PLAYER_TRIBUTE_FEE;
             }
         }
         if let Some(owner) = owner {
@@ -1609,13 +1610,13 @@ impl RetireAssets {
             match self {
                 Self::Tree => {
                     *self = Self::Unlink;
-                    if let Some(tree) = world.player_by_handle(player).and_then(|p| p.objects.mTechnologies) {
+                    if let Some(tree) = world.player_by_handle(player).and_then(|p| p.objects.technologies) {
                         return Some(ReleaseAsset::Tree(tree));
                     }
                 }
                 Self::Unlink => {
                     if let Some(pl) = world.player_by_handle_mut(player) {
-                        pl.objects.mTechnologies = None;
+                        pl.objects.technologies = None;
                     }
                     *self = Self::Traffic(super::atc::RetireTraffic::new(player));
                 }
@@ -1653,9 +1654,9 @@ impl RetirePlayer {
 }
 
 fn reset_queues(p: &mut crate::world::Player) {
-    p.fields.mQueued.map.clear();
-    p.fields.mWonderState.counts.clear();
-    p.fields.mWonderState.powers.clear();
+    p.fields.queued.map.clear();
+    p.fields.wonder_state.counts.clear();
+    p.fields.wonder_state.powers.clear();
 }
 
 #[cfg(not(test))]
@@ -2006,7 +2007,7 @@ pub mod game {
                 .civ
                 .powers
                 .get(index)
-                .and_then(|power| crate::app::unit_sets::set_handle_in(w, power.mUnitSet as u32 as usize))
+                .and_then(|power| crate::app::unit_sets::set_handle_in(w, power.unit_set as u32 as usize))
         }
     }
     struct CamouflageMember {
@@ -2041,7 +2042,7 @@ pub mod game {
             if set.is_none() {
                 return;
             }
-            let timer = self.on.then(|| world.data.entry(WORLD_CAMOUFLAGE_TIMING).mLongValue as u32);
+            let timer = self.on.then(|| world.data.entry(WORLD_CAMOUFLAGE_TIMING).long_value as u32);
             // Only flags and timers change. Neither the owner list nor the
             // part links can be changed by a callback during this walk.
             let mut previous = None;
@@ -2179,20 +2180,20 @@ mod selection_transaction_tests {
         let mut world = crate::World::new();
         let tree = world.tech_mut().new_tree();
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.mTechnologies = Some(tree);
-        player.rts.mPlayerID = 5;
-        player.fields.mPopulationLimitBonus = 22;
+        player.objects.technologies = Some(tree);
+        player.rts.player_id = 5;
+        player.fields.population_limit_bonus = 22;
         let handle = RegisterPlayer(player).install(&mut world);
         FinishReset { handle, target: ResetTarget::Controller(NewKind::Human), bind_tree: true }.finish(&mut world);
-        assert_eq!(world.tech().tree_fields(tree).mPlayerIndex, 5);
-        assert_eq!(world.player_by_handle(handle).unwrap().fields.mPopulationLimitBonus, 22);
-        world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 9;
+        assert_eq!(world.tech().tree_fields(tree).player_index, 5);
+        assert_eq!(world.player_by_handle(handle).unwrap().fields.population_limit_bonus, 22);
+        world.tech_mut().tree_fields_mut(tree).player_index = 9;
         FinishReset { handle, target: ResetTarget::Economy, bind_tree: true }.finish(&mut world);
         let player = world.player_by_handle(handle).unwrap();
-        assert_eq!(player.objects.mHumanPlayer, Some(handle));
-        assert_eq!(player.fields.mPopulationLimitBonus, 0);
-        assert_eq!(player.fields.mTributeFee, crate::units::player::EE_UNITS_PLAYER_TRIBUTE_FEE);
-        assert_eq!(world.tech().tree_fields(tree).mPlayerIndex, 5);
+        assert_eq!(player.objects.human_player, Some(handle));
+        assert_eq!(player.fields.population_limit_bonus, 0);
+        assert_eq!(player.fields.tribute_fee, crate::units::player::EE_UNITS_PLAYER_TRIBUTE_FEE);
+        assert_eq!(world.tech().tree_fields(tree).player_index, 5);
     }
 
     #[test]
@@ -2201,19 +2202,19 @@ mod selection_transaction_tests {
         let slot = crate::ids::PlayerId::new(1).unwrap();
         let tree = world.tech_mut().new_tree();
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.mTechnologies = Some(tree);
-        player.rts.mPlayerID = 7;
+        player.objects.technologies = Some(tree);
+        player.rts.player_id = 7;
         let handle = RegisterPlayer(player).install(&mut world);
         let install = |slot, binding| InstallPlayer { slot, handle: Some(handle), binding };
-        world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 4;
+        world.tech_mut().tree_fields_mut(tree).player_index = 4;
         install(Some(slot), TreeBinding::Keep).install(&mut world);
-        assert_eq!(world.tech().tree_fields(tree).mPlayerIndex, 4);
+        assert_eq!(world.tech().tree_fields(tree).player_index, 4);
         let (old, bound) = install(None, TreeBinding::Bind).install(&mut world);
         assert!(old.is_none());
         assert_eq!(bound, Some(tree));
         let record = world.tech().tree_fields(tree);
-        assert_eq!(record.mPlayer, Some(handle));
-        assert_eq!(record.mPlayerIndex, 7);
+        assert_eq!(record.player, Some(handle));
+        assert_eq!(record.player_index, 7);
         assert_eq!(world.player_key(slot), Some(handle));
         let clear = InstallPlayer { slot: Some(slot), handle: None, binding: TreeBinding::Keep };
         let (removed, _) = clear.install(&mut world);
@@ -2226,24 +2227,24 @@ mod selection_transaction_tests {
         let mut world = crate::World::new();
         let slot = crate::ids::PlayerId::new(1).unwrap();
         let mut old = Box::new(crate::world::Player::new());
-        old.civilization.mMaxPoints = 101;
+        old.civilization.max_points = 101;
         world.set_player(slot, old);
         let mut player = Box::new(crate::world::Player::new());
-        player.saved.mResourceCaps = [10, 20, 0, 0, 0, 0, 0];
+        player.saved.resource_caps = [10, 20, 0, 0, 0, 0, 0];
         let handle = RegisterPlayer(player).install(&mut world);
         let stage = |world: &mut crate::World, initial| {
             StagePlayer { index: slot.index(), handle, initial }.stage(world);
         };
         stage(&mut world, Some(StartingResources { citizens: 8, civ_points: Some(55), caps: [-1, 2, 3, 4, 5] }));
-        assert_eq!(world.player(slot).unwrap().civilization.mMaxPoints, 101);
+        assert_eq!(world.player(slot).unwrap().civilization.max_points, 101);
         world.take_player(slot).unwrap();
         stage(&mut world, None);
         assert_eq!(world.player_key(slot), Some(handle));
         let staged = world.player_by_handle(handle).unwrap();
-        assert_eq!(staged.civilization.mMaxPoints, 55);
-        assert_eq!(staged.civilization.mAvailablePoints, 55);
-        assert_eq!(staged.fields.mMaxStartingCitizens, 8);
-        assert_eq!(staged.saved.mResourceCaps, [10, 20, -1, 2, 3, 4, 5]);
+        assert_eq!(staged.civilization.max_points, 55);
+        assert_eq!(staged.civilization.available_points, 55);
+        assert_eq!(staged.fields.max_starting_citizens, 8);
+        assert_eq!(staged.saved.resource_caps, [10, 20, -1, 2, 3, 4, 5]);
     }
 
     #[test]
@@ -2266,7 +2267,7 @@ mod selection_transaction_tests {
         assert_eq!(old.unwrap().handle(), old_handle);
         assert!(tree.is_none());
         assert_eq!(world.player_key(slot), Some(handle));
-        assert_eq!(world.player(slot).unwrap().saved.mResourceCaps[2..], [1, 2, 3, 4, 5]);
+        assert_eq!(world.player(slot).unwrap().saved.resource_caps[2..], [1, 2, 3, 4, 5]);
     }
 
     #[test]
@@ -2274,17 +2275,17 @@ mod selection_transaction_tests {
         let mut world = crate::World::new();
         let slot = crate::ids::PlayerId::new(1).unwrap();
         let mut old = Box::new(crate::world::Player::new());
-        old.rts.mPlayerID = 1;
+        old.rts.player_id = 1;
         let installed = world.name_player(&mut old);
         world.set_player(slot, old);
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.mPlayerID = 1;
+        player.rts.player_id = 1;
         let p = RegisterPlayer(player).install(&mut world);
         let pl = world.player_by_handle_mut(p).unwrap();
         prepare_controller(pl, NewKind::Human);
-        assert_eq!(pl.objects.mHumanPlayer, Some(p));
+        assert_eq!(pl.objects.human_player, Some(p));
         prepare_controller(pl, NewKind::Computer);
-        assert_eq!(pl.objects.mHumanPlayer, None);
+        assert_eq!(pl.objects.human_player, None);
         pl.group_lists.as_mut().unwrap().running.push(crate::ids::GroupId::from_parts(9, 1));
         pl.lists.as_deref_mut().unwrap().pending.push(UnitHandle::fixture(7));
         let retired = RetirePlayer(p).detach(&mut world).unwrap();
@@ -2307,9 +2308,9 @@ mod selection_transaction_tests {
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(7, 1));
-        player.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(11, 1));
-        player.objects.mViewedUnit = Some(unit);
+        player.objects.active_group = Some(crate::ids::GroupId::from_parts(7, 1));
+        player.objects.selected_group = Some(crate::ids::GroupId::from_parts(11, 1));
+        player.objects.viewed_unit = Some(unit);
         let p = world.register_unplaced_player(player);
         let before = world.units().holders(id).unwrap();
         let (saved, group) = begin_selection(&mut world, p);
@@ -2317,14 +2318,14 @@ mod selection_transaction_tests {
         assert_eq!(world.units().holders(id), Some(before + 1));
         assert!(world.executing_local_selection);
         let live = &mut world.player_by_handle_mut(p).unwrap().objects;
-        assert_eq!(live.mActiveGroup.unwrap().index(), 11);
-        live.mActiveGroup = Some(crate::ids::GroupId::from_parts(12, 1));
-        live.mViewedUnit = None;
+        assert_eq!(live.active_group.unwrap().index(), 11);
+        live.active_group = Some(crate::ids::GroupId::from_parts(12, 1));
+        live.viewed_unit = None;
         assert_eq!(end_selection(&mut world, p, group), (None, None));
         assert!(!world.executing_local_selection);
         let live = &world.player_by_handle(p).unwrap().objects;
-        assert_eq!(live.mSelectedGroup.unwrap().index(), 12);
-        assert_eq!(live.mActiveGroup.unwrap().index(), 7);
+        assert_eq!(live.selected_group.unwrap().index(), 12);
+        assert_eq!(live.active_group.unwrap().index(), 7);
         assert_eq!(world.units().holders(id), Some(before + 1));
     }
 
@@ -2390,7 +2391,7 @@ mod selection_transaction_tests {
                         AreaEdit::<EeTownFields>::Create(Some(player)).run_in(
                             self.owner,
                             |h, t, _, _sim_world| {
-                                t.mTownID = id;
+                                t.town_id = id;
                                 h
                             },
                             sim_world,
@@ -2450,14 +2451,14 @@ mod selection_transaction_tests {
                 let epoch = w.tech().tree_fields(tree).epochs()[0];
                 let node = w.tech_mut().new_node(false);
                 let data = w.tech_mut().new_data();
-                w.tech_mut().data_mut(data).unwrap().fields.mID = 77;
-                w.tech_mut().fields_mut(node).mData = Some(data);
-                w.tech_mut().fields_mut(node).mIsAllowed = allowed;
+                w.tech_mut().data_mut(data).unwrap().fields.id = 77;
+                w.tech_mut().fields_mut(node).data = Some(data);
+                w.tech_mut().fields_mut(node).is_allowed = allowed;
                 w.tech_mut().index_database_node(epoch, 0, node);
 
                 let mut pl = Box::new(crate::world::Player::new());
-                pl.rts.mPlayerID = 1;
-                pl.objects.mTechnologies = Some(tree);
+                pl.rts.player_id = 1;
+                pl.objects.technologies = Some(tree);
                 pl.lists = Some(Box::default());
                 pl.lists.as_mut().unwrap().towns = vec![Some(TOWN_A), Some(TOWN_B)];
                 pl.lists.as_mut().unwrap().herds = vec![Some(HERD)];
@@ -2466,10 +2467,10 @@ mod selection_transaction_tests {
 
                 w.towns_mut().insert_town_for_test(TOWN_A, handle);
                 w.towns_mut().insert_town_for_test(TOWN_B, handle);
-                w.towns_mut().get_mut(TOWN_A).unwrap().town.mValue = town_val;
-                w.towns_mut().get_mut(TOWN_B).unwrap().town.mValue = town_val + 1;
+                w.towns_mut().get_mut(TOWN_A).unwrap().town.value = town_val;
+                w.towns_mut().get_mut(TOWN_B).unwrap().town.value = town_val + 1;
                 w.areas_mut().insert_herd_for_test(HERD, 9);
-                w.areas_mut().herd_fields_mut(HERD).unwrap().mNumYoung = herd_young;
+                w.areas_mut().herd_fields_mut(HERD).unwrap().num_young = herd_young;
                 (handle, tree, node)
             });
             (cell, player, tree, node)
@@ -2488,18 +2489,18 @@ mod selection_transaction_tests {
             AreaEdit::<EeHerdFields>::TimedUpdate(Some(HERD)).run_in(
                 crate::units::group_host::GroupWorld::world_owner(&groups1),
                 |_, outer, _, sim_world| {
-                    outer.mBirthTimer = 1234;
+                    outer.birth_timer = 1234;
                     // Re-entry during AreaEdit callback succeeds cleanly because the arena borrow was released.
                     AreaEdit::<EeTownFields>::Update(Some(TOWN_A)).run_in(
                         crate::units::group_host::GroupWorld::world_owner(&groups1),
-                        |_, town, _, _sim_world| town.mValue = 55,
+                        |_, town, _, _sim_world| town.value = 55,
                         sim_world,
                     );
                     {
                         let w = sim_world;
                         let resolved = w.tech().tree_get(tree1, 77).unwrap();
                         assert!(!w.tech().is_obsolete(resolved));
-                        w.tech_mut().fields_mut(resolved).mIsAllowed = true;
+                        w.tech_mut().fields_mut(resolved).is_allowed = true;
                     }
                 },
                 sim_world,
@@ -2511,7 +2512,7 @@ mod selection_transaction_tests {
                 .get(TOWN_A)
                 .unwrap()
                 .town
-                .mValue),
+                .value),
             80
         );
 
@@ -2537,20 +2538,20 @@ mod selection_transaction_tests {
 
         assert_eq!(
             owner1.inspect(|w| (
-                w.towns().get(TOWN_A).unwrap().town.mValue,
-                w.areas().herd_fields(HERD).unwrap().mBirthTimer,
-                w.areas().herd_fields(HERD).unwrap().mNumYoung,
-                w.tech().fields(node1).mIsAllowed,
+                w.towns().get(TOWN_A).unwrap().town.value,
+                w.areas().herd_fields(HERD).unwrap().birth_timer,
+                w.areas().herd_fields(HERD).unwrap().num_young,
+                w.tech().fields(node1).is_allowed,
                 w.player_by_handle(p1).unwrap().lists.as_ref().unwrap().towns.len(),
             )),
             (55, 1234, 2, true, 3)
         );
         assert_eq!(
             owner2.inspect(|w| (
-                w.towns().get(TOWN_A).unwrap().town.mValue,
-                w.areas().herd_fields(HERD).unwrap().mBirthTimer,
-                w.areas().herd_fields(HERD).unwrap().mNumYoung,
-                w.tech().fields(node2).mIsAllowed,
+                w.towns().get(TOWN_A).unwrap().town.value,
+                w.areas().herd_fields(HERD).unwrap().birth_timer,
+                w.areas().herd_fields(HERD).unwrap().num_young,
+                w.tech().fields(node2).is_allowed,
                 w.player_by_handle(p2).unwrap().lists.as_ref().unwrap().towns.clone(),
             )),
             (80, 0, 7, true, vec![Some(TOWN_A), Some(TOWN_B)])
@@ -2582,8 +2583,8 @@ fn restored_patrol_retains_its_point_before_replacing_a_goal_installed_by_filter
     assert_ne!(goal, Some(old));
     assert_eq!(super::patrol::group_in(&world, goal), Some(route));
     let fields = go::active_group_fields(&world, group);
-    assert_eq!(fields.mAction, ACTION_MOVE_TO_NEXT_PATROL_POINT);
-    assert!(!fields.mIsQueued);
+    assert_eq!(fields.action, ACTION_MOVE_TO_NEXT_PATROL_POINT);
+    assert!(!fields.is_queued);
     assert!(restore.advance::<GameGroups>(&mut world, player).is_none());
 }
 
@@ -2600,23 +2601,23 @@ fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     let (member_key, point) = (member, point);
     let route = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![point]));
     let point_route = world.patrol_groups_mut().alloc(Default::default());
-    world.units_mut().get_mut(point_id).unwrap().complex.mPatrolGroup = Some(point_route);
-    world.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = Some(route);
+    world.units_mut().get_mut(point_id).unwrap().complex.patrol_group = Some(point_route);
+    world.towns_mut().get_mut(town).unwrap().town.patrol_group = Some(route);
     owner.lists = Some(Box::default());
     owner.lists.as_mut().unwrap().repatrol.push(member);
     let pid = crate::ids::PlayerId::new(1).unwrap();
     owner.lists.as_mut().unwrap().towns.push(Some(town));
     world.set_player(pid, owner);
     let player = world.player_handle(pid);
-    world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(pid);
+    world.units_mut().get_mut(id).unwrap().rts.player = Some(pid);
     assert_eq!(nearest_patrol(&world, member_key), Some((route, Some(point))));
     assert_eq!(
         repatrol_target(&world, PlayerHandle::from_u64(player).unwrap(), 0),
         Some(PatrolTarget { unit: member_key, point, patrol: point_route })
     );
-    world.units_mut().get_mut(id).unwrap().complex.mIsDisabled = true;
+    world.units_mut().get_mut(id).unwrap().complex.is_disabled = true;
     assert_eq!(repatrol_target(&world, PlayerHandle::from_u64(player).unwrap(), 0), None);
-    world.units_mut().get_mut(id).unwrap().complex.mIsDisabled = false;
+    world.units_mut().get_mut(id).unwrap().complex.is_disabled = false;
     world.patrol_groups_mut().remove(route).unwrap();
     let replacement = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![point]));
     assert_ne!(route, replacement);
@@ -2629,7 +2630,7 @@ fn installed_map_restricts_dock_production_without_a_local_hud_or_full_tree() {
     for (waterless, space) in [(true, false), (false, true), (true, true), (false, false)] {
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.));
-        map.fields.mMapCharacteristics = if waterless { 2 } else { 0 };
+        map.fields.map_characteristics = if waterless { 2 } else { 0 };
         map.terrain.create_flat_mesh(4, 4);
         if space {
             map.terrain.set_is_space(1, 2, true);
@@ -2644,23 +2645,23 @@ fn installed_map_restricts_dock_production_without_a_local_hud_or_full_tree() {
         let nodes = [WATER_TECHS[3], SPACE_TECHS[2], TECH_CAPITOL].map(|id| {
             let node = store.new_node(false);
             let data = store.new_data();
-            store.data_mut(data).unwrap().fields.mID = id as i32;
+            store.data_mut(data).unwrap().fields.id = id as i32;
             let fields = store.fields_mut(node);
-            fields.mData = Some(data);
-            fields.mIsAllowed = true;
+            fields.data = Some(data);
+            fields.is_allowed = true;
             store.index_database_node(epoch, 0, node);
             node
         });
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.mTechnologies = Some(tree);
-        player.rts.mPlayerID = 4;
+        player.objects.technologies = Some(tree);
+        player.rts.player_id = 4;
         let handle = world.name_player(&mut player);
         world.set_player(crate::ids::PlayerId::new(4).unwrap(), player);
         assert!(MapRestrictions::new(handle).advance(&mut world).is_continue());
-        assert!(nodes.iter().all(|&id| world.tech().fields(id).mIsAllowed));
+        assert!(nodes.iter().all(|&id| world.tech().fields(id).is_allowed));
         world.set_standalone_rate(2, 1.);
         assert!(MapRestrictions::new(handle).advance(&mut world).is_continue());
-        assert_eq!(nodes.map(|id| world.tech().fields(id).mIsAllowed), [!waterless, space, true]);
+        assert_eq!(nodes.map(|id| world.tech().fields(id).is_allowed), [!waterless, space, true]);
     }
 }
 
@@ -2675,16 +2676,16 @@ fn partial_town_catalog_is_rejected_before_changing_permission() {
     let epoch = store.tree_fields(tree).epochs()[0];
     let capitol = store.new_node(false);
     let data = store.new_data();
-    store.data_mut(data).unwrap().fields.mID = TECH_CAPITOL as i32;
-    store.fields_mut(capitol).mData = Some(data);
-    store.fields_mut(capitol).mIsAllowed = false;
+    store.data_mut(data).unwrap().fields.id = TECH_CAPITOL as i32;
+    store.fields_mut(capitol).data = Some(data);
+    store.fields_mut(capitol).is_allowed = false;
     store.index_database_node(epoch, 0, capitol);
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.mTechnologies = Some(tree);
-    player.saved.mNumCapitols = 0;
+    player.objects.technologies = Some(tree);
+    player.saved.num_capitols = 0;
     let player = world.register_unplaced_player(player);
     assert_eq!(repair_town_techs(&mut world, player), None);
-    assert!(!world.tech().fields(capitol).mIsAllowed);
+    assert!(!world.tech().fields(capitol).is_allowed);
 }
 
 #[test]
@@ -2699,13 +2700,13 @@ fn town_tech_repair_restores_both_settlement_branches_from_the_capitol_count() {
     let [capitol, settlement, town_center] = [TECH_CAPITOL, TECH_SETTLEMENT, TECH_TOWN_CENTER].map(|id| {
         let node = store.new_node(id == TECH_SETTLEMENT);
         let data = store.new_data();
-        store.data_mut(data).unwrap().fields.mID = id as i32;
-        store.fields_mut(node).mData = Some(data);
+        store.data_mut(data).unwrap().fields.id = id as i32;
+        store.fields_mut(node).data = Some(data);
         store.index_database_node(epoch, 0, node);
         node
     });
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.mTechnologies = Some(tree);
+    player.objects.technologies = Some(tree);
     let player = world.register_unplaced_player(player);
     for (count, obsolete, expected) in [
         (0, false, [true, false, false]),
@@ -2713,11 +2714,11 @@ fn town_tech_repair_restores_both_settlement_branches_from_the_capitol_count() {
         (1, true, [false, false, true]),
         (0, true, [true, true, false]),
     ] {
-        world.player_by_handle_mut(player).unwrap().saved.mNumCapitols = count;
-        world.tech_mut().fields_mut(settlement).mIsObsolete = obsolete;
-        world.tech_mut().fields_mut(settlement).mIsAllowed = count == 0;
+        world.player_by_handle_mut(player).unwrap().saved.num_capitols = count;
+        world.tech_mut().fields_mut(settlement).is_obsolete = obsolete;
+        world.tech_mut().fields_mut(settlement).is_allowed = count == 0;
         restore_town_techs(&mut world, player);
-        assert_eq!([capitol, settlement, town_center].map(|id| world.tech().fields(id).mIsAllowed), expected);
+        assert_eq!([capitol, settlement, town_center].map(|id| world.tech().fields(id).is_allowed), expected);
     }
 }
 
@@ -2729,23 +2730,23 @@ fn damage_counts_every_source_but_uses_the_attackers_id_for_combat() {
     let mut world = crate::World::new();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let mut victim = Box::new(crate::world::Player::new());
-    victim.rts.mPlayerID = 1;
-    victim.saved.mEnemies.fill(0);
-    victim.saved.mEnemies[1] = 1;
-    victim.saved.mEnemies[3] = 1;
-    victim.saved.mCombatState = 0;
+    victim.rts.player_id = 1;
+    victim.saved.enemies.fill(0);
+    victim.saved.enemies[1] = 1;
+    victim.saved.enemies[3] = 1;
+    victim.saved.combat_state = 0;
     let player = world.name_player(&mut victim);
     world.set_player(PlayerId::new(1).unwrap(), victim);
     let mut attacker = Box::new(crate::world::Player::new());
-    attacker.rts.mPlayerID = 3;
+    attacker.rts.player_id = 3;
     world.set_player(PlayerId::new(2).unwrap(), attacker);
     record_damage(&mut world, player, 0, 11);
     record_damage(&mut world, player, 1, 12);
-    assert_eq!(world.player_by_handle(player).unwrap().saved.mCombatState, 0);
+    assert_eq!(world.player_by_handle(player).unwrap().saved.combat_state, 0);
     record_damage(&mut world, player, 2, 13);
     let victim = world.player_by_handle(player).unwrap();
-    assert_eq!(victim.saved.mCombatState, 2);
-    assert_eq!(&victim.fields.mDamageFrom[..3], &[11, 12, 13]);
+    assert_eq!(victim.saved.combat_state, 2);
+    assert_eq!(&victim.fields.damage_from[..3], &[11, 12, 13]);
 }
 
 #[test]
@@ -2758,18 +2759,18 @@ fn legacy_off_map_repair_retains_only_the_units_with_an_off_map_x() {
     player.lists = Some(Box::default());
     let [(first, head), (second, _)] = [(7, OFF_MAP), (OFF_MAP, 9)].map(|(x, y)| {
         let mut u = Box::new(Unit::new(false));
-        u.rts.mTileX = x;
-        u.rts.mTileY = y;
+        u.rts.tile_x = x;
+        u.rts.tile_y = y;
         world.units_mut().insert(u, false)
     });
-    world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
-    player.objects.mFirstUnit = Some(head);
+    world.units_mut().get_mut(first).unwrap().rts.next = Some(second);
+    player.objects.first_unit = Some(head);
     let player = world.register_unplaced_player(player);
     let before = [first, second].map(|id| world.units().holders(id).unwrap());
     restore_old_off_map(&mut world, player);
     let entries = &world.player_by_handle(player).unwrap().lists.as_ref().unwrap().off_map;
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].mLocation, [OFF_MAP, 9]);
+    assert_eq!(entries[0].location, [OFF_MAP, 9]);
     assert_eq!(world.units().holders(first), Some(before[0]));
     assert_eq!(world.units().holders(second), Some(before[1] + 1));
 }
@@ -2786,9 +2787,9 @@ mod borrowed_player_tests {
         let mut world = crate::World::new();
         let (id, local) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let mut pl = Box::new(Player::new());
-        pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(7, 1));
-        pl.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(11, 1));
-        pl.objects.mViewedUnit = Some(local);
+        pl.objects.active_group = Some(crate::ids::GroupId::from_parts(7, 1));
+        pl.objects.selected_group = Some(crate::ids::GroupId::from_parts(11, 1));
+        pl.objects.viewed_unit = Some(local);
         let player = world.register_unplaced_player(pl);
         let store = WorldStore::new(world);
         let mut groups = OwnedGroups::for_owner(&store);
@@ -2800,9 +2801,9 @@ mod borrowed_player_tests {
                     assert!(world.executing_local_selection);
                     assert_eq!(world.units().holders(id), Some(1));
                     let pl = world.player_by_handle_mut(player).unwrap();
-                    assert_eq!(pl.objects.mActiveGroup.unwrap().index(), 7);
-                    pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(9, 1));
-                    pl.objects.mViewedUnit = None;
+                    assert_eq!(pl.objects.active_group.unwrap().index(), 7);
+                    pl.objects.active_group = Some(crate::ids::GroupId::from_parts(9, 1));
+                    pl.objects.viewed_unit = None;
                 },
                 sim_world,
             )
@@ -2810,8 +2811,8 @@ mod borrowed_player_tests {
         store.inspect(|world| {
             assert!(!world.executing_local_selection);
             let objects = &world.player_by_handle(player).unwrap().objects;
-            assert_eq!((objects.mActiveGroup.unwrap().index(), objects.mSelectedGroup.unwrap().index()), (9, 11));
-            assert_eq!(objects.mViewedUnit, None);
+            assert_eq!((objects.active_group.unwrap().index(), objects.selected_group.unwrap().index()), (9, 11));
+            assert_eq!(objects.viewed_unit, None);
             assert_eq!(world.units().holders(id), Some(1));
         });
     }
@@ -2840,21 +2841,21 @@ mod borrowed_player_tests {
         let [(local_id, local), (_, old), (next_id, next), (_, changed)] =
             [(); 4].map(|_| world.units_mut().insert(Box::new(Unit::new(false)), false));
         let mut pl = Box::new(Player::new());
-        pl.objects.mViewedUnit = Some(next);
-        pl.objects.mSelectedViewedUnit = Some(old);
+        pl.objects.viewed_unit = Some(next);
+        pl.objects.selected_viewed_unit = Some(old);
         let player = world.register_unplaced_player(pl);
         let end = ViewChange::EndMessage(Some((player, Some(local), None)));
         let (released, install) = end.advance(&mut world).unwrap();
         assert!(matches!(released,ViewCallback::Release(unit) if unit == old));
         assert_eq!(world.units().holders(next_id), Some(1));
-        world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = Some(changed);
+        world.player_by_handle_mut(player).unwrap().objects.viewed_unit = Some(changed);
         let (released, restore) = install.advance(&mut world).unwrap();
         assert!(matches!(released,ViewCallback::Release(unit) if unit == changed));
         assert_eq!(world.units().holders(next_id), Some(2));
         assert!(restore.advance(&mut world).is_none());
         let pl = world.player_by_handle(player).unwrap();
-        assert_eq!(pl.objects.mSelectedViewedUnit, Some(next));
-        assert_eq!(pl.objects.mViewedUnit, Some(local));
+        assert_eq!(pl.objects.selected_viewed_unit, Some(next));
+        assert_eq!(pl.objects.viewed_unit, Some(local));
         assert_eq!(world.units().holders(local_id), Some(1));
     }
 
@@ -2864,9 +2865,9 @@ mod borrowed_player_tests {
         let [(local_id, local), (old_id, old), (next_id, next)] =
             [(); 3].map(|_| world.units_mut().insert(Box::new(Unit::new(false)), false));
         let mut pl = Box::new(Player::new());
-        pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(7, 1));
-        pl.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(11, 1));
-        pl.objects.mViewedUnit = Some(local);
+        pl.objects.active_group = Some(crate::ids::GroupId::from_parts(7, 1));
+        pl.objects.selected_group = Some(crate::ids::GroupId::from_parts(11, 1));
+        pl.objects.viewed_unit = Some(local);
         world.units_mut().add_holder(local_id);
         let player = world.register_unplaced_player(pl);
         let store = WorldStore::new(world);
@@ -2880,9 +2881,9 @@ mod borrowed_player_tests {
                     assert!(world.executing_local_selection);
                     assert_eq!(world.units().holders(local_id), Some(3));
                     let pl = world.player_by_handle_mut(player).unwrap();
-                    assert_eq!(pl.objects.mActiveGroup.unwrap().index(), 11);
-                    pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(12, 1));
-                    pl.objects.mViewedUnit = Some(next);
+                    assert_eq!(pl.objects.active_group.unwrap().index(), 11);
+                    pl.objects.active_group = Some(crate::ids::GroupId::from_parts(12, 1));
+                    pl.objects.viewed_unit = Some(next);
                     world.units_mut().release_holder(local_id);
                     world.units_mut().add_holder(next_id);
                 },
@@ -2892,8 +2893,8 @@ mod borrowed_player_tests {
         store.inspect(|world| {
             assert!(!world.executing_local_selection);
             let objects = &world.player_by_handle(player).unwrap().objects;
-            assert_eq!((objects.mActiveGroup.unwrap().index(), objects.mSelectedGroup.unwrap().index()), (7, 12));
-            assert_eq!((objects.mViewedUnit, objects.mSelectedViewedUnit), (Some(local), Some(next)));
+            assert_eq!((objects.active_group.unwrap().index(), objects.selected_group.unwrap().index()), (7, 12));
+            assert_eq!((objects.viewed_unit, objects.selected_viewed_unit), (Some(local), Some(next)));
             assert_eq!(world.units().holders(local_id), Some(2));
             assert_eq!(world.units().holders(old_id), Some(1));
             assert_eq!(world.units().holders(next_id), Some(2));
@@ -2907,11 +2908,11 @@ mod borrowed_player_tests {
         let mut world = crate::World::new();
         let class = ClassId::new(2);
         let mut wall = UnitClass::new();
-        wall.fields.mIsWall = true;
+        wall.fields.is_wall = true;
         world.unit_classes_mut().insert(class, wall);
         let mut unit = Box::new(Unit::new(true));
-        unit.unit.mUnitClass = Some(class);
-        unit.complex.mIsBuilt = false;
+        unit.unit.unit_class = Some(class);
+        unit.complex.is_built = false;
         let (id, new) = world.units_mut().insert(unit, false);
         let player = RegisterPlayer(Box::new(Player::new())).install(&mut world);
         world
@@ -2937,8 +2938,8 @@ mod borrowed_player_tests {
         let mut world = crate::World::new();
         let [center, far, first, second] = [(10, 10), (20, 10), (13, 14), (15, 10)].map(|(x, y)| {
             let mut u = Box::new(Unit::new(false));
-            u.rts.mTileX = x;
-            u.rts.mTileY = y;
+            u.rts.tile_x = x;
+            u.rts.tile_y = y;
             world.units_mut().insert(u, false).1
         });
         let player = RegisterPlayer(Box::new(Player::new())).install(&mut world);
@@ -2954,9 +2955,9 @@ mod borrowed_player_tests {
         let class = ClassId::new(TYPE_CITIZEN as u16);
         world.unit_classes_mut().insert(class, UnitClass::new());
         let mut upgrade = UnitClassUpgrade::new(Some(class));
-        upgrade.fields.mTerrainMask = 1 | 2 | 0x1000;
+        upgrade.fields.terrain_mask = 1 | 2 | 0x1000;
         let mut pl = Box::new(Player::new());
-        pl.rts.mPlayerID = 4;
+        pl.rts.player_id = 4;
         pl.objects.upgrades.resize(TYPE_CITIZEN + 1, None);
         pl.objects.upgrades[TYPE_CITIZEN] = Some(world.register_upgrade(upgrade));
         let player = world.register_unplaced_player(pl);
@@ -2971,18 +2972,17 @@ mod borrowed_player_tests {
         let mut world = crate::World::new();
         let (first_id, first) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let (last_id, last) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        world.units_mut().get_mut(first_id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        world.units_mut().get_mut(last_id).unwrap().rts.mObjectKind.mValue =
-            crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        world.units_mut().get_mut(first_id).unwrap().rts.mNext = Some(last_id);
-        world.units_mut().get_mut(last_id).unwrap().unit.mComplexUnit = Some(last_id);
+        world.units_mut().get_mut(first_id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        world.units_mut().get_mut(last_id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().get_mut(first_id).unwrap().rts.next = Some(last_id);
+        world.units_mut().get_mut(last_id).unwrap().unit.complex_unit = Some(last_id);
         let mut pl = Box::new(Player::new());
-        pl.objects.mFirstUnit = Some(first);
-        pl.objects.mLastUnit = Some(last);
+        pl.objects.first_unit = Some(first);
+        pl.objects.last_unit = Some(last);
         let player = world.register_unplaced_player(pl);
         assert_eq!(next_complex_unit(&world, player, None), Some(last));
         assert_eq!(next_complex_unit(&world, player, Some(last)), None);
-        world.player_by_handle_mut(player).unwrap().objects.mLastUnit = None;
+        world.player_by_handle_mut(player).unwrap().objects.last_unit = None;
         assert_eq!(next_complex_unit(&world, player, None), None);
     }
 }
@@ -2995,18 +2995,18 @@ fn scenario_claims_control_the_entire_rosters_manager_timing() {
 
     let mut world = crate::World::new();
     let mut human = Box::new(Player::new());
-    human.kind.mKind = EeUnitsPlayerKindTag::Human;
-    human.names.mName = WideText::new();
+    human.kind.kind = EeUnitsPlayerKindTag::Human;
+    human.names.name = WideText::new();
     let human = world.register_unplaced_player(human);
     let mut computer = Box::new(Player::new_computer());
-    computer.kind.mKind = EeUnitsPlayerKindTag::Computer;
-    computer.names.mName = WideText::new();
-    computer.objects.mComputerPlayer = Some(world.name_player(&mut computer));
+    computer.kind.kind = EeUnitsPlayerKindTag::Computer;
+    computer.names.name = WideText::new();
+    computer.objects.computer_player = Some(world.name_player(&mut computer));
     let computer = world.register_unplaced_player(computer);
     let players = [human, computer];
 
     RosterRepair::claim_slot(&mut world, human, b"original");
-    assert_eq!(world.player_by_handle(human).unwrap().names.mName.bytes(), b"original");
+    assert_eq!(world.player_by_handle(human).unwrap().names.name.bytes(), b"original");
     assert!(!RosterRepair::needs_replacement(&world, human));
     assert!(RosterRepair::new(&world, (0, 259), &players).deferred.is_none());
     let roster = RosterRepair::new(&world, (0, 260), &players);
@@ -3016,13 +3016,13 @@ fn scenario_claims_control_the_entire_rosters_manager_timing() {
 
     RosterRepair::claim_slot(&mut world, computer, b"replacement");
     world.install_player_from_handle(crate::ids::PlayerId::new(2).unwrap(), computer);
-    assert_eq!(world.player_by_handle(computer).unwrap().names.mName.bytes(), b"replacement");
+    assert_eq!(world.player_by_handle(computer).unwrap().names.name.bytes(), b"replacement");
     assert!(RosterRepair::needs_replacement(&world, computer));
     assert!(RosterRepair::new(&world, (0, 260), &players).deferred.is_none());
     assert!(RosterRepair::new(&world, (1, 0), &[human]).deferred.is_some());
 
     // Replacement is sampled again after restoring the player's managers.
-    world.player_by_handle_mut(computer).unwrap().computer_mut().unwrap().fields.mReplaceOnLoad = false;
+    world.player_by_handle_mut(computer).unwrap().computer_mut().unwrap().fields.replace_on_load = false;
     assert!(!RosterRepair::needs_replacement(&world, computer));
 }
 
@@ -3030,18 +3030,18 @@ fn scenario_claims_control_the_entire_rosters_manager_timing() {
 fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.mPlayerID = 3;
+    player.rts.player_id = 3;
     let lists = player.lists.get_or_insert_with(Default::default);
     lists.loaded_ids.push(7);
     lists.wonder_ids.push(9);
     lists.site_ids.push(8);
-    player.saved.mPopulationCount = 54;
-    player.fields.mNumHeroes = 5;
+    player.saved.population_count = 54;
+    player.fields.num_heroes = 5;
     let handle = world.register_unplaced_player(player);
     super::atc::initialize_player(&mut world, handle);
     let civilization = &mut world.player_by_handle_mut(handle).unwrap().civilization;
-    civilization.mNoPointsAdded = false;
-    civilization.mAvailablePoints = 1;
+    civilization.no_points_added = false;
+    civilization.available_points = 1;
     let mut repair =
         PlayerRepair { player: handle, version: (0, 254), air_traffic: 3, phase: LinkPhase::Routes(Routes::default()) };
     assert!(matches!(repair.advance(&mut world), RepairCallback::Blink));
@@ -3052,13 +3052,13 @@ fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
     assert_eq!(lists.site_ids, [8]);
     assert!(matches!(repair.advance(&mut world), RepairCallback::Groups));
     let player = world.player_by_handle(handle).unwrap();
-    assert_eq!(player.saved.mPopulationCount, 0);
-    assert_eq!(player.fields.mNumHeroes, 5);
+    assert_eq!(player.saved.population_count, 0);
+    assert_eq!(player.fields.num_heroes, 5);
     let lists = player.lists.as_ref().unwrap();
     assert!(lists.wonder_ids.is_empty() && lists.site_ids.is_empty());
     assert!(lists.wonders.is_empty() && lists.sites.is_empty());
     assert!(matches!(repair.advance(&mut world), RepairCallback::Done));
-    assert_eq!(world.player_by_handle(handle).unwrap().fields.mNumHeroes, 0);
+    assert_eq!(world.player_by_handle(handle).unwrap().fields.num_heroes, 0);
 }
 
 #[test]
@@ -3066,16 +3066,16 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
     let mut world = crate::World::new();
     let mut header = crate::world::view_tests::FakeWorld::default();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mUnitID = 0x01000007;
-    unit.rts.mObjectKind.mValue = super::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.unit_id = 0x01000007;
+    unit.rts.object_kind.value = super::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (id, source) = world.units_mut().insert(unit, false);
-    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
     let mut player = Box::new(crate::world::Player::new());
     player.buckets[7].first = Some(source);
     player.buckets[7].count = 1;
     let handle = world.register_unplaced_player(player);
-    header.rts.mPlayers[1] = Some(handle);
-    header.rts.mNumPlayers = 2;
+    header.rts.players[1] = Some(handle);
+    header.rts.num_players = 2;
     crate::world::game_hooks::GameSession::publish(
         &mut world,
         crate::world::WorldView::fixture(&header).fixture_records(),
@@ -3085,10 +3085,10 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
     super::player_civ::grant_for_test(&mut world, handle, super::player_units::POWER_EXPLORATION);
     assert!(targets.collect(&world).advance(&mut world).is_none());
     let mut class = crate::world::UnitClass::new();
-    class.fields.mUnitType = super::player_units::TYPE_TOWN_CENTER;
+    class.fields.unit_type = super::player_units::TYPE_TOWN_CENTER;
     let class_id = crate::ids::ClassId::new(4);
     world.unit_classes_mut().insert(class_id, class);
-    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class_id);
+    world.units_mut().get_mut(id).unwrap().unit.unit_class = Some(class_id);
     let mut pulse = targets.collect(&world);
     assert!(!pulse.advance(&mut world).unwrap().on);
     world.player_by_handle_mut(handle).unwrap().buckets[7].count = 0;
@@ -3105,26 +3105,26 @@ fn sight_pulse_rereads_the_part_and_tile_after_each_callback() {
     let mut world = crate::World::new();
     let [(id, source), (second, other)] = [4, 8].map(|x| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mObjectKind.mValue = super::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.rts.mTileX = x;
-        u.rts.mTileY = 1;
+        u.rts.object_kind.value = super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.tile_x = x;
+        u.rts.tile_y = 1;
         world.units_mut().insert(u, false)
     });
-    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
     let (raise, off) = SightPulse::Begin(9.).advance(&mut world, source);
     assert_eq!(off, Some(SightChange { unit: source, tile: [4, 1], on: false }));
     let u = world.units_mut().get_mut(id).unwrap();
-    u.rts.mTileX = 6;
-    u.unit.mComplexUnit = Some(second);
+    u.rts.tile_x = 6;
+    u.unit.complex_unit = Some(second);
     let (lower, on) = raise.unwrap().advance(&mut world, source);
     assert_eq!(on, Some(SightChange { unit: source, tile: [6, 1], on: true }));
-    assert_eq!(world.units().get(second).unwrap().complex.mSight, 9.);
+    assert_eq!(world.units().get(second).unwrap().complex.sight, 9.);
     let (restore, off) = lower.unwrap().advance(&mut world, source);
     assert_eq!(off, Some(SightChange { unit: other, tile: [8, 1], on: false }));
     let (done, on) = restore.unwrap().advance(&mut world, source);
     assert_eq!(on, Some(SightChange { unit: source, tile: [6, 1], on: true }));
     assert_eq!(done, None);
-    assert_eq!(world.units().get(second).unwrap().complex.mSight, 0.);
+    assert_eq!(world.units().get(second).unwrap().complex.sight, 0.);
 }
 
 #[test]
@@ -3132,19 +3132,19 @@ fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
     let mut world = crate::World::new();
     let tree = world.tech_mut().new_tree();
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.mTechnologies = Some(tree);
+    player.objects.technologies = Some(tree);
     let player = world.register_unplaced_player(player);
     let mut phase = RetireAssets::Tree;
     assert!(matches!(phase.advance(&mut world, player), Some(ReleaseAsset::Tree(id)) if id == tree));
-    assert_eq!(world.player_by_handle(player).unwrap().objects.mTechnologies, Some(tree));
+    assert_eq!(world.player_by_handle(player).unwrap().objects.technologies, Some(tree));
     // Simulate slots installed by the deletion callback.
     super::atc::initialize_player(&mut world, player);
-    let control = world.player_by_handle(player).unwrap().objects.mAirTraffic[0].unwrap();
+    let control = world.player_by_handle(player).unwrap().objects.air_traffic[0].unwrap();
     let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     world.units_mut().add_holder(id);
     world.atcs_mut().get_mut(control).unwrap().slots.push(super::atc::Slot::new(id));
     let Some(ReleaseAsset::Airport(airport)) = phase.advance(&mut world, player) else { panic!("airport release") };
-    assert!(world.player_by_handle(player).unwrap().objects.mTechnologies.is_none());
+    assert!(world.player_by_handle(player).unwrap().objects.technologies.is_none());
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
     (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| airport.release(&owner, sim_world));
     let mut world = owner.0.into_inner().unwrap();
@@ -3155,7 +3155,7 @@ fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
     assert!(phase.advance(&mut world, player).is_none());
     assert!(!world.is_live_upgrade(upgrade));
     let records = &world.player_by_handle(player).unwrap().objects;
-    assert!(records.mAirTraffic.iter().all(Option::is_none));
+    assert!(records.air_traffic.iter().all(Option::is_none));
     assert!(records.upgrades.is_empty());
 }
 
@@ -3167,19 +3167,19 @@ fn construction_copies_the_database_and_sets_up_controls_before_clearing_events(
     let owner: &dyn GameWorld = &cell;
     let (player, mut clear) = owner.update(|world| {
         let global = world.tech_mut().global_tree();
-        world.tech_mut().tree_fields_mut(global).mStartEpoch = 3;
+        world.tech_mut().tree_fields_mut(global).start_epoch = 3;
         let mut player = Box::new(crate::world::Player::new());
-        player.fields.mHeroLimit = 19;
-        player.saved.mNumVitalBuildings = 8;
+        player.fields.hero_limit = 19;
+        player.saved.num_vital_buildings = 8;
         let handle = RegisterPlayer(player).install(world);
         let clear = reset_records(world, handle).expect("registered alert list");
         let pl = world.player_by_handle(handle).unwrap();
-        let tree = pl.objects.mTechnologies.unwrap();
+        let tree = pl.objects.technologies.unwrap();
         assert_ne!(tree, global);
-        assert_eq!(world.tech().tree_fields(tree).mStartEpoch, 3);
-        assert!(pl.objects.mAirTraffic.iter().all(Option::is_some));
-        assert_eq!(pl.fields.mHeroLimit, 1);
-        assert_eq!(pl.saved.mNumVitalBuildings, 8);
+        assert_eq!(world.tech().tree_fields(tree).start_epoch, 3);
+        assert!(pl.objects.air_traffic.iter().all(Option::is_some));
+        assert_eq!(pl.fields.hero_limit, 1);
+        assert_eq!(pl.saved.num_vital_buildings, 8);
         (handle, clear)
     });
     while let Some(boundary) = owner.update(|world| clear.advance(world)) {

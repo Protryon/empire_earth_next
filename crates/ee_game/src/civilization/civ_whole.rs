@@ -129,16 +129,16 @@ pub trait CivGame: CivCatalog {
     fn request_upgrades(&mut self, player: u8, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World);
 
     fn is_multiplayer(&mut self) -> bool;
-    /// The current player's `mGameResult`.
+    /// The current player's `game_result`.
     fn game_result(&mut self, sim_world: &ee_sim::World) -> i32;
     /// `gWorld.PauseGame()` -> its result.
     fn pause(&mut self) -> i32;
     fn unpause(&mut self);
     /// The current player's civilization, `None` without a current player.
     fn player_civilization(&mut self, sim_world: &ee_sim::World) -> Option<CivSource>;
-    /// `gWorld.mCurrentPlayer`.
+    /// `gWorld.current_player`.
     fn player_id(&mut self, sim_world: &ee_sim::World) -> u8;
-    /// The current player's `mCivilizationChosen` and `mCivilizationLocked`.
+    /// The current player's `civilization_chosen` and `civilization_locked`.
     fn civilization_chosen(&mut self, sim_world: &ee_sim::World) -> bool;
     fn civilization_locked(&mut self, sim_world: &ee_sim::World) -> bool;
     fn set_civilization_chosen(&mut self, sim_world: &mut ee_sim::World);

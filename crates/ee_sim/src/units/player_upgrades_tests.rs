@@ -13,13 +13,13 @@ const NEW_UPGRADE: Option<StatsHandle> = StatsHandle::from_raw(0x0e40_0000);
 
 fn player(upgrade: Option<StatsHandle>) -> Box<Player> {
     let mut p = Box::new(Player::new());
-    p.rts.mPlayerID = 1;
+    p.rts.player_id = 1;
     p.objects.upgrades = vec![None, None, upgrade];
     p
 }
 
 fn stats(unit: UnitHandle) -> Option<StatsHandle> {
-    with_world(|w| crate::units::rec::unit_in(w, unit).unwrap().unit.mStats)
+    with_world(|w| crate::units::rec::unit_in(w, unit).unwrap().unit.stats)
 }
 
 /// A reload (`ReloadSavedGame`) loads its game state while the old world is up: the loaded player 1 is staged but
@@ -33,15 +33,15 @@ fn init_stats_are_the_given_players_while_a_reload_shares_the_id() {
     let loaded = player(NEW_UPGRADE);
     let (loaded_handle, unit) = with_world_mut(|w| {
         let mut c = UnitClass::new();
-        c.fields.mUnitType = 2;
+        c.fields.unit_type = 2;
         w.unit_classes_mut().insert(class, c);
         w.set_player(id, player(OLD_UPGRADE));
         let loaded_handle = w.register_unplaced_player(loaded);
         w.stage_player(id, loaded_handle); // occupied: the old player still answers the id
         let (uid, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         let u = w.units_mut().get_mut(uid).unwrap();
-        u.rts.mPlayer = Some(id);
-        u.unit.mUnitClass = Some(class);
+        u.rts.player = Some(id);
+        u.unit.unit_class = Some(class);
         (loaded_handle, handle)
     });
     assert_eq!(with_world(|w| w.player_handle(id)), with_world(|w| w.player(id).unwrap().as_handle()));
@@ -65,19 +65,19 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
     let launcher = ClassId::new(4);
     for (class, ty) in [(normal, 2), (launcher, 1)] {
         let mut c = UnitClass::new();
-        c.fields.mUnitType = ty;
+        c.fields.unit_type = ty;
         w.unit_classes_mut().insert(class, c);
     }
     let mut owner = player(OLD_UPGRADE);
     let mut upgrade = crate::world::unit_class_upgrade::UnitClassUpgrade::new(Some(launcher));
-    upgrade.fields.mLaunchSpeed = 17.5;
+    upgrade.fields.launch_speed = 17.5;
     owner.objects.upgrades[1] = Some(w.register_upgrade(upgrade));
     w.set_player(id, owner);
     let (uid, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
     let u = w.units_mut().get_mut(uid).unwrap();
-    u.rts.mPlayer = Some(id);
-    u.unit.mUnitClass = Some(normal);
-    u.complex.mLauncherClass = Some(launcher);
+    u.rts.player = Some(id);
+    u.unit.unit_class = Some(normal);
+    u.complex.launcher_class = Some(launcher);
     assert_eq!(crate::world::UnitView::from_world_handle(&w, handle).unwrap().handle(), handle.raw_u64());
     assert_eq!(class_upgrade_in(&w, handle, None), Some(OLD_UPGRADE));
     let shot = launcher_in(&w, handle).unwrap();
@@ -96,10 +96,10 @@ fn class_and_upgrade_queries_distinguish_missing_slots_from_empty_upgrades() {
     let mut w = crate::World::new();
     let id = ClassId::new(2);
     let mut class = UnitClass::new();
-    class.fields.mTechnology = 1025;
-    class.fields.mWeight = 2;
-    class.fields.mUnitType = 0x313;
-    class.fields.mAIKind = crate::unit_ids::AiKind::HERO;
+    class.fields.technology = 1025;
+    class.fields.weight = 2;
+    class.fields.unit_type = 0x313;
+    class.fields.ai_kind = crate::unit_ids::AiKind::HERO;
     let handle = w.unit_classes_mut().insert(id, class);
     let up = w.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
     let p = w.register_unplaced_player(player(Some(up)));
@@ -129,18 +129,18 @@ fn class_and_upgrade_queries_distinguish_missing_slots_from_empty_upgrades() {
 fn improvement_reads_the_upgrades_linked_class_and_copies_its_values() {
     let mut w = crate::World::new();
     let mut source = UnitClass::new();
-    source.fields.mFlightTime = 11;
+    source.fields.flight_time = 11;
     w.unit_classes_mut().insert(ClassId::new(2), source);
     let linked = ClassId::new(3);
     let mut class = UnitClass::new();
-    class.fields.mAttack = 7;
+    class.fields.attack = 7;
     w.unit_classes_mut().insert(linked, class);
     let mut upgrade = crate::world::UnitClassUpgrade::new(Some(linked));
     upgrade.levels[1] = 3;
     upgrade.total_cost = 90;
-    upgrade.fields.mFlightTime = 13;
-    upgrade.fields.mPower = 15;
-    upgrade.fields.mMaxHitPoints = 18;
+    upgrade.fields.flight_time = 13;
+    upgrade.fields.power = 15;
+    upgrade.fields.max_hit_points = 18;
     let up = w.register_upgrade(upgrade);
     let p = w.register_unplaced_player(player(Some(up)));
     assert_eq!(UpgradeStats(2).read(&w, Some(p)), Some([11, 13, 15, 18]));
@@ -148,10 +148,10 @@ fn improvement_reads_the_upgrades_linked_class_and_copies_its_values() {
     let (address, q) = Quote(2, 1).read(&w, Some(p)).unwrap();
     assert_eq!(address, None);
     let mut table = ee_data::tables::upgrade_default();
-    table.mMaxLevel = 5;
-    table.mFactors[1].mOffset = 0.5;
-    table.mFactors[1].mScale = 1.5;
-    table.mFactors[12] = table.mFactors[1];
+    table.max_level = 5;
+    table.factors[1].offset = 0.5;
+    table.factors[1].scale = 1.5;
+    table.factors[12] = table.factors[1];
     assert_eq!(
         q.priced(1, Some(&table), 20),
         Improvement {
@@ -180,15 +180,15 @@ fn production_and_node_queries_copy_inputs_before_reentry() {
     let pid = PlayerId::new(1).unwrap();
     world.set_player(pid, player(None));
     let mut source = UnitClass::new();
-    source.fields.mTechnology = 1025;
+    source.fields.technology = 1025;
     let source_id = ClassId::new(3);
     let class = world.unit_classes_mut().insert(source_id, source);
     let made = world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
     let (uid, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let unit = world.units_mut().get_mut(uid).unwrap();
-    unit.rts.mPlayer = Some(pid);
-    unit.unit.mUnitClass = Some(source_id);
-    unit.unit.mComplexUnit = Some(uid);
+    unit.rts.player = Some(pid);
+    unit.unit.unit_class = Some(source_id);
+    unit.unit.complex_unit = Some(uid);
     let source = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let production = source.resolve(&world).production(4);
     let node = UnitTechnology(handle).read(&world, None);
@@ -223,8 +223,8 @@ fn table_bounds_and_class_presence_are_distinct_during_load() {
     let mut w = crate::World::new();
     let owner = {
         let mut class = UnitClass::new();
-        class.fields.mUnitType = 42;
-        class.fields.mIsComplex = 1;
+        class.fields.unit_type = 42;
+        class.fields.is_complex = 1;
         w.unit_classes_mut().insert(ClassId::new(3), class);
         let mut pl = player(OLD_UPGRADE);
         pl.objects.upgrades.extend([None, NEW_UPGRADE]);
@@ -246,24 +246,24 @@ fn unit_and_launcher_stats_require_a_live_upgrade() {
         let owner = PlayerId::new(1).unwrap();
         let [normal, launcher] = [1, 2].map(|ty| {
             let mut class = UnitClass::new();
-            class.fields.mUnitType = ty;
+            class.fields.unit_type = ty;
             let id = ClassId::new(ty as u16);
             w.unit_classes_mut().insert(id, class);
             id
         });
         let mut base = UnitClassUpgrade::new(Some(normal));
-        base.fields.mMaxHitPoints = 164;
+        base.fields.max_hit_points = 164;
         let mut weapon = UnitClassUpgrade::new(Some(launcher));
-        weapon.fields.mLaunchSpeed = 25.5;
+        weapon.fields.launch_speed = 25.5;
         let weapon = w.register_upgrade(weapon);
         let mut pl = player(Some(weapon));
         let base = w.register_upgrade(base);
         pl.objects.upgrades[1] = Some(base);
         w.set_player(owner, pl);
         let mut u = Box::new(Unit::new(true));
-        u.rts.mPlayer = Some(owner);
-        u.unit.mUnitClass = Some(normal);
-        u.complex.mLauncherClass = Some(launcher);
+        u.rts.player = Some(owner);
+        u.unit.unit_class = Some(normal);
+        u.complex.launcher_class = Some(launcher);
         (w.units_mut().insert(u, false).1, weapon, base)
     });
     assert_eq!(with_world(|w| max_hit_points_in(w, unit)), Some(164));

@@ -33,8 +33,8 @@ impl super::player::PlayerQuery for BuildingTechnology {
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let player = world.player_by_handle(player)?;
         let tech = world.tech();
-        let node = tech.tree_get(player.objects.mTechnologies?, self.0)?;
-        Some((tech.node_data(node).map_or(-1, |d| d.fields.mUnitClass), player.saved.mNumCapitols))
+        let node = tech.tree_get(player.objects.technologies?, self.0)?;
+        Some((tech.node_data(node).map_or(-1, |d| d.fields.unit_class), player.saved.num_capitols))
     }
 }
 
@@ -165,20 +165,20 @@ impl super::player::PlayerQuery for Caster {
         };
         let kind = if matches!(self.check, CastCheck::Split(_)) {
             let live = super::ffi::resolve_unit_in(world, self.unit)?;
-            let class = world.class(live.unit.mUnitClass?)?;
-            if !live.complex.mIsCommandable || live.unit.mHitPoints <= 0 || !class.fields.mHasSpecialAttack {
+            let class = world.class(live.unit.unit_class?)?;
+            if !live.complex.is_commandable || live.unit.hit_points <= 0 || !class.fields.has_special_attack {
                 return None;
             }
-            i64::from(class.fields.mUnitType)
+            i64::from(class.fields.unit_type)
         } else {
             let record = world.unit_record(self.unit);
             let hp =
-                record.as_ref().map_or_else(|| saved.map_or(0, |u| i64::from(u.unit.mHitPoints)), |u| u.hit_points);
+                record.as_ref().map_or_else(|| saved.map_or(0, |u| i64::from(u.unit.hit_points)), |u| u.hit_points);
             if hp <= 0 || matches!(self.check, CastCheck::RejectedTarget) {
                 return None;
             }
             record.map_or_else(
-                || saved.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(-1, |c| i64::from(c.fields.mUnitType)),
+                || saved.and_then(|u| world.class(u.unit.unit_class?)).map_or(-1, |c| i64::from(c.fields.unit_type)),
                 |u| u.unit_type,
             )
         };
@@ -186,13 +186,13 @@ impl super::player::PlayerQuery for Caster {
             let tech = world.tech();
             world
                 .player_by_handle(player)
-                .and_then(|p| p.objects.mTechnologies)
+                .and_then(|p| p.objects.technologies)
                 .and_then(|tree| tech.tree_get(tree, self.technology))
                 .and_then(|node| tech.node_data(node))
                 .is_some_and(|data| data.contains_class(kind as i32))
         };
         let price = |class: Option<crate::ids::CalamityClassHandle>| {
-            let power = saved.map_or(0, |u| u.complex.mPower);
+            let power = saved.map_or(0, |u| u.complex.power);
             let cost = world
                 .calamity_classes
                 .class(crate::tech::calamity_class::ClassKey::Handle(class))
@@ -535,15 +535,15 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     let epoch = tech.new_node(true);
     let data = tech.new_data();
     let row = tech.data_mut(data).unwrap();
-    row.fields.mID = 0;
-    row.fields.mUnitClass = known::unit::B_CAPITOL;
+    row.fields.id = 0;
+    row.fields.unit_class = known::unit::B_CAPITOL;
     row.classes.classes.push(3);
-    tech.fields_mut(epoch).mData = Some(data);
+    tech.fields_mut(epoch).data = Some(data);
     tech.tree_fields_mut(tree).epochs_mut().push(epoch);
 
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.mTechnologies = Some(tree);
-    player.saved.mNumCapitols = 1;
+    player.objects.technologies = Some(tree);
+    player.saved.num_capitols = 1;
     let owner = world.name_player(&mut player);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     assert_eq!(BuildingTechnology(0).read(&world, Some(owner)), Some((known::unit::B_CAPITOL, 1)));
@@ -551,13 +551,13 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
 
     let class = crate::ids::ClassId::new(1);
     let mut fields = crate::world::UnitClass::new();
-    fields.fields.mUnitType = 3;
-    fields.fields.mHasSpecialAttack = true;
+    fields.fields.unit_type = 3;
+    fields.fields.has_special_attack = true;
     world.unit_classes_mut().insert(class, fields);
     let mut caster = Box::new(crate::world::Unit::new(true));
-    caster.unit.mUnitClass = Some(class);
-    caster.unit.mHitPoints = 1;
-    caster.complex.mPower = 11;
+    caster.unit.unit_class = Some(class);
+    caster.unit.hit_points = 1;
+    caster.complex.power = 11;
     let (id, _) = world.units_mut().insert(caster, false);
     world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(22), id);
     let (_, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);

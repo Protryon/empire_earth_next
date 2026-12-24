@@ -97,7 +97,7 @@ impl<'w> Roster<'w> {
     pub(super) fn time(self) -> i32 {
         match self {
             Self::Published(view) => view.game_time() as i32,
-            Self::Installed(world) => world.saved_physics().mGameTime,
+            Self::Installed(world) => world.saved_physics().game_time,
         }
     }
 }
@@ -128,13 +128,13 @@ fn remembered_tower_does_not_resolve_a_saved_unit_before_publication() {
     let mut world = crate::World::new();
     let saved = 0x0100_0007;
     let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    world.units_mut().get_mut(key).unwrap().rts.mUnitID = saved;
+    world.units_mut().get_mut(key).unwrap().rts.unit_id = saved;
     world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(saved), key);
     assert_eq!(UnitView::from_world_saved_id(&world, saved).unwrap().unit_id(), Some(key));
     assert!(roster_unit(&world, saved as i32).is_none());
     let mut player = Box::new(crate::world::Player::new());
     let mut current = Box::new(crate::world::Unit::new(true));
-    current.rts.mUnitID = saved;
+    current.rts.unit_id = saved;
     let (live, handle) = world.units_mut().insert(current, false);
     player.buckets[7].first = Some(handle);
     player.buckets[7].count = 1;
@@ -149,7 +149,7 @@ fn remembered_tower_does_not_resolve_a_saved_unit_before_publication() {
 pub(super) fn citizen_target<'w>(world: &'w crate::World, citizen: &UnitView<'_>) -> Option<UnitView<'w>> {
     use crate::combat::goal_dispatch::GOAL_ATTACK_UNIT;
     use crate::units::gather::GOAL_GATHER;
-    let goal = world.goals().get(citizen.complex_fields().mActiveGoal?)?;
+    let goal = world.goals().get(citizen.complex_fields().active_goal?)?;
     let target = match (goal.kind, &goal.state) {
         (GOAL_GATHER, _) => crate::units::gather::resource_of_in(world, citizen.active_goal_id()),
         (GOAL_ATTACK_UNIT, crate::world::GoalKind::AttackUnit(a)) => a.target,
@@ -164,10 +164,10 @@ fn citizen_hunting_uses_the_active_goal_in_the_supplied_world() {
     use crate::world::{GoalKind, Unit};
     let mut world = crate::World::new();
     let (id, citizen) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (_, prey) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
-    world.units_mut().get_mut(id).unwrap().complex.mActiveGoal = Some(goal);
+    world.units_mut().get_mut(id).unwrap().complex.active_goal = Some(goal);
     world.goals_mut().get_mut(goal).unwrap().state =
         GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
             target: Some(prey),
@@ -180,7 +180,7 @@ fn citizen_hunting_uses_the_active_goal_in_the_supplied_world() {
 
 impl Scan {
     pub(super) fn new(player: &PlayerView<'_>) -> Self {
-        Self::Head(player.player().objects.mFirstUnit)
+        Self::Head(player.player().objects.first_unit)
     }
 
     pub(super) fn exhausted(&self) -> bool {
@@ -197,12 +197,12 @@ fn scan_prefetches_one_successor_and_reads_later_links_after_the_host() {
     let (tree, start) = units.insert(Box::new(crate::world::Unit::new(false)), false);
     let (soldier, second) = units.insert(Box::new(crate::world::Unit::new(true)), false);
     let (cargo, last) = units.insert(Box::new(crate::world::Unit::new(true)), false);
-    units.get_mut(tree).unwrap().rts.mNext = Some(soldier);
+    units.get_mut(tree).unwrap().rts.next = Some(soldier);
     let mut cursor = Scan::Head(Some(start));
     assert_eq!((&mut cursor).select_in(&world).unwrap().next().unwrap().key(), start);
     let units = world.units_mut();
-    units.get_mut(tree).unwrap().rts.mNext = None;
-    units.get_mut(soldier).unwrap().rts.mNext = Some(cargo);
+    units.get_mut(tree).unwrap().rts.next = None;
+    units.get_mut(soldier).unwrap().rts.next = Some(cargo);
     let visited: Vec<_> = (&mut cursor).select_in(&world).unwrap().map(|u| u.handle()).collect();
     assert_eq!(visited, [second.raw_u64(), last.raw_u64()]);
     assert!(matches!(cursor, Scan::Next(None)));
@@ -227,7 +227,7 @@ fn scan_world() -> (ScanOwner, crate::ids::UnitHandle, crate::ids::UnitHandle) {
     let units = world.units_mut();
     let (tree, first) = units.insert(Box::new(crate::world::Unit::new(false)), false);
     let (soldier, second) = units.insert(Box::new(crate::world::Unit::new(true)), true);
-    units.get_mut(tree).unwrap().rts.mNext = Some(soldier);
+    units.get_mut(tree).unwrap().rts.next = Some(soldier);
     (ScanOwner(std::sync::Mutex::new(world)), first, second)
 }
 
@@ -250,7 +250,7 @@ fn paired_scans_keep_separate_heads_and_stop_after_the_last_consumed_link() {
     let owner: &dyn crate::world::game_hooks::GameWorld = &local;
     let mut player = crate::world::Player::new();
     assert!(Scan::new(&PlayerView::from_player(&player)).exhausted());
-    player.objects.mFirstUnit = Some(tree);
+    player.objects.first_unit = Some(tree);
     let view = PlayerView::from_player(&player);
     let mut first = Scan::new(&view);
     let mut second = Scan::new(&view);
@@ -277,22 +277,22 @@ fn living_walk_skips_dead_and_missing_complex_links_without_losing_the_next_unit
     let (alive, handle) = units.insert(Box::new(crate::world::Unit::new(true)), false);
     let (target, complex) = units.insert(Box::new(crate::world::Unit::new(true)), false);
     for id in [dead, alive, target] {
-        units.get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        units.get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     }
-    units.get_mut(missing).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    units.get_mut(missing).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
     let u = units.get_mut(dead).unwrap();
-    u.rts.mNext = Some(missing);
-    u.unit.mHitPoints = 0;
-    u.unit.mComplexUnit = Some(dead);
+    u.rts.next = Some(missing);
+    u.unit.hit_points = 0;
+    u.unit.complex_unit = Some(dead);
     let u = units.get_mut(missing).unwrap();
-    u.rts.mNext = Some(alive);
-    u.unit.mHitPoints = 100;
-    u.unit.mComplexUnit = None;
+    u.rts.next = Some(alive);
+    u.unit.hit_points = 100;
+    u.unit.complex_unit = None;
     let u = units.get_mut(alive).unwrap();
-    u.unit.mHitPoints = 1;
-    u.unit.mComplexUnit = Some(target);
+    u.unit.hit_points = 1;
+    u.unit.complex_unit = Some(target);
     let mut player = crate::world::Player::new();
-    player.objects.mFirstUnit = Some(head);
+    player.objects.first_unit = Some(head);
     let pairs: Vec<_> = living(&world, PlayerView::from_player(&player)).map(|(u, c)| (u.key(), c.key())).collect();
     assert_eq!(pairs, [(handle, complex)]);
 }

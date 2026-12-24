@@ -1,0 +1,17 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -412,4 +412,5 @@
+     -- current estimate slips. Do not lock in a brief spike in income.
+     if um.limit_epoch ~= view.epoch then um.pay_by = view.time + left end
++    local allowance = math.min(60000, left // 2, um.pay_by - view.time)
+     left = math.min(left, um.pay_by - view.time)
+     if left <= 0 then return end
+@@ -421,5 +422,7 @@
+     end
++    -- Keep half the remaining wait as a margin. Never count on
++    -- more than one minute of future deliveries.
+     local floor = {}
+     for _, r in ipairs(RES) do
+-        floor[r] = math.max(0, (reserved[r] or 0) - recent.rate[r] * left // 60000)
++        floor[r] = math.max(0, (reserved[r] or 0) - recent.rate[r] * allowance // 60000)
+     end

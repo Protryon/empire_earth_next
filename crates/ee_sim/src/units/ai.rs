@@ -22,7 +22,7 @@ pub(super) const IDLE_TRIGGER_DELAY: u32 = 350;
 struct EeUnitsAIState {
     /// `mCommand ? mCommand->mType : 0`
     command: i64,
-    /// `mNextTriggerTime`
+    /// `next_trigger_time`
     next_trigger_time: i64,
     /// `mGoalState ? mGoalState->mKind : -1`
     goal_kind: i32,
@@ -44,12 +44,12 @@ impl AIUnit {
         let cx = unit.complex_fields();
         Self {
             id: unit.id(),
-            is_citizen: cx.mIsCitizen,
+            is_citizen: cx.is_citizen,
             command: unit.command_key(),
             goal: unit.goal_id(),
             state: EeUnitsAIState {
                 command: i64::from(unit.command_type()),
-                next_trigger_time: i64::from(cx.mNextTriggerTime),
+                next_trigger_time: i64::from(cx.next_trigger_time),
                 goal_kind: unit.goal_in(world).map_or(-1, |(kind, _)| i32::from(kind)),
             },
         }
@@ -109,7 +109,7 @@ impl UnitStep<'_> {
                 let [final_command, final_next] = self
                     .key
                     .and_then(|key| crate::world::UnitView::from_world_id(self.world, key))
-                    .map(|unit| [unit.command_type(), unit.complex_fields().mNextTriggerTime])
+                    .map(|unit| [unit.command_type(), unit.complex_fields().next_trigger_time])
                     .unwrap_or_default();
                 let words =
                     [command, next, time, out.path, out.action, out.first, out.second, final_command, final_next];
@@ -147,7 +147,7 @@ impl UnitStep<'_> {
     fn script_class(&self) -> Option<UnitClassHandle> {
         self.key
             .and_then(|id| self.world.units().get(id))
-            .and_then(|u| self.world.class(u.unit.mUnitClass?))
+            .and_then(|u| self.world.class(u.unit.unit_class?))
             .map(|c| c.as_handle())
     }
 
@@ -468,12 +468,12 @@ mod tests {
     fn ai_reads_the_current_goal_and_trigger_from_the_supplied_world() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mUnitID = 55;
-        unit.complex.mIsCitizen = true;
-        unit.complex.mNextTriggerTime = u32::MAX;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.unit_id = 55;
+        unit.complex.is_citizen = true;
+        unit.complex.next_trigger_time = u32::MAX;
         let goal = crate::units::goal_obj::goal_new_in(&mut world, 6, false, 12);
-        unit.complex.mGoalState = Some(goal);
+        unit.complex.goal_state = Some(goal);
         let (id, _) = world.units_mut().insert(unit, true);
         let read = |w: &crate::World| AIUnit::read(w, crate::world::UnitView::from_world_id(w, id).unwrap());
         let first = read(&world);
@@ -481,22 +481,22 @@ mod tests {
         assert!(first.is_citizen);
         assert_eq!(first.state, EeUnitsAIState { command: 0, next_trigger_time: i64::from(u32::MAX), goal_kind: 6 });
         let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
-        cx.mGoalState = None;
-        cx.mNextTriggerTime = 9;
+        cx.goal_state = None;
+        cx.next_trigger_time = 9;
         assert_eq!(read(&world).state, EeUnitsAIState { command: 0, next_trigger_time: 9, goal_kind: -1 });
     }
     #[test]
     fn gather_inactivity_does_not_reuse_a_previous_action() {
         let mut world = crate::World::new();
         let (id, object) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.mGoalState), None);
+        world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.goal_state), None);
         let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::gather::GOAL_GATHER, false, 0);
-        world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
-        assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.mGoalState), None);
+        world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
+        assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.goal_state), None);
         world.goals_mut().get_mut(goal).unwrap().is_active = false;
         assert_eq!(
-            inactive_action(&world, world.units().get(id).unwrap().complex.mGoalState),
+            inactive_action(&world, world.units().get(id).unwrap().complex.goal_state),
             Some(EEUnitActionID::kActionIdle as u32)
         );
         let action = |world: &mut crate::World| {
@@ -504,12 +504,12 @@ mod tests {
             step.gather_action(&step.read_ai())
         };
         assert_eq!(action(&mut world), None);
-        world.units_mut().get_mut(id).unwrap().complex.mIsCitizen = true;
+        world.units_mut().get_mut(id).unwrap().complex.is_citizen = true;
         assert_eq!(action(&mut world), Some(EEUnitActionID::kActionIdle as u32));
         crate::units::goal_obj::dealloc_in(&mut world, goal);
-        assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.mGoalState), Some(0));
-        world.units_mut().get_mut(id).unwrap().complex.mGoalState = None;
-        assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.mGoalState), None);
+        assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.goal_state), Some(0));
+        world.units_mut().get_mut(id).unwrap().complex.goal_state = None;
+        assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.goal_state), None);
     }
 
     #[test]
@@ -517,9 +517,9 @@ mod tests {
         let mut world = crate::World::new();
         let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let unit = world.units_mut().get_mut(key).unwrap();
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mUnitID = 25;
-        unit.complex.mNextTriggerTime = 123;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.unit_id = 25;
+        unit.complex.next_trigger_time = 123;
         let mut expected = crate::units::notes::Notes::default();
         let condition = AiNote::Condition { trigger: OBSTACLE, event: 7 };
         let step = AiNote::Step {
@@ -552,9 +552,9 @@ mod tests {
         command: Option<crate::ids::ActionHandle>,
     ) -> (crate::ids::UnitId, crate::ids::UnitHandle) {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.rts.mUnitID = 17;
-        u.complex.mNextTriggerTime = 0;
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.unit_id = 17;
+        u.complex.next_trigger_time = 0;
         let (id, handle) = w.units_mut().insert(u, true);
         UnitEdit::Command(command).apply_in(w, handle);
         (id, handle)
@@ -631,7 +631,7 @@ mod tests {
         );
         let key = crate::ids::ClassId::new(2);
         let class = w.unit_classes_mut().insert(key, crate::world::UnitClass::new());
-        w.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(key);
+        w.units_mut().get_mut(id).unwrap().unit.unit_class = Some(key);
         let answer = Some(Answer { trigger: OBSTACLE, event: 1 });
         assert_eq!(
             ai.advance(UnitStep::new(&mut w, handle, true), answer),
@@ -640,14 +640,14 @@ mod tests {
         let answer = Some(Answer { trigger: WAYPOINTS, event: 1 });
         assert_eq!(ai.advance(UnitStep::new(&mut w, handle, true), answer), Some(Effect::Camouflage(idle)));
         assert_eq!(crate::world::UnitView::from_world_id(&w, id).unwrap().command_key(), command);
-        w.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
+        w.units_mut().get_mut(id).unwrap().unit.unit_class = None;
         assert_eq!(
             ai.advance(UnitStep::new(&mut w, handle, true), None),
             Some(Effect::Changed(ActionChange::for_unit(&w, handle).into()))
         );
         assert_eq!(crate::world::UnitView::from_world_id(&w, id).unwrap().command_key(), idle);
         assert_eq!(ai.advance(UnitStep::new(&mut w, handle, true), None), None);
-        assert_eq!(w.units().get(id).unwrap().complex.mNextTriggerTime, 350);
+        assert_eq!(w.units().get(id).unwrap().complex.next_trigger_time, 350);
         let mut expected = crate::units::notes::Notes::default();
         expected.state(STATE_CONDITION, 17, &[OBSTACLE as u32, 1]);
         expected.state(STATE_CONDITION, 17, &[WAYPOINTS as u32, 1]);
@@ -692,7 +692,7 @@ mod tests {
         let answer = Some(Answer { trigger: OBSTACLE, event: 2 });
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), Some(Effect::DropGoals));
         let goal = w.goals_mut().alloc(6, false, 0);
-        w.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
+        w.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
         UnitEdit::Command(replacement).apply_in(&mut w, handle);
         assert_eq!(
             ai.advance(UnitStep::for_tick(&mut w, handle), None),
@@ -718,7 +718,7 @@ mod tests {
         let answer = Some(Answer { trigger: OBSTACLE, event: 2 });
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), Some(Effect::DropGoals));
         let goal = w.goals_mut().alloc(6, false, 0);
-        w.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
+        w.units_mut().get_mut(id).unwrap().complex.goal_state = Some(goal);
         UnitEdit::Command(replacement).apply_in(&mut w, handle);
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Camouflage(idle)));
         assert_eq!(
@@ -729,7 +729,7 @@ mod tests {
         UnitEdit::Command(command).apply_in(&mut w, handle);
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), None);
         assert_eq!((ai.out.first, ai.out.second), (2, 1));
-        assert_eq!(w.units().get(id).unwrap().complex.mNextTriggerTime, 0);
+        assert_eq!(w.units().get(id).unwrap().complex.next_trigger_time, 0);
     }
 
     #[test]
@@ -753,7 +753,7 @@ mod tests {
         );
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), None);
         assert_eq!((ai.out.first, ai.out.second), (2, u32::MAX));
-        assert_eq!(w.units().get(id).unwrap().complex.mNextTriggerTime, 350);
+        assert_eq!(w.units().get(id).unwrap().complex.next_trigger_time, 350);
     }
 
     #[test]
@@ -765,7 +765,7 @@ mod tests {
         assert!(matches!(ai.tick(&mut world, unit, None), Continue(Effect::Changed(_))));
         let class = crate::ids::ClassId::new(1);
         world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-        world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class);
+        world.units_mut().get_mut(id).unwrap().unit.unit_class = Some(class);
         assert!(matches!(ai.tick(&mut world, unit, None), Break(Some(_))));
     }
 
@@ -779,8 +779,8 @@ mod tests {
         let goal = crate::units::goal_obj::goal_new_in(&mut w, crate::units::gather::GOAL_GATHER, false, 0);
         w.goals_mut().get_mut(goal).unwrap().is_active = false;
         let cx = &mut w.units_mut().get_mut(id).unwrap().complex;
-        cx.mGoalState = Some(goal);
-        cx.mIsCitizen = true;
+        cx.goal_state = Some(goal);
+        cx.is_citizen = true;
         let mut ai = AiStep::new();
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Start(5000)));
         assert_eq!(

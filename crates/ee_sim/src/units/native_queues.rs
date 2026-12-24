@@ -55,8 +55,8 @@ impl NativeComplex {
         let owner = world.units().get(unit).ok_or("missing native queue owner")?;
         if !owner.is_complex_alloc()
             || owner.goal_queue_count() != 0
-            || owner.complex.mGoalState.is_some()
-            || owner.complex.mActiveGoal.is_some()
+            || owner.complex.goal_state.is_some()
+            || owner.complex.active_goal.is_some()
         {
             return Err("native queues require a fresh complex unit");
         }
@@ -92,8 +92,8 @@ impl NativeComplex {
 pub(super) fn repair_research(world: &mut World, unit: UnitId) -> Result<(), &'static str> {
     let owner = world.units().get(unit).ok_or("missing native production owner")?;
     if !owner.is_complex_alloc()
-        || owner.rts.mPlayer.and_then(|id| world.player(id)).is_none()
-        || owner.unit.mUnitClass.and_then(|id| world.class(id)).is_none()
+        || owner.rts.player.and_then(|id| world.player(id)).is_none()
+        || owner.unit.unit_class.and_then(|id| world.class(id)).is_none()
     {
         return Err("unbound native producer");
     }
@@ -247,7 +247,7 @@ mod tests {
         assert_eq!(world.goals().len(), 5);
         let worker = world.units().get(owner).unwrap();
         assert_eq!(worker.goal_queue_count(), 3);
-        assert!(worker.complex.mGoalState.is_none() && worker.complex.mActiveGoal.is_none());
+        assert!(worker.complex.goal_state.is_none() && worker.complex.active_goal.is_none());
         for (index, q) in saved.queues.iter().enumerate() {
             let restored = worker.owned_goal_queue(index).unwrap();
             assert_eq!(restored.unit, Some(handle));
@@ -284,10 +284,10 @@ mod tests {
 
     fn complex(world: &mut World, id: u32) -> (UnitId, u64) {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mUnitID = id;
-        unit.rts.mTileX = 8;
-        unit.rts.mTileY = 3;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.unit_id = id;
+        unit.rts.tile_x = 8;
+        unit.rts.tile_y = 3;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
         world.unit_ids.register(id, handle);
@@ -311,8 +311,8 @@ mod tests {
         assert!(repair_queues(&mut world, owner, crate::save_versions::CURRENT).unwrap());
         let worker = world.units().get(owner).unwrap();
         let queue = &worker.owned_goal_queue(0).unwrap().goals;
-        assert_eq!(worker.complex.mGoalState, queue[0]);
-        assert_eq!(worker.complex.mActiveGoal, queue[1]);
+        assert_eq!(worker.complex.goal_state, queue[0]);
+        assert_eq!(worker.complex.active_goal, queue[1]);
         let GoalKind::AttackUnit(attack) = world.goals().kind_state(queue[1]).unwrap() else { panic!() };
         assert_eq!([attack.attacker, attack.target], [attacker, victim].map(UnitHandle::from_u64));
         assert_eq!((attack.saved, attack.tile), (None, [8, 3]));
@@ -337,13 +337,13 @@ mod tests {
         saved.queues = vec![queue];
         saved.stage_queues(&mut world, owner).unwrap();
         assert!(!repair_queues(&mut world, owner, crate::save_versions::CURRENT).unwrap());
-        let goal = world.units().get(owner).unwrap().complex.mGoalState.unwrap();
+        let goal = world.units().get(owner).unwrap().complex.goal_state.unwrap();
         let GoalKind::Gather(g) = &world.goals().get(goal).unwrap().state else { panic!() };
         assert_eq!((g.resource, g.storage, g.gathering, g.waiting), (Held::None, Held::None, false, false));
         let (other, _) = complex(&mut world, 8);
         orders().stage_queues(&mut world, other).unwrap();
         assert!(repair_queues(&mut world, other, crate::save_versions::CURRENT).is_err());
-        assert!(world.units().get(other).unwrap().complex.mGoalState.is_none());
+        assert!(world.units().get(other).unwrap().complex.goal_state.is_none());
     }
 
     #[test]
@@ -362,40 +362,40 @@ mod tests {
         let epoch = tech.prepare_epoch(tree, 0);
         let node = tech.prepare_node(epoch);
         let data = &mut tech.node_data_mut(node).unwrap().fields;
-        data.mID = 18;
-        data.mUnitClass = 77;
-        tech.fields_mut(node).mIsAllowed = true;
+        data.id = 18;
+        data.unit_class = 77;
+        tech.fields_mut(node).is_allowed = true;
         tech.index_database_node(epoch, 0, node);
         tech.finish_database(tree, 1);
         let mut player = Box::new(Player::new());
-        player.objects.mTechnologies = Some(tree);
+        player.objects.technologies = Some(tree);
         world.set_player(seat, player);
         let class = ClassId::new(2);
         world.unit_classes_mut().insert(class, UnitClass::new());
         let producer = world.units_mut().get_mut(key).unwrap();
-        producer.rts.mPlayer = Some(seat);
-        producer.unit.mUnitClass = Some(class);
-        producer.complex.mCurrentResearch = 18;
-        producer.complex.mProductionTime = 61;
+        producer.rts.player = Some(seat);
+        producer.unit.unit_class = Some(class);
+        producer.complex.current_research = 18;
+        producer.complex.production_time = 61;
         let first = production_entry(18, 1);
         let second = production_entry(18, 0);
-        producer.complex.mBuildQueue = vec![production_entry(19, 0), first, production_entry(200000, 1), second];
+        producer.complex.build_queue = vec![production_entry(19, 0), first, production_entry(200000, 1), second];
         repair_research(&mut world, key).unwrap();
         let repaired = &world.units().get(key).unwrap().complex;
-        assert_eq!((repaired.mCurrentResearch, repaired.mProductionTime), (18, 61));
-        assert_eq!(repaired.mBuildQueue, [first, second]);
-        assert!(!world.tech().fields(node).mIsAllowed);
+        assert_eq!((repaired.current_research, repaired.production_time), (18, 61));
+        assert_eq!(repaired.build_queue, [first, second]);
+        assert!(!world.tech().fields(node).is_allowed);
 
-        world.units_mut().get_mut(key).unwrap().complex.mCurrentResearch = 200000;
+        world.units_mut().get_mut(key).unwrap().complex.current_research = 200000;
         repair_research(&mut world, key).unwrap();
         let repaired = &world.units().get(key).unwrap().complex;
-        assert_eq!((repaired.mCurrentResearch, repaired.mProductionTime), (200000, 61));
+        assert_eq!((repaired.current_research, repaired.production_time), (200000, 61));
 
-        world.units_mut().get_mut(key).unwrap().complex.mCurrentResearch = 19;
+        world.units_mut().get_mut(key).unwrap().complex.current_research = 19;
         repair_research(&mut world, key).unwrap();
         let repaired = &world.units().get(key).unwrap().complex;
-        assert_eq!((repaired.mCurrentResearch, repaired.mProductionTime), (100000, 0));
-        assert_eq!(repaired.mBuildQueue, [first, second]);
+        assert_eq!((repaired.current_research, repaired.production_time), (100000, 0));
+        assert_eq!(repaired.build_queue, [first, second]);
     }
 
     #[test]
@@ -403,8 +403,8 @@ mod tests {
         let mut world = World::new();
         let (key, _) = complex(&mut world, 7);
         let order = crate::units::cu_records::production_entry(42, 1);
-        world.units_mut().get_mut(key).unwrap().complex.mBuildQueue.push(order);
+        world.units_mut().get_mut(key).unwrap().complex.build_queue.push(order);
         assert_eq!(repair_research(&mut world, key), Err("unbound native producer"));
-        assert_eq!(world.units().get(key).unwrap().complex.mBuildQueue, [order]);
+        assert_eq!(world.units().get(key).unwrap().complex.build_queue, [order]);
     }
 }

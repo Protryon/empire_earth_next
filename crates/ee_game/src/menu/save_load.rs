@@ -98,7 +98,7 @@ pub const EE_SCREENS_OP_FORM_LIST_SELECTED: u32 = 0x173; // (form + 1 or 0: the 
 #[cfg(test)]
 pub const EE_SCREENS_GAME_MULTIPLAYER_SESSION: u32 = 0x175; // -> gCommunications->GetIsMultiplayerSession()
 #[cfg(test)]
-pub const EE_SCREENS_GAME_IN_EDITOR: u32 = 0x177; // -> the manager's mInScenarioEditor
+pub const EE_SCREENS_GAME_IN_EDITOR: u32 = 0x177; // -> the manager's in_scenario_editor
 #[cfg(test)]
 pub const EE_SCREENS_GAME_PAUSE_SERVER: u32 = 0x178; // the local server, when running: PauseGame, the pause posted
 #[cfg(test)]

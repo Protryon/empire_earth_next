@@ -89,11 +89,11 @@ fn set_world(world: &mut ee_sim::World, what: TracedWorld, to: i32, run: impl Fn
 
 fn world_rule(fields: &mut EeWorldFields, rule: Rule) -> &mut bool {
     match rule {
-        Rule::Victory => &mut fields.mVictoryEnabled,
-        Rule::TeamsLocked => &mut fields.mTeamsLocked,
-        Rule::Cheats => &mut fields.mCheatsEnabled,
-        Rule::UnitImprovements => &mut fields.mUnitImprovementsAllowed,
-        Rule::Carbon => &mut fields.mUsingCarbon,
+        Rule::Victory => &mut fields.victory_enabled,
+        Rule::TeamsLocked => &mut fields.teams_locked,
+        Rule::Cheats => &mut fields.cheats_enabled,
+        Rule::UnitImprovements => &mut fields.unit_improvements_allowed,
+        Rule::Carbon => &mut fields.using_carbon,
     }
 }
 
@@ -155,7 +155,7 @@ impl PlayersHost for Host {
     }
 
     fn max_players(&mut self, sim_world: &ee_sim::World) -> u32 {
-        traced(sim_world, EditorOp::MaxPlayers, [0; 4], |world| world.world_record.mMaxPlayers as u32)
+        traced(sim_world, EditorOp::MaxPlayers, [0; 4], |world| world.world_record.max_players as u32)
     }
 
     fn player_exists(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> bool {
@@ -253,8 +253,8 @@ impl PlayersHost for Host {
                 player,
                 |p| {
                     let pl = &mut p.objects;
-                    let changed = [pl.mColor.red, pl.mColor.green, pl.mColor.blue] != rgb;
-                    ee_sim::units::player_rest::set_player_color(&mut pl.mColor, &mut pl.mShadeColor, rgb);
+                    let changed = [pl.color.red, pl.color.green, pl.color.blue] != rgb;
+                    ee_sim::units::player_rest::set_player_color(&mut pl.color, &mut pl.shade_color, rgb);
                     changed
                 },
                 world,
@@ -264,7 +264,7 @@ impl PlayersHost for Host {
 
     fn option_color(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> u32 {
         read(sim_world, player, (TracedPlayer::OptionsColor, 0), |world| {
-            with_world_options(&world.shared, |o| o.player_mut(slot(player)).map_or(0, |p| p.mColor))
+            with_world_options(&world.shared, |o| o.player_mut(slot(player)).map_or(0, |p| p.color))
         })
     }
 
@@ -272,7 +272,7 @@ impl PlayersHost for Host {
         change(sim_world, player, (TracedPlayer::OptionsColor, 0, color as i32), |world| {
             with_world_options(&world.shared, |options| {
                 options.player_mut(slot(player)).map_or(0, |p| {
-                    p.mColor = color;
+                    p.color = color;
                     color
                 })
             })
@@ -281,7 +281,7 @@ impl PlayersHost for Host {
 
     fn option_cpu_only(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> bool {
         read(sim_world, player, (TracedPlayer::OptionsCpu, 0), |world| {
-            with_world_options(&world.shared, |o| o.player_mut(slot(player)).is_some_and(|p| p.mB36))
+            with_world_options(&world.shared, |o| o.player_mut(slot(player)).is_some_and(|p| p.b36))
         })
     }
 
@@ -289,7 +289,7 @@ impl PlayersHost for Host {
         change(sim_world, player, (TracedPlayer::OptionsCpu, 0, i32::from(cpu_only)), |world| {
             with_world_options(&world.shared, |options| {
                 options.player_mut(slot(player)).is_some_and(|p| {
-                    p.mB36 = cpu_only;
+                    p.b36 = cpu_only;
                     cpu_only
                 })
             })
@@ -299,7 +299,7 @@ impl PlayersHost for Host {
     fn option_engine(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> u32 {
         read(sim_world, player, (TracedPlayer::OptionsEngine, 0), |world| {
             with_world_options(&world.shared, |options| {
-                options.player_mut(slot(player).max(1)).expect("clamped editor player").mEngine
+                options.player_mut(slot(player).max(1)).expect("clamped editor player").engine
             })
         })
     }
@@ -307,7 +307,7 @@ impl PlayersHost for Host {
     fn set_option_engine(&mut self, player: PlayerId, engine: u32, sim_world: &mut ee_sim::World) {
         change(sim_world, player, (TracedPlayer::OptionsEngine, 0, engine as i32), |world| {
             with_world_options(&world.shared, |options| {
-                options.player_mut(slot(player).max(1)).expect("clamped editor player").mEngine = engine;
+                options.player_mut(slot(player).max(1)).expect("clamped editor player").engine = engine;
             });
             engine
         });
@@ -376,7 +376,7 @@ impl PlayersHost for Host {
 
     fn population_limit(&mut self, sim_world: &ee_sim::World) -> i32 {
         traced(sim_world, EditorOp::WorldGet, [TracedWorld::Population.number(), 0, 0, 0], |world| {
-            world.rts_record.mPopulationLimit
+            world.rts_record.population_limit
         })
     }
 
@@ -386,13 +386,13 @@ impl PlayersHost for Host {
 
     fn wonders_to_win(&mut self, sim_world: &ee_sim::World) -> i32 {
         traced(sim_world, EditorOp::WorldGet, [TracedWorld::Wonders.number(), 0, 0, 0], |world| {
-            world.world_record.mNumberOfWondersToWin as i32
+            world.world_record.number_of_wonders_to_win as i32
         })
     }
 
     fn set_wonders_to_win(&mut self, wonders: i32, sim_world: &mut ee_sim::World) {
         set_world(sim_world, TracedWorld::Wonders, wonders, |world| {
-            world.world_record.mNumberOfWondersToWin = wonders as u32;
+            world.world_record.number_of_wonders_to_win = wonders as u32;
         });
     }
 
@@ -409,13 +409,13 @@ impl PlayersHost for Host {
 
     fn set_option_unit_limit(&mut self, limit: i32, sim_world: &mut ee_sim::World) {
         set_world(sim_world, TracedWorld::OptionUnitLimit, limit, |world| {
-            with_world_options(&world.shared, |o| o.fields_mut().mUnitLimit = limit as u32);
+            with_world_options(&world.shared, |o| o.fields_mut().unit_limit = limit as u32);
         });
     }
 
     fn set_option_wonders(&mut self, wonders: i32, sim_world: &mut ee_sim::World) {
         set_world(sim_world, TracedWorld::OptionWonders, wonders, |world| {
-            with_world_options(&world.shared, |o| o.fields_mut().mWondersForVictory = wonders as u32);
+            with_world_options(&world.shared, |o| o.fields_mut().wonders_for_victory = wonders as u32);
         });
     }
 
@@ -424,9 +424,9 @@ impl PlayersHost for Host {
             with_world_options(&world.shared, |options| {
                 let options = options.fields_mut();
                 match rule {
-                    Rule::Victory => options.mVictory = on,
-                    Rule::TeamsLocked => options.mLockTeams = on,
-                    Rule::Cheats => options.mCheatCodes = on,
+                    Rule::Victory => options.victory = on,
+                    Rule::TeamsLocked => options.lock_teams = on,
+                    Rule::Cheats => options.cheat_codes = on,
                     Rule::UnitImprovements | Rule::Carbon => {}
                 }
             });

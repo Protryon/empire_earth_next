@@ -28,7 +28,7 @@ fn a_granary_brings_its_farms_and_robotic_pieces_turn() {
     let mut expected = GhostObj::default();
     expected.yaw(WALL_ROTATIONS[2]);
     assert_eq!(h.records[5].1.transformation, expected.transformation);
-    assert_eq!(h.records[5].1.fields.mAnimation, ANIMATION_CORNER as i32);
+    assert_eq!(h.records[5].1.fields.animation, ANIMATION_CORNER as i32);
     preview_placement(&mut h, sim_world);
     assert_eq!(h.placement(nth(3)).tile, crate::units::uu_tiles::slot_tile([10, 10], 2));
     create(&mut h, UNIT_TYPE_GRANARY, Some(PlayerHandle::fixture(9)), 0.5, true, sim_world);

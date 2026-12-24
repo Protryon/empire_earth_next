@@ -1,5 +1,5 @@
 //! Growth links are independent of transport cargo. Reparenting replaces
-//! mHolder but leaves a charged slot in the previous parent's mHeldUnits.
+//! holder but leaves a charged slot in the previous parent's held_units.
 //! Repeated slots also count separately. Preserve the stored order because
 //! growth can change between insertions.
 use super::{BTreeMap, FsFile, FsWrite, MemoryBuffer, SavedUnitId, UnitArchive, UnitsById, World};
@@ -22,16 +22,16 @@ impl Held {
         owner: SavedUnitId,
         cx: &crate::world::unit_fields::EeUnitsComplexUnitFields,
     ) -> Result<(), &'static str> {
-        if cx.mHolder.is_none() && cx.mHeldUnits.is_empty() {
+        if cx.holder.is_none() && cx.held_units.is_empty() {
             return Ok(());
         }
         let saved = |key| {
             let handle = world.units().key_of(key).ok_or("stale growth link")?;
             ids.saved(world, handle).map_err(|_| "unregistered growth link")
         };
-        let parent = cx.mHolder.map(saved).transpose()?;
+        let parent = cx.holder.map(saved).transpose()?;
         let children =
-            cx.mHeldUnits.iter().map(|slot| saved(slot.ok_or("empty held slot")?)).collect::<Result<_, _>>()?;
+            cx.held_units.iter().map(|slot| saved(slot.ok_or("empty held slot")?)).collect::<Result<_, _>>()?;
         self.0.insert(owner, Links { parent, children });
         Ok(())
     }
@@ -92,8 +92,8 @@ impl Held {
         }
         for (&owner, links) in &self.0 {
             let cx = &mut units.get_mut(resolve(owner)).unwrap().complex;
-            cx.mHolder = links.parent.map(resolve);
-            cx.mHeldUnits = links.children.iter().map(|&id| Some(resolve(id))).collect();
+            cx.holder = links.parent.map(resolve);
+            cx.held_units = links.children.iter().map(|&id| Some(resolve(id))).collect();
         }
     }
 

@@ -23,7 +23,7 @@ fn definitions_after(serial: u32, name: &[u8], kind: u32, trigger: bool) -> Worl
     let mut world = World::new();
     world.skip_handles(serial);
     let mut player = Box::new(Player::new());
-    player.rts.mPlayerID = 1;
+    player.rts.player_id = 1;
     world.set_player(PlayerId::new(1).unwrap(), player);
     let mut script = Box::<script::Script>::default();
     let mut action = Box::new(script::Action::new(kind));
@@ -32,8 +32,8 @@ fn definitions_after(serial: u32, name: &[u8], kind: u32, trigger: bool) -> Worl
     }
     script.actions.insert(kind as i32, action);
     let mut class = UnitClass::new();
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient;
-    class.links.mAIScript = Some(script.install(&mut world, name));
+    class.fields.category = EEUnitCategory::kUnitCategoryAmbient;
+    class.links.ai_script = Some(script.install(&mut world, name));
     world.unit_classes_mut().insert(CLASS, class);
     world
 }
@@ -45,20 +45,20 @@ fn actor(name: &[u8], kind: u32, remaining: i32) -> World {
 fn actor_after(serial: u32, name: &[u8], kind: u32, remaining: i32) -> World {
     let mut world = definitions_after(serial, name, kind, false);
     let mut actor = Box::new(Unit::new(true));
-    actor.rts.mPlayer = PlayerId::new(1);
-    actor.rts.mUnitID = ID.raw();
-    actor.rts.mIsValid = true;
-    actor.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-    actor.unit.mUnitClass = Some(CLASS);
-    actor.complex.mCommand = script::class_action(&world, world.class(CLASS).unwrap(), kind as i32);
-    actor.complex.mRottingAwayTime = remaining;
+    actor.rts.player = PlayerId::new(1);
+    actor.rts.unit_id = ID.raw();
+    actor.rts.is_valid = true;
+    actor.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+    actor.unit.unit_class = Some(CLASS);
+    actor.complex.command = script::class_action(&world, world.class(CLASS).unwrap(), kind as i32);
+    actor.complex.rotting_away_time = remaining;
     let (key, handle) = world.units_mut().insert(actor, false);
-    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     world.units_mut().register_saved_id(ID, key);
     let player = world.player_mut(PlayerId::new(1).unwrap()).unwrap();
-    player.rts.mUnitCount = 1;
-    player.objects.mFirstUnit = Some(handle);
-    player.objects.mLastUnit = player.objects.mFirstUnit;
+    player.rts.unit_count = 1;
+    player.objects.first_unit = Some(handle);
+    player.objects.last_unit = player.objects.first_unit;
     player.buckets[101].first = Some(handle);
     player.buckets[101].count = 1;
     world
@@ -72,13 +72,13 @@ fn ambient_actions_rebind_by_class_script_with_exact_decay_time() {
         let archive = UnitArchive::decode(&bytes).unwrap();
         let mut destination = definitions(b"ambient", kind, false);
         archive.install(&mut destination).unwrap();
-        let command = destination.units().get_by_saved(ID).unwrap().complex.mCommand;
-        assert_ne!(command, source.units().get_by_saved(ID).unwrap().complex.mCommand);
+        let command = destination.units().get_by_saved(ID).unwrap().complex.command;
+        assert_ne!(command, source.units().get_by_saved(ID).unwrap().complex.command);
         assert_eq!(script::registered_command(&destination, command), Some(kind));
         let key = destination.units().id_by_saved(ID).unwrap();
-        destination.units_mut().get_mut(key).unwrap().complex.mRottingAwayTime = 0;
+        destination.units_mut().get_mut(key).unwrap().complex.rotting_away_time = 0;
         archive.restore(&mut destination).unwrap();
-        let restored = destination.units().get(key).unwrap().complex.mRottingAwayTime;
+        let restored = destination.units().get(key).unwrap().complex.rotting_away_time;
         assert_eq!(restored, time);
         if kind == ROT {
             assert_eq!(rot_countdown(i64::from(restored), 1000), i64::from((time - 1000).max(0)));
@@ -101,10 +101,9 @@ fn changed_script_missing_commands_and_invalid_clocks_fail_before_install() {
     }
     let mut other = actor_after(9, b"other", ROT, 9);
     assert!(archive.restore(&mut other).is_err());
-    assert_eq!(other.units().get_by_saved(ID).unwrap().complex.mRottingAwayTime, 9);
+    assert_eq!(other.units().get_by_saved(ID).unwrap().complex.rotting_away_time, 9);
     let key = other.units().id_by_saved(ID).unwrap();
-    other.units_mut().get_mut(key).unwrap().complex.mCommand =
-        source.units().get_by_saved(ID).unwrap().complex.mCommand;
+    other.units_mut().get_mut(key).unwrap().complex.command = source.units().get_by_saved(ID).unwrap().complex.command;
     assert!(UnitArchive::capture(&other).is_err());
     assert!(UnitArchive::capture(&actor(b"ambient", IDLE, 50)).is_err());
     let mut bytes = archive.encode().unwrap();
@@ -149,12 +148,12 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
             script::link(&mut commands);
             let script = commands.install(world, b"linked");
             let class = world.class_mut(CLASS).unwrap();
-            class.fields.mIsComplex = 1;
-            class.fields.mCategory = category;
-            class.fields.mDomains = domain;
-            class.links.mAIScript = Some(script);
+            class.fields.is_complex = 1;
+            class.fields.category = category;
+            class.fields.domains = domain;
+            class.links.ai_script = Some(script);
             if let Some(model) = model {
-                class.links.mPhysicsModel = Some(model);
+                class.links.physics_model = Some(model);
             }
         };
         let mut source = actor(b"placeholder", kind, if kind == ROT { 32_808 } else { 0 });
@@ -162,17 +161,17 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
         let command = script::class_action(&source, source.class(CLASS).unwrap(), kind as i32);
         let key = source.units().id_by_saved(ID).unwrap();
         let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
-        cx.mCommand = command;
+        cx.command = command;
         if kind == kActionShouldIReturnToInitialContactLocation as u32 {
-            cx.mInitialContactLocation.x = 32.5;
-            cx.mInitialContactHeading = 1.25;
-            cx.mAngularVelocity.yaw = 0.5;
+            cx.initial_contact_location.x = 32.5;
+            cx.initial_contact_heading = 1.25;
+            cx.angular_velocity.yaw = 0.5;
         }
         if model.is_some() {
-            cx.mIsCitizen = category == kUnitCategoryNavalCitizen;
-            cx.mCollisionRadius = 0.25;
-            cx.mAnimationTime = 875;
-            cx.mUnitVariables = vec![0, 10, 2];
+            cx.is_citizen = category == kUnitCategoryNavalCitizen;
+            cx.collision_radius = 0.25;
+            cx.animation_time = 875;
+            cx.unit_variables = vec![0, 10, 2];
         }
 
         let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
@@ -180,7 +179,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
         let mut destination = definitions(b"placeholder", kind, false);
         configure(&mut destination, EEUnitTriggerID::kTriggerAlwaysTrue);
         archive.install(&mut destination).unwrap();
-        let rebound = destination.units().get_by_saved(ID).unwrap().complex.mCommand;
+        let rebound = destination.units().get_by_saved(ID).unwrap().complex.command;
         assert_eq!(script::registered_command(&destination, rebound), Some(kind));
         assert_ne!(rebound, command);
         assert_eq!(UnitArchive::capture(&destination).unwrap().encode().unwrap(), bytes);
@@ -197,30 +196,30 @@ fn native_patrol_point_keeps_idle_command_and_complex_pose_without_physics() {
     use ee_sim::units::select::EE_UNIT_TYPE_PATH_POINT;
     let configure = |world: &mut World| {
         let class = world.class_mut(CLASS).unwrap();
-        class.fields.mUnitType = EE_UNIT_TYPE_PATH_POINT as u32;
-        class.fields.mIsComplex = 0;
+        class.fields.unit_type = EE_UNIT_TYPE_PATH_POINT as u32;
+        class.fields.is_complex = 0;
     };
     let mut source = actor(b"patrol", IDLE, 0);
     configure(&mut source);
     let key = source.units().id_by_saved(ID).unwrap();
     let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
-    cx.mInitialContactHeading = 0.875;
-    cx.mInitialContactLocation.x = 15.;
-    cx.mCurrentPhysicsAction = 3;
-    cx.mCollisionRadius = 0.25;
-    cx.mAnimation = 2;
-    cx.mUnitVariables = vec![0; 3];
-    cx.mExitingUnitID = -1;
-    cx.mF220 = 0.125;
-    cx.mColor = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
+    cx.initial_contact_heading = 0.875;
+    cx.initial_contact_location.x = 15.;
+    cx.current_physics_action = 3;
+    cx.collision_radius = 0.25;
+    cx.animation = 2;
+    cx.unit_variables = vec![0; 3];
+    cx.exiting_unit_id = -1;
+    cx.f220 = 0.125;
+    cx.color = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. };
     let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut dest = definitions(b"patrol", IDLE, false);
     configure(&mut dest);
     archive.install(&mut dest).unwrap();
     let restored = &dest.units().get_by_saved(ID).unwrap().complex;
-    assert_eq!(restored.mInitialContactHeading, 0.875);
-    assert_eq!(script::registered_command(&dest, restored.mCommand), Some(IDLE));
+    assert_eq!(restored.initial_contact_heading, 0.875);
+    assert_eq!(script::registered_command(&dest, restored.command), Some(IDLE));
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
 
     let mut mismatch = definitions(b"patrol", IDLE, true);
@@ -234,11 +233,11 @@ fn impacted_projectile_rebinds_its_unit_rotting_countdown() {
     use ee_sim::units::pm;
     fn projectile(mut world: World) -> World {
         let shot = world.class_mut(CLASS).unwrap();
-        shot.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
-        shot.fields.mUnitType = 98;
-        shot.fields.mIsComplex = 1;
-        shot.fields.mIsProjectile = true;
-        shot.links.mPhysicsModel = Some(pm::Kind::Projectile);
+        shot.fields.category = EEUnitCategory::kUnitCategoryProjectile;
+        shot.fields.unit_type = 98;
+        shot.fields.is_complex = 1;
+        shot.fields.is_projectile = true;
+        shot.links.physics_model = Some(pm::Kind::Projectile);
         world
     }
 
@@ -247,9 +246,9 @@ fn impacted_projectile_rebinds_its_unit_rotting_countdown() {
     let mut target = projectile(definitions(b"arrow", ROT, false));
     UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
     let restored = &target.units().get_by_saved(ID).unwrap().complex;
-    assert_eq!(restored.mRottingAwayTime, 4916);
-    assert_eq!(script::registered_command(&target, restored.mCommand), Some(ROT));
-    assert_ne!(restored.mCommand, source.units().get_by_saved(ID).unwrap().complex.mCommand);
+    assert_eq!(restored.rotting_away_time, 4916);
+    assert_eq!(script::registered_command(&target, restored.command), Some(ROT));
+    assert_ne!(restored.command, source.units().get_by_saved(ID).unwrap().complex.command);
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
     let invalid = projectile(actor(b"arrow", EEUnitActionID::kActionResourcesRotting as u32, 1000));
     assert!(UnitArchive::capture(&invalid).is_err());

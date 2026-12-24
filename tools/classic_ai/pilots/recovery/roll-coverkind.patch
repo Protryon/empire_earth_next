@@ -1,0 +1,57 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -402,6 +402,15 @@
+ end
+
++-- Classic's counter-siege check uses these two AI kinds. A Sampson,
++-- ram or catapult has the unit category "soldier" in the Lua API.
++local function siege_support(recs)
++    for _, u in ipairs(recs) do
++        local c = u.type and ai.class(u.type)
++        if c and (c.ai_kind == 0x14 or c.ai_kind == 0x10) then return u end
++    end
++end
++
+ -- the candidates a group would fight now: records with kind and priority, nearest first
+-local function candidates(g, cx, cy, radius, ordinary)
++local function candidates(g, cx, cy, radius, attackers)
+     local r = radius
+     local f = {enemy = true, near = {cx, cy, r}}
+@@ -493,6 +502,6 @@
+     -- An ordinary land attack may switch targets when a worker or
+     -- fishing boat takes cover. Keep other orders, including siege.
+-    if ordinary then
+-        local defs
++    if attackers then
++        local defs, tested
+         for i = #out, 1, -1 do
+             local c = out[i]
+@@ -502,4 +511,13 @@
+                 end
+                 if defended(defs, c.u.x, c.u.y) then
++                    if not tested then
++                        local siege = siege_support(attackers)
++                        if siege then
++                            print(string.format("classic_lua attack.cover id=%d class=%s at=%d,%d target=%d",
++                                siege.id, siege.type, cx, cy, c.u.id))
++                            break
++                        end
++                        tested = true
++                    end
+                     out.protected = out.protected or {}
+                     out.protected[c.u.id] = true
+@@ -987,13 +1005,5 @@
+     end
+     local ordinary = full_post and g.task == "attack" and g.role == "army" and not g.sea
+-    if ordinary then
+-        for _, u in ipairs(recs) do
+-            if u.category == "siege" or string.find(u.type or "", "samson", 1, true) then
+-                ordinary = false
+-                break
+-            end
+-        end
+-    end
+-    local cands = candidates(g, cx, cy, radius, ordinary)
++    local cands = candidates(g, cx, cy, radius, ordinary and recs)
+     local fighting, land = fight(g, recs, cands)
+     if fighting > 0 then

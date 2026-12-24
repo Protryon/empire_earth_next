@@ -12,7 +12,7 @@ pub(super) fn search(
     unit: &crate::world::Unit,
     [x, y]: [u32; 2],
 ) -> Option<FindPlacement> {
-    let size = world.class(unit.unit.mUnitClass?)?.fields.mTileSize;
+    let size = world.class(unit.unit.unit_class?)?.fields.tile_size;
     Some(FindPlacement {
         point: [0.; 3],
         unit: unit.key(),
@@ -71,7 +71,7 @@ mod tests {
         let id = ClassId::new(2);
         let unit = owner.update(|world| {
             let mut row = Box::new(Unit::new(true));
-            row.unit.mUnitClass = Some(id);
+            row.unit.unit_class = Some(id);
             world.units_mut().insert(row, false).1
         });
         let class = ClassSnapshot { placement_range: 8, ..Default::default() };
@@ -80,7 +80,7 @@ mod tests {
         assert!(owner.inspect(read).is_none());
         owner.update(|world| {
             let mut class = UnitClass::new();
-            class.fields.mTileSize = 3;
+            class.fields.tile_size = 3;
             world.unit_classes_mut().insert(id, class);
         });
         let request = owner.inspect(read).unwrap();
@@ -97,14 +97,14 @@ mod tests {
         let player = PlayerId::from_index(1).unwrap();
         let unit = owner.update(|world| {
             let mut row = Box::new(Unit::new(true));
-            row.rts.mPlayer = Some(player);
+            row.rts.player = Some(player);
             let unit = world.units_mut().insert(row, false).1;
             let mut p = Box::<Player>::default();
             p.lists.get_or_insert_with(Default::default).off_map.push(EeUnitsOffMapInfo {
-                mLocation: [7, 8],
-                mUnit: ImageLink::Live(unit),
-                mTime: 52,
-                mReason: 1,
+                location: [7, 8],
+                unit: ImageLink::Live(unit),
+                time: 52,
+                reason: 1,
             });
             world.set_player(player, p);
             unit
@@ -114,7 +114,7 @@ mod tests {
             owner.inspect(|world| {
                 let rows = &world.player(player).unwrap().lists.as_ref().unwrap().off_map;
                 assert_eq!(rows.len(), 1);
-                assert_eq!((rows[0].mLocation, rows[0].mTime, rows[0].mReason), ([7, 8], 52, reason));
+                assert_eq!((rows[0].location, rows[0].time, rows[0].reason), ([7, 8], 52, reason));
             });
         }
     }

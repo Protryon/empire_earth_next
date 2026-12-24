@@ -17,7 +17,7 @@ impl Target<'_> {
         self.world.unit_ids.resolve(id, UnitLookup::Live)
     }
     pub(super) fn load_farm(&self) -> u32 {
-        let Some(goal) = self.unit().and_then(|u| u.complex.mActiveGoal).and_then(|id| self.world.goals().get(id))
+        let Some(goal) = self.unit().and_then(|u| u.complex.active_goal).and_then(|id| self.world.goals().get(id))
         else {
             return u32::MAX;
         };
@@ -29,7 +29,7 @@ impl Target<'_> {
         }
     }
     pub(super) fn patrol_route(&self) -> Option<crate::ids::PatrolGroupId> {
-        let goal = self.unit().and_then(|u| u.complex.mGoalState).and_then(|id| self.world.goals().get(id))?;
+        let goal = self.unit().and_then(|u| u.complex.goal_state).and_then(|id| self.world.goals().get(id))?;
         match &goal.state {
             crate::world::GoalKind::Patrol(p) if goal.kind == 9 => p.group_handle(),
             _ => None,
@@ -123,7 +123,7 @@ impl FarmSearch {
         if let Some(site) = UnitLookup::Live.resolve_in(world, site) {
             super::uh_body::collect_farm_ids(out, |ring| {
                 let farm = notes.free_farm(world, Some(site), ring);
-                farm.map(|farm| world.units().get_by_handle(farm).map_or(0, |u| u.rts.mUnitID))
+                farm.map(|farm| world.units().get_by_handle(farm).map_or(0, |u| u.rts.unit_id))
             });
         }
         if let Some(worker) = worker.filter(|_| !out.is_empty()) {

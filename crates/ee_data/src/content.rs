@@ -224,7 +224,7 @@ fn csv_columns(t: &Table) -> Vec<Vec<u8>> {
     cols
 }
 
-/// A CSV column name -> base and indices ("mDamage[3]" -> mDamage, {3}).
+/// A CSV column name -> base and indices ("damage[3]" -> damage, {3}).
 fn split_column(c: &[u8]) -> Option<(&[u8], Vec<usize>)> {
     let first = c.iter().position(|&x| x == b'[');
     let base = &c[..first.unwrap_or(c.len())];
@@ -593,7 +593,7 @@ impl Content {
         Ok(rc)
     }
 
-    /// A tech's key: its mID, or (epoch + 1) * 1000 + slot.
+    /// A tech's key: its id, or (epoch + 1) * 1000 + slot.
     fn node_key<W: Part + ?Sized>(&self, p: &Placed, epoch: i64, where_: &W) -> Res<i64> {
         let v = p.map().find(b"mID");
         if !present(v) {

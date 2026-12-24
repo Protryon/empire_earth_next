@@ -2,7 +2,7 @@
 //!
 //! Replaces `EeUnitClassUpgradeObj` in `ee_game::gamecpp::unit_class_host`.
 //! Each player owns one `UnitClassUpgrade` per unit class (`mUnitClassUpgrades[class_id]`),
-//! and every unit's `mStats` points to its player's upgrade for its class.
+//! and every unit's `stats` points to its player's upgrade for its class.
 
 use std::mem::offset_of;
 
@@ -23,7 +23,7 @@ pub struct UnitClassUpgrade {
     pub fields: EeUnitsUnitClassUpgradeFields,
     pub levels: [i32; 16],
     pub total_cost: i32,
-    /// `mName`: the upgraded class's name (a civilization's or a scenario's rename).
+    /// `name`: the upgraded class's name (a civilization's or a scenario's rename).
     name: WideText,
     /// The world's handle for this record while it is registered.
     pub(super) key: Option<crate::ids::StatsHandle>,
@@ -45,7 +45,7 @@ const _: fn() = || {
 impl UnitClassUpgrade {
     /// Allocates a fresh `UnitClassUpgrade` for `unit_class` with all improvement levels at 1.
     pub fn new(unit_class: Option<ClassId>) -> Box<Self> {
-        let links = EeUnitsUnitClassUpgradeLinks { mUnitClass: unit_class, ..Default::default() };
+        let links = EeUnitsUnitClassUpgradeLinks { unit_class, ..Default::default() };
         Box::new(Self {
             links,
             fields: EeUnitsUnitClassUpgradeFields::default(),
@@ -56,39 +56,39 @@ impl UnitClassUpgrade {
         })
     }
 
-    /// `mName`.
+    /// `name`.
     #[inline]
     pub fn name(&self) -> &WideText {
         &self.name
     }
 
-    /// `mName`, to write.
+    /// `name`, to write.
     #[inline]
     pub fn name_mut(&mut self) -> &mut WideText {
         &mut self.name
     }
 
-    /// Typed class id of the owning `UnitClass` (`mUnitClass`).
+    /// Typed class id of the owning `UnitClass` (`unit_class`).
     #[inline]
     pub fn class_id(&self) -> Option<ClassId> {
-        self.links.mUnitClass
+        self.links.unit_class
     }
 
     /// Resolve related classes from the table that owns this upgrade's ids.
     /// A stand-in from an older save may have no base class.
     pub fn linked_classes<'w>(&self, classes: &'w UnitClassTable) -> (Option<&'w UnitClass>, Option<&'w UnitClass>) {
         let base = self.class_id().and_then(|id| classes.get(id));
-        let projectile = base.and_then(|class| class.links.mProjectileClass).and_then(|id| classes.get(id));
+        let projectile = base.and_then(|class| class.links.projectile_class).and_then(|id| classes.get(id));
         (base, projectile)
     }
 
-    /// Improvement levels (`improvement.mLevels`).
+    /// Improvement levels (`improvement.levels`).
     #[inline]
     pub fn levels(&self) -> &[i32; 16] {
         &self.levels
     }
 
-    /// Mutable improvement levels (`improvement.mLevels`).
+    /// Mutable improvement levels (`improvement.levels`).
     #[inline]
     pub fn levels_mut(&mut self) -> &mut [i32; 16] {
         &mut self.levels
@@ -114,14 +114,14 @@ mod tests {
         let id = ClassId::new(3);
         let projectile = ClassId::new(8);
         let mut class = UnitClass::new();
-        class.links.mProjectileClass = Some(projectile);
+        class.links.projectile_class = Some(projectile);
         w.unit_classes_mut().insert(id, class);
         let h = w.register_upgrade(UnitClassUpgrade::new(Some(id)));
-        let acceleration = |w: &World| w.upgrade(h)?.linked_classes(w.unit_classes()).1.map(|p| p.fields.mAcceleration);
+        let acceleration = |w: &World| w.upgrade(h)?.linked_classes(w.unit_classes()).1.map(|p| p.fields.acceleration);
         assert_eq!(acceleration(&w), None);
         for expected in [3.25, -1.125] {
             let mut current = UnitClass::new();
-            current.fields.mAcceleration = expected;
+            current.fields.acceleration = expected;
             w.unit_classes_mut().insert(projectile, current);
             assert_eq!(acceleration(&w), Some(expected));
         }
@@ -141,11 +141,11 @@ mod tests {
         assert!(w.is_live_upgrade(h));
         assert_eq!(w.upgrade(h).map(|u| u.class_id()), Some(Some(ClassId::new(7))));
         if let Some(u) = w.upgrade_mut(h) {
-            u.fields.mAttack = 42.5;
+            u.fields.attack = 42.5;
             u.total_cost = 120;
             u.levels[0] = 3;
         }
-        assert_eq!(w.upgrade(h).map(|u| (u.fields.mAttack, u.total_cost, u.levels[0])), Some((42.5, 120, 3)));
+        assert_eq!(w.upgrade(h).map(|u| (u.fields.attack, u.total_cost, u.levels[0])), Some((42.5, 120, 3)));
 
         let removed = w.remove_upgrade(h);
         assert!(removed.is_some());

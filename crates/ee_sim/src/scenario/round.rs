@@ -27,7 +27,7 @@ pub(super) enum Due {
 
 impl TriggerRound {
     pub(super) fn start(manager: &ScenarioManager) -> Option<Self> {
-        (manager.fields.mTriggerTimer >= TRIGGER_INTERVAL)
+        (manager.fields.trigger_timer >= TRIGGER_INTERVAL)
             .then(|| Self { triggers: 0..manager.lists.list(ScenarioElementKind::Triggers).len(), next_effect: 0 })
     }
 
@@ -37,21 +37,21 @@ impl TriggerRound {
         if let Some(index) = self.triggers.next() {
             return Some(Due::Trigger(index));
         }
-        let time = manager.fields.mTime;
+        let time = manager.fields.time;
         let effects = manager.lists.list(ScenarioElementKind::Effects);
         while let Some(entry) = manager.timed.entries.get_mut(self.next_effect) {
             self.next_effect += 1;
             // A NaN clock makes no entry due.
-            if entry.mTime as f32 <= time && !entry.mHasRun && (!cinematic || entry.mIsInCinematic) {
-                if let Some(&effect) = effects.get(entry.mEffectIndex as usize) {
-                    entry.mHasRun = true;
-                    return Some(Due::Effect(effect, entry.mIsInCinematic));
+            if entry.time as f32 <= time && !entry.has_run && (!cinematic || entry.is_in_cinematic) {
+                if let Some(&effect) = effects.get(entry.effect_index as usize) {
+                    entry.has_run = true;
+                    return Some(Due::Effect(effect, entry.is_in_cinematic));
                 }
             }
         }
         manager.timed.erase_run();
-        manager.fields.mTriggerTimer = 0.;
-        manager.data.mLastChatText.clear();
+        manager.fields.trigger_timer = 0.;
+        manager.data.last_chat_text.clear();
         None
     }
 }
@@ -66,11 +66,11 @@ pub(super) enum Tick {
 
 pub(super) fn advance(manager: &mut ScenarioManager, tick_ms: f32, speed: f32, cinematic: bool, human: bool) -> Tick {
     let delta = if cinematic { tick_ms / speed } else { tick_ms };
-    manager.fields.mTime += delta;
-    manager.fields.mTriggerTimer += delta;
+    manager.fields.time += delta;
+    manager.fields.trigger_timer += delta;
     if !human {
         Tick::Idle
-    } else if manager.fields.mIsMovingCamera && manager.fields.mTriggerTimer >= 0. {
+    } else if manager.fields.is_moving_camera && manager.fields.trigger_timer >= 0. {
         Tick::MoveCamera
     } else {
         TriggerRound::start(manager).map_or(Tick::Idle, Tick::Ready)
@@ -116,7 +116,7 @@ pub(crate) fn end_cinematic(
     victory: crate::units::game_over::OfflineVictory,
 ) -> Result<bool, RoundError> {
     let manager = world.scenario().manager(victory.manager).ok_or(RoundError::MissingManager)?;
-    if !victory.cinematic || manager.fields.mIsEndingCinematic {
+    if !victory.cinematic || manager.fields.is_ending_cinematic {
         return Ok(false);
     }
     super::cinematic::end_offline(world, victory.manager);
@@ -231,7 +231,7 @@ impl OfflineRun<'_> {
                             round.speed = round.current_speed(world);
                             (
                                 Some(round.victory.before(world)),
-                                Schedule::offline(round.speed, world.saved_physics().mTickSeconds),
+                                Schedule::offline(round.speed, world.saved_physics().tick_seconds),
                             )
                         });
                         Some((round, before, schedule))
@@ -429,8 +429,8 @@ impl Update {
         let Self::Scanning(cursor) = self else { unreachable!("only a scan can dispatch an effect") };
         let effects = manager.lists.list(ScenarioElementKind::Effects);
         if let Some(entry) = manager.timed.entries.get_mut(cursor.next_effect - 1) {
-            if effects.get(entry.mEffectIndex as usize) == Some(&effect) {
-                entry.mHasRun = false;
+            if effects.get(entry.effect_index as usize) == Some(&effect) {
+                entry.has_run = false;
             }
         }
     }
@@ -448,7 +448,7 @@ impl Update {
         if matches!(self, Self::CheckEnding) {
             *self = Self::Done;
             let fields = &mut world.scenario_mut().manager_mut(id).expect("live manager").fields;
-            return Selection::Finished(std::mem::take(&mut fields.mIsEndingCinematic));
+            return Selection::Finished(std::mem::take(&mut fields.is_ending_cinematic));
         }
         let cinematic = match roster {
             Roster::Published(header) => header.of(world).in_cinematic(),
@@ -460,7 +460,7 @@ impl Update {
         }
         if matches!(self, Self::Start) {
             let manager = world.scenario().manager(id).expect("live manager");
-            if !manager.messages.items.is_empty() && manager.fields.mShowingDialog.is_none() {
+            if !manager.messages.items.is_empty() && manager.fields.showing_dialog.is_none() {
                 *self = Self::AfterDialog;
                 return Selection::Dialog;
             }
@@ -470,7 +470,7 @@ impl Update {
             // duration and game speed were sampled before presenting it.
             let human = match roster {
                 Roster::Published(header) => super::cinematic::human_playing(world, header.of(world)),
-                Roster::Installed { .. } => world.players().any(|(_, p)| p.is_human() && !p.rts.mObserverMode),
+                Roster::Installed { .. } => world.players().any(|(_, p)| p.is_human() && !p.rts.observer_mode),
             };
             let manager = world.scenario_mut().manager_mut(id).expect("live manager");
             *self = match advance(manager, tick_ms, speed, cinematic, human) {
@@ -521,7 +521,7 @@ impl Update {
                 let id = manager.lists.list(ScenarioElementKind::Triggers)[index];
                 Work::Trigger(Trigger {
                     id,
-                    time: manager.fields.mTime,
+                    time: manager.fields.time,
                     before: capture.then(|| super::sm_capture::trigger_before_in(world.scenario(), id)),
                     input: Evaluation::read(world.scenario(), id),
                 })
@@ -542,8 +542,8 @@ pub enum RoundAction {
 /// Select after querying the game's paused state. A voice stops sounds
 /// before the UI takes its copy, so return only the index and that decision.
 pub(super) fn dialog(manager: &ScenarioManager, cinematic: bool) -> Option<(usize, bool)> {
-    let (i, msg) = manager.messages.items.iter().enumerate().find(|(_, msg)| !cinematic || msg.mFields.mIsCinematic)?;
-    Some((i, !msg.mSound.bytes().is_empty()))
+    let (i, msg) = manager.messages.items.iter().enumerate().find(|(_, msg)| !cinematic || msg.fields.is_cinematic)?;
+    Some((i, !msg.sound.bytes().is_empty()))
 }
 
 /// Logical presentation order in this simulation. The UI's queue key never
@@ -556,7 +556,7 @@ pub struct DialogId(pub(super) u64);
 #[cfg(not(test))]
 impl super::store::ScenarioStore {
     pub(crate) fn dialog_checkpoint(&self, manager: crate::ids::ScenarioManagerId) -> Option<[u64; 2]> {
-        let active = self.manager(manager)?.fields.mShowingDialog.map_or(0, |id| id.0);
+        let active = self.manager(manager)?.fields.showing_dialog.map_or(0, |id| id.0);
         Some([self.dialog_serial, active])
     }
 
@@ -580,10 +580,10 @@ impl super::store::ScenarioStore {
                 return Err("invalid round timer count");
             }
             for (entry, &flag) in state.timed.entries.iter_mut().zip(flags) {
-                entry.mHasRun = flag != 0;
+                entry.has_run = flag != 0;
             }
         }
-        state.fields.mShowingDialog = DialogId::from_serial(active);
+        state.fields.showing_dialog = DialogId::from_serial(active);
         self.dialog_serial = serial;
         Ok(manager)
     }
@@ -624,17 +624,17 @@ impl DialogId {
     /// message queued until a later round can present it.
     pub fn complete(self, world: &mut crate::World, manager: crate::ids::ScenarioManagerId) -> bool {
         let Some(m) = world.scenario_mut().manager_mut(manager) else { return false };
-        if m.fields.mShowingDialog != Some(self) {
+        if m.fields.showing_dialog != Some(self) {
             return false;
         }
-        m.fields.mShowingDialog = None;
+        m.fields.showing_dialog = None;
         true
     }
 }
 
 fn finish_dialog(manager: &mut ScenarioManager, index: usize, id: DialogId) {
     manager.messages.erase(index);
-    manager.fields.mShowingDialog = Some(id);
+    manager.fields.showing_dialog = Some(id);
 }
 
 fn commit_dialog(
@@ -653,7 +653,7 @@ fn commit_dialog(
 fn offline_dialog(world: &mut crate::World, manager: crate::ids::ScenarioManagerId, cinematic: bool) {
     let store = world.scenario_mut();
     let Some(m) = store.manager(manager) else { return };
-    if m.fields.mShowingDialog.is_none() {
+    if m.fields.showing_dialog.is_none() {
         if let Some((index, _)) = dialog(m, cinematic) {
             let message = m.messages.items[index].clone_of();
             let id = commit_dialog(store, manager, index);
@@ -715,17 +715,17 @@ impl Dialog {
             },
             Self::Stopped(index) => index,
             Self::Posted(index) => {
-                let f = manager.messages.items[index].mFields;
-                if resolve(f.mUnitID).is_none() || f.mScrollSpeed < 0 {
+                let f = manager.messages.items[index].fields;
+                if resolve(f.unit_id).is_none() || f.scroll_speed < 0 {
                     return Finish(index);
                 }
-                *self = Self::Cleared(index, f.mScrollSpeed == 0);
+                *self = Self::Cleared(index, f.scroll_speed == 0);
                 return ClearCamera;
             }
             Self::Cleared(index, facing) => {
-                let f = manager.messages.items[index].mFields;
+                let f = manager.messages.items[index].fields;
                 *self = Self::Moved(index);
-                return Move { unit: resolve(f.mUnitID), speed: f.mScrollSpeed, facing };
+                return Move { unit: resolve(f.unit_id), speed: f.scroll_speed, facing };
             }
             Self::Moved(index) => return Finish(index),
         };
@@ -736,15 +736,15 @@ impl Dialog {
 
 /// `EEScenarioManager::MoveCameraToStart`'s step: the camera's focus `at` moved by up to `step` (shared between x and
 /// y by their distances, each step at most its distance) towards the scenario's start; at the start already,
-/// `mIsMovingCamera` cleared and `false` (the focus unmoved).
+/// `is_moving_camera` cleared and `false` (the focus unmoved).
 pub fn camera_step(m: &mut EeScenarioManagerFields, at: &mut [f32; 2], step: f32) -> bool {
-    if at[0] == m.mStartX && at[1] == m.mStartY {
-        m.mIsMovingCamera = false;
+    if at[0] == m.start_x && at[1] == m.start_y {
+        m.is_moving_camera = false;
         return false;
     }
-    let dx = at[0] - m.mStartX;
+    let dx = at[0] - m.start_x;
     let abs_dx = dx.abs();
-    let dy = at[1] - m.mStartY;
+    let dy = at[1] - m.start_y;
     let abs_dy = dy.abs();
     let total = abs_dy + abs_dx;
     let mut step_x = abs_dx * step / total;
@@ -752,13 +752,13 @@ pub fn camera_step(m: &mut EeScenarioManagerFields, at: &mut [f32; 2], step: f32
     if step_x > dx.abs() {
         step_x = dx.abs();
     }
-    if at[0] > m.mStartX {
+    if at[0] > m.start_x {
         step_x = -step_x;
     }
     if step_y > dy.abs() {
         step_y = dy.abs();
     }
-    if at[1] > m.mStartY {
+    if at[1] > m.start_y {
         step_y = -step_y;
     }
     at[0] += step_x;
@@ -847,7 +847,7 @@ impl<'w> EeScenarioRoundHost<'w> {
                 Work::Timed(
                     super::manager_compose::ScheduledEffect { id, action: super::effect::Action::Gameplay(ref fields) },
                     _,
-                ) if fields.mType == 5 && fields.mGameAction == 5 && self.scene.header.is_some() => {
+                ) if fields.kind == 5 && fields.game_action == 5 && self.scene.header.is_some() => {
                     // As in scene.round(), the retained publication picks
                     // the manager that must survive audio delivery.
                     let manager = self.scene.manager(world).expect("live manager");
@@ -862,12 +862,12 @@ impl<'w> EeScenarioRoundHost<'w> {
                         action: super::effect::Action::Gameplay(ref fields), ..
                     },
                     _,
-                ) if fields.mType == 5 && matches!(fields.mGameAction, 1 | 6) => {
+                ) if fields.kind == 5 && matches!(fields.game_action, 1 | 6) => {
                     let edit = super::world_views::ScenarioEdit::new(world, self.scene.header);
-                    if fields.mGameAction == 1 {
-                        edit.set_daylight_running(self.scene.session().shared, fields.mCycleTime > 0);
+                    if fields.game_action == 1 {
+                        edit.set_daylight_running(self.scene.session().shared, fields.cycle_time > 0);
                     } else {
-                        let cancel = edit.change_weather(fields.mIsOn);
+                        let cancel = edit.change_weather(fields.is_on);
                         // The projection or a graph cancellation can change
                         // the next timed slot. Resume only after delivery.
                         if cancel.is_some() || world.has_outputs() {
@@ -903,7 +903,7 @@ mod tests {
         use crate::scenario::world_views::{ScenarioContext, TestOwner};
         use crate::world::view_tests::FakeWorld;
         let mut header = FakeWorld::default();
-        header.fields.mInCinematic = true;
+        header.fields.in_cinematic = true;
         let owner = TestOwner::new();
         let manager = owner.update(|world| world.scenario_mut().new_manager());
         let scene = ScenarioContext::from(owner.update(|world| header.publish_in(world)));
@@ -916,7 +916,7 @@ mod tests {
                 // A triggered effect has requested the end. Capture must
                 // still observe the pending bit on the issuing round.
                 owner.update(|world| {
-                    world.scenario_mut().manager_mut(manager).unwrap().fields.mIsEndingCinematic = true
+                    world.scenario_mut().manager_mut(manager).unwrap().fields.is_ending_cinematic = true
                 });
             }
             assert!(!schedule.finished());
@@ -925,10 +925,11 @@ mod tests {
             if requested && !completed {
                 // A callback can also request exit after scheduling.
                 owner.update(|world| {
-                    world.scenario_mut().manager_mut(manager).unwrap().fields.mIsEndingCinematic = true
+                    world.scenario_mut().manager_mut(manager).unwrap().fields.is_ending_cinematic = true
                 });
             }
-            let ending = || owner.inspect(|world| world.scenario().manager(manager).unwrap().fields.mIsEndingCinematic);
+            let ending =
+                || owner.inspect(|world| world.scenario().manager(manager).unwrap().fields.is_ending_cinematic);
             assert_eq!(ending(), requested);
             assert!(!schedule.finished());
             let (work, record) = owner.update(|world| host.resume(world, &mut schedule));
@@ -944,8 +945,8 @@ mod tests {
         let mut world = crate::World::new();
         let id = world.scenario_mut().new_manager();
         let manager = world.scenario_mut().manager_mut(id).unwrap();
-        manager.fields.mTime = 95_037.5;
-        manager.fields.mIsEndingCinematic = true;
+        manager.fields.time = 95_037.5;
+        manager.fields.is_ending_cinematic = true;
         let host = EeScenarioRoundHost::new(id, Some(1), Default::default());
         let finish = |world: &mut crate::World| {
             let mut schedule = Schedule::new(2., 0.1);
@@ -954,18 +955,18 @@ mod tests {
         };
         assert_eq!(finish(&mut world), Work::Finished { exit_cinematic: true });
         let manager = world.scenario_mut().manager_mut(id).unwrap();
-        manager.fields.mSavedZoom = 0.5;
+        manager.fields.saved_zoom = 0.5;
         // The very next physics tick uses normal speed, even while the
         // visual transition has most of its duration remaining.
         let _ = advance(manager, 100., 2., false, false);
-        assert_eq!(manager.fields.mTime, 95_137.5);
+        assert_eq!(manager.fields.time, 95_137.5);
         assert_eq!(finish(&mut world), Work::Finished { exit_cinematic: false });
     }
 
     #[test]
     fn the_camera_steps_towards_the_start() {
         let mut m =
-            EeScenarioManagerFields { mStartX: 10.0, mStartY: 20.0, mIsMovingCamera: true, ..Default::default() };
+            EeScenarioManagerFields { start_x: 10.0, start_y: 20.0, is_moving_camera: true, ..Default::default() };
         let mut at = [13.0f32, 24.0];
         assert!(camera_step(&mut m, &mut at, 5.0));
         // 3 + 4 = 7: x by 5 * 3 / 7, y by 5 * 4 / 7, both back towards the start
@@ -973,14 +974,14 @@ mod tests {
         let mut at = [11.0f32, 20.0];
         assert!(camera_step(&mut m, &mut at, 5.0));
         assert_eq!(at, [10.0, 20.0]);
-        assert!(m.mIsMovingCamera);
+        assert!(m.is_moving_camera);
         assert!(!camera_step(&mut m, &mut at, 5.0));
-        assert!(!m.mIsMovingCamera);
+        assert!(!m.is_moving_camera);
     }
     use crate::scenario::manager::EeScenarioTimedEntry;
 
     fn entry(effect: u32, time: u32, cinematic: bool) -> EeScenarioTimedEntry {
-        EeScenarioTimedEntry { mEffectIndex: effect, mTime: time, mIsInCinematic: cinematic, mHasRun: false }
+        EeScenarioTimedEntry { effect_index: effect, time, is_in_cinematic: cinematic, has_run: false }
     }
 
     fn element(n: u32) -> ScenarioElementId {
@@ -1007,12 +1008,12 @@ mod tests {
         // No manager lookup at the exact threshold or during a cinematic.
         assert!(!world.take_autosave(input(false, None)));
         assert!(!world.take_autosave(input(true, None)));
-        world.scenario_mut().manager_mut(id).unwrap().fields.mShowingDialog = Some(DialogId(1));
+        world.scenario_mut().manager_mut(id).unwrap().fields.showing_dialog = Some(DialogId(1));
         assert!(!world.take_autosave(input(false, Some(id))));
-        assert_eq!(world.saved_physics().mAutoSaveClock, 30);
+        assert_eq!(world.saved_physics().auto_save_clock, 30);
         assert!(DialogId(1).complete(&mut world, id));
         assert!(world.take_autosave(input(false, Some(id))));
-        assert_eq!(world.saved_physics().mAutoSaveClock, 0);
+        assert_eq!(world.saved_physics().auto_save_clock, 0);
         assert!(!world.take_autosave(input(false, Some(id))));
     }
 
@@ -1026,27 +1027,27 @@ mod tests {
             let id = w.scenario_mut().new_manager();
             let m = w.scenario_mut().manager_mut(id).unwrap();
             m.messages.resize(1);
-            m.fields.mIsMovingCamera = true;
-            m.fields.mTime = 0.;
-            m.fields.mTriggerTimer = 0.;
+            m.fields.is_moving_camera = true;
+            m.fields.time = 0.;
+            m.fields.trigger_timer = 0.;
             id
         });
         let mut update = Update::Start;
         let mut next = || write_world(|w| update.resume(w, Roster::Published(header), id, 100., 1., false));
         assert_eq!(next(), Work::Dialog);
         write_world(|w| {
-            assert_eq!(w.scenario().manager(id).unwrap().fields.mTime, 0.);
+            assert_eq!(w.scenario().manager(id).unwrap().fields.time, 0.);
             let player = w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(fixture.player_addr)).unwrap();
-            player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
-            player.rts.mObserverMode = false;
+            player.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
+            player.rts.observer_mode = false;
         });
         assert_eq!(next(), Work::Camera);
         let trigger = write_world(|w| {
             let store = w.scenario_mut();
             let trigger = store.new_element(ScenarioElementKind::Triggers);
             let m = store.manager_mut(id).unwrap();
-            assert_eq!(m.fields.mTime, 100.);
-            m.fields.mTriggerTimer = TRIGGER_INTERVAL;
+            assert_eq!(m.fields.time, 100.);
+            m.fields.trigger_timer = TRIGGER_INTERVAL;
             m.lists.list_mut(ScenarioElementKind::Triggers).extend([trigger, trigger]);
             trigger
         });
@@ -1058,7 +1059,7 @@ mod tests {
             let store = w.scenario_mut();
             let replacement = store.new_element(ScenarioElementKind::Triggers);
             let m = store.manager_mut(id).unwrap();
-            m.fields.mTime = 105.;
+            m.fields.time = 105.;
             let list = m.lists.list_mut(ScenarioElementKind::Triggers);
             list[1] = replacement;
             list.push(trigger);
@@ -1069,7 +1070,7 @@ mod tests {
         assert_eq!(next(), Work::CompletedRound);
         write_world(|w| {
             let m = w.scenario().manager(id).unwrap();
-            assert_eq!((m.fields.mTime, m.fields.mTriggerTimer), (105., 0.));
+            assert_eq!((m.fields.time, m.fields.trigger_timer), (105., 0.));
             w.scenario_mut().remove_manager(id);
         });
     }
@@ -1088,15 +1089,15 @@ mod tests {
         let first = store.new_element(Triggers);
         let second = store.new_element(Triggers);
         let always = store.new_element(Conditions);
-        store.element_mut(always).unwrap().as_condition_mut().unwrap().mFields.mType = 0;
+        store.element_mut(always).unwrap().as_condition_mut().unwrap().fields.kind = 0;
         let fired = store.new_element(Conditions);
         let first_effect = store.new_element(Effects);
         let second_effect = store.new_element(Effects);
-        let c = &mut store.element_mut(fired).unwrap().as_condition_mut().unwrap().mFields;
-        c.mType = ConditionKind::TriggerAttribute.code();
-        c.mHasTriggerFired = true;
-        c.mIsTriggerOn = false;
-        c.mTrigger = 0;
+        let c = &mut store.element_mut(fired).unwrap().as_condition_mut().unwrap().fields;
+        c.kind = ConditionKind::TriggerAttribute.code();
+        c.has_trigger_fired = true;
+        c.is_trigger_on = false;
+        c.trigger = 0;
         store.trigger_entries(first).set_effect(0, 2, 0);
         store.trigger_entries(second).set_condition(0, false, 1);
         store.trigger_entries(second).set_effect(0, 0, 1);
@@ -1104,11 +1105,11 @@ mod tests {
         m.lists.list_mut(Triggers).extend([first, second]);
         m.lists.list_mut(Conditions).extend([always, fired]);
         m.lists.list_mut(Effects).extend([first_effect, second_effect]);
-        m.fields.mTime = 500.;
-        m.fields.mTriggerTimer = TRIGGER_INTERVAL;
+        m.fields.time = 500.;
+        m.fields.trigger_timer = TRIGGER_INTERVAL;
         let mut schedule = Schedule::new(1., 0.1);
         schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
-        header.fields.mScenarioManager = Some(manager);
+        header.fields.scenario_manager = Some(manager);
         let published = header.publish_in(&mut world);
         // No GameWorld owner is present. Simple conditions and commits must
         // use this borrow, including the first read of the due effect.
@@ -1120,10 +1121,10 @@ mod tests {
         let m = world.scenario().manager(manager).unwrap();
         assert_eq!(
             m.timed.entries,
-            [EeScenarioTimedEntry { mHasRun: true, ..entry(1, 500, false) }, entry(0, 2500, false)]
+            [EeScenarioTimedEntry { has_run: true, ..entry(1, 500, false) }, entry(0, 2500, false)]
         );
         for trigger in [first, second] {
-            assert!(world.scenario().element(trigger).unwrap().as_trigger().unwrap().mFields.mHasFired);
+            assert!(world.scenario().element(trigger).unwrap().as_trigger().unwrap().fields.has_fired);
         }
     }
 
@@ -1138,35 +1139,35 @@ mod tests {
         let store = world.scenario_mut();
         let manager = store.new_manager();
         let trigger = store.new_element(Triggers);
-        let f = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields;
-        f.mIsOn = false;
-        f.mConditionStartTime = 500;
+        let f = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().fields;
+        f.is_on = false;
+        f.condition_start_time = 500;
         let reset = store.new_element(Effects);
-        let effect = &mut store.element_mut(reset).unwrap().as_effect_mut().unwrap().mFields;
-        effect.mType = 3;
-        effect.mTriggerState = 0;
-        effect.mTrigger = 0;
+        let effect = &mut store.element_mut(reset).unwrap().as_effect_mut().unwrap().fields;
+        effect.kind = 3;
+        effect.trigger_state = 0;
+        effect.trigger = 0;
         let next = store.new_element(Effects);
-        store.element_mut(next).unwrap().as_effect_mut().unwrap().mFields.mType = 1;
+        store.element_mut(next).unwrap().as_effect_mut().unwrap().fields.kind = 1;
         let m = store.manager_mut(manager).unwrap();
         m.lists.list_mut(Triggers).push(trigger);
         m.lists.list_mut(Effects).extend([reset, next]);
         m.timed.add(0, 500, false);
         m.timed.add(1, 500, false);
-        m.fields.mTime = 500.;
-        m.fields.mTriggerTimer = TRIGGER_INTERVAL;
+        m.fields.time = 500.;
+        m.fields.trigger_timer = TRIGGER_INTERVAL;
         let mut schedule = Schedule::new(1., 0.1);
         schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
-        header.fields.mScenarioManager = Some(manager);
+        header.fields.scenario_manager = Some(manager);
         let published = header.publish_in(&mut world);
         let host = EeScenarioRoundHost::new(manager, Some(1), ScenarioContext::from(published));
         let (work, record) = host.resume(&mut world, &mut schedule);
         assert!(record.is_none());
         let Work::Timed(selected, false) = work else { panic!("expected second effect") };
         assert_eq!(selected.id, next);
-        let f = &world.scenario().element(trigger).unwrap().as_trigger().unwrap().mFields;
-        assert!(f.mIsOn);
-        assert_eq!(f.mConditionStartTime, 0);
+        let f = &world.scenario().element(trigger).unwrap().as_trigger().unwrap().fields;
+        assert!(f.is_on);
+        assert_eq!(f.condition_start_time, 0);
     }
 
     #[test]
@@ -1179,20 +1180,20 @@ mod tests {
         let store = world.scenario_mut();
         let manager = store.new_manager();
         let effect = store.new_element(ScenarioElementKind::Effects);
-        let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
-        fields.mType = 5;
-        fields.mGameAction = 5;
+        let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().fields;
+        fields.kind = 5;
+        fields.game_action = 5;
         let m = store.manager_mut(manager).unwrap();
         m.lists.list_mut(ScenarioElementKind::Effects).push(effect);
         m.timed.add(0, 100, true);
-        m.fields.mTime = 550.;
-        m.fields.mCinematicStartTime = 100.;
-        m.fields.mShowingDialog = Some(DialogId(1));
-        m.fields.mTriggerTimer = TRIGGER_INTERVAL;
+        m.fields.time = 550.;
+        m.fields.cinematic_start_time = 100.;
+        m.fields.showing_dialog = Some(DialogId(1));
+        m.fields.trigger_timer = TRIGGER_INTERVAL;
         let mut schedule = Schedule::new(1., 0.1);
         schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
-        header.fields.mScenarioManager = Some(manager);
-        header.fields.mInCinematic = true;
+        header.fields.scenario_manager = Some(manager);
+        header.fields.in_cinematic = true;
         let published = header.publish_in(&mut world);
         let host = EeScenarioRoundHost::new(manager, Some(1), ScenarioContext::from(published));
         let (work, record) = host.resume(&mut world, &mut schedule);
@@ -1200,18 +1201,18 @@ mod tests {
         assert!(record.is_none());
         assert!(!world.has_outputs());
         let m = world.scenario_mut().manager_mut(manager).unwrap();
-        assert!(!m.timed.entries[0].mHasRun);
-        m.fields.mShowingDialog = None;
-        m.fields.mTriggerTimer = TRIGGER_INTERVAL;
+        assert!(!m.timed.entries[0].has_run);
+        m.fields.showing_dialog = None;
+        m.fields.trigger_timer = TRIGGER_INTERVAL;
         schedule.cursor = Update::Scanning(TriggerRound::start(m).unwrap());
         let (work, record) = host.resume(&mut world, &mut schedule);
         assert_eq!(work, Work::EndCinematic { manager, elapsed: 450 });
         assert!(record.is_none());
         assert!(world.has_outputs());
         let m = world.scenario().manager(manager).unwrap();
-        assert!(m.timed.entries[0].mHasRun);
-        assert!(!m.fields.mIsEndingCinematic);
-        assert_eq!(m.fields.mCinematicStartTime, 100.);
+        assert!(m.timed.entries[0].has_run);
+        assert!(!m.fields.is_ending_cinematic);
+        assert_eq!(m.fields.cinematic_start_time, 100.);
     }
 
     #[test]
@@ -1226,18 +1227,18 @@ mod tests {
             let manager = store.new_manager();
             let trigger = store.new_element(ScenarioElementKind::Triggers);
             let condition = store.new_element(ScenarioElementKind::Conditions);
-            store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields.mType =
+            store.element_mut(condition).unwrap().as_condition_mut().unwrap().fields.kind =
                 super::super::kinds::ConditionKind::Object.code();
             let effect = store.new_element(ScenarioElementKind::Effects);
             let m = store.manager_mut(manager).unwrap();
-            m.fields.mTime = 250.;
-            m.fields.mTriggerTimer = TRIGGER_INTERVAL;
+            m.fields.time = 250.;
+            m.fields.trigger_timer = TRIGGER_INTERVAL;
             m.lists.list_mut(ScenarioElementKind::Conditions).push(condition);
             m.lists.list_mut(ScenarioElementKind::Triggers).push(trigger);
             m.lists.list_mut(ScenarioElementKind::Effects).push(effect);
             (manager, trigger, effect, TriggerRound::start(m).unwrap())
         });
-        header.fields.mScenarioManager = Some(manager);
+        header.fields.scenario_manager = Some(manager);
         let published = owner.update(|world| header.publish_in(world));
         let scene = ScenarioContext::from(published);
         let mut schedule = Schedule::new(1., 0.1);
@@ -1255,9 +1256,9 @@ mod tests {
         ));
         owner.update(|world| {
             let store = world.scenario_mut();
-            let fields = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields;
-            assert!(!fields.mHasFired);
-            fields.mIsInCinematic = true;
+            let fields = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().fields;
+            assert!(!fields.has_fired);
+            fields.is_in_cinematic = true;
             store.trigger_entries(trigger).set_effect(0, 9, 7);
         });
         schedule.pending.as_mut().unwrap().check.answer(true);
@@ -1271,9 +1272,9 @@ mod tests {
         assert_eq!(snapshot.id, effect);
         owner.inspect(|world| {
             let store = world.scenario();
-            let fields = store.element(trigger).unwrap().as_trigger().unwrap().mFields;
-            assert!(fields.mHasFired && !fields.mIsOn && fields.mIsInCinematic);
-            assert!(store.manager(manager).unwrap().timed.entries[0].mHasRun);
+            let fields = store.element(trigger).unwrap().as_trigger().unwrap().fields;
+            assert!(fields.has_fired && !fields.is_on && fields.is_in_cinematic);
+            assert!(store.manager(manager).unwrap().timed.entries[0].has_run);
         });
     }
 
@@ -1287,10 +1288,10 @@ mod tests {
         let id = store.new_manager();
         let trigger = store.new_element(ScenarioElementKind::Triggers);
         let effect = store.new_element(ScenarioElementKind::Effects);
-        store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mConditionStartTime = 33;
+        store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().fields.condition_start_time = 33;
         let m = store.manager_mut(id).unwrap();
-        m.fields.mTriggerTimer = TRIGGER_INTERVAL;
-        m.fields.mTime = 200.;
+        m.fields.trigger_timer = TRIGGER_INTERVAL;
+        m.fields.time = 200.;
         m.lists.list_mut(ScenarioElementKind::Triggers).push(trigger);
         m.lists.list_mut(ScenarioElementKind::Effects).push(effect);
         m.timed.add(0, 100, false);
@@ -1298,15 +1299,15 @@ mod tests {
         let Work::Trigger(selected) = update.resume(&mut world, Roster::Published(header), id, 1., 1., true) else {
             panic!()
         };
-        world.scenario_mut().element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mConditionStartTime = 99;
-        assert_eq!(selected.before.unwrap().mStart, 33);
-        world.scenario_mut().element_mut(effect).unwrap().as_effect_mut().unwrap().mFields.mPlayer = 7;
+        world.scenario_mut().element_mut(trigger).unwrap().as_trigger_mut().unwrap().fields.condition_start_time = 99;
+        assert_eq!(selected.before.unwrap().start, 33);
+        world.scenario_mut().element_mut(effect).unwrap().as_effect_mut().unwrap().fields.player = 7;
         let Work::Timed(snapshot, false) = update.resume(&mut world, Roster::Published(header), id, 1., 1., true)
         else {
             panic!()
         };
         assert_eq!(snapshot.id, effect);
-        assert!(matches!(snapshot.action, crate::scenario::effect::Action::Gameplay(f) if f.mPlayer == 7));
+        assert!(matches!(snapshot.action, crate::scenario::effect::Action::Gameplay(f) if f.player == 7));
         assert_eq!(update.resume(&mut world, Roster::Published(header), id, 1., 1., true), Work::CompletedRound);
     }
 
@@ -1317,23 +1318,23 @@ mod tests {
         for _ in 0..4 {
             assert!(matches!(advance(&mut m, 100., 1., false, true), Tick::Idle));
         }
-        assert_eq!(m.fields.mTime, 400.);
+        assert_eq!(m.fields.time, 400.);
         let Tick::Ready(mut round) = advance(&mut m, 100., 1., false, true) else { panic!() };
         assert_eq!(round.next(&mut m, false), Some(Due::Trigger(0)));
         // A callback can replace a trigger and move the clock. An appended trigger waits for the next round.
-        m.fields.mTime = 505.;
+        m.fields.time = 505.;
         m.lists.list_mut(ScenarioElementKind::Triggers)[1] = element(9);
         m.lists.list_mut(ScenarioElementKind::Triggers).push(element(10));
         assert_eq!(round.next(&mut m, false), Some(Due::Trigger(1)));
-        m.data.mLastChatText.assign_bytes(b"trigger");
+        m.data.last_chat_text.assign_bytes(b"trigger");
         assert_eq!(round.next(&mut m, false), None);
-        assert_eq!(m.fields.mTriggerTimer, 0.);
-        assert!(m.data.mLastChatText.bytes().is_empty());
-        m.fields.mIsMovingCamera = true;
+        assert_eq!(m.fields.trigger_timer, 0.);
+        assert!(m.data.last_chat_text.bytes().is_empty());
+        m.fields.is_moving_camera = true;
         assert!(matches!(advance(&mut m, 900., 1., false, false), Tick::Idle));
-        assert_eq!(m.fields.mTriggerTimer, 900.);
+        assert_eq!(m.fields.trigger_timer, 900.);
         assert!(matches!(advance(&mut m, 100., 1., false, true), Tick::MoveCamera));
-        m.fields.mTriggerTimer = 0.;
+        m.fields.trigger_timer = 0.;
         assert!(TriggerRound::start(&m).is_none());
     }
 
@@ -1343,17 +1344,17 @@ mod tests {
         let mut second = manager();
         assert!(matches!(advance(&mut first, 100., 0.25, true, true), Tick::Idle));
         assert!(matches!(advance(&mut second, 100., 0.25, false, true), Tick::Idle));
-        assert_eq!(first.fields.mTime, 400.);
-        assert_eq!(second.fields.mTime, 100.);
+        assert_eq!(first.fields.time, 400.);
+        assert_eq!(second.fields.time, 100.);
         assert!(matches!(advance(&mut first, 100., 1., true, true), Tick::Ready(_)));
-        assert_eq!(second.fields.mTriggerTimer, 100.);
+        assert_eq!(second.fields.trigger_timer, 100.);
     }
 
     #[test]
     fn due_effects_run_once_in_order_and_the_run_ones_go() {
         let mut m = manager();
-        m.fields.mTriggerTimer = 450.;
-        m.fields.mTime = 1900.;
+        m.fields.trigger_timer = 450.;
+        m.fields.time = 1900.;
         m.timed.entries =
             vec![entry(1, 1000, false), entry(9, 1500, false), entry(2, 2000, false), entry(3, 3000, true)];
         let Tick::Ready(mut r) = advance(&mut m, 100., 1., false, true) else { panic!() };
@@ -1372,16 +1373,16 @@ mod tests {
         m.timed.entries = vec![entry(1, 100, false), entry(2, 200, false), entry(3, 1000, true)];
         let Tick::Ready(mut r) = advance(m, 500., 1., false, true) else { panic!() };
         assert_eq!(r.next(m, false), Some(Due::Effect(element(1), false)));
-        assert!(m.timed.entries[0].mHasRun);
+        assert!(m.timed.entries[0].has_run);
         let m = world.scenario_mut().manager_mut(id).unwrap();
-        m.fields.mTime = 1000.;
+        m.fields.time = 1000.;
         assert_eq!(r.next(m, true), Some(Due::Effect(element(3), true)));
         assert_eq!(r.next(m, true), None);
         assert_eq!(m.timed.entries, [entry(2, 200, false)]);
-        m.fields.mTime = f32::NAN;
+        m.fields.time = f32::NAN;
         let Tick::Ready(mut r) = advance(m, 500., 1., false, true) else { panic!() };
         assert_eq!(r.next(m, false), None);
-        assert!(!m.timed.entries[0].mHasRun);
+        assert!(!m.timed.entries[0].has_run);
     }
 
     #[test]
@@ -1404,23 +1405,23 @@ mod tests {
         let mid = world.scenario_mut().new_manager();
         let m = world.scenario_mut().manager_mut(mid).unwrap();
         m.messages.resize(2);
-        m.messages.items[1].mFields.mIsCinematic = true;
+        m.messages.items[1].fields.is_cinematic = true;
         let mut header = crate::world::view_tests::FakeWorld::default();
-        header.fields.mInCinematic = true;
+        header.fields.in_cinematic = true;
         let host = EeScenarioRoundHost::new(mid, Some(1), header.publish_in(&mut world).into());
         let mut schedule = Schedule::offline(2., 0.1);
         assert_eq!(host.resume(&mut world, &mut schedule).0, Work::Idle);
-        assert_eq!(world.scenario().manager(mid).unwrap().fields.mTime, 50.);
-        let first = world.scenario().manager(mid).unwrap().fields.mShowingDialog.unwrap();
+        assert_eq!(world.scenario().manager(mid).unwrap().fields.time, 50.);
+        let first = world.scenario().manager(mid).unwrap().fields.showing_dialog.unwrap();
         offline_dialog(&mut world, mid, false);
         let m = world.scenario().manager(mid).unwrap();
         assert_eq!(m.messages.items.len(), 1);
-        assert!(!m.messages.items[0].mFields.mIsCinematic);
+        assert!(!m.messages.items[0].fields.is_cinematic);
         assert!(first.complete(&mut world, mid));
         offline_dialog(&mut world, mid, true);
-        assert!(world.scenario().manager(mid).unwrap().fields.mShowingDialog.is_none());
+        assert!(world.scenario().manager(mid).unwrap().fields.showing_dialog.is_none());
         offline_dialog(&mut world, mid, false);
-        let second = world.scenario().manager(mid).unwrap().fields.mShowingDialog.unwrap();
+        let second = world.scenario().manager(mid).unwrap().fields.showing_dialog.unwrap();
         assert_ne!(first, second);
         assert!(!first.complete(&mut world, mid));
         assert!(second.complete(&mut world, mid));
@@ -1431,9 +1432,9 @@ mod tests {
         fn present(world: &mut crate::World, manager: crate::ids::ScenarioManagerId) -> DialogId {
             let mut dialog = Dialog::Choose;
             assert!(matches!(dialog.resume(world, manager, false), DialogAction::Post(_)));
-            assert!(world.scenario().manager(manager).unwrap().fields.mShowingDialog.is_none());
+            assert!(world.scenario().manager(manager).unwrap().fields.showing_dialog.is_none());
             assert!(matches!(dialog.resume(world, manager, false), DialogAction::Finish(0)));
-            world.scenario().manager(manager).unwrap().fields.mShowingDialog.unwrap()
+            world.scenario().manager(manager).unwrap().fields.showing_dialog.unwrap()
         }
         let mut world = crate::World::new();
         let mid = world.scenario_mut().new_manager();
@@ -1446,7 +1447,7 @@ mod tests {
         assert_eq!(world.scenario().manager(mid).unwrap().messages.items.len(), 2);
         let second = present(&mut world, mid);
         assert!(!first.complete(&mut world, mid));
-        assert_eq!(world.scenario().manager(mid).unwrap().fields.mShowingDialog, Some(second));
+        assert_eq!(world.scenario().manager(mid).unwrap().fields.showing_dialog, Some(second));
         let m = world.scenario_mut().manager_mut(mid).unwrap();
         crate::scenario::manager::reset(&mut m.fields, &mut m.timed);
         let third = present(&mut world, mid);
@@ -1467,15 +1468,15 @@ mod tests {
         use DialogAction::*;
         let mut m = manager();
         m.messages.resize(2);
-        m.messages.items[1].mFields.mIsCinematic = true;
-        m.messages.items[1].mSound.assign_bytes(b"voice");
+        m.messages.items[1].fields.is_cinematic = true;
+        m.messages.items[1].sound.assign_bytes(b"voice");
         let mut dialog = Dialog::Choose;
         assert!(matches!(dialog.next(&m, true, |_| unreachable!()), Stop));
-        m.messages.items[1].mFields.mUnitID = 7;
+        m.messages.items[1].fields.unit_id = 7;
         let Post(snapshot) = dialog.next(&m, true, |_| unreachable!()) else { panic!() };
-        assert_eq!(snapshot.mFields.mUnitID, 7);
-        m.messages.items[1].mFields.mUnitID = 11;
-        m.messages.items[1].mFields.mScrollSpeed = 0;
+        assert_eq!(snapshot.fields.unit_id, 7);
+        m.messages.items[1].fields.unit_id = 11;
+        m.messages.items[1].fields.scroll_speed = 0;
         assert!(matches!(
             dialog.next(&m, true, |id| {
                 assert_eq!(id, 11);
@@ -1483,14 +1484,14 @@ mod tests {
             }),
             ClearCamera
         ));
-        m.messages.items[1].mFields.mUnitID = 13;
-        m.messages.items[1].mFields.mScrollSpeed = 4;
+        m.messages.items[1].fields.unit_id = 13;
+        m.messages.items[1].fields.scroll_speed = 4;
         let step = dialog.next(&m, true, |id| UnitHandle::from_u64(id.into()));
         let Move { unit, speed: 4, facing: true } = step else { panic!("the camera moves") };
         assert_eq!(unit, UnitHandle::from_u64(13));
         assert!(matches!(dialog.next(&m, true, |_| unreachable!()), Finish(1)));
         finish_dialog(&mut m, 1, DialogId(1));
-        assert_eq!(m.fields.mShowingDialog, Some(DialogId(1)));
+        assert_eq!(m.fields.showing_dialog, Some(DialogId(1)));
         assert_eq!(m.messages.items.len(), 1);
     }
 
@@ -1499,7 +1500,7 @@ mod tests {
         for (unit, speed) in [(0, 1), (1, -1)] {
             let mut m = manager();
             m.messages.resize(1);
-            m.messages.items[0].mFields.mScrollSpeed = speed;
+            m.messages.items[0].fields.scroll_speed = speed;
             let mut dialog = Dialog::Choose;
             assert!(matches!(dialog.next(&m, false, |_| unreachable!()), DialogAction::Post(_)));
             assert!(matches!(dialog.next(&m, false, |_| UnitHandle::from_u64(unit)), DialogAction::Finish(0)));
@@ -1512,15 +1513,15 @@ mod tests {
         m.messages.resize(3);
         assert_eq!(dialog(&m, false), Some((0, false)));
         assert_eq!(dialog(&m, true), None);
-        m.messages.items[1].mFields.mIsCinematic = true;
-        m.messages.items[1].mSound.assign_bytes(b"voice");
+        m.messages.items[1].fields.is_cinematic = true;
+        m.messages.items[1].sound.assign_bytes(b"voice");
         let (i, voiced) = dialog(&m, true).unwrap();
         assert_eq!((i, voiced), (1, true));
         // Simulate a callback inserting a different trailing record.
-        m.messages.items[2].mFields.mUnitID = 42;
+        m.messages.items[2].fields.unit_id = 42;
         finish_dialog(&mut m, i, DialogId(1));
         assert_eq!(m.messages.items.len(), 2);
-        assert_eq!(m.messages.items[1].mFields.mUnitID, 42);
-        assert_eq!(m.fields.mShowingDialog, Some(DialogId(1)));
+        assert_eq!(m.messages.items[1].fields.unit_id, 42);
+        assert_eq!(m.fields.showing_dialog, Some(DialogId(1)));
     }
 }

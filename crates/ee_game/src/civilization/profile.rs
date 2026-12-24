@@ -14,10 +14,10 @@ impl Text {
         (|world: &ee_sim::World| {
             let Some(p) = world.player_by_handle(player) else { return Vec::new() };
             match self {
-                Self::Name => p.names.mName.bytes_vec(),
-                Self::Human => p.names.mHumanName.bytes_vec(),
-                Self::Civilization => p.civilization.mName.bytes_vec(),
-                Self::File => p.names.mCivilizationFile.bytes_vec(),
+                Self::Name => p.names.name.bytes_vec(),
+                Self::Human => p.names.human_name.bytes_vec(),
+                Self::Civilization => p.civilization.name.bytes_vec(),
+                Self::File => p.names.civilization_file.bytes_vec(),
             }
         })(sim_world)
     }
@@ -36,16 +36,16 @@ impl Change<'_> {
             let Some(p) = world.player_by_handle_mut(player) else { return };
             let civ = &mut p.civilization;
             match self {
-                Self::Name(name) => p.names.mName.assign_bytes(name),
+                Self::Name(name) => p.names.name.assign_bytes(name),
                 Self::File(file) => ee_sim::units::player_objects::assign_civ_file(p, file),
                 Self::Civilization(name) => {
-                    civ.mName.assign_bytes(name);
-                    civ.mUnchanged = false;
+                    civ.name.assign_bytes(name);
+                    civ.unchanged = false;
                 }
                 Self::AddPoints(amount) => {
-                    civ.mAvailablePoints = civ.mAvailablePoints.wrapping_add(amount);
-                    civ.mMaxPoints = civ.mMaxPoints.wrapping_add(amount);
-                    civ.mNoPointsAdded = false;
+                    civ.available_points = civ.available_points.wrapping_add(amount);
+                    civ.max_points = civ.max_points.wrapping_add(amount);
+                    civ.no_points_added = false;
                 }
             }
         })(sim_world)
@@ -58,7 +58,7 @@ pub(crate) fn points(player: impl PlayerKey, sim_world: &ee_sim::World) -> (u32,
         let world = sim_world;
         world
             .player_by_handle(player)
-            .map(|p| (p.civilization.mAvailablePoints, p.civilization.mMaxPoints))
+            .map(|p| (p.civilization.available_points, p.civilization.max_points))
             .unwrap_or_default()
     }
 }
@@ -71,10 +71,10 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
 
         let mut player = Box::<ee_sim::world::Player>::default();
-        player.names.mName = ee_sim::wide_text::WideText::new();
-        player.names.mCivilizationFile = ee_sim::units::player_objects::CivilizationFile::allocated();
-        player.civilization.mName = ee_sim::wide_text::WideText::new();
-        player.civilization.mPurchasedUpgrades.push(12);
+        player.names.name = ee_sim::wide_text::WideText::new();
+        player.names.civilization_file = ee_sim::units::player_objects::CivilizationFile::allocated();
+        player.civilization.name = ee_sim::wide_text::WideText::new();
+        player.civilization.purchased_upgrades.push(12);
         let handle = sim_world.register_unplaced_player(player);
         Change::Name(b"player").apply(handle, sim_world);
         Change::File(b"player.civ").apply(handle, sim_world);
@@ -88,6 +88,6 @@ mod tests {
         for text in [Text::Name, Text::File, Text::Human, Text::Civilization] {
             assert!(text.read(handle, sim_world).is_empty());
         }
-        assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), [12]);
+        assert_eq!(player.civilization.purchased_upgrades.as_slice(), [12]);
     }
 }

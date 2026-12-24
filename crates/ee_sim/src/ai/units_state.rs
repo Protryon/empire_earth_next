@@ -260,7 +260,7 @@ impl<F: Fn(&crate::World, &UnitsState, usize) -> Option<crate::ids::UnitId>> Pla
 impl crate::cp::objects::EeCpObjects {
     /// Resolve the script's generation alongside the player's next-engine state.
     pub(super) fn units_state<'w>(&self, world: &'w crate::World) -> Option<&'w UnitsState> {
-        self.mUnitsState?.select_in(world)
+        self.units_state?.select_in(world)
     }
 }
 
@@ -278,7 +278,7 @@ impl Retirement {
             world.player_by_handle_mut(me.0).expect("registered player").computer_mut().expect("computer player")
         }
         if self == Self::Destroy {
-            computer(world, me).fields.mLists = None;
+            computer(world, me).fields.lists = None;
             me.remove_units(world);
         }
         computer(world, me).objects.strategy.take().map(DetachedVm)
@@ -330,7 +330,7 @@ impl RetirePlayer {
         if matches!(self, Self::Delete) {
             let player = world.player_by_handle_mut(me.0)?;
             if !player.is_computer() {
-                player.kind.mKind = Plain;
+                player.kind.kind = Plain;
                 return Some(Break(Released::default()));
             }
             let cp = player.computer_mut().expect("computer player");
@@ -384,7 +384,7 @@ impl RetirePlayer {
             Retirement::Destroy => {
                 let player = world.player_by_handle_mut(me.0).expect("registered player");
                 released.computer = player.computer.take();
-                player.kind.mKind = Plain;
+                player.kind.kind = Plain;
             }
         }
         Some(Break(released))
@@ -400,7 +400,7 @@ impl super::CpHandle {
             .computer()
             .expect("ee_sim::cp: player is not a computer player")
             .objects
-            .mUnitsState
+            .units_state
     }
 
     /// Resolve the player's generation in the same world as the queried unit.
@@ -426,7 +426,7 @@ impl super::CpHandle {
             return key;
         }
         let key = world.ai_units_states_mut().insert(UnitsState::default());
-        world.player_by_handle_mut(self.0).unwrap().computer_mut().unwrap().objects.mUnitsState = Some(key);
+        world.player_by_handle_mut(self.0).unwrap().computer_mut().unwrap().objects.units_state = Some(key);
         key
     }
 
@@ -438,7 +438,7 @@ impl super::CpHandle {
             .computer_mut()
             .expect("ee_sim::cp: player is not a computer player")
             .objects
-            .mUnitsState
+            .units_state
             .take()?;
         let mut state = world.ai_units_states_mut().remove(key)?;
         release_routes(world, std::mem::take(&mut state.routes));
@@ -538,10 +538,10 @@ pub(super) fn next_seat(
     slots.find_map(|slot| {
         let player = world.player(crate::ids::PlayerId::new(slot)?)?;
         let cp = player.computer()?;
-        if !cp.objects.has_strategy() || !cp.fields.mActive {
+        if !cp.objects.has_strategy() || !cp.fields.active {
             return None;
         }
-        let key = cp.objects.mUnitsState?;
+        let key = cp.objects.units_state?;
         world.ai_units_states().get(key)?;
         Some((super::CpHandle(player.handle()), key))
     })
@@ -615,23 +615,23 @@ impl UnitsStateId {
     /// Buildings change ownership in the script only.
     pub(super) fn set_held(self, world: &mut crate::World, id: crate::ids::UnitId, take: bool) {
         let Some(unit) = world.units().get(id) else { return };
-        let saved = unit.rts.mUnitID as i32;
-        let class = unit.unit.mUnitClass;
+        let saved = unit.rts.unit_id as i32;
+        let class = unit.unit.unit_class;
         let held = &mut world.ai_units_states_mut().get_mut(self).expect("live UnitsState").held;
         let changed = if take { held.insert(saved) } else { held.remove(&saved) };
         if !changed
             || class
                 .and_then(|k| world.class(k))
-                .is_some_and(|c| crate::units::cls_dispatch::is_building(c.fields.mCategory))
+                .is_some_and(|c| crate::units::cls_dispatch::is_building(c.fields.category))
         {
             return;
         }
         let Some(unit) = world.units_mut().get_mut(id) else { return };
-        if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if unit.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
             if take {
                 crate::cp::player_ops::detach_unit(&mut unit.complex);
             } else {
-                unit.complex.mIsDetachedFromAI = false;
+                unit.complex.is_detached_from_ai = false;
             }
         }
     }
@@ -1449,7 +1449,7 @@ mod tests {
         );
         assert!(cp.units_key(&world).is_none());
         let key = cp.ensure_units(&mut world);
-        let old = crate::cp::objects::EeCpObjects { mUnitsState: Some(key), ..Default::default() };
+        let old = crate::cp::objects::EeCpObjects { units_state: Some(key), ..Default::default() };
         assert!(old.units_state(&world).is_some());
         world.ai_units_states_mut().get_mut(key).unwrap().held.insert(42);
         assert!(!cp.held_for_reflex(&world, 42));
@@ -1501,10 +1501,10 @@ mod tests {
         );
         let key = player.ensure_units(&mut world);
         let mut first = Box::new(crate::world::Unit::new(true));
-        first.rts.mUnitID = 41;
+        first.rts.unit_id = 41;
         let (a, first) = world.units_mut().insert(first, false);
         let mut second = Box::new(crate::world::Unit::new(true));
-        second.rts.mUnitID = 42;
+        second.rts.unit_id = 42;
         let (b, second) = world.units_mut().insert(second, false);
         world.ai_units_states_mut().get_mut(key).unwrap().ids2 = vec![-1, 41, -1];
         let mut selection = CommandSelection::new(key, true);
@@ -1685,9 +1685,9 @@ mod tests {
         let reset = RetirePlayer::Detach(Retirement::Reset).advance(&mut world, player).unwrap().break_value().unwrap();
         assert!(reset.units.is_some() && reset.computer.is_none());
         assert!(world.ai_units_states().get(key).is_none());
-        world.player_by_handle_mut(player.0).unwrap().kind.mKind =
+        world.player_by_handle_mut(player.0).unwrap().kind.kind =
             crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
-        world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().fields.mLists = Some(Box::default());
+        world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().fields.lists = Some(Box::default());
         let mut delete = RetirePlayer::Delete;
         let destroy = delete.advance(&mut world, player).unwrap().break_value().unwrap();
         assert!(destroy.units.is_none() && destroy.computer.is_some());
@@ -1699,9 +1699,9 @@ mod tests {
     fn deleting_drains_kills_backwards_then_centers_forward_after_callbacks() {
         let mut world = crate::World::new();
         let mut p = Box::new(crate::world::Player::new_computer());
-        p.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+        p.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
         let f = &mut p.computer_mut().unwrap().fields;
-        f.mLists = Some(Box::default());
+        f.lists = Some(Box::default());
         f.lists_mut().kill.extend([1, 2, u32::MAX]);
         let player = crate::ai::CpHandle(world.register_unplaced_player(p));
         world.unit_ids.register(1, UnitHandle::from_raw(101));
@@ -1740,9 +1740,9 @@ mod tests {
         vm.apply(|state| state.epoch = 7);
         world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().objects.strategy = Some(vm);
         let key = player.ensure_units(&mut world);
-        world.player_by_handle_mut(player.0).unwrap().kind.mKind =
+        world.player_by_handle_mut(player.0).unwrap().kind.kind =
             crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
-        world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().fields.mLists = Some(Box::default());
+        world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().fields.lists = Some(Box::default());
         let mut delete = RetirePlayer::Delete;
         assert!(world.ai_units_states().get(key).is_some());
         assert!(
@@ -1792,15 +1792,15 @@ mod tests {
         );
         let key = me.ensure_units(&mut world);
         let cp = world.player_by_handle_mut(me.0).unwrap().computer_mut().unwrap();
-        cp.fields.mLists = Some(Box::default());
+        cp.fields.lists = Some(Box::default());
         assert!(Retirement::Reset.detach(me, &mut world).is_none());
         assert_eq!(me.units_key(&world), Some(key));
         let cp = world.player_by_handle(me.0).unwrap().computer().unwrap();
-        assert!(cp.fields.mLists.is_some());
+        assert!(cp.fields.lists.is_some());
         assert!(Retirement::Destroy.detach(me, &mut world).is_none());
         assert!(me.units_key(&world).is_none());
         assert!(world.ai_units_states().get(key).is_none());
-        assert!(world.player_by_handle(me.0).unwrap().computer().unwrap().fields.mLists.is_none());
+        assert!(world.player_by_handle(me.0).unwrap().computer().unwrap().fields.lists.is_none());
     }
 
     #[test]
@@ -1875,8 +1875,8 @@ mod tests {
         );
         let key = cp.ensure_units(&mut world);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mUnitID = 42;
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.unit_id = 42;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (id, _) = world.units_mut().insert(unit, false);
         let update = UpdateHeld {
             key,
@@ -1887,15 +1887,15 @@ mod tests {
         assert_eq!(update.apply_in(&mut world), 2);
         assert!(cp.units_in(&world).unwrap().held.contains(&42));
         let unit = world.units_mut().get_mut(id).unwrap();
-        assert!(unit.complex.mIsDetachedFromAI);
-        assert_eq!(unit.complex.mAIState, 290008);
-        unit.complex.mAIState = 17;
+        assert!(unit.complex.is_detached_from_ai);
+        assert_eq!(unit.complex.ai_state, 290008);
+        unit.complex.ai_state = 17;
         key.set_held(&mut world, id, true);
         key.set_held(&mut world, id, false);
         assert!(!cp.units_in(&world).unwrap().held.contains(&42));
         let unit = world.units().get(id).unwrap();
-        assert!(!unit.complex.mIsDetachedFromAI);
-        assert_eq!(unit.complex.mAIState, 17);
+        assert!(!unit.complex.is_detached_from_ai);
+        assert_eq!(unit.complex.ai_state, 17);
         world.units_mut().remove(id);
         key.set_held(&mut world, id, true);
         assert!(cp.units_in(&world).unwrap().held.is_empty());
@@ -1910,7 +1910,7 @@ mod tests {
         for i in 1..=4 {
             let mut player = Box::new(crate::world::Player::new_computer());
             let cp = player.computer_mut().unwrap();
-            cp.fields.mActive = i != 2;
+            cp.fields.active = i != 2;
             cp.objects.strategy = Some(Default::default());
             let handle = CpHandle(world.name_player(&mut player));
             world.set_player(PlayerId::new(i).unwrap(), player);
@@ -1918,7 +1918,7 @@ mod tests {
         }
         let mut slots = 1..5;
         assert_eq!(next_seat(&world, &mut slots), Some(handles[0]));
-        world.player_mut(PlayerId::new(2).unwrap()).unwrap().computer_mut().unwrap().fields.mActive = true;
+        world.player_mut(PlayerId::new(2).unwrap()).unwrap().computer_mut().unwrap().fields.active = true;
         assert_eq!(next_seat(&world, &mut slots), Some(handles[1]));
         world.ai_units_states_mut().remove(handles[2].1);
         assert_eq!(next_seat(&world, &mut slots), Some(handles[3]));

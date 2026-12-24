@@ -31,7 +31,7 @@ pub(crate) struct EditorPlayer {
 
 /// What the scenario editor's start asks, in its order.
 pub(crate) trait EditorHost {
-    /// `mInScenarioEditor = true`, no multiplayer game.
+    /// `in_scenario_editor = true`, no multiplayer game.
     fn enter_editor(&mut self, world: &mut World);
     /// The old communications deleted; a local server made, its threads started, no load responses.
     fn replace_server(&mut self);

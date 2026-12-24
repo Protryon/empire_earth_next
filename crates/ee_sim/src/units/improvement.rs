@@ -1,6 +1,6 @@
 //! `EEUnitClassImprovement`'s bodies and `EEUnitClassUpgrade`'s saved-game members (the groups lane, round 2; were
 //! EEUnitClassImprovement.cpp and EEUnitClassUpgrade.cpp): the constructor's levels, `CopyLevelsTo`, `Reapply`,
-//! `Load` and `Save` over the record's levels (`mLevels`, 16 4-byte words, saved as 0x40 raw bytes) and points
+//! `Load` and `Save` over the record's levels (`levels`, 16 4-byte words, saved as 0x40 raw bytes) and points
 //! spent (`mTotalCost`), and the upgrade's `Load` and `Save` (its name, then the levels).
 
 use crate::world::{UnitClass, UnitClassUpgrade};
@@ -97,7 +97,7 @@ pub fn change_level_with_classes(
     delta: i32,
 ) {
     let Some(cls) = cls else { return };
-    let imps = cls.links.mImprovements.and_then(|table| table.fields(data));
+    let imps = cls.links.improvements.and_then(|table| table.fields(data));
     crate::units::improve::ee_units_improve_change_level_records(
         &cls.fields,
         imps.as_ref(),

@@ -5,7 +5,6 @@
 //! foundation flag) and the ones it overwrote (the goal queues' count, the held units' count, the unit variables'
 //! count each start a new result whatever came before).
 
-#![allow(non_snake_case)]
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to the i64 slot are needed there
 #![allow(clippy::unnecessary_cast)]
 
@@ -136,7 +135,7 @@ fn fraction(value: i64, max: i64) -> f32 {
 /// and the tile only). The first write error.
 pub(super) fn rts_save<H: Writer>(host: &mut H, rts: &EeUnitsRtsUnitFields, inp: &EeUnitsUnitSaveIn) -> i32 {
     let mut w = W { host };
-    let (x, y, id) = (get!(rts, mTileX) as i64, get!(rts, mTileY) as i64, get!(rts, mUnitID) as i64);
+    let (x, y, id) = (get!(rts, tile_x) as i64, get!(rts, tile_y) as i64, get!(rts, unit_id) as i64);
     if inp.major == 0 && inp.minor <= 6 {
         let mut r = w.ulong(id);
         if r == 0 {
@@ -153,11 +152,11 @@ pub(super) fn rts_save<H: Writer>(host: &mut H, rts: &EeUnitsRtsUnitFields, inp:
         if r == 0 {
             r = w.ulong(id);
             if r == 0 {
-                r = w.bool(flag!(rts, mIsQueuedForDelete));
+                r = w.bool(flag!(rts, is_queued_for_delete));
                 if r == 0 {
                     r = w.bool(0);
                     if r == 0 {
-                        r = w.bool(flag!(rts, mIsValid));
+                        r = w.bool(flag!(rts, is_valid));
                     }
                 }
             }
@@ -179,17 +178,17 @@ pub(super) fn unit_save<H: Writer>(
         return r;
     }
     let mut w = W { host };
-    let r = w.ulong(get!(unit, mResourceType) as i64);
+    let r = w.ulong(get!(unit, resource_type) as i64);
     if r != 0 {
         return r;
     }
-    // (float)mHitPoints / mStats->mMaxHitPoints: no guard (a zero maximum divides by zero, as the original)
+    // (float)hit_points / stats->mMaxHitPoints: no guard (a zero maximum divides by zero, as the original)
     let max = w.host.maximum(Maximum::HitPoints);
-    let r = w.float(get!(unit, mHitPoints) as i64 as f32 / max as f32);
+    let r = w.float(get!(unit, hit_points) as i64 as f32 / max as f32);
     if r != 0 {
         return r;
     }
-    let mut r = w.long(get!(unit, mResourceAmount) as i64);
+    let mut r = w.long(get!(unit, resource_amount) as i64);
     if r == 0 {
         r = w.long(0);
     }
@@ -302,13 +301,13 @@ fn save_to_path<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields, mut 
         return held;
     }
     chain!(
-        w.float(get!(cx, mGrowth)),
-        w.bool(flag!(cx, mB34F)),
-        w.bool(flag!(cx, mIsRegrowing)),
-        w.ulong(get!(cx, mNumAttackers) as i64),
-        w.ulong(get!(cx, mGrowTime) as i64),
-        w.ulong(get!(cx, mGrazeTime) as i64),
-        w.host.save_fire_effect(cx.mFireEffect.mValue),
+        w.float(get!(cx, growth)),
+        w.bool(flag!(cx, b34f)),
+        w.bool(flag!(cx, is_regrowing)),
+        w.ulong(get!(cx, num_attackers) as i64),
+        w.ulong(get!(cx, grow_time) as i64),
+        w.ulong(get!(cx, graze_time) as i64),
+        w.host.save_fire_effect(cx.fire_effect.value),
     )
 }
 
@@ -319,38 +318,38 @@ fn save_final_fields<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields,
         return r;
     }
     r = chain!(
-        w.long(get!(cx, mFormationRank) as i64),
-        w.long(get!(cx, mWaterState) as i64),
-        w.host.save_last_map_position(cx.mLastMapPosition),
-        w.ulong(get!(cx, mCloaked) as i64),
-        w.ulong(get!(cx, mCamouflageTimer) as i64),
-        w.bool(flag!(cx, mIsSpecialAttack)),
-        w.ulong(get!(cx, mDisabledReason) as i64),
-        w.ushort(get!(cx, mPlanetID)),
-        w.float(get!(cx, mSight)),
-        w.ulong(get!(cx, mU32C) as i64),
+        w.long(get!(cx, formation_rank) as i64),
+        w.long(get!(cx, water_state) as i64),
+        w.host.save_last_map_position(cx.last_map_position),
+        w.ulong(get!(cx, cloaked) as i64),
+        w.ulong(get!(cx, camouflage_timer) as i64),
+        w.bool(flag!(cx, is_special_attack)),
+        w.ulong(get!(cx, disabled_reason) as i64),
+        w.ushort(get!(cx, planet_id)),
+        w.float(get!(cx, sight)),
+        w.ulong(get!(cx, u32c) as i64),
     );
     if r == 0 && crate::save_versions::EESaveHasPushImmunity(inp.major, inp.minor) {
-        r = w.ulong(get!(cx, mPushImmuneUntil) as i64);
+        r = w.ulong(get!(cx, push_immune_until) as i64);
     }
     if r == 0 && crate::save_versions::EESaveHasBlockingUnit(inp.major, inp.minor) {
         let blocker = w.host.id(SavedId::BlockingUnit);
         r = w.ulong(blocker);
     }
     if r == 0 && crate::save_versions::EESaveHasUnitRoll(inp.major, inp.minor) {
-        r = chain!(w.float(get!(cx, mRoll)), w.bool(flag!(cx, mIsPacked)), w.bool(flag!(cx, mHasShiftQueuedBuild)),);
+        r = chain!(w.float(get!(cx, roll)), w.bool(flag!(cx, is_packed)), w.bool(flag!(cx, has_shift_queued_build)),);
     }
     if r == 0 && inp.live_state != 0 {
         r = chain!(
-            w.float(get!(cx, mAnimationFraction)),
-            w.long(get!(cx, mNextFrame) as i64),
-            w.float(get!(cx, mCollisionRadius)),
-            w.float(get!(cx, mPushVelocityX)),
-            w.float(get!(cx, mPushVelocityY)),
-            w.float(get!(cx, mF24C)),
-            w.long(get!(cx, mAIState) as i64),
-            w.ulong(get!(cx, mNextTriggerTime) as i64),
-            w.host.save_ignored_targets(&cx.mIgnoredTargets),
+            w.float(get!(cx, animation_fraction)),
+            w.long(get!(cx, next_frame) as i64),
+            w.float(get!(cx, collision_radius)),
+            w.float(get!(cx, push_velocity_x)),
+            w.float(get!(cx, push_velocity_y)),
+            w.float(get!(cx, f24c)),
+            w.long(get!(cx, ai_state) as i64),
+            w.ulong(get!(cx, next_trigger_time) as i64),
+            w.host.save_ignored_targets(&cx.ignored_targets),
         );
         if r == 0 {
             r = w.host.save_bounded_path_tiles();
@@ -359,12 +358,12 @@ fn save_final_fields<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields,
             let frame = w.host.id(SavedId::Frame);
             r = chain!(
                 w.ulong(frame),
-                w.long(get!(cx, mFlightTime) as i64),
-                w.long(get!(cx, mRottingAwayTime) as i64),
-                w.long(get!(cx, mCurrentResearch) as i64),
-                w.long(get!(cx, mLastHitPoints) as i64),
-                w.long(get!(cx, mGarrisonCount) as i64),
-                w.long(get!(cx, mPower) as i64),
+                w.long(get!(cx, flight_time) as i64),
+                w.long(get!(cx, rotting_away_time) as i64),
+                w.long(get!(cx, current_research) as i64),
+                w.long(get!(cx, last_hit_points) as i64),
+                w.long(get!(cx, garrison_count) as i64),
+                w.long(get!(cx, power) as i64),
                 w.host.save_contacts(),
             );
         }
@@ -384,9 +383,9 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
         return r;
     }
     r = chain!(
-        w.host.save_projectile_start(cx.mProjectileStart),
+        w.host.save_projectile_start(cx.projectile_start),
         w.host.save_location(),
-        w.bool(flag!(cx, mIsFiringHigh)),
+        w.bool(flag!(cx, is_firing_high)),
     );
     if r != 0 {
         return r;
@@ -399,14 +398,14 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
     let frame = w.host.id(SavedId::Frame);
     r = chain!(
         w.ulong(frame),
-        w.host.save_angular_velocity(cx.mAngularVelocity),
-        w.host.save_orientation(cx.mOrientation),
+        w.host.save_angular_velocity(cx.angular_velocity),
+        w.host.save_orientation(cx.orientation),
     );
     if r != 0 {
         return r;
     }
-    w.long(i64::from(cx.mCollisionTile.mX));
-    r = w.long(i64::from(cx.mCollisionTile.mY));
+    w.long(i64::from(cx.collision_tile.x));
+    r = w.long(i64::from(cx.collision_tile.y));
     if r != 0 {
         return r;
     }
@@ -428,60 +427,60 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
     r = w.host.save_turret_angles();
     r = chain!(
         r,
-        w.float(get!(cx, mHeight)),
-        w.float(get!(cx, mVelocity)),
-        w.float(get!(cx, mF220)),
-        w.float(get!(cx, mF21C)),
-        w.long(get!(cx, mCurrentResearch) as i64),
-        w.ulong(get!(cx, mAnimation) as i64),
-        w.ulong(get!(cx, mCurrentPhysicsAction) as i64),
-        w.ulong(get!(cx, mCurrentPhysicsOrder) as i64),
-        w.ulong(get!(cx, mFacing) as i64),
-        w.float(get!(cx, mLaunchYaw)),
+        w.float(get!(cx, height)),
+        w.float(get!(cx, velocity)),
+        w.float(get!(cx, f220)),
+        w.float(get!(cx, f21c)),
+        w.long(get!(cx, current_research) as i64),
+        w.ulong(get!(cx, animation) as i64),
+        w.ulong(get!(cx, current_physics_action) as i64),
+        w.ulong(get!(cx, current_physics_order) as i64),
+        w.ulong(get!(cx, facing) as i64),
+        w.float(get!(cx, launch_yaw)),
     );
     if r != 0 {
         return r;
     }
     let max_hp = w.host.maximum(Maximum::HitPoints);
     r = chain!(
-        w.float(fraction(get!(cx, mLastHitPoints) as i64, max_hp)),
-        w.long(get!(cx, mExitingUnitID) as i64),
-        w.long(get!(cx, mCrewHitPoints) as i64),
-        w.long(get!(cx, mProductionTime) as i64),
+        w.float(fraction(get!(cx, last_hit_points) as i64, max_hp)),
+        w.long(get!(cx, exiting_unit_id) as i64),
+        w.long(get!(cx, crew_hit_points) as i64),
+        w.long(get!(cx, production_time) as i64),
     );
     if r != 0 {
         return r;
     }
     let max_flight = w.host.maximum(Maximum::FlightTime);
     r = chain!(
-        w.float(fraction(get!(cx, mFlightTime) as i64, max_flight)),
-        w.long(get!(cx, mReloadTimer) as i64),
-        w.long(get!(cx, mCargoRoom) as i64),
-        w.long(get!(cx, mRottingAwayTime) as i64),
-        w.long(get!(cx, mTargetSearchTimer) as i64),
-        w.long(get!(cx, mWorkTimer) as i64),
-        w.long(get!(cx, mRegenerationTimer) as i64),
-        w.float(get!(cx, mHealSearchTimer)),
-        w.float(get!(cx, mCollisionResolutionCount)),
-        w.long(get!(cx, mWakeTimer) as i64),
-        w.long(get!(cx, mTrailEffectTimer) as i64),
-        w.ulong(get!(cx, mAmmunition) as i64),
-        w.ulong(get!(cx, mAnimationTime) as i64),
+        w.float(fraction(get!(cx, flight_time) as i64, max_flight)),
+        w.long(get!(cx, reload_timer) as i64),
+        w.long(get!(cx, cargo_room) as i64),
+        w.long(get!(cx, rotting_away_time) as i64),
+        w.long(get!(cx, target_search_timer) as i64),
+        w.long(get!(cx, work_timer) as i64),
+        w.long(get!(cx, regeneration_timer) as i64),
+        w.float(get!(cx, heal_search_timer)),
+        w.float(get!(cx, collision_resolution_count)),
+        w.long(get!(cx, wake_timer) as i64),
+        w.long(get!(cx, trail_effect_timer) as i64),
+        w.ulong(get!(cx, ammunition) as i64),
+        w.ulong(get!(cx, animation_time) as i64),
         w.ulong(0),
-        w.ulong(get!(cx, mWeaponTagPoint) as i64),
-        w.ulong(get!(cx, mTimesUpdated) as i64),
-        w.ulong(get!(cx, mConversionStartTime) as i64),
-        w.ushort(get!(cx, mCollisionState)),
-        w.bool(flag!(cx, mIsDisabled)),
-        w.bool(flag!(cx, mIsDeletable)),
-        w.bool(flag!(cx, mIsCommandable)),
-        w.bool(flag!(cx, mIsAnimationPaused)),
-        w.bool(flag!(cx, mHasArrived)),
-        w.bool(flag!(cx, mIsPathDone)),
-        w.bool(flag!(cx, mIsClearanceGranted)),
-        w.bool(flag!(cx, mIsBuilt)),
-        w.float(get!(cx, mOpacity)),
-        w.bool(flag!(cx, mIsCloaked)),
+        w.ulong(get!(cx, weapon_tag_point) as i64),
+        w.ulong(get!(cx, times_updated) as i64),
+        w.ulong(get!(cx, conversion_start_time) as i64),
+        w.ushort(get!(cx, collision_state)),
+        w.bool(flag!(cx, is_disabled)),
+        w.bool(flag!(cx, is_deletable)),
+        w.bool(flag!(cx, is_commandable)),
+        w.bool(flag!(cx, is_animation_paused)),
+        w.bool(flag!(cx, has_arrived)),
+        w.bool(flag!(cx, is_path_done)),
+        w.bool(flag!(cx, is_clearance_granted)),
+        w.bool(flag!(cx, is_built)),
+        w.float(get!(cx, opacity)),
+        w.bool(flag!(cx, is_cloaked)),
     );
     if r != 0 {
         return r;
@@ -491,8 +490,8 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
     if r != 0 {
         return r;
     }
-    // theState = mNumAreaEffects: the unsigned long written as a long
-    r = chain!(w.long(get!(cx, mNumAreaEffects) as i64), w.ulong(get!(cx, mU2FC) as i64));
+    // theState = num_area_effects: the unsigned long written as a long
+    r = chain!(w.long(get!(cx, num_area_effects) as i64), w.ulong(get!(cx, u2fc) as i64));
     if r != 0 {
         return r;
     }
@@ -505,10 +504,10 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
     }
     let max_garrison = w.host.maximum(Maximum::Garrison);
     r = chain!(
-        w.float(fraction(get!(cx, mGarrisonCount) as i64, max_garrison)),
-        w.long(get!(cx, mGarrisonPopulation) as i64),
-        w.bool(flag!(cx, mIsPaidFor)),
-        w.long(get!(cx, mNumBuilders) as i64),
+        w.float(fraction(get!(cx, garrison_count) as i64, max_garrison)),
+        w.long(get!(cx, garrison_population) as i64),
+        w.bool(flag!(cx, is_paid_for)),
+        w.long(get!(cx, num_builders) as i64),
     );
     if r != 0 {
         return r;
@@ -516,45 +515,45 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
     let mine = w.host.id(SavedId::Mine);
     r = chain!(
         w.ulong(mine),
-        w.host.save_pair(cx.mU0DC),
-        w.bool(flag!(cx, mIsDetachedFromAI)),
-        w.host.save_color(cx.mColor),
-        w.bool(flag!(cx, mIsTinted)),
-        w.bool(flag!(cx, mIsLocked)),
-        w.ulong(get!(cx, mGateDirection) as i64),
+        w.host.save_pair(cx.u0dc),
+        w.bool(flag!(cx, is_detached_from_ai)),
+        w.host.save_color(cx.color),
+        w.bool(flag!(cx, is_tinted)),
+        w.bool(flag!(cx, is_locked)),
+        w.ulong(get!(cx, gate_direction) as i64),
     );
     if r != 0 {
         return r;
     }
     // (the open fraction's result was not kept)
-    w.float(get!(cx, mOpenFraction));
+    w.float(get!(cx, open_fraction));
     0
 }
 
 /// From the morale fields to the foundation flag (the part a failed write leaves for `SaveFinalFields`).
 fn save_to_final<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) {
-    let r = chain!(w.long(get!(cx, mPositiveMorale) as i64), w.long(get!(cx, mNegativeMorale) as i64),);
+    let r = chain!(w.long(get!(cx, positive_morale) as i64), w.long(get!(cx, negative_morale) as i64),);
     if r != 0 {
         return;
     }
-    // (float)mPower / mStats->mPower, 0 for a maximum under 1 (the power itself is not tested)
+    // (float)power / stats->mPower, 0 for a maximum under 1 (the power itself is not tested)
     let max_power = w.host.maximum(Maximum::Power);
-    let power = if max_power < 1 { 0.0 } else { get!(cx, mPower) as i64 as f32 / max_power as f32 };
-    let r = chain!(w.float(power), w.long(get!(cx, mPowerRegenTimer) as i64), w.bool(flag!(cx, mIsCloakable)));
+    let power = if max_power < 1 { 0.0 } else { get!(cx, power) as i64 as f32 / max_power as f32 };
+    let r = chain!(w.float(power), w.long(get!(cx, power_regen_timer) as i64), w.bool(flag!(cx, is_cloakable)));
     if r != 0 {
         return;
     }
-    let contact = cx.mInitialContactLocation;
-    if chain!(w.float(contact.x), w.float(contact.y), w.float(contact.z), w.float(cx.mInitialContactHeading)) != 0 {
+    let contact = cx.initial_contact_location;
+    if chain!(w.float(contact.x), w.float(contact.y), w.float(contact.z), w.float(cx.initial_contact_heading)) != 0 {
         return;
     }
     let behavior = w.host.id(SavedId::Behavior);
-    if chain!(w.ulong(behavior), w.ushort(get!(cx, mExperience))) != 0 {
+    if chain!(w.ulong(behavior), w.ushort(get!(cx, experience))) != 0 {
         return;
     }
     let last = w.host.id(SavedId::LastResource);
     if w.ulong(last) == 0 {
-        w.bool(flag!(cx, mIsFoundation));
+        w.bool(flag!(cx, is_foundation));
     }
 }
 
@@ -569,11 +568,11 @@ pub(super) struct UnitSnapshot {
 impl UnitSnapshot {
     #[cfg(test)]
     pub(super) fn depth(&self) -> i32 {
-        i32::from(self.rts.mObjectKind.mValue)
+        i32::from(self.rts.object_kind.value)
     }
 
     pub(super) fn capture(u: &crate::world::Unit) -> Self {
-        let depth = u.rts.mObjectKind.mValue;
+        let depth = u.rts.object_kind.value;
         Self { rts: u.rts, unit: (depth >= 1).then_some(u.unit), complex: (depth >= 2).then(|| u.complex.clone()) }
     }
 

@@ -36,7 +36,7 @@ const NO_ID: u32 = 0xffff_ffff;
 pub struct EeCombatHealGoal {
     /// `EEUGLocation::mLocation` (float bits): where the healee was when the goal was made
     pub location: [u32; 3],
-    /// `mTarget`, the healee (a handle, referenced)
+    /// `target`, the healee (a handle, referenced)
     pub target: Option<UnitHandle>,
     /// The healee's loaded id, until RepairPointers finds the unit
     pub saved: Option<NonZeroU32>,
@@ -214,7 +214,7 @@ pub fn destination<H: GoalHost>(
 
 pub(super) fn patient_in(record: GoalRecord<'_>) -> (EeCombatHealGoal, u32) {
     let state = record.heal();
-    let id = record.world.units().get_by_handle(state.target).map_or(0, |u| u.rts.mUnitID);
+    let id = record.world.units().get_by_handle(state.target).map_or(0, |u| u.rts.unit_id);
     (state, id)
 }
 
@@ -256,7 +256,7 @@ impl GoalMutation for HealTick {
         let mut input = crate::combat::shots::EeCombatHealWorkIn::default();
         crate::combat::store::fill_heal_work(w, &mut input, unit, state.target);
         input.cinematic = i32::from(w.in_cinematic());
-        input.tick_ms = w.unit_clock().map_or(0, |p| p.mTickTimeMs);
+        input.tick_ms = w.unit_clock().map_or(0, |p| p.tick_time_ms);
         input.elapsed = state.elapsed;
         let out = crate::combat::shots::heal_work(&input);
         if out.work != 0 {

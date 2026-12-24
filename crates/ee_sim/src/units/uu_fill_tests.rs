@@ -17,16 +17,16 @@ fn ballistic_high_arc_over_walls_needs_animation_8() {
     let a = m.unit(1);
     let id = ClassId::new(1);
     let mut class = UnitClass::new();
-    class.links.mProjectileClass = Some(id);
-    class.fields.mAcceleration = 1.;
+    class.links.projectile_class = Some(id);
+    class.fields.acceleration = 1.;
     m.world.unit_classes_mut().insert(id, class);
-    m.edit(a).unit.mUnitClass = Some(id);
+    m.edit(a).unit.unit_class = Some(id);
     let mut stats = UnitClassUpgrade::new(Some(id));
-    stats.fields.mLaunchSpeed = 10.;
-    stats.fields.mCanFireOverWalls = true;
+    stats.fields.launch_speed = 10.;
+    stats.fields.can_fire_over_walls = true;
     let handle = m.world.register_upgrade(stats);
-    m.edit(a).complex.mIsFiringHigh = true;
-    m.edit(a).complex.mAnimation = 8;
+    m.edit(a).complex.is_firing_high = true;
+    m.edit(a).complex.animation = 8;
     let (reached, angle) = ballistic_pitch(&mut m, Some(a), Some(handle), [0.; 3], [3., 0., 0.], sim_world);
     let i = EeCombatBallisticIn {
         from_x: 0.0,
@@ -43,13 +43,13 @@ fn ballistic_high_arc_over_walls_needs_animation_8() {
     assert_eq!((reached, angle), (out.reached != 0, out.angle));
     assert_eq!(m.records[0].tag, TAG_CBBP);
     assert_eq!(m.records[0].data.len(), 9 * 4 + 8);
-    m.edit(a).complex.mAnimation = 7;
+    m.edit(a).complex.animation = 7;
     let arc = ArcParameters::read(&m.world, Some(a), Some(handle));
     assert!(arc.clears_walls);
     assert!(!arc.high);
     ballistic_pitch(&mut m, Some(a), Some(handle), [0.; 3], [3., 0., 0.], sim_world);
     assert_eq!(&m.records[1].data[32..36], &0_i32.to_le_bytes());
-    m.world.class_mut(id).unwrap().fields.mShootsHigh = true;
+    m.world.class_mut(id).unwrap().fields.shoots_high = true;
     ballistic_pitch(&mut m, Some(a), Some(handle), [0.; 3], [3., 0., 0.], sim_world);
     assert_eq!(&m.records[2].data[32..36], &1_i32.to_le_bytes());
 }
@@ -62,19 +62,19 @@ fn can_heal_asks_the_set_only_in_range() {
     let b = m.unit(2);
     let id = ClassId::new(2);
     let mut class = UnitClass::new();
-    class.fields.mUnitType = 7;
-    class.fields.mHealThreshold = 0.9;
+    class.fields.unit_type = 7;
+    class.fields.heal_threshold = 0.9;
     m.world.unit_classes_mut().insert(id, class);
     let mut stats = UnitClassUpgrade::new(Some(id));
-    stats.fields.mWonderUnitSet = 2;
-    stats.fields.mMaxHitPoints = 100;
+    stats.fields.wonder_unit_set = 2;
+    stats.fields.max_hit_points = 100;
     let handle = m.world.register_upgrade(stats);
     for u in [a, b] {
-        m.edit(u).unit.mUnitClass = Some(id);
-        m.edit(u).unit.mStats = Some(handle);
+        m.edit(u).unit.unit_class = Some(id);
+        m.edit(u).unit.stats = Some(handle);
     }
-    m.edit(b).unit.mHitPoints = 10;
-    m.edit(b).complex.mIsBuilt = true;
+    m.edit(b).unit.hit_points = 10;
+    m.edit(b).complex.is_built = true;
     assert!(!can_heal_target(&mut m, a, b, sim_world));
     let mut row = [0u8; 184];
     for _ in 0..2 {
@@ -86,7 +86,7 @@ fn can_heal_asks_the_set_only_in_range() {
     assert!(can_heal_target(&mut m, a, b, sim_world));
     let w: Vec<i32> = m.records[1].data.as_chunks::<4>().0.iter().copied().map(i32::from_le_bytes).collect();
     assert_eq!(w, [1, 1, 10, 100, 0.9_f32.to_bits() as i32, 0, 1, 1, 1, 1]);
-    m.edit(b).complex.mIsBuilt = false;
+    m.edit(b).complex.is_built = false;
     assert!(!can_heal_target(&mut m, a, b, sim_world));
 }
 
@@ -112,7 +112,7 @@ fn attach_point_walks_the_chain_at_sound_frame_0() {
     let a = m.unit(1);
     m.tag(30);
     let tag = m.tag(50);
-    m.edit(a).complex.mWeaponTagPoint = 1;
+    m.edit(a).complex.weapon_tag_point = 1;
     m.steps = 1;
     approach_attach_point(&mut m, Some(a), sim_world);
     assert_eq!(m.chains, [(tag, 7)]);
@@ -129,7 +129,7 @@ fn saved_pose_uses_selected_tag_even_when_unit_advances_before_resolution() {
     let tag = m.tag(40);
     m.tag(50);
     let pose = AttachPose::read(&m, &m.world, Some(unit));
-    m.edit(unit).complex.mWeaponTagPoint = 1;
+    m.edit(unit).complex.weapon_tag_point = 1;
     pose.resolve(&mut m);
     assert_eq!(m.chains, [(tag, 7)]);
     assert_eq!(m.reads.get(), 0);

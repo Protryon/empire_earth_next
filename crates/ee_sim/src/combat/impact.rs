@@ -65,9 +65,9 @@ pub struct EeCombatImpactIn {
     pub kind: ImpactKind,
     /// the class is a bomb's (projectile)
     pub bomb: i32,
-    /// `mFlightTime` (projectile: ms flown; missile: the launch delay left)
+    /// `flight_time` (projectile: ms flown; missile: the launch delay left)
     pub flight_time: i32,
-    /// `mProjectileStart`'s height (projectile ground)
+    /// `projectile_start`'s height (projectile ground)
     pub start_z: f32,
     pub position: [f32; 3],
     /// the floor tile under the position is on the map (projectile ground)
@@ -75,7 +75,7 @@ pub struct EeCombatImpactIn {
     /// the unit's tile's height, read for an off-map position (projectile ground)
     pub tile_height: f32,
     pub has_goal: i32,
-    /// the goal's `mKind` (0 without one)
+    /// the goal's `kind` (0 without one)
     pub goal_kind: i32,
     /// the goal's location, read past the first test (missile ground)
     pub goal_location: [f32; 3],

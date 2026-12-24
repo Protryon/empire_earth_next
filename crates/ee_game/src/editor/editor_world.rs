@@ -18,7 +18,7 @@ use ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandMilitaryHero;
 /// across a callback that may replace it.
 #[cfg(not(test))]
 pub(super) fn current_manager(sim_world: &ee_sim::World) -> Option<ee_sim::ids::ScenarioManagerId> {
-    ee_sim::world::WorldView::from_world(sim_world)?.fields().get().mScenarioManager
+    ee_sim::world::WorldView::from_world(sim_world)?.fields().get().scenario_manager
 }
 
 /// The editor asks about one enemy at a time. Borrow the table only for that op.
@@ -32,7 +32,7 @@ pub(crate) struct PlayerFacts<'a> {
 pub(crate) trait EditorWorld {
     /// `gWorld.GetNumPlayers()`.
     fn num_players(&self) -> u64;
-    /// `gWorld.mPlayers[i]`: (its `mPlayerID`, its computer player is set, `mEnemies`), None for an empty slot.
+    /// `gWorld.players[i]`: (its `player_id`, its computer player is set, `enemies`), None for an empty slot.
     fn player(&self, i: usize) -> Option<PlayerFacts<'_>>;
 
     fn is_computer(&self, player: usize) -> bool {
@@ -51,27 +51,27 @@ pub(crate) trait EditorWorld {
 pub(super) fn class_filters(world: &ee_sim::World, class: ClassId) -> Option<ClassEntry> {
     let c = &world.class(class)?.fields;
     // a flying building is an aircraft, and a class with no domain is a resource
-    let palette = if c.mAIKind == AiKind::HERO || c.mCategory == kUnitCategoryLandMilitaryHero {
+    let palette = if c.ai_kind == AiKind::HERO || c.category == kUnitCategoryLandMilitaryHero {
         UnitPalette::Heroes
-    } else if c.mDomains.has(Domains::AIR) {
+    } else if c.domains.has(Domains::AIR) {
         UnitPalette::Air
-    } else if c.mIsLandBuildingClass {
+    } else if c.is_land_building_class {
         UnitPalette::Structures
-    } else if c.mDomains.has(Domains::LAND) {
+    } else if c.domains.has(Domains::LAND) {
         UnitPalette::Land
-    } else if c.mDomains.has(Domains::SEA) {
+    } else if c.domains.has(Domains::SEA) {
         UnitPalette::Naval
-    } else if c.mDomains.has(Domains::SPACE) {
+    } else if c.domains.has(Domains::SPACE) {
         UnitPalette::Air
     } else {
         UnitPalette::Resources
     };
     Some(ClassEntry {
-        class: ClassId::new(c.mUnitType as u16),
+        class: ClassId::new(c.unit_type as u16),
         palette,
-        listed: c.mIsScenarioSelectable,
-        world: c.mIsGaiaPlaceable,
-        players: c.mIsPlayerPlaceable,
+        listed: c.is_scenario_selectable,
+        world: c.is_gaia_placeable,
+        players: c.is_player_placeable,
     })
 }
 
@@ -84,7 +84,7 @@ impl EditorWorld for ee_sim::world::view::ArenaView<'_> {
         Some(PlayerFacts {
             id: player.id(),
             computer: player.has_computer_player(),
-            enemies: &player.player().saved.mEnemies,
+            enemies: &player.player().saved.enemies,
         })
     }
 }
@@ -234,17 +234,17 @@ mod tests {
     fn classes() {
         let mut world = ee_sim::World::new();
         let mut hero = ee_sim::world::UnitClass::new();
-        hero.fields.mUnitType = 77;
-        hero.fields.mAIKind = AiKind::HERO;
-        hero.fields.mDomains = Domains::LAND;
+        hero.fields.unit_type = 77;
+        hero.fields.ai_kind = AiKind::HERO;
+        hero.fields.domains = Domains::LAND;
         let mut ship = ee_sim::world::UnitClass::new();
-        ship.fields.mUnitType = 5;
-        ship.fields.mIsScenarioSelectable = true;
-        ship.fields.mIsGaiaPlaceable = true;
-        ship.fields.mIsPlayerPlaceable = true;
-        ship.fields.mCategory = kUnitCategoryLandMilitaryHero;
-        ship.fields.mDomains = Domains::AIR | Domains::SEA | Domains::SPACE;
-        ship.fields.mIsLandBuildingClass = true;
+        ship.fields.unit_type = 5;
+        ship.fields.is_scenario_selectable = true;
+        ship.fields.is_gaia_placeable = true;
+        ship.fields.is_player_placeable = true;
+        ship.fields.category = kUnitCategoryLandMilitaryHero;
+        ship.fields.domains = Domains::AIR | Domains::SEA | Domains::SPACE;
+        ship.fields.is_land_building_class = true;
         world.unit_classes_mut().insert(ClassId::new(0), hero);
         world.unit_classes_mut().insert(ClassId::new(2), ship);
         assert_eq!(world.class_count(), 3);
@@ -270,9 +270,9 @@ mod tests {
         let palette = |hero: bool, domains: Domains, building: bool| {
             let mut world = ee_sim::World::new();
             let mut class = ee_sim::world::UnitClass::new();
-            class.fields.mAIKind = if hero { AiKind::HERO } else { AiKind::NONE };
-            class.fields.mDomains = domains;
-            class.fields.mIsLandBuildingClass = building;
+            class.fields.ai_kind = if hero { AiKind::HERO } else { AiKind::NONE };
+            class.fields.domains = domains;
+            class.fields.is_land_building_class = building;
             world.unit_classes_mut().insert(ClassId::new(0), class);
             class_filters(&world, ClassId::new(0)).unwrap().palette
         };

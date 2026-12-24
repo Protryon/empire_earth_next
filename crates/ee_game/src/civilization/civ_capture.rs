@@ -53,7 +53,7 @@ pub(crate) fn manager<C: Cpp + ?Sized>(c: &mut C, capture: &CivilizationFiles) {
     let Some((head, civs)) = capture.manager() else { return };
     let mut r = Record(head);
     for civ in &civs {
-        let file = ee_sim::tech::civ::c_bytes(&civ.mFileName);
+        let file = ee_sim::tech::civ::c_bytes(&civ.file_name);
         c.civc_name_clear();
         let mut list = Vec::new();
         let out_name = c.civc_name_at();
@@ -105,12 +105,12 @@ pub(crate) fn apply_file(world: &ee_sim::World, name: &[u8], player: Option<Play
         r.0.extend(fields);
         r.i32(result.into());
         let civ = &p.civilization;
-        r.upgrades(civ.mPurchasedUpgrades.as_slice());
-        r.upgrades(civ.mDeferredUpgrades.as_slice());
-        r.text(&civ.mName.bytes_vec());
-        r.u32(civ.mAvailablePoints);
-        r.u32(civ.mMaxPoints);
-        r.u32(civ.mNoPointsAdded as u32 | (civ.mUnchanged as u32) << 1);
+        r.upgrades(civ.purchased_upgrades.as_slice());
+        r.upgrades(civ.deferred_upgrades.as_slice());
+        r.text(&civ.name.bytes_vec());
+        r.u32(civ.available_points);
+        r.u32(civ.max_points);
+        r.u32(civ.no_points_added as u32 | (civ.unchanged as u32) << 1);
         r.u32(u32::from(upgrades_purchased));
     } else {
         r.i32(-1);

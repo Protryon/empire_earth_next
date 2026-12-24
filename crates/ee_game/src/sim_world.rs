@@ -1535,10 +1535,10 @@ mod tests {
                 for (id, seat) in GRANARIES.into_iter().zip([0xfe, 3, 0xff]) {
                     let owner = ee_sim::ids::PlayerId::new((id >> 24) as u8).unwrap();
                     let mut unit = Box::new(ee_sim::world::Unit::new(false));
-                    (unit.rts.mUnitID, unit.rts.mPlayer) = (id, Some(owner));
+                    (unit.rts.unit_id, unit.rts.player) = (id, Some(owner));
                     let (_, handle) = world.units_mut().insert(unit, false);
                     let mut player = Box::new(ee_sim::world::Player::new());
-                    (player.rts.mPlayerID, player.rts.mSlot) = (owner.raw().into(), seat);
+                    (player.rts.player_id, player.rts.slot) = (owner.raw().into(), seat);
                     player.buckets[1].first = Some(handle);
                     player.buckets[1].count = 1;
                     world.set_player(owner, player);
@@ -1591,7 +1591,7 @@ mod tests {
                 let mut dialog = Dialog::Choose;
                 assert!(matches!(dialog.resume(world, mid, false), DialogAction::Post(_)));
                 assert!(matches!(dialog.resume(world, mid, false), DialogAction::Finish(0)));
-                world.scenario().manager(mid).unwrap().fields.mShowingDialog.unwrap()
+                world.scenario().manager(mid).unwrap().fields.showing_dialog.unwrap()
             });
             owner.route_dialog(Some(key), id);
             id
@@ -1939,14 +1939,14 @@ mod tests {
         let slot = ClassId::new(3);
         let handle_a = owner_a.update(caller, |world| {
             let mut class = UnitClass::new();
-            class.fields.mUnitType = 101;
-            class.fields.mNameStringID = 7001;
+            class.fields.unit_type = 101;
+            class.fields.name_string_id = 7001;
             world.unit_classes_mut().insert(slot, class)
         });
         let handle_b = owner_b.update(caller, |world| {
             let mut class = UnitClass::new();
-            class.fields.mUnitType = 202;
-            class.fields.mNameStringID = 8002;
+            class.fields.unit_type = 202;
+            class.fields.name_string_id = 8002;
             world.unit_classes_mut().insert(slot, class)
         });
         assert_ne!(handle_a, handle_b);
@@ -1958,34 +1958,34 @@ mod tests {
         assert_eq!(
             owner_a.inspect(caller, |world| ClassRef::Handle(Some(handle_a))
                 .resolve(world)
-                .map(|c| c.fields.mNameStringID)),
+                .map(|c| c.fields.name_string_id)),
             Some(7001)
         );
         assert_eq!(
             owner_a.inspect(caller, |world| ClassRef::Handle(Some(handle_b))
                 .resolve(world)
-                .map(|c| c.fields.mNameStringID)),
+                .map(|c| c.fields.name_string_id)),
             None
         );
         assert_eq!(
             owner_b.inspect(caller, |world| ClassRef::Handle(Some(handle_b))
                 .resolve(world)
-                .map(|c| c.fields.mNameStringID)),
+                .map(|c| c.fields.name_string_id)),
             Some(8002)
         );
         assert_eq!(
             owner_b.inspect(caller, |world| ClassRef::Handle(Some(handle_a))
                 .resolve(world)
-                .map(|c| c.fields.mNameStringID)),
+                .map(|c| c.fields.name_string_id)),
             None
         );
 
         owner_a.inspect(caller, |world| {
-            assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.mUnitType, 101);
+            assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.unit_type, 101);
             assert!(ClassRef::Handle(Some(handle_b)).resolve(world).is_none());
         });
         owner_b.inspect(caller, |world| {
-            assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.mUnitType, 202);
+            assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.unit_type, 202);
             assert!(ClassRef::Handle(Some(handle_a)).resolve(world).is_none());
         });
     }

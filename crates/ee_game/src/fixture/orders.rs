@@ -157,7 +157,7 @@ fn order_key(id: i64, sim_world: &ee_sim::World) -> crate::gamecpp::records::Uni
 }
 
 fn is_own_complex(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> bool {
-    unit.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|cx| std::ptr::eq(cx, unit))
+    unit.unit.complex_unit.and_then(|id| world.units().get(id)).is_some_and(|cx| std::ptr::eq(cx, unit))
 }
 
 fn unit_by_id(id: i64, world: &ee_sim::World) -> Option<UnitView<'_>> {
@@ -189,12 +189,12 @@ fn is_transport_in_container(u: &UnitView) -> bool {
 }
 
 fn is_mobile(u: &UnitView) -> bool {
-    let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
+    let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.max_velocity);
     velocity != 0.0 || unit_type(u) == EE_FIXTURE_TYPE_AIRPORT
 }
 
 fn can_attack_ground(u: &UnitView) -> bool {
-    u.class().is_some_and(|c| c.unit_class().fields.mCanAttackGround)
+    u.class().is_some_and(|c| c.unit_class().fields.can_attack_ground)
 }
 
 fn max_hit_points(u: &UnitView) -> i64 {
@@ -204,7 +204,7 @@ fn max_hit_points(u: &UnitView) -> i64 {
 /// EEActiveGroup::IsInFormationSlot for some slot 1..5
 fn in_some_slot(u: &UnitView) -> bool {
     u.class().is_some_and(|c| {
-        let domains: Domains = c.unit_class().fields.mDomains;
+        let domains: Domains = c.unit_class().fields.domains;
         domains.has(Domains::AIR | Domains::LAND | Domains::SEA | Domains::SPACE) || c.land_building()
     })
 }
@@ -394,8 +394,8 @@ fn judge_patrol(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
                     is_living(&u) && in_some_slot(&u),
                     u.commandable() && is_mobile(&u),
                     is_transport_in_container(&u),
-                    u.class().is_some_and(|c| c.unit_class().fields.mCanPatrol),
-                    u.complex_fields().mIsDetachedFromAI,
+                    u.class().is_some_and(|c| c.unit_class().fields.can_patrol),
+                    u.complex_fields().is_detached_from_ai,
                 )
             })
         else {
@@ -933,7 +933,7 @@ fn choose(
         // attack ground, move: a point in view with no unit under it, on a tile the player sees
         let Some(first) = own_complex(plan.units[0], sim_world) else { return };
         let first_handle = first.handle();
-        let min: f32 = first.class().map_or(0.0, |c| c.unit_class().fields.mMinRange);
+        let min: f32 = first.class().map_or(0.0, |c| c.unit_class().fields.min_range);
         for i in 0..empty.len() {
             let k = i.wrapping_mul(7919) % empty.len(); // spread over the view, not its first row
             let at = empty[k];
@@ -1081,7 +1081,7 @@ fn scout(kind: i32, plan: &mut OrderPlan, worker: &'static crate::sim_world::Wor
                 units.iter().all(|&id| {
                     crate::gamecpp::records::read_unit_in(
                         order_key(id, sim_world),
-                        |world, u| Some(!is_own_complex(world, u) || u.complex.mGoalState.is_none()),
+                        |world, u| Some(!is_own_complex(world, u) || u.complex.goal_state.is_none()),
                         sim_world,
                     )
                     .unwrap_or(true)
@@ -1091,7 +1091,7 @@ fn scout(kind: i32, plan: &mut OrderPlan, worker: &'static crate::sim_world::Wor
         let (wx, wy) = worker.command(|sim_world| {
             crate::gamecpp::records::read_unit_in(
                 order_key(worker_id, sim_world),
-                |world, u| is_own_complex(world, u).then_some((u.rts.mTileX as i64, u.rts.mTileY as i64)),
+                |world, u| is_own_complex(world, u).then_some((u.rts.tile_x as i64, u.rts.tile_y as i64)),
                 sim_world,
             )
             .unwrap_or((-1, -1))
@@ -1232,7 +1232,7 @@ fn verify_click(kind: i32, plan: &mut OrderPlan, worker: &'static crate::sim_wor
 fn target_tile(id: i64, sim_world: &ee_sim::World) -> Option<(i64, i64)> {
     crate::gamecpp::records::read_unit_in(
         order_key(id, sim_world),
-        |_, u| Some((u.rts.mTileX as i64, u.rts.mTileY as i64)),
+        |_, u| Some((u.rts.tile_x as i64, u.rts.tile_y as i64)),
         sim_world,
     )
 }
@@ -1290,8 +1290,8 @@ fn damage(id: i64, owner: &crate::sim_world::WorldCell) {
                 if !is_own_complex(world, u) {
                     return None;
                 }
-                let stats = world.upgrade(u.unit.mStats);
-                Some(stats.map_or(0, |s| s.fields.mMaxHitPoints as i64) / 2)
+                let stats = world.upgrade(u.unit.stats);
+                Some(stats.map_or(0, |s| s.fields.max_hit_points as i64) / 2)
             },
             sim_world,
         );
@@ -1299,8 +1299,8 @@ fn damage(id: i64, owner: &crate::sim_world::WorldCell) {
             crate::gamecpp::records::with_unit_mut_in(
                 handle,
                 |u| {
-                    if i64::from(u.unit.mHitPoints) > half {
-                        u.unit.mHitPoints = half as i32;
+                    if i64::from(u.unit.hit_points) > half {
+                        u.unit.hit_points = half as i32;
                     }
                 },
                 sim_world,
@@ -1497,15 +1497,15 @@ pub fn pick_select(
                     |world, u| {
                         let kind = u
                             .unit
-                            .mUnitClass
+                            .unit_class
                             .and_then(|id| world.class(id))
-                            .map_or(u64::MAX, |c| c.fields.mUnitType as u64);
+                            .map_or(u64::MAX, |c| c.fields.unit_type as u64);
                         Some(
                             is_own_complex(world, u)
                                 && kind == wanted
-                                && u.complex.mIsBuilt
-                                && u.rts.mIsValid
-                                && u.unit.mHitPoints > 0,
+                                && u.complex.is_built
+                                && u.rts.is_valid
+                                && u.unit.hit_points > 0,
                         )
                     },
                     sim_world,

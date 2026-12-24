@@ -262,7 +262,7 @@ pub enum EEImprovementKind {
     kImprovementPierceArmor = 6,
     /// EEUnitClassImprovement::GetName case 7: IDS_SHOCK
     kImprovementShockArmor = 7,
-    /// EEUnitClassImprovement::GetName case 8: IDS_IMPROVEMENT_FLIGHT_TIME or IDS_IMPROVEMENT_POWER by mFlightTime
+    /// EEUnitClassImprovement::GetName case 8: IDS_IMPROVEMENT_FLIGHT_TIME or IDS_IMPROVEMENT_POWER by flight_time
     kImprovementFlightTimeOrPower = 8,
     /// EEUnitClassImprovement::GetName case 9: IDS_IMPROVEMENT_HIT_POINTS
     kImprovementHitPoints = 9,
@@ -307,22 +307,22 @@ pub enum EEPersistentTag {
     kPersistentEnvironment = 12,
 }
 
-/// EEUnit/EEUnitClass mResourceType (also the player's resource index, EEPlayer::AddResource).
+/// EEUnit/EEUnitClass resource_type (also the player's resource index, EEPlayer::AddResource).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEResourceType {
     /// EEUnit::Init/ResetEEUnit store 0; `!= 0` tests 'is a resource' (EEUCResource::SimpleUnitCreated sets the amount only then) (provisional name)
     kResourceNone = 0,
-    /// EEComplexUnit::CanTake 0x5f6a1a: a storage of type 1 takes every resource (mResourceType == 1 || == inValue); CanGather/status box exclude 0 and 1 (provisional name)
+    /// EEComplexUnit::CanTake 0x5f6a1a: a storage of type 1 takes every resource (resource_type == 1 || == inValue); CanGather/status box exclude 0 and 1 (provisional name)
     kResourceAny = 1,
-    /// the player's resource index 2..6 (mResourceCaps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
+    /// the player's resource index 2..6 (resource_caps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
     kResourceFood = 2,
-    /// the player's resource index 2..6 (mResourceCaps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
+    /// the player's resource index 2..6 (resource_caps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
     kResourceWood = 3,
-    /// the player's resource index 2..6 (mResourceCaps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
+    /// the player's resource index 2..6 (resource_caps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
     kResourceStone = 4,
-    /// the player's resource index 2..6 (mResourceCaps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
+    /// the player's resource index 2..6 (resource_caps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
     kResourceGold = 5,
-    /// the player's resource index 2..6 (mResourceCaps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
+    /// the player's resource index 2..6 (resource_caps[7]; EEWorld::RecordStatistics pairs [2]/[3]/[4]/[5]/[6] with the starting food/wood/stone/gold/iron amounts); same ids as EEUnit::mResourceType (provisional name)
     kResourceIron = 6,
 }
 

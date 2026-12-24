@@ -35,7 +35,7 @@ mod tests {
 
     /// copies with no header constant, and why
     const NO_HEADER: &[&str] = &[
-        // no goal: the hosts' -1 for a NULL mGoalState
+        // no goal: the hosts' -1 for a NULL goal_state
         "GOAL_NONE",
     ];
 

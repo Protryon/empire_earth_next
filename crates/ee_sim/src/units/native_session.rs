@@ -64,9 +64,9 @@ impl NativeSession {
             let clock = world.saved_physics();
             let parts = ChecksumParts::read(world, TRACE_FLAGS, self.server.cursor.processed as u32);
             NativeSample {
-                tick: clock.mCurrentTick,
-                completed: clock.mNumTicksDone,
-                ms: clock.mGameTime,
+                tick: clock.current_tick,
+                completed: clock.num_ticks_done,
+                ms: clock.game_time,
                 rng: parts.gameplay_seed(),
                 oos: parts.finish_in(world, 0),
                 units: placed_units(world),

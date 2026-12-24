@@ -322,9 +322,9 @@ impl LoadedGraphic {
         if !row.names[SHADOW_MODEL].is_empty() {
             new.shadow_model = load_model(load, &ModelKey::unshared(&row.names[SHADOW_MODEL]));
         }
-        let bias = f.mMipMapBias;
-        let drop = mip_levels_to_drop(f.mNumMipLevelsToDrop, load.mip_levels_to_drop, f.mMaxMipLevelsToDrop);
-        let d = object_texture_load((load.pixel_depth, drop), f.mHasAlpha, f.mCreateMipMaps, bias);
+        let bias = f.mip_map_bias;
+        let drop = mip_levels_to_drop(f.num_mip_levels_to_drop, load.mip_levels_to_drop, f.max_mip_levels_to_drop);
+        let d = object_texture_load((load.pixel_depth, drop), f.has_alpha, f.create_mip_maps, bias);
         let shadow = object_texture_load((load.pixel_depth, 0), true, true, bias);
         load_texture(host, &mut new.texture, &row.names[1], &d);
         load_texture(host, &mut new.shadow_texture, &row.names[SHADOW_TEXTURE], &shadow);

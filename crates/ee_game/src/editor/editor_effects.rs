@@ -495,7 +495,7 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn objects(&self, world: &ee_sim::World) -> Vec<u32> {
         self.entry
             .and_then(|id| world.scenario().element(id)?.as_effect())
-            .map(|e| e.mObjects.items.to_vec())
+            .map(|e| e.objects.items.to_vec())
             .unwrap_or_default()
     }
     pub(crate) fn set_objects(&self, objects: &[u32], world: &mut ee_sim::World) {
@@ -675,10 +675,10 @@ fn trigger<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: 
         }
         DetailEvent::Store => {
             if let Some(s) = c.target(0).selected {
-                c.fields.mTrigger = s as u32;
+                c.fields.trigger = s as u32;
             }
             if let Some(s) = c.choice(5).selected {
-                c.fields.mTriggerState = s as u32;
+                c.fields.trigger_state = s as u32;
             }
         }
         DetailEvent::Hide => {
@@ -689,7 +689,7 @@ fn trigger<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: 
             c.hide_choice(5);
         }
         DetailEvent::Load => {
-            let (t, s) = (c.fields.mTrigger, c.fields.mTriggerState);
+            let (t, s) = (c.fields.trigger, c.fields.trigger_state);
             c.select_target(0, t as u32);
             c.select_choice(5, s as u32);
         }
@@ -702,7 +702,7 @@ fn trigger<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: 
             c.show_choice_ids(5, [x, 666.0], 200, IDS_TRIGGER_SWITCH_STATE_FIRST..=IDS_NOT_FIRED, sim_world);
         }
         DetailEvent::UpdateName if default_named(c, sim_world) => {
-            let t = c.fields.mTrigger;
+            let t = c.fields.trigger;
             let name = match c.trigger_name(t as u32, sim_world) {
                 Some(n) => n,
                 None => c.string(IDS_NONE, sim_world),

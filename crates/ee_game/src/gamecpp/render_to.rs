@@ -45,11 +45,11 @@ fn solve_for_z(line: &Ge3DLine, z: f32, point: &mut Ge3DPoint) {
 }
 
 fn world_transformation(owner: &WorldCell) -> GeTransformation {
-    owner.inspect(std::panic::Location::caller(), |world| world.rts_record.mTransformation)
+    owner.inspect(std::panic::Location::caller(), |world| world.rts_record.transformation)
 }
 
 fn world_line(owner: &WorldCell) -> Ge3DLine {
-    owner.inspect(std::panic::Location::caller(), |world| world.rts_record.mLine)
+    owner.inspect(std::panic::Location::caller(), |world| world.rts_record.line)
 }
 
 /// A picture the UI asks the graphics thread for.
@@ -180,7 +180,7 @@ pub(crate) fn render_to(
         let cos = um_cos(1.570_796_4_f32 - orientation.pitch * -1.0f32) as f64;
         let (map_width, map_height) = owner.command(|sim_world| {
             let map = super::map::rts(super::map::map_in(sim_world), sim_world);
-            (map.mL195610, map.mL195614)
+            (map.l195610, map.l195614)
         });
         let aspect = map_width as f64 / map_height as f64;
         if aspect > RT_ONE {

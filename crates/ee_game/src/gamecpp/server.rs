@@ -55,7 +55,7 @@ pub(crate) fn set_header_versions(header: &super::persist_parts::Header) {
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.
 pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields) {
-    if player.mSlot == 0 && player.kind() == PlayerKind::Open {
+    if player.slot == 0 && player.kind() == PlayerKind::Open {
         // new EEABootClientFromCanceledGame (no string)
         super::post_action(super::app_direct::boot_client_action(0));
     } else {
@@ -125,10 +125,10 @@ impl SessHost for session_objs::Frame {
     }
 
     fn multiplayer_game(&self) -> bool {
-        crate::gamecpp::records::lobby_options(&self.owner().expect("live session owner").shared()).mIsMultiplayer
+        crate::gamecpp::records::lobby_options(&self.owner().expect("live session owner").shared()).is_multiplayer
     }
     fn load_type(&self) -> u32 {
-        crate::gamecpp::records::lobby_options(&self.owner().expect("live session owner").shared()).mLoadType
+        crate::gamecpp::records::lobby_options(&self.owner().expect("live session owner").shared()).load_type
     }
     fn game_state(&self) -> u8 {
         n(self).sv_get(EeNetSvGet::GameState) as u8
@@ -169,13 +169,13 @@ impl SessHost for session_objs::Frame {
         n(self).client.and_then(|c| c.my_send_to_slot()).unwrap_or(0)
     }
     fn world_players(&self, sim_world: &ee_sim::World) -> u32 {
-        sim_world.rts_record.mNumPlayers
+        sim_world.rts_record.num_players
     }
     fn time(&self) -> u32 {
         ee_base::time::current_time()
     }
     fn screen_active(&self, sim_world: &ee_sim::World) -> bool {
-        sim_world.world_record.mGameScreenActive
+        sim_world.world_record.game_screen_active
     }
     fn engine_choices(&self) -> u32 {
         crate::cp_engine::ee_cp_engine_choice_count() as u32
@@ -357,32 +357,32 @@ impl SessHost for session_objs::Frame {
         crate::gamecpp::records::player_is_human(player, sim_world)
     }
     fn player_slot(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> u8 {
-        super::records::player_rts(player, sim_world).mSlot
+        super::records::player_rts(player, sim_world).slot
     }
     fn has_human(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
-        super::records::with_player(player, |p| p.objects.mHumanPlayer, sim_world).is_some()
+        super::records::with_player(player, |p| p.objects.human_player, sim_world).is_some()
     }
     fn player_id(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> u32 {
-        super::records::player_rts(player, sim_world).mPlayerID
+        super::records::player_rts(player, sim_world).player_id
     }
     fn set_slot(&mut self, player: PlayerHandle, slot: u8, sim_world: &mut ee_sim::World) {
         let _world = super::WorldReadGuard::acquire();
-        super::records::with_player_mut(player, |p| p.rts.mSlot = slot, sim_world);
+        super::records::with_player_mut(player, |p| p.rts.slot = slot, sim_world);
     }
     fn set_firewall(&mut self, player: PlayerHandle, behind: bool, sim_world: &mut ee_sim::World) {
         let _world = super::WorldReadGuard::acquire();
-        super::records::with_player_mut(player, |p| p.fields.mBehindFirewall = behind, sim_world);
+        super::records::with_player_mut(player, |p| p.fields.behind_firewall = behind, sim_world);
     }
     fn set_player_name(&mut self, player: PlayerHandle, m: &NetMessage, sim_world: &mut ee_sim::World) {
         let _world = super::WorldReadGuard::acquire();
         // the player's own text (a `WideText`, not a `UWideString` handle: writing it as one broke its buffer, freed
         // with the world after a network game)
         let bytes = super::mrecord::string(m);
-        super::records::with_player_mut(player, |p| p.names.mHumanName.assign_bytes(bytes), sim_world);
+        super::records::with_player_mut(player, |p| p.names.human_name.assign_bytes(bytes), sim_world);
     }
     fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut ee_sim::World) -> bool {
         let _world = super::WorldReadGuard::acquire();
-        if index >= sim_world.rts_record.mNumPlayers as usize {
+        if index >= sim_world.rts_record.num_players as usize {
             return false;
         }
         let Some(player) = crate::gamecpp::records::player_in(sim_world, index) else { return false };
@@ -499,9 +499,9 @@ impl SessHost for session_objs::Frame {
     }
     fn prepare_start(&mut self, m: &NetMessage, sim_world: &mut ee_sim::World) {
         // the offset start time, the physics' draw
-        // gWorld.mStartTime = the start message's first member
+        // gWorld.start_time = the start message's first member
         let start = netrecord::value(m, 0) as u32;
-        sim_world.world_record.mStartTime = start as i32;
+        sim_world.world_record.start_time = start as i32;
         if let Some(owner) = self.owner() {
             self.start_draw(owner, sim_world);
         }
@@ -638,20 +638,20 @@ mod tests {
         let frame = session_objs::Frame::new(session_objs::SessionId::fixture(usize::MAX), true);
         let mut player = frame.default_player();
         player.name = b"Player".to_vec();
-        player.fields.mTeam = 3;
-        player.fields.mPing = 0.25;
-        player.fields.mLoadedType = -1;
-        player.fields.mIsReady = true;
-        player.fields.mEngine = 3;
+        player.fields.team = 3;
+        player.fields.ping = 0.25;
+        player.fields.loaded_type = -1;
+        player.fields.is_ready = true;
+        player.fields.engine = 3;
         let other = player.clone();
         player.name.clear();
-        player.fields.mTeam = 0;
+        player.fields.team = 0;
         assert!(frame.same_name(&other.name, b"Player", false));
         assert!(!frame.same_name(&player.name, &other.name, false));
-        assert_eq!(other.fields.mTeam, 3);
-        assert_eq!(other.fields.mPing, 0.25);
-        assert_eq!(other.fields.mLoadedType, -1);
-        assert!(other.fields.mIsReady);
-        assert_eq!(other.fields.mEngine, 3);
+        assert_eq!(other.fields.team, 3);
+        assert_eq!(other.fields.ping, 0.25);
+        assert_eq!(other.fields.loaded_type, -1);
+        assert!(other.fields.is_ready);
+        assert_eq!(other.fields.engine, 3);
     }
 }

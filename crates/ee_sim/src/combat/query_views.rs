@@ -255,7 +255,7 @@ pub(super) fn distance_squared_in(world: &crate::World, unit: Option<UnitHandle>
 }
 
 pub(super) fn sight_range(w: &crate::World, u: &crate::world::UnitView) -> f32 {
-    super::world_views::stats_in(w, u).map_or(0., |s| s.upgrade().fields.mLineOfSight + u.sight())
+    super::world_views::stats_in(w, u).map_or(0., |s| s.upgrade().fields.line_of_sight + u.sight())
 }
 
 #[cfg(not(test))]
@@ -284,14 +284,14 @@ mod tests {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mMaxVelocity = 4.25;
+        class.fields.max_velocity = 4.25;
         world.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.mUnitClass = Some(id);
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.unit_class = Some(id);
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (_, handle) = world.units_mut().insert(unit, false);
         assert_eq!(
-            super::class_value(&world, Some(handle), true, |_, c| c.unit_class().fields.mMaxVelocity),
+            super::class_value(&world, Some(handle), true, |_, c| c.unit_class().fields.max_velocity),
             Some(4.25)
         );
         assert!(super::class_value(&crate::World::new(), Some(handle), true, |_, _| ()).is_none());
@@ -302,7 +302,7 @@ mod tests {
         let w = crate::World::new();
         assert_eq!(super::game_time(&w), None);
         assert_eq!(
-            super::class_value(&w, UnitHandle::from_raw(0x1000), true, |u, _| u.complex_fields().mIsFiringHigh),
+            super::class_value(&w, UnitHandle::from_raw(0x1000), true, |u, _| u.complex_fields().is_firing_high),
             None
         );
     }

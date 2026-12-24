@@ -231,7 +231,7 @@ pub(crate) mod live {
                         at,
                         state.elevation.paint(),
                         grab,
-                        || crate::gamecpp::records::world_map_rts(sim_world).mF1955F4,
+                        || crate::gamecpp::records::world_map_rts(sim_world).f1955f4,
                         sim_world,
                     );
                     (SePaintKind::Elevation { level }, false)

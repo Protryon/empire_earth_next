@@ -78,10 +78,10 @@ fn load_game(
         crate::gamecpp::with_world_read_lock(|| crate::gamecpp::startup::load_media(&owner.graphics()));
     }
     let scope = crate::sim_world::WorldScope::write_guard();
-    let load_type = crate::gamecpp::records::lobby_options(&owner.shared()).mLoadType as i64;
+    let load_type = crate::gamecpp::records::lobby_options(&owner.shared()).load_type as i64;
     let saved = load_type == 4 || load_type == 1 || load_type == 2;
     if saved {
-        owner.command(|sim_world| sim_world.world_record.mLoadingSavedGame = true);
+        owner.command(|sim_world| sim_world.world_record.loading_saved_game = true);
     }
     let created = if crate::gamecpp::net::global().is_unpublished_server() {
         // Nobody would answer the loaded game: it would wait on its loading screen for ever.
@@ -99,7 +99,7 @@ fn load_game(
     });
     if let Some(launch) = created {
         if matches!(launch.start, crate::gamecpp::state::Start::New)
-            && crate::gamecpp::records::options(options.0).mLoadType == 3
+            && crate::gamecpp::records::options(options.0).load_type == 3
         {
             owner.command(|sim_world| crate::gamecpp::state::set_default_scenario(sim_world));
         }
@@ -120,7 +120,7 @@ fn load_game(
     let scope = crate::sim_world::WorldScope::write_guard();
     owner.command(crate::gamecpp::state::reset);
     if saved {
-        owner.command(|sim_world| sim_world.world_record.mLoadingSavedGame = false);
+        owner.command(|sim_world| sim_world.world_record.loading_saved_game = false);
     }
     if launched {
         owner.command(|sim_world| crate::mods::running::announce_beginning(resumed, sim_world));
@@ -155,7 +155,7 @@ fn load_game(
         );
         net.local_input(response, SLOT_NONE).ok();
         if net.is_client() {
-            crate::gamecpp::session_objs::with_current_client(|t| t.mHasLoaded = true);
+            crate::gamecpp::session_objs::with_current_client(|t| t.has_loaded = true);
         }
     } else {
         owner.command(crate::gamecpp::utilities::exit_game);

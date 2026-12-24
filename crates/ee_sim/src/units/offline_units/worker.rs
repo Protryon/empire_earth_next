@@ -106,35 +106,35 @@ impl Contact {
 // Units created by a scenario have motion fields before starting a
 // movement command. A newly allocated path point may also lack a command.
 fn unscripted(class: &UnitClass) -> bool {
-    class.fields.mUnitType == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
-        || class.fields.mCategory == EEUnitCategory::kUnitCategoryLand
+    class.fields.unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
+        || class.fields.category == EEUnitCategory::kUnitCategoryLand
 }
 
 fn supports(class: &UnitClass) -> bool {
     // Native patrol points have complex state and a registered idle command
     // even though the database row is ambient and has no physics model.
-    if class.fields.mUnitType == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
-        return class.fields.mCategory == EEUnitCategory::kUnitCategoryAmbient
-            && class.fields.mIsComplex == 0
-            && class.links.mPhysicsModel.is_none();
+    if class.fields.unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32 {
+        return class.fields.category == EEUnitCategory::kUnitCategoryAmbient
+            && class.fields.is_complex == 0
+            && class.links.physics_model.is_none();
     }
-    if class.fields.mIsComplex != 1 {
+    if class.fields.is_complex != 1 {
         return false;
     }
-    let physics = class.links.mPhysicsModel;
-    match class.fields.mCategory {
+    let physics = class.links.physics_model;
+    match class.fields.category {
         EEUnitCategory::kUnitCategoryProjectile => physics == Some(pm::Kind::Projectile),
         EEUnitCategory::kUnitCategoryBuilding | EEUnitCategory::kUnitCategoryGate => {
             physics == Some(pm::Kind::Building)
         }
         EEUnitCategory::kUnitCategoryNaval | EEUnitCategory::kUnitCategoryNavalCitizen => {
-            class.fields.mDomains == Domains::SEA && physics == Some(pm::Kind::Naval)
+            class.fields.domains == Domains::SEA && physics == Some(pm::Kind::Naval)
         }
         EEUnitCategory::kUnitCategoryLandCitizen
         | EEUnitCategory::kUnitCategoryLandTransport
         | EEUnitCategory::kUnitCategoryLand
         | EEUnitCategory::kUnitCategoryLandPriest => {
-            class.fields.mDomains.has(Domains::LAND) && physics == Some(pm::Kind::Land)
+            class.fields.domains.has(Domains::LAND) && physics == Some(pm::Kind::Land)
         }
         _ => super::flight::supports(class),
     }
@@ -156,14 +156,14 @@ impl Worker {
     pub(super) fn capture(world: &World, u: &Unit) -> std::result::Result<Option<Box<Self>>, &'static str> {
         let Some(class) = u
             .unit
-            .mUnitClass
+            .unit_class
             .and_then(|id| world.class(id))
-            .filter(|c| supports(c) || (u.complex.mCommand.is_none() && unscripted(c)))
+            .filter(|c| supports(c) || (u.complex.command.is_none() && unscripted(c)))
         else {
             return Ok(None);
         };
         let cx = &u.complex;
-        let command = if let Some(handle) = cx.mCommand {
+        let command = if let Some(handle) = cx.command {
             let kind = script::registered_command(world, Some(handle)).ok_or("unregistered worker command")?;
             let (owned, hash) = script::command_signature(world, class, kind).ok_or("missing movement script")?;
             if owned != handle {
@@ -174,66 +174,66 @@ impl Worker {
             None
         };
         let contact = Contact {
-            location: cx.mInitialContactLocation,
-            heading: cx.mInitialContactHeading,
-            tile: cx.mCollisionTile,
-            state: cx.mCollisionState,
+            location: cx.initial_contact_location,
+            heading: cx.initial_contact_heading,
+            tile: cx.collision_tile,
+            state: cx.collision_state,
         };
         let mut value = Self {
             contact: contact.present().then_some(contact),
             command,
-            rot_time: cx.mRottingAwayTime,
-            action: cx.mCurrentPhysicsAction,
-            order: cx.mCurrentPhysicsOrder,
-            velocity: cx.mVelocity,
-            rotation: cx.mOrientation,
-            angular_velocity: cx.mAngularVelocity,
-            position: cx.mU0DC,
-            last: cx.mLastMapPosition,
-            height: cx.mHeight,
-            push: [cx.mPushVelocityX, cx.mPushVelocityY],
-            push_immune: cx.mPushImmuneUntil,
-            collision_radius: cx.mCollisionRadius,
-            collision_time: cx.mCollisionResolutionCount,
-            collidable: cx.mIsCollidable,
-            facing: cx.mFacing,
-            formation_rank: cx.mFormationRank,
-            formation_slot: cx.mFormationSlot,
-            animation: cx.mAnimation,
-            animation_time: cx.mAnimationTime,
-            animation_fraction: cx.mAnimationFraction,
-            next_frame: cx.mNextFrame,
-            paused: cx.mIsAnimationPaused,
-            citizen: cx.mIsCitizen,
-            heal_cleared: cx.mHealEffect.mValue == u32::MAX,
-            conversion_cleared: cx.mConversionEffect.mValue == u32::MAX,
+            rot_time: cx.rotting_away_time,
+            action: cx.current_physics_action,
+            order: cx.current_physics_order,
+            velocity: cx.velocity,
+            rotation: cx.orientation,
+            angular_velocity: cx.angular_velocity,
+            position: cx.u0dc,
+            last: cx.last_map_position,
+            height: cx.height,
+            push: [cx.push_velocity_x, cx.push_velocity_y],
+            push_immune: cx.push_immune_until,
+            collision_radius: cx.collision_radius,
+            collision_time: cx.collision_resolution_count,
+            collidable: cx.is_collidable,
+            facing: cx.facing,
+            formation_rank: cx.formation_rank,
+            formation_slot: cx.formation_slot,
+            animation: cx.animation,
+            animation_time: cx.animation_time,
+            animation_fraction: cx.animation_fraction,
+            next_frame: cx.next_frame,
+            paused: cx.is_animation_paused,
+            citizen: cx.is_citizen,
+            heal_cleared: cx.heal_effect.value == u32::MAX,
+            conversion_cleared: cx.conversion_effect.value == u32::MAX,
             moved: u.hidden_flags.get().moved(),
-            path_requests: cx.mNumPathRequests,
-            ai_state: cx.mAIState,
-            variables: cx.mUnitVariables.clone(),
-            bounded_tiles: cx.mBoundedPathTiles.clone(),
-            ignored: cx.mIgnoredTargets.clone(),
-            saved_turrets: cx.mNumTurretAngles,
-            weapon_tag: cx.mWeaponTagPoint,
-            firing_high: cx.mIsFiringHigh,
-            angles: cx.mTurretAngles.clone(),
+            path_requests: cx.num_path_requests,
+            ai_state: cx.ai_state,
+            variables: cx.unit_variables.clone(),
+            bounded_tiles: cx.bounded_path_tiles.clone(),
+            ignored: cx.ignored_targets.clone(),
+            saved_turrets: cx.num_turret_angles,
+            weapon_tag: cx.weapon_tag_point,
+            firing_high: cx.is_firing_high,
+            angles: cx.turret_angles.clone(),
             ship: None,
         };
         let ship = matches!(
-            class.fields.mCategory,
+            class.fields.category,
             EEUnitCategory::kUnitCategoryNaval | EEUnitCategory::kUnitCategoryNavalCitizen
         );
         // An untouched ship already fits the legacy idle row.
         if value == Self::default()
-            && (!ship || (cx.mWaterState == 0 && cx.mF220.to_bits() == 0 && cx.mExitingUnitID != -1))
+            && (!ship || (cx.water_state == 0 && cx.f220.to_bits() == 0 && cx.exiting_unit_id != -1))
         {
             return Ok(None);
         }
         if ship {
-            value.ship = Some(ShipMotion { water_state: cx.mWaterState, bob_phase: cx.mF220 });
+            value.ship = Some(ShipMotion { water_state: cx.water_state, bob_phase: cx.f220 });
         }
         if !value.angles.is_empty() {
-            value.check_turrets(world, u.unit.mStats)?;
+            value.check_turrets(world, u.unit.stats)?;
         }
         value.validate().map_err(|_| "invalid worker movement")?;
         Ok(Some(Box::new(value)))
@@ -523,7 +523,7 @@ impl Worker {
         world: &World,
         stats: Option<crate::ids::StatsHandle>,
     ) -> std::result::Result<(), &'static str> {
-        let model = stats.and_then(|s| world.upgrade(s)).ok_or("missing turret stats")?.links.mModel;
+        let model = stats.and_then(|s| world.upgrade(s)).ok_or("missing turret stats")?.links.model;
         if world.graphics().turret_count(model) != self.angles.len() {
             return Err("turret mount mismatch");
         }
@@ -550,54 +550,54 @@ impl Worker {
     }
 
     pub(super) fn apply(&self, cx: &mut Fields) {
-        cx.mRottingAwayTime = self.rot_time;
+        cx.rotting_away_time = self.rot_time;
         if let Some(ship) = &self.ship {
-            cx.mWaterState = ship.water_state;
-            cx.mF220 = ship.bob_phase;
+            cx.water_state = ship.water_state;
+            cx.f220 = ship.bob_phase;
         }
-        cx.mCurrentPhysicsAction = self.action;
-        cx.mCurrentPhysicsOrder = self.order;
-        cx.mVelocity = self.velocity;
-        cx.mOrientation = self.rotation;
-        cx.mAngularVelocity = self.angular_velocity;
-        cx.mU0DC = self.position;
-        cx.mLastMapPosition = self.last;
-        cx.mHeight = self.height;
-        [cx.mPushVelocityX, cx.mPushVelocityY] = self.push;
-        cx.mPushImmuneUntil = self.push_immune;
-        cx.mCollisionRadius = self.collision_radius;
-        cx.mCollisionResolutionCount = self.collision_time;
-        cx.mIsCollidable = self.collidable;
+        cx.current_physics_action = self.action;
+        cx.current_physics_order = self.order;
+        cx.velocity = self.velocity;
+        cx.orientation = self.rotation;
+        cx.angular_velocity = self.angular_velocity;
+        cx.u0dc = self.position;
+        cx.last_map_position = self.last;
+        cx.height = self.height;
+        [cx.push_velocity_x, cx.push_velocity_y] = self.push;
+        cx.push_immune_until = self.push_immune;
+        cx.collision_radius = self.collision_radius;
+        cx.collision_resolution_count = self.collision_time;
+        cx.is_collidable = self.collidable;
         if let Some(c) = &self.contact {
-            cx.mInitialContactLocation = c.location;
-            cx.mInitialContactHeading = c.heading;
-            cx.mCollisionTile = c.tile;
-            cx.mCollisionState = c.state;
+            cx.initial_contact_location = c.location;
+            cx.initial_contact_heading = c.heading;
+            cx.collision_tile = c.tile;
+            cx.collision_state = c.state;
         }
-        cx.mFacing = self.facing;
-        cx.mFormationRank = self.formation_rank;
-        cx.mFormationSlot = self.formation_slot;
-        cx.mAnimation = self.animation;
-        cx.mAnimationTime = self.animation_time;
-        cx.mAnimationFraction = self.animation_fraction;
-        cx.mNextFrame = self.next_frame;
-        cx.mIsAnimationPaused = self.paused;
-        cx.mIsCitizen = self.citizen;
+        cx.facing = self.facing;
+        cx.formation_rank = self.formation_rank;
+        cx.formation_slot = self.formation_slot;
+        cx.animation = self.animation;
+        cx.animation_time = self.animation_time;
+        cx.animation_fraction = self.animation_fraction;
+        cx.next_frame = self.next_frame;
+        cx.is_animation_paused = self.paused;
+        cx.is_citizen = self.citizen;
         if self.heal_cleared {
-            cx.mHealEffect.mValue = u32::MAX;
+            cx.heal_effect.value = u32::MAX;
         }
         if self.conversion_cleared {
-            cx.mConversionEffect.mValue = u32::MAX;
+            cx.conversion_effect.value = u32::MAX;
         }
-        cx.mNumPathRequests = self.path_requests;
-        cx.mAIState = self.ai_state;
-        cx.mUnitVariables.clone_from(&self.variables);
-        cx.mBoundedPathTiles.clone_from(&self.bounded_tiles);
-        cx.mIgnoredTargets.clone_from(&self.ignored);
-        cx.mNumTurretAngles = self.saved_turrets;
-        cx.mWeaponTagPoint = self.weapon_tag;
-        cx.mIsFiringHigh = self.firing_high;
-        cx.mTurretAngles.clone_from(&self.angles);
+        cx.num_path_requests = self.path_requests;
+        cx.ai_state = self.ai_state;
+        cx.unit_variables.clone_from(&self.variables);
+        cx.bounded_path_tiles.clone_from(&self.bounded_tiles);
+        cx.ignored_targets.clone_from(&self.ignored);
+        cx.num_turret_angles = self.saved_turrets;
+        cx.weapon_tag_point = self.weapon_tag;
+        cx.is_firing_high = self.firing_high;
+        cx.turret_angles.clone_from(&self.angles);
     }
 
     pub(super) fn write(&self, f: &mut MemoryBuffer) -> Result<()> {
@@ -622,8 +622,8 @@ impl Worker {
         if let Some(c) = &self.contact {
             point_3d_save(&c.location, f)?;
             f.write_f32(c.heading)?;
-            f.write_i32(c.tile.mX)?;
-            f.write_i32(c.tile.mY)?;
+            f.write_i32(c.tile.x)?;
+            f.write_i32(c.tile.y)?;
             f.write_u16(c.state)?;
         }
         f.write_u32(self.action)?;
@@ -685,19 +685,19 @@ impl Worker {
         if !self.bounded_tiles.is_empty() {
             f.write_u32(self.bounded_tiles.len() as u32)?;
             for tile in &self.bounded_tiles {
-                f.write_i32(tile.mX)?;
-                f.write_i32(tile.mY)?;
+                f.write_i32(tile.x)?;
+                f.write_i32(tile.y)?;
             }
         }
         if !self.ignored.is_empty() {
             f.write_u32(self.ignored.len() as u32)?;
             for target in &self.ignored {
-                f.write_i32(target.mTileX)?;
-                f.write_i32(target.mTileY)?;
-                f.write_i32(target.mFromX)?;
-                f.write_i32(target.mFromY)?;
-                f.write_u32(target.mUnitID)?;
-                f.write_u32(target.mTime)?;
+                f.write_i32(target.tile_x)?;
+                f.write_i32(target.tile_y)?;
+                f.write_i32(target.from_x)?;
+                f.write_i32(target.from_y)?;
+                f.write_u32(target.unit_id)?;
+                f.write_u32(target.time)?;
             }
         }
         if self.has_turrets() {
@@ -735,7 +735,7 @@ impl Worker {
             Some(Contact {
                 location: point_3d_load(f)?,
                 heading: f.read_f32()?,
-                tile: EeUnitsTilePoint { mX: f.read_i32()?, mY: f.read_i32()? },
+                tile: EeUnitsTilePoint { x: f.read_i32()?, y: f.read_i32()? },
                 state: f.read_u16()?,
             })
         } else {
@@ -793,18 +793,18 @@ impl Worker {
         }
         if flags & BOUNDED_TILES != 0 {
             for _ in 0..list_count(f, 8)? {
-                worker.bounded_tiles.push(EeUnitsTilePoint { mX: f.read_i32()?, mY: f.read_i32()? });
+                worker.bounded_tiles.push(EeUnitsTilePoint { x: f.read_i32()?, y: f.read_i32()? });
             }
         }
         if flags & IGNORED_TARGETS != 0 {
             for _ in 0..list_count(f, 24)? {
                 worker.ignored.push(EeUnitsIgnoredTarget {
-                    mTileX: f.read_i32()?,
-                    mTileY: f.read_i32()?,
-                    mFromX: f.read_i32()?,
-                    mFromY: f.read_i32()?,
-                    mUnitID: f.read_u32()?,
-                    mTime: f.read_u32()?,
+                    tile_x: f.read_i32()?,
+                    tile_y: f.read_i32()?,
+                    from_x: f.read_i32()?,
+                    from_y: f.read_i32()?,
+                    unit_id: f.read_u32()?,
+                    time: f.read_u32()?,
                 });
             }
         }
@@ -874,7 +874,7 @@ fn optional_worker_lists_follow_ship_data_and_reject_malformed_counts() {
     let flags = legacy.len() - 5 - 3 * 4 - 1;
     assert_eq!(legacy[flags], 0x83);
     assert_eq!(decode(&legacy).unwrap(), worker);
-    worker.bounded_tiles.push(EeUnitsTilePoint { mX: -1, mY: 9 });
+    worker.bounded_tiles.push(EeUnitsTilePoint { x: -1, y: 9 });
     let mut bytes = encode(&worker);
     assert_eq!(bytes[flags], 0xc3);
     assert_eq!(&bytes[flags + 1..legacy.len()], &legacy[flags + 1..]);
@@ -884,7 +884,7 @@ fn optional_worker_lists_follow_ship_data_and_reject_malformed_counts() {
         assert!(decode(&bytes).is_err());
     }
     worker.bounded_tiles.clear();
-    worker.ignored.push(EeUnitsIgnoredTarget { mUnitID: 7, mTime: 17, ..Default::default() });
+    worker.ignored.push(EeUnitsIgnoredTarget { unit_id: 7, time: 17, ..Default::default() });
     let mut bytes = encode(&worker);
     assert_eq!(bytes[flags], 0xa3);
     assert_eq!(decode(&bytes).unwrap(), worker);

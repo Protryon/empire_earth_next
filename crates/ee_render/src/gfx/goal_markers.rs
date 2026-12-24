@@ -61,7 +61,7 @@ pub enum GoalKind {
 }
 
 impl GoalKind {
-    /// The kind of a goal record's `mKind`.
+    /// The kind of a goal record's `kind`.
     pub fn of(raw: i64) -> GoalKind {
         match raw {
             1 => GoalKind::Location,
@@ -99,9 +99,9 @@ pub struct EeGfxGoalUnit {
     pub category: EEUnitCategory,
     pub unit_type: u32,
     pub air_traffic_type: i32,
-    /// `mTile != NULL`
+    /// `tile != NULL`
     pub on_tile: bool,
-    /// `mContainer != NULL`
+    /// `container != NULL`
     pub held: bool,
     pub queue_count: u32,
 }

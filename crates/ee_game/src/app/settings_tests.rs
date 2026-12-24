@@ -100,8 +100,8 @@ fn each_config_pass_updates_only_its_own_scalar_record() {
     let settings = current.settings;
     read(&mut file, &mut strings, &mut current, &defaults, true);
     assert_eq!(current.settings, settings);
-    assert_eq!(current.options.mUnitLimit, 600);
-    assert_eq!(defaults.options.mUnitLimit, 2_000);
+    assert_eq!(current.options.unit_limit, 600);
+    assert_eq!(defaults.options.unit_limit, 2_000);
 }
 
 #[test]

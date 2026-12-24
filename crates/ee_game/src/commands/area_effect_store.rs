@@ -12,7 +12,7 @@ pub(super) mod fixture {
     ) -> AreaEffectHandle {
         world.area_effects.effects.insert(AreaEffectHead {
             template: Some(template.into()),
-            count: EeAreaEffectCount { mReferenceCount: 1 },
+            count: EeAreaEffectCount { reference_count: 1 },
             fields,
         })
     }
@@ -34,8 +34,8 @@ mod tests {
         let kind = Some(EEAreaEffectKind::kAreaEffectCloaking);
         for graphic in [None, ee_sim::world::graphic_effects::GraphicEffectId::from_handle(0x402)] {
             let template = world.shared.areas.template_from_parts(
-                EeAreaEffectTemplateFields { mKind: kind, ..Default::default() },
-                EeAreaEffectTemplateLinks { mGraphicEffect: graphic, ..Default::default() },
+                EeAreaEffectTemplateFields { kind, ..Default::default() },
+                EeAreaEffectTemplateLinks { graphic_effect: graphic, ..Default::default() },
             );
             let handle = fixture::effect(&mut world, template, Default::default());
             assert_eq!(world.area_effects.affecting_template(handle), (kind, graphic));
@@ -51,11 +51,11 @@ mod morale_tests {
 
     fn template(kind: EEAreaEffectKind) -> EeAreaEffectTemplateFields {
         EeAreaEffectTemplateFields {
-            mKind: Some(kind),
-            mMaxLevel: 4,
-            mLevel: 3,
-            mRadius: 2.0,
-            mMode: 4,
+            kind: Some(kind),
+            max_level: 4,
+            level: 3,
+            radius: 2.0,
+            mode: 4,
             ..Default::default()
         }
     }
@@ -65,23 +65,23 @@ mod morale_tests {
         let mut world = ee_sim::World::new();
         let source = fixture::template(&world, template(EEAreaEffectKind::kAreaEffectMoraleFromBuildings));
         let fields_before = EeAreaEffectFields {
-            mKind: Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings),
-            mCount: 3,
+            kind: Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings),
+            count: 3,
             ..Default::default()
         };
         let morale = fixture::effect(&mut world, source.clone(), fields_before);
         let healing = fixture::effect(
             &mut world,
             source,
-            EeAreaEffectFields { mKind: Some(EEAreaEffectKind::kAreaEffectHealing), ..Default::default() },
+            EeAreaEffectFields { kind: Some(EEAreaEffectKind::kAreaEffectHealing), ..Default::default() },
         );
         world.area_effects.mark_dirty(morale);
         world.area_effects.mark_dirty(healing);
         assert_eq!(
-            world.area_effects.template_fields(morale).mKind,
+            world.area_effects.template_fields(morale).kind,
             Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings)
         );
-        assert_eq!(world.area_effects.fields(morale), EeAreaEffectFields { mDirty: true, ..fields_before });
-        assert!(!world.area_effects.fields(healing).mDirty);
+        assert_eq!(world.area_effects.fields(morale), EeAreaEffectFields { dirty: true, ..fields_before });
+        assert!(!world.area_effects.fields(healing).dirty);
     }
 }

@@ -204,7 +204,7 @@ pub fn ring_segments(strength: u32) -> EeGfxRingSegments {
     EeGfxRingSegments { ring: strength, highlight: 7_u32.saturating_sub(strength) }
 }
 
-/// `EERenderUnitRecord`'s footprint grid (`mHeights`, `mCells`: 12 x 12 corners and cells).
+/// `EERenderUnitRecord`'s footprint grid (`heights`, `mCells`: 12 x 12 corners and cells).
 pub(crate) const PLACEMENT_GRID: usize = 12;
 
 /// One edge of a placed building's footprint, in window coordinates: the outline is `gBarColor` (`back` 0), the

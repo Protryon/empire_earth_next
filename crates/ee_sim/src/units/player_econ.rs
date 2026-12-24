@@ -32,7 +32,7 @@ pub(super) fn population_settings(world: &crate::World) -> Option<(usize, i32)> 
 
 fn with_population_bonuses(player: &crate::world::Player, limit: i32) -> i32 {
     let fields = &player.fields;
-    let bonus = fields.mPopulationLimitBonus.wrapping_add(fields.mShareBonus);
+    let bonus = fields.population_limit_bonus.wrapping_add(fields.share_bonus);
     bonus.wrapping_add(limit)
 }
 
@@ -57,17 +57,17 @@ fn base_population_uses_the_published_limit_and_both_bonuses() {
     use crate::world::WorldView;
     let mut world = crate::World::new();
     let mut p = crate::world::Player::new();
-    p.fields.mShareBonus = 3;
-    p.fields.mPopulationLimitBonus = 4;
+    p.fields.share_bonus = 3;
+    p.fields.population_limit_bonus = 4;
     assert_eq!(base_population_limit(&world, &p), 7);
     world.population_rules =
         Some(PopulationRules { player_limit: 50, deathmatch: false, lobby_difficulty: 2, wonders_to_win: 1 });
     assert_eq!(base_population_limit(&world, &p), 57);
     let mut header = crate::world::view_tests::FakeWorld::default();
-    header.rts.mPlayerPopulationLimit = 123;
+    header.rts.player_population_limit = 123;
     crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     assert_eq!(base_population_limit(&world, &p), 130);
-    p.fields.mPopulationLimitBonus = i32::MAX;
+    p.fields.population_limit_bonus = i32::MAX;
     assert_eq!(base_population_limit(&world, &p), i32::MAX.wrapping_add(126));
 }
 
@@ -152,7 +152,7 @@ pub struct Balance {
 }
 
 pub(super) fn technology_id(world: &crate::World, node: Option<TechNodeId>) -> i32 {
-    node.and_then(|id| world.tech().node_data(id)).map_or(-1, |data| data.fields.mID)
+    node.and_then(|id| world.tech().node_data(id)).map_or(-1, |data| data.fields.id)
 }
 
 /// Payments and refunds record the technology *after* settlement. Its ID
@@ -166,8 +166,8 @@ impl PlayerQuery for Receipt {
             crate::units::player::with_player_in(world, crate::units::player::PlayerLookup::SlotOf(player), |pl| {
                 (
                     pl.raw_id() as i32,
-                    std::array::from_fn(|i| pl.saved.mResourceCaps[i + 2] as i32),
-                    pl.saved.mPopulationCount as i32,
+                    std::array::from_fn(|i| pl.saved.resource_caps[i + 2] as i32),
+                    pl.saved.population_count as i32,
                 )
             })
             .unwrap_or_default();

@@ -70,7 +70,7 @@ impl Citizens {
                     units.add_holder(target).unwrap();
                 }
             }
-            units.get_mut(key).unwrap().complex.mCitizenBuildQueue = targets;
+            units.get_mut(key).unwrap().complex.citizen_build_queue = targets;
         }
     }
 

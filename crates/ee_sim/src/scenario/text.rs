@@ -7,7 +7,7 @@
 //!   Chat Message Contains condition with a chat text, and "{<n>_Player Name:<name>}" for every player but nature.
 //! - Import reads the file 511 bytes at a time (the original's `fgets` into 0x200 bytes: an entry can start inside
 //!   a long line), a line splitting at '{' and '}' into exactly two tokens starting an entry; with validation it
-//!   lists every bad entry (`mImportErrors`) and stops, then it applies the entries up to the first bad one.
+//!   lists every bad entry (`import_errors`) and stops, then it applies the entries up to the first bad one.
 //!
 //! A document borrows its scenario records together. Validation pauses at each error
 //! so localization can run outside the borrow. Version 0 files name effects "<id>_<name>".
@@ -54,7 +54,7 @@ impl TextError {
     }
 }
 
-/// The media strings' sections (`EESMMediaStrings`' `mHints`, `mAftermath`, `mHistory`, `mInstructions`) by the
+/// The media strings' sections (`EESMMediaStrings`' `hints`, `aftermath`, `history`, `instructions`) by the
 /// number of their tag.
 pub const MEDIA_TAGS: [&[u8]; 4] = [b"0_Hints", b"1_After Math", b"2_History", b"3_Instructions"];
 
@@ -509,7 +509,7 @@ mod tests {
             Some(&self.lists.els[e].effect)
         }
         fn condition_type(&self, e: usize) -> Option<u32> {
-            Some(self.lists.els[e].condition.mType)
+            Some(self.lists.els[e].condition.kind)
         }
         fn text(&mut self, slot: TextSlot, e: usize) -> Vec<u8> {
             self.texts[e][slot as usize].clone()
@@ -578,11 +578,11 @@ mod tests {
     #[allow(clippy::too_many_arguments)]
     fn effect(l: &mut Mock, t: &mut Host, id: u32, name: &str, kind: u32, action: u32, slot: usize, text: &str) {
         let mut e = El { name: name.as_bytes().to_vec(), id, ..Default::default() };
-        e.effect.mType = kind;
+        e.effect.kind = kind;
         if kind == EffectKind::Media.code() {
-            e.effect.mMediaAction = action;
+            e.effect.media_action = action;
         } else {
-            e.effect.mObjectAction = action;
+            e.effect.object_action = action;
         }
         l.els.push(e);
         l.effects.push(l.els.len() - 1);
@@ -593,7 +593,7 @@ mod tests {
 
     fn condition(l: &mut Mock, t: &mut Host, id: u32, name: &str, kind: u32, chat: &str) {
         let mut e = El { name: name.as_bytes().to_vec(), id, ..Default::default() };
-        e.condition.mType = kind;
+        e.condition.kind = kind;
         l.els.push(e);
         l.conditions.push(l.els.len() - 1);
         let mut texts: [Vec<u8>; 4] = Default::default();

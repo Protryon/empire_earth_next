@@ -14,7 +14,7 @@ log = victims.LOG
 checks = guided.panel.audit.extension_rows
 
 
-def verify(ordinary, observer, seat):
+def verify(ordinary, observer, seat, *, labels=("path", "foes", "sites", "option")):
     a, a_build, report, *_ = guided.inputs(ordinary)
     b, b_build, repeated, *_ = guided.inputs(observer)
     if (not b["candidate"].pop("militia.lua") or a != b or a_build != b_build
@@ -23,7 +23,7 @@ def verify(ordinary, observer, seat):
         raise ValueError("probe changed game or settings")
     ticks = checks.checked_ticks(ordinary, report, a["seconds"])
     tags = tuple(f" p{seat} {context} next.print classic_lua militia.{name} "
-                 for name in ("path", "foes", "sites", "option") for context in ("-", "next"))
+                 for name in labels for context in ("-", "next"))
     events = (line for line in checks.events(observer) if not any(tag in line for tag in tags))
     count = 0
     for x, y in zip_longest(checks.events(ordinary), events):

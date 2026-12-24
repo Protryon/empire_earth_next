@@ -103,7 +103,7 @@ impl Mock {
     }
 
     fn class(&mut self, obj: u64, category: EEUnitCategory, unit_type: u32) -> UnitClassHandle {
-        let c = EeUnitsUnitClassFields { mCategory: category, mUnitType: unit_type as _, ..Default::default() };
+        let c = EeUnitsUnitClassFields { category, unit_type: unit_type as _, ..Default::default() };
         let class = UnitClassHandle::from_u64(obj).unwrap();
         self.classes.insert(class, Box::new(c));
         class
@@ -114,7 +114,7 @@ impl Mock {
             obj,
             MockUnit {
                 _rts: Box::default(),
-                unit: Box::new(EeUnitsUnitFields { mHitPoints: 10, ..Default::default() }),
+                unit: Box::new(EeUnitsUnitFields { hit_points: 10, ..Default::default() }),
                 cx: Box::default(),
                 class: Box::new(c),
                 class_obj: class,
@@ -173,7 +173,7 @@ impl TriggerRecords for Mock {
         let point = |step| self.points.get(&(step, UnitHandle::opt_u64(unit))).copied().unwrap_or_default();
         let mut state = TriggerState {
             state_goal: GoalId::tagged(int(Trace::Goal, 1) as u64),
-            power: self.units.get(&UnitHandle::opt_u64(unit)).map_or(0, |u| u.cx.mPower),
+            power: self.units.get(&UnitHandle::opt_u64(unit)).map_or(0, |u| u.cx.power),
             last_attacker: UnitHandle::from_u64(int(Trace::LastAttacker, 0) as u64),
             cargo: int(Trace::Cargo, 0) as usize,
             ..Default::default()
@@ -183,7 +183,7 @@ impl TriggerRecords for Mock {
                 unreachable!("mock supplies goal answers directly")
             }
             Focus::DeathAnimation => {
-                state.animation_finished = self.units[&UnitHandle::opt_u64(unit)].cx.mIsAnimationPaused || {
+                state.animation_finished = self.units[&UnitHandle::opt_u64(unit)].cx.is_animation_paused || {
                     self.log.push((Trace::FrameCount, 0));
                     int(Trace::FrameCount, 0) as u32 == 1
                 };
@@ -195,10 +195,7 @@ impl TriggerRecords for Mock {
             Focus::Herd => {
                 self.log.push((Trace::Herd, 0));
                 state.herd = self.herd.map(|animal| {
-                    HerdTrigger::new(
-                        animal,
-                        self.classes[&self.units[&UnitHandle::opt_u64(unit)].class_obj].mAttack > 0,
-                    )
+                    HerdTrigger::new(animal, self.classes[&self.units[&UnitHandle::opt_u64(unit)].class_obj].attack > 0)
                 });
             }
             Focus::Unit => self.log.push((Trace::Goal, 1)),
@@ -266,7 +263,7 @@ impl TriggerRecords for Mock {
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
     fn path_ready(&mut self, unit: Option<UnitHandle>, require_done: bool) -> bool {
-        if require_done && !self.units[&UnitHandle::opt_u64(unit)].cx.mIsPathDone {
+        if require_done && !self.units[&UnitHandle::opt_u64(unit)].cx.is_path_done {
             return false;
         }
         let key = (Trace::Waypoints, UnitHandle::opt_u64(unit), 0, 0);
@@ -288,11 +285,11 @@ impl TriggerRecords for Mock {
         let u = &self.units[&UnitHandle::opt_u64(unit)];
         Combatant {
             class: Some(u.class_obj),
-            family: u.class.mFamily as u32,
-            ammo: u.class.mAmmoType as i32,
+            family: u.class.family as u32,
+            ammo: u.class.ammo_type as i32,
             building: u.land_building,
             armed: u.stats_attack != 0.,
-            alive: u.unit.mHitPoints as i32 > 0,
+            alive: u.unit.hit_points as i32 > 0,
         }
     }
     fn goal_target(&mut self, unit: Option<UnitHandle>, goal: GoalId) -> Option<UnitHandle> {
@@ -380,10 +377,10 @@ impl CondHost for Mock {
         _sim_world: &mut crate::World,
     ) -> bool {
         if let Some(power) = self.power_on_callback.take() {
-            self.units.get_mut(&UnitHandle::opt_u64(unit)).unwrap().cx.mPower = power;
+            self.units.get_mut(&UnitHandle::opt_u64(unit)).unwrap().cx.power = power;
         }
         if let Some(timer) = self.reload_on_callback.take() {
-            self.units.get_mut(&UnitHandle::opt_u64(unit)).unwrap().cx.mReloadTimer = timer;
+            self.units.get_mut(&UnitHandle::opt_u64(unit)).unwrap().cx.reload_timer = timer;
         }
         self.answer(Trace::GoalCondition, UnitHandle::opt_u64(unit), GoalId::tag(active.goal.obj), event as i64) != 0
     }
@@ -556,7 +553,7 @@ fn answer(m: &mut Mock, event: EEUnitTriggerID, sim_world: &mut crate::World) ->
 fn idle_triggers_share_the_goal_read_and_recheck_only_after_callbacks() {
     let sim_world = &mut crate::World::new();
     let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
-    m.units.get_mut(&UNIT).unwrap().cx.mReloadTimer = 4;
+    m.units.get_mut(&UNIT).unwrap().cx.reload_timer = 4;
     assert_eq!(base(&mut m, Some(CLASS), UnitHandle::from_u64(UNIT), EEUnitTriggerID::kTriggerReloaded, sim_world), 0);
     assert_eq!(m.reads, 1);
 
@@ -613,17 +610,17 @@ fn herd_triggers_require_membership_and_a_capable_parent() {
     let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasGroupFlee, sim_world), 0);
     m.herd = Some(ee_data::tables::EeDataAnimalFields {
-        mHasGroupFlee: true,
-        mHasParentalVengeance: true,
+        has_group_flee: true,
+        has_parental_vengeance: true,
         ..Default::default()
     });
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasGroupFlee, sim_world), 1);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasGroupAttack, sim_world), 0);
-    m.classes.get_mut(&CLASS).unwrap().mAttack = 0;
-    m.herd.as_mut().unwrap().mHasGroupAttack = true;
+    m.classes.get_mut(&CLASS).unwrap().attack = 0;
+    m.herd.as_mut().unwrap().has_group_attack = true;
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasGroupAttack, sim_world), 1);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasParentalVengance, sim_world), 0);
-    m.classes.get_mut(&CLASS).unwrap().mAttack = 1;
+    m.classes.get_mut(&CLASS).unwrap().attack = 1;
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasParentalVengance, sim_world), 1);
 }
 
@@ -655,11 +652,11 @@ fn the_records_answer_in_place() {
     let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     {
         let u = m.units.get_mut(&UNIT).unwrap();
-        u.cx.mReloadTimer = 0;
-        u.cx.mLastHitPoints = 12;
-        u.cx.mGrowth = 0.5;
-        u.cx.mInitialContactHeading = NO_HEADING;
-        u.class.mUsesAmmunition = true;
+        u.cx.reload_timer = 0;
+        u.cx.last_hit_points = 12;
+        u.cx.growth = 0.5;
+        u.cx.initial_contact_heading = NO_HEADING;
+        u.class.uses_ammunition = true;
     }
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerReloaded, sim_world), 1);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerTakingLightDamage, sim_world), 1);
@@ -667,10 +664,10 @@ fn the_records_answer_in_place() {
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerIsAdult, sim_world), 0);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasValidInitialContactLocation, sim_world), 0);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerAmmoExhausted, sim_world), 1);
-    m.units.get_mut(&UNIT).unwrap().cx.mAmmunition = 3;
+    m.units.get_mut(&UNIT).unwrap().cx.ammunition = 3;
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerAmmoExhausted, sim_world), 0);
     // the heal delay is the class's the body ran on
-    m.classes.get_mut(&CLASS).unwrap().mHealDelay = 2.0;
+    m.classes.get_mut(&CLASS).unwrap().heal_delay = 2.0;
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHealSearchTimeElapsed, sim_world), 1);
     // an unknown trigger is false
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerInvalid, sim_world), 0);
@@ -682,29 +679,29 @@ fn attacker_uses_the_live_family_ammunition_and_flare_flag() {
     let source = crate::ids::ClassId::new(1);
     let target = crate::ids::ClassId::new(2);
     let mut shooter = crate::world::UnitClass::new();
-    shooter.fields.mAmmoType = 4;
+    shooter.fields.ammo_type = 4;
     world.unit_classes_mut().insert(source, shooter);
     let mut victim = crate::world::UnitClass::new();
-    victim.fields.mFamily = 1;
+    victim.fields.family = 1;
     world.unit_classes_mut().insert(target, victim);
     let mut rows = [[0; crate::combat::DAMAGE_COLUMNS]; 2];
     rows[1][4] = 100;
     world.unit_classes_mut().damage = crate::combat::damage_table::DamageTables::build(&rows, 1., 1., 1.);
     let mut add = |id| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.unit.mUnitClass = Some(id);
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.unit_class = Some(id);
         world.units_mut().insert(unit, true)
     };
     let (_, u) = add(source);
     let (key, enemy) = add(target);
     assert!(can_damage_attacker(&mut Records::new(&world), Some(u), Some(enemy)));
-    world.unit_classes_mut().get_mut(target).unwrap().fields.mIsFlare = true;
+    world.unit_classes_mut().get_mut(target).unwrap().fields.is_flare = true;
     assert!(!can_damage_attacker(&mut Records::new(&world), Some(u), Some(enemy)));
-    world.unit_classes_mut().get_mut(target).unwrap().fields.mIsFlare = false;
-    world.unit_classes_mut().get_mut(source).unwrap().fields.mAmmoType = 3;
+    world.unit_classes_mut().get_mut(target).unwrap().fields.is_flare = false;
+    world.unit_classes_mut().get_mut(source).unwrap().fields.ammo_type = 3;
     assert!(!can_damage_attacker(&mut Records::new(&world), Some(u), Some(enemy)));
-    world.unit_classes_mut().get_mut(source).unwrap().fields.mAmmoType = 4;
+    world.unit_classes_mut().get_mut(source).unwrap().fields.ammo_type = 4;
     world.units_mut().remove(key);
     assert!(!can_damage_attacker(&mut Records::new(&world), Some(u), Some(enemy)));
 }
@@ -715,11 +712,11 @@ fn retaliation_needs_a_hurtable_reachable_attacker_in_range() {
     let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     let enemy_class = m.class(0x2000, category(ClassKinds::LAND, ClassKinds::NONE), 2);
     let attacker = m.unit(0x200, enemy_class);
-    m.units.get_mut(&attacker).unwrap().class.mFamily = 1;
-    m.units.get_mut(&UNIT).unwrap().class.mAmmoType = 4;
+    m.units.get_mut(&attacker).unwrap().class.family = 1;
+    m.units.get_mut(&UNIT).unwrap().class.ammo_type = 4;
     m.set(Trace::LastAttacker, UNIT, 0, 0, attacker as i64);
     m.set(Trace::ConditionTarget, UNIT, 0, 0, attacker as i64);
-    m.behavior.mCanTargetEnemies = true;
+    m.behavior.can_target_enemies = true;
     m.set(Trace::CanBeAttacked, 0, enemy_class.raw_u64(), 0, 1);
     m.setf(Trace::DamageFactor, 1, 4, 0, 0.5);
     m.setf(Trace::ResponseRange, UNIT, 0, 0, 100.0);
@@ -756,7 +753,7 @@ fn idle_attacker_checks_use_the_initial_snapshot_until_a_callback() {
     }
     m.set(Trace::LastAttacker, UNIT, 0, 0, 0x777);
     m.set(Trace::InReach, UNIT, 0x777, 0, 1);
-    m.units.get_mut(&UNIT).unwrap().cx.mIsBuilt = true;
+    m.units.get_mut(&UNIT).unwrap().cx.is_built = true;
     m.reads = 0;
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerAttackerInWeaponRange, sim_world), 1);
     assert_eq!(m.reads, 2, "built status is sampled after reach");
@@ -801,8 +798,8 @@ fn a_guard_closes_on_the_unit_that_hit_it() {
     let sim_world = &mut crate::World::new();
     let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     let attacker = m.unit(0x200, CLASS);
-    m.behavior.mCanTargetEnemies = true;
-    m.behavior.mReturnsToInitialContactLocation = true;
+    m.behavior.can_target_enemies = true;
+    m.behavior.returns_to_initial_contact_location = true;
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerCanIMoveFreely, sim_world), 0);
     assert_eq!(m.reads, 1, "the idle guard reads orders and behavior together");
     m.reads = 0;
@@ -812,7 +809,7 @@ fn a_guard_closes_on_the_unit_that_hit_it() {
     m.set(Trace::LastAttacker, UNIT, 0, 0, attacker as i64);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerCanIMoveFreely, sim_world), 1);
     assert_eq!(m.reads, 2, "one active goal read and one live guard check after its callback");
-    m.units.get_mut(&attacker).unwrap().unit.mHitPoints = 0;
+    m.units.get_mut(&attacker).unwrap().unit.hit_points = 0;
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerCanIMoveFreely, sim_world), 0, "a dead attacker");
 }
 
@@ -877,7 +874,7 @@ fn dying_is_done_by_kind() {
         plain | ClassKinds::NAVAL_BUILDING | ClassKinds::SPACE_BUILDING | ClassKinds::BUILDING_PRIEST,
     ));
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerDyingAnimationFinished, sim_world), 0);
-    m.units.get_mut(&UNIT).unwrap().class.mUnitType = UNIT_TYPE_SPACE_DOCK as _;
+    m.units.get_mut(&UNIT).unwrap().class.unit_type = UNIT_TYPE_SPACE_DOCK as _;
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerDyingAnimationFinished, sim_world), 1);
     // a ship once sunk; a spaceship at once; a helicopter below its tile
     let mut m = with(category(ClassKinds::NAVAL, ClassKinds::NAVAL_TRANSPORT));
@@ -928,12 +925,12 @@ fn the_priests_conversion_triggers() {
     let sim_world = &mut crate::World::new();
     let mut m = with(category(ClassKinds::LAND_PRIEST, ClassKinds::NONE));
     let attacker = 0x200;
-    m.units.get_mut(&UNIT).unwrap().cx.mPower = 50;
+    m.units.get_mut(&UNIT).unwrap().cx.power = 50;
     m.set(Trace::ConversionCost, UNIT, 0, 0, 60);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasEnoughManaForConversion, sim_world), 0, "no attacker");
     m.set(Trace::LastAttacker, UNIT, 0, 0, attacker);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasEnoughManaForConversion, sim_world), 0);
-    m.units.get_mut(&UNIT).unwrap().cx.mPower = 60;
+    m.units.get_mut(&UNIT).unwrap().cx.power = 60;
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerHasEnoughManaForConversion, sim_world), 1);
     m.set(Trace::CanConvert, UNIT, attacker as u64, 0, 1);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerAttackerIsLegalConversionTarget, sim_world), 1);
@@ -982,8 +979,8 @@ fn temple_conversion_sees_mana_changed_by_the_building_goal() {
 fn the_gate_and_the_mine() {
     let sim_world = &mut crate::World::new();
     let mut m = with(category(ClassKinds::GATE, ClassKinds::NONE));
-    m.units.get_mut(&UNIT).unwrap().cx.mOpenFraction = 1.0;
-    m.units.get_mut(&UNIT).unwrap().cx.mIsLocked = true;
+    m.units.get_mut(&UNIT).unwrap().cx.open_fraction = 1.0;
+    m.units.get_mut(&UNIT).unwrap().cx.is_locked = true;
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerIsOpen, sim_world), 1);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerIsClosed, sim_world), 0);
     assert_eq!(answer(&mut m, EEUnitTriggerID::kTriggerLocked, sim_world), 1);
@@ -1046,8 +1043,8 @@ fn post_evaluation_reads_follow_current_orders_but_time_the_original_generation(
     let waypoint = crate::units::location::EeUnitsLocationGoal { auto_waypoint: true, ..Default::default() };
     world.goals_mut().set_kind_state(current, crate::world::GoalKind::Location(waypoint));
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.complex.mGoalState = Some(current);
-    unit.complex.mActiveGoal = Some(active);
+    unit.complex.goal_state = Some(current);
+    unit.complex.active_goal = Some(active);
     unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
         goals: vec![Some(current), Some(active)],
         ..Default::default()
@@ -1094,10 +1091,10 @@ fn behavior_answers_are_independent() {
     let sim_world = &mut crate::World::new();
     let mut m = with(category(ClassKinds::LAND, ClassKinds::NONE));
     for mask in 0..16 {
-        m.behavior.mCanTargetEnemies = mask & 1 != 0;
-        m.behavior.mCanFlee = mask & 2 != 0;
-        m.behavior.mCanPursuePastInitialContactLOS = mask & 4 != 0;
-        m.behavior.mReturnsToInitialContactLocation = mask & 8 != 0;
+        m.behavior.can_target_enemies = mask & 1 != 0;
+        m.behavior.can_flee = mask & 2 != 0;
+        m.behavior.can_pursue_past_initial_contact_los = mask & 4 != 0;
+        m.behavior.returns_to_initial_contact_location = mask & 8 != 0;
         for (bit, event) in [
             (1, EEUnitTriggerID::kTriggerCanITargetEnemies),
             (2, EEUnitTriggerID::kTriggerCanFlee),
@@ -1114,27 +1111,27 @@ fn the_attack_goal_flags() {
     let pid = crate::ids::PlayerId::new(1).unwrap();
     let other = crate::ids::PlayerId::new(2).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.mPlayerID = 1;
-    player.saved.mEnemies[2] = 1;
+    player.rts.player_id = 1;
+    player.saved.enemies[2] = 1;
     world.set_player(pid, player);
     let mut enemy = Box::new(crate::world::Player::new());
-    enemy.rts.mPlayerID = 2;
+    enemy.rts.player_id = 2;
     world.set_player(other, enemy);
     let mut t = Box::new(crate::world::Unit::new(true));
-    t.rts.mPlayer = Some(other);
-    t.rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
-    t.complex.mIsDisabled = true;
+    t.rts.player = Some(other);
+    t.rts.tile_node = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
+    t.complex.is_disabled = true;
     let (tid, target) = world.units_mut().insert(t, true);
-    world.units_mut().get_mut(tid).unwrap().unit.mComplexUnit = Some(tid);
+    world.units_mut().get_mut(tid).unwrap().unit.complex_unit = Some(tid);
     let mut s = Box::new(crate::world::Unit::new(true));
-    s.rts.mPlayer = Some(pid);
-    s.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    s.rts.player = Some(pid);
+    s.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (uid, unit) = world.units_mut().insert(s, true);
     let info =
         |world: &crate::World| TriggerState::read(world, world.units().get_by_handle(unit), Focus::Attack).attack;
     assert_eq!(info(&world), None);
     let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT as u8, true, 0);
-    world.units_mut().get_mut(uid).unwrap().complex.mGoalState = Some(goal);
+    world.units_mut().get_mut(uid).unwrap().complex.goal_state = Some(goal);
     assert_eq!(info(&world), Some(AttackGoal::default()));
     world.goals_mut().get_mut(goal).unwrap().state =
         crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
@@ -1143,8 +1140,8 @@ fn the_attack_goal_flags() {
             ..Default::default()
         });
     assert_eq!(info(&world), Some(AttackGoal { valid: false, conversion: true, friendly: false }));
-    world.units_mut().get_mut(tid).unwrap().complex.mDisabledReason = 0x1a;
-    world.player_mut(pid).unwrap().saved.mEnemies[2] = 0;
+    world.units_mut().get_mut(tid).unwrap().complex.disabled_reason = 0x1a;
+    world.player_mut(pid).unwrap().saved.enemies[2] = 0;
     assert_eq!(info(&world), Some(AttackGoal { valid: true, conversion: true, friendly: true }));
     world.goals_mut().remove(goal);
     assert_eq!(info(&world), None)
@@ -1154,17 +1151,17 @@ fn the_attack_goal_flags() {
 fn evaluation_captures_the_active_goal_and_initial_attacker_before_callbacks() {
     let mut world = crate::World::new();
     let mut source = Box::new(crate::world::Unit::new(true));
-    source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    source.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (key, handle) = world.units_mut().insert(source, true);
     let (foe, attacker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    world.units_mut().get_mut(key).unwrap().complex.mLastAttacker = Some(foe);
-    world.units_mut().get_mut(key).unwrap().complex.mPower = -17;
+    world.units_mut().get_mut(key).unwrap().complex.last_attacker = Some(foe);
+    world.units_mut().get_mut(key).unwrap().complex.power = -17;
     assert!(ActiveGoal::read(&world, world.units().get_by_handle(handle), EEUnitTriggerID::kTriggerInvalid).is_none());
     let idle = TriggerState::read(&world, world.units().get_by_handle(handle), Focus::Unit);
     assert_eq!(idle.last_attacker, Some(attacker));
     assert_eq!(idle.power, -17);
     let active = world.goals_mut().alloc(GOAL_ATTACK_UNIT as u8, true, 0);
-    world.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(active);
+    world.units_mut().get_mut(key).unwrap().complex.active_goal = Some(active);
     let ready =
         ActiveGoal::read(&world, world.units().get_by_handle(handle), EEUnitTriggerID::kTriggerInvalid).unwrap();
     assert_eq!(ready.goal.kind, GOAL_ATTACK_UNIT);
@@ -1179,33 +1176,33 @@ fn evaluation_captures_the_active_goal_and_initial_attacker_before_callbacks() {
 fn trigger_uses_the_borrowed_record_for_contact_terrain_and_distance() {
     let mut world = crate::World::new();
     let mut source = Box::new(crate::world::Unit::new(true));
-    source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    source.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let owner = crate::ids::PlayerId::new(1).unwrap();
     let mut cp = Box::new(crate::world::Player::new_computer());
-    cp.objects.mComputerPlayer = crate::ids::PlayerHandle::from_raw(1);
-    cp.computer_mut().unwrap().fields.mMaxAttackResponseRange = 26.;
+    cp.objects.computer_player = crate::ids::PlayerHandle::from_raw(1);
+    cp.computer_mut().unwrap().fields.max_attack_response_range = 26.;
     world.set_player(owner, cp);
-    source.rts.mPlayer = Some(owner);
+    source.rts.player = Some(owner);
     source.physical_model.location.m[0][3] = 3.;
     source.physical_model.location.m[1][3] = -4.;
     source.physical_model.location.m[2][3] = 0.25;
-    source.complex.mSight = 2.75;
-    source.complex.mInitialContactLocation.x = 7.;
+    source.complex.sight = 2.75;
+    source.complex.initial_contact_location.x = 7.;
     let mut target = Box::new(crate::world::Unit::new(true));
-    target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    target.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (id, handle) = world.units_mut().insert(target, false);
     let state = TriggerState::read(&world, Some(&source), Focus::Contact);
     assert_eq!(state.initial_contact[0], 7.);
     assert_eq!(state.line_of_sight, 2.75);
     assert_eq!(TriggerState::read(&world, Some(&source), Focus::Terrain).position, [3., -4., 0.25]);
-    source.complex.mLastAttacker = Some(id);
+    source.complex.last_attacker = Some(id);
     let response = TriggerState::read(&world, Some(&source), Focus::Response(None));
     assert_eq!((response.distance_squared, response.response_range), (25., 26.));
     assert!(TriggerState::read(&world, Some(&source), Focus::Owner).owner.computer);
     assert_eq!(MapCheck::tile([2.6, 5.2, 0.]), [2, 5]);
     assert!(TriggerState::read(&world, Some(&source), Focus::Map(MapCheck::OffMap)).map_match);
     assert!(!TriggerState::read(&world, Some(&source), Focus::BuildQueue).build_queued);
-    source.complex.mCitizenBuildQueue.push(Some(id));
+    source.complex.citizen_build_queue.push(Some(id));
     assert!(TriggerState::read(&world, Some(&source), Focus::BuildQueue).build_queued);
     assert_eq!(TriggerState::read(&world, Some(&source), Focus::Response(Some(Some(handle)))).distance_squared, 25.);
     world.units_mut().remove(id);
@@ -1217,7 +1214,7 @@ fn installed_scripts_observe_map_bounds_ground_and_space_before_a_live_header_ta
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, Unit, WorldView};
     let mut world = crate::World::new();
     let mut map = Box::new(Map::new(1.));
-    map.rts.mSize = 12;
+    map.rts.size = 12;
     map.terrain.create_flat_mesh(6, 6);
     map.reserve_tiles(1);
     map.reset_grid(144);
@@ -1226,7 +1223,7 @@ fn installed_scripts_observe_map_bounds_ground_and_space_before_a_live_header_ta
     map.tile_mut(6, 6).unwrap().set_terrain_type(12);
     world.install_map(map);
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.physical_model.location.m[0][3] = 6.5;
     unit.physical_model.location.m[1][3] = 6.5;
     unit.physical_model.location.m[2][3] = -1.;
@@ -1255,6 +1252,6 @@ fn paused_death_animation_needs_no_graphic() {
     let world = crate::World::new();
     let mut unit = crate::world::Unit::new(true);
     assert!(!TriggerState::read(&world, Some(&unit), Focus::DeathAnimation).animation_finished);
-    unit.complex.mIsAnimationPaused = true;
+    unit.complex.is_animation_paused = true;
     assert!(TriggerState::read(&world, Some(&unit), Focus::DeathAnimation).animation_finished);
 }

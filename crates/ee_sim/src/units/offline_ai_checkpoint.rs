@@ -59,7 +59,7 @@ impl Defense {
             town: place.map_or([CP_NO_TILE; 2], |p| p.town_tile()),
             placement: place.map_or_else(Default::default, |p| p.rust.clone()),
             centers: Centers::capture(cp),
-            zones: cp.fields.mLists.as_ref().map_or_else(Vec::new, |l| l.zones.clone()),
+            zones: cp.fields.lists.as_ref().map_or_else(Vec::new, |l| l.zones.clone()),
         }
     }
 
@@ -148,7 +148,7 @@ impl Defense {
         } else if !self.empty() {
             return Err("missing AI placement");
         }
-        if let Some(lists) = cp.fields.mLists.as_mut() {
+        if let Some(lists) = cp.fields.lists.as_mut() {
             lists.zones = self.zones;
             self.centers.install(lists);
         } else if !self.zones.is_empty() {
@@ -182,7 +182,7 @@ fn fresh_controllers(world: &World) -> Result<Vec<(PlayerId, CpHandle)>, &'stati
     let mut players = Vec::new();
     for (id, seat) in world.players() {
         if let Some(cp) = seat.computer() {
-            if cp.objects.has_strategy() || cp.objects.mUnitsState.is_some() {
+            if cp.objects.has_strategy() || cp.objects.units_state.is_some() {
                 return Err("AI checkpoint requires fresh controllers");
             }
             if id.raw() == 0 || seat.raw_id() != u32::from(id.raw()) {
@@ -280,7 +280,7 @@ impl<'a> AiCheckpoint<'a> {
             managers.push(manager::encode(&cp.fields)?);
             // Do not replace a missing layer with an empty UnitsState. Its
             // presence alone would admit a micro update on activation.
-            let units = if !cp.fields.mActive && !cp.fields.mIsStarted && cp.objects.mUnitsState.is_none() {
+            let units = if !cp.fields.active && !cp.fields.is_started && cp.objects.units_state.is_none() {
                 Vec::new()
             } else {
                 units_bind::checkpoint::save(world, id).ok_or("AI unit state save failed")?
@@ -401,7 +401,7 @@ impl<'a> AiCheckpoint<'a> {
         for p in &self.players {
             let Some(snapshot) = &p.manager else { continue };
             let cp = world.computer_player_mut(p.id).ok_or("missing AI manager owner")?;
-            if cp.fields.mLists.is_none() {
+            if cp.fields.lists.is_none() {
                 return Err("missing AI manager lists");
             }
             manager::apply(&mut cp.fields, snapshot);
@@ -440,10 +440,10 @@ impl<'a> AiCheckpoint<'a> {
         let holds = Centers::plan(world, self.players.iter().filter_map(|p| p.defense.as_ref().map(|d| &d.centers)))?;
         for p in &self.players {
             let cp = world.computer_player(p.id).ok_or("missing AI controller")?;
-            if p.units.is_empty() && (cp.fields.mActive || cp.fields.mIsStarted) {
+            if p.units.is_empty() && (cp.fields.active || cp.fields.is_started) {
                 return Err("missing AI unit state");
             }
-            let lists = cp.fields.mLists.as_ref();
+            let lists = cp.fields.lists.as_ref();
             if lists.is_some_and(|l| !l.centers.is_empty())
                 || (lists.is_none() && p.defense.as_ref().is_some_and(|d| !d.centers.empty()))
             {

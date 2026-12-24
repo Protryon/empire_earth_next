@@ -59,9 +59,9 @@ impl NativeTerrain {
         }
         let mut map = Box::new(Map::new(0.40824828));
         map.configure_dimensions(width, height, players);
-        map.rts.mB195620 = true;
-        map.rts.mF1955F8 = 84.;
-        map.rts.mF1955FC = 42.;
+        map.rts.b195620 = true;
+        map.rts.f1955f8 = 84.;
+        map.rts.f1955fc = 42.;
         map.reserve_tiles(count);
         map.reset_grid(count);
         let mut images = Vec::new();
@@ -95,9 +95,9 @@ impl NativeTerrain {
             return Err("nonfinite native mesh height");
         }
         input.0 = &input.0[mesh.position..];
-        map.fields.mU195650 = input.number()?;
-        map.fields.mMapCharacteristics = input.number()?;
-        map.fields.mU19565C = input.number()?;
+        map.fields.u195650 = input.number()?;
+        map.fields.map_characteristics = input.number()?;
+        map.fields.u19565c = input.number()?;
         if !input.0.is_empty() {
             return Err("trailing native map bytes");
         }
@@ -113,7 +113,7 @@ impl NativeTerrain {
 
 fn restore_suffix(map: &mut Map, suffix: &[u8]) -> Result<(), &'static str> {
     let mut input = NativeFields(suffix);
-    if input.number()? as i32 != map.rts.mSize {
+    if input.number()? as i32 != map.rts.size {
         return Err("native tile type dimensions disagree");
     }
     let mut start = 0;
@@ -171,7 +171,7 @@ fn restore_types(map: &mut Map, world: &[u8]) -> Result<(), &'static str> {
         end -= count;
         tail = rest;
     }
-    if !tail.ends_with(&map.rts.mSize.to_le_bytes()) {
+    if !tail.ends_with(&map.rts.size.to_le_bytes()) {
         return Err("native tile type dimensions disagree");
     }
     Ok(())

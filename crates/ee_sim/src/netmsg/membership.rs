@@ -88,13 +88,13 @@ impl AcceptedSelection {
 
     fn prepare(&self, world: &World) -> Option<Selection> {
         let p = accepted::sender(world, self.slot)?;
-        let active = p.objects.mActiveGroup;
+        let active = p.objects.active_group;
         let mut selection = Selection { player: Some(p.handle()), active, ..Default::default() };
         match self.edit {
             Edit::ToggleOne(id) | Edit::AddOne(id) => selection.unit = Some(accepted::linked_unit(world, id)?),
             Edit::CreateSaved(_) if View(world).group_count(Some(active?)) == 0 => return None,
             Edit::CreateSaved(index) | Edit::ClearSaved(index) | Edit::AddSaved(index) | Edit::Recall { index, .. } => {
-                let saved = p.objects.mGroups.get(index as usize).copied().flatten()?;
+                let saved = p.objects.groups.get(index as usize).copied().flatten()?;
                 selection.saved = Some(saved);
                 if matches!(self.edit, Edit::Recall { .. }) {
                     world.groups().get(saved)?;
@@ -107,11 +107,11 @@ impl AcceptedSelection {
             Edit::Patrol(id) => {
                 use crate::units::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
                 let unit = world.units().get_by_handle(accepted::linked_unit(world, id)?)?;
-                if object_kinds_of(unit.rts.mObjectKind.mValue) & EE_OBJECT_KIND_COMPLEX_UNIT == 0 {
+                if object_kinds_of(unit.rts.object_kind.value) & EE_OBJECT_KIND_COMPLEX_UNIT == 0 {
                     return None;
                 }
                 // A patrol group may change when a point is selected.
-                selection.points = world.patrol_groups().get(unit.complex.mPatrolGroup?)?.points().to_vec();
+                selection.points = world.patrol_groups().get(unit.complex.patrol_group?)?.points().to_vec();
             }
             _ => {}
         }
@@ -253,7 +253,7 @@ impl Selection {
         use crate::units::group_obj::MemberSource;
         let member = match edit {
             Edit::ToggleOne(id) => {
-                let group = world.player_by_handle(self.player)?.objects.mActiveGroup;
+                let group = world.player_by_handle(self.player)?.objects.active_group;
                 let remove = View(world).group_contains(group, View(world).complex(self.unit));
                 self.index += 1;
                 return Some(Action::Toggle { id: *id, remove });
@@ -312,7 +312,7 @@ mod tests {
         let mut w = World::new();
         let slot = PlayerId::new(1).unwrap();
         let mut p = Box::new(Player::new());
-        p.rts.mSlot = 4;
+        p.rts.slot = 4;
         let player = w.name_player(&mut p);
         w.set_player(slot, p);
         let id = SavedUnitId::from_parts(slot, 9).raw();
@@ -325,7 +325,7 @@ mod tests {
         let bytes = crate::app::capture::tests::recorded_on("toggle", recording, |_| {
             assert!(input.prepare(&w).is_none());
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mUnitID = id;
+            unit.rts.unit_id = id;
             let (_, unit) = w.units_mut().insert(unit, false);
             let bucket = &mut w.player_mut(slot).unwrap().buckets[id as usize & 0x7f];
             bucket.first = Some(unit);
@@ -349,11 +349,11 @@ mod tests {
         let ids = [9, 10].map(|number| SavedUnitId::from_parts(owner, number).raw());
         let [_, whole] = [(ids[0], false), (ids[1], true)].map(|(number, complex)| {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mUnitID = number;
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.unit.mHitPoints = 10;
+            unit.rts.unit_id = number;
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.hit_points = 10;
             let (id, handle) = world.units_mut().insert(unit, false);
-            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = complex.then_some(id);
+            world.units_mut().get_mut(id).unwrap().unit.complex_unit = complex.then_some(id);
             let bucket = &mut world.player_mut(owner).unwrap().buckets[number as usize & 0x7f];
             bucket.first = Some(handle);
             bucket.count = 1;
@@ -374,8 +374,8 @@ mod tests {
         let mut world = World::new();
         let mut add = || {
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.unit.mHitPoints = 10;
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.hit_points = 10;
             let id = world.units_mut().insert(unit, false).0;
             world.units().key_of(id).unwrap()
         };
@@ -403,13 +403,13 @@ mod tests {
         let player = PlayerId::new(1).unwrap();
         world.set_player(player, Box::new(Player::new()));
         let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         let mut pass =
             Selection { player: world.player_key(player), unit: Some(unit), passes: 2, ..Default::default() };
         let toggle = Edit::ToggleOne(23);
         assert!(matches!(pass.advance(&mut world, &toggle), Some(Action::Toggle { id: 23, remove: false })));
         let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
-        world.player_mut(player).unwrap().objects.mActiveGroup = Some(group);
+        world.player_mut(player).unwrap().objects.active_group = Some(group);
         assert!(matches!(pass.advance(&mut world, &toggle), Some(Action::Toggle { id: 23, remove: true })));
         assert_eq!(pass.index, 2);
         assert!(matches!(pass.advance(&mut world, &Edit::Clear), Some(Action::Once)));
@@ -419,7 +419,7 @@ mod tests {
     fn explicit_membership_clears_before_resolving_the_first_wire_id() {
         let mut world = World::new();
         let mut player = Box::new(Player::new());
-        player.rts.mSlot = 4;
+        player.rts.slot = 4;
         world.set_player(PlayerId::new(1).unwrap(), player);
         let input = AcceptedSelection { slot: 4, edit: Edit::Explicit(vec![0]), executing_selection: false };
         let step = SelectionPass::new(input).advance(&mut world).unwrap();

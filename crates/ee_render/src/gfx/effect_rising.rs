@@ -127,7 +127,7 @@ impl EeGfxEffect3DOp {
 pub struct EeGfxGraphicFacts {
     pub icon: ee_sim::world::effect_store::IconFrame,
     pub projectile: Option<ee_sim::world::effect_store::tracer::ProjectileFrame>,
-    /// `mSize`
+    /// `size`
     pub size: f32,
     pub param1: f32,
     pub param2: f32,
@@ -147,13 +147,13 @@ pub struct EeGfxGraphicFacts {
     /// the effect has a unit, and its hit points
     pub has_unit: bool,
     pub unit_hit_points: i32,
-    /// `mIntParam1` .. `mIntParam3`
+    /// `int_param1` .. `int_param3`
     pub int_param1: i32,
     pub int_param2: i32,
     pub int_param3: i32,
     /// `(unsigned long)gPhysics->mGameTime`
     pub game_time_bits: u32,
-    /// `mStartSize`
+    /// `start_size`
     pub start_size: f32,
     /// the graphic effect has its linked effect 1
     pub has_linked1: bool,
@@ -161,26 +161,26 @@ pub struct EeGfxGraphicFacts {
     pub has_linked3: bool,
     /// `gFreeCamera`
     pub free_camera: bool,
-    /// `mFlag2`, `mParam7`, `mParam8`
+    /// `flag2`, `param7`, `param8`
     pub flag2: bool,
     pub param7: f32,
     pub param8: f32,
     /// `gPhysics->mSpeed` (the game speed)
     pub speed: f32,
-    /// `mParam9` .. `mParam11`
+    /// `param9` .. `param11`
     pub param9: f32,
     pub param10: f32,
     pub param11: f32,
     /// the effect has its graphic effect
     pub has_effect: bool,
-    /// `mTime1`, `mTime2` (ms)
+    /// `time1`, `time2` (ms)
     pub time1: u32,
     pub time2: i32,
-    /// `mAlpha` (the 2D smoke's opacity and trail spacing)
+    /// `alpha` (the 2D smoke's opacity and trail spacing)
     pub alpha: f32,
     /// `gWorld.GetGameSpeed()` (the snow's fall)
     pub world_speed: f32,
-    /// `mEndsWithUnitOrDuration`, `mEmitPositionSpread`, `mIsEmitFlat` (the particle emitter's)
+    /// `ends_with_unit_or_duration`, `emit_position_spread`, `is_emit_flat` (the particle emitter's)
     pub ends_with_unit: bool,
     pub emit_spread: f32,
     pub emit_flat: bool,
@@ -221,7 +221,7 @@ pub struct EeGfxEffect3DHost<'a> {
     /// the tile of the farm's first drop site (`EEGetFarmDropSites`; none without one)
     pub farm_drop_site:
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, sim_world: &ee_sim::World) -> Option<(i32, i32)>,
-    /// the farm unit's crop variant stored (`mCloaked`)
+    /// the farm unit's crop variant stored (`cloaked`)
     pub farm_set_variant: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, variant: i32, sim_world: &mut ee_sim::World),
     /// any player holds a doppelganger of the farm on its tile (`HasDoppelganger(tile, unit)`)
     pub farm_doppelganger_any: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, sim_world: &ee_sim::World) -> bool,
@@ -259,6 +259,8 @@ pub struct EeGfxEffect3DHost<'a> {
 }
 
 /// The world as the effects ask it.
+/// A drawing pass asks some of these through the queued effect's snapshot (effect_obj.rs `DrawQueuedHost`). An answer
+/// it needs has a default only in the tests, so that a host of the game that lacks it does not compile.
 pub trait Effect3DHost {
     #[cfg(not(test))]
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom>;
@@ -270,7 +272,7 @@ pub trait Effect3DHost {
     fn model_height(&mut self) -> f32;
     /// `MoveToTransformation`: the effect's region under `at`
     fn move_to(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord, at: Ge3DPoint);
-    /// `MoveToTransformation(mTransformation)`: the region under the record's translation
+    /// `MoveToTransformation(transformation)`: the region under the record's translation
     fn move_to_transformation(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
         let at = Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() };
         self.move_to(r, at);
@@ -311,6 +313,9 @@ pub trait Effect3DHost {
     fn unit_frame(&mut self) -> EeGfxUnitFrame {
         EeGfxUnitFrame::default()
     }
+    #[cfg(not(test))]
+    fn unit_model_at(&mut self, index: u32) -> EeGfxModel;
+    #[cfg(test)]
     fn unit_model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
@@ -339,6 +344,9 @@ pub trait Effect3DHost {
         Ok(())
     }
     /// the tests' hosts that draw no explosion or wave answer nothing
+    #[cfg(not(test))]
+    fn texture_at(&mut self, index: u32) -> EeGfxTexture;
+    #[cfg(test)]
     fn texture_at(&mut self, _index: u32) -> EeGfxTexture {
         EeGfxTexture::NONE
     }

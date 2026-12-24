@@ -20,7 +20,7 @@ use crate::gamecpp::records::{current_player_in, player_in, with_class_at_in};
 use crate::sim_world::WorldCell;
 
 fn map(world: &World) -> Option<ee_sim::ids::MapHandle> {
-    world.rts_record.mMap
+    world.rts_record.map
 }
 
 /// The map a session edits.
@@ -85,8 +85,8 @@ impl ActionHost for Host<'_> {
         for place in places {
             // (an action before this one may have deleted it)
             let turns = resolve_unit_in(world, place.id).is_some_and(|unit| {
-                let class = unit.unit.mUnitClass.and_then(|class| world.class(class));
-                unit.unit.mComplexUnit.is_some() && class.is_some_and(|c| c.fields.mAngularAcceleration > 0.0)
+                let class = unit.unit.unit_class.and_then(|class| world.class(class));
+                unit.unit.complex_unit.is_some() && class.is_some_and(|c| c.fields.angular_acceleration > 0.0)
             });
             let unit = UnitLookup::Live.resolve_in(world, place.id);
             let Some(unit) = unit.filter(|_| turns) else { continue };
@@ -108,7 +108,7 @@ impl ActionHost for Host<'_> {
     fn unit_player(&self, unit: SavedUnitId, world: &World) -> Option<PlayerId> {
         let unit = crate::rts::world::unit(&world.rts_record, unit.raw(), world);
         let id = world.units().id_of_handle(unit)?;
-        world.units().get(id)?.rts.mPlayer.or(PlayerId::from_index(0))
+        world.units().get(id)?.rts.player.or(PlayerId::from_index(0))
     }
 
     fn reset_world(&mut self, world: &mut World) {
@@ -136,7 +136,7 @@ impl ActionHost for Host<'_> {
     }
     fn post_ambient_paint(&mut self, terrain: i32, size: u32, world: &mut World) {
         let record = crate::gamecpp::db_media::terrain_slot(terrain as usize);
-        let texture = record.map_or(0, |record| crate::gamecpp::records::terrain_record(record).mColorType);
+        let texture = record.map_or(0, |record| crate::gamecpp::records::terrain_record(record).color_type);
         let last = (size as i32).wrapping_sub(1);
         let paint = PaintRef::new(SePaintKind::Terrain { terrain, texture });
         paint.queue_area([0, last, last, 0], world);
@@ -209,13 +209,13 @@ impl ActionHost for Host<'_> {
     }
 
     fn player_count(&self, world: &World) -> u32 {
-        world.rts_record.mNumPlayers
+        world.rts_record.num_players
     }
     fn player_slots(&self, world: &World) -> i32 {
-        world.world_record.mMaxPlayers
+        world.world_record.max_players
     }
     fn set_player_slots(&mut self, count: u32, world: &mut World) {
-        world.world_record.mMaxPlayers = count as i32;
+        world.world_record.max_players = count as i32;
     }
     fn local_player(&self, world: &World) -> i32 {
         crate::gamecpp::player_id(current_player_in(world), world) as i32
@@ -273,7 +273,7 @@ impl ActionHost for Host<'_> {
         let owner = self.live_world();
         let player = player_in(world, wall.player.index());
         let node = get(player_tree(player, world), wall.technology, world).expect("the tree's tech node");
-        let class = with_class_at_in(world, nd(node, world).mUnitClass as usize, |class| class.handle());
+        let class = with_class_at_in(world, nd(node, world).unit_class as usize, |class| class.handle());
         ee_sim::units::uu_ffi::plan_wall_in(
             owner,
             (wall.start.into(), wall.end.into()),

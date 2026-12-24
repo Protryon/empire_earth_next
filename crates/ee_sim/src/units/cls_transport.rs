@@ -64,7 +64,7 @@ pub trait TransportMap {
     fn surrounding_tiles(&mut self, unit: Option<UnitHandle>) -> Vec<Tile>;
     /// a unit's snapshot (`obj` an `EEUnit*`)
     fn unit(&mut self, obj: Option<UnitHandle>) -> TrUnit;
-    /// `gWorld.mMap->GetTile(x, y)` (none: off the map), its `mTerrainType`, `IsEdgeTile`, `IsVisibleTo(player)`
+    /// `gWorld.mMap->GetTile(x, y)` (none: off the map), its `terrain_type`, `IsEdgeTile`, `IsVisibleTo(player)`
     fn map_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Option<TileHandle>;
     fn tile_terrain(&mut self, tile: TileHandle) -> i32;
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool;
@@ -101,8 +101,8 @@ pub trait TransportMap {
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile>;
     /// the unit's load transport goal's `GetLoadUnitTile()` (None: no such goal)
     fn load_goal_tile(&mut self, unit: Option<UnitHandle>) -> Option<Tile>;
-    /// `mCargo[index]`, `mContainer`, `mWaypoints.size()`, `GetNextWaypointPoint(out)`, `GetQueueGoals(index).size()`,
-    /// the goal's `mKind` (-1: none)
+    /// `cargo[index]`, `container`, `mWaypoints.size()`, `GetNextWaypointPoint(out)`, `GetQueueGoals(index).size()`,
+    /// the goal's `kind` (-1: none)
     fn cargo(&mut self, unit: Option<UnitHandle>, index: i32) -> Option<UnitHandle>;
     fn container(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle>;
     fn waypoints(&mut self, unit: Option<UnitHandle>) -> i32;
@@ -136,10 +136,10 @@ impl Cls {
         &self.0
     }
     pub fn category(&self) -> EEUnitCategory {
-        self.f().mCategory
+        self.f().category
     }
     pub fn unit_type(&self) -> u32 {
-        self.f().mUnitType as u32
+        self.f().unit_type as u32
     }
     pub fn kinds(&self) -> ClassKinds {
         class_kinds_of(self.category())
@@ -222,7 +222,7 @@ fn tile_distance_long(center: Tile, t: Tile) -> i32 {
 
 /// The continent kind a transport's shore searches use: 1 (water) or 3 (space).
 fn shore_kind(t: &Un) -> PathRegion {
-    if t.class().f().mDomains.has(Domains::SPACE) {
+    if t.class().f().domains.has(Domains::SPACE) {
         PathRegion::Space
     } else {
         PathRegion::WaterBody
@@ -315,11 +315,11 @@ fn transport_can_carry<H: TransportMap + ?Sized>(h: &mut H, cls: Cls, cargo: Opt
     let c = Un(h.unit(cargo)).class();
     let f = c.f();
     match cls.category() {
-        EEUnitCategory::kUnitCategoryLandTransport => c.flag(&f.mCanEnterLandTransports),
-        EEUnitCategory::kUnitCategoryHelicopterTransport => c.flag(&f.mCanEnterAirTransports),
-        EEUnitCategory::kUnitCategoryNavalTransport => c.flag(&f.mCanEnterSeaTransports),
-        EEUnitCategory::kUnitCategorySpaceTransport => c.flag(&f.mCanEnterSpaceTransports),
-        EEUnitCategory::kUnitCategoryFortress => c.flag(&f.mCanEnterFortresses),
+        EEUnitCategory::kUnitCategoryLandTransport => c.flag(&f.can_enter_land_transports),
+        EEUnitCategory::kUnitCategoryHelicopterTransport => c.flag(&f.can_enter_air_transports),
+        EEUnitCategory::kUnitCategoryNavalTransport => c.flag(&f.can_enter_sea_transports),
+        EEUnitCategory::kUnitCategorySpaceTransport => c.flag(&f.can_enter_space_transports),
+        EEUnitCategory::kUnitCategoryFortress => c.flag(&f.can_enter_fortresses),
         _ => false,
     }
 }
@@ -427,7 +427,7 @@ pub fn can_unload_at<H: TransportMap + ?Sized>(
         if !cls.unloads_anywhere() {
             let t = Un(h.unit(transport));
             let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
-            let range = t.class().f().mUnloadRange;
+            let range = t.class().f().unload_range;
             return t.distance_squared_2d(cx, cy) <= range * range && land_can_unload_at(h, transport, x, y, sim_world);
         }
         let tile = h.map_tile(x, y, sim_world);
@@ -496,7 +496,7 @@ impl Boarding {
         unit: Option<UnitHandle>,
         sim_world: &crate::World,
     ) -> Self {
-        let range = cls.f().mLoadRange * cls.f().mLoadRange;
+        let range = cls.f().load_range * cls.f().load_range;
         let plan = |route| Self { transport, unit, range, route };
         let goal_tile = map.load_goal_tile(transport);
         let t = Un(map.unit(transport));
@@ -570,7 +570,7 @@ impl Trial {
         first: Tile,
         destination: Tile,
     ) -> Option<Self> {
-        let range = cls.f().mUnloadRange * cls.f().mUnloadRange;
+        let range = cls.f().unload_range * cls.f().unload_range;
         let (position, approach) = {
             let from = map.continent_id(unload[0], unload[1]);
             let to = map.continent_id(destination[0], destination[1]);
@@ -876,8 +876,8 @@ pub fn filter_loadable<H: TransportMap + ?Sized>(
         let tile = h.map_tile(t[0], t[1], sim_world);
         let cx = u.cx();
         // SAFETY: a field of the record
-        let commandable = cls.flag(&cx.mIsCommandable);
-        let flags = cx.mCalamityFlags as u32;
+        let commandable = cls.flag(&cx.is_commandable);
+        let flags = cx.calamity_flags as u32;
         let keep = commandable
             && flags & 0x10 == 0
             && flags & 1 == 0
@@ -916,8 +916,8 @@ pub(super) fn rendezvous_tiles<H: TransportMap>(
         let index = find_gathering_tile(h, cls, units, from, &mut nearest);
         let unit = units[index as usize];
         let line = h.line_tiles(from, nearest);
-        let share = Un(h.unit(transport)).class().f().mMaxVelocity;
-        let other = Un(h.unit(Some(unit))).class().f().mMaxVelocity;
+        let share = Un(h.unit(transport)).class().f().max_velocity;
+        let other = Un(h.unit(Some(unit))).class().f().max_velocity;
         *out_transport = line[floor_unsigned(line.len() as f32 * share / (share + other)) as usize];
         let mut tile = *out_transport;
         meeting_tiles(h, cls, transport, Some(unit), &mut tile, out_transport, sim_world);
@@ -1037,7 +1037,7 @@ impl Unload {
 
 impl Route {
     fn range(&self) -> f32 {
-        self.cls.f().mUnloadRange * self.cls.f().mUnloadRange
+        self.cls.f().unload_range * self.cls.f().unload_range
     }
 
     /// Read occupancy and the live cargo together with the continent
@@ -1072,7 +1072,7 @@ pub fn naval_has_arrived<H: TransportMap + ?Sized>(
     sim_world: &crate::World,
 ) -> bool {
     let u = Un(h.unit(unit));
-    if u.cx().mCollisionState == 8 {
+    if u.cx().collision_state == 8 {
         return true;
     }
     let count = h.waypoints(unit);
@@ -1082,7 +1082,7 @@ pub fn naval_has_arrived<H: TransportMap + ?Sized>(
         && t[1] == floor(point.y)
         && (count > 1 || (h.queue_goals(unit, 0) > 1 && h.goal_kind(unit, sim_world) == TR_GOAL_LOCATION))
     {
-        let radius = Un(h.unit(unit)).cx().mCollisionRadius;
+        let radius = Un(h.unit(unit)).cx().collision_radius;
         !(radius < value)
     } else {
         value <= 0.05

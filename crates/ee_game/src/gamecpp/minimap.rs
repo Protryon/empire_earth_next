@@ -26,8 +26,8 @@ fn item(
 ) -> Option<EeAppMiniMapItem> {
     let unit = world.units().get_by_handle(handle).expect("live mini map item");
     if matches!(dot, Dot::Unit)
-        && (unit.unit.mHitPoints == 0
-            || [unit.rts.mTileX, unit.rts.mTileY] != cell
+        && (unit.unit.hit_points == 0
+            || [unit.rts.tile_x, unit.rts.tile_y] != cell
             || ee_sim::units::uu_reads::cloaked_enemy_in(world, unit, player))
     {
         return None;
@@ -130,7 +130,7 @@ pub fn ee_gamecpp_minimap_set_map(
     sim_world: &mut ee_sim::World,
 ) {
     let r = super::map::rts(map, sim_world);
-    sim_world.minimap.push(Change::Extent { height: r.mL195610, width: r.mL195614, size: r.mSize as i32 });
+    sim_world.minimap.push(Change::Extent { height: r.l195610, width: r.l195614, size: r.size as i32 });
     #[cfg(not(test))]
     crate::hud::mini_map_calls::ffi::ee_screens_mm_update(minimap, sim_world);
     #[cfg(test)]
@@ -146,8 +146,8 @@ pub(crate) fn redraw_layers(layers: &mut EeAppMiniMap, sim_world: &ee_sim::World
     let world = PublishedWorld::from_world(sim_world);
     let Some(map) = world.map else { return };
     let r = super::map::rts(map, sim_world);
-    layers.width = r.mL195614;
-    layers.height = r.mL195610;
+    layers.width = r.l195614;
+    layers.height = r.l195610;
     layers.redraw(&mut MiniMapIoHost::new(&world, &sim_world.shared.camera, sim_world), sim_world);
 }
 
@@ -163,7 +163,7 @@ pub fn ee_gamecpp_minimap_recolor(sim_world: &mut ee_sim::World) {
     let world = PublishedWorld::from_world(sim_world);
     for i in 0..world.count as usize {
         let (color, shade) =
-            super::records::with_player(world.at(i as i64), |p| (p.objects.mColor, p.objects.mShadeColor), sim_world);
+            super::records::with_player(world.at(i as i64), |p| (p.objects.color, p.objects.shade_color), sim_world);
         colors.units[i] = pack_a4r4g4b4(color);
         colors.buildings[i] = pack_a4r4g4b4(shade);
     }

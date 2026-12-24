@@ -26,13 +26,13 @@ pub const CP_ACTIVE_FLAG_VERSION: u32 = 0x8d;
 
 // ---- the centre operations of a saved game's file host (beyond the primitives; `index` 0)
 
-/// The centre's resource units' handles (`mUnits`, resolved in order).
+/// The centre's resource units' handles (`units`, resolved in order).
 fn units<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle) -> Vec<Option<UnitHandle>> {
     let ids = h.center_units(c);
     ids.into_iter().map(|id| h.resolve(id)).collect()
 }
 
-/// `mUnit` resolved.
+/// `unit` resolved.
 fn main_unit<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle) -> Option<UnitHandle> {
     let id = h.center_unit(c);
     h.resolve(id)
@@ -483,7 +483,7 @@ fn find_effect_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: i3
         return false;
     }
     // EECPRCAreaEffectLess: the units without an area effect of the kind on their tile first (the C++ std::sort of
-    // mUnits, which keeps the order it leaves)
+    // units, which keeps the order it leaves)
     let ids = h.center_units(c);
     let mut keyed: Vec<(u32, i64)> = Vec::with_capacity(ids.len());
     for &id in &ids {
@@ -622,7 +622,7 @@ pub(super) fn restore_all(world: &mut crate::World, player: PlayerHandle, versio
         for handle in members {
             if let Some(key) = world.units().id_of_handle(handle) {
                 world.units_mut().add_holder(key);
-                ids.push(world.units().get(key).unwrap().rts.mUnitID);
+                ids.push(world.units().get(key).unwrap().rts.unit_id);
             }
         }
         let (main, result) = if main == lists::EE_CP_LISTS_NONE {
@@ -631,7 +631,7 @@ pub(super) fn restore_all(world: &mut crate::World, player: PlayerHandle, versio
             let id = UnitQuery::WorldComplex(main)
                 .resolve(world)
                 .and_then(|h| world.units().get_by_handle(h))
-                .map_or(lists::EE_CP_LISTS_NONE, |u| u.rts.mUnitID);
+                .map_or(lists::EE_CP_LISTS_NONE, |u| u.rts.unit_id);
             let handle = UnitLookup::Live.resolve_in(world, id);
             if let Some(key) = world.units().id_of_handle(handle) {
                 world.units_mut().add_holder(key);

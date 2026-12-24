@@ -42,9 +42,9 @@ pub struct FlightCommand {
 }
 
 pub trait CarrierHost: MoveHost {
-    /// the unit's `mStats` record
+    /// the unit's `stats` record
     fn stats(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> EeUnitsUnitClassUpgradeFields;
-    /// `mHomeBase`
+    /// `home_base`
     #[cfg(test)]
     fn home_base(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle>;
     /// the carrier's tag point `index` of its animation at the plane's frame in the carrier's location scaled by its
@@ -137,8 +137,8 @@ impl crate::units::step::UnitStep<'_> {
         }
         self.drop_path();
         let Some(base) = self.world.units().get_by_handle(home) else { return false };
-        let cruise = self.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
-        let to = Ge3DPoint::new(base.rts.mTileX as f32 + 1.5, base.rts.mTileY as f32 + 1.5, cruise);
+        let cruise = self.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.cruise_altitude);
+        let to = Ge3DPoint::new(base.rts.tile_x as f32 + 1.5, base.rts.tile_y as f32 + 1.5, cruise);
         RouteEdit::Flight { from: Some(from), to, snap: true }.install(self);
         true
     }
@@ -149,7 +149,7 @@ impl crate::units::step::UnitStep<'_> {
             side.apply(&mut plane.complex);
         }
         if !matches!(mode, RouteHeight::Flight) {
-            plane.complex.mIsCommandable = false;
+            plane.complex.is_commandable = false;
         }
         plane.waypoints.as_deref()?.front().map(|wp| wp.location)
     }
@@ -174,19 +174,19 @@ impl crate::units::step::UnitStep<'_> {
     pub(super) fn return_to_airport(mut self, class: Option<UnitClassHandle>) -> Option<Ge3DPoint> {
         let (plane, kind) = super::rec::unit_and_class_in(self.world, self.handle)?;
         super::cls_air::air_control_in(self.world, plane, kind)?;
-        let ground = plane.rts.mTile.and_then(|at| self.world.map()?.tile_at_pos(at)).map_or(0., |t| t.height());
+        let ground = plane.rts.tile.and_then(|at| self.world.map()?.tile_at_pos(at)).map_or(0., |t| t.height());
         let t = plane.physical_model.location;
         self.drop_path();
         let mut roll = t.apply_point(at(0., 3., 0.));
         roll.z = ground;
         RouteEdit::Flight { from: None, to: roll, snap: true }.install(&mut self);
         let mut climb = t.apply_point(at(0., 7., 0.));
-        climb.z = self.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude) * 0.75;
+        climb.z = self.world.unit_classes().by_handle(class).map_or(0., |c| c.fields.cruise_altitude) * 0.75;
         if ground > climb.z {
             climb.z += ground;
         }
         RouteEdit::Flight { from: None, to: climb, snap: true }.install(&mut self);
-        self.world.units_mut().get_mut(self.key?)?.complex.mOrientation = t.orientation();
+        self.world.units_mut().get_mut(self.key?)?.complex.orientation = t.orientation();
         Some(climb)
     }
 }
@@ -228,7 +228,7 @@ pub fn approach_carrier<H: CarrierHost + ?Sized>(
             DeckApproach::Brake(h.tag(carrier, unit, 2).expect("tags"))
         } else {
             let s = stats(h, unit, sim_world);
-            DeckApproach::Glide(s.mMaxVelocity / s.mMaxAngularVelocity)
+            DeckApproach::Glide(s.max_velocity / s.max_angular_velocity)
         }
     });
     h.land(unit, landing, sim_world);
@@ -314,7 +314,7 @@ impl Landing {
         let orientation = self.route(|edit| edit.install(&mut step));
         if let Some(o) = orientation {
             if let Some(plane) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                plane.complex.mOrientation = o;
+                plane.complex.orientation = o;
             }
         }
         (!step.move_deck_goal(deck)).then_some(deck)
@@ -360,7 +360,7 @@ impl DeckLaunch {
         let Self { center, start, end, flight: FlightCommand { cruise, command, unit_type } } = self;
         if command == ACTION_TAKEOFF {
             h.set_position(unit, start, sim_world);
-            let scale = stats(h, unit, sim_world).mScale;
+            let scale = stats(h, unit, sim_world).scale;
             if start.z >= cruise {
                 h.set_scale(unit, scale, sim_world);
             } else {
@@ -434,8 +434,8 @@ impl CircleSide {
     }
 
     pub(super) fn apply(self, cx: &mut crate::units::unit_fields::EeUnitsComplexUnitFields) {
-        if cx.mCurrentPhysicsOrder != self as u32 {
-            cx.mCurrentPhysicsOrder = self as u32;
+        if cx.current_physics_order != self as u32 {
+            cx.current_physics_order = self as u32;
         }
     }
 }
@@ -460,7 +460,7 @@ impl crate::units::step::UnitStep<'_> {
     /// Update only the live movement goal. An absent or recycled link
     /// requires a new flight goal once the caller releases this borrow.
     pub(super) fn move_deck_goal(self, deck: Ge3DPoint) -> bool {
-        let id = self.key.and_then(|key| self.world.units().get(key)).and_then(|u| u.complex.mGoalState);
+        let id = self.key.and_then(|key| self.world.units().get(key)).and_then(|u| u.complex.goal_state);
         let goal = super::goal_obj::GoalLink::read(self.world, id);
         if goal.movement().is_none() {
             return false;

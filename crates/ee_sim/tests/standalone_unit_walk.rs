@@ -22,23 +22,23 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
     let (first, second, flying, landed) = store.update(|world| {
         let owner = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
-        player.rts.mSlot = 7;
-        player.rts.mPlayerID = 1;
+        player.rts.slot = 7;
+        player.rts.player_id = 1;
         let id = ClassId::new(1);
         let mut class = UnitClass::new();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryAirplane;
+        class.fields.category = EEUnitCategory::kUnitCategoryAirplane;
         world.unit_classes_mut().insert(id, class);
         let mut add = |n: u32, time: i32| {
             let mut u = Box::new(Unit::new(true));
-            u.rts.mPlayer = Some(owner);
-            u.rts.mUnitID = 0x0100_0000 + n;
-            u.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            u.rts.mIsValid = true;
-            u.unit.mUnitClass = Some(id);
-            u.unit.mHitPoints = 50;
-            u.complex.mFlightTime = time;
+            u.rts.player = Some(owner);
+            u.rts.unit_id = 0x0100_0000 + n;
+            u.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.is_valid = true;
+            u.unit.unit_class = Some(id);
+            u.unit.hit_points = 50;
+            u.complex.flight_time = time;
             let (key, handle) = world.units_mut().insert(u, false);
-            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             let bucket = &mut player.buckets[n as usize];
             bucket.first = Some(handle);
             bucket.count = 1;
@@ -60,7 +60,7 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
             references: 1,
             ..Default::default()
         });
-        player.objects.mSelectedGroup = Some(selected);
+        player.objects.selected_group = Some(selected);
         let group = world.groups_mut().alloc(Group {
             player: Some(player.handle()),
             kind: GroupKind::Selected,
@@ -68,7 +68,7 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
             units: [a, b].map(|unit| unit).to_vec(),
             ..Default::default()
         });
-        player.objects.mActiveGroup = Some(group);
+        player.objects.active_group = Some(group);
         world.set_player(owner, player);
         (first, second, flying, landed)
     });
@@ -84,8 +84,8 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
     let check = |home, time| {
         store.inspect(|world| {
             let aircraft = &world.units().get(flying).unwrap().complex;
-            assert_eq!((aircraft.mHomeBase, aircraft.mFlightTime), (home, time));
-            assert!(world.units().get(landed).unwrap().complex.mHomeBase.is_none());
+            assert_eq!((aircraft.home_base, aircraft.flight_time), (home, time));
+            assert!(world.units().get(landed).unwrap().complex.home_base.is_none());
         })
     };
     check(None, 25);
@@ -112,8 +112,8 @@ fn empty_unit_orders_are_recognized_before_the_next_input() {
     let store = WorldStore::default();
     store.update(|w| {
         let mut player = Box::new(Player::new());
-        player.rts.mSlot = 7;
-        player.rts.mPlayerID = 1;
+        player.rts.slot = 7;
+        player.rts.player_id = 1;
         w.set_player(PlayerId::new(1).unwrap(), player);
     });
     let mut orders = [

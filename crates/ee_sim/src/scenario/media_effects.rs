@@ -18,12 +18,12 @@ impl MediaAction {
     ) -> Option<Self> {
         use super::kinds::{EffectAction, MediaKind};
         let Some(EffectAction::Media(kind)) = fields.action() else { return None };
-        let recipients = fields.mMessagePlayer;
+        let recipients = fields.message_player;
         Some(match kind {
             MediaKind::PlaySound => Self::PlaySound(filename.to_vec()),
-            MediaKind::ChangeText => Self::ChangeText { section: fields.mTextObject, clear: fields.mIsClearText },
+            MediaKind::ChangeText => Self::ChangeText { section: fields.text_object, clear: fields.is_clear_text },
             MediaKind::SendDialogue => Self::Dialogue { recipients, message: message.to_vec() },
-            MediaKind::SendChat => Self::Chat { recipients, log: fields.mDuration > 0, message: message.to_vec() },
+            MediaKind::SendChat => Self::Chat { recipients, log: fields.duration > 0, message: message.to_vec() },
         })
     }
 }
@@ -192,9 +192,9 @@ pub(super) fn trumpets(
 
 fn edit_section(strings: &mut EESMMediaStrings, section: u32, description: Option<&[u8]>) {
     let target = match section {
-        0 => &mut strings.mHints,
-        1 => &mut strings.mInstructions,
-        2 => &mut strings.mHistory,
+        0 => &mut strings.hints,
+        1 => &mut strings.instructions,
+        2 => &mut strings.history,
         _ => return,
     };
     if let Some(description) = description {
@@ -231,7 +231,7 @@ fn speaker(
     installed: bool,
 ) -> Option<(u32, u32)> {
     let o = world.scenario().element(object).and_then(|o| o.as_object()).expect("live object");
-    let id = *o.mUnits.as_slice().first()?;
+    let id = *o.units.as_slice().first()?;
     let unit = if installed {
         crate::units::uu_cases::scenario_unit_in(world, id)
     } else {
@@ -258,11 +258,11 @@ impl Dialogue {
         cinematic: bool,
         seed: Option<u32>,
     ) -> (Start, Self) {
-        let fields = &lists.by_id(effect).and_then(|e| e.as_effect()).expect("live effect").mFields;
-        let duration = fields.mDuration.wrapping_mul(1000);
-        let start = Start::at(&lists, fields.mObject, seed).expect("live dialogue object");
+        let fields = &lists.by_id(effect).and_then(|e| e.as_effect()).expect("live effect").fields;
+        let duration = fields.duration.wrapping_mul(1000);
+        let start = Start::at(&lists, fields.object, seed).expect("live dialogue object");
         let object = start.id;
-        (start, Self { effect, object, speed: fields.mIntValue1, duration, cinematic })
+        (start, Self { effect, object, speed: fields.int_value1, duration, cinematic })
     }
 }
 
@@ -285,16 +285,16 @@ impl DialogueMedia {
             .scenario()
             .element(effect)
             .and_then(|e| e.as_effect())
-            .map(|e| e.mFileName.bytes_vec())
+            .map(|e| e.file_name.bytes_vec())
             .unwrap_or_default();
         Self { speaker, file }
     }
 
     fn apply(self, message: &mut EESMDialogMessage, speed: i32) -> Vec<u8> {
         if let Some((unit_type, unit_id)) = self.speaker {
-            message.mFields.mUnitType = unit_type;
-            message.mFields.mScrollSpeed = speed;
-            message.mFields.mUnitID = unit_id;
+            message.fields.unit_type = unit_type;
+            message.fields.scroll_speed = speed;
+            message.fields.unit_id = unit_id;
         }
         self.file
     }
@@ -303,7 +303,7 @@ impl DialogueMedia {
 /// Detach text from the active run before any nested evaluation.
 fn dialogue_text(text: &[u8]) -> EESMDialogMessage {
     let mut message = EESMDialogMessage::new();
-    message.mText.assign_bytes(text);
+    message.text.assign_bytes(text);
     message
 }
 
@@ -315,13 +315,13 @@ fn queue_dialogue(
     mut message: EESMDialogMessage,
     request: Dialogue,
 ) {
-    message.mFields.mDuration = request.duration;
-    message.mFields.mIsCinematic = request.cinematic;
+    message.fields.duration = request.duration;
+    message.fields.is_cinematic = request.cinematic;
     let media = edit.dialogue(request.effect, request.object);
     let file = media.apply(&mut message, request.speed);
     let mut path = scene.inputs.sound_prefix.to_vec();
     path.extend_from_slice(&file);
-    message.mSound.assign_bytes(&path);
+    message.sound.assign_bytes(&path);
     if let Some(manager) = scene.manager(edit.world()).and_then(|id| edit.manager(id)) {
         manager.messages.items.push(message);
     }
@@ -357,7 +357,7 @@ mod live {
                         let Some((s, id)) = edit.current() else { return };
                         let desc = (!clear).then(|| {
                             effect
-                                .and_then(|id| s.element(id)?.as_effect().map(|e| e.mDescription.bytes_vec()))
+                                .and_then(|id| s.element(id)?.as_effect().map(|e| e.description.bytes_vec()))
                                 .unwrap_or_default()
                         });
                         if let Some(m) = s.manager_mut(id) {
@@ -450,7 +450,7 @@ mod live {
             sim_world: &mut crate::World,
         ) {
             let Some(state) = self.ctx.run_state_mut() else { return };
-            let points = [state.mEnd, state.mStart];
+            let points = [state.end, state.start];
             self.scene.edit(|edit| edit.camera_move([end, start], points, tracking, duration, level), sim_world);
         }
     }
@@ -463,17 +463,17 @@ mod tests {
     #[test]
     fn change_text_selects_sections_and_preserves_the_leading_newline() {
         let mut strings = EESMMediaStrings::new();
-        strings.mHints.assign_bytes(b"old");
+        strings.hints.assign_bytes(b"old");
         edit_section(&mut strings, 0, Some(b"hint"));
         edit_section(&mut strings, 1, Some(b"order"));
         edit_section(&mut strings, 2, Some(b"history"));
         edit_section(&mut strings, 3, Some(b"ignored"));
-        assert_eq!(strings.mHints.bytes_vec(), b"old\nhint");
-        assert_eq!(strings.mInstructions.bytes_vec(), b"\norder");
-        assert_eq!(strings.mHistory.bytes_vec(), b"\nhistory");
-        assert!(strings.mAftermath.bytes_vec().is_empty());
+        assert_eq!(strings.hints.bytes_vec(), b"old\nhint");
+        assert_eq!(strings.instructions.bytes_vec(), b"\norder");
+        assert_eq!(strings.history.bytes_vec(), b"\nhistory");
+        assert!(strings.aftermath.bytes_vec().is_empty());
         edit_section(&mut strings, 2, None);
-        assert!(strings.mHistory.bytes_vec().is_empty());
+        assert!(strings.history.bytes_vec().is_empty());
         strings.destroy();
     }
 
@@ -500,17 +500,17 @@ mod tests {
         let view = crate::world::WorldView::fixture(&f.world);
         crate::scenario::world_views::write_world(|w| {
             let object = w.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects);
-            let id = w.units().get(f.soldier_id).unwrap().rts.mUnitID;
+            let id = w.units().get(f.soldier_id).unwrap().rts.unit_id;
             let first = f.soldier_addr;
             w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap().buckets
                 [id as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first: Some(first), count: 1 };
             assert_eq!(speaker(w, object, Some(view), false), None);
-            w.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.push(id);
+            w.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().units.items.push(id);
             let effect = w.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Effects);
             let mut message = EESMDialogMessage::new();
             assert!(DialogueMedia::read(w, Some(view), false, effect, object).apply(&mut message, -2).is_empty());
-            let fields = &message.mFields;
-            assert_eq!((fields.mUnitType, fields.mUnitID, fields.mScrollSpeed), (0x2e7, id, -2));
+            let fields = &message.fields;
+            assert_eq!((fields.unit_type, fields.unit_id, fields.scroll_speed), (0x2e7, id, -2));
             w.scenario_mut().remove_element(effect);
             w.scenario_mut().remove_element(object);
         });
@@ -526,7 +526,7 @@ mod tests {
             .update(|world| world.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Effects));
         for duration in [4, u32::MAX] {
             scene.owner().update(|world| {
-                world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields.mDuration = duration
+                world.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().fields.duration = duration
             });
             scene.owner().update(|sim_world| scene.edit(|edit| edit.chat_log(id, b"line"), sim_world));
             assert_eq!(
@@ -570,10 +570,10 @@ mod tests {
             let lists = &store.manager(manager).unwrap().lists;
             let object = lists.list(Objects)[0];
             let effect = lists.list(Effects)[0];
-            let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
-            fields.mObject = 0;
-            fields.mDuration = 4;
-            fields.mIntValue1 = -2;
+            let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().fields;
+            fields.object = 0;
+            fields.duration = 4;
+            fields.int_value1 = -2;
             (manager, effect, object)
         });
         let prepare = |cinematic| {
@@ -594,12 +594,12 @@ mod tests {
         let request = {
             let (start, request) = prepare(true);
             assert_eq!(start.id, object);
-            assert_eq!(start.before.unwrap().mSeed, 13);
+            assert_eq!(start.before.unwrap().seed, 13);
             owner.update(|world| {
                 let e = world.scenario_mut().element_mut(effect).unwrap().as_effect_mut().unwrap();
-                e.mFields.mDuration = u32::MAX;
-                e.mFields.mIntValue1 = 7;
-                e.mFileName.assign_bytes(b"talk.wav");
+                e.fields.duration = u32::MAX;
+                e.fields.int_value1 = 7;
+                e.file_name.assign_bytes(b"talk.wav");
             });
             let inner = prepare(false).1;
             scene.owner().update(|sim_world| {
@@ -611,16 +611,16 @@ mod tests {
         owner.inspect(|world| {
             let m = world.scenario().manager(manager).expect("live manager");
             let [first, second] = &m.messages.items[..] else { panic!("two queued messages") };
-            assert_eq!(first.mText.bytes_vec(), b"inner");
-            assert_eq!(first.mFields.mDuration, u32::MAX.wrapping_mul(1000));
-            assert!(!first.mFields.mIsCinematic);
-            assert_eq!((first.mFields.mUnitType, first.mFields.mScrollSpeed), (0, -1));
-            assert_eq!(second.mText.bytes_vec(), b"outer");
-            assert_eq!(first.mSound.bytes_vec(), b"een1ve1s_talk.wav");
-            assert_eq!(second.mSound.bytes_vec(), b"een1ve1s_talk.wav");
-            assert_eq!(second.mFields.mDuration, 4000);
-            assert!(second.mFields.mIsCinematic);
-            assert_eq!((second.mFields.mUnitType, second.mFields.mUnitID, second.mFields.mScrollSpeed), (0, 0, -1));
+            assert_eq!(first.text.bytes_vec(), b"inner");
+            assert_eq!(first.fields.duration, u32::MAX.wrapping_mul(1000));
+            assert!(!first.fields.is_cinematic);
+            assert_eq!((first.fields.unit_type, first.fields.scroll_speed), (0, -1));
+            assert_eq!(second.text.bytes_vec(), b"outer");
+            assert_eq!(first.sound.bytes_vec(), b"een1ve1s_talk.wav");
+            assert_eq!(second.sound.bytes_vec(), b"een1ve1s_talk.wav");
+            assert_eq!(second.fields.duration, 4000);
+            assert!(second.fields.is_cinematic);
+            assert_eq!((second.fields.unit_type, second.fields.unit_id, second.fields.scroll_speed), (0, 0, -1));
         });
         owner.update(|world| world.scenario_mut().remove_manager(manager));
     }

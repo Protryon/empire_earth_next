@@ -14,13 +14,13 @@ impl Class {
     ) -> Self {
         Self {
             handle: Some(handle),
-            kind: f.mUnitType as i32 as i64,
-            category: f.mCategory,
-            size: f.mTileSize as i64,
-            fixed: f.mMaxAngularVelocity == 0.,
-            complex: f.mIsComplex == 1,
-            overlap: f.mOverlapUnitSet,
-            set_roles: f.mSetRoles,
+            kind: f.unit_type as i32 as i64,
+            category: f.category,
+            size: f.tile_size as i64,
+            fixed: f.max_angular_velocity == 0.,
+            complex: f.is_complex == 1,
+            overlap: f.overlap_unit_set,
+            set_roles: f.set_roles,
         }
     }
     #[cfg(not(test))]
@@ -39,18 +39,18 @@ impl Placement {
     fn from_view(view: GhostView<'_>) -> Self {
         let GhostView { world: w, ghost: o, class } = view;
         let f = &o.fields;
-        let player = f.mPlayer;
+        let player = f.player;
         let owner = w.player_by_handle(player);
         let upgrade = class.and_then(|c| owner?.objects.upgrades.get(c.kind as u32 as usize).copied());
         Self {
             class: class.unwrap_or_default(),
-            tile: [f.mTileX, f.mTileY],
+            tile: [f.tile_x, f.tile_y],
             transformation: o.transformation,
             player,
             player_id: owner.map(|p| p.raw_id()),
             free_camera: w.shared.camera.free(),
-            placeable: f.mCanPlace,
-            model: upgrade.and_then(|h| w.upgrade(h)).and_then(|u| u.links.mModel),
+            placeable: f.can_place,
+            model: upgrade.and_then(|h| w.upgrade(h)).and_then(|u| u.links.model),
         }
     }
 }
@@ -66,18 +66,18 @@ mod live {
     };
     fn wall_in(w: &crate::World, unit: UnitHandle) -> Option<Wall> {
         let u = rec::unit_in(w, unit)?;
-        let cls = w.class(u.unit.mUnitClass?)?;
-        if !cls.fields.mIsWall {
+        let cls = w.class(u.unit.unit_class?)?;
+        if !cls.fields.is_wall {
             return None;
         }
         Some(Wall {
-            tile: [u.rts.mTileX, u.rts.mTileY],
+            tile: [u.rts.tile_x, u.rts.tile_y],
             marked_direction: u
                 .unit
-                .mComplexUnit
+                .complex_unit
                 .and_then(|id| w.units().get(id))
-                .filter(|cx| cx.complex.mIsTinted)
-                .map(|cx| cx.complex.mGateDirection as i64),
+                .filter(|cx| cx.complex.is_tinted)
+                .map(|cx| cx.complex.gate_direction as i64),
         })
     }
     impl World {
@@ -96,12 +96,12 @@ mod live {
             let frame = placement
                 .model
                 .and_then(|model| graphics.fields(model))
-                .and_then(|gfx| gfx.mStartFrames.get(index as usize).copied())
+                .and_then(|gfx| gfx.start_frames.get(index as usize).copied())
                 .unwrap_or(0) as i32;
             self.edit(g, |o| {
                 o.transformation = placement.transformation;
-                o.fields.mFrame = frame;
-                o.fields.mAnimation = index;
+                o.fields.frame = frame;
+                o.fields.animation = index;
             });
         }
     }
@@ -224,17 +224,17 @@ mod tests {
     fn reset_preserves_rotation_and_non_placement_fields() {
         let mut g = GhostObj::default();
         g.transformation.m[0][0] = -1.0;
-        g.fields.mUnitSet = 99;
-        g.fields.mU332 = 12;
+        g.fields.unit_set = 99;
+        g.fields.u332 = 12;
         let mut expected = g;
-        expected.fields.mAnimation = 7;
+        expected.fields.animation = 7;
         g.tile(-4, 6);
-        g.fields.mFrame = 56;
-        g.fields.mAnimation = 4;
+        g.fields.frame = 56;
+        g.fields.animation = 4;
         g.position([1., 2., 3.]);
-        g.fields.mHeights[143] = 42.0;
-        g.fields.mFootprint[11][11] = true;
-        g.fields.mCanPlace = true;
+        g.fields.heights[143] = 42.0;
+        g.fields.footprint[11][11] = true;
+        g.fields.can_place = true;
         g.reset();
         assert_eq!(g, expected);
     }
@@ -246,20 +246,20 @@ mod tests {
         let mut world = World::new();
         let id = crate::ids::ClassId::new(3);
         let mut cls = UnitClass::new();
-        cls.fields.mUnitType = 1;
+        cls.fields.unit_type = 1;
         let class = world.unit_classes_mut().insert(id, cls);
         let mut upgrade = UnitClassUpgrade::new(Some(id));
-        upgrade.links.mModel = GraphicObjectHandle::from_raw(47);
+        upgrade.links.model = GraphicObjectHandle::from_raw(47);
         let stats = world.register_upgrade(upgrade);
         let mut owner = Box::new(Player::new());
-        owner.rts.mPlayerID = 12;
+        owner.rts.player_id = 12;
         owner.objects.upgrades = vec![None, Some(stats)];
         let handle = world.register_unplaced_player(owner);
         let id = world.register_ghost(GhostObj::default());
         let cid = world.unit_classes().id_of_handle(class);
-        world.ghost_mut(id).unwrap().fields.mUnitClass = cid;
+        world.ghost_mut(id).unwrap().fields.unit_class = cid;
         assert!(Placement::read(&world, id).unwrap().model.is_none());
-        world.ghost_mut(id).unwrap().fields.mPlayer = Some(handle);
+        world.ghost_mut(id).unwrap().fields.player = Some(handle);
         let p = Placement::read(&world, id).unwrap();
         assert_eq!(p.model, GraphicObjectHandle::from_raw(47));
         assert_eq!(p.player_id, Some(12));
@@ -273,13 +273,13 @@ mod tests {
     fn ghost_queries_resolve_in_the_supplied_world_and_reject_stale_handles() {
         let mut world = World::new();
         let mut cls = crate::world::unit_class::UnitClass::new();
-        cls.fields.mTileSize = 4;
-        cls.fields.mOverlapUnitSet = 17;
+        cls.fields.tile_size = 4;
+        cls.fields.overlap_unit_set = 17;
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(3), cls);
         let id = world.register_ghost(GhostObj::default());
         assert_eq!(Placement::read(&world, id).unwrap().class.handle, None);
         let cid = world.unit_classes().id_of_handle(class);
-        world.ghost_mut(id).unwrap().fields.mUnitClass = cid;
+        world.ghost_mut(id).unwrap().fields.unit_class = cid;
         let p = Placement::read(&world, id).unwrap();
         assert_eq!(p.class.handle, Some(class));
         assert_eq!(p.class.size, 4);

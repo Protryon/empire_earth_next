@@ -126,34 +126,34 @@ fn limits() -> EeAppOptionsLimits {
 
 fn sample() -> (EeAppOptionsFields, Vec<EeAppOptionsPlayerFields>, File) {
     let mut o = options_default(&limits());
-    o.mGameSpeed = 2;
-    o.mLoadType = 2;
-    o.mVariant = 1;
-    o.mMapSize = 4;
-    o.mEpochStart = 3;
-    o.mEpochEnd = 11;
-    o.mResources = 2;
-    o.mUnitLimit = 700;
-    o.mWondersForVictory = 5;
-    o.mDifficulty = 2;
-    o.mCampaignChecksum = 0xdead_beef;
-    o.mLockSpeed = true;
-    o.mCheatCodes = true;
-    o.mIsMultiplayer = true;
-    o.mIsScenarioGame = true;
-    o.mLockDifficulty = true;
+    o.game_speed = 2;
+    o.load_type = 2;
+    o.variant = 1;
+    o.map_size = 4;
+    o.epoch_start = 3;
+    o.epoch_end = 11;
+    o.resources = 2;
+    o.unit_limit = 700;
+    o.wonders_for_victory = 5;
+    o.difficulty = 2;
+    o.campaign_checksum = 0xdead_beef;
+    o.lock_speed = true;
+    o.cheat_codes = true;
+    o.is_multiplayer = true;
+    o.is_scenario_game = true;
+    o.lock_difficulty = true;
     let mut players = vec![player_default(); EE_APP_OPTIONS_SLOTS as usize];
     for (i, p) in players.iter_mut().enumerate() {
-        p.mType = (i % 4) as _;
-        p.mPing = i as f32 * 1.5;
-        p.mSlot = i as _;
-        p.mColor = (15 - i) as _;
-        p.mTeam = (i / 2) as _;
-        p.mStartingCitizens = (i * 3) as _;
-        p.mIsLocal = i == 0;
-        p.mIsReady = i % 2 == 1;
-        p.mB36 = i % 3 != 0;
-        p.mEngine = (i % 6) as _;
+        p.kind = (i % 4) as _;
+        p.ping = i as f32 * 1.5;
+        p.slot = i as _;
+        p.color = (15 - i) as _;
+        p.team = (i / 2) as _;
+        p.starting_citizens = (i * 3) as _;
+        p.is_local = i == 0;
+        p.is_ready = i % 2 == 1;
+        p.b36 = i % 3 != 0;
+        p.engine = (i % 6) as _;
     }
     let f = File {
         names: (0..EE_APP_OPTIONS_SLOTS).map(|i| format!("slot {i}")).collect(),
@@ -166,10 +166,10 @@ fn sample() -> (EeAppOptionsFields, Vec<EeAppOptionsPlayerFields>, File) {
 #[test]
 fn defaults_are_the_constructors() {
     let p = player_default();
-    assert_eq!((p.mType, p.mLoadedType, p.mB36, p.mEngine), (3, 3, true, 0));
+    assert_eq!((p.kind, p.loaded_type, p.b36, p.engine), (3, 3, true, 0));
     let o = options_default(&limits());
-    assert_eq!((o.mEpochStart, o.mEpochEnd, o.mUnitLimit, o.mMapSize, o.mGameSpeed), (15, 14, 50, 1, 1));
-    assert_eq!((o.mWondersForVictory, o.mVictory, o.mB407, o.mCheatCodes), (3, true, true, false));
+    assert_eq!((o.epoch_start, o.epoch_end, o.unit_limit, o.map_size, o.game_speed), (15, 14, 50, 1, 1));
+    assert_eq!((o.wonders_for_victory, o.victory, o.b407, o.cheat_codes), (3, true, true, false));
 }
 
 #[test]
@@ -190,11 +190,11 @@ fn save_then_load_is_the_same_and_in_file_order() {
     assert_eq!(g.at, g.bytes.len());
     let mut want = players.clone();
     for p in &mut want {
-        p.mLoadedType = p.mType as _;
+        p.loaded_type = p.kind as _;
     }
     assert_eq!(p2, want);
     let mut o_want = o;
-    o_want.mB407 = o2.mB407; // not saved
+    o_want.b407 = o2.b407; // not saved
     assert_eq!(o2, o_want);
     assert_eq!(g.names, f.names);
     assert_eq!(g.strings, f.strings);
@@ -205,10 +205,10 @@ fn loading_a_slot_discards_the_previous_lobby_computers_difficulty() {
     let (_, players, mut file) = sample();
     assert_eq!(save_player(&mut file, &players[0], 0), 0);
     let mut reused = player_default();
-    reused.mComputerDifficulty = Some(2);
+    reused.computer_difficulty = Some(2);
     let (major, minor) = ee_sim::save_versions::CURRENT;
     assert_eq!(load_player(&mut file, &mut reused, 0, major, minor, &limits()), 0);
-    assert_eq!(reused.mComputerDifficulty, None);
+    assert_eq!(reused.computer_difficulty, None);
 }
 
 #[test]
@@ -219,11 +219,11 @@ fn a_save_before_0_287_has_no_lock_difficulty() {
     let mut g =
         File { bytes: f.bytes[..f.bytes.len() - 1].to_vec(), names: vec![String::new(); 16], ..Default::default() };
     let mut o2 = options_default(&limits());
-    o2.mLockDifficulty = true;
+    o2.lock_difficulty = true;
     let mut p2 = vec![player_default(); 16];
     assert_eq!(load(&mut g, &mut o2, &mut p2, 0, 286, &limits()), 0);
     assert_eq!(g.at, g.bytes.len());
-    assert!(!o2.mLockDifficulty);
+    assert!(!o2.lock_difficulty);
 }
 
 #[test]
@@ -235,7 +235,7 @@ fn old_saves_renumber_the_engine_and_lack_the_map_name() {
     let mut p2 = vec![player_default(); 16];
     let mut o2 = options_default(&limits());
     load(&mut g, &mut o2, &mut p2, 0, 252, &limits());
-    let engines: Vec<_> = p2.iter().map(|p| p.mEngine).collect();
+    let engines: Vec<_> = p2.iter().map(|p| p.engine).collect();
     assert_eq!(&engines[..6], &[0, 2, 1, 0, 0, 0]);
     // before 0.200 the map name is not read (nor, before 0.251, the engine): the save without each slot's engine
     // and the map name
@@ -251,29 +251,29 @@ fn old_saves_renumber_the_engine_and_lack_the_map_name() {
     assert_eq!(load(&mut g, &mut o2, &mut p2, 0, 199, &limits()), 0);
     assert_eq!(g.at, g.bytes.len());
     assert!(!g.loaded.contains(&Text::Option(EE_APP_OPTIONS_MAP_NAME)));
-    assert_eq!((o2.mCampaignChecksum, p2[5].mEngine, p2[15].mColor), (0xdead_beef, 0, 0));
+    assert_eq!((o2.campaign_checksum, p2[5].engine, p2[15].color), (0xdead_beef, 0, 0));
     assert!(g.loaded.contains(&Text::Option(EE_APP_OPTIONS_SCENARIO)));
 }
 
 #[test]
 fn load_falls_back_for_unknown_resources_and_variants() {
     let (mut o, players, mut f) = sample();
-    o.mResources = 9;
-    o.mVariant = 2;
+    o.resources = 9;
+    o.variant = 2;
     save(&mut f, &o, &players);
     let mut g =
         File { bytes: f.bytes.clone(), names: vec![String::new(); 16], unknown_variant: Some(2), ..Default::default() };
     let mut o2 = options_default(&limits());
     let mut p2 = vec![player_default(); 16];
     load(&mut g, &mut o2, &mut p2, 0, 280, &limits());
-    assert_eq!((o2.mResources, o2.mVariant), (0, 0));
+    assert_eq!((o2.resources, o2.variant), (0, 0));
     // a variant out of range is not asked about
-    o.mVariant = 7;
+    o.variant = 7;
     let mut f = File { names: f.names.clone(), strings: f.strings.clone(), ..Default::default() };
     save(&mut f, &o, &players);
     let mut g = File { bytes: f.bytes.clone(), names: vec![String::new(); 16], ..Default::default() };
     load(&mut g, &mut o2, &mut p2, 0, 280, &limits());
-    assert_eq!(o2.mVariant, 0);
+    assert_eq!(o2.variant, 0);
     assert!(!g.checked_variant);
 }
 
@@ -295,32 +295,32 @@ fn a_read_error_stops_the_load() {
 fn assign_validates_each_setting() {
     let l = limits();
     let mut src = options_default(&l);
-    src.mLoadType = 6;
-    src.mResources = 4;
-    src.mVariant = 3;
-    src.mEpochStart = 16;
-    src.mEpochEnd = 2;
-    src.mMapSize = 6;
-    src.mDifficulty = 3;
-    src.mGameSpeed = 4;
-    src.mWondersForVictory = 11;
-    src.mUnitLimit = 1201;
-    src.mB407 = false;
+    src.load_type = 6;
+    src.resources = 4;
+    src.variant = 3;
+    src.epoch_start = 16;
+    src.epoch_end = 2;
+    src.map_size = 6;
+    src.difficulty = 3;
+    src.game_speed = 4;
+    src.wonders_for_victory = 11;
+    src.unit_limit = 1201;
+    src.b407 = false;
     let mut dst = options_default(&l);
     assign(&mut dst, &src, &l);
-    assert_eq!((dst.mLoadType, dst.mResources, dst.mVariant, dst.mEpochStart), (0, 0, 0, 0));
+    assert_eq!((dst.load_type, dst.resources, dst.variant, dst.epoch_start), (0, 0, 0, 0));
     // the end falls back to the start already chosen
-    assert_eq!(dst.mEpochEnd, 0);
-    assert_eq!((dst.mMapSize, dst.mDifficulty, dst.mGameSpeed), (1, 0, 1));
-    assert_eq!((dst.mWondersForVictory, dst.mUnitLimit, dst.mB407), (0, 25, true));
+    assert_eq!(dst.epoch_end, 0);
+    assert_eq!((dst.map_size, dst.difficulty, dst.game_speed), (1, 0, 1));
+    assert_eq!((dst.wonders_for_victory, dst.unit_limit, dst.b407), (0, 25, true));
     // random start epochs (== the count) keep any end below the count
-    src.mEpochStart = 15;
-    src.mEpochEnd = 3;
+    src.epoch_start = 15;
+    src.epoch_end = 3;
     assign(&mut dst, &src, &l);
-    assert_eq!((dst.mEpochStart, dst.mEpochEnd), (15, 3));
-    src.mEpochStart = 5;
+    assert_eq!((dst.epoch_start, dst.epoch_end), (15, 3));
+    src.epoch_start = 5;
     assign(&mut dst, &src, &l);
-    assert_eq!((dst.mEpochStart, dst.mEpochEnd), (5, 5));
+    assert_eq!((dst.epoch_start, dst.epoch_end), (5, 5));
     let (s, _, _) = sample();
     let mut d = options_default(&l);
     assign(&mut d, &s, &l);
@@ -332,10 +332,10 @@ fn set_defaults_takes_the_preferred_difficulty_when_known() {
     let l = limits();
     let (mut o, _, _) = sample();
     set_defaults(&mut o, &l, 2);
-    assert_eq!((o.mResources, o.mEpochStart, o.mEpochEnd, o.mUnitLimit, o.mDifficulty), (3, 15, 14, 500, 2));
-    assert_eq!((o.mVictory, o.mCheatCodes, o.mIsMultiplayer, o.mIsScenarioGame), (false, true, false, false));
+    assert_eq!((o.resources, o.epoch_start, o.epoch_end, o.unit_limit, o.difficulty), (3, 15, 14, 500, 2));
+    assert_eq!((o.victory, o.cheat_codes, o.is_multiplayer, o.is_scenario_game), (false, true, false, false));
     // untouched: the checksum (the lobby's copy)
-    assert_eq!(o.mCampaignChecksum, 0xdead_beef);
+    assert_eq!(o.campaign_checksum, 0xdead_beef);
     set_defaults(&mut o, &l, 3);
-    assert_eq!(o.mDifficulty, 0);
+    assert_eq!(o.difficulty, 0);
 }

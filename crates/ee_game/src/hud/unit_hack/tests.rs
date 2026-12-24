@@ -42,10 +42,10 @@ impl Fake {
                 continue;
             }
             let mut class = ee_sim::world::UnitClass::new();
-            class.fields.mIsEnabled = row.enabled;
-            class.fields.mIsPlayerPlaceable = row.placeable;
-            class.fields.mCategory = row.category;
-            class.fields.mUnitType = row.unit_type as u32;
+            class.fields.is_enabled = row.enabled;
+            class.fields.is_player_placeable = row.placeable;
+            class.fields.category = row.category;
+            class.fields.unit_type = row.unit_type as u32;
             class.set_name_bytes(row.name);
             classes.insert(ee_sim::ids::ClassId::new(index as u16), class);
         }

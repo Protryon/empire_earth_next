@@ -113,17 +113,17 @@ impl MemberFilter {
 
     pub(super) fn matches_object(self, world: &crate::World, id: u32) -> bool {
         crate::units::ffi::resolve_unit_in(world, id).is_some_and(|unit| {
-            let class = unit.unit.mUnitClass.and_then(|key| world.class(key));
+            let class = unit.unit.unit_class.and_then(|key| world.class(key));
             if matches!(self, Self::GroundAttackers) {
-                return class.is_some_and(|c| c.fields.mCanAttackGround);
+                return class.is_some_and(|c| c.fields.can_attack_ground);
             }
             let citizen = class.is_some_and(|c| {
                 matches!(
-                    c.fields.mCategory,
+                    c.fields.category,
                     EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
                 )
             });
-            unit.complex.mIsCommandable && unit.unit.mHitPoints > 0 && citizen == matches!(self, Self::Citizens)
+            unit.complex.is_commandable && unit.unit.hit_points > 0 && citizen == matches!(self, Self::Citizens)
         })
     }
 }
@@ -195,8 +195,8 @@ impl crate::World {
                 }
                 let key = crate::world::unit::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
                 key.resolve(self)
-                    .and_then(|(_, u)| self.class(u.unit.mUnitClass?))
-                    .map_or(-1, |c| i64::from(c.fields.mUnitType))
+                    .and_then(|(_, u)| self.class(u.unit.unit_class?))
+                    .map_or(-1, |c| i64::from(c.fields.unit_type))
             },
             |record| record.unit_type,
         );
@@ -327,7 +327,7 @@ pub fn world_unit(host: &mut impl Host, id: u32, sim_world: &crate::World) -> Op
     host.unit(id, sim_world).filter(|unit| unit.owner == id >> 24)
 }
 
-/// `EEMGatherResource::Execute`: with a selection and a target that has resources left (`mResourceAmount > 0`), one
+/// `EEMGatherResource::Execute`: with a selection and a target that has resources left (`resource_amount > 0`), one
 /// active group of the whole selection (slot 0, the selection sorted first) goes to the player's pending groups,
 /// takes the queued flag and spreads around the resource; when it kept units it gets a Gather goal
 /// (`new EEUGGather(target, NULL, true)`, queued as the message says) with the action Gather Resource, plans, shows
@@ -662,7 +662,7 @@ pub fn keeps_citizen(unit: Option<&EeUnitRecord>) -> bool {
     })
 }
 
-/// `EEMBuildWall::Execute` (the sender is the message's player, `gWorld.mPlayers[mPlayerID]`): with a selection, one
+/// `EEMBuildWall::Execute` (the sender is the message's player, `gWorld.players[player_id]`): with a selection, one
 /// active group of the whole selection (slot 0, unsorted) goes to the player's pending groups and keeps its citizens;
 /// when some are left the wall of the technology's class is planned from start to end as foundations
 /// (`EEPlanWall(.., true, false, pieces)`) and one unit, drawn, acknowledges; then, when the plan made pieces, the
@@ -790,21 +790,21 @@ mod tests {
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(2);
         let mut dock = crate::world::UnitClass::new();
-        dock.fields.mUnitType = 0x24;
+        dock.fields.unit_type = 0x24;
         w.unit_classes_mut().insert(cid, dock);
         let mut building = Box::new(crate::world::Unit::new(true));
-        building.rts.mUnitID = 9;
-        building.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        building.rts.unit_id = 9;
+        building.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
         let (complex, handle) = w.units_mut().insert(building, false);
         let mut part = Box::new(crate::world::Unit::new(true));
-        part.unit.mComplexUnit = Some(complex);
-        part.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        part.unit.mUnitClass = Some(cid);
-        part.rts.mUnitID = 7;
+        part.unit.complex_unit = Some(complex);
+        part.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        part.unit.unit_class = Some(cid);
+        part.rts.unit_id = 7;
         let (key, member) = w.units_mut().insert(part, false);
         w.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
         assert_eq!(w.rally_member(7, 0x41), Some(false));
-        w.unit_classes_mut().get_mut(cid).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryLand;
+        w.unit_classes_mut().get_mut(cid).unwrap().fields.category = EEUnitCategory::kUnitCategoryLand;
         crate::units::us_fill::insert(&mut w, member, Some((0, None)));
         assert!(w.rally_source(7, None).is_none());
         crate::units::us_fill::insert(&mut w, handle, Some((0, None)));
@@ -823,13 +823,13 @@ mod tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(2);
         let mut fields = crate::world::UnitClass::new();
-        fields.fields.mUnitType = 42;
-        fields.fields.mCanAttackGround = true;
+        fields.fields.unit_type = 42;
+        fields.fields.can_attack_ground = true;
         world.unit_classes_mut().insert(class, fields);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.mUnitClass = Some(class);
-        unit.rts.mUnitID = 7;
-        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.unit_class = Some(class);
+        unit.rts.unit_id = 7;
+        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
         assert_eq!(world.command_unit(7, None).unit_type, 42);

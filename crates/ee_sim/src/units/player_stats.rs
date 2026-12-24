@@ -1,6 +1,6 @@
 //! A player's statistics (`EEPlayerStatistics`, EEPlayerStatistics.cpp 0x56d346..0x56dadc): the 31 series of
 //! (value, time) points, each with its largest value and whether it keeps its history, as one Rust object the C++
-//! class holds (`mStats`; its name and end time stay C++ members). Every body is here: the point pushed by `Set`
+//! class holds (`stats`; its name and end time stay C++ members). Every body is here: the point pushed by `Set`
 //! (the C++ passes its gate and the game time), `Reset`/`Lower` (raise or lower the last value), the readers
 //! (`GetValue`, `GetLastValue`, `CountIncreases`, a series' points for `GetSeries`), `Clear`, the copy, the epoch
 //! series' compaction and the saved game's Load and Save over the player save's primitives.
@@ -82,7 +82,7 @@ pub struct EeUnitsStatPoint {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Series {
     pub points: Vec<EeUnitsStatPoint>,
-    /// `mMaxValue`
+    /// `max_value`
     pub max: u32,
     /// `mKeepHistory`
     pub keep: bool,
@@ -98,20 +98,19 @@ impl Default for Series {
 use crate::wide_text::WideText;
 
 /// End time and name metadata. The series are owned directly by `Player::stats_store`.
-#[allow(non_snake_case)]
 #[derive(Debug)]
 pub struct EeUnitsPlayerStatistics {
-    pub mEndTime: u32,
-    pub mName: WideText,
+    pub end_time: u32,
+    pub name: WideText,
 }
 
 impl Default for EeUnitsPlayerStatistics {
     fn default() -> Self {
-        EeUnitsPlayerStatistics { mEndTime: 0, mName: WideText::null() }
+        EeUnitsPlayerStatistics { end_time: 0, name: WideText::null() }
     }
 }
 
-/// The 31 series (the C++ `mStats`).
+/// The 31 series (the C++ `stats`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EeUnitsPlayerStats {
     pub series: Vec<Series>,
@@ -340,7 +339,7 @@ impl SeriesChange {
             Self::Raise(amount) => stats.raise(index, amount, time, recording),
             Self::Lower(amount) => stats.lower(index, amount, time, recording),
             Self::Tribute(transfer, received) => {
-                transfer.credit(&mut pl.saved.mTributes, received);
+                transfer.credit(&mut pl.saved.tributes, received);
                 stats.raise(index, transfer.amount as u32, time, recording);
             }
         }
@@ -413,7 +412,7 @@ impl super::player::PlayerMutation for Record {
 
 // ---- the end-of-game record's and the history's plain members (ee/EEStatisticsRecord.h, ee/EEStatisticsHistory.h)
 
-/// `EEStatisticsRecord`'s members from `mColor` (+0x318) to `mIsHuman` (+0x362): the C++ static_asserts the offsets.
+/// `EEStatisticsRecord`'s members from `color` (+0x318) to `is_human` (+0x362): the C++ static_asserts the offsets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsStatsRecordTail {
     pub color: [f32; 3],
@@ -449,7 +448,7 @@ pub const STATS_RECORD_CLEAR: EeUnitsStatsRecordTail = EeUnitsStatsRecordTail {
     is_human: false,
 };
 
-/// `EEStatisticsHistory`'s members from `mStartTime` (+0x24) to `mIsCampaign` (+0x37).
+/// `EEStatisticsHistory`'s members from `start_time` (+0x24) to `mIsCampaign` (+0x37).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsStatsHistoryTail {
     pub start_time: i32,

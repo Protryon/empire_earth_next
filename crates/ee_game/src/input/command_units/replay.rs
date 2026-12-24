@@ -49,7 +49,7 @@ pub struct EeScreensCommandUnitsFields {
     /// The map point under the press.
     pub position: EeScreensPoint3,
     pub facing: f32,
-    /// `mFacing` as of the last `CopyData`.
+    /// `facing` as of the last `CopyData`.
     pub drawn_facing: f32,
     /// A selected unit takes a facing.
     pub can_face: bool,

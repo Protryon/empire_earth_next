@@ -11,13 +11,13 @@ pub fn ee_gamecpp_calamity_io_class(
     loading: bool,
 ) -> i32 {
     if !loading {
-        let id = crate::gamecpp::records::calamity_class(c.links.mClass, sim_world).mID;
+        let id = crate::gamecpp::records::calamity_class(c.links.class, sim_world).id;
         return file.write_u32(id as u32).code();
     }
     let mut id: i32 = 0;
     let result = file.read_i32().store_in(&mut id);
     let class = super::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, id as u32);
-    c.links.mClass = class;
+    c.links.class = class;
     result
 }
 
@@ -29,12 +29,12 @@ pub fn ee_gamecpp_calamity_io_tile(
     y: bool,
 ) -> i32 {
     if !loading {
-        let t = c.tail.mTilePlaceHolder1;
-        return file.write_u32(if y { t.mY } else { t.mX }).code();
+        let t = c.tail.tile_place_holder1;
+        return file.write_u32(if y { t.y } else { t.x }).code();
     }
     let mut value: i32 = 0;
     let result = file.read_i32().store_in(&mut value);
-    let t = &mut c.tail.mTilePlaceHolder1;
-    *(if y { &mut t.mY } else { &mut t.mX }) = value as u32;
+    let t = &mut c.tail.tile_place_holder1;
+    *(if y { &mut t.y } else { &mut t.x }) = value as u32;
     result
 }

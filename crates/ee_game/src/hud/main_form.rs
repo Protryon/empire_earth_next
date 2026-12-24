@@ -270,7 +270,7 @@ pub(crate) trait FormHost {
     fn resource(&mut self, resource: Resource, world: &mut World) -> i32;
     fn population(&mut self, world: &mut World) -> i32;
     fn population_limit(&mut self, world: &mut World) -> i32;
-    /// The current player's `mGameResult`: 0 none yet, 1 won.
+    /// The current player's `game_result`: 0 none yet, 1 won.
     fn game_result(&mut self, world: &mut World) -> i32;
     /// The current player has a tech tree.
     fn has_technologies(&mut self, world: &mut World) -> bool;
@@ -331,7 +331,7 @@ pub(crate) trait FormHost {
     /// `gUserInterface->UpdateJITManufacturing()` when there is a `gUserInterface`.
     fn update_jit(&mut self);
 
-    // ---- the current panel group (`mGroups[current_group]`) and the main one
+    // ---- the current panel group (`groups[current_group]`) and the main one
 
     fn reset_group(&mut self, world: &mut World);
     fn refresh_group(&mut self, world: &mut World);
@@ -339,7 +339,7 @@ pub(crate) trait FormHost {
     fn select_group(&mut self, world: &mut World);
     /// The main panel group's `Open(this)`.
     fn open_main_group(&mut self, world: &mut World);
-    /// The main panel group's `mL20 = 0`.
+    /// The main panel group's `l20 = 0`.
     fn clear_main_group_kind(&mut self);
 
     // ---- the previews
@@ -362,9 +362,9 @@ pub(crate) trait FormHost {
     fn preview_gate_at_mouse(&mut self, direction: i64, world: &mut World) -> i64;
     /// `gWorld.ClearGhostUnits()`.
     fn clear_ghosts(&mut self, world: &mut World);
-    /// The wall mode's `mState`: 0 no start, 1 dragging.
+    /// The wall mode's `state`: 0 no start, 1 dragging.
     fn wall_state(&mut self) -> i64;
-    /// The wall mode's `mStart`.
+    /// The wall mode's `start`.
     fn wall_start(&mut self) -> [f32; 2];
     /// `EEPreviewWall` of `tiles` for the wall mode's technology and player.
     fn preview_wall(&mut self, tiles: &[[i32; 2]], world: &mut World);
@@ -373,9 +373,9 @@ pub(crate) trait FormHost {
 
     // ---- the game's state
 
-    /// `gWorld.mVictoryEnabled`.
+    /// `gWorld.victory_enabled`.
     fn victory_enabled(&mut self, world: &mut World) -> bool;
-    /// `gWorld.mInCinematic`.
+    /// `gWorld.in_cinematic`.
     fn in_cinematic(&mut self, world: &mut World) -> bool;
     /// `gRasterizer->GetFramesPerSecond(...)`.
     fn frames_per_second(&mut self) -> f32;
@@ -383,7 +383,7 @@ pub(crate) trait FormHost {
     fn has_communications(&mut self) -> bool;
     /// `gCommunications->GetIsGamePaused()`.
     fn game_paused(&mut self) -> bool;
-    /// `gWorld.mUserPaused`.
+    /// `gWorld.user_paused`.
     fn user_paused(&mut self, world: &mut World) -> bool;
     /// `gCommunications->IsServer() == true`.
     fn is_server(&mut self) -> bool;
@@ -391,7 +391,7 @@ pub(crate) trait FormHost {
     fn unpause(&mut self);
     /// `gWorld.mTeams.size() > 0`.
     fn has_teams(&mut self, world: &mut World) -> bool;
-    /// `gWorld.mLagStatus`: a bit for each player, player 1's the lowest.
+    /// `gWorld.lag_status`: a bit for each player, player 1's the lowest.
     fn lag_status(&mut self, world: &mut World) -> u16;
     /// The scenario's instructions are not empty.
     fn has_instructions(&mut self, world: &mut World) -> bool;
@@ -426,7 +426,7 @@ pub(crate) trait FormHost {
     fn show_message_portrait(&mut self, world: &mut World);
     /// The message's sound loaded and played.
     fn load_message_sound(&mut self) -> Option<SampleId>;
-    /// The message's `mDuration`.
+    /// The message's `duration`.
     fn message_duration(&mut self) -> u32;
     /// The scrolling text's `ScrollText(time, delay)`.
     fn scroll_message(&mut self, time: u32, delay: u32);
@@ -504,7 +504,7 @@ pub(crate) trait FormHost {
     fn ghost_of_calamity(&mut self, world: &mut World);
     /// `mBuildGate`'s technology, wall type and class, then `Initialize(the player's id)`.
     fn begin_gate(&mut self, technology: i64, world: &mut World);
-    /// `mBuildWall.mTechnology`, then `Initialize(the player's id)`.
+    /// `mBuildWall.technology`, then `Initialize(the player's id)`.
     fn begin_wall(&mut self, technology: i64, world: &mut World);
     /// `mBuildGate.Terminate()`.
     fn end_gate(&mut self, world: &mut World);
@@ -529,7 +529,7 @@ pub(crate) trait FormHost {
     fn base_close(&mut self);
     /// `gMouse->mIsFrozen = frozen`.
     fn freeze_mouse(&mut self, frozen: bool);
-    /// `gMouse`'s `mShiftMode = false`, `mPointer = 0`, `SetBounds(bounds)`.
+    /// `gMouse`'s `shift_mode = false`, `mPointer = 0`, `SetBounds(bounds)`.
     fn reset_mouse(&mut self, bounds: [f32; 4]);
     /// `gMouse->SetPosition(x, y)`.
     fn place_mouse(&mut self, at: [f32; 2]);
@@ -572,7 +572,7 @@ pub enum Retired {
     GrabScroll,
     /// The cancel button's event on both releases.
     CancelEvent,
-    /// `mMediaID = -1`.
+    /// `media_id = -1`.
     NoBackgroundMedia,
     /// `UpdateBackgroundMedia`: the epoch's pictures behind the panels. The HUD draws its own.
     BackgroundMedia {

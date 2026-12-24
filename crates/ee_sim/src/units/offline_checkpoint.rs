@@ -248,7 +248,7 @@ const ROUND: &[u8] = b"EERN\x01";
 const ROUND_DIALOG: &[u8] = b"EERN\x02";
 const ROUND_CINEMATIC: &[u8] = b"EERN\x03";
 
-// The game archive omits mHasRun. Only checkpoints between cancellation
+// The game archive omits has_run. Only checkpoints between cancellation
 // (or partial trigger execution) and queue cleanup need this supplement.
 const ROUND_TIMERS: &[u8] = b"EERN\x04";
 
@@ -274,8 +274,8 @@ impl OfflineRound {
         let state = world.scenario().manager(victory.manager).ok_or("invalid round manager")?;
         let timing = state
             .speed_before_cinematic
-            .map(|previous| (previous, state.fields.mCinematicStartTime, state.fields.mIsEndingCinematic));
-        let header = if state.timed.entries.iter().any(|entry| entry.mHasRun) {
+            .map(|previous| (previous, state.fields.cinematic_start_time, state.fields.is_ending_cinematic));
+        let header = if state.timed.entries.iter().any(|entry| entry.has_run) {
             ROUND_TIMERS
         } else if timing.is_some() {
             ROUND_CINEMATIC
@@ -289,7 +289,7 @@ impl OfflineRound {
             out.push(timing.is_some() as u8);
             let count = u32::try_from(state.timed.entries.len()).map_err(|_| "too many round timers")?;
             out.extend(count.to_le_bytes());
-            out.extend(state.timed.entries.iter().map(|entry| entry.mHasRun as u8));
+            out.extend(state.timed.entries.iter().map(|entry| entry.has_run as u8));
         }
         out.extend([
             victory.enabled as u8,
@@ -377,8 +377,8 @@ impl OfflineRound {
         if let Some((previous, start, ending)) = timing {
             let state = world.scenario_mut().manager_mut(manager).expect("restored manager");
             state.speed_before_cinematic = Some(previous);
-            state.fields.mCinematicStartTime = start;
-            state.fields.mIsEndingCinematic = ending;
+            state.fields.cinematic_start_time = start;
+            state.fields.is_ending_cinematic = ending;
             if ending && timer_flags.is_none() {
                 // Older cinematic checkpoints already shifted ordinary timers.
                 state.timed.end_cinematic(0);

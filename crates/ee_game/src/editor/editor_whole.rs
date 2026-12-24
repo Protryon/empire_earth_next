@@ -445,7 +445,7 @@ impl SewAction {
         }
     }
 
-    /// A unit queued as `Place` queues one, without a ghost (the original's `mUnits.push_back`; not posted).
+    /// A unit queued as `Place` queues one, without a ghost (the original's `units.push_back`; not posted).
     pub fn place_push(&mut self, entry: crate::editor::editor_place::SepPlaced) {
         if let SewKind::PlaceUnit(place) = &mut self.kind {
             place.units.push(entry);

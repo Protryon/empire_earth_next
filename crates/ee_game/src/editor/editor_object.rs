@@ -102,12 +102,12 @@ impl ObjectFilter {
 
     fn field(self, object: &mut EeScenarioObjectFields) -> &mut u32 {
         match self {
-            Self::Area => &mut object.mInAreaCheck,
-            Self::Near => &mut object.mNearCheck,
-            Self::Attribute => &mut object.mHasAttributeCheck,
-            Self::VisibleBy => &mut object.mVisibleByCheck,
-            Self::HasState => &mut object.mHasStateCheck,
-            Self::SelectedBy => &mut object.mSelectedByCheck,
+            Self::Area => &mut object.in_area_check,
+            Self::Near => &mut object.near_check,
+            Self::Attribute => &mut object.has_attribute_check,
+            Self::VisibleBy => &mut object.visible_by_check,
+            Self::HasState => &mut object.has_state_check,
+            Self::SelectedBy => &mut object.selected_by_check,
         }
     }
 }
@@ -541,12 +541,12 @@ impl Object {
         h.edit(
             e,
             &mut |object| {
-                object.mIsSelectOnMap = on_map;
-                (object.mMinCount, object.mMaxCount) = counts;
-                object.mIsDynamic = fields.dynamic;
-                object.mOwner = ObjectPlayer::Owner.store(&fields);
-                object.mFamily = fields.families.id();
-                object.mClass = fields.classes.id();
+                object.is_select_on_map = on_map;
+                (object.min_count, object.max_count) = counts;
+                object.is_dynamic = fields.dynamic;
+                object.owner = ObjectPlayer::Owner.store(&fields);
+                object.family = fields.families.id();
+                object.class = fields.classes.id();
             },
             sim_world,
         );
@@ -559,20 +559,20 @@ impl Object {
                 }
                 // without an area or a near object there is nothing to check
                 match fields.references[ObjectReference::Area as usize] {
-                    Some(area) => object.mArea = area,
-                    None => object.mInAreaCheck = 0,
+                    Some(area) => object.area = area,
+                    None => object.in_area_check = 0,
                 }
-                object.mNearMode = fields.proximity;
+                object.near_mode = fields.proximity;
                 match fields.references[ObjectReference::Near as usize] {
-                    Some(near) => object.mNearObject = near,
-                    None => object.mNearCheck = 0,
+                    Some(near) => object.near_object = near,
+                    None => object.near_check = 0,
                 }
-                object.mAttribute = fields.attribute;
-                (object.mAttributeMin, object.mAttributeMax) = attributes;
-                object.mIsAttributePercent = fields.percent;
-                object.mVisibleByPlayer = ObjectPlayer::VisibleBy.store(&fields);
-                object.mState = fields.state_line.map_or(0, |line| ACTIONS[line as usize] as u32);
-                object.mSelectedByPlayer = ObjectPlayer::SelectedBy.store(&fields);
+                object.attribute = fields.attribute;
+                (object.attribute_min, object.attribute_max) = attributes;
+                object.is_attribute_percent = fields.percent;
+                object.visible_by_player = ObjectPlayer::VisibleBy.store(&fields);
+                object.state = fields.state_line.map_or(0, |line| ACTIONS[line as usize] as u32);
+                object.selected_by_player = ObjectPlayer::SelectedBy.store(&fields);
             },
             sim_world,
         );
@@ -597,7 +597,7 @@ impl Object {
             model.object_fields.references[ObjectReference::Near as usize] = None;
         }
         h.show_name(e, sim_world);
-        let mode = if h.fields(e, sim_world).mIsSelectOnMap { ObjectMode::Map } else { ObjectMode::Specification };
+        let mode = if h.fields(e, sim_world).is_select_on_map { ObjectMode::Map } else { ObjectMode::Specification };
         // A radio change used to synchronously clear the old selection and update the generated name.
         if self.model.edit().object_mode != mode {
             mode_changed(mode, sim_world);
@@ -609,25 +609,25 @@ impl Object {
         {
             let mut model = self.model.edit();
             let fields = &mut model.object_fields;
-            fields.counts = ObjectRange::new(object.mMinCount, object.mMaxCount);
-            fields.dynamic = object.mIsDynamic;
-            ObjectPlayer::Owner.load(fields, object.mOwner);
-            fields.families.load(object.mFamily);
-            fields.classes.load(object.mClass);
+            fields.counts = ObjectRange::new(object.min_count, object.max_count);
+            fields.dynamic = object.is_dynamic;
+            ObjectPlayer::Owner.load(fields, object.owner);
+            fields.families.load(object.family);
+            fields.classes.load(object.class);
             for filter in ObjectFilter::ALL {
                 fields.filters[filter as usize] = FilterState::from_field(*filter.field(&mut object));
             }
-            ObjectReference::Area.load(fields, object.mArea);
-            ObjectReference::Near.load(fields, object.mNearObject);
-            ObjectReference::Parent.load(fields, object.mParent);
-            ObjectChoice::Proximity.select(fields, object.mNearMode);
-            ObjectChoice::Attribute.select(fields, object.mAttribute);
-            fields.attributes = ObjectRange::new(object.mAttributeMin, object.mAttributeMax);
-            fields.percent = object.mIsAttributePercent;
-            ObjectPlayer::VisibleBy.load(fields, object.mVisibleByPlayer);
-            let line = ACTIONS.iter().position(|&id| id as u32 == object.mState).unwrap_or(0);
+            ObjectReference::Area.load(fields, object.area);
+            ObjectReference::Near.load(fields, object.near_object);
+            ObjectReference::Parent.load(fields, object.parent);
+            ObjectChoice::Proximity.select(fields, object.near_mode);
+            ObjectChoice::Attribute.select(fields, object.attribute);
+            fields.attributes = ObjectRange::new(object.attribute_min, object.attribute_max);
+            fields.percent = object.is_attribute_percent;
+            ObjectPlayer::VisibleBy.load(fields, object.visible_by_player);
+            let line = ACTIONS.iter().position(|&id| id as u32 == object.state).unwrap_or(0);
             fields.state_line = Some(line as u32);
-            ObjectPlayer::SelectedBy.load(fields, object.mSelectedByPlayer);
+            ObjectPlayer::SelectedBy.load(fields, object.selected_by_player);
         }
         self.update_selection(h, selection, sim_world);
     }
@@ -761,7 +761,7 @@ mod tests {
             edit(self.fields.entry(entry).or_default());
         }
         fn set_parent(&mut self, entry: u32, parent: u32, _: &mut ee_sim::World) {
-            self.fields.entry(entry).or_default().mParent = parent;
+            self.fields.entry(entry).or_default().parent = parent;
         }
         fn name(&mut self, entry: u32, _: &ee_sim::World) -> Option<Vec<u8>> {
             self.names.get(&entry).cloned()
@@ -904,8 +904,8 @@ mod tests {
     fn fixed_choices_round_trip_and_ignore_invalid_rows() {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, o, _) = made(sim_world);
-        h.object(2).mNearMode = 2;
-        h.object(2).mAttribute = 74;
+        h.object(2).near_mode = 2;
+        h.object(2).attribute = 74;
         o.load(&mut h, 1, |mode, _| o.set_mode(mode), sim_world);
         {
             let mut model = o.model.edit();
@@ -913,8 +913,8 @@ mod tests {
             ObjectChoice::Attribute.select(&mut model.object_fields, u32::MAX);
         }
         o.store(&mut h, 2, sim_world);
-        assert_eq!(h.object(3).mNearMode, 2);
-        assert_eq!(h.object(3).mAttribute, 74);
+        assert_eq!(h.object(3).near_mode, 2);
+        assert_eq!(h.object(3).attribute, 74);
     }
 
     #[test]
@@ -931,13 +931,13 @@ mod tests {
         assert_eq!(labels.len(), 24);
         for (line, (&id, label)) in ACTIONS.iter().zip(&labels).enumerate() {
             assert_eq!(ee_sim::units::script::action_id(label.as_bytes()), id);
-            h.object(2).mState = id as u32;
+            h.object(2).state = id as u32;
             o.load(&mut h, 1, |mode, _| o.set_mode(mode), sim_world);
             assert_eq!(o.model.edit().object_fields.state_line, Some(line as u32));
             o.store(&mut h, 2, sim_world);
-            assert_eq!(h.object(3).mState, id as u32);
+            assert_eq!(h.object(3).state, id as u32);
         }
-        h.object(2).mState = u32::MAX;
+        h.object(2).state = u32::MAX;
         o.load(&mut h, 1, |mode, _| o.set_mode(mode), sim_world);
         assert_eq!(o.model.edit().object_fields.state_line, Some(0));
         o.activate(&mut h, sim_world);
@@ -1003,15 +1003,15 @@ mod tests {
         o.store(&mut h, 4, sim_world);
         let object = *h.object(5);
         assert_eq!(&*o.model.edit().object_fields.counts.max, "5");
-        assert_eq!((object.mMinCount, object.mMaxCount), (5, 5));
-        assert_eq!((object.mAttributeMin, object.mAttributeMax), (9, 12));
-        assert_eq!(object.mFamily, 3 + FAMILIES);
-        assert_eq!(object.mClass, 10);
-        assert_eq!(object.mParent, 1);
-        assert_eq!(object.mInAreaCheck, 0);
-        assert_eq!(object.mNearCheck, 2);
-        assert_eq!(object.mNearObject, 0);
-        assert_eq!(object.mArea, 0);
+        assert_eq!((object.min_count, object.max_count), (5, 5));
+        assert_eq!((object.attribute_min, object.attribute_max), (9, 12));
+        assert_eq!(object.family, 3 + FAMILIES);
+        assert_eq!(object.class, 10);
+        assert_eq!(object.parent, 1);
+        assert_eq!(object.in_area_check, 0);
+        assert_eq!(object.near_check, 2);
+        assert_eq!(object.near_object, 0);
+        assert_eq!(object.area, 0);
         // the min count raised to the max when it is the larger one
         o.model.edit().object_fields.counts = ObjectRange::new(1, 0);
         o.store(&mut h, 4, sim_world);
@@ -1023,12 +1023,12 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, o, _) = made(sim_world);
         o.activate(&mut h, sim_world);
-        h.object(2).mFamily = 3 + FAMILIES;
-        h.object(2).mClass = 20;
-        h.object(2).mArea = 5;
-        h.object(2).mParent = 2;
-        h.object(2).mNearObject = 1;
-        h.object(2).mHasStateCheck = 2;
+        h.object(2).family = 3 + FAMILIES;
+        h.object(2).class = 20;
+        h.object(2).area = 5;
+        h.object(2).parent = 2;
+        h.object(2).near_object = 1;
+        h.object(2).has_state_check = 2;
         o.load(&mut h, 1, |mode, _| o.set_mode(mode), sim_world);
         assert_eq!(o.model.edit().object_fields.families.line, FAMILIES as usize + 1);
         assert_eq!(o.model.edit().object_fields.classes.line, 3);
@@ -1036,7 +1036,7 @@ mod tests {
         assert_eq!(o.model.edit().object_fields.filters[ObjectFilter::HasState as usize], FilterState::Negated);
         assert!(!o.is_select_on_map());
         // an unknown set: any family
-        h.object(2).mFamily = 2 + FAMILIES;
+        h.object(2).family = 2 + FAMILIES;
         o.load(&mut h, 1, |_, _| panic!("unchanged mode must preserve selection"), sim_world);
         assert_eq!(o.model.edit().object_fields.families.line, 0);
     }
@@ -1107,7 +1107,7 @@ mod tests {
         h.pointer.view.bottom = 150.;
         h.pointer.press = Some(selection::Button::Right);
         o.mouse_move(&mut h, 30., 40., sim_world);
-        h.object(2).mIsSelectOnMap = true;
+        h.object(2).is_select_on_map = true;
         o.load(&mut h, 1, |_, _| panic!("mode did not change"), sim_world);
         h.pointer.press = None;
         h.pointer.released[1] = true;

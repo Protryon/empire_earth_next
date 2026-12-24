@@ -70,7 +70,7 @@ const BEHIND_LIMIT: f32 = 4.0;
 
 /// The camera's view of a sound's location: whether the current player
 /// sees its tile, then (only then) `EEGetCameraPoint`'s screen point and depth, the camera's position
-/// (`gWorld.mTransformation`), `gViewport.GetYClippingPlane()` and the camera control's zoom.
+/// (`gWorld.transformation`), `gViewport.GetYClippingPlane()` and the camera control's zoom.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsUuSoundView {
     pub seen: u8,
@@ -752,7 +752,7 @@ impl ClearanceSite {
                     unit: replacement,
                     class: super::rec::unit_class_handle_in(world, replacement),
                     player,
-                    at: [old.rts.mTileX, old.rts.mTileY],
+                    at: [old.rts.tile_x, old.rts.tile_y],
                     force: true,
                 }
             }
@@ -761,7 +761,7 @@ impl ClearanceSite {
                 SiteInputs {
                     unit: None,
                     class: usize::try_from(kind).ok().and_then(|index| world.unit_classes().handle_at(index)),
-                    player: super::rec::player_key_in(world, caster.unit().and_then(|u| u.rts.mPlayer)),
+                    player: super::rec::player_key_in(world, caster.unit().and_then(|u| u.rts.player)),
                     at,
                     force: true,
                 }
@@ -836,7 +836,7 @@ impl SiteClearance {
                     class: self.class,
                     force: self.force,
                     complex: o.complex,
-                    id: c.rts.mUnitID as i32,
+                    id: c.rts.unit_id as i32,
                     at: self.site.at,
                 });
             }
@@ -1588,7 +1588,7 @@ impl DepositCredit {
         carrier: Option<UnitHandle>,
     ) -> (Option<PlayerHandle>, u32) {
         let player = super::player_units::Roster::OwnerOf(container).resolve_key(world);
-        let resource = world.units().get_by_handle(carrier).map_or(0, |u| u.unit.mResourceType);
+        let resource = world.units().get_by_handle(carrier).map_or(0, |u| u.unit.resource_type);
         if let Some(player) = player {
             super::player_kind::add_resource_in(world, player, resource as i32, self.amount);
         }

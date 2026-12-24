@@ -1,0 +1,166 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -504,7 +504,7 @@
+
+ -- gives each member a target among the candidates: a unit keeps its aim while it is still a candidate; melee units
+ -- never take a ship or boat. Returns the members fighting, and whether a land target exists
+-local function fight(g, recs, cands)
++local function fight(g, recs, cands, check)
+     -- A target running into cover can still have a live attack order.
+     -- Only cancel the raid's own pursuit, using the soldier's current id.
+     local protected = cands.protected
+@@ -532,18 +532,42 @@
+     end
+     local taken = {}
+     local fire = {}   -- [lib.tactics FOCUS] the attack the group's members aim at each target this step
++    -- A Ram or Sampson can attack a tower but deals zero damage to a
++    -- citizen. Cache both answers for the duration of this fight.
+     local hurts = {}
++    local verify = (check or g.can_hurt) and ai.can_hurt
++    -- Never regroup the whole party on an enemy a member cannot hit.
++    local missed, waiting = false, false
++    local function valid(u, c)
++        local targets = hurts[u.type]
++        if not targets then
++            targets = {}
++            hurts[u.type] = targets
++        end
++        local ok = targets[c.u.type]
++        if ok == nil then
++            ok = verify(u.type, c.u.type)
++            targets[c.u.type] = ok
++        end
++        if not ok then missed = true end
++        return ok
++    end
+     for _, u in ipairs(recs) do
++        missed = false
+       if M.committed[u.id] then
+         fighting = fighting + 1
+       else
+         local ranged = (u.range or 0) >= 150
+         local aim = g.aims[u.id]
+-        local keep = nil
++        local keep, stale = nil, false
+         if aim ~= nil then
+             for _, c in ipairs(cands) do
+                 if c.u.id == aim and (ranged or (c.kind ~= "ship" and c.kind ~= "boat")) then
+-                    keep = c
++                    if not check or not verify or valid(u, c) then
++                        keep = c
++                    else
++                        stale = true
++                    end
+                 end
+             end
+         end
+@@ -574,16 +598,6 @@
+                         end
+                     end
+                 end
+-                -- g.can_hurt (opt-in): only a target the unit's weapon hurts (ai.can_hurt; the classic's submarines)
+-                if not skip and g.can_hurt and ai.can_hurt ~= nil then
+-                    local key = u.type .. ">" .. c.u.type
+-                    local h = hurts[key]
+-                    if h == nil then
+-                        h = ai.can_hurt(u.type, c.u.type)
+-                        hurts[key] = h
+-                    end
+-                    skip = not h
+-                end
+                 if not skip and (ranged or (c.kind ~= "ship" and c.kind ~= "boat")) then
+                     local s = c.p * 10000 + isqrt(d2(u.x, u.y, c.u.x, c.u.y)) * 10
+                     if g.focus then
+@@ -599,7 +613,7 @@
+                     else
+                         s = s + (taken[c.u.id] or 0)
+                     end
+-                    if bs == nil or s < bs then
++                    if (bs == nil or s < bs) and (not verify or valid(u, c)) then
+                         best, bs = c, s
+                     end
+                 end
+@@ -617,6 +631,12 @@
+             g.aims[u.id] = keep.u.id
+             fighting = fighting + 1
+         else
++            if check and missed then
++                waiting = true
++                -- An old save can still have the pursuit running. Only
++                -- cancel our own invalid order if there is no replacement.
++                if stale and u.action == "attack" and u.target == aim then ai.stop({u.id}) end
++            end
+             g.aims[u.id] = nil
+         end
+       end
+@@ -624,7 +644,7 @@
+     for _, tid in ipairs(ai.keys(by_target)) do
+         ai.attack(by_target[tid], tid)
+     end
+-    return fighting, land
++    return fighting, land, waiting
+ end
+
+ -- the units not fighting that stand within SHIP_AVOID of a seen warship walk out of its reach
+@@ -898,7 +918,7 @@
+ end
+
+ -- one group's step
+-local function group_step(g, view, mem, full_post)
++local function group_step(g, view, mem, classic_land)
+     local recs, cx, cy, str, sx, sy = members(g)
+     if #g.units == 0 then
+         print(string.format("group gone id=%d task=%s lost=%d", g.id, g.task, g.lost or 0))
+@@ -963,12 +983,12 @@
+     local radius = g.task == "defend" and 6 or M.ENGAGE
+     -- At its exact post a guard uses one search for both circles.
+     -- Include the whole assigned area even when it exceeds six tiles.
+-    if full_post and g.task == "defend" and (g.role == "army" or g.role == "pool") and not g.sea
++    if classic_land and g.task == "defend" and (g.role == "army" or g.role == "pool") and not g.sea
+         and cx == g.x and cy == g.y and g.radius > radius then
+         radius = g.radius
+     end
+     local cands = candidates(g, cx, cy, radius)
+-    local fighting, land = fight(g, recs, cands)
++    local fighting, land, waiting = fight(g, recs, cands, classic_land and not g.sea)
+     if fighting > 0 then
+         set_state(g, "fighting")
+         local others = false
+@@ -982,7 +1002,7 @@
+             -- to the target's land tile cancels their attacks.
+             if land == nil then
+                 avoid_ships(g, recs, cands)
+-            elseif not g.sea then
++            elseif not g.sea and not waiting then
+                 move(g, cx, cy, land.u.x, land.u.y, false)
+             end
+         end
+@@ -1115,15 +1135,16 @@
+
+ -- Exclude this call's one-off setup from the soft group cutoff. The Lua
+ -- host still charges every instruction against the hard limit.
+--- full_post opts into the full defence radius when a group is on its post.
+-function M.step(view, mem, setup, full_post)
++-- Classic opts into full guard posts and ground weapon checks together
++-- from Copper in normal games. Other callers keep their existing rules.
++function M.step(view, mem, setup, classic_land)
+     M.init(mem)
+     M.note_spots(mem)
+     local all = M.all(mem)
+     local max = mem.step_max
+     if (max == nil or #all <= max) and mem.step_used_k == nil then
+         for _, g in ipairs(all) do
+-            group_step(g, view, mem, full_post)
++            group_step(g, view, mem, classic_land)
+         end
+     elseif #all > 0 then
+         if max == nil or max > #all then
+@@ -1135,7 +1156,7 @@
+             if k > 0 and over_share(mem.step_used_k, setup) then
+                 break
+             end
+-            group_step(all[(first + k) % #all + 1], view, mem, full_post)
++            group_step(all[(first + k) % #all + 1], view, mem, classic_land)
+             done = done + 1
+         end
+         mem.step_next = first + done

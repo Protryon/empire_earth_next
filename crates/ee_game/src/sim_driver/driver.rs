@@ -697,7 +697,7 @@ impl Driver {
             }
             for (i, epoch) in epochs.into_iter().enumerate().skip(1) {
                 let p = scope.view_in(sim_world).and_then(|w| w.in_arena(sim_world).player(i));
-                let result: u32 = p.as_ref().map_or(0, |p| p.player().saved.mGameResult);
+                let result: u32 = p.as_ref().map_or(0, |p| p.player().saved.game_result);
                 let epoch = i64::from(epoch);
                 if epoch >= 0 {
                     if run.epoch_ms.len() < count {
@@ -869,8 +869,8 @@ impl Driver {
                 if i as i64 == current {
                     continue;
                 }
-                let end_count: i32 = p.player().saved.mEndOfGameCount;
-                let result: u32 = p.player().saved.mGameResult;
+                let end_count: i32 = p.player().saved.end_of_game_count;
+                let result: u32 = p.player().saved.game_result;
                 if end_count > 0 {
                     alive += 1;
                 } else if result == 0 {
@@ -894,7 +894,7 @@ impl Driver {
             let mut all = count > 1;
             for i in 1..count {
                 if let Some(p) = scope.view_in(sim_world).and_then(|w| w.in_arena(sim_world).player(i)) {
-                    let result: u32 = p.player().saved.mGameResult;
+                    let result: u32 = p.player().saved.game_result;
                     if result == 0 {
                         all = false;
                     }
@@ -1485,7 +1485,7 @@ impl Driver {
                     if let Some(roster) = header.map(|h| h.of(world).in_arena(world)) {
                         for (i, r) in results.iter_mut().enumerate().skip(1) {
                             if let Some(p) = roster.player(i) {
-                                *r = p.player().saved.mGameResult;
+                                *r = p.player().saved.game_result;
                             }
                         }
                     }
@@ -1846,14 +1846,14 @@ fn sample_player(
 ) -> PlayerSample {
     let saved = &player.player().saved;
     let tree = player.tech_tree_id();
-    let caps: [i32; 7] = saved.mResourceCaps;
+    let caps: [i32; 7] = saved.resource_caps;
     let mut p = PlayerSample {
         index: i as u32,
         human,
         epoch,
-        population: saved.mPopulationCount,
-        victory_units: saved.mEndOfGameCount,
-        result: saved.mGameResult,
+        population: saved.population_count,
+        victory_units: saved.end_of_game_count,
+        result: saved.game_result,
         wonders: player.wonders().len() as i32,
         resources: [caps[2], caps[3], caps[4], caps[5], caps[6]],
         ..PlayerSample::default()
@@ -1870,10 +1870,10 @@ fn sample_player(
             let u = SampleUnit {
                 category: class.category(),
                 family: class.family(),
-                wall: fields.mIsWall,
-                tower: fields.mIsTower,
+                wall: fields.is_wall,
+                tower: fields.is_tower,
                 hit_points: unit.hit_points() as i32,
-                attack: unit.stats().map(|s| s.upgrade().fields.mAttack),
+                attack: unit.stats().map(|s| s.upgrade().fields.attack),
             };
             live.push((u, class.technology() as i32, class.unit_type() as u32));
         },

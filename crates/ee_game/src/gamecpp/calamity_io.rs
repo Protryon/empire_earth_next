@@ -50,33 +50,33 @@ impl ee_sim::tech::calamity_record::CalamityIo for CalamityIoCtx<'_> {
 }
 impl CalamityFile for CalamityIoCtx<'_> {
     fn target_id(&mut self, sim_world: &ee_sim::World) -> u32 {
-        unit_id_or_none(self.calamity.links.mTargetUnit, sim_world)
+        unit_id_or_none(self.calamity.links.target_unit, sim_world)
     }
     fn caster_id(&mut self, sim_world: &ee_sim::World) -> u32 {
-        unit_id_or_none(self.calamity.links.mCasterUnit, sim_world)
+        unit_id_or_none(self.calamity.links.caster_unit, sim_world)
     }
 
     fn rectangle(&mut self) -> i32 {
-        let mut r = self.calamity.links.mRectangle;
+        let mut r = self.calamity.links.rectangle;
         let mut file = &mut *self.file;
         if self.loading {
             let code = rect_load(&mut file).map(|v| r = v).code();
-            self.calamity.links.mRectangle = r;
+            self.calamity.links.rectangle = r;
             code
         } else {
             rect_save(&r, &mut file).code()
         }
     }
     fn target_location(&mut self) -> i32 {
-        let mut at = self.calamity.links.mTargetLocation;
+        let mut at = self.calamity.links.target_location;
         let code = point_io(&mut at, self.file, self.loading);
-        self.calamity.links.mTargetLocation = at;
+        self.calamity.links.target_location = at;
         code
     }
     fn shake_location(&mut self) -> i32 {
-        let mut at = self.calamity.links.mShakeLocation;
+        let mut at = self.calamity.links.shake_location;
         let code = point_io(&mut at, self.file, self.loading);
-        self.calamity.links.mShakeLocation = at;
+        self.calamity.links.shake_location = at;
         code
     }
     fn effect_generation(&mut self) -> i32 {
@@ -92,10 +92,10 @@ impl CalamityFile for CalamityIoCtx<'_> {
         ee_gamecpp_calamity_io_tile(self.calamity, self.file, self.loading, true)
     }
     fn effect_handle(&mut self) -> i32 {
-        let mut value = self.calamity.links.mEffectHandle.mValue;
+        let mut value = self.calamity.links.effect_handle.value;
         if self.loading {
             let result = self.file.read_u32().store_in(&mut value);
-            self.calamity.links.mEffectHandle.mValue = value;
+            self.calamity.links.effect_handle.value = value;
             result
         } else {
             self.file.write_u32(value).code()
@@ -114,7 +114,7 @@ fn point_io(p: &mut ee_base::math::types::Ge3DPoint, file: &mut GameFile, loadin
 
 /// `unit != NULL ? unit->GetUnitID() : -1` (an id as unsigned long).
 fn unit_id_or_none(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
-    unit.map_or(u32::MAX, |unit| crate::gamecpp::records::with_unit(unit, |rec| rec.rts.mUnitID, sim_world))
+    unit.map_or(u32::MAX, |unit| crate::gamecpp::records::with_unit(unit, |rec| rec.rts.unit_id, sim_world))
 }
 
 /// The effect generations as `FSLoadVector` / `FSSaveVector` (ee/EEVectorIO.h) read and wrote them: the count, then
@@ -126,11 +126,11 @@ fn effect_generations(c: &mut CalamityHead, file: &mut GameFile, loading: bool) 
         let mut element: i32 = 0;
         for _ in 0..size {
             result = file.read_i32().store_in(&mut element);
-            c.tail.mEffectGeneration.push(element);
+            c.tail.effect_generation.push(element);
         }
         return result;
     }
-    let values = &c.tail.mEffectGeneration;
+    let values = &c.tail.effect_generation;
     let mut write = || {
         file.write_u32(values.len() as u32)?;
         values.iter().try_for_each(|&value| file.write_i32(value))
