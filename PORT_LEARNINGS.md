@@ -49060,3 +49060,13 @@ first, its stack walk can fault again before ASan can resolve the original acces
   (`ee_sim::netmsg::bodies`, `named.rs`).
 - **An order's sender is not always the one who wants it.** Before a check reads the sender, list every place that sends
   the message, the simulation's outputs as well as the interface (`Output::ProposeReplant` is the only one that does).
+
+## The mouse stood still in live runs: the test driver held the World over a file (2026-12-23)
+
+- **Seen:** under Xvfb the drawn pointer sometimes stopped for 0.3 to 0.7 s, in bursts, also in the main menu.
+- **Why:** the fixture's poll thread wrote and renamed `ui-state.txt` while it had the World. The UI thread takes the World
+  before every input event. On a busy disk a rename takes that long. A stack of all threads during a stall showed it.
+- **Fix:** the poll reads its command before it takes the World, and writes the state after. A player's game has no
+  such thread.
+- **Not every late event is a stall.** The time of a line in `game.log` is the time of a disk write, too. Judge by the
+  picture, and take the threads' stacks during a stall before naming a lock (`tools/harness/mouse_stalls.py`).
