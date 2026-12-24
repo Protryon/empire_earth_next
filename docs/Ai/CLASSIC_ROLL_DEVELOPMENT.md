@@ -1677,3 +1677,18 @@ mining, add one and ten extra draws and the next eight
 maps before proposing any follow-up. Use independent
 maps for a decision. Do not combine this with emergency
 training.
+
+For each first Bronze mining order accepted under the
+trial, compare both sides of its policy pair at that
+same payment time. Report the preceding ten minutes and
+the following ten after a two-minute allowance for the
+queue and research. The allowance is an analysis choice.
+An order receipt does not prove completion. For each
+window count credited deposits, carried loads before the
+drop-site bonus and estimated worker-minutes from the
+last half-minute sample. As a second indicator compare
+the time between full 15-unit loads delivered by the
+same citizen to the same building. Exclude incomplete
+windows from rate comparisons and count them. Retain
+the whole game in the main comparison regardless of
+exposure, onset or offset.
