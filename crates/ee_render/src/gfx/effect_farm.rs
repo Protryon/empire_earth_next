@@ -267,10 +267,11 @@ fn build_ground<H: FarmHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, h: &mut H, s
 /// `BuildCrops` (0x4ef5fa): the crop rows on the ground (as many rows a tile row as the effect's first int
 /// parameter), also for the display, textured with the variant's crop frame.
 fn build_crops<H: FarmHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, g: &EeGfxGraphicFacts, h: &mut H) {
+    let &EeGfxGraphicFacts { int_param1: rows, .. } = g;
     let u = h.farm_unit();
     let a = f(r);
     let field = field(a, &u);
-    let rows = g.int_param1 as u32;
+    let rows = rows as u32;
     let mut built = None;
     let crops = Layer::new(field.crop_counts(rows), field.tile_size, crop_frame(&u), |mesh| {
         let (mut surface, mut place) = farm::Surface::crops(&field, rows, g.size, h.farm_terrain(), Some(mesh));

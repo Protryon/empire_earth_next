@@ -87,8 +87,8 @@ pub struct EeGfxIconTick {
     pub size: f32,
     pub start_size: f32,
     pub rate: f32,
-    pub int_param2: i32,
-    pub param11: f32,
+    pub scrolls: bool,
+    pub scroll_speed: f32,
 }
 
 /// What the icon and the goal ask.
@@ -138,8 +138,8 @@ pub fn icon_step(r: &mut EffectOf<'_, IconState>, t: &EeGfxIconTick) -> OpResult
         }
     }
     time += t.speed * 1000.0;
-    if t.int_param2 > 0 {
-        i.scroll += t.param11 * t.tick_time / 1000.0;
+    if t.scrolls {
+        i.scroll += t.scroll_speed * t.tick_time / 1000.0;
         let scroll = i.scroll;
         if scroll > 1.0 {
             i.scroll = scroll - 1.0;
@@ -163,13 +163,12 @@ pub fn icon_step(r: &mut EffectOf<'_, IconState>, t: &EeGfxIconTick) -> OpResult
     }
 }
 
-/// `EEE3DIcon::Queue`'s opacity (the graphic effect's `GetParam8()`, faded in from `GetParam9()` over a positive
-/// `GetParam10()` ms) and fractional frame.
-pub fn icon_queue(r: &mut EffectOf<'_, IconState>, param8: f32, param9: f32, param10: f32) {
+/// The icon's opacity, faded in from `first_opacity` over `fade_time` ms (when positive), and its fractional frame.
+pub fn icon_queue(r: &mut EffectOf<'_, IconState>, opacity: f32, first_opacity: f32, fade_time: f32) {
     let i = &mut r.own.icon;
-    i.opacity = param8;
-    if param10 > 0.0 && param10 > i.age {
-        i.opacity = (param8 - param9) * (i.age / param10) + param9;
+    i.opacity = opacity;
+    if fade_time > 0.0 && fade_time > i.age {
+        i.opacity = (opacity - first_opacity) * (i.age / fade_time) + first_opacity;
     }
     i.fraction = if i.frame_count > 0 && i.frame_time != 0 { i.time / i.frame_time as f32 } else { 0.0 };
 }
@@ -215,10 +214,11 @@ fn clear(r: &mut EffectOf<'_, IconState>) {
 /// `UpdatePosition`: at the unit (raised by its effect height while on the map and alive; the origin without one)
 /// or the fixed location, plus the graphic effect's offset (params 1..3).
 fn place<H: IconHost>(r: &mut EffectOf<'_, IconState>, g: &EeGfxGraphicFacts, h: &mut H) {
+    let &EeGfxGraphicFacts { param1: x, param2: y, param3: z, .. } = g;
     let mut at = if r.own.icon.follow_unit { h.unit_raised_position() } else { r.own.icon.location };
-    at.x += g.param1;
-    at.y += g.param2;
-    at.z += g.param3;
+    at.x += x;
+    at.y += y;
+    at.z += z;
     let mut t = identity();
     t.m[0][3] = at.x;
     t.m[1][3] = at.y;
@@ -297,8 +297,8 @@ pub(crate) fn icon<H: IconHost>(
                 size: g.size,
                 start_size: g.start_size,
                 rate: g.param7,
-                int_param2: g.int_param2,
-                param11: g.param11,
+                scrolls: g.int_param2 > 0,
+                scroll_speed: g.param11,
             };
             {
                 let result = icon_step(r, &t);
@@ -331,15 +331,16 @@ pub(crate) fn icon<H: IconHost>(
     }
 }
 
-/// The graphic's model `int_param1` tweened between the kept frame and the next, alpha blended with z
+/// The graphic's model tweened between the kept frame and the next, alpha blended with z
 /// writes and prelit (flag 1), else one-one blended over the z buffer, white lit and dimmed by the fog at its place,
-/// facing the camera; its orbitals turned and textured, the texture's u scrolled for the draw when `int_param2` is
-/// positive.
+/// facing the camera; its orbitals turned and textured, the texture's u scrolled for the draw when the row
+/// asks.
 pub(crate) fn draw(r: Shown<'_, IconState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+    let &EeGfxGraphicFacts { int_param1: model_number, int_param2: scrolls, flag1: prelit, .. } = g;
     let i = r.own.icon;
     let mut t = i.draw_transformation;
-    let model = pictures.model_at(g.int_param1 as u32);
-    if g.flag1 {
+    let model = pictures.model_at(model_number as u32);
+    if prelit {
         x.look(Look { lighting: EeGfxLighting::Prelit, ..Look::SOLID }, g);
     } else {
         x.look(Look::ADDED, g);
@@ -368,7 +369,7 @@ pub(crate) fn draw(r: Shown<'_, IconState>, g: &EeGfxGraphicFacts, pictures: &dy
             x.model_pre_transform(part, &turn);
         }
     }
-    if g.int_param2 > 0 {
+    if scrolls > 0 {
         x.model_scroll_u(model, i.draw_scroll);
     }
     x.model_draw(model, 1.0);
@@ -409,8 +410,8 @@ mod tests {
             size: 2.0,
             start_size: 1.0,
             rate: 0.25,
-            int_param2: 0,
-            param11: 0.0,
+            scrolls: false,
+            scroll_speed: 0.0,
         }
     }
 
@@ -478,17 +479,17 @@ mod tests {
         own_mut!(r, Icon).icon.frame_time = 1000;
         own_mut!(r, Icon).icon.frame_count = 1;
         let mut t = tick();
-        t.int_param2 = 1;
-        t.param11 = 6.0;
+        t.scrolls = true;
+        t.scroll_speed = 6.0;
         let _ = icon_step(of!(r, Icon), &t);
         assert_eq!(own!(r, Icon).icon.scroll, 0.6);
         let _ = icon_step(of!(r, Icon), &t);
         assert_eq!(own!(r, Icon).icon.scroll, 0.6f32 + 0.6 - 1.0);
-        t.param11 = -12.0;
+        t.scroll_speed = -12.0;
         own_mut!(r, Icon).icon.scroll = 0.5;
         let _ = icon_step(of!(r, Icon), &t);
         assert_eq!(own!(r, Icon).icon.scroll, 0.5f32 - 1.2 + 1.0);
-        t.int_param2 = 0;
+        t.scrolls = false;
         let s = own!(r, Icon).icon.scroll;
         let _ = icon_step(of!(r, Icon), &t);
         assert_eq!(own!(r, Icon).icon.scroll, s);

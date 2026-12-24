@@ -52,7 +52,7 @@ impl Attachment {
                         next = part.complex.previous_part;
                     }
                 }
-                let Some(param2) = world.shared.graphic_effects.read(graphic, |row| row.fields.param2) else {
+                let Some(health_limit) = world.shared.graphic_effects.read(graphic, |row| row.fields.param2) else {
                     return true;
                 };
                 // We need only the transition to zero damage tags. Any
@@ -63,7 +63,7 @@ impl Attachment {
                     tag_count: 1,
                     hit_points: damaged.unit.hit_points,
                     max_hit_points: world.upgrade(damaged.unit.stats).map_or(0, |s| s.fields.max_hit_points),
-                    param2,
+                    health_limit,
                     has_linked2: !children.secondary.is_empty(),
                     hidden: false,
                 };

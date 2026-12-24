@@ -207,9 +207,9 @@ fn the_puffs_save_load_and_step() {
         tick_time: 100.0,
         wind: Ge3DPoint { x: 0.01, y: 0.0, z: 0.0 },
         duration: 1000,
-        int_param1: 500,
-        param3: 0.001,
-        flag1: false,
+        glide_time: 500,
+        rise: 0.001,
+        still: false,
     };
     let mut moved = false;
     let mut v = r;
@@ -231,7 +231,7 @@ fn the_puffs_save_load_and_step() {
     assert_eq!(own!(p, Plume).plume.start.x, 1.0 + 0.1 * 0.01 * 25.0);
     assert_eq!(own!(p, Plume).plume.start.z, 1.0 + (0.9 * 0.001 * 100.0 + 0.0 * 0.1 * 25.0));
     let mut q = EeGfxEffectRecord::new(GraphicKind::SMOKE_PLUME);
-    assert_eq!(plume_step(of!(q, Plume), &EeGfxPlumeTick { flag1: true, ..t }, &mut moved), Ok(()));
+    assert_eq!(plume_step(of!(q, Plume), &EeGfxPlumeTick { still: true, ..t }, &mut moved), Ok(()));
     assert_eq!((own!(q, Plume).plume.age, own!(q, Plume).plume.start), (0.1, Ge3DPoint::default()));
 }
 
@@ -284,12 +284,12 @@ fn particles_move_bounce_age_and_save() {
         wind: Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 },
         position: Ge3DPoint { x: 5.0, y: 5.0, z: 0.05 },
         duration: 1000,
-        param4: 0.0,
-        param8: 10.0,
-        param9: 0.5,
-        param10: 0.5,
-        param11: 0.0,
-        flag2: true,
+        rise: 0.0,
+        gravity: 10.0,
+        wind_share: 0.5,
+        restitution: 0.5,
+        drag: 0.0,
+        bounces: true,
     };
     // falls onto the ground at 0 and bounces up at half speed
     let mut r = EeGfxEffectRecord::new(GraphicKind::PARTICLE_2D);
@@ -432,7 +432,7 @@ fn the_damage_controller_keeps_a_child_per_lost_share_and_saves_them() {
         tag_count: 4,
         hit_points: 25,
         max_hit_points: 100,
-        param2: 0.5,
+        health_limit: 0.5,
         has_linked2: true,
         hidden: false,
     };
@@ -492,12 +492,12 @@ fn the_emitter_moves_bursts_and_saves() {
     assert_eq!(own!(r, Emitter).time, 125.0);
     let m = EeGfxEmitterMove {
         wind: Ge3DPoint::default(),
-        param4: 0.0,
-        param8: 0.0,
-        param9: 0.0,
-        param10: 0.0,
-        param11: 1.0,
-        flag2: true,
+        rise: 0.0,
+        gravity: 0.0,
+        wind_share: 0.0,
+        restitution: 0.0,
+        drag: 1.0,
+        bounces: true,
     };
     let mut out = Ge3DPoint::default();
     assert_eq!(emitter_move(of!(r, Emitter), 0.125, &m, &mut Flat(-5.0, true, false), &mut out), Ok(()));
@@ -511,14 +511,14 @@ fn the_emitter_moves_bursts_and_saves() {
         count: 2,
         position_spread: 1.0,
         flat: true,
-        param1: 0.5,
-        param2: 0.1,
-        param3: 0.0,
-        param4: 1.0,
-        param5: 2.0,
-        param6: 0.5,
-        int_param1: 300,
-        int_param2: 100,
+        pitch: 0.5,
+        pitch_spread: 0.1,
+        yaw: 0.0,
+        yaw_spread: 1.0,
+        speed: 2.0,
+        speed_spread: 0.5,
+        interval: 300,
+        interval_spread: 100,
     };
     let mut lines = Lines(Vec::new());
     let t = identity();
@@ -696,7 +696,8 @@ fn the_smoke_generators_step_draw_and_place_in_the_original_s_order() {
     r.base.transformation.m[0][3] = 10.0;
     r.base.transformation.m[1][3] = 20.0;
     r.base.transformation.m[2][3] = 1.0;
-    let t = EeGfxSmokeTick { tick_seconds: 0.1, duration: 250, time1: 150, param1: 2.0, ..Default::default() };
+    let t =
+        EeGfxSmokeTick { tick_seconds: 0.1, duration: 250, shortest_interval: 150, spread: 2.0, ..Default::default() };
     let mut h = host(&rng);
     assert_eq!(smoke_step(&rng, of!(r, Smoke), &t, &mut h), Ok(()));
     assert_eq!((own!(r, Smoke).time, own!(r, Smoke).since_emit, h.placed.len()), (100.0, 100.0, 0));
@@ -738,10 +739,10 @@ fn the_smoke_generators_step_draw_and_place_in_the_original_s_order() {
         has_unit: true,
         hit_points: 25,
         max_hit_points: 100,
-        time1: 100,
-        time2: 500,
-        param1: 1.0,
-        param2: 0.5,
+        shortest_interval: 100,
+        longest_interval: 500,
+        spread: 1.0,
+        health_limit: 0.5,
         has_tag_points: true,
         tag_point_count: 2,
         ..Default::default()
@@ -771,7 +772,7 @@ fn the_smoke_generators_step_draw_and_place_in_the_original_s_order() {
     // time2 below time1: the unsigned difference. The interval rounds to 2^31 + 256, past the `long` range,
     // where the UCRT's lrintf answers 0 (ee_ge um.rs): it puffs at the unit at once
     let mut w = EeGfxEffectRecord::new(GraphicKind::DAMAGE_SMOKE);
-    let tw = EeGfxSmokeTick { time1: 500, time2: 100, has_tag_points: false, ..ts };
+    let tw = EeGfxSmokeTick { shortest_interval: 500, longest_interval: 100, has_tag_points: false, ..ts };
     let before = h.placed.len();
     assert_eq!(smoke_step(&rng, of!(w, Smoke), &tw, &mut h), Ok(()));
     assert_eq!(h.placed.len(), before + 1);
@@ -787,7 +788,7 @@ fn the_smoke_generators_step_draw_and_place_in_the_original_s_order() {
     own_mut!(e, Smoke).radius = 2.0;
     e.base.transformation.m[0][3] = 4.0;
     e.base.transformation.m[2][3] = 1.5;
-    let su = EeGfxSmokeSetUp { param1: 1.0, param2: 3.0, int_param1: 2 };
+    let su = EeGfxSmokeSetUp { radius_unit: 1.0, speed: 3.0, lines_per_unit: 2 };
     assert_eq!(smoke_set_up(&rng, seen!(e, Smoke), &su, &mut h), Ok(()));
     assert_eq!(h.lines.len(), 4);
     let mut turn = identity();
@@ -830,15 +831,27 @@ fn the_smoke_generators_step_draw_and_place_in_the_original_s_order() {
 
     // the particles' set-ups: the 2D rotation then brightness; the 3D yaw, pitch, roll then brightness
     let mut q = EeGfxEffectRecord::new(GraphicKind::PARTICLE_2D);
-    particle_set_up(&rng, of!(q, Particle2d), &EeGfxParticleSetUp { int_param1: 0, param2: 0.5, param3: 0.25 });
+    particle_set_up(
+        &rng,
+        of!(q, Particle2d),
+        &EeGfxParticleSetUp { fixed_turn: false, brightness: 0.5, brightness_spread: 0.25 },
+    );
     let rot = check.generate() * 6.2831855;
     let b = check.generate() * (0.75 - 0.25) + 0.25;
     assert_eq!((own!(q, Particle2d).particle.yaw, own!(q, Particle2d).particle.brightness), (rot, b));
-    particle_set_up(&rng, of!(q, Particle2d), &EeGfxParticleSetUp { int_param1: 1, param2: 0.5, param3: 0.25 });
+    particle_set_up(
+        &rng,
+        of!(q, Particle2d),
+        &EeGfxParticleSetUp { fixed_turn: true, brightness: 0.5, brightness_spread: 0.25 },
+    );
     check.generate();
     assert_eq!(own!(q, Particle2d).particle.yaw, 0.0);
     let mut d = EeGfxEffectRecord::new(GraphicKind::PARTICLE_3D);
-    particle_set_up(&rng, of!(d, Particle3d), &EeGfxParticleSetUp { int_param1: 0, param2: 0.5, param3: 0.25 });
+    particle_set_up(
+        &rng,
+        of!(d, Particle3d),
+        &EeGfxParticleSetUp { fixed_turn: false, brightness: 0.5, brightness_spread: 0.25 },
+    );
     let y = check.generate() * 6.2831855;
     let pi = check.generate() * 6.2831855;
     let ro = check.generate() * 6.2831855;

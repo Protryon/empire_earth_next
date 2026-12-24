@@ -224,24 +224,25 @@ pub fn volcano<H: VolcanoHost>(
         }
         // 0x500c7e: rise over time 1, hold for the duration, sink over time 1; 7 when the time is out
         EffectOp::Step => {
+            let &EeGfxGraphicFacts { time1: growth_time, .. } = g;
             let v = &mut *r.own;
             let mut elapsed = float_to_long(g.tick_time);
             if elapsed <= 0 {
                 elapsed = 1;
             }
             if !v.grown {
-                v.growth += g.tick_time / g.time1 as f32;
+                v.growth += g.tick_time / growth_time as f32;
                 v.time = v.time.wrapping_add(elapsed);
                 if v.growth >= 1.0 {
                     v.growth = 1.0;
-                    v.time_left = g.duration.wrapping_add(g.time1) as i32;
+                    v.time_left = g.duration.wrapping_add(growth_time) as i32;
                     v.grown = true;
                 }
             } else {
                 v.time_left = v.time_left.wrapping_sub(elapsed);
-                if v.time_left < g.time1 as i32 {
+                if v.time_left < growth_time as i32 {
                     v.done = false;
-                    v.growth = v.time_left as f32 / g.time1 as f32;
+                    v.growth = v.time_left as f32 / growth_time as f32;
                 }
                 if v.time_left < 0 {
                     return Err(Stop::Ended);

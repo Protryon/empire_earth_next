@@ -289,7 +289,7 @@ pub(crate) fn damaged_tick(
 ) -> EeGfxDamagedTick {
     let mut tick = EeGfxDamagedTick {
         has_linked2: token.graphic(graphic).linked(1).is_some(),
-        param2: token.graphic(graphic).fields().param2,
+        health_limit: token.graphic(graphic).fields().param2,
         ..Default::default()
     };
     let Some(unit) = unit.filter(|_| !finished) else { return tick };

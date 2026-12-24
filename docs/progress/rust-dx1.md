@@ -481,6 +481,9 @@ pictures, and each commit says what a mod could do or no longer do after it.
 19. Done. Each family's state, steps and save are in the family's own file. `gfx/effect_state.rs` held those of nine
     families in 1,900 lines; it holds now what every effect saves. New: `effect_particle.rs` (one flying particle) and
     `effect_damage.rs` (a damaged unit's fires). `effect_common.rs` is gone.
+20. Done. The numbered columns of a row (`mParam1` to `mParam11`, `mIntParam1` to `mIntParam3`, the two flags) have a name
+    where a family reads them: a tracer's `leave_age`, a particle's `gravity`. The row itself keeps its columns.
+    `docs/DATA_FORMATS.md` section 3.4 has what each kind reads in them, for who changes `dbgfxeffects.csv`.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.

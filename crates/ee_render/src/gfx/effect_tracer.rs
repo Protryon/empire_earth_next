@@ -44,8 +44,9 @@ pub trait TracerHost: EffectHost {
 /// 6), its length and transformation (`SetTransformation`: the record's, then the host's `move_to`); whether the beam
 /// has a target unit.
 fn aim<H: TracerHost>(r: &mut EffectOf<'_, TracerState>, g: &EeGfxGraphicFacts, h: &mut H) -> bool {
+    let &EeGfxGraphicFacts { param5: reach_age, param6: leave_age, .. } = g;
     let ends = h.tracer_ends(r.own.tracer.weapon_tag_point as u32, r.own.tracer.target_point);
-    let a = tracer::aim(ends.start, ends.end, r.own.tracer.age, g.param5, g.param6);
+    let a = tracer::aim(ends.start, ends.end, r.own.tracer.age, reach_age, leave_age);
     {
         r.own.tracer.length = a.length;
         r.base.transformation = a.transform;

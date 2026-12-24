@@ -150,6 +150,15 @@ fn aim<H: VentHost>(tag: i32, h: &mut H) -> GeTransformation {
 
 /// `Step` while the unit lives damaged: follows the unit, matches the jets to the damage every 2 s, moves them.
 fn step<H: VentHost>(r: &mut EffectOf<'_, EeGfxEffectVent>, g: &EeGfxGraphicFacts, health: f32, h: &mut H) -> OpResult {
+    let &EeGfxGraphicFacts {
+        param2: health_limit,
+        param5: growth_speed,
+        param6: shortest_interval,
+        param7: longest_interval,
+        param8: spread,
+        flag1: aims,
+        ..
+    } = g;
     let rng = h.effect_random();
     let position = h.unit_position();
     let mut t = identity();
@@ -166,10 +175,11 @@ fn step<H: VentHost>(r: &mut EffectOf<'_, EeGfxEffectVent>, g: &EeGfxGraphicFact
         r.own.next_count_time <= 0.0
     };
     if due {
+        let &EeGfxGraphicFacts { param3: least, param4: most, .. } = g;
         r.own.next_count_time = COUNT_CHECK_TIME;
         let count = h.vent_count();
         let have = parts(r).len() as u32;
-        let mut wanted = um::floor((g.param2 - health) * count as f32 / g.param2).wrapping_add(1) as u32;
+        let mut wanted = um::floor((health_limit - health) * count as f32 / health_limit).wrapping_add(1) as u32;
         if wanted > count {
             wanted = count;
         }
@@ -193,8 +203,8 @@ fn step<H: VentHost>(r: &mut EffectOf<'_, EeGfxEffectVent>, g: &EeGfxGraphicFact
                     other = 0;
                 }
             }
-            let mut part = EeGfxVentPart::new(tag, rng.random_float(g.param3, g.param4));
-            if !g.flag1 {
+            let mut part = EeGfxVentPart::new(tag, rng.random_float(least, most));
+            if !aims {
                 part.orientation = aim(tag, h);
             }
             parts(r).push(part);
@@ -204,18 +214,18 @@ fn step<H: VentHost>(r: &mut EffectOf<'_, EeGfxEffectVent>, g: &EeGfxGraphicFact
     if n == 0 {
         return Ok(());
     }
-    let scale = (g.param2 - health) / g.param2 * (g.size - g.start_size) + g.start_size;
+    let scale = (health_limit - health) / health_limit * (g.size - g.start_size) + g.start_size;
     for i in 0..n {
         let tag = {
             let p = &mut parts(r)[i];
             let target = scale * p.speed;
             if target > p.length {
-                p.length += g.param5 * elapsed / 1000.0;
+                p.length += growth_speed * elapsed / 1000.0;
                 if p.length > target {
                     p.length = target;
                 }
             } else if target < p.length {
-                p.length -= g.param5 * elapsed / 1000.0;
+                p.length -= growth_speed * elapsed / 1000.0;
                 if p.length < target {
                     p.length = target;
                 }
@@ -232,7 +242,7 @@ fn step<H: VentHost>(r: &mut EffectOf<'_, EeGfxEffectVent>, g: &EeGfxGraphicFact
             }
             p.time = frames.time as f32;
         }
-        if g.flag1 {
+        if aims {
             let orientation = aim(tag, h);
             let list = parts(r);
             list[i].orientation = orientation;
@@ -264,8 +274,7 @@ fn step<H: VentHost>(r: &mut EffectOf<'_, EeGfxEffectVent>, g: &EeGfxGraphicFact
             if !(p.next_sub <= 0.0) {
                 continue;
             }
-            p.next_sub = rng.random_float(g.param6, g.param7);
-            let spread = g.param8;
+            p.next_sub = rng.random_float(shortest_interval, longest_interval);
             let z = (0.5 - rng.random()) * spread + points.from.z;
             let y = (0.5 - rng.random()) * spread + points.from.y;
             let x = (0.5 - rng.random()) * spread + points.from.x;
@@ -305,13 +314,14 @@ pub fn damage_vent<H: VentHost>(
             Ok(())
         }
         EffectOp::Step => {
+            let &EeGfxGraphicFacts { param2: health_limit, .. } = g;
             if !g.has_unit {
                 return Err(Stop::Ended);
             }
             let unit = h.vent_unit();
             let mut health = g.unit_hit_points as f32;
             health /= unit.max_hit_points;
-            if !unit.dead && health < g.param2 {
+            if !unit.dead && health < health_limit {
                 step(r, g, health, h)
             } else {
                 Err(Stop::Ended)
