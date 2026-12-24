@@ -3420,3 +3420,89 @@ Prehistoric starts, mining release and 150-minute limit.
 Compare the two policies separately to the unchanged opponent.
 Keep inactive games and verify the ordinary controls in both
 seats. Use the standard continuation for one-sided time caps.
+
+## Gate and factory observations
+
+See [forward towers](CLASSIC_FORWARD_TOWERS.md) and
+[siege production](CLASSIC_SIEGE_PRODUCTION.md). Use the
+`d0bfe824d1` Prehistoric protocol and the same mining opponent as
+the replacement pilots. Apply the following with the existing
+`make_arm` function. An overlay name without `roll-` is a trial
+directory name. Rebuild all four offsets even if the first screen
+only needs zero.
+
+```bash
+make_arm fortwatch roll-fortwatch roll-fortorders
+make_arm frontgate roll-fortwatch roll-fortorders roll-frontgate
+make_arm outerpost roll-fortwatch roll-fortorders roll-frontgate roll-outerpost
+make_arm mend roll-fortwatch roll-fortorders roll-frontgate roll-outerpost roll-mend
+make_arm wing roll-fortwatch roll-fortorders roll-frontgate roll-outerpost roll-wing
+make_arm screenwall roll-screenwall
+make_arm firstgun roll-fortwatch roll-fortorders roll-firstgun
+make_arm fundgun roll-fortwatch roll-fortorders roll-firstgun roll-fundgun
+make_arm sparegun roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-sparegun
+make_arm gunview roll-fortwatch roll-fortorders roll-firstgun roll-guntrack
+make_arm fundview roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack
+make_arm shoot roll-fortwatch roll-fortorders roll-firstgun roll-guntrack roll-shell
+make_arm shell roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-shell
+make_arm opengap roll-fortwatch roll-fortorders roll-firstgun roll-guntrack roll-shell roll-gap
+make_arm gap roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-shell roll-gap
+make_arm lineview roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-guntrack roll-lineview
+make_arm twingun roll-fortwatch roll-fortorders roll-firstgun roll-fundgun roll-sparegun roll-twins roll-guntrack
+```
+
+Use the usual 150-minute game limit, zero extra Copper draws and
+the ordinary alternating seat (one plus seed modulo two). Run
+`home`, `fortwatch` and `outerpost` on 1713, 1714, 1716, 1718,
+1720, 1723, 1724 and 1728. Repeat at offset 5. Take 1777–1784 as
+new maps at zero. Use `frontgate` as a site-only check on 1716.
+Compare each of `mend` and `wing` to `outerpost` at zero on 1714,
+1716, 1720, 1723, 1724, 1777 and 1778. Keep `screenwall` for the
+longer confirmation.
+
+```bash
+p=tools/classic_ai/pilots/recovery
+original=(1713 1714 1716 1718 1720 1723 1724 1728)
+gates=(1714 1716 1720 1723 1724 1777 1778)
+python3 -I "$p/copper_fort.py" "$bank" "$out/draws" "${original[@]}" --arm outerpost --offsets 0 5
+python3 -I "$p/copper_fort.py" "$bank" "$out/fresh" {1777..1784} --arm outerpost
+for arm in mend wing; do
+    python3 -I "$p/copper_fort.py" "$bank" "$out/$arm" "${gates[@]}" --arm "$arm"
+done
+```
+
+Use `firstgun`, `fundgun` and `sparegun` at zero on the observer's
+four original opportunities (1713, 1716, 1724, 1728) and five new
+ones (1777, 1779, 1780, 1782, 1784). The passive versions `gunview`
+and `fundview` need only run on maps with an actual purchase. Check
+replay before attributing kills. For `shoot` and `opengap` compare
+to `gunview` on 1713 and 1728. For `shell` use `fundview` on
+1713, 1724 and 1728. For `gap` use `fundview` on 1724 and 1713.
+
+To reconstruct the opposite seat, make a separate bank `reverse`
+with the same seed and civilizations and invert only the candidate
+seat. Use the pinned Classic opponent with `screenwall`'s
+`build.lua`. Keep the candidate on the pinned stock builder with
+diagnostics. Run `fortwatch` on the seven activated gates. Require
+a match against `outerpost` in the original bank after removing
+observer prints. Run `firstgun` and `fundgun` on all but 1723.
+Repeat the purchase replays as above. Run `lineview` in the original
+bank on 1713, 1724, 1777 and 1780 and in the reverse bank on 1716
+and 1778.
+
+```bash
+python3 -I "$p/copper_fort.py" "$reverse" "$out/observer" "${gates[@]}" --reverse "$bank"
+python3 -I "$p/copper_fort.py" "$reverse" "$out/reverse" 1714 1716 1720 1724 1777 1778 --arm fundgun --reverse "$bank"
+python3 -I "$p/copper_guns.py" "$reverse" "$out/guns.csv" 1716 1720 1724 1777 1778 --arm fundgun
+python3 -I "$p/copper_guns.py" "$bank" "$out/gap" 1724 1713 --arm gap
+python3 -I "$p/copper_guns.py" "$bank" "$out/basic.csv" 1713 1724 1777 1780 --arm fundgun --spacing
+python3 -I "$p/copper_guns.py" "$reverse" "$out/reversed.csv" 1716 1778 --arm fundgun --spacing
+```
+
+Use the ordinary after-order and force windows on `games.csv`,
+including the 20-minute clip. Check each emitted `plan` and continue
+one-sided caps. For the opposite seat the primary control is
+`fortwatch`. For the single-gun shot tests use the corresponding
+passive replay as the control. Keep an exact gate target and hits
+within two tiles of it separate. Only a building loss with the
+correct owner and ID counts as that gate falling.

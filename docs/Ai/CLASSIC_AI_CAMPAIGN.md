@@ -27,6 +27,11 @@ up to the first age payment in either game. Permitting limited use
 of the slowest resource helped rebuild the army. Much of the
 reduction in citizen losses came from one game.
 
+The [gate experiments](CLASSIC_FORWARD_TOWERS.md) check which side of
+the wall a tower covers. The [factory experiments](CLASSIC_SIEGE_PRODUCTION.md)
+reverse those starts to find where an army loses its escort, when it
+buys a gun and what the gun hits.
+
 ## One request while saving for the next age
 
 After the last Town Center or Capitol fell, the town

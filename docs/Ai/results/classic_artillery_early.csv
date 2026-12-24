@@ -1,0 +1,13 @@
+seed,seat,policy,offset,unit,weapon,first_ms,first_at,range,first_party_ms,first_hit_ms,last_hit_ms,lost_ms,killer,last_ms,last_at,last_task,last_type,first_party,first_size,samples,idle,moving,attacking,raid,push,attack,wall_aim,tower_aim,other_building_aim,troop_aim,hits,wall_kills,tower_kills,other_building_kills,troop_kills,foundations
+1713,1,fundgun,0,16778659,gun_siege04_catapult,4930388,"54,45",700,5405426,5502383,5529629,5530256,2:inf04_phalanx:s,5525468,"67,50",attack,gun_siege04_catapult,attack,2,123,82,32,9,0,0,25,0,0,0,9,4,0,0,0,2,0
+1713,1,fundgun,0,16779256,gun_siege04_catapult,6021026,"53,46",700,6050780,6380012,6577346,,,6800786,"53,24",defend,gun_siege04_catapult,raid,28,160,16,97,47,99,0,0,0,0,14,33,15,0,0,2,1,0
+1713,1,fundgun,0,16780307,gun_siege06_trebuchet,6805916,"53,24",800,7010090,7090346,7234727,7241909,2:inf04_short_sword:s,7240940,"61,66",attack,gun_siege06_trebuchet,attack,12,91,37,15,39,0,0,49,0,13,0,26,7,0,2,0,0,0
+1713,1,fundgun,0,16781289,gun_siege06_trebuchet,7435880,"53,46",800,7465634,7620332,7692437,7694090,2:cav04_bronze_spear_cavalry:s,7690328,"65,63",retreat,gun_siege06_trebuchet,raid,29,53,3,28,22,42,0,0,0,2,0,20,43,0,0,0,0,0
+1713,1,fundgun,0,16782218,gun_siege07_basilisk_cannon,8040194,"53,46",800,8175626,8237129,8913320,,,8995400,"64,64",attack,gun_siege07_basilisk_cannon,raid,34,197,16,43,138,87,0,54,38,0,51,48,61,2,0,11,5,0
+1716,1,fundgun,0,16782528,gun_siege04_catapult,7570286,"70,54",700,,7581344,7650143,7660574,2:inf06_longsword:s,7655444,"61,43",defend,gun_siege04_catapult,,,18,0,5,13,0,0,0,0,0,3,10,2,0,0,1,0,1
+1724,1,fundgun,0,16788433,gun_siege06_trebuchet,7575416,"68,61",800,7830890,7917929,8167475,8167703,2:cav05_cataphract:s,8165366,"42,61",retreat,gun_siege06_trebuchet,raid,38,121,41,58,22,61,0,0,0,0,4,18,7,0,0,0,0,0
+1724,1,fundgun,0,16789398,gun_siege07_basilisk_cannon,8670158,"68,61",800,8850734,,,,,8995400,"80,43",raid,gun_siege07_basilisk_cannon,raid,22,67,24,42,1,17,0,0,0,0,0,1,0,0,0,0,0,0
+1728,1,fundgun,0,16778449,gun_siege04_catapult,5245370,"64,84",700,5380802,6609722,6724577,6725147,2:arch06_long_bow:s,6720758,"66,76",defend,gun_siege04_catapult,raid,20,303,146,78,79,4,0,0,0,0,0,79,8,0,0,0,0,0
+1728,1,fundgun,0,16779059,gun_siege04_catapult,6785396,"64,84",700,,7395866,7395866,,,7470764,"50,84",defend,gun_siege04_catapult,,,141,76,37,28,0,0,0,0,0,0,28,1,0,0,0,0,0
+1728,1,fundgun,0,16779288,gun_siege06_trebuchet,7475894,"50,84",800,,7713014,7796006,7810256,2:cav06_knight:s,7805240,"65,69",defend,gun_siege06_trebuchet,,,68,32,15,21,0,0,0,0,0,0,21,5,0,0,0,0,0
+1728,1,fundgun,0,16779546,gun_siege06_trebuchet,7945802,"64,84",800,,7976297,8249441,8254286,2:cav06_knight:s,8250524,"66,81",defend,gun_siege06_trebuchet,,,63,12,16,35,0,0,0,0,0,0,35,9,0,0,0,2,0

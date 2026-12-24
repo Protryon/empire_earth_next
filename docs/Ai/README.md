@@ -14,6 +14,8 @@ to its own [result tables](results/).
 * [Trace Yellow’s last attacks](CLASSIC_GAME_4.md) and [test replacements while saving](CLASSIC_PRESSURE_PILOTS.md).
 * [Compare three ways to pay for troops while saving for an age](CLASSIC_REARM.md).
 * [Reconstruct the wall, its tower coverage and the missing siege weapons](CLASSIC_GAME_4_WALLS.md).
+* [Place and repair towers on the enemy side of a gate](CLASSIC_FORWARD_TOWERS.md).
+* [Track siege from an idle factory to a shot at a wall](CLASSIC_SIEGE_PRODUCTION.md).
 * [Follow seven defenders when an outpost is abandoned](CLASSIC_FRONTIER_AID.md).
 * [Trace a missed raid and compare repair trips and town defense](CLASSIC_GUARD_DECISIONS.md).
 * [Measure the effect of sending the guard to nearby farms](CLASSIC_FARM_RELIEF.md).

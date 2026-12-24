@@ -1,0 +1,85 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -897,6 +897,68 @@
+     end
+ end
+
++-- Give only an escorted weapon a shot from its present position.
++-- A visible tower comes first, then a gate, then a piece of wall
++-- crossing the group's route. Never advance to reach a target here.
++local function shell(g, recs, gun)
++    local escort = 0
++    for _, u in ipairs(recs) do
++        if u.id ~= gun.id and not M.committed[u.id] and (u.attack or 0) > 0
++            and not u.type:find("^gun_siege") and d2(gun.x, gun.y, u.x, u.y) <= 36 then
++            escort = escort + 1
++        end
++    end
++    if escort < 3 then return end
++    local range = gun.range or 0
++    local filter = {enemy = true, near = {gun.x, gun.y, range // 100}}
++    local best, rank, dist
++    for _, id in ipairs(ai.seen(filter)) do
++        local t = ai.unit(id)
++        if t then
++            local dx, dy = t.x - gun.x, t.y - gun.y
++            local dd = dx*dx + dy*dy
++            if t.category ~= "building" and t.armed and dd <= 9 then return end
++            if t.category == "building" and (g.target == 0 or g.target == t.player)
++                and dd*10000 <= range*range then
++                local r
++                if t.type:find("^b_guard_tower_") or t.type:find("^b_priest_tower_") then r = 1
++                elseif t.type:find("^b_gate_") then r = 2
++                elseif t.type:find("^b_wall_") and g.x >= 0 then
++                    local sx, sy = g.x - gun.x, g.y - gun.y
++                    local dot, cross = dx*sx + dy*sy, dx*sy - dy*sx
++                    local len = sx*sx + sy*sy
++                    if dot > 0 and dot <= len and cross*cross <= 4*len then r = 3 end
++                end
++                if r and ai.can_hurt(gun.type, t.type) and (not rank or r < rank
++                    or (r == rank and (dd < dist or (dd == dist and id < best.id)))) then
++                    best, rank, dist = t, r, dd
++                end
++            end
++        end
++    end
++    if not best then return end
++    if gun.action ~= "attack" or gun.target ~= best.id then
++        if ai.attack({gun.id}, best.id) ~= "ok" then return end
++        print(string.format("classic_lua fort.fire gun=%d at=%d,%d range=%d escorts=%d target=%d type=%s site=%d,%d"
++            .. " group=%d task=%s goal=%d,%d", gun.id, gun.x, gun.y, range, escort, best.id, best.type, best.x,
++            best.y, g.id, g.task, g.x, g.y))
++    else
++        print(string.format("classic_lua fort.hold gun=%d target=%d", gun.id, best.id))
++    end
++    M.committed[gun.id], g.aims[gun.id] = true, best.id
++    return gun
++end
++
++local function covering_fire(g, recs)
++    if g.sea or g.air or #recs < 4 or (g.task ~= "raid" and g.task ~= "attack" and g.task ~= "push") then return end
++    for _, u in ipairs(recs) do
++        if not M.committed[u.id] and u.type:find("^gun_siege") and require("lib.tactics").SIEGE[u.type] then
++            local gun = shell(g, recs, u)
++            if gun then return gun end
++        end
++    end
++end
++
+ -- one group's step
+ local function group_step(g, view, mem, full_post)
+     local recs, cx, cy, str, sx, sy = members(g)
+@@ -968,7 +1030,13 @@
+         radius = g.radius
+     end
+     local cands = candidates(g, cx, cy, radius)
++    local gun = full_post and covering_fire(g, recs)
+     local fighting, land = fight(g, recs, cands)
++    if gun and fighting == 0 and #cands == 0 then
++        set_state(g, "fighting")
++        move(g, cx, cy, gun.x, gun.y, false)
++        return
++    end
+     if fighting > 0 then
+         set_state(g, "fighting")
+         local others = false
