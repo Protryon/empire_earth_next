@@ -157,7 +157,7 @@ fn set_note(note: &str) {
 // Keep GetUnit's player-list lookup separate from the arena read. Fixture
 // IDs are not necessarily registered in the active-unit list.
 fn order_key(id: i64, sim_world: &ee_sim::World) -> crate::gamecpp::records::UnitKey {
-    crate::gamecpp::records::UnitKey::of(crate::gamecpp::map::world_unit(id, sim_world))
+    crate::gamecpp::records::UnitKey::of(crate::gamecpp::map::unit_by_id(id as u32, sim_world))
 }
 
 fn is_own_complex(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> bool {
@@ -165,7 +165,7 @@ fn is_own_complex(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> bo
 }
 
 fn unit_by_id(id: i64, world: &ee_sim::World) -> Option<UnitView<'_>> {
-    UnitView::from_world_handle(world, crate::gamecpp::map::world_unit(id, world) as u64)
+    UnitView::from_world_handle(world, crate::gamecpp::map::unit_by_id(id as u32, world))
 }
 fn own_complex(id: i64, world: &ee_sim::World) -> Option<UnitView<'_>> {
     unit_by_id(id, world).filter(|u| u.complex_key() == Some(u.key()))
@@ -1284,7 +1284,7 @@ fn send_order(kind: i32, plan: &mut OrderPlan, button: Point, worker: &'static c
 /// TEST ONLY: the building damaged to half its maximum (no game message does it).
 fn damage(id: i64, owner: &crate::sim_world::WorldCell) {
     owner.command(|sim_world| {
-        let handle = crate::gamecpp::map::world_unit(id, sim_world);
+        let handle = crate::gamecpp::map::unit_by_id(id as u32, sim_world);
         let half = crate::gamecpp::records::read_unit_in(
             crate::gamecpp::records::UnitKey::of(handle),
             |world, u| {

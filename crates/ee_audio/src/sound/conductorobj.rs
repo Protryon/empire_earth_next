@@ -8,7 +8,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use crate::mixer::{MixerPlugin, MusicSource};
-pub use crate::sound::conductor::{result_code, ConductorError, ConductorId, Embellishment};
+pub use crate::sound::conductor::{result_code, ConductorError, ConductorId, Embellishment, ScoreId};
 use crate::sound::conductor::{Conductor, ConductorFields, Host, Timing};
 use crate::sound::engine::engine;
 use crate::sound::objects::Score;
@@ -46,7 +46,7 @@ struct Running {
 impl Host for MusicEngine {
     type Score = Score;
 
-    fn output_rate(&mut self) -> u32 {
+    fn output_rate(&mut self) -> Option<u32> {
         self.mixer.output_rate()
     }
     fn start(&mut self, rate: u32) -> bool {
@@ -195,28 +195,28 @@ impl ConductorId {
     }
 
     /// `GetCurrentlyPlayingScore`: None when destroyed, stopped or playing nothing.
-    pub fn playing(self) -> Option<i32> {
+    pub fn playing(self) -> Option<ScoreId> {
         self.run(|_, _, f| f.playing).flatten()
     }
 
     /// `GetScore`: None when destroyed, or the id has no loaded score.
-    pub fn score(self, id: i32) -> Option<Score> {
+    pub fn score(self, id: ScoreId) -> Option<Score> {
         self.run(|t, _, _| t.score(id).cloned()).flatten()
     }
 
     /// `LoadScore(name, outID)`: the score's id. A name already loaded counts one more load; while stopped only the
     /// name is kept (the start loads it).
-    pub fn load_score(self, name: &[u8]) -> Result<i32, ConductorError> {
+    pub fn load_score(self, name: &[u8]) -> Result<ScoreId, ConductorError> {
         self.run(|t, h, f| t.load_score(h, f, name)).unwrap_or(Err(ConductorError::Invalid))
     }
 
     /// `Play`: now.
-    pub fn play(self, id: i32) -> Result<(), ConductorError> {
+    pub fn play(self, id: ScoreId) -> Result<(), ConductorError> {
         self.status(|t, h, f| t.play(h, f, id))
     }
 
     /// `Queue`: at the next measure.
-    pub fn queue(self, id: i32) -> Result<(), ConductorError> {
+    pub fn queue(self, id: ScoreId) -> Result<(), ConductorError> {
         self.status(|t, h, f| t.queue(h, f, id))
     }
 
@@ -267,14 +267,14 @@ impl ConductorId {
         self.apply(|_, h, f| Conductor::stop(h, f))
     }
 
-    /// `TransitionTo`: the pattern into the score at the next measure.
-    pub fn transition_to(self, id: i32, pattern: Embellishment) -> Result<(), ConductorError> {
+    /// `TransitionTo`: the pattern into the score at the next measure, or into silence without one.
+    pub fn transition_to(self, id: Option<ScoreId>, pattern: Embellishment) -> Result<(), ConductorError> {
         self.status(|t, h, f| t.transition_to(h, f, id, pattern))
     }
 
     /// `UnloadScore`: [`ConductorError::Busy`] while it plays (the caller may retry), [`ConductorError::NotFound`]
     /// for an id with no score.
-    pub fn unload_score(self, id: i32) -> Result<(), ConductorError> {
+    pub fn unload_score(self, id: ScoreId) -> Result<(), ConductorError> {
         self.status(|t, h, f| t.unload_score(h, f, id))
     }
 
@@ -300,15 +300,16 @@ mod tests {
     fn an_invalid_handle_answers_none_or_invalid() {
         // never made in this process: the global table cannot hold it
         let c = ConductorId::from_raw(usize::MAX).unwrap();
+        let score = ScoreId::from_raw(0).unwrap();
         assert_eq!(c.fields(), None);
         assert_eq!(c.music_folder(), None);
         assert_eq!(c.playing(), None);
-        assert!(c.score(0).is_none());
+        assert!(c.score(score).is_none());
         assert_eq!(c.set_volume(0.5), Err(ConductorError::Invalid));
         assert_eq!(c.set_running(true), Err(ConductorError::Invalid));
         assert_eq!(c.set_music_folder(b"y\\"), Err(ConductorError::Invalid));
         assert_eq!(c.load_score(b"a.sgt"), Err(ConductorError::Invalid));
-        assert_eq!(result_code(c.unload_score(0)), 9);
+        assert_eq!(result_code(c.unload_score(score)), 9);
     }
 
     #[test]

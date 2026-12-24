@@ -8,8 +8,7 @@
 //! integer, skipped) and, for a complex unit, every `f32` of its record (`EeUnitsComplexUnitFields`: the plain
 //! members, the points, orientations and colour), its location, velocity and path waypoints.
 
-use super::dump::hexf;
-use super::sim_ops::{h, hdd, EeSimDriverSim as O};
+use super::dump::{hexf, placed_units};
 use crate::gamecpp as gc;
 use ee_base::math::types::{Ge3DPoint, GeOrientation};
 use ee_sim::ids::UnitHandle;
@@ -39,7 +38,7 @@ impl Scan {
 }
 
 /// The first float of the sim state that is not finite, named ("unit 123 mHeight=nan"), or None.
-pub fn first_non_finite(sim_world: &mut ee_sim::World) -> Option<String> {
+pub fn first_non_finite(sim_world: &ee_sim::World) -> Option<String> {
     let status = gc::records::PhysicsStatus::of(sim_world);
     if !status.game_clock.is_finite() {
         return Some(format!("physics mGameClock={}", hexf(f64::from(status.game_clock))));
@@ -58,20 +57,21 @@ pub fn first_non_finite(sim_world: &mut ee_sim::World) -> Option<String> {
         s.f(|| format!("player {i} mConversionFactor"), conversion);
         s.f(|| format!("player {i} mTributeFee"), tribute);
     }
-    let mut u = h(O::DmWorldFirstUnit, 0, &[], sim_world) as usize;
-    while u != 0 && s.0.is_none() {
+    for u in placed_units(sim_world) {
         unit(&mut s, u, sim_world);
-        u = UnitHandle::opt_raw(crate::gamecpp::records::next_placed(u, sim_world));
+        if s.0.is_some() {
+            break;
+        }
     }
     s.0
 }
 
-fn unit(s: &mut Scan, u: usize, sim_world: &mut ee_sim::World) {
+fn unit(s: &mut Scan, u: UnitHandle, sim_world: &ee_sim::World) {
     let c = gc::complex_cast(u, sim_world);
     let Some(x) = crate::gamecpp::records::complex_unit(c, sim_world) else { return };
-    let x = x.raw();
     let id = gc::unit_id(u, sim_world) as u32;
-    let r = crate::gamecpp::records::with_unit(x, |rec| rec.complex.clone(), sim_world);
+    let (r, location) =
+        gc::records::with_unit(x, |unit| (unit.complex.clone(), unit.physical_model.location.m), sim_world);
     let named = |field: &str| format!("unit {id} {field}");
     for (field, v) in [
         ("mHeight", r.mHeight),
@@ -105,19 +105,15 @@ fn unit(s: &mut Scan, u: usize, sim_world: &mut ee_sim::World) {
     s.point(&named("mLastMapPosition"), r.mLastMapPosition);
     s.orientation(&named("mAngularVelocity"), r.mAngularVelocity);
     s.orientation(&named("mOrientation"), r.mOrientation);
-    for (axis, op) in [("x", O::DmCxLocX), ("y", O::DmCxLocY), ("z", O::DmCxLocZ)] {
-        s.d(|| named(&format!("location.{axis}")), hdd(op, x, &[], sim_world));
+    for (axis, row) in ["x", "y", "z"].into_iter().zip(location) {
+        s.f(|| named(&format!("location.{axis}")), row[3]);
     }
-    s.d(|| named("velocity"), f64::from(crate::gamecpp::records::with_unit(x, |rec| rec.complex.mVelocity, sim_world)));
-    for w in 0..h(O::DmCxWpCount, x, &[], sim_world) {
-        for (part, op) in [
-            ("x", O::DmCxWpX),
-            ("y", O::DmCxWpY),
-            ("z", O::DmCxWpZ),
-            ("distance", O::DmCxWpDistance),
-            ("start", O::DmCxWpStart),
-        ] {
-            s.d(|| named(&format!("waypoint {w}.{part}")), hdd(op, x, &[w], sim_world));
+    s.f(|| named("velocity"), r.mVelocity);
+    let waypoints = gc::records::with_unit(x, |unit| unit.waypoints.as_deref().cloned(), sim_world).unwrap_or_default();
+    for (w, at) in (0..waypoints.len()).filter_map(|i| Some((i, waypoints.get(i)?))) {
+        let [x, y, z] = at.location;
+        for (part, v) in [("x", x), ("y", y), ("z", z), ("distance", at.distance), ("start", at.start_distance)] {
+            s.f(|| named(&format!("waypoint {w}.{part}")), v);
         }
     }
 }
@@ -127,5 +123,5 @@ fn finite_scan_checks_the_supplied_world_clock_even_without_a_worker() {
     use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
     let mut world = ee_sim::World::new();
     world.install_legacy_physics(EeUnitsPhysicsSaved { mGameClock: f32::INFINITY, ..Default::default() });
-    assert_eq!(first_non_finite(&mut world).as_deref(), Some("physics mGameClock=inf"));
+    assert_eq!(first_non_finite(&world).as_deref(), Some("physics mGameClock=inf"));
 }

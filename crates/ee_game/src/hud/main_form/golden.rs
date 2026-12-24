@@ -685,8 +685,8 @@ impl<T: Trace> FormHost for T {
     fn play_sound(&mut self, sound: EESoundID) {
         self.a(Op::PlaySound, sound as i64);
     }
-    fn play_time(&mut self, sample: SampleId) -> i32 {
-        self.a(Op::PlayTime, sample.raw().into()) as i32
+    fn play_time(&mut self, sample: SampleId) -> Option<i32> {
+        Some(self.a(Op::PlayTime, sample.raw().into()) as i32)
     }
     fn has_message_text(&mut self) -> bool {
         self.t(Op::InfoHasText)

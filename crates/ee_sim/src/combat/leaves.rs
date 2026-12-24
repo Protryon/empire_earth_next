@@ -329,7 +329,7 @@ impl ReachKind {
         if h.is_melee(unit) && !special {
             return Self::Melee;
         }
-        let category = EEUnitCategory::from_id(h.projectile_category(sim_world, unit) as u32);
+        let category = EEUnitCategory::from_id(h.projectile_category(sim_world, unit));
         if !matches!(category, Some(EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb)) {
             return Self::Direct;
         }
