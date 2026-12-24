@@ -189,10 +189,6 @@ fn load_player(
     let player = match kind {
         0 => super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0, sim_world),
         1 => super::player_alloc::new(owner, super::player_alloc::NewKind::Computer, 0, 0, sim_world),
-        3 => {
-            verify(false, 251, c"false");
-            return Err(Error::Failed);
-        }
         _ => return Err(Error::Failed),
     };
     let archive = ee_sim::units::player_save::SaveFile { file, major, minor, source: destination.source };
@@ -957,6 +953,22 @@ mod tests {
         );
         assert!(decoded.fields.has_target_unit);
         assert_eq!(decoded.fields.target_unit_id, 0x0100_0037);
+    }
+
+    #[test]
+    fn a_player_of_no_known_type_is_an_error() {
+        let sim_world = &mut ee_sim::World::new();
+        let owner: &'static crate::sim_world::WorldCell = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+        let session = &owner.shared();
+        for kind in [-1, 2, 3, 4] {
+            let mut memory = crate::gamecpp::persistent::MemFile::new(512, 1);
+            let file = memory.file();
+            assert_eq!(file.write_i32(kind), Ok(()));
+            crate::gamecpp::mem_file_rewind(file);
+            let source = ee_sim::save_versions::LoadSource::SavedGame;
+            let destination = crate::gamecpp::persistent::LoadDestination { owner, session, source };
+            assert!(load_player(destination, file, 0, 302, sim_world).is_err(), "{kind}");
+        }
     }
 
     /// A count that the file does not have the calamities for is an error at the first one that is missing.
