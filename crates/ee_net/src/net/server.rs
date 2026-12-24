@@ -118,8 +118,6 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
     fn publish(&self, input: &Self::Event) -> Result<(), ProtocolError>;
     /// `AllowNewConnections(server, allow)`
     fn allow_new_connections(&self, allow: bool);
-    /// `SearchForGame(UString("Anything"), UString("EEService"), start)`
-    fn search_for_game(&self, start: bool) -> Result<(), ProtocolError>;
     /// `NEServer::SendTo(slot, data, size)`
     fn server_send_to(&self, slot: u8, data: &mut [u8]) -> Result<(), ProtocolError>;
     /// `NEServer::ReceiveFrom(size, buffer, size out, index out)`: the packet's size and its client's number
@@ -537,7 +535,7 @@ pub struct Server<H: ServerHost> {
 
 impl<H: ServerHost> Server<H> {
     /// The constructor: the fields, the message manager with the server's own slot, the tuning, the
-    /// input event and Publish ("EEService"); published, the threads' events.
+    /// input event and Publish; published, the threads' events.
     pub fn new(host: H, comms: Arc<Comms>, a: ServerArgs) -> Arc<Self> {
         let s = Arc::new(Server {
             host,
@@ -1084,10 +1082,6 @@ impl<H: ServerHost> Server<H> {
         let values = [player as u32, is_oos as u32, game_is_exiting as u32, was_booted as u32];
         let m = self.host.msg_new(MSG_REMOVE_PLAYER, &values);
         self.process_local_user_input(m, SLOT_NONE);
-    }
-
-    pub fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
-        self.host.search_for_game(start)
     }
 
     /// SendCommunicationsTick: the next tick to every client with the inputs queued since the last (a keep-alive

@@ -91,7 +91,6 @@ pub trait Host: Send + Sync + 'static {
     /// The address a socket is bound to (`getsockname`).
     fn local_address(&self, socket: Sock) -> SocketResult<SocketAddrV4>;
     fn set_non_blocking(&self, socket: Sock, non_blocking: bool) -> SocketResult;
-    fn set_broadcast(&self, socket: Sock, broadcast: bool) -> SocketResult;
     /// The bytes sent; else the error.
     fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> SocketResult<usize>;
     /// A datagram's size and sender; else the error ([`SocketError::WouldBlock`] when there is none yet).
@@ -107,23 +106,8 @@ pub trait Host: Send + Sync + 'static {
     /// A dotted address (`inet_addr`); None when the text is not one.
     fn parse_ipv4(&self, text: &[u8]) -> Option<Ipv4Addr>;
     fn adapters(&self, max: u32) -> Vec<Adapter>;
-    fn sleep_ms(&self, milliseconds: u32);
     fn time_ms(&self) -> u32;
     fn port_offset(&self) -> i32;
-
-    /// Collects incoming datagrams on `socket` for `window_ms` real milliseconds, invoking `on_datagram` for each
-    /// non-empty packet. Default implementation polls `recv_from` + `sleep_ms(1)` (used by the fake test host and
-    /// `PlatHost`); async hosts override this with a real-time `tokio::time` window and zero busy-polling.
-    fn collect_datagrams(&self, socket: Sock, window_ms: u32, on_datagram: &mut dyn FnMut(&mut [u8], SocketAddrV4)) {
-        let deadline = self.time_ms().wrapping_add(window_ms);
-        while deadline > self.time_ms() {
-            let mut buffer = [0u8; 0x200];
-            if let Ok((count @ 1.., from)) = self.recv_from(socket, &mut buffer) {
-                on_datagram(&mut buffer[..count], from);
-            }
-            self.sleep_ms(1);
-        }
-    }
 }
 
 /// A boxed host is a host: the Network Engine picks its host at run time (`TokioHost` on a LAN, the lobby's relay
@@ -153,9 +137,6 @@ impl<H: Host + ?Sized> Host for Box<H> {
     fn set_non_blocking(&self, socket: Sock, non_blocking: bool) -> SocketResult {
         (**self).set_non_blocking(socket, non_blocking)
     }
-    fn set_broadcast(&self, socket: Sock, broadcast: bool) -> SocketResult {
-        (**self).set_broadcast(socket, broadcast)
-    }
     fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> SocketResult<usize> {
         (**self).send_to(socket, data, to)
     }
@@ -180,16 +161,10 @@ impl<H: Host + ?Sized> Host for Box<H> {
     fn adapters(&self, max: u32) -> Vec<Adapter> {
         (**self).adapters(max)
     }
-    fn sleep_ms(&self, milliseconds: u32) {
-        (**self).sleep_ms(milliseconds)
-    }
     fn time_ms(&self) -> u32 {
         (**self).time_ms()
     }
     fn port_offset(&self) -> i32 {
         (**self).port_offset()
-    }
-    fn collect_datagrams(&self, socket: Sock, window_ms: u32, on_datagram: &mut dyn FnMut(&mut [u8], SocketAddrV4)) {
-        (**self).collect_datagrams(socket, window_ms, on_datagram)
     }
 }

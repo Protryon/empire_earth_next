@@ -418,8 +418,8 @@ pub(crate) mod session {
         set_player_name(&plan.name);
         default_adapter();
         delete_communications();
-        let network = ee_net::net::ffi_server::NetworkGame { announce: false, adapter: 0 };
-        crate::gamecpp::session_objs::server_new(b"TestGame", Some(network), 0, 0, world_cell);
+        let network = ee_net::net::ffi_server::NetworkGame { adapter: 0 };
+        crate::gamecpp::session_objs::server_new(Some(network), 0, 0, world_cell);
         write_options(
             || {
                 fill_options(&plan.options, sim_world);
@@ -462,7 +462,7 @@ pub(crate) mod session {
         client.set_max_num_connection_trys(requests).ok();
         write_options(|| {}, sim_world);
         shell::set_join_load(JoinLoad::Connecting);
-        if client.connect_text(address.as_bytes(), b"EEService", b"").is_err() {
+        if client.connect(address.as_bytes()).is_err() {
             return false;
         }
         let request = request(&plan.name);
