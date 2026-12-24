@@ -29,7 +29,7 @@ What changed beside the statics:
   conductor up by a number, and wrote the statistics to the terminal from the audio callback. It now takes the mixer's
   channels, then its music source and the performance; the scavenger's pass writes the statistics.
 - **The plug-in's function table** (32 `Option<fn>`s, their names, integer codes, out parameters) is the trait
-  `MixerPlugin`: `Result<(), MixerCode>`, `ChannelState`, returned values. The entries nobody used (the processor's load,
+  `MixerPlugin`: `Result<(), MixerRefusal>`, `ChannelState`, returned values. The entries nobody used (the processor's load,
   the DirectSound interface, the timer delay, mixing ahead, the window's messages) are gone.
 - **No poisoning.** `parking_lot` locks: a panic on one thread no longer stops the next one that plays a sound.
 - **The lock order** is a manager's menu music, its state, then leaves (the sound path, a node, the mixer's channels). No
@@ -101,7 +101,7 @@ change.
 | `ffi_protocol.rs` `PROTOCOL_TABLE`, `PROTOCOLS`; `tokio_host.rs` `TCP`, `NEXT_HOST`, `REGISTERED_HANDLE`, `CHOSEN_HOST_ACTIVE`, `FALLBACK_RUNTIME` | the engine's start, the lobby's launch, a session's start and end | UI, launch, the engine's threads | one `Protocol` with its plug-in, the host chosen for the next session and its runtime; `begin_session` answers the plug-in the session keeps |
 | `tokio_host.rs` `CONNS`, `SERVERS` | connect, publish, accept, close | UI, the engine's threads | gone: a `Connection` and a published server are owned by the session's client or server |
 | `ffi_comms.rs` `COMMS` | a session's start and end | UI, physics, the engine's threads | gone: `Arc<Comms>`, shared by the session and its server or client |
-| `ffi_server.rs` `SERVERS`; `ffi_client.rs` `CLIENTS` | a session's start and end | the same | gone: a `ServerHandle` or `ClientHandle` shares the slot its object lives in; a freed one is empty for every copy |
+| `ffi_server.rs` `SERVERS`; `ffi_client.rs` `CLIENTS` (`server_handle.rs` and `client_handle.rs` now) | a session's start and end | the same | gone: a `ServerHandle` or `ClientHandle` shares the slot its object lives in; a freed one is empty for every copy |
 | `protocol.rs` `PROTOCOL` (new) | the engine's start and shutdown | UI, launch, LLM calls | stays: the shutdown list, the lobby's launch and the LLM calls reach it without a session |
 | `relay_host.rs` `INSTALLED` | the lobby's launch, the session's start | launch, UI | gone: the launch gets the held clients (`HeldPeers`) from `install` and hands them to the session it makes |
 | `relay_host.rs` and `tokio_host.rs` `LAST_ERROR` | a failed socket call | its own | gone: a `Host`'s calls answer their error |
@@ -226,8 +226,10 @@ types, and how far the server's game is is a `GameState` (`Open`, `Closed`, `Loa
 stay in the fixture's telemetry and in `ee_sim`'s host trait).
 
 The recorded sessions lost what is asked less often now: the sender of a player's input is asked once
-(`golden_server.txt`, 697 questions), the seat in a connection's answer is read once (`golden_client.txt`, 83, and the
+(`golden_server.txt`, 255 repeated questions), the seat in a connection's answer is read once (`golden_client.txt`, 83, and the
 physics tick's 54 calls and column), and the tuning asks no more for two numbers it never used (`golden_tune.txt`, 1,664).
+In 17 of the server's calls the original's driver removed the player of "no machine" (255). The game never asks that,
+and the call takes a machine now: the record has the unused number 199 there.
 
 **Can a broken packet end the game?** Read for it, from the socket to the message: the cipher and the plug-in, both hosts
 of sockets, the message manager, the server, the client, the message codec, the discovery's datagrams, the lobby's
