@@ -3097,8 +3097,9 @@ fn place_or_unit(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, order: TargetC
                     .ok_or(BAD_ARGUMENT)?;
             if installed {
                 let data = world.tech().node_data(node).ok_or(BAD_ARGUMENT)?;
-                let class = crate::tech::calamity_class::ClassKey::Index(data.fields.calamity);
-                if world.calamity_classes.class(class).is_none_or(|c| c.handle.is_none()) {
+                let key = crate::tech::calamity_class::ClassKey::Index;
+                let class = data.fields.calamity.and_then(|id| world.calamity_classes.class(key(id)));
+                if class.is_none_or(|c| c.handle.is_none()) {
                     return Err(BAD_ARGUMENT);
                 }
             }

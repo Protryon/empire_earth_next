@@ -7,6 +7,7 @@ use crate::units::cu_cargo::Placement;
 use crate::units::cu_life::{GraphicComponents, LifeUpdate};
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
+use ee_data::known;
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b), its answer from `answers` keyed by (op, a) or `sequences`.
@@ -202,12 +203,15 @@ fn repeating_a_disable_preserves_the_original_reason() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    assert_eq!(UnitStep::for_tick(&mut world, unit).disable(26), Some((Some(unit), 0)));
-    assert_eq!(UnitStep::for_tick(&mut world, unit).disable(28), None);
+    assert_eq!(
+        UnitStep::for_tick(&mut world, unit).disable(Some(known::calamity::MIND_CONTROL)),
+        Some((Some(unit), 0))
+    );
+    assert_eq!(UnitStep::for_tick(&mut world, unit).disable(Some(known::calamity::LOGIC_BOMB)), None);
     let fields = &world.units().get(id).unwrap().complex;
     assert!(fields.is_disabled);
-    assert_eq!(fields.disabled_reason, 26);
-    UnitStep::for_tick(&mut world, unit).enable(0);
+    assert_eq!(fields.disabled_reason, Some(known::calamity::MIND_CONTROL));
+    UnitStep::for_tick(&mut world, unit).enable();
     assert!(!world.units().get(id).unwrap().complex.is_disabled);
 }
 
@@ -218,11 +222,11 @@ fn disabling_an_air_base_and_the_time_warp() {
         .answer(Trace::Read(Query::Class(ClassField::AirTrafficType)), 0, 2)
         .answer(Trace::IsAirBase, 0, 1)
         .sequence(Trace::Read(Query::Disabled), 0, &[0, 1]);
-    set_disabled(&mut h, Some(UnitHandle::fixture(1)), true, 0x1a, sim_world);
+    set_disabled(&mut h, Some(UnitHandle::fixture(1)), true, Some(known::calamity::MIND_CONTROL), sim_world);
     assert!(h.log.contains(&(Trace::AtcRemoveAirport, 0, 2)));
     assert_eq!(h.count(Trace::SetTimeWarp), 1);
     let mut h = Mock::default();
-    set_disabled(&mut h, Some(UnitHandle::fixture(1)), false, 0, sim_world);
+    set_disabled(&mut h, Some(UnitHandle::fixture(1)), false, None, sim_world);
     assert_eq!(h.ops(), [Trace::Read(Query::Disabled)], "no change");
 }
 
@@ -635,14 +639,18 @@ fn reactivation_retains_the_airport_once_and_preserves_cloak_tint() {
         piece.rts.player = Some(owner);
         piece.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         piece.complex.is_disabled = true;
+        piece.complex.disabled_reason = Some(known::calamity::TELEPORT);
         piece.complex.is_tinted = true;
         piece.complex.cloaked = if cloaked { 10 } else { 0 };
         let (key, unit) = world.units_mut().insert(piece, true);
-        UnitStep::for_tick(&mut world, unit).enable(3);
-        UnitStep::for_tick(&mut world, unit).enable(0);
+        UnitStep::for_tick(&mut world, unit).enable();
+        assert_eq!(world.units().get(key).unwrap().complex.disabled_reason, None);
+        // an enabled unit is left alone
+        world.units_mut().get_mut(key).unwrap().complex.disabled_reason = Some(known::calamity::TELEPORT);
+        UnitStep::for_tick(&mut world, unit).enable();
         let cx = &world.units().get(key).unwrap().complex;
         assert!(!cx.is_disabled);
-        assert_eq!(cx.disabled_reason, 3);
+        assert_eq!(cx.disabled_reason, Some(known::calamity::TELEPORT));
         assert_eq!(cx.is_tinted, cloaked);
         assert_eq!(world.atcs().get(control).unwrap().slots.len(), 1);
         assert_eq!(world.units().holders(key), Some(2));

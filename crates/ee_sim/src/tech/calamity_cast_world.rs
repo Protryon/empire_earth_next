@@ -4,6 +4,7 @@ use super::calamity_cast::EeCalamityOp as Op;
 use super::calamity_cast::*;
 use super::calamity_class::{self as cc, ClassKey, ClassSnapshot};
 use crate::astar::cm_query::PathRegion;
+use crate::ids::CalamityId;
 use crate::ids::{CalamityClassHandle, ClassId, UnitHandle};
 use crate::tech_consts::EEAreaEffectKind;
 use crate::units::rec;
@@ -387,8 +388,8 @@ pub fn capture_sweep(world: &World) {
     let players: Vec<_> = (1..view.num_players() as usize)
         .map(|p| view.player(p).map(|pl| participants(world, pl.player().objects.first_unit)))
         .collect();
-    for row in 0..db.class_count() {
-        let Some(class) = db.class(ClassKey::Index(row)).filter(|c| c.handle.is_some()) else { continue };
+    for id in db.ids() {
+        let Some(class) = db.class(ClassKey::Index(id)).filter(|c| c.handle.is_some()) else { continue };
         let global = class.kind.map(cc::target_kind) == Some(cc::TargetKind::Global);
         for (player, other) in players.iter().zip(players.iter().cycle().skip(1)) {
             if let (Some(own), Some(other)) = (player, other) {
@@ -402,17 +403,17 @@ pub fn capture_sweep(world: &World) {
 /// five-minute checks. Preserve the initial slot count and class order,
 /// but resolve both live units again after every Start callback.
 pub struct CastSweep {
-    rows: std::iter::StepBy<std::ops::Range<u32>>,
+    rows: std::iter::StepBy<std::ops::Range<u16>>,
     count: Option<usize>,
-    class: u32,
+    class: CalamityId,
     kind: Option<cc::TargetKind>,
     slots: std::ops::Range<usize>,
 }
 
 impl CastSweep {
     pub fn new(sweep_index: i32) -> Self {
-        let first = (sweep_index % 8) as u32;
-        Self { rows: (first..64).step_by(8), count: None, class: 0, kind: None, slots: 0..0 }
+        let first = (sweep_index % 8) as u16;
+        Self { rows: (first..64).step_by(8), count: None, class: CalamityId::new(0), kind: None, slots: 0..0 }
     }
 
     fn next(&mut self, world: &World) -> Option<super::calamity_record::CastOrder> {
@@ -437,11 +438,11 @@ impl CastSweep {
                 };
                 return Some(CastOrder { class: self.class, caster: caster.rts.unit_id, player: player.id(), target });
             }
-            let row = self.rows.next()?;
-            let Some(class) = world.calamity_classes.class(ClassKey::Index(row)).filter(|c| c.handle.is_some()) else {
+            let id = CalamityId::new(self.rows.next()?);
+            let Some(class) = world.calamity_classes.class(ClassKey::Index(id)).filter(|c| c.handle.is_some()) else {
                 continue;
             };
-            self.class = row;
+            self.class = id;
             self.kind = class.kind.map(cc::target_kind);
             self.slots = 2..n;
         }
@@ -542,7 +543,7 @@ mod tests {
         assert!(CastSweep::new(0).next(&world).is_none());
         let mut sweep = CastSweep::new(9);
         let first_order = sweep.next(&world).unwrap();
-        assert_eq!((first_order.caster, first_order.player, first_order.class), (42, 2, 1));
+        assert_eq!((first_order.caster, first_order.player, first_order.class), (42, 2, CalamityId::new(1)));
         world.units_mut().get_mut(second).unwrap().rts.unit_id = 55;
         assert_eq!(sweep.next(&world).unwrap().caster, 55);
         assert!(sweep.next(&world).is_none());

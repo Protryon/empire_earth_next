@@ -828,7 +828,7 @@ impl<T: Trace> FormHost for T {
         self.t(Op::NodeClass)
     }
     fn node_calamity(&mut self, _: &mut World) -> Option<CalamityId> {
-        CalamityId::of_technology(self.a(Op::NodeCalamity, 0) as i32)
+        CalamityId::from_record(self.a(Op::NodeCalamity, 0) as i32)
     }
     fn hold_unit(&mut self, unit: i64, _: &mut World) -> HeldUnit {
         match self.a(Op::Unit, unit) {

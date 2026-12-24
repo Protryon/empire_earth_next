@@ -52,7 +52,7 @@ impl Disable {
                     return None;
                 }
                 let head = Head { key, unit: complex.key()? };
-                if let Some(change) = UnitStep::retained(world, key).disable(calamity::LOGIC_BOMB) {
+                if let Some(change) = UnitStep::retained(world, key).disable(Some(calamity::LOGIC_BOMB)) {
                     return Some(Callback::Disabled(head, change));
                 }
                 (head, wonders::Pending::disabled(world, head.unit))
@@ -89,7 +89,7 @@ impl Callback {
         Some(match self {
             Callback::Disabled(head, change) => {
                 #[cfg(not(test))]
-                cu_misc::finish_disabled(&mut Game::for_owner(owner), change, calamity::LOGIC_BOMB, sim_world);
+                cu_misc::finish_disabled(&mut Game::for_owner(owner), change, Some(calamity::LOGIC_BOMB), sim_world);
                 #[cfg(test)]
                 let _ = change;
                 Disable::Remove(head)
@@ -132,7 +132,7 @@ impl Restore {
             Restore::Enable => {
                 let key = rec::unit_in(world, target)?.unit.complex_unit?;
                 world.units().get(key)?;
-                UnitStep::retained(world, key).enable(0);
+                UnitStep::retained(world, key).enable();
                 let part = rec::unit_in(world, target)?;
                 let class = rec::unit_class_handle_in(world, target);
                 let unit = part.unit.complex_unit.and_then(|id| world.units().key_of(id));
@@ -400,14 +400,17 @@ mod tests {
     fn only_disabled_time_warp_and_bomb_targets_are_protected() {
         let owner: &dyn GameWorld = &TestOwner::default();
         let (id, target) = owner.update(|w| w.units_mut().insert(Box::new(Unit::new(true)), false));
-        for (disabled, reason, expected) in
-            [(false, 0x1a, false), (true, 0x1a, true), (true, 0x1c, true), (true, 15, false)]
-        {
+        for (disabled, reason, expected) in [
+            (false, calamity::MIND_CONTROL, false),
+            (true, calamity::MIND_CONTROL, true),
+            (true, calamity::LOGIC_BOMB, true),
+            (true, calamity::TIME_WARP, false),
+        ] {
             owner.update(|w| {
                 let u = w.units_mut().get_mut(id).unwrap();
                 u.unit.complex_unit = Some(id);
                 u.complex.is_disabled = disabled;
-                u.complex.disabled_reason = reason;
+                u.complex.disabled_reason = Some(reason);
             });
             assert_eq!(owner.inspect(|world| protected(world, Some(target))), expected);
         }

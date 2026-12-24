@@ -256,7 +256,7 @@ impl Shot<'_> {
     fn can_ignite(w: &crate::World, unit: Option<UnitHandle>) -> bool {
         let set = w
             .calamity_classes
-            .class(crate::tech::calamity_class::ClassKey::Index(0x17))
+            .class(crate::tech::calamity_class::ClassKey::Index(known::calamity::FLAMING_ARROWS))
             .map_or(0, |c| c.unit_set as usize);
         let Some(cx) = UnitView::from_world_handle(w, unit).and_then(|v| v.complex_unit_in(w)) else { return false };
         let Some(goal) = cx.goal_id().and_then(|id| w.goals().get(id)) else { return false };
@@ -290,7 +290,10 @@ impl Shot<'_> {
             .and_then(|cx| cx.complex.goal_state);
         let target = attack_target(w, goal);
         let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.unit_id);
-        Some(CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }.issue(w))
+        Some(
+            CastOrder { class: known::calamity::FA_FIRE, caster: u32::MAX, player, target: CastTarget::Unit(tid) }
+                .issue(w),
+        )
     }
 
     /// Run local edits together up to the next sight, UI, RNG or cast callback.

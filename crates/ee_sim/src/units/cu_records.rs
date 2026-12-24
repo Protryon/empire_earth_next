@@ -921,7 +921,7 @@ pub enum Field {
     GarrisonPopulation(i32),
     WaterState(i32),
     Disabled(bool),
-    DisabledReason(u32),
+    DisabledReason(Option<crate::ids::CalamityId>),
     CamouflageTimer(u32),
     U32C(u32),
     Growth(f32),
@@ -1802,7 +1802,9 @@ mod recording {
                     Field::GarrisonPopulation(x) => (Trace::SetGarrisonPopulation, 0, i64::from(x), 0),
                     Field::WaterState(x) => (Trace::SetWaterState, 0, i64::from(x), 0),
                     Field::Disabled(x) => (Trace::SetDisabled, 0, i64::from(x), 0),
-                    Field::DisabledReason(x) => (Trace::SetDisabledReason, 0, i64::from(x), 0),
+                    Field::DisabledReason(x) => {
+                        (Trace::SetDisabledReason, 0, i64::from(crate::ids::CalamityId::to_record(x)), 0)
+                    }
                     Field::CamouflageTimer(x) => (Trace::SetCamouflageTimer, 0, i64::from(x), 0),
                     Field::U32C(x) => (Trace::SetU32C, 0, i64::from(x), 0),
                     Field::Growth(x) => (Trace::SetGrowth, 0, i64::from(x.to_bits()), 0),
@@ -2118,14 +2120,14 @@ mod tests {
         let mut world = World::new();
         let mut linked = Box::new(Unit::new(true));
         linked.complex.is_disabled = true;
-        linked.complex.disabled_reason = 0x1c;
+        linked.complex.disabled_reason = Some(known::calamity::LOGIC_BOMB);
         let (id, _) = world.units_mut().insert(linked, true);
         let mut record = Box::new(Unit::new(false));
         record.unit.complex_unit = Some(id);
         let (_, unit) = world.units_mut().insert(record, false);
         assert_eq!(Query::ComplexDisabled.get(&world, unit), 1);
         assert_eq!(Query::ComplexProtected.get(&world, unit), 1);
-        world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0;
+        world.units_mut().get_mut(id).unwrap().complex.disabled_reason = None;
         assert_eq!(Query::ComplexProtected.get(&world, unit), 0);
     }
 

@@ -6,7 +6,7 @@
 //! and `check` compares the list with the data when the game loads it.
 
 use crate::content::Index;
-use crate::ids::{ClassId, FamilyId, TechnologyId};
+use crate::ids::{CalamityId, ClassId, FamilyId, TechnologyId};
 
 /// A row's number that has no type of its own yet.
 const fn number(number: i32) -> i32 {
@@ -15,6 +15,10 @@ const fn number(number: i32) -> i32 {
 
 const fn class_number(class: ClassId) -> i32 {
     class.raw() as i32
+}
+
+const fn calamity_number(calamity: CalamityId) -> i32 {
+    calamity.raw() as i32
 }
 
 macro_rules! known {
@@ -265,9 +269,12 @@ known! {
 
 known! {
     /// The calamities and spells, by their row in dbcalamity (a disabled unit's reason, among others).
-    calamity: i32, number, number;
+    calamity: CalamityId, CalamityId::new, calamity_number;
+    VOLCANO = 9, "volcano";
     TIME_WARP = 15, "time_warp";
     TELEPORT = 16, "teleport";
+    FLAMING_ARROWS = 23, "flaming_arrows";
+    FA_FIRE = 24, "fa_fire";
     MIND_CONTROL = 26, "mind_control";
     LOGIC_BOMB = 28, "logic_bomb";
 }

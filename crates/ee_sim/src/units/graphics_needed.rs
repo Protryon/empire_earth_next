@@ -1,6 +1,7 @@
 //! The graphics that players are about to see: the preloader loads them, so that few graphics load at their first
 //! drawing. This only reads the World, and nothing in the simulation depends on the result.
 
+use crate::ids::CalamityId;
 use crate::ids::TechnologyId;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -109,7 +110,7 @@ impl<'w> GraphicsNeeded<'w> {
             self.named_class(owner, data.unit_class);
         }
         if data.kind() == Some(EETechKind::kTechKindCalamity) {
-            self.calamity(owner, data.calamity);
+            data.calamity.into_iter().for_each(|id| self.calamity(owner, id));
         }
         let count = world.tech().research_step(node, None, None).0;
         for index in 0..count {
@@ -130,7 +131,7 @@ impl<'w> GraphicsNeeded<'w> {
         }
     }
 
-    fn calamity(&mut self, owner: PlayerId, id: u32) {
+    fn calamity(&mut self, owner: PlayerId, id: CalamityId) {
         let Some(class) = self.world.calamity_classes.class(ClassKey::Index(id)) else { return };
         for asset in class.assets() {
             match asset {

@@ -271,13 +271,13 @@ fn protected_disabled_units_and_sight_without_stats() {
     let mut target = Box::new(crate::world::Unit::new(true));
     target.complex.is_disabled = true;
     target.complex.sight = 1.25;
-    target.complex.disabled_reason = 0x1a;
+    target.complex.disabled_reason = Some(ee_data::known::calamity::MIND_CONTROL);
     let (id, t) = world.units_mut().insert(target, true);
     assert_eq!(search_stats(&world, world.units().get(id).unwrap(), None).reach, 1.25);
     assert!(!candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
-    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0x1c;
+    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = Some(ee_data::known::calamity::LOGIC_BOMB);
     assert!(!candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
-    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0;
+    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = None;
     assert!(candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
 }
 

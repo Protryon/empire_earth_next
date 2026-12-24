@@ -4,6 +4,8 @@ use super::{daylight_hour, requested_attribute, trigger_changes};
 #[cfg(not(test))]
 use crate::game_ids::EECalamityEnum as Calamity;
 #[cfg(not(test))]
+use crate::ids::CalamityId;
+#[cfg(not(test))]
 use crate::ids::ClassId;
 use crate::ids::{PlayerId, ScenarioElementId};
 use crate::scenario::condition::PlayerChoice;
@@ -228,8 +230,8 @@ fn check_object(
             // object_order then skips the cast. Unit casts require the caster's tech nodes.
             match task {
                 TaskAction::Normal | TaskAction::Patrol | TaskAction::AttackMove | TaskAction::Load => {}
-                TaskAction::Calamity(index) => {
-                    let class = world.calamity_classes.class(ClassKey::Index(index)).ok_or(unsupported)?;
+                TaskAction::Calamity(id) => {
+                    let class = world.calamity_classes.class(ClassKey::Index(id)).ok_or(unsupported)?;
                     if class.handle.is_none() || class.kind.map(target_kind) != Some(TargetKind::Location) {
                         return Err(unsupported);
                     }
@@ -515,9 +517,9 @@ fn check_placement(
         use crate::tech::calamity_class::ClassKey;
         // Row zero draws a random class, which can require other systems.
         // Do not consume that draw until all possible classes are supported.
-        let class = world.calamity_classes.class(ClassKey::Index(e.placed_effect)).ok_or(unsupported)?;
-        if e.placed_effect == 0
-            || !matches!(class.kind, Some(Calamity::kCalamityPlague | Calamity::kCalamityLeprosy))
+        let id = CalamityId::from_record(e.placed_effect as i32).ok_or(unsupported)?;
+        let class = world.calamity_classes.class(ClassKey::Index(id)).ok_or(unsupported)?;
+        if !matches!(class.kind, Some(Calamity::kCalamityPlague | Calamity::kCalamityLeprosy))
             || class.handle.is_none()
             || class.functor.is_none()
             || !crate::units::rec::standalone_orders(world)

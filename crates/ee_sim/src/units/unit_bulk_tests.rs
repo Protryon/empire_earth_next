@@ -32,7 +32,7 @@ fn reset_leaves_the_value_members_its_own_statements_set() {
 fn reset_sets_the_originals_defaults_and_keeps_the_three_it_leaves() {
     let mut cx = EeUnitsComplexUnitFields {
         u356: 9,
-        disabled_reason: 11,
+        disabled_reason: Some(crate::ids::CalamityId::new(11)),
         u35e: 13,
         height: 4.0,
         times_updated: 77,
@@ -42,7 +42,7 @@ fn reset_sets_the_originals_defaults_and_keeps_the_three_it_leaves() {
         ..Default::default()
     };
     reset(&mut cx, &reset_input());
-    assert_eq!((cx.u356, cx.disabled_reason, cx.u35e), (9, 11, 13));
+    assert_eq!((cx.u356, cx.disabled_reason, cx.u35e), (9, Some(crate::ids::CalamityId::new(11)), 13));
     assert_eq!(cx.initial_contact_heading, -10000.0);
     assert_eq!(cx.f220, 1.5);
     assert_eq!(cx.next_trigger_time, u32::MAX);

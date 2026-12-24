@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
 
 use crate::game_ids::TerrainType;
+use crate::ids::CalamityId;
 use crate::ids::{ClassId, UnitHandle};
 use crate::scenario::aivar::ai_variable;
 use crate::scenario::class_attribute::modify_unit_attribute;
@@ -480,7 +481,7 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mu
     if kind == 0 {
         kind = h.read(ScenarioRead::Random(1, 0x21), sim_world) as u32;
     }
-    let kind = super::calamity_effects::CalamityIndex(kind);
+    let Some(kind) = CalamityId::from_record(kind as i32) else { return };
     let Some(ty) = h.select_calamity(kind, sim_world) else { return };
     let object = e.place_object;
     let mut object_exists = |h: &mut H| h.read(ScenarioRead::ObjectExists(object as i32), sim_world) != 0;

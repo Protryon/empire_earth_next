@@ -1452,7 +1452,7 @@ impl ScenarioEdit<'_, '_> {
     pub(super) fn cast(
         self,
         state: &super::run_state::EeScenarioRunState,
-        kind: super::calamity_effects::CalamityIndex,
+        kind: crate::ids::CalamityId,
         scan: &mut super::calamity_effects::CastScan,
     ) -> Option<crate::tech::calamity_record::CastAdmission> {
         use super::calamity_effects::{CastScan, CastStep};

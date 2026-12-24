@@ -107,7 +107,7 @@ impl<T: Numbered> ButtonHost for T {
         self.o(72) as i32
     }
     fn node_calamity(&mut self, _: &World) -> Option<CalamityId> {
-        CalamityId::of_technology(self.o(54) as i32)
+        CalamityId::from_record(self.o(54) as i32)
     }
     fn node_calamity_cost(&mut self, _: &World) -> i64 {
         self.o(44)

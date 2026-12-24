@@ -237,7 +237,14 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
             u8::from(c.is_special_attack),
             c.u356
         );
-        put!(c.disabled_reason, c.planet_id, c.u35e, c.roll, u8::from(c.has_shift_queued_build), c.orbitals.len());
+        put!(
+            u32::from(ee_sim::ids::CalamityId::to_record(c.disabled_reason)),
+            c.planet_id,
+            c.u35e,
+            c.roll,
+            u8::from(c.has_shift_queued_build),
+            c.orbitals.len()
+        );
         put!(
             c.wheels.len(),
             c.launcher_class.map_or(0, |id| u32::from(id.raw()) + 1),

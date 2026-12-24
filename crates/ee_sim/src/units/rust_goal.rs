@@ -6,6 +6,7 @@
 
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::ResourceType;
+use crate::ids::CalamityId;
 use crate::ids::TechnologyId;
 use crate::ids::{ClassId, FamilyId};
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
@@ -943,7 +944,7 @@ impl PatrolHost for OpHost<'_> {
 }
 
 struct PendingCast {
-    class: u32,
+    class: CalamityId,
     caster: u32,
     payer: Option<UnitHandle>,
     target: CastAim,
@@ -1064,9 +1065,9 @@ impl CastClass {
     pub(super) fn read_in(world: &crate::World, unit: UnitHandle, technology: TechnologyId) -> Option<Self> {
         let caster = super::tech_cases::Caster::read_in(world, unit, technology)?;
         let class = caster.class?;
-        class.handle.is_some().then_some(Self {
-            index: i64::from(caster.index),
-            calamity: i64::from(caster.index),
+        class.handle?;
+        Some(Self {
+            id: caster.calamity?,
             target: class.kind.map(crate::tech::calamity_class::target_kind),
             cost: class.cost,
             range: class.range,
@@ -1086,7 +1087,7 @@ impl super::step::UnitStep<'_> {
         let source = order.source.object();
         let admission = class.target.map(|target| {
             let cast = PendingCast {
-                class: class.calamity as u32,
+                class: class.id,
                 caster: self.world.units().get_by_handle(source).map_or(0, |u| u.rts.unit_id),
                 payer: self.handle,
                 target: CastAim::from_goal(target, order.target.object(), (order.x, order.y)),
@@ -3233,14 +3234,15 @@ mod work_site_tests {
         let (_, target) = world.units_mut().insert(victim, false);
         let cast = |kind, target| {
             PendingCast {
-                class: 17,
+                class: CalamityId::new(17),
                 caster: 0x104,
                 payer: Some(unit),
                 target: CastAim::from_goal(kind, target, (30, -31)),
             }
             .resolve(&world)
         };
-        let expected = CastOrder { class: 17, caster: 0x104, player: 3, target: CastTarget::Unit(0x206) };
+        let expected =
+            CastOrder { class: CalamityId::new(17), caster: 0x104, player: 3, target: CastTarget::Unit(0x206) };
         assert_eq!(cast(TargetKind::Unit, Some(target)), expected);
         assert_eq!(cast(TargetKind::Location, None), CastOrder { target: CastTarget::Location(30, -31), ..expected });
         assert_eq!(cast(TargetKind::Global, None), CastOrder { target: CastTarget::Global, ..expected });

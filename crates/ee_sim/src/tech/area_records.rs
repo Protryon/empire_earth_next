@@ -1293,7 +1293,7 @@ mod tests {
         {
             let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
             cx.is_disabled = true;
-            cx.disabled_reason = 0x1a;
+            cx.disabled_reason = Some(ee_data::known::calamity::MIND_CONTROL);
         }
         assert_eq!(find(&world, Search::Effect(immunity), at, player, None), Some(b));
     }
