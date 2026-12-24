@@ -777,6 +777,25 @@ All declared changes are for a number that is no class number: below 0, or above
 
 A comparison of every number in the change with the one that it replaced found one slip: the computer player's sites for temples read 60 as the hospital, and it is the university. A name for a bare number needs that check.
 
+### Calamities by number
+
+A calamity's number is its row in the table of calamities. `CalamityId` names it, and each of `known::calamity` is one now, as `known::unit` holds `ClassId`. It is not the calamity's kind (`EECalamityEnum`): the logic bomb is row 28 and kind 21, and the two agree only for a few.
+
+- Typed: the technology's calamity (`EeTechNodeDataFields.calamity`), the cast order and its checkpoint, the key of the calamity classes (`ClassKey::Index`), the scenario's calamity action and task, the caster's record, and why a unit is disabled (`disabled_reason`).
+- `CalamityIndex` of the scenarios is gone: it was the same number. A caster's record held the number twice, as index and as calamity, and holds it once.
+- `CalamityClasses::ids()` goes through the table, and `id_of(class)` finds a class's row.
+- A record's number goes through `CalamityId::from_record(i32) -> Option<CalamityId>`, where 0 is none, and back through `to_record`.
+- `UnitStep::enable()` takes no reason: every caller gave 0.
+- `calamity::{VOLCANO, FLAMING_ARROWS, FA_FIRE}` name rows that the code wrote as 9, 0x17 and 0x18.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A scenario's task with a code past every table | A calamity that no table has | No calamity |
+| A technology, or a scenario's calamity action, with a number below 0 or above 65,535 | A calamity that no table has | None |
+| A saved game with such a number for a cast or for the reason why a unit is disabled | Read | Refused as malformed |
+
+The game's own data has none of these. Row 0 of the table, "Undefined", still answers as a class, but no technology and no scenario names it: 0 is "none" there.
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
