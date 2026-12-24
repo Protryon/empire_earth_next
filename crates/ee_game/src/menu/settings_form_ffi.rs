@@ -267,9 +267,8 @@ impl SettingsHost for SettingsSession {
     fn set_rasterizer_setting(&mut self, name: &[u8]) {
         Ffi.tp_rasterizer_setting(EeScreensShimText::of(name));
     }
-    fn modes(&mut self, rasterizer: u32, screen: Option<u32>) -> Vec<EeScreensVideoMode> {
-        // the saved screen may be gone: the first one's
-        crate::menu::display_modes::modes(rasterizer, screen.unwrap_or(0))
+    fn modes(&mut self, rasterizer: u32, screen: u32) -> Vec<EeScreensVideoMode> {
+        crate::menu::display_modes::modes(rasterizer, screen)
     }
     fn current_mode(&mut self, screen: u32) -> EeScreensVideoMode {
         crate::menu::display_modes::current_mode(screen)

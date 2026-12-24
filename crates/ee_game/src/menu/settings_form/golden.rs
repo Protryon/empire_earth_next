@@ -305,6 +305,13 @@ impl SettingsHost for Driver {
         let list = &self.lists[&control.number()];
         (!list.data.is_empty() && list.has).then_some(list.selection)
     }
+    // The original's boxes left another number than the first line when none was selected.
+    fn combo_line(&mut self, control: SettingsId) -> u32 {
+        self.combos[&control.number()].0
+    }
+    fn list_line(&mut self, control: SettingsId) -> u32 {
+        self.lists[&control.number()].selection
+    }
     fn combo_select(&mut self, control: SettingsId, line: u32) {
         let control = control.number();
         self.combos.get_mut(&control).unwrap().0 = line;
@@ -417,10 +424,6 @@ impl SettingsHost for Driver {
     }
     fn put_settings(&mut self, settings: &EeScreensSettingsRecord) {
         self.settings.r = *settings;
-        // The original saved -1 with no adapter selected. The game's combo box always gave the first line, 0, then.
-        if self.combo_selection(SettingsId::Adapter).is_none() && settings.network_adapter == 0 {
-            self.settings.r.network_adapter = -1;
-        }
     }
     fn system_output_devices(&mut self) -> Vec<Vec<u8>> {
         let n = self.devices;
@@ -440,9 +443,9 @@ impl SettingsHost for Driver {
     fn set_rasterizer_setting(&mut self, name: &[u8]) {
         self.settings.rasterizer = text(name);
     }
-    fn modes(&mut self, rasterizer: u32, screen: Option<u32>) -> Vec<EeScreensVideoMode> {
+    fn modes(&mut self, rasterizer: u32, screen: u32) -> Vec<EeScreensVideoMode> {
         for r in self.displays.iter().filter(|r| r.index == rasterizer) {
-            if let Some(s) = r.screens.iter().find(|s| Some(s.index) == screen) {
+            if let Some(s) = r.screens.iter().find(|s| s.index == screen) {
                 return s.modes.clone();
             }
         }
