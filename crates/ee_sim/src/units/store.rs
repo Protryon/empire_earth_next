@@ -110,7 +110,7 @@ impl EeUnitRecord {
             if let Some(goal) = p.goal_state {
                 r.goal_kind = world.goals().kind_id(goal).0.into();
             }
-            r.command = crate::units::script::command_kind(world, p.command).into();
+            r.command = crate::units::script::command_kind(world, p.command);
         }
         r
     }
