@@ -179,7 +179,7 @@ December 22, on `rust-ops2`. The numbered hosts of the window's events, the UI m
 | `ManagerHost`, `EditorHost` (`ui_runtime/ui_manager.rs`) | a method for each operation of the UI manager |
 | `hud/mini_map.rs` | only the HUD's own events. The numbered mouse questions served the replay alone |
 
-- The recorded traces are unchanged. Their numbers are in the replays: `window_events/tests.rs`, `ui_manager/legacy.rs` and `mini_map/tests.rs`.
+- The recorded traces are unchanged. Their numbers are in the replays: `window_events/tests.rs` and `mini_map/tests.rs`.
 - Two window operations were never asked, and are gone: the sleep (16) and the translated key (25).
 - Four messages of the UI thread had no sender, and are gone: 0x402, 0x431, 0x440 and 0x441.
 - The debug sound panel's test had never run: its file was left out of test builds. It runs now.

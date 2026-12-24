@@ -12,39 +12,6 @@ use ee_sim::World;
 
 /// Only gameplay loads its world input layout from the forms file.
 pub(crate) const EE_SCREENS_UMC_FORM_MAIN_GAME: u32 = EEFormID::kFormMainGame as u32;
-/// The game's control types (`kDbControl*`, `CreateUserDefinedControl`'s cases).
-#[cfg(test)]
-pub const EE_SCREENS_UMC_STATUS_BUTTON: u32 = 0x3e8;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_MINI_MAP: u32 = 0x3e9;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_ERROR_LOG: u32 = 0x3eb;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_ATTRIBUTE: u32 = 0x3ed;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_MAIN_GAME_STATUS_BAR: u32 = 0x3ee;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_SELECT_UNITS: u32 = 0x3ef;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_COMMAND_UNITS: u32 = 0x3f0;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_PORTRAIT: u32 = 0x3f1;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_CHAT_LINE: u32 = 0x3f2;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_WON_STAT_BOX: u32 = 0x3f5;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_UNIT_ICON_BAR: u32 = 0x3f6;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_SAVED_GROUP: u32 = 0x3f7;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_PGS_LINE_GRAPH: u32 = 0x3f8;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_PING: u32 = 0x3f9;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_WON_ROOMS_BOX: u32 = 0x3fa;
-#[cfg(test)]
-pub const EE_SCREENS_UMC_WON_GAMES_BOX: u32 = 0x3fb;
 
 /// One synchronous manager operation owns both localized editor player names.
 pub(crate) struct ManagerCall<'a, C: Cpp> {
