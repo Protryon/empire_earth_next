@@ -403,7 +403,7 @@ mod tests {
     #[test]
     fn graze_time_preserves_unsigned_time_and_ignores_missing_units() {
         let mut world = crate::World::new();
-        assert!(!UnitStore::GrazeTime(100).apply_in(&mut world, 0));
+        assert!(!UnitStore::GrazeTime(100).apply_in(&mut world, None::<crate::ids::UnitHandle>));
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (id, handle) = world.units_mut().insert(unit, true);

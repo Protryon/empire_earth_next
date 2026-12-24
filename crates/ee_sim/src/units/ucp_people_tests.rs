@@ -159,7 +159,7 @@ impl CitizenHost for Citizen {
 fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
     let sim_world = &mut crate::World::new();
     let mut h = Citizen { base: Mock::default().with_life(&[true, true]), goals: vec![4, 1], ..Default::default() };
-    update_citizen(&mut h, 2.into(), CitizenStage::ExplicitEffect(77), sim_world);
+    update_citizen(&mut h, UnitHandle::fixture(2).into(), CitizenStage::ExplicitEffect(77), sim_world);
     assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
     assert_eq!(h.completed, [77]);
     assert_eq!(h.base.stopped_effects, [2]);
@@ -175,7 +175,7 @@ fn a_unit_removed_by_its_research_gets_the_epoch_media() {
         goals: vec![2, 7, 10],
         ..Default::default()
     };
-    update_citizen(&mut h, 2.into(), CitizenStage::ExplicitEffect(77), sim_world);
+    update_citizen(&mut h, UnitHandle::fixture(2).into(), CitizenStage::ExplicitEffect(77), sim_world);
     assert!(h.base.start_actions.is_empty());
     assert_eq!(h.placed, [8, 9]);
     assert_eq!(h.sounds, [(5, [0.5, 0., -1.]), (6, [0.5, 0., 1.])]);
@@ -249,7 +249,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
 fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
     let sim_world = &mut crate::World::new();
     let mut h = Citizen { research: 400, due: Some((400, true)), ..Default::default() };
-    update_citizen(&mut h, 2.into(), CitizenStage::Start, sim_world);
+    update_citizen(&mut h, UnitHandle::fixture(2).into(), CitizenStage::Start, sim_world);
     assert!(h.completed.is_empty());
     assert!(!h.base.life_reads.is_empty());
     let mut h = Citizen {
@@ -258,7 +258,7 @@ fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
         due: Some((400, true)),
         ..Default::default()
     };
-    update_citizen(&mut h, 2.into(), CitizenStage::Start, sim_world);
+    update_citizen(&mut h, UnitHandle::fixture(2).into(), CitizenStage::Start, sim_world);
     assert_eq!(h.completed, [400]);
     let mut h = Citizen {
         base: Mock::default().with_production(5000).with_ms(100),
@@ -266,10 +266,10 @@ fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
         due: Some((400, false)),
         ..Default::default()
     };
-    update_citizen(&mut h, 2.into(), CitizenStage::Start, sim_world);
+    update_citizen(&mut h, UnitHandle::fixture(2).into(), CitizenStage::Start, sim_world);
     assert_eq!(h.due_reads, 0);
     h.base = h.base.with_instant_build();
-    update_citizen(&mut h, 2.into(), CitizenStage::Start, sim_world);
+    update_citizen(&mut h, UnitHandle::fixture(2).into(), CitizenStage::Start, sim_world);
     assert_eq!(h.completed, [400]);
 }
 
@@ -893,7 +893,7 @@ fn tower_cleanup_rereads_smoke_after_the_swirl_destroy_callback() {
     use crate::world::{effects::EffectHandle, outputs::Output};
     struct Sink {
         world: crate::World,
-        unit: u64,
+        unit: UnitHandle,
         seen: Vec<(u32, u32, u32)>,
     }
     impl crate::units::eu_more::UnitRecords for Sink {
@@ -918,7 +918,7 @@ fn tower_cleanup_rereads_smoke_after_the_swirl_destroy_callback() {
     UnitEdit::GrowTime(8).apply_in(&mut world, unit);
     UnitEdit::ConversionEffect(19).apply_in(&mut world, unit);
     let (_, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    let mut sink = Sink { world, unit: unit.raw_u64(), seen: Vec::new() };
+    let mut sink = Sink { world, unit, seen: Vec::new() };
     assert_eq!(
         finish_conversion(&mut sink, UnitQueries { unit: Some(unit), class }, Some(Some(target)), sim_world),
         Some(None)

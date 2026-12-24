@@ -172,6 +172,7 @@ fn trace(sample: TraceSample, manager: Option<&'static str>, event: &str, text: 
 const NEXT: Option<&'static str> = Some("next");
 
 use super::trace_line::{scope, TraceSample};
+use super::trace_stats::{with_losses, Incident};
 use crate::world::game_hooks::TickHost;
 
 fn sample(host: &dyn TickHost, me: CpHandle) -> TraceSample {
@@ -1638,41 +1639,6 @@ fn trace_sites(world: &crate::World, g: &G<'_>, v: &View) {
 // ---------------------------------------------------------------------------------------------------------------
 // The citizens' losses (the AI trace only: nothing here is read by the game)
 
-#[derive(Clone, Copy, Debug, Default)]
-struct LossHit {
-    first: i32,
-    last: i32,
-    what: i32,
-    incident: i32,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-struct Incident {
-    id: i32,
-    x: i32,
-    y: i32,
-    distance: i32,
-    start: i32,
-    last: i32,
-    hits: i32,
-    lost: i32,
-    foes: i32,
-    foe_strength: i32,
-    attacker: i32,
-    guard0: i32,
-    own0: i32,
-    tower0: i32,
-    guard_at: i32,
-}
-
-#[derive(Debug, Default)]
-struct Losses {
-    hits: BTreeMap<i32, LossHit>,
-    incidents: Vec<Incident>,
-    next_id: i32,
-    time: i32,
-}
-
 const DOING: [&str; 14] = [
     "idle", "forage", "hunt", "fish", "farm", "food", "wood", "stone", "gold", "iron", "build", "fight", "move",
     "other",
@@ -1866,10 +1832,10 @@ pub(crate) fn trace_hit_in(world: &crate::World, me: CpHandle, attacker: i32, un
     let (x, y) = xy(&u);
     let unit_id = u.id() as i32;
     // (the reset first, then the scan of the world, as the C++)
-    trace::with_losses(world, id as usize, now, |_| ());
+    with_losses(world, id as usize, now, |_| ());
     let LossFacts { foes, st, own, tower, doing: what, .. } = around(world, roster, me, &c, x, y, false);
     let distance = town_distance(me, x, y);
-    trace::with_losses(world, id as usize, now, |l| {
+    with_losses(world, id as usize, now, |l| {
         let k = match l.incidents.iter().position(|i| now - i.last <= 30000 && near(i.x, i.y, x, y, 20)) {
             Some(k) => k,
             None => {
@@ -1919,13 +1885,13 @@ fn citizen_death(
     let id = me.id();
     let session = me.player().ai_session();
     let now = roster.game_time() as i32;
-    trace::with_losses(world, id as usize, now, |_| ());
+    with_losses(world, id as usize, now, |_| ());
     let (x, y) = xy(u);
     let LossFacts { foes, st, animals, own, tower, drop, doing: now_doing, killer: (kp, kc, kd, kind) } =
         around(world, roster, me, c, x, y, true);
     let distance = town_distance(me, x, y);
     let unit_id = u.id() as i32;
-    let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(world, id as usize, now, |l| {
+    let (what, hit_ms, inc_id, inc_ms) = with_losses(world, id as usize, now, |l| {
         let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1 as i32, 0 as i32, -1 as i32);
         if let Some(h) = l.hits.remove(&unit_id) {
             what = h.what;
@@ -1956,7 +1922,7 @@ fn trace_incidents(world: &crate::World, me: CpHandle, id: u32, now: i32) {
     if !trace_on(&world.ai_session) || id >= 64 {
         return;
     }
-    let lines = trace::with_losses(world, id as usize, now, |l| {
+    let lines = with_losses(world, id as usize, now, |l| {
         let mut lines = Vec::new();
         let mut k = l.incidents.len();
         while k > 0 {

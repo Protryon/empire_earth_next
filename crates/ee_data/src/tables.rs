@@ -676,7 +676,7 @@ fn name_of_field(field: &[u8]) -> EeDataName {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct DbTerrain {
-    /// The terrain's name (the class's `mName`: the random map scripts name a terrain by it, spaces removed).
+    /// The terrain's name (the class's: the random map scripts name a terrain by it, spaces removed).
     pub mName: [u8; 0x68],
     /// Negative: an unused row (`EETerrainTable::Get` returns NULL).
     pub mID: i32,
@@ -840,7 +840,7 @@ pub fn cliff_terrain_name(r: &DbCliffTerrain) -> EeDataName {
 pub struct DbButton {
     /// The row name (the game never reads it; the text's label).
     pub mLabel: [u8; 100],
-    /// The texture file (the class's `mName`).
+    /// The texture file (the class's name).
     pub mFileName: [u8; 0x68],
     /// Below 50: the texture has alpha.
     pub mID: i32,
@@ -1674,7 +1674,7 @@ const _: () = assert!(core::mem::size_of::<DbTerrainGrayTexture>() == 120);
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Zeroable)]
 pub struct DbUnitClass {
-    /// +0x000 the unit name (UString::Copy into mName)
+    /// +0x000 the unit name (the ctor copies it)
     pub mName: [u8; 100],
     /// +0x064
     pub mUnusedRowID: i32,
@@ -1874,7 +1874,7 @@ pub struct DbUnitClass {
     pub mSelectionSize: f32,
     /// +0x1f8 (EEUnitClass mL16C, a float)
     pub mShadowScale: f32,
-    /// +0x1fc (EEUnitClass mL170, a float)
+    /// +0x1fc (EEUnitClass +0x170, a float)
     pub mUnusedShadowOffset: f32,
     /// +0x200
     pub mOuterCollisionSphere: f32,

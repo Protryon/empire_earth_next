@@ -754,7 +754,7 @@ fn install_order_terrain(store: &WorldStore) {
     });
 }
 
-fn register_citizen(store: &WorldStore) -> u64 {
+fn register_citizen(store: &WorldStore) -> UnitHandle {
     use ee_sim::units::player::{refs_of, with_ref};
     let player_id = PlayerId::new(1).unwrap();
     let (player, worker) = store.update(|world| {
@@ -787,7 +787,7 @@ fn register_citizen(store: &WorldStore) -> u64 {
     with_ref(&refs_of(store, PlayerHandle::from_u64(player)).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store, worker, true, sim_world))
     });
-    worker.raw_u64()
+    worker
 }
 
 #[test]
@@ -819,17 +819,16 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
         let p = world.player(player_id).unwrap();
         let pending = &p.group_lists.as_ref().unwrap().pending;
         let group = world.groups().get(*pending.last().expect("pending construction")).unwrap();
-        let worker = ee_sim::ids::UnitHandle::from_u64(worker).unwrap();
         assert_eq!(group.units, [worker]);
         assert_eq!(world.groups().get(p.objects.mActiveGroup).unwrap().units, [worker]);
     });
 }
 
-fn land_session() -> (Session, u64) {
+fn land_session() -> (Session, UnitHandle) {
     land_session_after(0)
 }
 
-fn land_session_after(serial: u32) -> (Session, u64) {
+fn land_session_after(serial: u32) -> (Session, UnitHandle) {
     use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
     use ee_sim::app::{active::StepList, active_ffi::active_set_list_in};
     use ee_sim::astar::continent_grid::TilePoint;
@@ -893,7 +892,7 @@ fn land_session_after(serial: u32) -> (Session, u64) {
     (session, unit)
 }
 
-fn queue_land(store: &WorldStore, unit: u64) {
+fn queue_land(store: &WorldStore, unit: UnitHandle) {
     use ee_sim::astar::pm::{call, PathCall, PathReply};
     let from = (8, 32);
     let to = (54, 32);
@@ -901,7 +900,7 @@ fn queue_land(store: &WorldStore, unit: u64) {
         call(
             store,
             PathCall::RequestUnitPath {
-                unit: UnitHandle::from_u64(unit),
+                unit: Some(unit),
                 from,
                 to,
                 unlimited: false,
@@ -914,12 +913,12 @@ fn queue_land(store: &WorldStore, unit: u64) {
         )
     });
     assert_eq!(
-        store.update(|sim_world| call(store, PathCall::PathGoal { unit: UnitHandle::from_u64(unit) }, sim_world)),
+        store.update(|sim_world| call(store, PathCall::PathGoal { unit: Some(unit) }, sim_world)),
         PathReply::Goal(Some(to))
     );
 }
 
-fn advance_land(store: &WorldStore, unit: u64) {
+fn advance_land(store: &WorldStore, unit: UnitHandle) {
     use ee_sim::astar::pm::{call, PathCall};
     use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver};
     store.update(|world| {
@@ -942,18 +941,11 @@ fn advance_land(store: &WorldStore, unit: u64) {
             units.after_effects(sim_world).after_calamities(sim_world).after_log(false, &0, sim_world)
         });
         store.update(|sim_world| completion.finish(n + 1, sim_world));
-        if store.update(|sim_world| {
-            call(store, PathCall::IsPathDone { unit: UnitHandle::from_u64(unit) }, sim_world).flag()
-        }) {
+        if store.update(|sim_world| call(store, PathCall::IsPathDone { unit: Some(unit) }, sim_world).flag()) {
             break;
         }
     }
-    assert!(store.update(|sim_world| call(
-        store,
-        PathCall::IsPathDone { unit: UnitHandle::from_u64(unit) },
-        sim_world
-    )
-    .flag()));
+    assert!(store.update(|sim_world| call(store, PathCall::IsPathDone { unit: Some(unit) }, sim_world).flag()));
 }
 
 #[test]
@@ -986,11 +978,7 @@ fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
     bad[17] ^= 1;
     assert!(b.store.update(|world| land::restore(world, &bad)).is_err());
     assert_eq!(
-        b.store.update(|sim_world| call(
-            &b.store,
-            PathCall::PathGoal { unit: UnitHandle::from_u64(second) },
-            sim_world
-        )),
+        b.store.update(|sim_world| call(&b.store, PathCall::PathGoal { unit: Some(second) }, sim_world)),
         PathReply::Goal(None)
     );
     b.store.update(|world| land::restore(world, &pending)).unwrap();
@@ -998,7 +986,7 @@ fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
     assert!(b.store.update(|world| land::restore(world, &pending)).is_err());
     for (store, unit) in [(&a.store, first), (&b.store, second)] {
         assert_eq!(
-            store.update(|sim_world| call(store, PathCall::PathGoal { unit: UnitHandle::from_u64(unit) }, sim_world)),
+            store.update(|sim_world| call(store, PathCall::PathGoal { unit: Some(unit) }, sim_world)),
             PathReply::Goal(Some((54, 32)))
         );
         advance_land(store, unit);
@@ -1054,11 +1042,7 @@ fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
     });
     assert_eq!(holders(&target.store, second), before);
     assert_eq!(
-        target.store.update(|sim_world| call(
-            &target.store,
-            PathCall::PathGoal { unit: UnitHandle::from_u64(second) },
-            sim_world
-        )),
+        target.store.update(|sim_world| call(&target.store, PathCall::PathGoal { unit: Some(second) }, sim_world)),
         PathReply::Goal(None)
     );
     target.store.update(|world| land::restore(world, &pending)).unwrap();
@@ -1103,11 +1087,7 @@ fn weather_and_land_publish_together_without_graph_requests() {
     )
     .is_err()));
     assert_eq!(
-        target.store.update(|sim_world| call(
-            &target.store,
-            PathCall::PathGoal { unit: UnitHandle::from_u64(restored) },
-            sim_world
-        )),
+        target.store.update(|sim_world| call(&target.store, PathCall::PathGoal { unit: Some(restored) }, sim_world)),
         PathReply::Goal(None)
     );
     let loaded = target.store.update(|sim_world| {
@@ -1116,11 +1096,7 @@ fn weather_and_land_publish_together_without_graph_requests() {
     });
     assert_eq!(loaded.checkpoint_with_routes(&target.store, weather_key(2), &[]).unwrap(), bytes);
     assert_eq!(
-        target.store.update(|sim_world| call(
-            &target.store,
-            PathCall::PathGoal { unit: UnitHandle::from_u64(restored) },
-            sim_world
-        )),
+        target.store.update(|sim_world| call(&target.store, PathCall::PathGoal { unit: Some(restored) }, sim_world)),
         PathReply::Goal(Some((54, 32)))
     );
 
@@ -1135,11 +1111,7 @@ fn weather_and_land_publish_together_without_graph_requests() {
     )
     .is_err()));
     assert_eq!(
-        occupied.store.update(|sim_world| call(
-            &occupied.store,
-            PathCall::PathGoal { unit: UnitHandle::from_u64(other) },
-            sim_world
-        )),
+        occupied.store.update(|sim_world| call(&occupied.store, PathCall::PathGoal { unit: Some(other) }, sim_world)),
         PathReply::Goal(None)
     );
 }
@@ -1225,7 +1197,7 @@ fn full_match_restores_pending_tile_search_holders_only_with_the_turn() {
         },
     };
 
-    fn setup() -> (Session, u64, UnitId) {
+    fn setup() -> (Session, UnitHandle, UnitId) {
         let (session, handle) = land_session();
         let key = session.store.update(|world| {
             let key = world.units().id_of_handle(handle).unwrap();

@@ -151,7 +151,7 @@ fn worker_content(world: &mut World, arrival: bool) {
         let id = script::action_id(from);
         let mut action = script::Action::new(id as u32);
         action.push_trigger(script::Trigger {
-            conditions: vec![i64::from(script::trigger_id(event))],
+            conditions: vec![script::trigger_id(event)],
             any_of: true,
             true_id: script::action_id(to),
             ..Default::default()
@@ -302,7 +302,7 @@ fn independent_orders_rebind_current_and_active_goals_and_preserve_queue_order()
     dest.goals_mut().remove(stale).unwrap();
     archive.install(&mut dest).unwrap();
     let actor = dest.units().get_by_saved(saved()).unwrap();
-    let handle = actor.as_handle();
+    let handle = actor.key().unwrap();
     let current = actor.complex.mGoalState.unwrap();
     let active = actor.complex.mActiveGoal.unwrap();
     assert_ne!(current, source.units().get_by_saved(saved()).unwrap().complex.mGoalState.unwrap());
@@ -435,7 +435,7 @@ fn issued_move_restores_its_contact_and_replaces_the_goal_without_a_leak() {
     worker_content(&mut dest, true);
     UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
     let actor = dest.units().get_by_saved(saved()).unwrap();
-    let handle = actor.as_handle();
+    let handle = actor.key().unwrap();
     let cx = &actor.complex;
     let goal = cx.mActiveGoal.unwrap();
     assert_eq!(cx.mGoalState, Some(goal));
@@ -448,9 +448,7 @@ fn issued_move_restores_its_contact_and_replaces_the_goal_without_a_leak() {
     assert_eq!((cx.mCollisionState, cx.mCollisionTile.mX, cx.mCollisionTile.mY), (2, 10, 6));
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     let restored = WorldStore::new(dest);
-    restored.update(|sim_world| {
-        UnitSweepHost(&restored).order(UnitHandle::from_u64(handle).unwrap(), Order::Move([1., 2., 0.]), sim_world)
-    });
+    restored.update(|sim_world| UnitSweepHost(&restored).order(handle, Order::Move([1., 2., 0.]), sim_world));
     restored.update(|world| {
         assert!(world.goals().get(goal).is_none());
         assert_eq!(world.goals().len(), 1);
@@ -740,7 +738,7 @@ fn human_attack_on_an_animal_retains_the_target_without_incrementing_either_coun
         world.class_mut(ClassId::new(18)).unwrap().fields.mFamily = 0x11;
     }
     let source = attack_order(configure);
-    let actor = source.inspect(|w| w.units().get_by_saved(saved()).unwrap().as_handle());
+    let actor = source.inspect(|w| w.units().get_by_saved(saved()).unwrap().key().unwrap());
     let next = source.update(|sim_world| {
         goal_new_location_in(
             &source,
@@ -789,7 +787,7 @@ fn active_ground_attack_rebinds_script_and_target_point() {
     grow_unit_goal_queues(actor, 1);
     actor.complex.mHealEffect.mValue = u32::MAX;
     actor.complex.mConversionEffect.mValue = u32::MAX;
-    let unit = actor.as_handle();
+    let unit = actor.key().unwrap();
     let store = WorldStore::new(source);
     let target = [10.5, 12.25, -0.0];
     let goal = store.update(|sim_world| goal_calls::attack_ground_in(&store, true, target, sim_world));
@@ -801,7 +799,7 @@ fn active_ground_attack_rebinds_script_and_target_point() {
             &store,
             goal,
             GoalAction::Start,
-            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(unit)),
+            ee_sim::units::rust_goal::GoalArgs::Unit(Some(unit)),
             sim_world,
         )
     });
@@ -842,8 +840,8 @@ fn heal_order_keeps_its_initial_position_and_timer_then_releases_the_patient() {
         let u = w.units_mut().get_mut(patient).unwrap();
         u.physical_model.location.m[0][3] = 8.5;
         u.complex.mHealEffect.mValue = u32::MAX;
-        let handle = u.as_handle();
-        (w.units().get_by_saved(saved()).unwrap().as_handle(), handle)
+        let handle = u.key().unwrap();
+        (w.units().get_by_saved(saved()).unwrap().key().unwrap(), handle)
     });
     let heal = source.update(|sim_world| goal_calls::heal_in(&source, false, patient, sim_world));
     source.update(|sim_world| {
@@ -895,7 +893,10 @@ fn gather_order(same_storage: bool) -> ee_sim::world::game_hooks::WorldStore {
     };
     let store = attack_order(|w| worker_content(w, true));
     let (worker, resource) = store.inspect(|w| {
-        (w.units().get_by_saved(saved()).unwrap().as_handle(), w.units().get_by_saved(victim_id()).unwrap().as_handle())
+        (
+            w.units().get_by_saved(saved()).unwrap().key().unwrap(),
+            w.units().get_by_saved(victim_id()).unwrap().as_handle(),
+        )
     });
     let storage = if same_storage { resource } else { 0 };
     let goal = store.update(|sim_world| {
@@ -1039,19 +1040,14 @@ fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both()
         assert_eq!(dest.units().holders(resource), Some(5));
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     }
-    let worker = dest.units().get_by_saved(saved()).unwrap().as_handle();
+    let worker = dest.units().get_by_saved(saved()).unwrap().key().unwrap();
     let restored = WorldStore::new(dest);
     // Stop the command first, so no waiting worker search is necessary.
     restored.update(|w| w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand = None);
     let mut game = Game::for_owner(&restored);
-    restored.update(|sim_world| {
-        set_gathered_resource(&mut game, ee_sim::ids::UnitHandle::from_u64(worker), None, sim_world)
-    });
-    restored
-        .update(|sim_world| set_last_resource(&mut game, ee_sim::ids::UnitHandle::from_u64(worker), None, sim_world));
-    restored.update(|sim_world| {
-        UnitSweepHost(&restored).order(UnitHandle::from_u64(worker).unwrap(), Order::Move([2., 3., 0.]), sim_world)
-    });
+    restored.update(|sim_world| set_gathered_resource(&mut game, Some(worker), None, sim_world));
+    restored.update(|sim_world| set_last_resource(&mut game, Some(worker), None, sim_world));
+    restored.update(|sim_world| UnitSweepHost(&restored).order(worker, Order::Move([2., 3., 0.]), sim_world));
     restored.inspect(|w| {
         assert_eq!(w.units().holders(resource), Some(1));
         UnitArchive::capture(w).unwrap();
@@ -1119,9 +1115,9 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                 let resource = w.units().id_by_saved(victim_id()).unwrap();
                 let resource = w.units_mut().get_mut(resource).unwrap();
                 resource.unit.mUnitClass = Some(ORE);
-                let resource = resource.as_handle();
+                let resource = resource.key().unwrap();
                 let worker = w.units().get_by_saved(saved()).unwrap();
-                let found = (worker.as_handle(), resource, worker.complex.mActiveGoal.unwrap());
+                let found = (worker.key().unwrap(), resource, worker.complex.mActiveGoal.unwrap());
                 // No heal and no conversion, as a game's units start.
                 let effects = &mut w.units_mut().get_by_handle_mut(found.0).unwrap().complex;
                 (effects.mHealEffect.mValue, effects.mConversionEffect.mValue) = (u32::MAX, u32::MAX);
@@ -1154,7 +1150,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                     w.units_mut().get_by_handle_mut(resource).unwrap().unit.mResourceType = kind as u32;
                     let action = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(name));
                     w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand = Some(action.unwrap());
-                    let unit = GoalArgs::Unit(UnitHandle::from_u64(worker));
+                    let unit = GoalArgs::Unit(Some(worker));
                     goal_call3_in(&store, GoalAction::Step, goal, unit, [0; 3], w);
                 });
             };
@@ -1173,10 +1169,10 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
             match leave {
                 Leave::Storage => step(b"FindStorage", GOLD),
                 Leave::Death => store.update(|w| {
-                    cu_body::kill(&mut Game::for_owner(&store), UnitHandle::from_u64(worker), true, false, false, w);
+                    cu_body::kill(&mut Game::for_owner(&store), Some(worker), true, false, false, w);
                 }),
                 Leave::OffMap => store.update(|w| {
-                    cu_misc::take_off_map(&mut Game::for_owner(&store), UnitHandle::from_u64(worker), w);
+                    cu_misc::take_off_map(&mut Game::for_owner(&store), Some(worker), w);
                 }),
             }
             assert_eq!(settle(), (0, vec![]), "{leave:?} in epoch {epoch}");
@@ -1236,7 +1232,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
     let (worker, player, target) = source.update(|w| {
         building_content(w, 1000);
         (
-            w.units().get_by_saved(saved()).unwrap().as_handle(),
+            w.units().get_by_saved(saved()).unwrap().key().unwrap(),
             w.player(owner()).unwrap().as_handle(),
             w.units().get_by_saved(victim_id()).unwrap().as_handle(),
         )
@@ -1262,7 +1258,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
             &source,
             goal,
             GoalAction::Work,
-            ee_sim::units::rust_goal::GoalArgs::Unit(UnitHandle::from_u64(worker)),
+            ee_sim::units::rust_goal::GoalArgs::Unit(Some(worker)),
             sim_world,
         )
     });
@@ -1310,7 +1306,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
             &source,
             goal,
             GoalAction::Work,
-            ee_sim::units::rust_goal::GoalArgs::Unit(UnitHandle::from_u64(worker)),
+            ee_sim::units::rust_goal::GoalArgs::Unit(Some(worker)),
             sim_world,
         )
     });
@@ -1406,19 +1402,11 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
         let [c, a, b] = [container, first, second].map(|key| {
             let unit = w.units_mut().get_mut(key).unwrap();
             grow_unit_goal_queues(unit, 1);
-            unit.as_handle()
+            unit.key().unwrap()
         });
         let source = WorldStore::new(w);
-        let goal = source.update(|sim_world| {
-            goal_calls::new_load_in(
-                &source,
-                kind,
-                !garrison,
-                UnitHandle::from_u64(c),
-                &mut vec![ee_sim::ids::UnitHandle::from_u64(b).unwrap()],
-                sim_world,
-            )
-        });
+        let goal = source
+            .update(|sim_world| goal_calls::new_load_in(&source, kind, !garrison, Some(c), &mut vec![b], sim_world));
         // The first constructor sorts. Commands arriving later append in
         // request order, including a lower saved ID than the first passenger.
         for _ in 0..2 {
@@ -1427,7 +1415,7 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
                     &source,
                     goal,
                     GoalAction::LoadAddUnit,
-                    ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(a)),
+                    ee_sim::units::rust_goal::GoalArgs::Unit(Some(a)),
                     sim_world,
                 )
             });
@@ -1682,7 +1670,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
     ee_sim::astar::pm::install_standalone(&mut world, terrain);
     let row = world.units_mut().get_mut(carrier).unwrap();
     grow_unit_goal_queues(row, 1);
-    let handle = row.as_handle();
+    let handle = row.key().unwrap();
     let id = SavedUnitId::new(row.rts.mUnitID);
     let source = WorldStore::new(world);
     let goal = source.update(|sim_world| goal_calls::unload_in(&source, true, handle, [17, 24], sim_world));
@@ -1716,7 +1704,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
     archive.install(&mut dest).unwrap();
     let key = dest.units().id_by_saved(id).unwrap();
     let installed = dest.units().key_of(key).unwrap();
-    assert_ne!(installed.raw_u64(), handle);
+    assert_ne!(installed, handle);
     for _ in 0..2 {
         archive.restore(&mut dest).unwrap();
         let cx = &dest.units().get(key).unwrap().complex;

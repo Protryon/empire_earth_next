@@ -372,7 +372,7 @@ fn heal_body<H: GoalHost>(
             h.step(CombatGoal::Heal, unit, goal, sim_world);
             0
         }
-        GoalAction::Evaluate => i64::from(h.evaluate(CombatGoal::Heal, unit, args.event() as u32, goal, sim_world)),
+        GoalAction::Evaluate => i64::from(h.evaluate(CombatGoal::Heal, unit, args.event(), goal, sim_world)),
         GoalAction::Repair => i64::from(heal::repair(h, goal, sim_world)),
         GoalAction::ReplaceUnit => {
             let [old, new, _] = args.replace();
@@ -504,7 +504,7 @@ pub fn body<H: GoalHost>(
             h.step(combat_kind, unit, goal, sim_world);
             0
         }
-        GoalAction::Evaluate => i64::from(h.evaluate(combat_kind, unit, args.event() as u32, goal, sim_world)),
+        GoalAction::Evaluate => i64::from(h.evaluate(combat_kind, unit, args.event(), goal, sim_world)),
         GoalAction::Repair => {
             if ground {
                 0

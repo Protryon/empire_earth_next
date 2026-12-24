@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::sync::{Arc, OnceLock, Weak};
+use std::time::Duration;
 
 use ee_net_tcp::plugin::{self, ProtocolError};
 
@@ -22,41 +23,31 @@ pub enum EeNetSvMsgFlag {
 }
 
 /// The fields the accessors read (`sv_get`)
-#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeNetSvGet {
-    CurrentCommunicationsTick = 0,
-    CurrentPhysicsTick = 1,
-    GameState = 2,
-    GameWasPublished = 3,
-    LastCtMessageId = 4,
-    MaxPlayers = 5,
-    NumberOfPlayers = 6,
-    ProcessingSendToAllAndWait = 7,
-    PTsPerCt = 8,
-    RestartCt = 9,
-    SendInterval = 10,
-    IsOos = 11,
-    PTsPerSecond = 12,
-    NextChecksumCt = 13,
-    ReconnectCount = 14,
-    LowestReconnectCt = 15,
-    WaitForReconnectsTime = 16,
-    Ping = 17,
-    TempOutOfSynchPTs = 18,
+    CurrentCommunicationsTick,
+    CurrentPhysicsTick,
+    GameState,
+    GameWasPublished,
+    LastCtMessageId,
+    MaxPlayers,
+    ProcessingSendToAllAndWait,
+    PTsPerCt,
+    SendInterval,
+    IsOos,
+    PTsPerSecond,
+    ReconnectCount,
+    WaitForReconnectsTime,
+    Ping,
 }
 
 /// The fields the accessors write (`sv_set`)
-#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeNetSvSet {
-    CurrentCommunicationsTick = 0,
-    CurrentPhysicsTick = 1,
-    GameState = 2,
-    LastCtMessageId = 3,
-    RestartCt = 4,
-    TempOutOfSynchPTs = 5,
-    Ping = 6,
+    CurrentCommunicationsTick,
+    CurrentPhysicsTick,
+    GameState,
+    Ping,
 }
 
 /// The events the inline members set (`sv_set_event`)
@@ -185,23 +176,17 @@ impl<M: Message> QHost for SvFfiHost<M> {
     fn event_new(&self) -> native::Event {
         self.q.event_new()
     }
-    fn event_free(&self, e: &native::Event) {
-        self.q.event_free(e)
-    }
     fn event_set(&self, e: &native::Event) {
         self.q.event_set(e)
     }
     fn event_clear(&self, e: &native::Event) {
         self.q.event_clear(e)
     }
-    fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
+    fn event_wait(&self, e: &native::Event, timeout: Option<Duration>) -> Wait {
         self.q.event_wait(e, timeout)
     }
     fn thread_new(&self, kind: u32, name: &str, body: ThreadBody) -> Option<native::Thread> {
         self.q.thread_new(kind, name, body)
-    }
-    fn thread_name(&self, t: &native::Thread, name: &str) {
-        self.q.thread_name(t, name)
     }
     fn thread_free(&self, t: native::Thread) {
         self.q.thread_free(t)
@@ -215,13 +200,13 @@ impl<M: Message> QHost for SvFfiHost<M> {
 }
 
 impl<M: Message> ServerHost for SvFfiHost<M> {
-    fn wait_any(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
+    fn wait_any(&self, events: &[&native::Event], timeout: Option<Duration>) -> WaitAny {
         native::wait_any(events, timeout)
     }
     fn real_time(&self) -> u32 {
         native::real_time()
     }
-    fn wait_any_real(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
+    fn wait_any_real(&self, events: &[&native::Event], timeout: Option<Duration>) -> WaitAny {
         native::wait_any_real(events, timeout)
     }
     fn thread_priority(&self, t: &native::Thread) {
@@ -589,7 +574,7 @@ impl<M: Message> ServerHandle<M> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::net::client::{ConnectionState, CONNECTION_ACCEPTED, MSG_CLIENT_CONNECTION_REQUEST_RESPONSE};
     use crate::net::ffi::tests::io;
@@ -921,7 +906,7 @@ mod tests {
         runtime: crate::runtime::NetRuntime,
     }
 
-    fn sockets(runtime: &crate::runtime::NetRuntime, port: u16) -> Arc<Plugin> {
+    pub(crate) fn sockets(runtime: &crate::runtime::NetRuntime, port: u16) -> Arc<Plugin> {
         let offset = i32::from(port) - 33334;
         let sockets = crate::net::tokio_host::TokioHost::with_port_offset(runtime.net_handle(), offset);
         Arc::new(plugin::Tcp::new(Box::new(sockets)))
@@ -1183,6 +1168,7 @@ mod tests {
             self.taken.lock().unwrap().push(m.clone());
         }
         fn handle_user_input(&self, _: &mut Arc<Letter>) {}
+        fn refuse_user_input(&self, _: &Arc<Letter>) {}
         fn handle_connection_lost(&self) {}
         fn handle_start_game(&self, _: u32) -> u32 {
             0
@@ -1200,11 +1186,16 @@ mod tests {
         let count = lost_answers.clone();
         let letter = move |kind| Arc::new(Letter { kind, lost: count.clone() });
         let request = letter(MSG_CLIENT_CONNECTION_REQUEST);
+        let loses = Arc::new(AtomicBool::new(lost > 0));
+        let losing = loses.clone();
         let messages = MessageIo {
             export: |m: &Arc<Letter>| vec![0, m.kind, 0xff, 0xff],
             export_size: |_| 4,
             // (the test server makes all its own messages 0: its keep-alives are no messages here)
-            import: Box::new(move |bytes| (bytes[1] != 0).then(|| letter(bytes[1]))),
+            import: Box::new(move |bytes| {
+                let message = (bytes[1] != 0).then(|| letter(bytes[1]));
+                message.filter(|_| !losing.load(SeqCst))
+            }),
             make_fixed: |_, _| panic!("the joining player makes no message"),
             wait_id: |_| None,
             player_input: |_, _| None,
@@ -1214,15 +1205,6 @@ mod tests {
         let services = Box::new(joiner.clone());
         let client = ClientHandle::new(plugin, services, messages, Arc::new(Comms::new(0)));
         let state = || *joiner.state.lock().unwrap();
-        let loses = |on: bool| {
-            let client = client.downgrade().upgrade().unwrap();
-            if on {
-                client.lag().enable_receive_loss(101.);
-            } else {
-                client.lag().disable_receive_loss();
-            }
-        };
-        loses(lost > 0);
         assert_eq!(client.start_threads(), Ok(()));
         assert_eq!(client.connect(b"127.0.0.1"), Ok(()));
         assert_eq!(client.set_max_num_connection_trys(3), Ok(()));
@@ -1233,7 +1215,7 @@ mod tests {
         while state() == Some(ConnectionState::Connecting) {
             assert!(std::time::Instant::now() < patience);
             if lost_answers.load(SeqCst) >= lost {
-                loses(false);
+                loses.store(false, SeqCst);
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }

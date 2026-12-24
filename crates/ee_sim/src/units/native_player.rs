@@ -18,7 +18,6 @@ use std::collections::{BTreeMap, BTreeSet};
 /// This checks save layout compatibility, not equality of every gameplay stat.
 pub struct NativeCatalog {
     classes: BTreeMap<ClassId, bool>,
-    #[cfg(not(test))]
     pub(super) rows: ClassRows,
 }
 
@@ -44,11 +43,7 @@ impl NativeCatalog {
         if classes.is_empty() {
             return Err("empty object catalog");
         }
-        Ok(Self {
-            classes,
-            #[cfg(not(test))]
-            rows,
-        })
+        Ok(Self { classes, rows })
     }
 
     pub fn class_count(&self) -> usize {

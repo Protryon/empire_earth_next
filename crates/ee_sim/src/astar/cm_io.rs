@@ -1344,7 +1344,6 @@ pub fn area_bytes(world: &crate::World, h: impl AreaKey) -> Vec<u8> {
 }
 
 /// Validate a portable herd's territory before allocating any player areas.
-#[cfg(not(test))]
 pub(crate) fn herd_serial(block: &[u8]) -> Option<u32> {
     let mut input = In { bytes: block, at: 0 };
     let mut base = crate::astar::objects::EeAStarAreaObj::default();

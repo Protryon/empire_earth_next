@@ -44,7 +44,6 @@ fn tile_placement(kinds: ClassKinds, add: bool) -> TilePlacement {
 }
 
 /// Tile links made by begin_tiles. A zero-sized footprint still occupies its origin.
-#[cfg(not(test))]
 pub(super) fn footprint_size(class: &crate::world::UnitClass) -> i32 {
     match tile_placement(class_kinds_of(class.fields.mCategory), true) {
         TilePlacement::Footprint | TilePlacement::Resource | TilePlacement::Ambient => class.fields.mTileSize.max(1),

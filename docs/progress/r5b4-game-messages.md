@@ -15,7 +15,7 @@ crate `ee_netmsg`). Each round rewrites this file to the current state; the roun
   the join request's refusals and acceptance, the boots and removals (server and client), the system messages
   (ping answers, the communications ticks' inputs, disconnections, reconnections), the filtered inputs (votes,
   pause, the host turned client), the local inputs' selection ids, the lobby inputs (player info, transfer status,
-  the game start, slot info), the edict votes, the laggers, the slot info, the host migration's restart, the
+  the game start, slot info), the laggers, the slot info, the host migration's restart, the
   client's connection states, answers to the server and lost server;
 - round 6: the capture's sweep payloads (capture.rs: NMSW, NMCU, NMNE, in the old order and random stream).
 
@@ -38,7 +38,7 @@ start).
 
 **Not reached by any game gate (only the session golden):** the refusals (version, checksum, game closed, name in
 use, game full) and the client's answers to them, the boots, the host's and a client's removal (booted, out of
-sync), the edict votes, the laggers' mask, the slot info, the host migration (reconnect wait, restart, the client's
+sync), the laggers' mask, the slot info, the host migration (reconnect wait, restart, the client's
 lost server and migration action), the host turned client. Not reached at all: End Cinematic, the cheat unit, the
 scenario editor's lasso, the civilization builder's upgrades, the collision debug messages, playback.
 

@@ -26,6 +26,7 @@ import collections
 import json
 import os
 import pathlib
+import posixpath
 import re
 import subprocess
 import sys
@@ -274,7 +275,7 @@ def places_in(message):
     """Where a message points in the workspace: its own spans, else where the macro around them was called."""
     for span in message['spans']:
         while span and span['is_primary']:
-            path = span['file_name'].replace('\\', '/')
+            path = posixpath.normpath(span['file_name'].replace('\\', '/'))   # `tests/../examples/` too
             if path.startswith('crates/'):
                 yield path, span['byte_start'], span['byte_end'], span['line_start']
             span = (span.get('expansion') or {}).get('span')

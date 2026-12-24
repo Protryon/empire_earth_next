@@ -61,14 +61,12 @@ const fn select_units(message_type: u8, label: &'static str) -> RecordType {
 
 /// The record types, by codec class (a `rec` row: the class's one message type in `TYPES`; a `rec_type` row names
 /// its type).
-pub static RECORD_TYPES: [RecordType; 110] = [
+pub static RECORD_TYPES: [RecordType; 105] = [
     rec(EE_NETMSG_ADD_REMOVE_RESOURCES, PAUSED, "Add Remove Resources"),
     rec(EE_NETMSG_ATTACK_PLAYERS, 0, "Attack Players"),
     rec(EE_NETMSG_CAMERA_LOCATION_INFO, 0, "Camera Location"),
     rec(EE_NETMSG_CHANGE_SELECTED_UNIT_COLLISION_SPHERE, 0, "ChangeSelectedUnitCollisionSphere"),
     rec(EE_NETMSG_CHEAT_CODE, 0, "Cheat Code"),
-    rec(EE_NETMSG_EDICT_PRE_PROPOSAL, 0, "Edict Pre-Proposal"),
-    rec(EE_NETMSG_EDICT_PRE_PROPOSAL_RESPONSE, 0, "Edict Pre-Proposal Response"),
     rec(EE_NETMSG_ENTER_SHIFT_MODE, 0, "Enter Shift Mode"),
     rec(EE_NETMSG_GAME_SPEED, 0, "Game Speed"),
     rec(EE_NETMSG_HALT_SELECTED_GROUP, 0, "Halt Selected Group"),
@@ -148,10 +146,7 @@ pub static RECORD_TYPES: [RecordType; 110] = [
     // round 4: the out-of-line constructors elsewhere, the other readers' types, the selection toggles
     rec(EE_NETMSG_CAST_CALAMITY, 0, "Cast Calamity"),
     rec(EE_NETMSG_CIV_TIMER_EXPIRED, 0, "Civ Timer Expired"),
-    rec(EE_NETMSG_EDICT_PROPOSAL, 0, "Edict Proposal"),
-    rec(EE_NETMSG_EDICT_VOTE, 0, "Edict Vote"),
     rec(EE_NETMSG_EXIT_SHIFT_MODE, 0, "Exit Shift Mode"),
-    rec(EE_NETMSG_NEW_EDICT_ENACTED, 0, "New Edict Enabled"),
     rec(EE_NETMSG_PATROL, 0, "Patrol"),
     rec(EE_NETMSG_REPLANT_FARMS, 0, "Replant Farms"),
     rec(EE_NETMSG_REPORT_STATISTICS, 0, "Report Statistics"),
@@ -611,7 +606,7 @@ mod tests {
     #[test]
     fn the_sweep_shapes_are_the_capture_tables() {
         // the capture's table before round 5 (type, kind, prefix, suffix): the unit id list's prefix (unused) was 9
-        let table: [(u8, u8, u32, u32); 107] = [
+        let table: [(u8, u8, u32, u32); 102] = [
             (0x50, 4, 6, 0),
             (0x72, 0, 13, 0),
             (0x9b, 0, 18, 0),
@@ -636,10 +631,6 @@ mod tests {
             (0x87, 0, 5, 0),
             (0xa4, 0, 5, 0),
             (0x61, 0, 9, 0),
-            (0x41, 0, 7, 0),
-            (0x42, 0, 9, 0),
-            (0x46, 0, 7, 0),
-            (0x47, 0, 9, 0),
             (0x88, 0, 9, 0),
             (0x89, 0, 9, 0),
             (0x79, 0, 5, 0),
@@ -672,7 +663,6 @@ mod tests {
             (0x68, 0, 17, 0),
             (0x55, 0, 5, 0),
             (0x7c, 0, 7, 0),
-            (0x43, 0, 12, 0),
             (0x4d, 0, 21, 0),
             (0x73, 0, 9, 0),
             (0x44, 0, 26, 0),

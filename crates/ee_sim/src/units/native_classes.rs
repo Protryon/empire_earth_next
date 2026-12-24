@@ -188,5 +188,5 @@ fn native_calamity_timing_uses_graphic_rows_without_a_renderer() {
     assert_eq!(class.area_delay, 728);
     assert!(class.functor.is_some());
     assert!(class.effects[0].is_some());
-    assert_eq!(class.sounds, [0; 2]);
+    assert_eq!(class.sounds, [None; 2]);
 }

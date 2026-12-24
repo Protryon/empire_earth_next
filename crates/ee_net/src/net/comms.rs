@@ -1,5 +1,5 @@
 //! NESynchronousCommunications' state (the base class of the lock-step server and client): the last tick received,
-//! the player number, the communications ticks the physics processed, the physics' two averages, the human players,
+//! the player number, the communications ticks the physics processed, the physics' average tick time, the human players,
 //! the paused and multiplayer flags. The game's session holds one and shares it with its server or client; each
 //! reads and writes the fields directly.
 //!
@@ -13,7 +13,7 @@ use std::sync::atomic::Ordering::SeqCst;
 
 use crate::net::ffi_comms::EeNetCommsField as Field;
 
-const FIELDS: usize = 8;
+const FIELDS: usize = 7;
 
 pub struct Comms {
     fields: [AtomicU32; FIELDS],
@@ -68,7 +68,6 @@ mod tests {
         for f in [
             Field::PlayerNumber,
             Field::AveragePhysicsUpdateTime,
-            Field::AverageTimeBetweenPhysicsTicks,
             Field::NumHumanPlayers,
             Field::IsGamePaused,
             Field::IsMultiplayerSession,
@@ -88,8 +87,8 @@ mod tests {
         c.set(Field::CtsProcessed, u32::MAX);
         c.increment_cts_processed();
         assert_eq!(c.get(Field::CtsProcessed), 0);
-        c.set(Field::AverageTimeBetweenPhysicsTicks, 123);
-        assert_eq!(c.get(Field::AverageTimeBetweenPhysicsTicks), 123);
-        assert_eq!(c.get(Field::AveragePhysicsUpdateTime), 0);
+        c.set(Field::AveragePhysicsUpdateTime, 123);
+        assert_eq!(c.get(Field::AveragePhysicsUpdateTime), 123);
+        assert_eq!(c.get(Field::PlayerNumber), 0);
     }
 }

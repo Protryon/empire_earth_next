@@ -5,7 +5,7 @@ use crate::gamecpp::persist_parts::Header;
 use crate::hud::main_game::QuickSave;
 use crate::lobby::lobby_calls::options_of;
 use crate::lobby::lobby_form::LobbySource;
-use crate::ui_host::game_calls::{new_local_server, with_lobby_options};
+use crate::ui_host::game_calls::new_local_server;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimOut as Out, EeScreensShimText as Text};
 
 /// A shim's out text.
@@ -192,17 +192,9 @@ pub(crate) fn load_saved_game<C: Cpp + ?Sized>(
         c.display_shim_message();
         return false;
     }
-    with_lobby_options(
-        c,
-        |c, sim_world| Cpp::lobby_options_write_lock(c, sim_world),
-        |c, sim_world| Cpp::lobby_options_write_unlock(c, sim_world),
-        |c, sim_world| {
-            c.lobby_options_set_defaults(sim_world);
-            c.lobby_options_set_load_type(2, sim_world);
-            c.lobby_options_set_map_type(Text::of(file.name()), sim_world);
-        },
-        sim_world,
-    );
+    c.lobby_options_set_defaults(sim_world);
+    c.lobby_options_set_load_type(2, sim_world);
+    c.lobby_options_set_map_type(Text::of(file.name()), sim_world);
     c.load_saved_game_name_from_file(Text::of(file.name()));
     drop(file);
     c.game_state_single();

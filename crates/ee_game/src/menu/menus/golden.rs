@@ -183,17 +183,12 @@ impl MenuHost for Driver {
                 self.line(format!("civbuilder points {} max {} upgrades 0 0", p * 3, p * 5));
             }
             MenuEffect::ForgetMainForm => self.saved = false,
-            MenuEffect::BeginOptions => {
-                self.line("writelock".into());
-                self.line("lastoptions".into());
-            }
-            MenuEffect::ReleaseOptions => self.line("writeunlock".into()),
+            MenuEffect::LastOptions => self.line("lastoptions".into()),
         }
     }
     fn lobby_fill(&mut self, slots: &[StartSlot; 16], _: &[u8], _: &[u8], _sim_world: &ee_sim::World) {
         assert_eq!(slots, &single_player::RANDOM_MAP_SLOTS);
         self.lobby_mp = false;
-        self.line("writeunlock".into());
     }
     fn start_local_server(&mut self, human: &[u8], _sim_world: &mut ee_sim::World) {
         let adapter = String::from_utf8(self.adapter.clone()).unwrap();

@@ -60,8 +60,8 @@ pub(crate) struct Fixture {
     pub(crate) tree_id: crate::ids::UnitId,
     pub(crate) soldier_id: crate::ids::UnitId,
     pub(crate) cargo_id: crate::ids::UnitId,
-    pub(crate) tree_addr: usize,
-    pub(crate) soldier_addr: usize,
+    pub(crate) tree_addr: UnitHandle,
+    pub(crate) soldier_addr: UnitHandle,
     /// The soldier's class (in the World's class table) by handle.
     pub(crate) class_addr: usize,
     stats: u64,
@@ -163,8 +163,8 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
         tree_id,
         soldier_id,
         cargo_id,
-        tree_addr: tree_h.raw(),
-        soldier_addr: soldier_h.raw(),
+        tree_addr: tree_h,
+        soldier_addr: soldier_h,
         class_addr,
         stats: 0,
         goal: Some(goal),
@@ -249,7 +249,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
     f.player.head.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(0x77, 1));
     f.player.head.objects.mViewedUnit = crate::ids::UnitHandle::from_raw(0x55);
     f.player.head.objects.mSelectedViewedUnit = crate::ids::UnitHandle::from_raw(0x66);
-    f.player.head.objects.mFirstUnit = crate::ids::UnitHandle::from_raw(tree_addr);
+    f.player.head.objects.mFirstUnit = Some(tree_addr);
     // the world: slot 1 and the map
     f.world.rts.mPlayers[1] = crate::ids::PlayerHandle::from_raw(f.player_addr);
     f.world.rts.mMap = crate::ids::MapHandle::from_raw(f.map_addr);
@@ -311,7 +311,7 @@ fn reading_handles_and_following_links_does_not_require_a_published_world() {
     let f = fixture(sim_world);
     let published = read_token();
     assert!(published.header().is_none());
-    let handle = published.with_unit(f.soldier_id, |u| u.handle()).unwrap();
+    let handle = published.with_unit(f.soldier_id, |u| u.key()).unwrap();
     drop(published);
     super::view::RecordRead::scope_for(&crate::units::atc::Fixture, |records| {
         records
@@ -388,7 +388,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         assert_eq!((tree.resource_amount(), tree.resource_type(), tree.hidden_flags().bits()), (300, 2, 0x10));
         assert!(tree.class().is_none() && tree.stats().is_none() && tree.complex_unit().is_none());
         // SAFETY: none
-        assert!({ UnitView::from_world_key(t.arena().unwrap(), 0) }.is_none());
+        assert!({ UnitView::from_world_key(t.arena().unwrap(), None::<UnitHandle>) }.is_none());
         // the class and stats views of their own handles
         // SAFETY: the fixture's
         assert_eq!(
@@ -566,29 +566,21 @@ fn a_unit_by_id_is_the_stores_object() {
     let sim_world = &mut crate::World::new();
     let f = fixture(sim_world);
     let id = 0x7e00_0001;
-    let object = f.soldier_addr as u64;
+    let object = f.soldier_addr;
     crate::world::game_hooks::with_world_mut(|world| {
         let unit = world.units().id_of_handle(object).unwrap();
-        world.insert_listing(
-            id,
-            crate::units::store::Listing {
-                unit,
-                object: UnitHandle::from_u64(object).unwrap(),
-                owner: 0,
-                player: None,
-            },
-        );
+        world.insert_listing(id, crate::units::store::Listing { unit, object, owner: 0, player: None });
     });
     let t = read_token();
-    assert_eq!(t.with_unit(crate::ids::SavedUnitId::new(id), |u| u.handle()), Some(object));
+    assert_eq!(t.with_unit(crate::ids::SavedUnitId::new(id), |u| u.key()), Some(object));
     assert!(t.with_unit(crate::ids::SavedUnitId::new(id + 1), |_| ()).is_none());
     // Simulate a disagreement between the saved index and the plain-state
     // store, then an absent index and finally a stale store entry.
     let saved = crate::ids::SavedUnitId::new(id);
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().register_saved_id(saved, f.tree_id));
-    assert_eq!(t.with_unit(crate::ids::SavedUnitId::new(id), |u| u.handle()), Some(f.tree_addr as u64));
+    assert_eq!(t.with_unit(crate::ids::SavedUnitId::new(id), |u| u.key()), Some(f.tree_addr));
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().unregister_saved_id(saved, f.tree_id));
-    assert_eq!(t.with_unit(crate::ids::SavedUnitId::new(id), |u| u.handle()), Some(object));
+    assert_eq!(t.with_unit(crate::ids::SavedUnitId::new(id), |u| u.key()), Some(object));
     crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove(f.soldier_id));
     assert!(t.with_unit(crate::ids::SavedUnitId::new(id), |_| ()).is_none());
     crate::world::game_hooks::with_world_mut(|world| world.unit_store.clear());
@@ -1062,7 +1054,7 @@ fn a_token_for_outputs_shows_the_header_but_cannot_follow_arena_links() {
     game.publish_in(&mut world);
     let token = WorldRead::for_outputs(&world);
     assert_eq!(token.view_in(&world).unwrap().num_players(), 2);
-    let _ = token.with_unit(1_u64, |_| ());
+    let _ = token.with_unit(UnitHandle::fixture(1), |_| ());
 }
 
 #[test]
@@ -1071,7 +1063,7 @@ fn a_concrete_read_token_still_checks_each_leaf_borrow() {
     let store = crate::world::game_hooks::WorldStore::default();
     let token = WorldRead::from_store(&store);
     store.inspect(|_| {
-        let _ = token.with_unit(1_u64, |_| ());
+        let _ = token.with_unit(UnitHandle::fixture(1), |_| ());
     });
 }
 

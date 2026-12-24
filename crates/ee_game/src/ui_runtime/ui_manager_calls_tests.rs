@@ -38,8 +38,6 @@ fn the_editor_start() {
     let player = EditorPlayer { slot: 3, human: false, starting_citizens: 5 };
     assert_eq!(
         calls(&mut f, |call, world| {
-            call.lock_options(world);
-            call.unlock_options(world);
             call.enter_editor(world);
             call.set_default_options(world);
             call.load_name(EditorName::Computer);
@@ -48,7 +46,7 @@ fn the_editor_start() {
             call.set_player(player, world);
         }),
         format!(
-            "lobby_options_write_lock()\nlobby_options_write_unlock()\num_set_in_editor(ManagerKey(48))\n\
+            "um_set_in_editor(ManagerKey(48))\n\
              um_clear_multiplayer()\nlobby_set_map_size(1)\nlobby_set_load_type(3)\nlobby_set_epoch_prehistoric()\n\
              lobby_set_variant(0)\num_player_name(30241, out)\nserver_stop_ping()\nserver_set_load_state(true)\n\
              comms_start_loading()\nsbt_world_long({})\nlobby_player_reset(3)\nlobby_player_set_type(3, Computer)\n\

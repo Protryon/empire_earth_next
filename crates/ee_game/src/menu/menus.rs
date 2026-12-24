@@ -146,8 +146,8 @@ pub enum MenuEffect {
     StartEditor,
     NewCivilization,
     ForgetMainForm,
-    BeginOptions,
-    ReleaseOptions,
+    /// The last game's options into the lobby's.
+    LastOptions,
     ShowSinglePlayer,
     UnlockScenarios(bool),
 }
@@ -198,9 +198,7 @@ pub const EE_SCREENS_GAME_CIV_BUILDER: u32 = 10; // a fresh custom civilization 
 #[cfg(test)]
 pub const EE_SCREENS_GAME_FORGET_MAIN_FORM: u32 = 11; // gSavedMainGameForm = NULL
 #[cfg(test)]
-pub const EE_SCREENS_GAME_LOBBY_BEGIN: u32 = 12; // the lobby options' write lock, gGameOptions = the last game's
-#[cfg(test)]
-pub const EE_SCREENS_GAME_LOBBY_END: u32 = 13; // the write unlock
+pub const EE_SCREENS_GAME_LOBBY_BEGIN: u32 = 12; // gGameOptions = the last game's
 #[cfg(test)]
 pub const EE_SCREENS_GAME_SHOW_SINGLE_PLAYER: u32 = 14; // EEShowSinglePlayerScreen()
 #[cfg(test)]
@@ -275,7 +273,7 @@ pub trait MenuHost {
     fn campaign_info(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> Option<(Vec<u8>, Vec<u8>)>;
     fn set_player_name(&mut self, name: &[u8], sim_world: &mut ee_sim::World);
     fn apply(&mut self, effect: MenuEffect, sim_world: &mut ee_sim::World);
-    /// The random map's lobby options (inside `LOBBY_BEGIN`): not multiplayer, the slots from the table with the
+    /// The random map's lobby options (after `LOBBY_BEGIN`): not multiplayer, the slots from the table with the
     /// human's and the computer's names; then the write unlock.
     fn lobby_fill(&mut self, slots: &[StartSlot; 16], human: &[u8], computer: &[u8], sim_world: &ee_sim::World);
     /// A new local server (the old communications deleted), its threads, and the human's connection request.
@@ -313,23 +311,17 @@ fn leave_editor<H: MenuHost>(host: &mut H, multi: bool, sim_world: &mut ee_sim::
 /// human's, an invalid one shows a message and changes nothing but the lobby's options (the last game's) and the
 /// player name.
 fn random_map<H: MenuHost>(host: &mut H, sim_world: &mut ee_sim::World) {
-    let guard = crate::ui_host::game_calls::LobbyOptionsGuard::acquire(
-        host,
-        |h, sim_world| h.apply(MenuEffect::BeginOptions, sim_world),
-        |h, sim_world| h.apply(MenuEffect::ReleaseOptions, sim_world),
-        sim_world,
-    );
-    let typed = guard.host.typed_name();
+    host.apply(MenuEffect::LastOptions, sim_world);
+    let typed = host.typed_name();
     let name = if typed.is_empty() {
-        guard.host.string(string_ids::IDS_SE_HUMAN, guard.world)
+        host.string(string_ids::IDS_SE_HUMAN, sim_world)
     } else {
-        guard.host.set_player_name(&typed, guard.world);
+        host.set_player_name(&typed, sim_world);
         typed
     };
     if single_player::valid_name(&first_bytes(&name)) {
-        let computer = guard.host.string(string_ids::IDS_COMPUTER, guard.world);
-        guard.host.lobby_fill(&single_player::RANDOM_MAP_SLOTS, &name, &computer, guard.world);
-        guard.hand_off(); // lobby_fill released the lock before returning
+        let computer = host.string(string_ids::IDS_COMPUTER, sim_world);
+        host.lobby_fill(&single_player::RANDOM_MAP_SLOTS, &name, &computer, sim_world);
         host.set_open_event(
             ScreenId::RandomMap,
             crate::lobby::lobby_form::LobbyEvent::ActivateSingle.into(),
@@ -337,8 +329,8 @@ fn random_map<H: MenuHost>(host: &mut H, sim_world: &mut ee_sim::World) {
         );
         host.start_local_server(&name, sim_world);
     } else {
-        let text = guard.host.string(string_ids::IDS_PLAYER_NAME_IS_INVALID, guard.world);
-        guard.host.message(&text, true, guard.world);
+        let text = host.string(string_ids::IDS_PLAYER_NAME_IS_INVALID, sim_world);
+        host.message(&text, true, sim_world);
     }
 }
 
@@ -635,12 +627,9 @@ mod tests {
         assert_eq!(run(MenuCommand::LeaveSinglePlayer, "Max", sim_world), ["player Max", "pop"]);
         assert_eq!(
             run(MenuCommand::RandomMap, "", sim_world),
-            ["BeginOptions", "fill S20552 S30241", "open 26 0x1a25", "server S20552"]
+            ["LastOptions", "fill S20552 S30241", "open 26 0x1a25", "server S20552"]
         );
-        assert_eq!(
-            run(MenuCommand::RandomMap, " x", sim_world),
-            ["BeginOptions", "player  x", "message S10004 1", "ReleaseOptions"]
-        );
+        assert_eq!(run(MenuCommand::RandomMap, " x", sim_world), ["LastOptions", "player  x", "message S10004 1"]);
         // a name's characters are checked by their first bytes: a lone lead byte is a character of its own
         assert_eq!(run(MenuCommand::RandomMap, "Zo\u{eb}", sim_world)[2], "fill Zo\u{eb} S30241");
     }

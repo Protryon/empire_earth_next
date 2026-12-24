@@ -9,6 +9,7 @@ use super::player_ops::Domain;
 use crate::ai::switches::AiCheats;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 impl Fake {
     fn human_seats(&self) -> Vec<PlayerHandle> {
@@ -160,12 +161,12 @@ fn population_cap_scales_and_respects_exemptions() {
 #[test]
 fn group_resources_uses_ring_majority_and_counts_only_productive_fish() {
     let mut h = Fake { town: [1, 1], ..Default::default() };
-    let near = h.add(CP_TYPE_FORAGE, [9, 5], false);
-    h.add(CP_TYPE_FORAGE, [10, 5], false);
+    let near = h.add(known::unit::RES_FORAGE_BUSH, [9, 5], false);
+    h.add(known::unit::RES_FORAGE_BUSH, [10, 5], false);
     h.set([9, 5], super::placement_tests::WATER);
     h.set([10, 5], super::placement_tests::WATER);
-    h.add(CP_TYPE_FISH, [12, 5], false);
-    h.add(CP_TYPE_FISH, [13, 5], false);
+    h.add(known::unit::RES_FISH, [12, 5], false);
+    h.add(known::unit::RES_FISH, [13, 5], false);
     h.units[3].resource_amount = 0;
     let Resources { units, fish, .. } = h.group_resources().unwrap();
     assert_eq!(units, [near]);
@@ -189,7 +190,7 @@ fn regroup_uses_the_scanned_fishing_threshold_even_if_the_roster_changed() {
 #[test]
 fn resource_scan_preserves_deposit_order_and_skips_unneeded_path_lookups() {
     let mut layout = Fake { town: [1, 2], ..Default::default() }.layout();
-    let forage = EeCpUnitInfo { unit_type: CP_TYPE_FORAGE, resource_amount: 10, ..Default::default() };
+    let forage = EeCpUnitInfo { unit_type: known::unit::RES_FORAGE_BUSH, resource_amount: 10, ..Default::default() };
     let gold = EeCpUnitInfo { resource_type: CP_RESOURCE_GOLD, ..forage };
     let [seven, three, two] = [7, 3, 2].map(UnitHandle::fixture);
     let resources = [(seven, gold), (three, EeCpUnitInfo { resource_amount: 0, ..gold }), (two, forage)];

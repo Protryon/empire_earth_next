@@ -18,6 +18,7 @@ use super::{player_game::Cp, Selection};
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
 use crate::units::player::PlayerMutation;
+use ee_data::known;
 use ee_data::unit_roles::Role;
 impl Selection for AreaSite {
     type Matched<'w> = (Tile, i32);
@@ -169,8 +170,7 @@ impl crate::units::player::PlayerMutation for AssessSite<'_> {
         let [x, y] = self.tile;
         let safety = pl::strict_site(flags, |area| regions.area_at_in(world, area, TilePoint { x, y }).is_some());
         pl::farm_clearance(safety, world.type_has_role(Role::Farm, class), || {
-            crate::units::uu_ffi::tile_unit_of_type_in(world, self.tile, pl::names::CP_TYPE_FORAGE_BUSH as u32)
-                .is_some()
+            crate::units::uu_ffi::tile_unit_of_type_in(world, self.tile, known::unit::RES_FORAGE_BUSH as u32).is_some()
         })
     }
 }
@@ -394,7 +394,7 @@ impl PlaceHost for Game<'_> {
         Owner::Player(self.ctx.player)
             .read_in(self.world, |mut world, player| {
                 let [x, y] = tile;
-                if class == pl::names::CP_TYPE_SPACE_DOCK
+                if class == known::unit::B_SPACE_DOCK
                     && !crate::units::uu_cloak::space_dock_site_open(&mut world, x, y, Some(self.ctx.player))
                 {
                     return false;

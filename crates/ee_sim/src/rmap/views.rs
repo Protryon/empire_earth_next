@@ -170,10 +170,10 @@ mod tests {
             assert!(tree_site.is_some());
             assert_eq!(wall_site(world, grid, 1, 1), Some((3, None)));
             let units = world.units();
-            let soldier = units.get_by_handle(f.soldier_addr as u64).unwrap();
-            assert_eq!(Placement::read(units, soldier).complex, UnitHandle::from_raw(f.soldier_addr));
+            let soldier = units.get_by_handle(f.soldier_addr).unwrap();
+            assert_eq!(Placement::read(units, soldier).complex, Some(f.soldier_addr));
             assert_eq!(PlayerHandle::opt_raw(rec::player_key_in(world, soldier.rts.mPlayer)), f.player_addr);
-            let tree = Placement::read(units, units.get_by_handle(f.tree_addr as u64).unwrap());
+            let tree = Placement::read(units, units.get_by_handle(f.tree_addr).unwrap());
             assert_eq!((tree.complex, tree.resource_type, tree.resource_amount), (None, 2, 300));
             classes(world.unit_classes(), &mut names)
         });

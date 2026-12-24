@@ -4,7 +4,6 @@
 
 pub use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 pub use crate::app::storm::EeAppStormFields;
-pub use crate::app::voting::EeAppVoting;
 pub use crate::astar::area::EeAStarAreaRecord;
 pub use crate::astar::area_kinds::{
     EeAStarChokeRecord, EeAStarForestRecord, EeAStarHillRecord, EeAStarPathAreaRecord, EeAStarRectRecord,
@@ -195,20 +194,13 @@ pub struct EeGameStateFields {
     pub mMapCenter: m::Ge3DPoint,
 }
 
-/// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d): the votes, the
-/// loads, the lag mask, the fast selection ids and the session flags (the server's second base, after
+/// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d without its
+/// votes on edicts): the loads, the lag mask, the fast selection ids and the session flags (the server's second base, after
 /// `NESynchronousServer`; gamecpp session_objs.rs `server_tail`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeServerFields {
-    /// `CastVote`: who voted, by index
-    pub mVoted: [bool; 256],
-    pub mVoteEdict: u16,
-    pub mYesVotes: u16,
-    pub mNoVotes: u16,
     pub mLagMask: u16,
-    /// `CastVote`: the votes so far
-    pub mNumVotes: u8,
     /// the load responses so far (`EEMStartLoadingResponse`); the lobby's Start clears it
     pub mNumLoadResponses: u8,
     /// 2 when all have loaded, 0 at the start; the lobby's Start sets it

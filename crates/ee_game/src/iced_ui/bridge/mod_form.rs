@@ -90,7 +90,7 @@ pub(super) fn act(action: Action, world: &mut ee_sim::World) {
             let c = &made().controls[control];
             let presses = matches!(c.kind, ControlKind::Button { .. } | ControlKind::CheckBox | ControlKind::Radio);
             if did == Did::Press && presses && !c.sound.is_empty() {
-                mailbox(|m| m.sound_cache.play_ui_sound(&c.sound));
+                super::super::theme::play_ui_sound(&c.sound);
             }
             presentation::did(world, control, did);
         }

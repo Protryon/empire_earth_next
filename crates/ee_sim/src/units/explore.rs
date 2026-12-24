@@ -8,7 +8,7 @@
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::sparse::{PointList, SparseArray};
 use crate::ids::{GoalId, UnitHandle};
-use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs, GoalUpdate};
 
 use crate::units::goal_obj::{detach_for, GoalOrder};
@@ -18,11 +18,9 @@ use crate::world::goal::GoalKind;
 use std::sync::Arc;
 mod checkpoint;
 
-/// `kActionFindUnexploredArea`; the triggers the goal answers
+/// `kActionFindUnexploredArea`
 pub(super) const ACTION_FIND_UNEXPLORED_AREA: i64 = 11002;
 const ACTION_IDLE: i64 = 5000;
-const TRIGGER_NO_UNEXPLORED_AREAS_LEFT: i64 = 8009;
-const TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE: i64 = 11003;
 /// `kUnitFamilyShip`
 const FAMILY_SHIP: i64 = 9;
 /// a tile off the map
@@ -451,10 +449,10 @@ impl Explore {
     }
 }
 
-fn condition(searching: bool, event: i64) -> bool {
+fn condition(searching: bool, event: EEUnitTriggerID) -> bool {
     match event {
-        TRIGGER_NO_UNEXPLORED_AREAS_LEFT => false,
-        TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE => searching,
+        EEUnitTriggerID::kTriggerNoUnexploredAreasLeft => false,
+        EEUnitTriggerID::kTriggerSearchingForAreaToExplore => searching,
         _ => base_condition(event),
     }
 }
@@ -488,9 +486,9 @@ impl ExploreRead {
 }
 
 #[cfg(test)]
-pub fn evaluate(goal: GoalId, event: i64, sim_world: &crate::World) -> bool {
+pub fn evaluate(goal: GoalId, event: EEUnitTriggerID, sim_world: &crate::World) -> bool {
     condition(
-        event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE
+        event == EEUnitTriggerID::kTriggerSearchingForAreaToExplore
             && state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world).radius != 0,
         event,
     )
@@ -635,7 +633,8 @@ pub fn body(
         (GoalAction::Evaluate, _) => {
             let event = args.event();
             return i64::from(condition(
-                event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE && host.search_state(goal, sim_world).radius != 0,
+                event == EEUnitTriggerID::kTriggerSearchingForAreaToExplore
+                    && host.search_state(goal, sim_world).radius != 0,
                 event,
             ));
         }
@@ -1136,9 +1135,9 @@ mod tests {
         assert!(!e.bad.contains(point(52, 52)));
         assert_eq!(e.radius, 0);
         assert_eq!(w.log, ["ring 2", "notice", "tell [49.5, 52.5, 0.0]", "attempts 0"]);
-        assert!(evaluate(goal, TRIGGER_UNIT_FACING_NOT_REQUIRED, sim_world));
-        assert!(!evaluate(goal, TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE, sim_world));
-        assert!(!evaluate(goal, TRIGGER_NO_UNEXPLORED_AREAS_LEFT, sim_world));
+        assert!(evaluate(goal, EEUnitTriggerID::kTriggerUnitFacingNotRequired, sim_world));
+        assert!(!evaluate(goal, EEUnitTriggerID::kTriggerSearchingForAreaToExplore, sim_world));
+        assert!(!evaluate(goal, EEUnitTriggerID::kTriggerNoUnexploredAreasLeft, sim_world));
         destroy(goal, sim_world);
     }
 
@@ -1152,7 +1151,7 @@ mod tests {
         w.screened = (0..200).flat_map(|x| (0..200).map(move |y| (x, y))).collect();
         step(goal, UnitHandle::fixture(0x900), &mut w, sim_world);
         assert_eq!(get(goal, sim_world).radius, 5);
-        assert!(evaluate(goal, TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE, sim_world));
+        assert!(evaluate(goal, EEUnitTriggerID::kTriggerSearchingForAreaToExplore, sim_world));
         assert_eq!(w.log.len(), 6);
         assert_eq!(w.log[5], "attempts 0");
         // the path area's diagonal: 3-4-5 -> 5; the radius is held to 5 - 2 = 3, the rings 0..5 reach it: the
@@ -1232,7 +1231,12 @@ mod tests {
         assert_eq!(world.log, ["tell [-12.0, 5.0, 1.0]"]);
         assert_eq!(checksum.run(GoalArgs::None, &mut io, &mut world, sim_world), -1);
         assert_eq!(
-            evaluate.run(GoalArgs::Event(None, TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE), &mut io, &mut world, sim_world),
+            evaluate.run(
+                GoalArgs::Event(None, EEUnitTriggerID::kTriggerSearchingForAreaToExplore),
+                &mut io,
+                &mut world,
+                sim_world
+            ),
             1
         );
     }

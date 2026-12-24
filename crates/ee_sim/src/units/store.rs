@@ -352,7 +352,7 @@ impl crate::World {
 /// Put a unit with `r`'s state, of a class of its own, in the list `r` names. The unit already under its id takes
 /// the new state instead. A goal kind of 0 gives no goal, so that a default record stages a unit at rest.
 #[cfg(test)]
-pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> u64 {
+pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> UnitHandle {
     let listed = world.unit_store.listed.get(&r.id).map(|l| l.unit).filter(|&unit| world.units().contains(unit));
     let unit = listed.unwrap_or_else(|| world.units_mut().insert(Box::new(Unit::new(true)), false).0);
     let mut class = crate::world::UnitClass::new();
@@ -384,7 +384,7 @@ pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> u64 {
     u.rts.mInUnitStore = true;
     let object = u.key().expect("a unit in its arena");
     world.insert_listing(r.id, Listing { unit, object, owner: r.owner, player: r.player });
-    object.raw_u64()
+    object
 }
 
 #[cfg(test)]
@@ -505,7 +505,7 @@ mod tests {
         assert_eq!(w.clear_listings(PlayerHandle::fixture(22)), 1);
         assert_eq!((saved(&w, 7), saved(&w, 8)), (None, w.units().id_of_handle(theirs)));
         assert!(!w.unit_store.contains(7) && w.unit_store.unlisted_objects().is_empty());
-        w.remove_stored_unit(UnitHandle::from_u64(theirs).unwrap());
+        w.remove_stored_unit(theirs);
         assert_eq!(saved(&w, 8), None);
         assert!(w.unit_store.is_empty());
     }
@@ -517,7 +517,7 @@ mod tests {
         let (unit, object) = w.units_mut().insert(Box::new(Unit::new(true)), false);
         w.units_mut().get_mut(unit).unwrap().rts.mUnitID = 7;
         w.insert_listing(7, Listing { unit, object, owner: 2, player: Some(PlayerHandle::fixture(22)) });
-        w.remove_stored_unit(UnitHandle::from_u64(old).unwrap());
+        w.remove_stored_unit(old);
         assert_eq!(w.unit_store.object_of(7), Some(object));
         assert_eq!(w.units().id_by_saved(SavedUnitId::new(7)), Some(unit));
     }
@@ -537,7 +537,7 @@ mod tests {
             u.unit.mHitPoints = 40;
         }
         let part = |w: &crate::World, object| crate::units::cu_life::tile_physics_parts(w, object);
-        let [first, second] = [on, shot].map(|object| part(&w, UnitHandle::from_u64(object)));
+        let [first, second] = [on, shot].map(|object| part(&w, Some(object)));
         let sum: [u32; 2] = std::array::from_fn(|i| u32::wrapping_add(first[i], second[i]));
         assert_eq!(w.listed_checksums(), sum);
         assert_eq!(w.checksum_inputs(1).0, sum[0]);
@@ -545,21 +545,8 @@ mod tests {
         assert_eq!(w.checksum_inputs(3).0, sum[0].wrapping_add(sum[1]));
         assert_eq!(w.checksum_inputs(0), (0, None));
         let check = |chain: &[(u32, UnitHandle)]| w.unit_store.check_on_map(w.units(), chain);
-        assert_eq!(
-            check(&[
-                (7, UnitHandle::from_u64(on).unwrap()),
-                (EE_UNIT_ID_UNLISTED, UnitHandle::from_u64(shot).unwrap())
-            ]),
-            0
-        );
-        assert_eq!(check(&[(7, UnitHandle::from_u64(on).unwrap())]), 1);
-        assert_eq!(
-            check(&[
-                (7, UnitHandle::from_u64(on).unwrap()),
-                (EE_UNIT_ID_UNLISTED, UnitHandle::from_u64(shot).unwrap()),
-                (8, UnitHandle::from_u64(off).unwrap())
-            ]),
-            1
-        );
+        assert_eq!(check(&[(7, on), (EE_UNIT_ID_UNLISTED, shot)]), 0);
+        assert_eq!(check(&[(7, on)]), 1);
+        assert_eq!(check(&[(7, on), (EE_UNIT_ID_UNLISTED, shot), (8, off)]), 1);
     }
 }

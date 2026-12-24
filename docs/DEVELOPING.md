@@ -295,7 +295,8 @@ The training games draw nothing. With the whole profile a drawn frame took 7.5% 
 **The scripted scenario editor gate**: `python -I tools/sim_editor.py` opens the scenario editor in EE-SIM, runs
 `tools/sim_editor/script.txt` (the editor's actions: maps, terrain, elevation, units, walls, gates, a quick save) and
 compares the world's digests with `tools/sim_editor/expected.txt` (`--update` rewrites it; the commands:
-`crates/ee_game/src/sim_driver/sed_steps.rs`). The harness's editor tour (`tools/harness/fixture_game.py --exercise editor`) opens it in the real game too.
+`crates/ee_game/src/sim_driver/sed_steps.rs`). The harness's editor tour (`tools/harness/fixture_game.py --exercise editor`) opens it in the real game too,
+and there quick saves areas and triggers, changes them and quick loads them back.
 
 **Several games a process.** `EE-SIM.exe --games FILE` (or `-`: stdin) plays one game a line, one after the other, in
 one process: the start-up is paid once, each game is left as a player leaves it (CancelGame, the post-game summary)

@@ -49,7 +49,6 @@ pub use native_graphics::{NativeGraphics, NativeModel};
 mod native_player;
 pub use native_player::{NativeBuckets, NativeCatalog, NativePlayer, NativeUnitBase, NativeUpgrade, StagedPlayer};
 
-#[cfg(not(test))]
 #[path = "native_classes.rs"]
 mod native_classes;
 
@@ -1424,7 +1423,6 @@ pub(crate) struct StepRestore {
 impl StepRestore {
     // The portable archive publishes lookup IDs before activity. A just
     // removed projectile still owns active references but has no bucket.
-    #[cfg(not(test))]
     pub(crate) fn portable(world: &mut crate::World, lists: &[Vec<u32>; 3]) {
         for (kind, ids) in StepList::SAVE_ORDER.into_iter().zip(lists) {
             let mut warnings = String::new();

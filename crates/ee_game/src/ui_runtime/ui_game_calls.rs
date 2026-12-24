@@ -46,12 +46,6 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn graphics_paused(&mut self) -> bool {
         self.c.ug_graphics_paused()
     }
-    fn lock_options(&mut self, world: &mut World) {
-        self.c.options_write_lock(world);
-    }
-    fn unlock_options(&mut self, world: &mut World) {
-        self.c.options_write_unlock(world);
-    }
 
     fn set_screen_active(&mut self, active: bool, world: &mut World) {
         self.c.ug_screen_active(active, world);

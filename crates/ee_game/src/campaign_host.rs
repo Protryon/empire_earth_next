@@ -6,17 +6,7 @@ use ee_base::ustring::startup_path;
 
 use crate::campaign::EeCampaignCpp as O;
 use crate::gamecpp::global_objects as gobj;
-use crate::gamecpp::startup::{startup_strtoul, with_data_path};
-
-/// The string resources that name the built-in campaigns' checksums, in `BuiltInName`'s order.
-const BUILT_IN_CHECKSUM_IDS: [u16; 5] = [0x32, 0x33, 0x34, 0x37, 0x36];
-
-/// The checksum a built-in campaign's file must have (EELoadNetworkSettings); 1 when the string is missing. The
-/// catalog is fixed for the process, so there is nothing to keep.
-fn built_in_checksum(index: usize) -> i32 {
-    ee_base::util::strings::resource_string(BUILT_IN_CHECKSUM_IDS[index])
-        .map_or(1, |text| startup_strtoul(text.as_bytes()) as i32)
-}
+use crate::gamecpp::startup::with_data_path;
 
 /// Answers one [`crate::campaign::EeCampaignCpp`] operation.
 pub(crate) fn answer(op: O<'_>, output: &mut Vec<u8>, sim_world: &mut ee_sim::World) -> i64 {
@@ -83,17 +73,6 @@ pub(crate) fn answer(op: O<'_>, output: &mut Vec<u8>, sim_world: &mut ee_sim::Wo
             output.extend_from_slice(ptrs[index]);
             0
         }
-        O::BuiltInChecksum(index) => i64::from(built_in_checksum(index)),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_built_in_checksums_come_from_their_strings() {
-        let sums: Vec<u32> = (0..5).map(|index| built_in_checksum(index) as u32).collect();
-        assert_eq!(sums, [3681773574, 2426336588, 3616364484, 3229516276, 4065261160]);
+        O::BuiltInChecksum(index) => i64::from(crate::campaign::built_in_checksum(index)),
     }
 }

@@ -257,6 +257,7 @@ The **full check** before a `main` merge runs all of them.
 | Plain saveload (full check only) | `python -I tools/sim_oracle.py saveload NAME --seeds 2-7 --at 600,1350,2100 --jobs 2 --clean` | `saveload: PASS`, all 18 `identical` (since save 0.299) |
 | Many saves of one game (when saved state or an AI's Lua changed) | `python -I tools/sim_oracle.py saveload NAME --settings S --seeds N --at 270-2670:150 --play 45 --clean` | `saveload: PASS`. For a failure add `--dump-tick MS` at the tick it names (`--world` for every field, to compare with `cargo run -p xtask -- world-diff A B`). |
 | AI scripts | `python -I tools/sim_oracle.py reload NAME --seeds 2-4` (a new script host every turn), `... scripts NAME OLD NEW` (two `data/ai` folders with one program) | `PASS`. For `scripts`, a declared change of play may part the games. |
+| Crossings | `python -I tools/sim_oracle.py crossings NAME --base-exe OLD_EE_SIM` (transports of space, sea and air loading and unloading, big ships' battles, 20 powers: no other game reaches them; under a minute) | `crossings: PASS`: everything on its list was reached, and every checksum line equals the old program's. For a deliberate change of play leave `--base-exe` out. |
 | Scenarios | `python -I tools/scenario_check.py --jobs 2` | all pass (currently 28/28) |
 | Editor (when editor code changed) | `python -I tools/sim_editor.py` | PASS |
 | Lobby | `cargo test -p ee_lobby_api -p ee_lobby_client -p ee_lobby_pocket -p ee_lobby_rooms -p ee_lobby_server -p ee_lobby_bot` (the server's, client's and bot's with `EE_LOBBY_TEST_DATABASE_URL`) | all tests pass |
@@ -335,6 +336,7 @@ These are the ones that keep coming back:
 | `tools/port/unsafe_census.py` | The per-crate census and ratchet: unsafe forms, "crust" forms and global World access (`[world]`: `world_hook`, `world_token`, `world_wrapped`; `--world-sites [CRATE]` lists them; docs/progress/world-threading-plan.md). `--selftest` checks the tool. |
 | `tools/port/sim_globals.py --ratchet BASE` | The simulation's global state; pull requests run it (ci.yml). `test_sim_globals.py` allows none at all; the Rust gate runs it. |
 | `tools/port/sim_locks.py` | No lock in `ee_sim` outside tests ([progress/sim-no-locks.md](progress/sim-no-locks.md)). Part of the gate. |
+| `tools/port/silent_tests.py` | Every `#[test]` is compiled by some test build: none under `#[cfg(not(test))]`, in an example or bench without `test = true`, or in a file of no target. Every `.rs` file belongs to a target. `--list` prints the tests under other conditions. Part of the gate. |
 | `tools/port/pl_union.py FILE` | A PORT_LEARNINGS conflict, resolved by union. |
-| `tools/rust_build.py` | `gate` (language catalogs, `sim-deps`, `sim_locks.py`, `iced_view_coverage.py --check`, workspace tests, the standalone replay, clippy `-D warnings`, rustfmt `--check`); `sim-deps` alone. |
+| `tools/rust_build.py` | `gate` (language catalogs, `sim-deps`, `sim_locks.py`, `silent_tests.py`, `iced_view_coverage.py --check`, workspace tests, the standalone replay, clippy `-D warnings`, rustfmt `--check`); `sim-deps` alone. |
 | `tools/build_game.py`, `tools/xbuild.py` | Cargo build wrappers (`build/game/`, `build/game-test/`, and macOS `.app` bundling). |

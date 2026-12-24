@@ -79,8 +79,7 @@ struct GateState {
     writers_waiting: u32,
 }
 
-/// Cross-platform read-write gate matching `ReadWriteLock`'s reader-batch join semantics across Linux,
-/// Windows, and macOS: waiting writers block *new* reader batches (`readers == 0`), while allowing
+/// Cross-platform read-write gate with the same rule on Linux, Windows and macOS: waiting writers block *new* reader batches (`readers == 0`), while allowing
 /// readers to join an *already-active* reader batch (`readers > 0`) so Graphics Pass 0
 /// (`LOCK_UI -> WorldCell::read_lock`) and `UpdateInterface` (`WorldCell::read_lock -> LOCK_UI`)
 /// cannot deadlock behind a queued Physics writer on Windows `SRWLOCK`.
@@ -235,8 +234,6 @@ pub struct WorldCell {
     #[cfg(not(test))]
     pub(crate) llm: crate::ai_host::LlmInbox,
     pub(crate) terrain_views: crate::gamecpp::rast::TerrainViews,
-    /// What the graphics thread draws of the simulation. Taken after the World, never before it.
-    pub(crate) frame_lists: parking_lot::Mutex<crate::gamecpp::ro_lists::FrameLists>,
     /// The units of the last filled frame, for the pointer. Taken with the World in hand.
     pub(crate) picker: parking_lot::Mutex<crate::gamecpp::picker::UnitPicker>,
     // Map only the current UI queue entry to the session's logical dialog.
@@ -261,9 +258,6 @@ pub struct WorldCell {
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
     pub(crate) cheats: crate::gamecpp::cheats::CheatCodes,
     pub(crate) order_capture: crate::gamecpp::calamity_capture::OrderCapture,
-    /// For a change of the lobby's options in several steps. The network's session and the loader take it without the
-    /// World, the others with it: never ask for the World while holding it.
-    pub(crate) lobby_lock: ee_base::ts::ReadWriteLock,
     #[cfg(not(test))]
     alerts: crate::gamecpp::player_hosts::AlertChannels,
     session: OnceLock<ee_sim::world::game_hooks::GameSession>,
@@ -393,11 +387,9 @@ impl WorldCell {
             build: OnceLock::new(),
             cheats: Default::default(),
             order_capture: Default::default(),
-            lobby_lock: ee_base::ts::ReadWriteLock::new(),
             #[cfg(not(test))]
             alerts: Default::default(),
             terrain_views: Default::default(),
-            frame_lists: Default::default(),
             picker: Default::default(),
             session: OnceLock::new(),
             #[cfg(not(test))]
@@ -435,9 +427,7 @@ impl WorldCell {
             build: OnceLock::new(),
             cheats: Default::default(),
             order_capture: Default::default(),
-            lobby_lock: ee_base::ts::ReadWriteLock::new(),
             terrain_views: Default::default(),
-            frame_lists: Default::default(),
             picker: Default::default(),
             session: OnceLock::new(),
             camera: graphics.media().camera.clone(),
@@ -452,6 +442,7 @@ impl WorldCell {
 
 // Process-level synchronization also covers engine startup and teardown.
 // Taking a gate must never create or select a simulation session.
+// It stays as long as other threads than the physics thread enter the World.
 static GATE: std::sync::LazyLock<RwGate> = std::sync::LazyLock::new(RwGate::new);
 static LOCK_READY: AtomicBool = AtomicBool::new(false);
 

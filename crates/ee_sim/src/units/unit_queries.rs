@@ -180,11 +180,6 @@ impl UnitAddress for UnitHandle {
         Some(self)
     }
 }
-impl UnitAddress for u64 {
-    fn handle(self, _: &crate::World) -> Option<UnitHandle> {
-        UnitHandle::from_u64(self)
-    }
-}
 impl UnitAddress for OrderId {
     fn handle(self, world: &crate::World) -> Option<UnitHandle> {
         super::ffi::UnitLookup::Live.resolve_in(world, self.0)

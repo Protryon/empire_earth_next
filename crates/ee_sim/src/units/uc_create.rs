@@ -54,7 +54,7 @@ impl ClassProfile {
     #[cfg(test)]
     pub(crate) fn read(class: impl Into<super::rec::ClassRef>) -> Option<Self> {
         let key = class.into();
-        (super::unit_queries::UnitQueries { unit: 0, class: None })
+        (super::unit_queries::UnitQueries { unit: None::<UnitHandle>, class: None })
             .inspect_target(|target| Self::in_world(target.world, key))
     }
     pub(super) fn from_class(record: &crate::world::UnitClass, classes: &crate::world::UnitClassTable) -> Self {

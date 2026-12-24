@@ -557,16 +557,12 @@ pub(crate) mod plce {
 
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
 pub(crate) const FAMILY_MINES: u32 = 0x16;
-pub(crate) const TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
-pub(crate) const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
 pub(crate) const PL_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
-pub(crate) const TYPE_SPACE_DOCK: i32 = ee_data::known::unit::B_SPACE_DOCK;
 pub(crate) const TERRAIN_CLIFF: i64 = 9;
 pub(crate) const TECH_NONE: i32 = 100000;
 pub(crate) const GOAL_LOAD_TRANSPORT: u8 = 7;
 pub(crate) const GOAL_UNLOAD_TRANSPORT: u8 = 8;
 pub(crate) const ACTION_IDLE: i64 = 5000;
-pub(crate) const TRIGGER_AT_RENDEZVOUS: i64 = 12011;
 pub(crate) const RESOURCE_FOOD: i32 = 2;
 pub(crate) const RESOURCE_GOLD: usize = 5;
 pub(crate) const RESOURCE_IRON: usize = 6;
@@ -778,6 +774,7 @@ pub(crate) fn tile_distance(from: (i32, i32), to: (i32, i32)) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_data::known;
 
     #[test]
     fn first_turn_grants_the_bonus_before_strategy_and_handles_wraparound() {
@@ -1238,7 +1235,7 @@ mod tests {
     fn base_scan_keeps_roster_order_and_signed_tiles() {
         let mut w = crate::World::new();
         let mut dock = crate::world::UnitClass::new();
-        dock.fields.mUnitType = TYPE_DOCK as _;
+        dock.fields.mUnitType = known::unit::B_DOCK as _;
         let class = crate::ids::ClassId::new(2);
         w.unit_classes_mut().insert(class, dock);
         let mut owner = crate::world::Player::new();
@@ -1258,13 +1255,13 @@ mod tests {
         w.units_mut().get_mut(first).unwrap().rts.mNext = Some(missing);
         w.units_mut().get_mut(missing).unwrap().rts.mNext = Some(last);
         w.set_player(crate::ids::PlayerId::new(2).unwrap(), Box::new(owner));
-        assert!(base_tiles(&w, 2, TYPE_DOCK).is_empty());
+        assert!(base_tiles(&w, 2, known::unit::B_DOCK).is_empty());
         w.set_standalone_rate(2, 1.);
-        assert!(base_tiles(&w, 1, TYPE_DOCK).is_empty());
+        assert!(base_tiles(&w, 1, known::unit::B_DOCK).is_empty());
         assert_eq!(
-            base_tiles(&w, 2, TYPE_DOCK),
+            base_tiles(&w, 2, known::unit::B_DOCK),
             [BaseTile { handle: a, id: 33, tile: (33, 4) }, BaseTile { handle: b, id: (-7i32) as u32, tile: (-7, 4) }]
         );
-        assert!(base_tiles(&w, 2, TYPE_AIRPORT).is_empty());
+        assert!(base_tiles(&w, 2, known::unit::B_AIRPORT).is_empty());
     }
 }

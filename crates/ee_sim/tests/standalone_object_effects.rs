@@ -2052,7 +2052,7 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         world.set_player(target, player);
         world.initialize_player_groups(target);
         let from = world.player(PlayerId::new(1).unwrap()).unwrap();
-        let handle = player_unit_in(world, from.handle(), saved).unwrap().as_handle();
+        let handle = player_unit_in(world, from.handle(), saved).unwrap().key().unwrap();
         let health = world.class(class).unwrap().fields.mHitPoints;
         let source = world.units_mut().get_by_handle_mut(handle).unwrap();
         source.unit.mHitPoints = health / 2;
@@ -2091,20 +2091,15 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         // simulation must reject the entire transfer before consuming an ID.
         let handle = s.owner.update(|world| {
             let slot = PlayerId::new(1).unwrap();
-            let handle = player_unit_in(world, world.player_key(slot).unwrap(), saved).unwrap().as_handle();
-            assert!(world
-                .map_mut()
-                .unwrap()
-                .tile_mut(4, 5)
-                .unwrap()
-                .remove_unit_raw(UnitHandle::from_u64(handle).unwrap()));
+            let handle = player_unit_in(world, world.player_key(slot).unwrap(), saved).unwrap().key().unwrap();
+            assert!(world.map_mut().unwrap().tile_mut(4, 5).unwrap().remove_unit_raw(handle));
             handle
         });
         assert_eq!(run(&mut s), Err(EffectError::Unsupported { kind: 1, action: 9 }));
         s.owner.update(|world| {
             assert_eq!(world.gameplay_seed(), seed);
             assert_eq!(world.player(target).unwrap().rts.mNextUniqueID, 15);
-            world.map_mut().unwrap().tile_mut(4, 5).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
+            world.map_mut().unwrap().tile_mut(4, 5).unwrap().add_unit_raw(handle);
             world.units_mut().get_by_handle_mut(handle).unwrap().complex.mBuildQueue.push(Default::default());
         });
         assert_eq!(run(&mut s), Err(EffectError::Unsupported { kind: 1, action: 9 }));
@@ -2811,7 +2806,7 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
             // the creation effect's ID collision preflight.
             w.player_mut(slot).unwrap().buckets[5] = Default::default();
             w.units_mut().remove(s.key).unwrap();
-            let actor = player_unit_in(w, w.player_key(slot).unwrap(), saved).unwrap().as_handle();
+            let actor = player_unit_in(w, w.player_key(slot).unwrap(), saved).unwrap().key().unwrap();
             if category == kUnitCategoryAirplane {
                 let cx = &mut w.units_mut().get_by_handle_mut(actor).unwrap().complex;
                 cx.mFlightTime -= 23;
@@ -2870,7 +2865,7 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
             dest.atcs_mut().get_mut(key).unwrap().used_cargo = 3;
         }
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
-        let unit = player_unit_in(&dest, dest.player_key(slot).unwrap(), saved).unwrap().as_handle();
+        let unit = player_unit_in(&dest, dest.player_key(slot).unwrap(), saved).unwrap().key().unwrap();
         let units = dest.units_mut();
         units.get_by_handle_mut(unit).unwrap().complex.mInitialContactLocation.x = 45.;
         units.remove_by_handle(unit).unwrap();
@@ -2998,7 +2993,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             let id = script::action_id(name);
             let mut action = script::Action::new(id as u32);
             action.push_trigger(script::Trigger {
-                conditions: vec![i64::from(script::trigger_id(event))],
+                conditions: vec![script::trigger_id(event)],
                 any_of: true,
                 true_id: script::action_id(next),
                 false_id: script::action_id(otherwise),
@@ -3112,7 +3107,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             })
             .collect();
         assert_eq!(actual, [(mover.raw() + 1, 3, 4), (mover.raw() + 2, 3, 2), (mover.raw() + 3, 5, 3)]);
-        (member, unit.as_handle(), [points[0], points[1], points[2]].map(|point| point.raw_u64()))
+        (member, unit.as_handle(), [points[0], points[1], points[2]])
     };
     let (member, actor, [first, _, _]) = s.owner.inspect(inspect);
     s.owner.update(|sim_world| {
@@ -3124,7 +3119,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             sim_world,
         )
     });
-    assert_eq!(s.owner.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), UnitHandle::from_u64(first));
+    assert_eq!(s.owner.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), Some(first));
     let command = |w: &World| {
         let handle = w.units().get_by_saved(mover).unwrap().complex.mCommand;
         script::registered_command(w, handle)
@@ -3194,7 +3189,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     let restored = reload(&bytes);
     let (member, _, [target, _, _]) = restored.inspect(inspect);
     assert_ne!(target, first);
-    assert_eq!(restored.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), UnitHandle::from_u64(target));
+    assert_eq!(restored.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), Some(target));
     assert_eq!(restored.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap()), bytes);
 
     for store in [&s.owner, &restored] {
@@ -3215,7 +3210,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
                 sim_world,
             )
         });
-        assert_eq!(store.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), UnitHandle::from_u64(second));
+        assert_eq!(store.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), Some(second));
         assert_eq!(store.inspect(command), Some(kActionPrepareToMove as u32));
     }
     assert_eq!(s.owner.inspect(|world| world.gameplay_seed()), restored.inspect(|world| world.gameplay_seed()));

@@ -5,11 +5,19 @@ fn step_capture_uses_the_cbgs_tag() {
 }
 #[test]
 fn heal_only_reads_and_sets_the_transform_on_completed_facing() {
-    assert!(heal_location_condition(9014, || unreachable!(), |_| unreachable!()));
-    assert!(!heal_location_condition(1, || unreachable!(), |_| unreachable!()));
+    assert!(heal_location_condition(
+        EEUnitTriggerID::kTriggerUnitFacingNotRequired,
+        || unreachable!(),
+        |_| unreachable!()
+    ));
+    assert!(!heal_location_condition(
+        EEUnitTriggerID::kTriggerEnemyUnitDestroyed,
+        || unreachable!(),
+        |_| unreachable!()
+    ));
     let mut turned = false;
     assert!(heal_location_condition(
-        9015,
+        EEUnitTriggerID::kTriggerCompletedUnitFacing,
         || GeTransformation { m: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]] },
         |_| turned = true
     ));

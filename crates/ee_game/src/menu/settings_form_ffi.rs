@@ -393,23 +393,3 @@ impl SettingsActions for SettingsSession {
         game_view::master_volume(&mut Ffi)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The settings' OK once gave the game 80% of the display instead of its pinned window's size.
-    #[test]
-    fn a_pinned_window_is_the_game_s_size_after_the_settings_too() {
-        use crate::gamecpp::records::with_settings_mut;
-        let pin = |size| with_settings_mut(|s| (s.window_width, s.window_height) = size);
-        let mut session = SettingsSession { graphics: None, effects: None };
-        pin((1152, 864));
-        let listed = session.game_size(100, true);
-        pin((1100, 700));
-        let unlisted = session.game_size(100, true);
-        pin((0, 0));
-        // no mode has the second one: the game is 800 by 600 in it, as at the start
-        assert_eq!([listed, unlisted], [(1152, 864), (800, 600)]);
-    }
-}

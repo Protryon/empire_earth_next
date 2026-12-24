@@ -12,8 +12,7 @@ use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use ee_sim::app::options_fields::LobbyOption;
 
-use ee_base::fs::GameFile;
-use ee_base::ustring::{save_wide_text, until_nul};
+use ee_base::ustring::until_nul;
 use ee_sim::ids::PlayerHandle;
 
 use crate::gamecpp::global_objects as gobj;
@@ -26,44 +25,6 @@ use ee_base::fs::ResultCode as _;
 
 use crate::ui_runtime::ui_objects::UiSignal;
 use crate::ui_runtime::world_form::FormKey;
-
-// ---- the lobby options' lock
-
-/// `->WriteLock()`.
-pub fn options_write_lock(_: &ee_sim::World) {
-    records::user_interface().owner.lobby_lock.write_lock()
-}
-
-/// `->WriteUnlock()`.
-pub fn options_write_unlock(_: &ee_sim::World) {
-    records::user_interface().owner.lobby_lock.write_unlock()
-}
-
-/// `->ReadLock()`.
-pub fn options_read_lock(_: &ee_sim::World) {
-    records::user_interface().owner.lobby_lock.read_lock()
-}
-
-/// `->ReadUnlock()`.
-pub fn options_read_unlock(_: &ee_sim::World) {
-    records::user_interface().owner.lobby_lock.read_unlock()
-}
-
-pub fn lobby_options_write_lock(sim_world: &ee_sim::World) {
-    options_write_lock(sim_world)
-}
-
-pub fn lobby_options_write_unlock(sim_world: &ee_sim::World) {
-    options_write_unlock(sim_world)
-}
-
-pub fn lobby_options_read_lock(sim_world: &ee_sim::World) {
-    options_read_lock(sim_world)
-}
-
-pub fn lobby_options_read_unlock(sim_world: &ee_sim::World) {
-    options_read_unlock(sim_world)
-}
 
 /// `set_lobby_defaults(&gWorld.lobby_options)`.
 pub fn options_set_defaults(sim_world: &ee_sim::World) {
@@ -840,57 +801,6 @@ pub fn gt_default_rasterizer_name(out: EeScreensShimOut) {
 pub fn gt_default_audio_device(out: EeScreensShimOut) {
     let defaults = crate::app::settings::EeAppSettingsFields::default();
     str_direct::out_audio_device(out, &defaults.audio_device);
-}
-
-// ---- the chat log's saved game reads and writes (LLE/UI round 11: on the C++ file by its kind, ee_base cppfile.rs)
-
-/// A number (an `unsigned long`); 0 after a failed read.
-pub fn cl_read_ulong(file: &mut GameFile) -> (i32, u32) {
-    use ee_base::fs::FsFile;
-    let mut value = 0;
-    let result = file.read_u32().store_in(&mut value);
-    (result, value)
-}
-
-/// A text as far as it was read: empty after a failed read.
-pub fn cl_read_string(file: &mut dyn ee_base::fs::FsFile) -> (i32, Vec<u8>) {
-    let mut text = Vec::new();
-    let result = ee_base::ustring::load_wide_text(file, &mut text).code();
-    (result, text)
-}
-
-/// A colour; white after a failed read (which ends the log's load).
-pub fn cl_read_colour(file: &mut GameFile) -> (i32, [f32; 3]) {
-    match ee_data::value_codecs::color_load(file) {
-        Ok(c) => (0, [c.red, c.green, c.blue]),
-        Err(error) => (error.code(), [1.0; 3]),
-    }
-}
-
-#[test]
-fn a_failed_chat_line_read_gives_no_text() {
-    use ee_base::fs::MemoryBuffer;
-    let bytes = vec![3, 0, 0, 0, b'h', b'i', 0, 2, 0, 0, 0, b'x'].into_boxed_slice();
-    let mut file = MemoryBuffer::over(bytes, 64, false);
-    assert_eq!(cl_read_string(&mut file), (0, b"hi".to_vec()));
-    let (result, text) = cl_read_string(&mut file);
-    assert_ne!(result, 0);
-    assert!(text.is_empty());
-}
-
-/// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
-pub fn cl_write_ulong(file: &mut GameFile, value: u32) -> i32 {
-    file.as_file_mut().write_value(&value.to_ne_bytes()).code()
-}
-
-/// `UWideString::Save`.
-pub fn cl_write_string(file: &mut GameFile, text: &[u8]) -> i32 {
-    save_wide_text(file, text).code()
-}
-
-/// `GEColor::Save`.
-pub fn cl_write_colour(file: &mut GameFile, [red, green, blue]: [f32; 3]) -> i32 {
-    ee_data::value_codecs::color_save(&ee_base::math::types::GeColor { red, green, blue }, file).code()
 }
 
 // ---- the screens' game messages (LLE/UI round 11: `new EEMRecord(kind, {values})` made in Rust, gamecpp

@@ -1200,7 +1200,7 @@ mod tests {
             fields.mObject = 0;
             fields.mTaskArea = 0;
             store.element_mut(object).unwrap().as_object_mut().unwrap().mFields.mArea = 17;
-            let placement = prepare_area(world, Some(manager), effect, 99u64).unwrap();
+            let placement = prepare_area(world, Some(manager), effect, UnitHandle::fixture(99)).unwrap();
             (manager, object, placement)
         });
         assert_eq!(placement.object, object);
@@ -1220,24 +1220,25 @@ mod tests {
     fn creation_rechecks_class_after_completion_and_identity_after_attributes() {
         let sim_world = &mut crate::World::new();
         let f = crate::world::view_tests::fixture(sim_world);
-        let handle = f.soldier_addr as u64;
+        let handle = f.soldier_addr;
         let scene = super::super::world_views::fixture_scene(None);
         assert!(matches!(
-            scene.owner().update(|sim_world| scene
-                .records(|records| records.creation().placed_unit(UnitHandle::from_u64(handle), None), sim_world)),
+            scene.owner().update(
+                |sim_world| scene.records(|records| records.creation().placed_unit(Some(handle), None), sim_world)
+            ),
             Ok(CreatedUnit { id: 0x0100_0002, .. })
         ));
         super::super::world_views::write_world(|world| {
             world.units_mut().get_mut(f.soldier_id).unwrap().rts.mTileNode =
                 Some(crate::ids::UnitId::from_parts(1, u32::MAX));
-            assert!(matches!(Creation::New.apply(world, UnitHandle::from_u64(handle)),
-                Some(Preparation::FinishBuilding(h)) if h == UnitHandle::from_u64(handle)));
+            assert!(matches!(Creation::New.apply(world, Some(handle)),
+                Some(Preparation::FinishBuilding(h)) if h == Some(handle)));
             let class = world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap();
             class.fields.mDomains = Domains::AIR;
             assert!(
-                matches!(Creation::Completed.apply(world, UnitHandle::from_u64(handle)), Some(Preparation::Orient(aircraft)) if aircraft.handle == UnitHandle::from_u64(handle))
+                matches!(Creation::Completed.apply(world, Some(handle)), Some(Preparation::Orient(aircraft)) if aircraft.handle == Some(handle))
             );
-            assert!(Creation::Oriented.apply(world, UnitHandle::from_u64(handle)).is_none());
+            assert!(Creation::Oriented.apply(world, Some(handle)).is_none());
 
             let object = world.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects);
             let fields = &mut world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().mFields;
@@ -1254,17 +1255,17 @@ mod tests {
             assert_ne!(class, None);
             assert!(!creation.is_wall(PlayerHandle::fixture(1), class));
             assert!(matches!(
-                CreationView::new(world).placed_unit(UnitHandle::from_u64(handle), Some(object)),
+                CreationView::new(world).placed_unit(Some(handle), Some(object)),
                 Err(PendingChange { target, change, maximum: 42, random: true })
-                    if change.amount == 7 && target.id == 0x0100_0002 && target.handle == UnitHandle::from_u64(handle)
+                    if change.amount == 7 && target.id == 0x0100_0002 && target.handle == Some(handle)
             ));
             assert!(matches!(
-                CreationView::new(world).placed_unit(UnitHandle::from_u64(handle), None),
+                CreationView::new(world).placed_unit(Some(handle), None),
                 Ok(CreatedUnit { id: 0x0100_0002, .. })
             ));
             world.units_mut().remove(f.soldier_id);
             assert!(matches!(
-                CreationView::new(world).placed_unit(UnitHandle::from_u64(handle), None),
+                CreationView::new(world).placed_unit(Some(handle), None),
                 Ok(CreatedUnit { id: 0, sound: None, owner: None })
             ));
             world.scenario_mut().remove_element(object);
@@ -1293,9 +1294,9 @@ mod tests {
             unit.complex.mU0DC.x = 5.0;
             unit.complex.mU0DC.y = 4.0;
 
-            let handle = f.soldier_addr as u64;
+            let handle = f.soldier_addr;
             let aircraft = initialize_created(world, handle).unwrap();
-            assert_eq!(aircraft.handle, UnitHandle::from_u64(handle));
+            assert_eq!(aircraft.handle, Some(handle));
             assert!(aircraft.size.is_finite());
             assert_eq!(aircraft.transform.unwrap().m[2][3], 0.25);
             assert_eq!(world.units().get(f.soldier_id).unwrap().complex.mAmmunition, 13);
@@ -1316,12 +1317,12 @@ mod tests {
             world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap().fields.mPitchesWithTerrain = false;
             world.units_mut().get_mut(f.soldier_id).unwrap().complex.mContainer = Some(f.cargo_id);
             state.mPlace.x = -10000.0;
-            assert_eq!(destination(world, UnitHandle::from_u64(handle), &mut state, false), None);
+            assert_eq!(destination(world, Some(handle), &mut state, false), None);
             state.mPlace.x = 1.;
             let container = world.units().key_of(f.cargo_id);
             assert!(container.is_some());
             assert_eq!(
-                destination(world, UnitHandle::from_u64(handle), &mut state, false),
+                destination(world, Some(handle), &mut state, false),
                 Some(Destination::Unload { container, id: 0x0100_0002 })
             );
         });

@@ -38,7 +38,7 @@ fn pump(world_cell: &'static crate::sim_world::WorldCell) -> bool {
     super::net::before_local_delivery(|| {
         world_cell.command(|sim_world| {
             let handled = pump_one(sim_world, world_cell);
-            crate::fixture::lobby::publish_services();
+            crate::fixture::lobby::publish_services(sim_world);
             handled
         })
     })

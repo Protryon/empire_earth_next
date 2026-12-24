@@ -86,7 +86,7 @@ impl MsgHost for Network<'_> {
         msg_player_act(self.owner, command, player, sim_world);
     }
     fn world_command(&mut self, command: WorldCommand, sim_world: &mut ee_sim::World) {
-        msg_world_act(self.message, command, self.owner, sim_world);
+        msg_world_act(self.message, command, sim_world);
     }
     fn option(&mut self, option: LobbyOption, value: i64) {
         if option == LobbyOption::MapType {

@@ -101,7 +101,7 @@ fn saved_healing_pair_resolves_inside_one_recorded_read() {
     m.world.unit_ids.register(2, Some(b));
     assert!(!can_heal_target(&mut m, SavedComplex(1), SavedComplex(2), sim_world));
     assert_eq!(m.reads.get(), 1);
-    assert!(!can_heal_target(&mut m, 0_u64, 0_u64, sim_world));
+    assert!(!can_heal_target(&mut m, None::<crate::ids::UnitHandle>, None::<crate::ids::UnitHandle>, sim_world));
     assert_eq!(m.records[0].data, m.records[1].data);
 }
 

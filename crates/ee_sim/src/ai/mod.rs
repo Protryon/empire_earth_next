@@ -51,6 +51,7 @@ pub(crate) mod reflex_times;
 pub mod seat;
 pub mod switches;
 pub mod trace_line;
+pub mod trace_stats;
 mod units_area;
 pub mod units_bind;
 pub mod units_command;

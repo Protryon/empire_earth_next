@@ -6,6 +6,7 @@
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitTriggerID;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_air::{self as air, FlightHost};
@@ -518,14 +519,14 @@ impl CondHost for ClsGame<'_> {
     fn invoke_goal(
         &mut self,
         unit: Option<UnitHandle>,
-        event: u32,
+        event: EEUnitTriggerID,
         active: cond::ActiveGoal,
         sim_world: &mut crate::World,
     ) -> bool {
         match active.trigger {
             cond::GoalTrigger::Answered(answer) => answer,
             cond::GoalTrigger::Call(call) => {
-                let args = crate::units::rust_goal::GoalArgs::Event(unit, event.into());
+                let args = crate::units::rust_goal::GoalArgs::Event(unit, event);
                 call.invoke_in(self.owner, args, sim_world) != 0
             }
         }
@@ -667,7 +668,7 @@ pub fn ee_units_cls_base_condition(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,
-    event: u32,
+    event: EEUnitTriggerID,
     sim_world: &mut crate::World,
 ) -> i32 {
     let mut h = ClsGame::new(owner);

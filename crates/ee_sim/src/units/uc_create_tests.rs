@@ -531,7 +531,7 @@ fn remains_resolve_the_original_class_size_and_live_players_kind() {
     assert_eq!((site.class, site.tile, site.size), (other, [-1, 5], 3));
     assert_eq!(site.transform.m[0][3], 3.75);
     assert!(site.human);
-    let no_unit = crate::units::unit_queries::UnitQueries { class: Some(handle), unit: 0 };
+    let no_unit = crate::units::unit_queries::UnitQueries { class: Some(handle), unit: None::<UnitHandle> };
     let missing = no_unit.resolve(&w).dispatch().unwrap().remains().unwrap();
     assert!(!missing.human);
     assert_eq!(missing.tile, [0; 2]);

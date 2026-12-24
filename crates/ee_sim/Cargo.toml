@@ -47,5 +47,10 @@ required-features = ["test-rng"]
 name = "standalone_scenario"
 required-features = ["test-rng"]
 
+# The replay's own parts have tests; cargo leaves an example's out unless it is told.
+[[example]]
+name = "standalone_physics"
+test = true
+
 [lints.rust]
 unsafe_code = "forbid"

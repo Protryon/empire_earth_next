@@ -53,7 +53,7 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
     let mut got = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(2);
     while got.len() < 3 && Instant::now() < deadline {
-        assert_eq!(native::event_wait(&rx_ev, 2_000), Wait::Set);
+        assert_eq!(native::event_wait(&rx_ev, Some(Duration::from_millis(2_000))), Wait::Set);
         native::event_clear(&rx_ev);
         loop {
             match host.recv_from(rx, &mut buf) {
@@ -76,7 +76,7 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
     let deadline = Instant::now() + Duration::from_secs(2);
     while after_drain.is_none() && Instant::now() < deadline {
         assert_eq!(
-            native::event_wait(&rx_ev, 2_000),
+            native::event_wait(&rx_ev, Some(Duration::from_millis(2_000))),
             Wait::Set,
             "rx_ev must re-arm after SocketError::WouldBlock drain"
         );
@@ -129,7 +129,11 @@ fn a_game_plays_over_the_loopback() {
     let mut hello = vec![0u8, 0x22, 0x01, 0x02, 0x03, 0x04];
     assert_eq!(client_tcp.send(&client_conn, &mut hello), OK);
 
-    assert_eq!(native::event_wait(&data_ev, 2_000), Wait::Set, "server data_ev should fire on client UDP packet");
+    assert_eq!(
+        native::event_wait(&data_ev, Some(Duration::from_millis(2_000))),
+        Wait::Set,
+        "server data_ev should fire on client UDP packet"
+    );
     native::event_clear(&data_ev);
 
     let mut recv_buf = [0u8; 0x200];
@@ -140,7 +144,11 @@ fn a_game_plays_over_the_loopback() {
     let mut tick_pkt = vec![0u8, 0x77, 0xAA, 0xBB, 0xCC];
     assert_eq!(server_tcp.send_to(&server, 0, &mut tick_pkt), OK);
 
-    assert_eq!(native::event_wait(&client_ev, 2_000), Wait::Set, "client_ev should fire on server UDP reply");
+    assert_eq!(
+        native::event_wait(&client_ev, Some(Duration::from_millis(2_000))),
+        Wait::Set,
+        "client_ev should fire on server UDP reply"
+    );
     native::event_clear(&client_ev);
     assert_eq!(client_tcp.receive(&client_conn, &mut recv_buf), Ok(5));
     assert_eq!(&recv_buf[1..5], &[0x77, 0xAA, 0xBB, 0xCC]);

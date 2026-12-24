@@ -14,6 +14,7 @@
 //! and write nothing.
 
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitTriggerID;
 use crate::units::rust_goal::{BodySnapshot, GoalAction, GoalArgs};
 use std::f32::consts::{PI, TAU};
 
@@ -22,7 +23,7 @@ use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::um_arctan2;
 
 use crate::units::goal_obj::GoalOrder;
-use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost, TRIGGER_UNIT_FACING_NOT_REQUIRED};
+use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost};
 use crate::world::goal::GoalKind;
 
 /// `kGoalLocation`
@@ -31,8 +32,6 @@ pub const GOAL_LOCATION: u8 = 1;
 pub const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 pub const ACTION_IDLE: i64 = 5000;
 pub const ACTION_TURN_TO_UNIT_FACING: i64 = 9006;
-/// `kTriggerCompletedUnitFacing`
-pub const TRIGGER_COMPLETED_UNIT_FACING: i64 = 9015;
 
 /// `kOneDegree` (0x447898)
 const ONE_DEGREE: f32 = 0.017_453_292;
@@ -310,10 +309,10 @@ pub fn start(goal: GoalId, unit: UnitHandle, host: &mut dyn LocationHost, sim_wo
 
 impl EeUnitsLocationGoal {
     /// The answers that need only the goal. Facing turns the unit, and the queue may excuse it.
-    pub(super) fn known_answer(&self, event: i64) -> Option<bool> {
+    pub(super) fn known_answer(&self, event: EEUnitTriggerID) -> Option<bool> {
         match event {
-            TRIGGER_COMPLETED_UNIT_FACING => None,
-            TRIGGER_UNIT_FACING_NOT_REQUIRED => (!self.should_face).then_some(true),
+            EEUnitTriggerID::kTriggerCompletedUnitFacing => None,
+            EEUnitTriggerID::kTriggerUnitFacingNotRequired => (!self.should_face).then_some(true),
             _ => Some(base_condition(event)),
         }
     }
@@ -350,7 +349,7 @@ impl EeUnitsLocationGoal {
 pub fn evaluate(
     goal: GoalId,
     unit: UnitHandle,
-    event: i64,
+    event: EEUnitTriggerID,
     host: &mut dyn LocationHost,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -360,13 +359,13 @@ pub fn evaluate(
 fn evaluate_at(
     x: EeUnitsLocationGoal,
     unit: UnitHandle,
-    event: i64,
+    event: EEUnitTriggerID,
     host: &mut dyn LocationHost,
     sim_world: &mut crate::World,
 ) -> bool {
     match event {
-        TRIGGER_COMPLETED_UNIT_FACING => face_yaw_at(x.yaw, unit, host, sim_world),
-        TRIGGER_UNIT_FACING_NOT_REQUIRED => !x.should_face || host.goal_queue_len(unit, sim_world) > 1,
+        EEUnitTriggerID::kTriggerCompletedUnitFacing => face_yaw_at(x.yaw, unit, host, sim_world),
+        EEUnitTriggerID::kTriggerUnitFacingNotRequired => !x.should_face || host.goal_queue_len(unit, sim_world) > 1,
         _ => base_condition(event),
     }
 }
