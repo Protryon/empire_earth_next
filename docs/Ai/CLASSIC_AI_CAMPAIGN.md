@@ -1640,6 +1640,12 @@ See the [overnight comparisons](CLASSIC_OVERNIGHT.md) for the post-militia hospi
 
 ## Human playtests
 
+In the [fourth playtest](CLASSIC_GAME_4.md) Yellow twice sent land
+groups to an unfinished barracks while its military training slowed.
+The playtest report follows each group, the live cost of advancing
+and the remaining farm assignments. It includes commands for finding
+the same symptoms in a new log.
+
 The interactive game writes `Logs/game-YYYYMMDD-HHMMSS.log` under its data root. Logging is on by default. Keep `debug.game_log` enabled in config.yaml. The game prints the chosen path at startup. Each complete event is flushed to the local file.
 
 - Press Enter in the HUD to focus the chat box. Type the message and press Enter again. Send normal in-game chat to record the message with its sender and game time. Normal chat still goes to the selected recipients.
