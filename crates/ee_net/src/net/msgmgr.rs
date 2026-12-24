@@ -18,7 +18,6 @@ use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::Mutex;
 
 use ee_net_tcp::plugin::ProtocolError;
-use parking_lot::ReentrantMutex;
 
 use crate::msgid::{MSG_COMMUNICATIONS_TICK, MSG_PAUSE_GAME, MSG_SERVER_IS_ALIVE, MSG_UNPAUSE_GAME};
 use crate::net::handles::NetError;
@@ -85,7 +84,6 @@ struct SState<M> {
 
 pub struct MsgMgr<H: Host> {
     pub host: H,
-    s_lock: ReentrantMutex<()>,
     s: Mutex<SState<H::Msg>>,
 }
 
@@ -104,7 +102,6 @@ impl<H: Host> MsgMgr<H> {
     pub fn new(host: H) -> Self {
         MsgMgr {
             host,
-            s_lock: ReentrantMutex::new(()),
             s: Mutex::new(SState {
                 sent: (0..RING)
                     .map(|_| Sent { msg: None, responded: BTreeMap::new(), time_sent: 0, outstanding: 0 })
@@ -118,9 +115,8 @@ impl<H: Host> MsgMgr<H> {
         }
     }
 
-    /// The sent-message state, under its lock, for a closure that makes no call out.
+    /// The sent-message state, under its lock. The closure asks the host only for the time and for what a message says.
     fn with_s<R>(&self, f: impl FnOnce(&mut SState<H::Msg>) -> R) -> R {
-        let _g = self.s_lock.lock();
         f(&mut self.s.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
@@ -201,31 +197,23 @@ impl<H: Host> MsgMgr<H> {
 
     /// `LogResponse`: the first stored message the response answers, from a slot that still owed it, is marked
     pub fn log_response(&self, resp: &H::Msg) {
-        let _g = self.s_lock.lock();
         let slot = self.host.msg_slot(resp);
-        for i in 0..RING {
-            let Some(sent) = self.with_s(|s| s.sent[i].msg.clone()) else { continue };
-            if !self.host.msg_is_response(&sent, resp) {
-                continue;
-            }
-            let marked = self.with_s(|s| {
-                let force = s.force_ct;
-                let e = &mut s.sent[i];
-                match slot.and_then(|slot| e.responded.get_mut(&slot)) {
-                    Some(v) if !*v => {
-                        *v = true;
-                        e.outstanding = e.outstanding.wrapping_sub(1);
-                        Some(force && e.outstanding == 0)
-                    }
-                    _ => None,
+        let is_last = self.with_s(|s| {
+            for e in &mut s.sent {
+                if !e.msg.as_ref().is_some_and(|sent| self.host.msg_is_response(sent, resp)) {
+                    continue;
                 }
-            });
-            if let Some(force) = marked {
-                if force {
-                    self.host.force_ct();
+                let owed = slot.and_then(|slot| e.responded.get_mut(&slot));
+                if let Some(answered) = owed.filter(|answered| !**answered) {
+                    *answered = true;
+                    e.outstanding = e.outstanding.wrapping_sub(1);
+                    return s.force_ct && e.outstanding == 0;
                 }
-                break;
             }
+            false
+        });
+        if is_last {
+            self.host.force_ct();
         }
     }
 
@@ -395,15 +383,11 @@ impl<H: Host> MsgMgr<H> {
     /// `StoreSentMessage`: the next ring entry takes the message, sent to `slot` or to all; which slots owe an answer;
     /// its number
     fn store(&self, m: &H::Msg, slot: Option<NetSlot>, guaranteed: bool) -> u32 {
-        let _g = self.s_lock.lock();
         // (a message can be sent again into the entry that already holds it: one still unanswered 50 stores later)
-        let old = self.with_s(|s| {
+        let (number, old) = self.with_s(|s| {
             s.current = if s.current == RING - 1 { 0 } else { s.current + 1 };
-            s.sent[s.current].msg.replace(m.clone())
-        });
-        drop(old);
-        let time = if guaranteed { self.host.time() } else { 0 };
-        self.with_s(|s| {
+            let old = s.sent[s.current].msg.replace(m.clone());
+            let time = if guaranteed { self.host.time() } else { 0 };
             let num_clients = s.num_clients;
             let e = &mut s.sent[s.current];
             let owed = slot.is_none() && guaranteed;
@@ -423,8 +407,10 @@ impl<H: Host> MsgMgr<H> {
             e.time_sent = time;
             let number = s.current_number;
             s.current_number = number.wrapping_add(1);
-            number
-        })
+            (number, old)
+        });
+        drop(old);
+        number
     }
 
     /// `UnregisterSlot`: the slot leaves the sent messages (an answer it owed no longer counted), and the

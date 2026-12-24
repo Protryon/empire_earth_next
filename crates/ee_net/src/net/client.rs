@@ -28,7 +28,6 @@ use crate::net::handles::NetError;
 use crate::net::qhost::*;
 use crate::net::server;
 use ee_base::net_slot::NetSlot;
-use parking_lot::ReentrantMutex;
 
 /// `ESVERIFY_AT`'s unit for this file (QHost::verify)
 pub const UNIT: u32 = 3;
@@ -241,7 +240,6 @@ pub struct Client<H: ClientHost> {
     pub host: H,
     /// the base class's fields (NESynchronousCommunications, shared with the C++ base)
     pub comms: Arc<Comms>,
-    incoming_lock: ReentrantMutex<()>,
     incoming: Mutex<VecDeque<H::Msg>>,
     /// The guaranteed inputs. Anyone appends; only the main thread takes them, from the front.
     outgoing: Mutex<VecDeque<H::Msg>>,
@@ -264,7 +262,6 @@ impl<H: ClientHost> Client<H> {
         let c = Arc::new(Client {
             host,
             comms,
-            incoming_lock: ReentrantMutex::new(()),
             incoming: Mutex::new(VecDeque::new()),
             outgoing: Mutex::new(VecDeque::new()),
             last_tick_response: Mutex::new(None),
@@ -325,10 +322,8 @@ impl<H: ClientHost> Client<H> {
 
     /// `ClearIncomingMessages`: every received message not yet handed over dropped.
     pub fn clear_incoming_messages(&self) {
-        let _g = self.incoming_lock.lock();
-        while let Some(m) = self.with_incoming(|q| q.pop_front()) {
-            drop(m);
-        }
+        let left = self.with_incoming(std::mem::take);
+        drop(left);
     }
 
     /// `SendStartConnectMessage`: the main thread told to time the connect request (which this holds).
@@ -431,12 +426,10 @@ impl<H: ClientHost> Client<H> {
             match self.host.wait_any_real(&events, timeout) {
                 WaitAny::Set(0) => {
                     self.host.event_clear(&self.events.incoming_message_available);
-                    {
-                        let _g = self.incoming_lock.lock();
-                        while let Some(m) = self.with_incoming(|q| q.pop_front()) {
-                            if self.connection().is_some() {
-                                self.take_received(m, &mut last_s2aw);
-                            }
+                    // (a message can wait for the World: nobody may wait for the queue meanwhile)
+                    while let Some(m) = self.with_incoming(|q| q.pop_front()) {
+                        if self.connection().is_some() {
+                            self.take_received(m, &mut last_s2aw);
                         }
                     }
                     self.host.event_set(&self.events.receive_can_go);
@@ -499,7 +492,6 @@ impl<H: ClientHost> Client<H> {
                         while let Ok(length) = self.host.conn_receive(c, &mut buffer) {
                             let m = buffer.get(..length).and_then(|data| self.host.msg_from_bytes(data));
                             if let Some(m) = m {
-                                let _g = self.incoming_lock.lock();
                                 self.with_incoming(|q| q.push_back(m));
                                 count += 1;
                             }
