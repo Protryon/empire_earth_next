@@ -195,6 +195,19 @@ has drawn yet: `textures.rs` decodes a texture when it loads, frees the pixels w
 game time), nor in `crowd.ees` loaded and drawn for some seconds with the simulation held.
 At `e0bf564d55` the 701 tests of `ee_render` and 2,477 of `ee_game`, clippy and formatting pass.
 
+**BC7, a sample for quality** (2026-12-24; nothing in the game or the release changed). The 286 textures of the 4x pack that
+`battle` and `crowd` load were compressed with bc7enc (MIT, `richgel999/bc7enc_rdo` `b9438627ee`), decoded again and drawn by
+the unchanged game; only the top level went through BC7, the game made the MIP levels from it.
+
+- `battle` at tick 11700, 3456x2234, rows 360 and below: over 8 levels off are 1,536 pixels of 6.5 million at zoom 200
+  and 6,053 at zoom 70. Enlarged two to four times, the pictures look the same.
+- The error of the whole pack (2,636 textures): median 45 dB, 139 under 40 dB, worst 33 dB (small sea plants, flowers, sand).
+- **The pointers must stay uncompressed**: their colour key is an exact blue, and BC7 made it a blue box.
+- **An opaque texel must stay 255**: the encoder's default gave 254 in 1,364 opaque textures, which would drop them from the opaque
+  pipelines. Blocks that are opaque throughout are encoded again in mode 1 when that happens; it costs 0.2 dB.
+- All sizes are multiples of 4. The whole pack encodes in 36 s on ten threads. By arithmetic, with MIP levels: 501 to 125 MB for
+  these 286 textures, 4.8 to 1.2 GB for the pack. Memory in the game and load time with real BC7 files are not measured.
+
 **Not checked:** full screen, a minimized, resized or moved window, the menus' and a restarted match's pictures, anything
 that needs Xcode's tools (load and store actions, overdraw, bandwidth).
 
