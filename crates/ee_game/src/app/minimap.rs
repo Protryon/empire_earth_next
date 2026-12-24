@@ -151,7 +151,7 @@ impl Pixels {
         let (mut over, mut left) = ([[0u16; WIDTH]; 3], [0u16; WIDTH]);
         let mut row_of_cells = None;
         let rows = self.terrain.as_chunks::<WIDTH>().0;
-        for (y, (out, terrain)) in out.chunks_exact_mut(WIDTH * 4).zip(rows).enumerate() {
+        for (y, (out, terrain)) in out.as_chunks_mut::<{ WIDTH * 4 }>().0.iter_mut().zip(rows).enumerate() {
             let cy = cell_at[y];
             if row_of_cells.replace(cy) != Some(cy) {
                 let cells = cell_at.map(|cx| self.cells[cx * SIDE as usize + cy]);
