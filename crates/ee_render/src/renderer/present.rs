@@ -375,6 +375,8 @@ pub struct Presenter {
     started: Instant,
     /// `EE_GX_NOVSYNC`: never wait for v-sync
     no_vsync: Option<bool>,
+    /// wgpu's empty backend draws, which has no swap chain (`EE_WGPU_BACKEND=noop`)
+    draws_nothing: Option<bool>,
     wait_timed_out: bool,
     acquire_errors_logged: u32,
     log: fn(&str),
@@ -390,6 +392,7 @@ impl Presenter {
             limiter: FrameLimiter::default(),
             started: Instant::now(),
             no_vsync: None,
+            draws_nothing: None,
             wait_timed_out: false,
             acquire_errors_logged: 0,
             log,
@@ -404,6 +407,9 @@ impl Presenter {
     /// Shows `present.frame` in its window; false when nothing was shown (no surface for the window, or no image
     /// acquired).
     pub fn present(&mut self, gpu: &Gpu, present: &Present<'_>) -> bool {
+        if *self.draws_nothing.get_or_insert_with(|| gpu.adapter.get_info().backend == wgpu::Backend::Noop) {
+            return false;
+        }
         let no_vsync = *self.no_vsync.get_or_insert_with(|| std::env::var_os("EE_GX_NOVSYNC").is_some());
         let unthrottled = !present.wait || present.frame_limit != FrameLimit::VSync || no_vsync;
         let swap = match self.swaps.entry(present.window) {
