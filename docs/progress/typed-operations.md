@@ -605,7 +605,7 @@ December 24, on `rust-hud-consts`. `hud/` and `input/` are in the seventeenth an
 - Tests pin what a capture or a save holds: `the_edits_keep_the_numbers_of_the_capture`, `the_events_keep_the_numbers_of_the_capture`, and the tables in `gamecpp/cpp_consts_tests.rs`.
 - The recorded actions (`golden_game_actions.txt`) lost the 24 cases of the three ways to join that are gone.
 
-What is left, by the command below: 81 in `commands/` (86 before) and 98 in `gamecpp/` (232 before).
+What is left, by the command below: 81 in `commands/` (86 before) and 98 in `gamecpp/` (234 before).
 
 - `commands/`: 79 are the numbers of the recorded calls, which only tests have. The other two are bits of the keyboard.
 - `gamecpp/`: 40 are the sizes and offsets of the global records (`global_objects.rs`); most others are single values with a name (limits, sizes of pools, lengths).
