@@ -32,7 +32,7 @@ impl std::ops::Deref for OptionRules {
     }
 }
 
-/// `EEGetRules().mGameOptions`: gameoptions.yaml's rules.
+/// `EEGetRules().game_options`: gameoptions.yaml's rules.
 pub(crate) fn option_rules() -> OptionRules {
     OptionRules(super::database::data())
 }
@@ -195,7 +195,7 @@ pub(super) fn set_defaults(
     let l = limits(sim_world.tech().epoch_count(), false);
     assign_with(o, lobby, catalog, &l);
     // gDifficultyLevel: the settings' computer players' level
-    let difficulty = gobj::with_settings(|s| s.mComputerPlayerDifficultyLevel);
+    let difficulty = gobj::with_settings(|s| s.computer_player_difficulty_level);
     crate::gamecpp::records::edit_options(o, |r| game_options::set_defaults(r, &l, difficulty as u32));
     first_generator(o, catalog);
     for op in STRINGS {

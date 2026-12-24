@@ -23,7 +23,7 @@ pub enum EeNetClMsgFlag {
 }
 
 /// What the game serves the lock-step client: its messages' members and flags, and the game's `EEClient`
-/// members. The transport (the protocol, its connections and the game search), the clock, the events
+/// members. The transport (the protocol, its connections), the clock, the events
 /// and the threads are the engine's own.
 pub trait ClientServices<M>: Send + Sync {
     /// `GetType()`
@@ -57,9 +57,6 @@ pub trait ClientServices<M>: Send + Sync {
     /// `HandleConnectionTimeoutWarning(remaining)`
     fn handle_connection_timeout_warning(&self, remaining: u32);
 }
-
-/// The service the game searches for
-const SERVICE: &[u8] = b"EEService";
 
 /// The game's client: the game's [`ClientServices`], its session's network plug-in, the engine's clock, events and
 /// threads.
@@ -129,15 +126,8 @@ impl<M: Message> ClientHost for ClFfiHost<M> {
         native::thread_priority(t)
     }
     /// The plug-in takes the timeout as its network adapter.
-    fn connect(
-        &self,
-        name: &[u8],
-        host: &[u8],
-        address: &[u8],
-        event: &native::Event,
-        timeout: u32,
-    ) -> Result<Connection, ProtocolError> {
-        self.plugin.connect(name, host, address, event, timeout)
+    fn connect(&self, name: &[u8], event: &native::Event, timeout: u32) -> Result<Connection, ProtocolError> {
+        self.plugin.connect(name, event, timeout)
     }
     fn conn_close(&self, connection: Connection) -> Result<(), ProtocolError> {
         self.plugin.close_connection(connection)
@@ -147,16 +137,6 @@ impl<M: Message> ClientHost for ClFfiHost<M> {
     }
     fn conn_send(&self, connection: Connection, data: &mut [u8]) -> Result<(), ProtocolError> {
         self.plugin.send(&connection, data)
-    }
-    fn detected_game_count(&self) -> u32 {
-        self.plugin.detected_game_count()
-    }
-    fn detected_game(&self, index: u32) -> Result<DetectedGame, ProtocolError> {
-        let game = self.plugin.detected_game(index).ok_or(ProtocolError::BadIndex)?;
-        Ok(DetectedGame { name: game.name, host: game.host, address: game.address })
-    }
-    fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
-        self.plugin.search_for_game(SERVICE, start)
     }
     fn msg_type(&self, m: &M) -> u8 {
         self.services.msg_type(m)
@@ -278,23 +258,12 @@ impl<M: Message> ClientHandle<M> {
         self.op(|client| client.send_start_connect_message(msg))
     }
     /// `Connect`: the plug-in's status as [`NetError::Protocol`] when it failed.
-    pub fn connect_text(&self, name: &[u8], host: &[u8], address: &[u8]) -> Result<(), NetError> {
-        Ok(self.live().ok_or(NetError::Gone)?.connect(name, host, address)?)
+    pub fn connect(&self, name: &[u8]) -> Result<(), NetError> {
+        Ok(self.live().ok_or(NetError::Gone)?.connect(name)?)
     }
     /// `Disconnect`: [`NetError::NotConnected`] with no connection open, else the close's status.
     pub fn disconnect(&self) -> Result<(), NetError> {
         self.live().ok_or(NetError::Gone)?.disconnect()
-    }
-    /// `GetDetectedGame(index)`: the game, or the plug-in's status (past the last).
-    pub fn detected_game(&self, index: u32) -> Result<DetectedGame, NetError> {
-        Ok(self.live().ok_or(NetError::Gone)?.detected_game(index)?)
-    }
-    pub fn detected_game_count(&self) -> Option<u32> {
-        self.live().map(|client| client.detected_game_count())
-    }
-    /// `SearchForGame`: the plug-in's status as [`NetError::Protocol`] when it failed.
-    pub fn search_for_game(&self, start: bool) -> Result<(), NetError> {
-        Ok(self.live().ok_or(NetError::Gone)?.search_for_game(start)?)
     }
     /// `ProcessUserInput`: [`NetError::Engine`] for an input throttled or not sendable (7) or a failed send.
     pub fn process_user_input(&self, msg: M, player: u8, guaranteed: bool) -> Result<(), NetError> {
@@ -432,11 +401,8 @@ mod tests {
     #[test]
     fn a_freed_client_is_gone() {
         let gone = ClientHandle::<usize>::closed();
-        assert_eq!(gone.connect_text(b"n", b"EEService", b""), Err(NetError::Gone));
+        assert_eq!(gone.connect(b"n"), Err(NetError::Gone));
         assert_eq!(gone.disconnect(), Err(NetError::Gone));
-        assert_eq!(gone.detected_game(0), Err(NetError::Gone));
-        assert_eq!(gone.detected_game_count(), None);
-        assert_eq!(gone.search_for_game(true), Err(NetError::Gone));
         assert_eq!(gone.process_user_input(5, 0, true), Err(NetError::Gone));
         assert!(!gone.is_connected());
         assert_eq!(gone.current_communications_tick(), None);

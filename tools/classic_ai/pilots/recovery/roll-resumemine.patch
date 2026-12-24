@@ -1,0 +1,13 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -894,6 +894,8 @@
+                 break
+             end
+-            -- Give an active gatherer a chance to make a delivery after a militia retreat.
+-            if withdrawn and withdrawn[id] and u.action == "gather" and not u.waiting then
++            -- Only protect an active miner on the resource we still want.
++            local working_mine = withdrawn and withdrawn[id] and (r == "gold" or r == "iron")
++                and rm.wanted[r] > 0 and u.action == "gather" and not u.waiting and u.target and R.unit(u.target)
++            if working_mine and working_mine.kind == r then
+                 print(string.format("classic_lua return.job worker=%d resource=%s since=%d have=%d want=%d",
+                     id, r, view.time - withdrawn[id], #rm.lists[r], rm.wanted[r]))

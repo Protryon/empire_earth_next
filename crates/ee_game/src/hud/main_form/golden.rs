@@ -1193,7 +1193,7 @@ pub(crate) fn mouse_mode(number: i64) -> MouseMode {
     ][number as usize]
 }
 
-/// The original's number of each mode (`mUIState`), in the order its constructor filled the tables.
+/// The original's number of each mode (`ui_state`), in the order its constructor filled the tables.
 const STATES: [(i64, MouseMode); 22] = [
     (0, MouseMode::Normal),
     (9, MouseMode::BomberRally),

@@ -2,6 +2,73 @@
 
 ## Retesting close decisions
 
+[Rebuilding the technology list](CLASSIC_MINING_QUEUE.md)
+can queue a pending mining upgrade twice. Removing it
+before shuffling changed a later choice and brought one
+win forward 26.6 minutes. Checking requests instead
+kept all eight games identical. Verify the wider panel.
+
+[A second withdrawal destination](CLASSIC_WITHDRAWAL_SIDES.md)
+hurt workers left in the original group. Moving the
+whole crew away from the attackers instead saved nine
+of 87 workers within two minutes. Only three selected
+games changed. Verify the single destination on fresh
+maps.
+
+[Keeping a returning miner on the job](CLASSIC_RETURN_MINERS.md)
+gained 4,647 on average but changed only ten of 32
+games. The protected miners delivered less in five
+minutes even as the whole crew delivered more metal.
+Repeat on new maps. A different rule cut repeated
+wood orders 63% but lost 5,266 on average.
+
+[Earlier mining from both seats](CLASSIC_MINING_BOTH_SEATS.md)
+increased metal receipts by 14.2% across 16 fresh maps.
+The delivery lead after losses rose 3,886 per game and
+3,341 on the median map. Renaissance arrivals rose from
+44 to 58. After extending the six disputed results the
+win counts tied. Check the live wood balance on fresh
+maps and investigate the cost of attacks on towers.
+
+[Giving returning workers two minutes](CLASSIC_RETURN_JOB.md)
+raised immediate deposits but cost 116 resources from the
+first affected workers by minute five. The median map
+gained 3,743 in economic lead while the average lost 218.
+Lowering the value of surplus food reverses the average,
+though a single map can reverse it again. Most first
+changes involved woodcutters.
+
+[After a withdrawal](CLASSIC_RETURN_TO_WORK.md) only
+6% of workers made a deposit within two minutes in two
+separate sets of ordinary games. By five minutes the
+shares rose to 58% and 62%. The guard and repair rules
+together gained only 54 on average over repairs alone,
+with 317 additional deaths and 72 fewer workers.
+
+[The Hand Axe repeat](CLASSIC_JOINT_REPEAT.md) gained
+9,109 over earlier mining alone on the ordinary draw.
+Across four draws it lost 1,642 on average and 1,750
+on the median map. Mining alone gained 9,195 in mean
+lead over ordinary play and 10,626 on the median map.
+It reached Bronze at much the same time and improved
+both gold and iron delivery. Check it from both seats.
+
+[The research budget check](CLASSIC_RESEARCH_PAYMENT.md)
+found three turns where an earlier order spent the wood
+margin. Reading current balances delayed Metal Working by
+31–52 seconds and Hardened Chisel by nearly eight minutes.
+All 25 special requests in the six selected comparisons
+still got paid, each leaving at least 100 wood.
+
+[On eight fresh maps](CLASSIC_FRESH_DEFENSE.md) skipping
+exposed repairs with ample food saved 218 citizens over 32
+draws and gained 4,546 on average. Guarding nearby workers
+while limiting pursuit gained 4,425 but had a negative
+ordinary-draw mean. The first direct move home brought
+307 of 343 soldiers back versus 309 with ordinary routing.
+Keep the ordinary retreat and verify the other two rules
+from both seats.
+
 [Counting food income without a farm minimum](CLASSIC_FOOD_INCOME.md)
 gives the same signs across 20 comparisons at half and zero
 surplus value. With an additional reserve requirement the

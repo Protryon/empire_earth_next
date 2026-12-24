@@ -122,29 +122,29 @@ impl Gobj {
     pub fn is_loaded(&self) -> bool {
         GraphicMedia::of(&self.row).is_some_and(|media| media.drawn(&self.row).is_some())
     }
-    /// `mModels[i]`
+    /// `models[i]`
     pub fn model(&self, i: usize) -> Option<ModelHandle> {
-        self.read(|r| r.mModels.get(i).copied().flatten())
+        self.read(|r| r.models.get(i).copied().flatten())
     }
-    /// `mTextures[i]`: the renderer's texture (none while unloaded or not found)
+    /// `textures[i]`: the renderer's texture (none while unloaded or not found)
     pub fn texture(&self, i: usize) -> Option<AnimatedTextureId> {
-        self.read(|r| r.mTextures.get(i).copied().flatten())
+        self.read(|r| r.textures.get(i).copied().flatten())
     }
-    /// `mTexture`: the renderer's texture
+    /// `texture`: the renderer's texture
     pub fn shared_texture(&self) -> Option<AnimatedTextureId> {
-        self.read(|r| r.mTexture)
+        self.read(|r| r.texture)
     }
     /// `mModel`
     pub fn shared_model(&self) -> Option<ModelHandle> {
-        self.read(|r| r.mModel)
+        self.read(|r| r.model)
     }
-    /// `mShadowModel`
+    /// `shadow_model`
     pub fn shadow_model(&self) -> Option<ModelHandle> {
-        self.read(|r| r.mShadowModel)
+        self.read(|r| r.shadow_model)
     }
-    /// `mShadowTexture`: the renderer's texture
+    /// `shadow_texture`: the renderer's texture
     pub fn shadow_texture(&self) -> Option<AnimatedTextureId> {
-        self.read(|r| r.mShadowTexture)
+        self.read(|r| r.shadow_texture)
     }
     /// The model of animation `i` as the catalog has it, loaded or not.
     pub fn model_info(&self, i: usize) -> Option<&ModelInfo> {
@@ -386,7 +386,7 @@ impl<'w> EffectViews<'w> {
         WorldView::from_world(self.world)?.current_player()
     }
     fn unit(&self, handle: UnitHandle) -> UnitView<'w> {
-        UnitView::from_world_handle(self.world, handle.raw_u64()).expect("a live unit")
+        UnitView::from_world_handle(self.world, handle).expect("a live unit")
     }
     fn endpoint(&self, handle: Option<UnitHandle>, fixed: Ge3DPoint) -> Ge3DPoint {
         handle.map_or(fixed, |handle| unit_position_in(self.world, &self.unit(handle)))

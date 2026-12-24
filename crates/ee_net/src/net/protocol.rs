@@ -221,9 +221,6 @@ pub(crate) mod tests {
         fn set_non_blocking(&self, _: Sock, _: bool) -> SocketResult {
             Err(SocketError::NotASocket)
         }
-        fn set_broadcast(&self, _: Sock, _: bool) -> SocketResult {
-            Err(SocketError::NotASocket)
-        }
         fn send_to(&self, _: Sock, _: &[u8], _: SocketAddrV4) -> SocketResult<usize> {
             Err(SocketError::NotConnected)
         }
@@ -248,7 +245,6 @@ pub(crate) mod tests {
         fn adapters(&self, _: u32) -> Vec<Adapter> {
             Vec::new()
         }
-        fn sleep_ms(&self, _: u32) {}
         fn time_ms(&self) -> u32 {
             0
         }

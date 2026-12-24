@@ -386,7 +386,7 @@ pub(crate) fn entry_new_client(world_cell: &'static crate::sim_world::WorldCell)
 
 /// Creates a single player game's server and makes its session the current one.
 pub(crate) fn entry_new_server(world_cell: &'static crate::sim_world::WorldCell) {
-    session_objs::server_new(b"EEName", None, 0, 0, world_cell);
+    session_objs::server_new(None, 0, 0, world_cell);
 }
 
 /// Deletes the current network session (which stays current unless `detach` is true).
@@ -570,7 +570,7 @@ pub(crate) fn with_world_read_lock<R>(f: impl FnOnce() -> R) -> R {
 
 /// `gOrthographicView`.
 pub(crate) fn orthographic() -> bool {
-    global_objects::with_settings(|p| p.mB5D6)
+    global_objects::with_settings(|p| p.b5d6)
 }
 
 /// `unit->GetUnitID()` (0 for no unit).

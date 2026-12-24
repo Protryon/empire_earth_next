@@ -167,7 +167,7 @@ pub fn sm_list(
     })(sim_world)
 }
 
-/// `gWorld.mGameOptions`.
+/// `gWorld.game_options`.
 pub fn with_game_options<R>(
     f: impl FnOnce(&mut crate::app::game_options::EeAppOptionsFields) -> R,
     sim_world: &ee_sim::World,
@@ -1633,7 +1633,7 @@ pub fn players_digest(
 }
 
 /// The editor's load thread drained: every message posted to it so far handled, as
-/// EEDataPreLoading::WaitForMessageQueue (its 0x40a sets mMessageQueueDone); the digests that read what it loads
+/// EEDataPreLoading::WaitForMessageQueue (its 0x40a sets message_queue_done); the digests that read what it loads
 /// (epochs, tech trees, the load text) run after it, so they do not depend on its timing.
 pub fn sync_load_thread() {
     x::sync_load_thread();

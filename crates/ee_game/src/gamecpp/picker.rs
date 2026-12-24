@@ -81,7 +81,7 @@ pub fn reset(owner: &crate::sim_world::WorldCell) {
     k.models = Weak::new();
     k.viewport = owner.camera.frame.snapshot();
     k.orthographic = super::orthographic();
-    k.show_hidden = super::global_objects::with_settings(|p| p.mL5BC);
+    k.show_hidden = super::global_objects::with_settings(|p| p.l5bc);
 }
 
 /// EEUnitPicker::AddUnit: a unit at a transformation when there is room and it is big enough on screen (ee_gfx
@@ -198,7 +198,7 @@ impl PickHost for Walk {
                     complex: u.unit.mComplexUnit.is_some_and(|id| world.units().get(id).is_some()),
                     gaia: owner == gaia,
                     armed: owner == gaia
-                        && ee_sim::world::UnitView::from_world_handle(world, u.as_handle())
+                        && ee_sim::world::UnitView::from_world_handle(world, u.key())
                             .and_then(|view| view.stats())
                             .is_some_and(|stats| stats.upgrade().fields.mAttack > 0.0),
                     wall: class.mIsWall,
@@ -211,7 +211,7 @@ impl PickHost for Walk {
                 Some((
                     Candidate {
                         ally: super::map::player_is_ally(super::map::local(world), owner, world),
-                        id: world.units().id_of_handle(u.as_handle())?,
+                        id: world.units().id_of_handle(u.key())?,
                         land_building: ee_sim::units::cls_dispatch::is_land_building(class.mCategory),
                     },
                     EeGfxPickFindUnit { facts, tile_x: u.rts.mTileX },
@@ -272,7 +272,7 @@ impl PickHost for Walk {
             key,
             |w, u| {
                 let units = w.units();
-                let uid = units.id_of_handle(u.as_handle())?;
+                let uid = units.id_of_handle(u.key())?;
                 let oid = super::records::outer_part(units, uid);
                 let outer = units.get(oid).expect("live outer unit");
                 let class = &w.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
@@ -330,7 +330,7 @@ fn find_unit(
         orthographic: k.orthographic,
         show_hidden: k.show_hidden != 0,
         free_camera: owner.camera.free(),
-        window_width: super::global_objects::with_settings(|p| p.mGameWindowWidth),
+        window_width: super::global_objects::with_settings(|p| p.game_window_width),
     };
     let (mut host, entries) = k.walk(models.clone());
     pick_walk::find_unit(&mut host, &*models, entries, &view, point, prefer_resources != 0, sim_world)

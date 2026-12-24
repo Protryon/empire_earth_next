@@ -470,13 +470,7 @@ fn network_session() -> Arc<ee_net::net::protocol::Plugin> {
 
 /// Allocate the server before installing its network callbacks. `network`: how others join (None: a single player
 /// game, which opens no socket).
-pub fn server_new(
-    name: &[u8],
-    network: Option<NetworkGame>,
-    ct: u32,
-    pt: u32,
-    world_cell: &'static crate::sim_world::WorldCell,
-) {
+pub fn server_new(network: Option<NetworkGame>, ct: u32, pt: u32, world_cell: &'static crate::sim_world::WorldCell) {
     // an Internet game's relay, chosen at its launch (or the LAN's sockets back after one)
     let plugin = network_session();
     let comms = Arc::new(Comms::new(ct));
@@ -488,15 +482,14 @@ pub fn server_new(
     );
     let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_settings(|p| {
         (
-            p.mMaxPTsPerSecond as u32,
-            p.mMinPTsPerSecond as u32,
-            100.0f32 / p.mPTRateTuningThreshold as f32,
-            p.mMaxCTSendInterval as u32,
-            p.mCTSendIntervalStepUp as u32,
-            p.mCTSendIntervalStepDown as u32,
+            p.max_pts_per_second as u32,
+            p.min_pts_per_second as u32,
+            100.0f32 / p.pt_rate_tuning_threshold as f32,
+            p.max_ct_send_interval as u32,
+            p.ct_send_interval_step_up as u32,
+            p.ct_send_interval_step_down as u32,
         )
     });
-    let name_bytes = ee_base::ustring::until_nul(name);
     let server = ServerHandle::new_game(
         plugin,
         Box::new(GameServer(id, owner, closing(id))),
@@ -513,7 +506,6 @@ pub fn server_new(
         ct_down,
         ct as u32,
         pt as u32,
-        name_bytes,
         network,
     );
     let farms = FarmTransport::Server(server.downgrade());
@@ -906,7 +898,7 @@ impl ee_net::net::ffi_client::ClientServices<NetMessage> for GameClient {
     }
     /// the network adapter preference (gNetworkAdapter)
     fn connect_timeout(&self) -> u32 {
-        super::global_objects::with_settings(|p| p.mNetworkAdapter as u32)
+        super::global_objects::with_settings(|p| p.network_adapter as u32)
     }
     fn ignore_connection_timeout(&self) -> bool {
         with_client_tail(self.0, |t| t.mIgnoreConnectionTimeout)

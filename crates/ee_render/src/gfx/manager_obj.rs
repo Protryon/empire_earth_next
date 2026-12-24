@@ -503,7 +503,7 @@ impl EeGfxEffectManager {
             EffectUnit { token, handle: args.unit, id: None }.with_views(sim_world, |views| {
                 let world = views.world;
                 let from = views.source();
-                let to = UnitView::from_world_handle(world, UnitHandle::opt_u64(args.to_unit));
+                let to = UnitView::from_world_handle(world, args.to_unit);
                 let plan = effect_store::unit_plan(args.entry, kind, detail_ok, from.as_ref(), to.as_ref());
                 let geometry = if plan.create {
                     effect_ctor::geometry(world, args.entry, &g, from.as_ref(), to.as_ref())

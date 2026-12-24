@@ -71,7 +71,7 @@ fn scaffolding_model(class: UnitClassHandle, player: usize, sim_world: &ee_sim::
 
 /// `gMusicFollowsBattle` (a reference into the preferences).
 fn music_follows_battle() -> bool {
-    super::global_objects::with_settings(|p| p.mMusicEnabled)
+    super::global_objects::with_settings(|p| p.music_enabled)
 }
 
 /// `kUnitTypeRoboticFarm`, `kUnitTypeSpaceTurret`, `kUnitTypeOrbitalSpaceStation` (static_asserted by the C++).
@@ -330,8 +330,8 @@ pub fn frame_clocks_and_camera(
         frame.grid_phase = clocks.grid_phase;
         scene::step(fade, elapsed, frame.letterbox_zoom)
     };
-    let height = (super::records::with_settings(|s| s.mGameWindowHeight) as i64) as i32 as f32;
-    let width = (super::records::with_settings(|s| s.mGameWindowWidth) as i64) as i32 as f32;
+    let height = (super::records::with_settings(|s| s.game_window_height) as i64) as i32 as f32;
+    let width = (super::records::with_settings(|s| s.game_window_width) as i64) as i32 as f32;
     let bars = scene::letterbox(step.zoom, height);
     let mut clear = |top: f32, bottom: f32| {
         let r = GeRectangle { bottom, left: 0.0, right: width, top };
@@ -406,7 +406,7 @@ pub fn frame_clocks_and_camera(
         };
         super::ro_views::te_terrain_lights(g, lights);
     }
-    let hidden = super::global_objects::with_settings(|p| p.mL5BC);
+    let hidden = super::global_objects::with_settings(|p| p.l5bc);
     g.renderer().game_scene_mut().environment.env.show_hidden_units = hidden;
     camera.set_scene_current(true);
 }
@@ -523,10 +523,10 @@ pub(super) fn lighting_inputs(renderer: &Renderer) -> EeGfxLightingInputs {
         light_fade: e.fade.light_fade,
         fog_color: color(e.fog),
         orthographic: super::orthographic(),
-        unit_lighting: super::global_objects::with_settings(|p| p.mUnitLighting),
+        unit_lighting: super::global_objects::with_settings(|p| p.unit_lighting),
         rear_clipping: game_viewport().rear_clipping_distance,
         fog_start: crate::mods::active().camera.fog_start,
-        zoom_lock: super::global_objects::with_settings(|p| p.mZoomLock),
+        zoom_lock: super::global_objects::with_settings(|p| p.zoom_lock),
         prelit: color(e.env.prelit_color),
         dim_prelit: color(e.env.dim_prelit_color),
         cloud: color(e.env.color54),
@@ -613,10 +613,10 @@ impl<'a> GameFill<'a> {
         u.unit.mComplexUnit.and_then(|id| self.world.units().get(id)).unwrap_or(u)
     }
     /// The complex unit's handle, as the selected groups hold it.
-    fn complex_handle(&self, unit: UnitId) -> u64 {
+    fn complex_handle(&self, unit: UnitId) -> UnitHandle {
         let units = self.world.units();
         let complex = self.unit_rec(unit).unit.mComplexUnit.and_then(|id| units.key_of(id));
-        complex.or_else(|| units.key_of(unit)).expect("live unit").raw_u64()
+        complex.or_else(|| units.key_of(unit)).expect("live unit")
     }
     fn player_rec(&self, player: PlayerHandle) -> Option<&'a ee_sim::world::player::Player> {
         self.world.player_by_handle(player)
@@ -678,10 +678,7 @@ impl FillHost for GameFill<'_> {
         let complex = self.complex_handle(unit);
         let Some(p) = self.player_rec(player) else { return false };
         let g = p.objects.mSelectedGroup;
-        self.world
-            .groups()
-            .get(g)
-            .is_some_and(|gr| ee_sim::ids::UnitHandle::from_u64(complex).is_some_and(|unit| gr.units.contains(&unit)))
+        self.world.groups().get(g).is_some_and(|gr| gr.units.contains(&complex))
     }
     fn parts(&mut self, ru: &mut ListUnit, unit: UnitId) {
         let cx = &self.complex_rec(unit).complex;
@@ -705,7 +702,7 @@ impl FillHost for GameFill<'_> {
             ru.turret_models.resize(parts.turrets.len(), None);
             for (i, part) in parts.turrets.iter().enumerate() {
                 ru.turret_angles[i] = cx.mTurretAngles[i];
-                ru.turret_models[i] = part.mModel;
+                ru.turret_models[i] = part.model;
             }
         });
     }
@@ -1251,7 +1248,7 @@ impl Part {
         let id = match self {
             Self::Outer(_) => match cx {
                 Some(complex) => super::records::outer_carrier(units, complex),
-                None => units.id_of_handle(anchor.as_handle())?,
+                None => units.id_of_handle(anchor.key())?,
             },
             Self::After(_) => units.get(cx?)?.complex.mNextPart?,
         };
@@ -1363,7 +1360,7 @@ pub(crate) fn fill_render_lists(
     let direction = camera_direction(sim_world);
     info.yaw = um::um_arctan2(-direction.x, direction.y) - RO_YAW_OFFSET;
     {
-        let ticks = if camera.counts_own_frames() { None } else { Some(owner.physics().worker().rts.mTicksRun.get()) };
+        let ticks = if camera.counts_own_frames() { None } else { Some(owner.physics().worker().rts.ticks_run.get()) };
         let clocks = &mut g.renderer().game_scene_mut().clocks;
         clocks.frame = ticks.unwrap_or(clocks.frame).wrapping_add(1);
     }

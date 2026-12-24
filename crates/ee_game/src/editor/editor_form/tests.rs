@@ -254,7 +254,7 @@ impl EditorFormHost for Rec {
     }
 
     fn edge_scroll(&mut self, scroll: &mut GameAction, _: &mut ee_sim::World) {
-        self.number(842, scroll.mX as usize, 0);
+        self.number(842, scroll.x as usize, 0);
     }
     fn key(&mut self, key: EditorKey) -> KeyState {
         self.keys.iter().find(|k| k.0 == key).map_or(KeyState::default(), |k| k.1)
@@ -354,7 +354,7 @@ fn build_makes_the_controls_in_order() {
     assert!(!rows[14].visible(&form.snapshot()));
     assert_eq!(ToolbarRow::at(start, start + TOOLBAR_ROWS), None);
     assert_eq!((form.snapshot().entity_group, form.snapshot().current_tab), (1, EditorPage::Map));
-    assert!(form.with_edge_scroll(|scroll| scroll.is_some_and(|scroll| scroll.mAccelerate)));
+    assert!(form.with_edge_scroll(|scroll| scroll.is_some_and(|scroll| scroll.accelerate)));
     assert!(form.snapshot().entity_group_enabled);
     assert!(h.log.last().unwrap().contains("[4, 0, 0, 0]"), "Map tab loaded");
     // Nine shortcuts, including Ctrl+S on release and the three-phase rotate gesture.
@@ -383,7 +383,7 @@ fn copying_editor_data_updates_the_page_before_scrolling_outside_full_view() {
     let form = EditorForm::alone();
     let mut host = Rec::default();
     form.model().ui_hidden = true;
-    form.edge_scroll.replace(Some(GameAction::new_with(ActionKind::Scroll, |scroll| scroll.mX = 0x44)));
+    form.edge_scroll.replace(Some(GameAction::new_with(ActionKind::Scroll, |scroll| scroll.x = 0x44)));
     form.copy_data(&mut host, sim_world);
     assert!(form.snapshot().was_ui_hidden);
     assert_eq!(host.log.len(), 3);

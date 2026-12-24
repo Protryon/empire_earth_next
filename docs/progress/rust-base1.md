@@ -87,6 +87,11 @@ the loader; "device thread" is the audio callback's.
 | `Segment.messages` | a score's events; the first play fills in some times | the conductor's callers and the device thread, both under `Performance` | gone: the times are filled in when the file is read, so the device thread writes nothing |
 | the loader's `resolvers`, `styles`, `collections` (3) | its caches | only under `playback` | gone: `&mut self` |
 
+The device callback is not held up by the game's locks. In a four minute game (periods of 10 ms, a machine with 12
+processors and a load of about 17), 4 of some 25,000 callbacks took longer than half a period. The longest took 17.6 ms, of
+which it ran 0.1 ms and waited 17.4 ms for a processor; no callback ran for more than 0.4 ms. Nothing in the program to
+change.
+
 ## ee_net and ee_net_tcp
 
 14 mutable statics before (outside tests), 1 after. `ee_net_tcp` has none.
@@ -166,8 +171,93 @@ Read from the code, outside tests. Nothing was changed; "later" names what is wo
 | `Protocol.session`, static `PROTOCOL` | the plug-in; the engine | start, the lobby's launch, LLM calls | belongs; `PROTOCOL` stays the one global |
 | Relay `Shared`, `TokioHost.sockets`, `Watcher.socket` | sockets and their queues | tokio tasks, the client's and server's threads | belongs |
 | Discovery `list`, ping `entries` | the LAN's games and pings | tokio tasks, UI | belongs |
-| TCP `clients`, `detected`, `cipher`, `random` (4) | addresses, found games, keys | the server's threads, the search thread, UI | belongs |
-| TCP `search_lock`, `searcher` (2) | one search at a time | the search thread, whoever starts or stops it | belongs |
+| TCP `clients`, `cipher`, `random` (3) | addresses, keys | the server's threads, UI | belongs |
+
+### What is left in ee_net and ee_net_tcp
+
+Counted outside the tests, 2026-12-24 (two files' test modules are in the first two rows):
+
+| | Count | Where most of them are |
+|---|---|---|
+| `unwrap`, `expect` | 40 | tests; outside them 9 (below) |
+| `panic!`, `assert!`, `unreachable!` | 54 | tests; outside them 1 |
+| Indexing | 103 | `plugin.rs` 30, `msgmgr.rs` 17, `server.rs` 16 |
+| Process globals | 4 | `PROTOCOL`, and three `OnceLock`s |
+| Locks | 30 | the table above |
+| Atomics | 82 | `server.rs` 36, `client.rs` 13, `tune.rs` 13, `lagloss.rs` 10 |
+| `as` between integers | 134 | `server.rs` 51, `tune.rs` 19, `client.rs` 15 |
+| Numbered constants | 154 | `server.rs` 55, `client.rs` 48 |
+| 0, -1 or 0xff for "none" | `Msg` 0, `SLOT_NONE` in 28 places, `NONE32`, the last tick's -1 and -2, `WAIT_INFINITE` in 27 | `server.rs`, `client.rs`, `msgmgr.rs`, `tune.rs` |
+| `unsafe` | 0 | |
+
+**Can a broken packet end the game?** Read for it, from the socket to the message: the cipher and the plug-in, both hosts
+of sockets, the message manager, the server, the client, the message codec, the discovery's datagrams, the lobby's
+events, files and seats, the room rules of a LAN host's own lobby, and the LLM's answers. No index, slice, division or
+`unwrap` was found that a packet can reach with a bad value. The `unwrap`s left are on what the object itself made (its
+events, its message manager), on starting a thread or a runtime, and in the cipher on a slice whose length is constant.
+The fuzz targets `netmsg`, `packet_factory`, `commands`, the plug-in's datagrams and the discovery ([fuzzing.md](fuzzing.md))
+try the same with broken bytes. Neither covers what an order that reads well but names wild values does when the
+simulation carries it out: only the message bodies themselves were read for that, not the functions they call.
+
+The LAN host's lobby (`ee_lobby_pocket`, `ee_lobby_rooms`) takes its locks with `expect("... poisoned")`. That stays: a
+release build ends at any panic, so a poisoned lock is only ever seen by a test.
+
+Found on the way: an order too large for a tick stopped every order after it, and a click on a unit card with more than
+about 130 units selected, or a long text pasted into the chat, made one. All three are fixed.
+
+Seen in two games (Linux, 24 December, the build of dc642496b3): 140 citizens and 10 clubmen, a box over all, the
+citizens by Ctrl+click on an icon, control group 1, a right click with all 140, an order to six others, a right click with
+all 140 again. In the first game none of the 140 was left in the old view after the first order. In the second, with a
+nearer target, the old block was gone and they stood in the long rows of a formation, after both orders. No order was
+refused. (No single view holds the formation, so nobody counted 140 at the target.)
+
+Open, found while the large selections were fixed:
+
+- **A part of a selection can go missing on a joining player's machine.** A selection of more than 63 units in a box, or
+  more than 120 on the unit cards, goes out in several messages. A client sends about ten orders a second and sends a lost
+  packet of orders only once. If a part is lost, the others make a smaller selection than the player sees; if it is the
+  last one, the orders after it are not carried out, since they name a selection that never came. A box always had this
+  gap. From reading, not seen in a game.
+- **The selection sound can play once for each part.** It is queued for each message that adds units. Later, if easy.
+- **The client's queue of guaranteed messages stops at one that does not fit into its answer to a tick**, as the server's
+  queue did. Only lobby settings, player names and the start of loading go that way, and none was seen to be that long.
+  To be fixed as the server's was, once the messages are values.
+- **A joining client repeats its request late.** It asks again only after ten seconds in which no packet came, then every
+  five (`Client::main_thread`). A request lost on the LAN's datagrams costs a player those ten seconds; over the lobby's
+  relay, which loses nothing, it does not matter.
+
+Proposed order:
+
+1. Done: the engine's own search for games on the LAN (below).
+2. Done: in `ee_net_tcp` a datagram's key byte, kind and requests to join have names. No lock is held while a name is
+   resolved (the search held one).
+3. Once the messages are values (`rust-game1-gfxqueue`), in the server and the client: `Option<Slot>`, `Option` for a
+   message's number and the last tick, `Option<Duration>` for a wait, the events as fields in place of numbers.
+4. `pause_lock` and `Tune.slots`; the step that only checks a thread's name.
+5. The atomics that only one thread writes and reads: plain fields of what that thread owns.
+
+### The engine's search for games on the LAN is gone
+
+The lobby's discovery replaced it. The original's search was only ever stopped, at each connect and at the end of each
+client; nothing started it. Gone with it: the thread, three locks (`detected`, `search_lock`, `searcher`), the join of a
+game that the search had found (join mode 1), the socket layer's broadcast and its receive over a stretch of time.
+
+What a player can notice:
+
+- **`hostgame` no longer refuses a name that another uses.** Every hosted game asked the LAN for games of its name before
+  it opened, and only a game started with the command line's `hostgame` answered. Two such games may now have one name;
+  players join by address. No screen shows this: such a game is not in the LAN list, whose rooms come from the lobby
+  protocol, show their address and could always share a name. The message "game name already exists on subnet" still
+  comes when the game's port is taken.
+- A hosted game opens a second sooner, which is how long that question waited.
+
+A search from an older version of the game gets no answer now. (The kinds 0x15 and 0x16 name no message of the engine, so
+those datagrams are dropped like any other stranger's.)
+
+The recorded sessions lost the calls that are gone: in `golden_client.txt` 82 calls (58 `detected`, 24 `search`) and the
+40 stops within other calls, in `golden_server.txt` 31 calls, in `golden_game_actions.txt` the eight joins of mode 1 and
+the flag "announce" of two server starts. Tests: `ee_net_tcp` 44 to 36 (eight of the search; the one of an unanswered query stays, for older
+versions), `ee_net` 112 to 111 (the socket layer's timed receive).
 
 ## ee_data
 
@@ -343,3 +433,16 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
 - Native faults (a bad access, a stack overflow, an illegal instruction, an abort) are left out by the owner's decision,
   2026-12-23: catching them takes new unsafe code, and the count must not rise. The version that caught them on Linux
   stays unmerged on the branch `rust-base1-crash`.
+
+## Orders with a place outside the map
+
+- The map is a diamond in a square grid. `kMessageHackANewUnit` (0x6b, the cheat window's unit) with a place off the
+  diamond ended the process for submarines and sea animals, which are put at the water's height there. It is refused
+  where the messages are read (`netmsg::named::claim`), with the one line that a refused order has in the game log.
+- The host takes this message from its own machine alone (`netmsg::session::players_send`), and the cheat window tests the
+  tile before it sends. So no game was seen to get there.
+- The other orders with a place take one outside without harm. They look for the tile themselves, and a move ends at the
+  edge of the map. `crates/ee_sim/tests/standalone_places.rs` plays all of them, for each kind of unit, on a map of the
+  game's shape.
+- The scripted editor's `place` puts a unit only where the map has a tile, and otherwise says so
+  (`refused: the map has no tile at ...`).

@@ -25,7 +25,7 @@ pub struct Particle {
     pub yaw: f32,
     pub pitch: f32,
     pub roll: f32,
-    /// `mBrightness` (saved)
+    /// `brightness` (saved)
     pub brightness: f32,
     /// `mLastTime`: the game clock at the last move (saved)
     pub last_time: f32,

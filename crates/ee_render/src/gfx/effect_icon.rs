@@ -42,7 +42,7 @@ pub struct EeGfxEffectIcon {
     pub age: f32,
     /// `mFraction`: the draw's fractional frame position (Queue)
     pub fraction: f32,
-    /// `mFrame`, `mFrameCount`, `mFrameTime`: animation 13 of the graphic
+    /// `mFrame`, `frame_count`, `mFrameTime`: animation 13 of the graphic
     pub frame: u32,
     pub frame_count: u32,
     pub frame_time: u32,
@@ -232,7 +232,7 @@ fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &
     h.move_to_transformation(r);
 }
 
-/// Animation 13 of the kept graphic object restarted (`mFrame`, `mFrameCount`, `mFrameTime`, `mTime`).
+/// Animation 13 of the kept graphic object restarted (`mFrame`, `frame_count`, `mFrameTime`, `mTime`).
 ///
 /// # Safety
 /// As `place`.

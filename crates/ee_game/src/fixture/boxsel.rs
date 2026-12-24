@@ -25,6 +25,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
+use ee_sim::ids::UnitHandle;
 use ee_sim::world::UnitView;
 
 use super::host::{self, Call, EeFixtureOp as Op};
@@ -103,14 +104,17 @@ fn with_own_complex<R>(
     sim_world: &mut ee_sim::World,
 ) -> Option<R> {
     let handle = Call::new(Op::PlayerUnit).h(player).i(&[id]).go(fixture_owner, sim_world) as u64;
-    let u = UnitView::from_world_handle(sim_world, handle)?;
+    let u = UnitView::from_world_handle(sim_world, UnitHandle::from_u64(handle))?;
     (u.complex_key() == Some(u.key())).then(|| f(&u))
 }
 
 /// The handles of the local player's active group (None: no player or group).
-pub fn active_group(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> Option<Vec<u64>> {
+pub fn active_group(
+    fixture_owner: &crate::sim_world::WorldCell,
+    sim_world: &mut ee_sim::World,
+) -> Option<Vec<UnitHandle>> {
     let a = Call::new(Op::ActiveGroup).run(fixture_owner, sim_world);
-    (a.result != 0).then(|| a.sink.ids.iter().map(|&h| h as u64).collect())
+    (a.result != 0).then(|| a.sink.ids.iter().filter_map(|&h| UnitHandle::from_u64(h as u64)).collect())
 }
 
 /// The view's rectangle (left, top, right, bottom).
@@ -142,7 +146,7 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
             kinds.push_str(&format!("selinfo {id} type {unit_type} building {} queue {queue}\n", i32::from(building)));
             let living = u.valid() && u.hit_points() > 0;
             group.push(id);
-            if candidate < 0 && living && Call::new(Op::CanDelete).h(h).go(fixture_owner, sim_world) != 0 {
+            if candidate < 0 && living && Call::new(Op::CanDelete).h(h.raw_u64()).go(fixture_owner, sim_world) != 0 {
                 candidate = id;
             }
             if fallback < 0 && living {
@@ -196,7 +200,7 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
             let mut dead_state = "none";
             if boxed.dead >= 0 {
                 let h = Call::new(Op::PlayerUnit).h(player).i(&[boxed.dead]).go(fixture_owner, sim_world) as u64;
-                dead_state = UnitView::from_world_handle(sim_world, h)
+                dead_state = UnitView::from_world_handle(sim_world, UnitHandle::from_u64(h))
                     .map(|u| {
                         if !u.valid() {
                             "invalid"

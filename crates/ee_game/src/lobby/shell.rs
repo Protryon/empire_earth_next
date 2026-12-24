@@ -495,7 +495,7 @@ mod game {
     }
 
     fn menu_volume() -> f32 {
-        crate::gamecpp::global_objects::with_settings(|settings| settings.mMusicVolume)
+        crate::gamecpp::global_objects::with_settings(|settings| settings.music_volume)
     }
 
     /// The lobby's music: the menu music at the player's volume, or silent.
