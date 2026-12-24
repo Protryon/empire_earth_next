@@ -132,7 +132,6 @@ pub(super) fn message(id: EEMessageID, mode: Execution, values: &[Value]) -> Mes
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::TechnologyId;
 
     fn start(slot: CommandSlot, world: &mut crate::World, order: &Message) -> CommandStep {
         let mut bytes = order.fields();
