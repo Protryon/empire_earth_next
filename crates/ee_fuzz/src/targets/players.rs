@@ -105,6 +105,8 @@ pub fn saved_calamities() -> Vec<u8> {
     file.write_i32(1).expect("written");
     let mut world = World::new();
     let mut plague = add_plague(&mut world);
+    // the number of its contagion
+    plague.fields.int_place_holder1 = 1;
     let status = load_or_save_calamity(&mut plague, file, false, &world);
     assert_eq!(status, 0, "the calamity is saved");
     // the contagions: how many; the calamity, how many units, their ids, its own id, two timers; the last id
