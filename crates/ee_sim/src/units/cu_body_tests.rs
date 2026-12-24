@@ -566,7 +566,7 @@ fn completion_restores_sight_then_notifies_and_replants_each_live_granary_before
         let class_id = crate::ids::ClassId::new(kind as u16);
         let mut class = crate::world::UnitClass::new();
         class.fields.mUnitType = kind as u32;
-        class.fields.mCategory = 0x13;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding19;
         world.unit_classes_mut().insert(class_id, class);
         let mut record = Box::new(crate::world::Unit::new(true));
         record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

@@ -6,6 +6,7 @@ use ee_render::gfx::effect_common::EeGfxStormHost;
 use ee_render::gfx::effect_obj::{EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EffectVisibility};
 use ee_render::gfx::effect_reads::EffectScope;
 use ee_sim::ids::{GraphicObjectHandle, UnitHandle};
+use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::game_hooks::GameWorld;
 
 use ee_audio::sound::managerobj::Node;
@@ -75,8 +76,6 @@ pub(super) fn storms() -> EeGfxStormHost {
 /// `kTerrainDeepWater`, `kTerrainShallowWater`.
 const FX_TERRAIN_DEEP_WATER: i64 = 1;
 const FX_TERRAIN_SHALLOW_WATER: i64 = 10;
-/// `kUnitCategoryGate`.
-const FX_CATEGORY_GATE: u32 = 0x19;
 /// `kUnitTypeWallSpace`, `kUnitTypeGateSpace`.
 const FX_TYPE_WALL_SPACE: u32 = ee_data::known::unit::B_WALL_SPACE as u32;
 const FX_TYPE_GATE_SPACE: u32 = ee_data::known::unit::B_GATE_SPACE as u32;
@@ -214,7 +213,7 @@ fn gate_posts(source: Option<UnitHandle>, sim_world: &ee_sim::World) -> Option<(
         |world, unit| {
             let gate = world.units().get(unit.unit.mComplexUnit?)?;
             let class = world.class(gate.unit.mUnitClass?)?;
-            if class.fields.mCategory != FX_CATEGORY_GATE {
+            if class.fields.mCategory != EEUnitCategory::kUnitCategoryGate {
                 return None;
             }
             // Record both gate-part queries in the original order before reading
@@ -585,7 +584,7 @@ impl ee_render::gfx::goal_markers::GoalQueries for Markers {
         let class = &world.class(unit.unit.mUnitClass.expect("marker class id")).expect("live marker class").fields;
         let on_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
         EeGfxGoalUnit {
-            category: class.mCategory as u32,
+            category: class.mCategory,
             unit_type: class.mUnitType as u32,
             air_traffic_type: class.mAirTrafficType as i32,
             on_tile,
@@ -680,7 +679,7 @@ fn goal_target(world: &ee_sim::World, target: ee_sim::ids::UnitId, to: &mut Ge3D
         .unit
         .mUnitClass
         .and_then(|id| world.class(id))
-        .filter(|class| ee_sim::units::cls_dispatch::is_land_building(class.fields.mCategory as usize))
+        .filter(|class| ee_sim::units::cls_dispatch::is_land_building(class.fields.mCategory))
     {
         if part.rts.mTileNode.is_some() {
             let at = &units.get(part.unit.mComplexUnit?)?.physical_model.location;
@@ -751,7 +750,7 @@ mod tests {
         let mut world = ee_sim::World::new();
         let class_id = ee_sim::ids::ClassId::new(1);
         let mut class = ee_sim::world::UnitClass::new();
-        class.fields.mCategory = 2;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
         class.fields.mTileSize = 2;
         world.unit_classes_mut().insert(class_id, class);
         let [first, dead, last] = [6., 8., 10.].map(|x| {
@@ -840,7 +839,7 @@ mod tests {
         let source = owner.update(|world| {
             let id = ee_sim::ids::ClassId::new(1);
             let mut class = ee_sim::world::UnitClass::new();
-            class.fields.mCategory = FX_CATEGORY_GATE;
+            class.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
             world.unit_classes_mut().insert(id, class);
             let links = [1, 2, 3, 4, 5].map(|x| {
                 let mut unit = Box::new(ee_sim::world::Unit::new(true));

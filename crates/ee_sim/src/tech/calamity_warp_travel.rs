@@ -219,7 +219,7 @@ mod tests {
     fn return_applies_aircraft_clearance_before_sea_rules_and_skips_off_mesh_ship_projection() {
         let world = terrain();
         let mut class = UnitClass::new();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval;
         let mut at = placement(-1.);
         class.fields.mDomains = Domains::AIR | Domains::SEA;
         adjust_height(&world, &class, &mut at, 6.);

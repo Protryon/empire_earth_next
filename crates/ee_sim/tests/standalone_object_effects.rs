@@ -589,7 +589,7 @@ fn install_path_point(world: &mut World, slot: PlayerId) {
     let id = ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16);
     let mut point = UnitClass::new();
     point.fields.mUnitType = id.index() as u32;
-    point.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
+    point.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient;
     point.fields.mTileSize = 1;
     point.fields.mHitPoints = 1;
     point.fields.mTerrainTypes[0] = true;
@@ -786,7 +786,7 @@ fn load_object_validates_carrier_before_issuing_both_goals() {
         let id = ClassId::new(4);
         let mut transport = UnitClass::new();
         transport.fields.mUnitType = 4;
-        transport.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
+        transport.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport;
         transport.fields.mMaxVelocity = 1.;
         transport.fields.mTransportCapacity = 8;
         transport.fields.mDomains = Domains::LAND;
@@ -844,7 +844,7 @@ fn unload_orders_distinguish_connected_land_from_forced_movement() {
             mover.complex.mCargo.push(Some(cargo));
             let class = mover.unit.mUnitClass.unwrap();
             world.unit_classes_mut().get_mut(class).unwrap().fields.mCategory =
-                EEUnitCategory::kUnitCategoryLandTransport as u32;
+                EEUnitCategory::kUnitCategoryLandTransport;
         });
         assert_eq!(
             s.owner.update(|sim_world| apply_offline(
@@ -952,7 +952,7 @@ fn instant_facing_uses_the_installed_mesh_without_allocating_a_goal() {
         world.set_standalone_rate(2, 1.);
         world.upgrade_mut(stats).unwrap().fields.mMaxAngularVelocity = 1.;
         let class = world.class_mut(ClassId::new(3)).unwrap();
-        class.fields.mCategory = kUnitCategorySubmergedNaval as u32;
+        class.fields.mCategory = kUnitCategorySubmergedNaval;
         class.fields.mPitchesWithTerrain = true;
         let root = world.units_mut().get_mut(s.key).unwrap();
         root.rts.mTileX = 3;
@@ -1196,7 +1196,7 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             let mut class = UnitClass::new();
             let c = &mut class.fields;
             c.mUnitType = u32::from(id);
-            c.mCategory = kUnitCategoryResource as u32;
+            c.mCategory = kUnitCategoryResource;
             c.mFamily = 1;
             c.mBlocksTile = true;
             c.mIsDeletable = true;
@@ -1642,7 +1642,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         let mut class = UnitClass::new();
         let c = &mut class.fields;
         c.mUnitType = u32::from(id);
-        c.mCategory = category as u32;
+        c.mCategory = category;
         c.mTileSize = span;
         c.mIsComplex = 1;
         c.mIsDeletable = true;

@@ -51,9 +51,10 @@ pub enum EEUnitAIKind {
 
 with_from_id! {
 /// Unit class categories (dbobjects record +0x120, EEUnitClass::mCategory): EEUnitClass::CreateUnitClasses 0x6358b1 builds one EEUC* subclass per category.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EEUnitCategory {
     /// CreateUnitClasses 0x6358b1: category 0 -> new EEUCAmbient (RTTI); setrilo UnitClassCode
+    #[default]
     kUnitCategoryAmbient = 0,
     /// CreateUnitClasses 0x6358b1: category 1 -> new EEUCResource (RTTI); setrilo UnitClassCode
     kUnitCategoryResource = 1,

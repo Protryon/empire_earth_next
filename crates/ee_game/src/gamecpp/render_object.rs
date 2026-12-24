@@ -1046,7 +1046,7 @@ fn fill_doppelganger_unit(
     let ff4 = class.ff4;
     let u = &mut lists.units[lists.unit_count as usize];
     u.head.info = Some(class.handle);
-    u.head.category = class.category as i32;
+    u.head.category = class.category;
     u.head.unit_class_index = class.kind;
     u.head.l118 = class.family as i32;
     u.head.shadow_scale = shadow_scale;
@@ -1150,7 +1150,7 @@ fn fill_ghost_records(
         record.unit.head.grid_size = (uc.mTileSize as i64) as i32;
         record.unit.head.player_color = player_color;
         record.unit.head.info = class;
-        record.unit.head.category = (uc.mCategory as i64) as i32;
+        record.unit.head.category = uc.mCategory;
         record.unit.head.is_tinted = false;
         record.unit.head.has_sub_model_offset = false;
         record.unit.head.transformation = t;

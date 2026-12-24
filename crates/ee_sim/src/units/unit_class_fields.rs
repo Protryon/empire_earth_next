@@ -13,7 +13,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use ee_data::generated::specs_gen::records::EEUnitClassRecord;
 
 pub use crate::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -34,42 +34,6 @@ pub struct EeUnitsUnitClassFillIn {
     /// Whether the AI script provides GetNextPatrolPoint.
     pub has_patrol_action: bool,
 }
-
-const CATEGORY_AMBIENT: u32 = 0;
-const CATEGORY_RESOURCE: u32 = 1;
-const CATEGORY_BUILDING: u32 = 2;
-const CATEGORY_AIRPLANE: u32 = 3;
-const CATEGORY_NAVAL: u32 = 4;
-const CATEGORY_LAND: u32 = 5;
-const CATEGORY_LAND_CITIZEN: u32 = 6;
-const CATEGORY_HELICOPTER: u32 = 7;
-const CATEGORY_LAND8: u32 = 8;
-const CATEGORY_PROJECTILE: u32 = 9;
-const CATEGORY_SUBMERGED_NAVAL: u32 = 0xa;
-const CATEGORY_BOMB: u32 = 0xb;
-const CATEGORY_MISSILE: u32 = 0xc;
-const CATEGORY_LAND_PRIEST: u32 = 0xd;
-const CATEGORY_NAVAL_PRIEST: u32 = 0xe;
-const CATEGORY_LAND15: u32 = 0xf;
-const CATEGORY_LAND_TRANSPORT: u32 = 0x10;
-const CATEGORY_HELICOPTER_TRANSPORT: u32 = 0x11;
-const CATEGORY_NAVAL_TRANSPORT: u32 = 0x12;
-const CATEGORY_BUILDING19: u32 = 0x13;
-const CATEGORY_TORPEDO: u32 = 0x14;
-const CATEGORY_NAVAL_BUILDING: u32 = 0x15;
-const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
-const CATEGORY_LAND_MILITARY_HERO: u32 = 0x17;
-const CATEGORY_MINING_BUILDING: u32 = 0x18;
-const CATEGORY_GATE: u32 = 0x19;
-const CATEGORY_HELICOPTER_PRIEST: u32 = 0x1a;
-const CATEGORY_SEA_ANIMAL: u32 = 0x1b;
-const CATEGORY_AIR_ANIMAL: u32 = 0x1c;
-const CATEGORY_FORTRESS: u32 = 0x1d;
-const CATEGORY_BUILDING_PRIEST: u32 = 0x1e;
-const CATEGORY_SPACESHIP: u32 = 0x1f;
-const CATEGORY_SPACE_BUILDING: u32 = 0x20;
-const CATEGORY_SPACE_TRANSPORT: u32 = 0x21;
-const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
 
 const UNIT_TYPE_GUARD_TOWER_PALEO: u32 = ee_data::known::unit::B_GUARD_TOWER_PALEO as u32;
 const UNIT_TYPE_AMB_STARFISH3: u32 = ee_data::known::unit::AMB_STARFISH3 as u32;
@@ -174,7 +138,8 @@ macro_rules! fill_fields_body {
     ($i32:ident, $f32:ident, $u8:ident, $b4:ident, $input:ident) => {{
         let mut f = EeUnitsUnitClassFields {
             mIsComplex: $input.is_complex,
-            mCategory: $i32!(category) as u32,
+            mCategory: EEUnitCategory::from_id($i32!(category) as u32)
+                .expect("only a row of a category becomes a class"),
             mUnitType: $i32!(unit_type) as u32,
             mResourceType: $i32!(resource_type),
             mFamily: $i32!(family) as u32,
@@ -376,8 +341,10 @@ macro_rules! fill_fields_body {
         f.mEpoch = if $input.has_tech_node { $input.tech_epoch } else { $i32!(epoch) };
         f.mHasCalamityPowers = $input.has_calamity_powers;
         let cat = f.mCategory;
-        f.mIsProjectile =
-            cat == CATEGORY_PROJECTILE || cat == CATEGORY_BOMB || cat == CATEGORY_MISSILE || cat == CATEGORY_TORPEDO;
+        f.mIsProjectile = cat == EEUnitCategory::kUnitCategoryProjectile
+            || cat == EEUnitCategory::kUnitCategoryBomb
+            || cat == EEUnitCategory::kUnitCategoryMissile
+            || cat == EEUnitCategory::kUnitCategoryTorpedo;
         f.mAreaEffectTemplates = [
             $i32!(area_effect_template_0),
             $i32!(area_effect_template_1),
@@ -474,45 +441,49 @@ pub fn fill_from_bytes(
 }
 
 /// The movement domains by category (towers and the missile bases are land buildings).
-fn domains(cat: u32, ty: u32, is_tower: bool) -> Domains {
+fn domains(cat: EEUnitCategory, ty: u32, is_tower: bool) -> Domains {
     let mut d = Domains::NONE;
     if matches!(
         cat,
-        CATEGORY_LAND
-            | CATEGORY_LAND_CITIZEN
-            | CATEGORY_LAND_PRIEST
-            | CATEGORY_LAND_TRANSPORT
-            | CATEGORY_LAND_MILITARY_HERO
-    ) || (cat == CATEGORY_BUILDING && (is_tower || ty == UNIT_TYPE_MISSILE_BASE || ty == UNIT_TYPE_CP_MISSILE_BASE))
+        EEUnitCategory::kUnitCategoryLand
+            | EEUnitCategory::kUnitCategoryLandCitizen
+            | EEUnitCategory::kUnitCategoryLandPriest
+            | EEUnitCategory::kUnitCategoryLandTransport
+            | EEUnitCategory::kUnitCategoryLandMilitaryHero
+    ) || (cat == EEUnitCategory::kUnitCategoryBuilding
+        && (is_tower || ty == UNIT_TYPE_MISSILE_BASE || ty == UNIT_TYPE_CP_MISSILE_BASE))
     {
         d = Domains::LAND;
     }
     if matches!(
         cat,
-        CATEGORY_AIRPLANE
-            | CATEGORY_HELICOPTER
-            | CATEGORY_HELICOPTER_TRANSPORT
-            | CATEGORY_HELICOPTER_PRIEST
-            | CATEGORY_AIR_ANIMAL
+        EEUnitCategory::kUnitCategoryAirplane
+            | EEUnitCategory::kUnitCategoryHelicopter
+            | EEUnitCategory::kUnitCategoryHelicopterTransport
+            | EEUnitCategory::kUnitCategoryHelicopterPriest
+            | EEUnitCategory::kUnitCategoryAirAnimal
     ) {
         d |= Domains::AIR;
     }
     if matches!(
         cat,
-        CATEGORY_NAVAL
-            | CATEGORY_NAVAL_CITIZEN
-            | CATEGORY_LAND8
-            | CATEGORY_SUBMERGED_NAVAL
-            | CATEGORY_NAVAL_PRIEST
-            | CATEGORY_NAVAL_TRANSPORT
-            | CATEGORY_NAVAL_BUILDING
-            | CATEGORY_SEA_ANIMAL
+        EEUnitCategory::kUnitCategoryNaval
+            | EEUnitCategory::kUnitCategoryNavalCitizen
+            | EEUnitCategory::kUnitCategoryLand8
+            | EEUnitCategory::kUnitCategorySubmergedNaval
+            | EEUnitCategory::kUnitCategoryNavalPriest
+            | EEUnitCategory::kUnitCategoryNavalTransport
+            | EEUnitCategory::kUnitCategoryNavalBuilding
+            | EEUnitCategory::kUnitCategorySeaAnimal
     ) {
         d |= Domains::SEA;
     }
     if matches!(
         cat,
-        CATEGORY_SPACESHIP | CATEGORY_SPACE_TRANSPORT | CATEGORY_SPACE_BUILDING | CATEGORY_PLANET_SPACESHIP
+        EEUnitCategory::kUnitCategorySpaceship
+            | EEUnitCategory::kUnitCategorySpaceTransport
+            | EEUnitCategory::kUnitCategorySpaceBuilding
+            | EEUnitCategory::kUnitCategoryPlanetSpaceship
     ) {
         d |= Domains::SPACE;
     }
@@ -523,25 +494,26 @@ fn domains(cat: u32, ty: u32, is_tower: bool) -> Domains {
 fn kind_flags(f: &EeUnitsUnitClassFields) -> i32 {
     let ty = f.mUnitType;
     let mut k = match f.mCategory {
-        CATEGORY_AMBIENT => {
+        EEUnitCategory::kUnitCategoryAmbient => {
             if ty == UNIT_TYPE_PATH_POINT {
                 UNIT_KIND_PATH_POINT
             } else {
                 0
             }
         }
-        CATEGORY_LAND_CITIZEN => UNIT_KIND_CITIZEN,
-        CATEGORY_NAVAL_CITIZEN => UNIT_KIND_NAVAL_CITIZEN,
-        CATEGORY_BUILDING
-        | CATEGORY_BUILDING19
-        | CATEGORY_NAVAL_BUILDING
-        | CATEGORY_MINING_BUILDING
-        | CATEGORY_GATE
-        | CATEGORY_SPACE_BUILDING => {
+        EEUnitCategory::kUnitCategoryLandCitizen => UNIT_KIND_CITIZEN,
+        EEUnitCategory::kUnitCategoryNavalCitizen => UNIT_KIND_NAVAL_CITIZEN,
+        EEUnitCategory::kUnitCategoryBuilding
+        | EEUnitCategory::kUnitCategoryBuilding19
+        | EEUnitCategory::kUnitCategoryNavalBuilding
+        | EEUnitCategory::kUnitCategoryMiningBuilding
+        | EEUnitCategory::kUnitCategoryGate
+        | EEUnitCategory::kUnitCategorySpaceBuilding => {
             if f.mIsTower
                 || ty == UNIT_TYPE_MISSILE_BASE
                 || ty == UNIT_TYPE_CP_MISSILE_BASE
-                || ((f.mCategory == CATEGORY_NAVAL_BUILDING || f.mCategory == CATEGORY_SPACE_BUILDING)
+                || ((f.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding
+                    || f.mCategory == EEUnitCategory::kUnitCategorySpaceBuilding)
                     && f.mAirTrafficType != 0)
                 || ty == UNIT_TYPE_AIRPORT
                 || ty == UNIT_TYPE_PILLBOX
@@ -551,36 +523,38 @@ fn kind_flags(f: &EeUnitsUnitClassFields) -> i32 {
                 UNIT_KIND_BUILDING
             }
         }
-        CATEGORY_AIRPLANE
-        | CATEGORY_NAVAL
-        | CATEGORY_LAND
-        | CATEGORY_HELICOPTER
-        | CATEGORY_LAND8
-        | CATEGORY_SUBMERGED_NAVAL
-        | CATEGORY_LAND15
-        | CATEGORY_LAND_MILITARY_HERO
-        | CATEGORY_SPACESHIP
-        | CATEGORY_PLANET_SPACESHIP => {
+        EEUnitCategory::kUnitCategoryAirplane
+        | EEUnitCategory::kUnitCategoryNaval
+        | EEUnitCategory::kUnitCategoryLand
+        | EEUnitCategory::kUnitCategoryHelicopter
+        | EEUnitCategory::kUnitCategoryLand8
+        | EEUnitCategory::kUnitCategorySubmergedNaval
+        | EEUnitCategory::kUnitCategoryLand15
+        | EEUnitCategory::kUnitCategoryLandMilitaryHero
+        | EEUnitCategory::kUnitCategorySpaceship
+        | EEUnitCategory::kUnitCategoryPlanetSpaceship => {
             if f.mRange > f.mLineOfSight {
                 UNIT_KIND_LONG_RANGE_MILITARY
             } else {
                 UNIT_KIND_MILITARY
             }
         }
-        CATEGORY_LAND_PRIEST | CATEGORY_NAVAL_PRIEST | CATEGORY_HELICOPTER_PRIEST => {
+        EEUnitCategory::kUnitCategoryLandPriest
+        | EEUnitCategory::kUnitCategoryNavalPriest
+        | EEUnitCategory::kUnitCategoryHelicopterPriest => {
             if ty == UNIT_TYPE_PROPHET {
                 UNIT_KIND_MILITARY
             } else {
                 UNIT_KIND_PRIEST
             }
         }
-        CATEGORY_BUILDING_PRIEST => UNIT_KIND_BUILDING_PRIEST,
-        CATEGORY_LAND_TRANSPORT => UNIT_KIND_LAND_TRANSPORT,
-        CATEGORY_FORTRESS => UNIT_KIND_FORTRESS,
-        CATEGORY_HELICOPTER_TRANSPORT => UNIT_KIND_HELICOPTER_TRANSPORT,
-        CATEGORY_NAVAL_TRANSPORT => UNIT_KIND_NAVAL_TRANSPORT,
-        CATEGORY_SPACE_TRANSPORT => UNIT_KIND_SPACE_TRANSPORT,
-        CATEGORY_RESOURCE => UNIT_KIND_RESOURCE,
+        EEUnitCategory::kUnitCategoryBuildingPriest => UNIT_KIND_BUILDING_PRIEST,
+        EEUnitCategory::kUnitCategoryLandTransport => UNIT_KIND_LAND_TRANSPORT,
+        EEUnitCategory::kUnitCategoryFortress => UNIT_KIND_FORTRESS,
+        EEUnitCategory::kUnitCategoryHelicopterTransport => UNIT_KIND_HELICOPTER_TRANSPORT,
+        EEUnitCategory::kUnitCategoryNavalTransport => UNIT_KIND_NAVAL_TRANSPORT,
+        EEUnitCategory::kUnitCategorySpaceTransport => UNIT_KIND_SPACE_TRANSPORT,
+        EEUnitCategory::kUnitCategoryResource => UNIT_KIND_RESOURCE,
         _ => 0,
     };
     if f.mCanEnterAirTransports {

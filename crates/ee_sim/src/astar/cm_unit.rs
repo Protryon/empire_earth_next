@@ -6,8 +6,6 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-/// `kUnitCategoryPlanetSpaceship`, `kUnitTypeAirport`
-pub const CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
 pub const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
 /// the space terrain (`CanMoveOnTerrain(unit, 0xc)`)
 pub const TERRAIN_SPACE: i32 = 0xc;
@@ -19,13 +17,13 @@ pub struct Reach {
     pub domains: Domains,
     pub can_space: bool,
     /// the complex unit's class: category, domains, type (None: no complex unit)
-    pub complex: Option<(u64, Domains, u64)>,
+    pub complex: Option<(EEUnitCategory, Domains, u64)>,
 }
 
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::ids::{AreaHandle, UnitHandle};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rec::order_terrain;
 
 /// Only assigning a missing planet or recording a footprint requires
@@ -77,7 +75,7 @@ impl ReachInput {
             return Done(true);
         }
         let Some((category, domains, unit_type)) = self.reach.complex else { return Done(false) };
-        if category == CATEGORY_PLANET_SPACESHIP {
+        if category == EEUnitCategory::kUnitCategoryPlanetSpaceship {
             return Done(true);
         }
         if domains.has(Domains::SEA | Domains::SPACE) {
@@ -387,7 +385,7 @@ mod game {
                 let blocks = u.is_some_and(|u| {
                     !(u.is_complex() && u.complex_fields().mIsFoundation)
                         && u.class_in(world)
-                            .is_some_and(|c| c.blocks_tile() || c.category() == crate::astar::world_view::CATEGORY_GATE)
+                            .is_some_and(|c| c.blocks_tile() || c.category() == EEUnitCategory::kUnitCategoryGate)
                 });
                 let mut q = Query::in_world(world, Kind::UpdateWallUnit);
                 q.i(id);

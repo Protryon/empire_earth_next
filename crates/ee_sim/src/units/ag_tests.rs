@@ -78,7 +78,7 @@ impl Mock {
             max_velocity: 1.0,
             class_max_velocity: 1.0,
             attack: 3.0,
-            category: 1,
+            category: EEUnitCategory::kUnitCategoryResource,
             unit_type: 0x10,
             formation_slot: 99,
             ..Default::default()
@@ -691,9 +691,9 @@ fn plan_attack_unit_by_kind() {
     let airport = m.soldier(0.0, 0.0);
     m.set(airport, |u| u.unit_type = UNIT_TYPE_AIRPORT);
     let held = m.soldier(1.0, 0.0);
-    m.set(held, |u| (u.category, u.container) = (CATEGORY_AIRPLANE, Some(UnitHandle::fixture(77))));
+    m.set(held, |u| (u.category, u.container) = (EEUnitCategory::kUnitCategoryAirplane, Some(UnitHandle::fixture(77))));
     let landed = m.soldier(2.0, 0.0);
-    m.set(landed, |u| (u.category, u.velocity) = (CATEGORY_PLANET_SPACESHIP, 0.0));
+    m.set(landed, |u| (u.category, u.velocity) = (EEUnitCategory::kUnitCategoryPlanetSpaceship, 0.0));
     let carrier = m.soldier(3.0, 0.0);
     m.set(carrier, |u| u.ai_kind = AG_AI_KIND_AIRCRAFT_CARRIER);
     let plain = m.soldier(4.0, 0.0);
@@ -788,7 +788,7 @@ fn lay_out_gives_held_aircraft_both_queues_and_queued_units_paths() {
     let mut m = Mock::new();
     let goal = m.goal(MockGoal { kind: GOAL_LOCATION, location: [5.0, 5.0, 0.0], ..Default::default() });
     let held = m.soldier(0.0, 0.0);
-    m.set(held, |u| (u.category, u.container) = (CATEGORY_AIRPLANE, Some(UnitHandle::fixture(9))));
+    m.set(held, |u| (u.category, u.container) = (EEUnitCategory::kUnitCategoryAirplane, Some(UnitHandle::fixture(9))));
     let busy = m.soldier(4.0, 4.0);
     let idle = m.soldier(6.0, 6.0);
     let current = m.goal(MockGoal { kind: GOAL_LOCATION, ..Default::default() });
@@ -888,9 +888,9 @@ fn spread_around_tile_moves_beside_a_building() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::new();
     let building = m.soldier(5.0, 5.0);
-    m.set(building, |u| (u.tile_size, u.commandable, u.category) = (2, 0, CATEGORY_LAND_CITIZEN));
+    m.set(building, |u| (u.tile_size, u.commandable, u.category) = (2, 0, EEUnitCategory::kUnitCategoryLandCitizen));
     let citizen = m.soldier(0.0, 0.0);
-    m.set(citizen, |u| u.category = CATEGORY_LAND_CITIZEN);
+    m.set(citizen, |u| u.category = EEUnitCategory::kUnitCategoryLandCitizen);
     let soldier = m.soldier(1.0, 1.0);
     let g = m.group_of(&[citizen, soldier], None, ACTION_IDLE);
     spread_around_tile(&mut m, g, [5, 5], false, sim_world);

@@ -19,7 +19,7 @@ struct Launch {
 struct Definition {
     launcher: ClassId,
     kind: u32,
-    category: u32,
+    category: EEUnitCategory,
     delay: i32,
     gravity: f32,
     speeds: [f32; 2],
@@ -89,7 +89,7 @@ impl Launches {
             if archive.player.is_some()
                 || row.idle.is_none()
                 || (row.is_ghost() && !row.retired)
-                || class.category != EEUnitCategory::kUnitCategoryProjectile as u32
+                || class.category != EEUnitCategory::kUnitCategoryProjectile
                 || ![p.x, p.y, p.z, launch.definition.gravity].into_iter().all(f32::is_finite)
                 || !launch.definition.speeds.into_iter().all(f32::is_finite)
             {
@@ -142,7 +142,7 @@ impl Launches {
             f.write_u32(id.raw())?;
             f.write_u16(d.launcher.raw())?;
             f.write_u32(d.kind)?;
-            f.write_u32(d.category)?;
+            f.write_u32(d.category as u32)?;
             f.write_i32(d.delay)?;
             f.write_f32(d.gravity)?;
             for speed in d.speeds {
@@ -169,7 +169,7 @@ impl Launches {
             let definition = Definition {
                 launcher: ClassId::new(f.read_u16()?),
                 kind: f.read_u32()?,
-                category: f.read_u32()?,
+                category: EEUnitCategory::from_id(f.read_u32()?).ok_or(Failed)?,
                 delay: f.read_i32()?,
                 gravity: f.read_f32()?,
                 speeds: [f.read_f32()?, f.read_f32()?],

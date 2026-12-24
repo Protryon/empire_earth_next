@@ -857,6 +857,7 @@ mod tests {
 pub mod dop {
     use super::P;
     use ee_sim::ids::DoppelgangerId;
+    use ee_sim::unit_ids::EEUnitCategory;
     use ee_sim::units::obj_fields::DoppelgangerObj;
 
     #[derive(Clone, Copy)]
@@ -871,7 +872,7 @@ pub mod dop {
         pub ff4: f32,
         pub collision: f32,
         pub tile_size: i32,
-        pub category: u32,
+        pub category: EEUnitCategory,
         pub kind: u32,
         pub family: u32,
     }

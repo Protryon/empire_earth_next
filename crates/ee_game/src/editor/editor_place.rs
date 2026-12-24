@@ -667,7 +667,7 @@ mod tests {
     fn class(world: &mut World, id: u16, category: EEUnitCategory, edit: impl FnOnce(&mut UnitClass)) -> ClassId {
         let mut class = UnitClass::new();
         class.fields.mUnitType = id.into();
-        class.fields.mCategory = category as u32;
+        class.fields.mCategory = category;
         class.fields.mTileSize = 1;
         edit(&mut class);
         let id = ClassId::new(id);

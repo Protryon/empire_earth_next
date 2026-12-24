@@ -11,6 +11,7 @@ use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
 use crate::netmsg::units;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::uu_body::Replacement;
 
 #[path = "unit_commands.rs"]
@@ -208,8 +209,6 @@ const UNIT_TYPE_GRANARY: u32 = ee_data::known::unit::B_GRANARY as u32;
 const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 const UNIT_TYPE_GRANARY_IMPROVED: u32 = ee_data::known::unit::B_GRANARY_IMPROVED as u32;
-const CATEGORY_AIRPLANE: u32 = 3;
-const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
 const UNIT_SET_FANATICS: usize = 0x2f;
 
 /// The message types (ee/EEMessageID.h).
@@ -1818,9 +1817,12 @@ pub trait Simulation {
     fn group_contains(&mut self, group: Option<GroupId>, unit: Option<UnitHandle>) -> bool;
     fn hp(&mut self, unit: Option<UnitHandle>) -> i32;
     fn unit_type(&mut self, unit: Option<UnitHandle>) -> u32;
-    fn category(&mut self, unit: Option<UnitHandle>) -> u32;
+    fn category(&mut self, unit: Option<UnitHandle>) -> Option<EEUnitCategory>;
     fn is_airplane(&mut self, unit: Option<UnitHandle>) -> bool {
-        matches!(self.category(unit), CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP)
+        matches!(
+            self.category(unit),
+            Some(EEUnitCategory::kUnitCategoryAirplane | EEUnitCategory::kUnitCategoryPlanetSpaceship)
+        )
     }
     fn max_hp(&mut self, unit: Option<UnitHandle>) -> i32;
     fn disband_source(&mut self, player: Option<PlayerHandle>, unit: Option<UnitHandle>) -> Option<DisbandSource>;
@@ -1876,7 +1878,7 @@ impl Simulation for View<'_> {
             .units()
             .get_by_handle(unit)
             .and_then(|u| self.0.class(u.unit.mUnitClass?))
-            .is_some_and(|class| crate::units::cls_dispatch::is_land_building(class.fields.mCategory as usize))
+            .is_some_and(|class| crate::units::cls_dispatch::is_land_building(class.fields.mCategory))
     }
     fn group_count(&mut self, group: Option<GroupId>) -> u32 {
         group.and_then(|id| self.0.groups().get(id)).map_or(0, |g| g.units.len() as u32)
@@ -1898,12 +1900,8 @@ impl Simulation for View<'_> {
             .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.fields.mUnitType))
             .unwrap_or_default()
     }
-    fn category(&mut self, unit: Option<UnitHandle>) -> u32 {
-        self.0
-            .units()
-            .get_by_handle(unit)
-            .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.fields.mCategory))
-            .unwrap_or_default()
+    fn category(&mut self, unit: Option<UnitHandle>) -> Option<EEUnitCategory> {
+        self.0.units().get_by_handle(unit).and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.fields.mCategory))
     }
     fn is_airplane(&mut self, unit: Option<UnitHandle>) -> bool {
         let class = self.0.units().get_by_handle(unit).and_then(|u| self.0.class(u.unit.mUnitClass?));
@@ -2116,8 +2114,8 @@ mod tests {
         fn unit_type(&mut self, _unit: Option<UnitHandle>) -> u32 {
             self.answer(Question::Unit(UnitField::Type)) as u32
         }
-        fn category(&mut self, _unit: Option<UnitHandle>) -> u32 {
-            self.answer(Question::Unit(UnitField::Category)) as u32
+        fn category(&mut self, _unit: Option<UnitHandle>) -> Option<EEUnitCategory> {
+            EEUnitCategory::from_id(self.answer(Question::Unit(UnitField::Category)) as u32)
         }
         fn max_hp(&mut self, _unit: Option<UnitHandle>) -> i32 {
             self.answer(Question::Unit(UnitField::MaxHitPoints)) as i32
@@ -2751,7 +2749,7 @@ mod tests {
                 let mut host = Script::default()
                     .on(Question::FindUnit, 0x70)
                     .on(Question::Unit(UnitField::Complex), 0x70)
-                    .on(Question::Unit(UnitField::Category), CATEGORY_AIRPLANE.into());
+                    .on(Question::Unit(UnitField::Category), (EEUnitCategory::kUnitCategoryAirplane as u32).into());
                 let mut r = record(t::SCRAMBLE_AIRCRAFT, &[(field, &v.to_le_bytes())]);
                 run(&mut host, t::SCRAMBLE_AIRCRAFT, &mut r, &[], sim_world);
                 assert_eq!(host.commands.len(), sent, "field {field}, tile {v}");

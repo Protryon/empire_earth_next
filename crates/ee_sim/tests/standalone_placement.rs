@@ -13,7 +13,7 @@ fn volcano_clears_to_the_first_traversable_empty_tile_and_rechecks_occupancy() {
     let mut world = World::new();
     let class = ClassId::new(1);
     let mut row = UnitClass::new();
-    row.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLand as u32;
+    row.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLand;
     row.fields.mDomains = Domains::LAND;
     row.fields.mTileSize = 1;
     row.fields.mTerrainTypes[0] = true;

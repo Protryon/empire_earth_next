@@ -4,6 +4,7 @@
 
 use super::goals::QueueEntry;
 use crate::ids::{CalamityClassHandle, GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
 
@@ -617,7 +618,13 @@ impl GroupAction {
 }
 
 /// `kUnitCategory*` of `IsTransport()`
-const TRANSPORT_CATEGORIES: [u64; 5] = [0x10, 0x11, 0x12, 0x21, 0x1d];
+const TRANSPORT_CATEGORIES: [EEUnitCategory; 5] = [
+    EEUnitCategory::kUnitCategoryLandTransport,
+    EEUnitCategory::kUnitCategoryHelicopterTransport,
+    EEUnitCategory::kUnitCategoryNavalTransport,
+    EEUnitCategory::kUnitCategorySpaceTransport,
+    EEUnitCategory::kUnitCategoryFortress,
+];
 
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
 #[allow(clippy::unnecessary_cast)]
@@ -652,7 +659,7 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
     }
     if let Some(c) = class {
         let f = &c.unit_class().fields;
-        o.category = c.category() as u32;
+        o.category = c.category();
         o.unit_type = c.unit_type() as u32;
         o.set_roles = f.mSetRoles;
         o.ai_kind = c.ai_kind() as u32;

@@ -419,7 +419,11 @@ fn decode_view(hex: &str) -> EeScreensHudUnit {
         v => panic!("invalid HUD flag {v} at offset {at}"),
     };
     EeScreensHudUnit {
-        category: u32::from_le_bytes(word(offset_of!(EeScreensHudUnit, category))),
+        category: ee_sim::unit_ids::EEUnitCategory::from_id(u32::from_le_bytes(word(offset_of!(
+            EeScreensHudUnit,
+            category
+        ))))
+        .unwrap(),
         unit_type: u32::from_le_bytes(word(offset_of!(EeScreensHudUnit, unit_type))),
         class_hit_points: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, class_hit_points))),
         hit_points: i32::from_le_bytes(word(offset_of!(EeScreensHudUnit, hit_points))),

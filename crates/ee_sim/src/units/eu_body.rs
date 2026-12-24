@@ -4,16 +4,13 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 
 /// the off-map tile
 pub(super) const OFF_MAP: i64 = -10000;
 /// `kUnitTypeFarm`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryNaval`,
 /// `kUnitCategoryResource`
 const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
-const CATEGORY_LAND_CITIZEN: i64 = 6;
-const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
-const CATEGORY_NAVAL: i64 = 4;
-const CATEGORY_RESOURCE: i64 = 1;
 /// `kResourceAny`, the resources' end
 const RESOURCE_ANY: i64 = 1;
 const RESOURCES_END: i64 = 7;
@@ -394,7 +391,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn finish_death(&mut self) -> Option<(u32, u32)> {
         let (u, class) = super::rec::unit_and_class_in(self.world, self.handle)?;
         let sight = sight_origin(u);
-        if class.is_some_and(|c| loses_resource(i64::from(c.fields.mCategory), c.fields.mUnitType)) {
+        if class.is_some_and(|c| loses_resource(c.fields.mCategory, c.fields.mUnitType)) {
             super::eu_more::record::UnitEdit::ResourceAmount(0).apply_in(self.world, self.handle);
         }
         sight
@@ -482,8 +479,9 @@ pub(super) trait UnitLife {
     fn remove(&mut self, sim_world: &mut crate::World);
 }
 
-pub(super) fn loses_resource(category: i64, unit_type: u32) -> bool {
-    unit_type == UNIT_TYPE_FARM || matches!(category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
+pub(super) fn loses_resource(category: EEUnitCategory, unit_type: u32) -> bool {
+    unit_type == UNIT_TYPE_FARM
+        || matches!(category, EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
 }
 
 fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool, sim_world: &mut crate::World) {
@@ -502,7 +500,7 @@ pub fn gather_class_in(
 ) -> Option<Option<UnitClassHandle>> {
     let (unit, class) = crate::units::rec::unit_and_class_in(world, unit)?;
     let target = if target.is_none() { unit } else { crate::units::rec::unit_in(world, target)? };
-    can_gather(world, unit, class.map_or(0, |c| i64::from(c.fields.mCategory)), target, tile, flags)
+    can_gather(world, unit, class.map(|c| c.fields.mCategory), target, tile, flags)
         .then(|| class.map(crate::world::UnitClass::as_handle))
 }
 
@@ -511,7 +509,7 @@ pub fn gather_class_in(
 fn can_gather(
     world: &crate::World,
     unit: &crate::world::Unit,
-    category: i64,
+    category: Option<EEUnitCategory>,
     target: &crate::world::Unit,
     (x, y): (i64, i64),
     (visible, ignore_amount): (bool, bool),
@@ -537,7 +535,7 @@ fn can_gather(
     }
 
     let class = target.unit.mUnitClass.and_then(|id| world.class(id));
-    let target_category = class.map_or(0, |c| i64::from(c.fields.mCategory));
+    let target_category = class.map(|c| c.fields.mCategory);
     let owner = |u: &crate::world::Unit| u.rts.mPlayer.and_then(|id| world.player_key(id));
     let same_player = owner(unit) == owner(target);
     let enemy = || {
@@ -547,18 +545,25 @@ fn can_gather(
                 .is_some_and(|(mine, theirs)| mine.saved.mEnemies[theirs.raw_id() as usize] != 0)
     };
     match category {
-        CATEGORY_LAND_CITIZEN if class.is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_FARM) => {
+        Some(EEUnitCategory::kUnitCategoryLandCitizen)
+            if class.is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_FARM) =>
+        {
             same_player
                 && target.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|cx| cx.complex.mIsBuilt)
                 && stats(target).is_some_and(|s| target.unit.mHitPoints == s.fields.mMaxHitPoints)
         }
-        CATEGORY_LAND_CITIZEN => {
+        Some(EEUnitCategory::kUnitCategoryLandCitizen) => {
             let tile = target.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos));
             !tile.is_some_and(|t| i64::from(t.terrain_type()) == TERRAIN_DEEP_WATER)
-                && !matches!(target_category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
+                && !matches!(
+                    target_category,
+                    Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+                )
                 && (enemy() || target.unit.mHitPoints == 0)
         }
-        CATEGORY_NAVAL_CITIZEN => target_category == CATEGORY_NAVAL && enemy(),
+        Some(EEUnitCategory::kUnitCategoryNavalCitizen) => {
+            target_category == Some(EEUnitCategory::kUnitCategoryNaval) && enemy()
+        }
         _ => false,
     }
 }
@@ -656,7 +661,7 @@ pub(super) fn take_resource(world: &mut crate::World, unit: Option<UnitHandle>, 
     UnitEdit::ResourceAmount(0).apply_in(world, unit);
     rec::unit_and_class_in(world, unit)
         .and_then(|(_, c)| c)
-        .is_some_and(|c| i64::from(c.fields.mCategory) == CATEGORY_RESOURCE)
+        .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryResource)
 }
 
 fn deplete_resource(h: &mut impl UnitLife, amount: i64, sim_world: &mut crate::World) {

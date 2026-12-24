@@ -1,6 +1,7 @@
 //! Unit bookkeeping and player roster snapshots.
 
 use super::player::PlayerQuery;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::player_units::EeUnitsPlayerUnit;
 use crate::world::{ClassView, UnitView, WorldView};
 
@@ -11,8 +12,7 @@ fn population(c: &ClassView<'_>) -> i32 {
 
 /// `IsLandBuilding()`: the class body table's answer for its category (1 or 3)
 pub(crate) fn land_building(c: &ClassView<'_>) -> bool {
-    let category = c.category();
-    crate::units::cls_dispatch::is_land_building(category as usize)
+    crate::units::cls_dispatch::is_land_building(c.category())
 }
 
 /// Bookkeeping record of unit `u` (the C++ read the class, then the unit, then its complex unit)
@@ -29,7 +29,7 @@ pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPl
         r.unit_type = c.unit_type() as u32;
         r.technology = c.technology() as i32;
         r.population = population(&c);
-        r.category = c.category() as u32;
+        r.category = Some(c.category());
         r.ai_kind = c.ai_kind() as u32;
         r.wonder_bonus = c.unit_class().fields.mWonderBonus;
         r.wonder_unit_set = c.unit_class().fields.mWonderUnitSet;
@@ -79,7 +79,7 @@ impl PlayerQuery for TotalPopulation {
                 if w.units()
                     .get(container)
                     .and_then(|unit| w.class(unit.unit.mUnitClass?))
-                    .is_some_and(|c| c.fields.mCategory as i32 == super::player_units::CATEGORY_FORTRESS)
+                    .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryFortress)
                 {
                     total = total.wrapping_add(u.class_in(w).map_or(0, |c| population(&c)));
                 }

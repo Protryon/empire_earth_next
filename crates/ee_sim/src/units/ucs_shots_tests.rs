@@ -1,6 +1,7 @@
 const ACTION_IDLE: u32 = crate::unit_ids::EEUnitActionID::kActionIdle as u32;
 use super::fixture::Event;
 use super::*;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_mock::Mock;
 
 #[test]
@@ -104,7 +105,7 @@ fn sas_bomb_blinks_only_a_complex_attack_target_after_the_half_second() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(1);
     let mut class = UnitClass::new();
-    class.fields.mCategory = 0xb;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryBomb;
     class.fields.mUnitType = UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
     world.unit_classes_mut().insert(id, class);
 
@@ -269,13 +270,17 @@ fn dispatch_uses_the_supplied_class_even_when_the_unit_has_no_launcher() {
         let dispatch = world.unit_classes_mut().insert(crate::ids::ClassId::new(category as u16), class);
         Launch::read(&world, Some(dispatch), crate::ids::UnitHandle::from_u64(unit), [1.; 3])
     };
-    assert!(matches!(plan(11), Some(Launch::Bomb(_))));
-    assert!(matches!(plan(12), Some(Launch::Missile(_))));
-    assert!(matches!(plan(20), Some(Launch::Missile(_))));
+    assert!(matches!(plan(EEUnitCategory::kUnitCategoryBomb), Some(Launch::Bomb(_))));
+    assert!(matches!(plan(EEUnitCategory::kUnitCategoryMissile), Some(Launch::Missile(_))));
+    assert!(matches!(plan(EEUnitCategory::kUnitCategoryTorpedo), Some(Launch::Missile(_))));
     let mut h = Mock::default();
-    assert!(!plan(9).unwrap().apply(&mut h, crate::ids::UnitHandle::from_u64(unit), sim_world));
+    assert!(!plan(EEUnitCategory::kUnitCategoryProjectile).unwrap().apply(
+        &mut h,
+        crate::ids::UnitHandle::from_u64(unit),
+        sim_world
+    ));
     assert!(h.edited(crate::ids::UnitHandle::from_u64(unit), UnitEdit::Velocity(0.)));
-    assert!(plan(1).is_none());
+    assert!(plan(EEUnitCategory::kUnitCategoryResource).is_none());
 }
 
 #[test]

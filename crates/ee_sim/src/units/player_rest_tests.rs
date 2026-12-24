@@ -365,14 +365,18 @@ fn a_game_result_is_announced_once_for_another_player() {
 
 #[test]
 fn a_dead_unit_counts_by_its_class() {
-    assert_eq!(dead_unit_statistic(1, 0, 5, 1.0), 0, "a resource");
-    assert_eq!(dead_unit_statistic(6, 0x11, 5, 1.0), 0, "an animal first");
-    assert_eq!(dead_unit_statistic(0x16, 8, 5, 0.0), 14, "a citizen before a hero");
-    assert_eq!(dead_unit_statistic(3, 8, 5, 0.0), 15);
-    assert_eq!(dead_unit_statistic(3, 2, 5, 2.5), 13);
-    assert_eq!(dead_unit_statistic(3, 2, 5, 0.0), 0, "a building does not move");
-    assert_eq!(dead_unit_statistic(0xc, 2, 5, 9.0), 0, "a missile");
-    assert_eq!(dead_unit_statistic(3, 2, 0xdf, 9.0), 0, "a path point");
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryResource, 0, 5, 1.0), 0, "a resource");
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryLandCitizen, 0x11, 5, 1.0), 0, "an animal first");
+    assert_eq!(
+        dead_unit_statistic(EEUnitCategory::kUnitCategoryNavalCitizen, 8, 5, 0.0),
+        14,
+        "a citizen before a hero"
+    );
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 8, 5, 0.0), 15);
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, 5, 2.5), 13);
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, 5, 0.0), 0, "a building does not move");
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryMissile, 2, 5, 9.0), 0, "a missile");
+    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, 2, 0xdf, 9.0), 0, "a path point");
 }
 
 #[test]
@@ -665,7 +669,7 @@ fn finish_load_rebuilds_the_foundations_of_old_saves_only() {
     let class_id = crate::ids::ClassId::new(3);
     let mut class = crate::world::UnitClass::new();
     class.fields.mUnitType = 43;
-    class.fields.mCategory = 2;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
     world.unit_classes_mut().insert(class_id, class);
     let mut foundation = || {
         let mut unit = Box::new(crate::world::Unit::new(true));
@@ -758,7 +762,7 @@ fn death_series_reads_the_live_class_and_ignores_missing_units() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(1);
     let mut class = crate::world::unit_class::UnitClass::new();
-    class.fields.mCategory = 6;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
     class.fields.mFamily = 0;
     class.fields.mUnitType = 5;
     world.unit_classes_mut().insert(id, class);

@@ -9,6 +9,7 @@
 //! prints the same file, and the same on seeds 2-4 at 25,000 cases.
 
 use super::*;
+use ee_sim::unit_ids::EEUnitCategory;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_hot_keys.txt");
 
@@ -20,7 +21,7 @@ struct Unit {
     tile: bool,
     id: u32,
     unit_type: i32,
-    category: u32,
+    category: EEUnitCategory,
     family: u32,
     ammo: u32,
     command: i64,
@@ -127,7 +128,10 @@ impl HotKeyHost for World {
                     r.max_velocity = f32::from_bits(u.velocity);
                 }
                 r.selected = c.selected;
-                r.c_airplane = matches!(c.category, 3 | 0x22);
+                r.c_airplane = matches!(
+                    c.category,
+                    EEUnitCategory::kUnitCategoryAirplane | EEUnitCategory::kUnitCategoryPlanetSpaceship
+                );
                 r.c_hit_points = c.hp;
                 r.c_commandable = c.commandable;
                 r.c_on_tile = c.tile_x != -10000;
@@ -163,7 +167,7 @@ fn read_unit(text: &str) -> Unit {
         tile: n(v[3], "t") != 0,
         id: n(v[4], "id") as u32,
         unit_type: n(v[5], "ty") as i32,
-        category: n(v[6], "ca") as u32,
+        category: EEUnitCategory::from_id(n(v[6], "ca") as u32).unwrap(),
         family: n(v[7], "fa") as u32,
         ammo: n(v[8], "am") as u32,
         command: n(v[9], "cmd"),
@@ -251,7 +255,7 @@ fn hud_idle_citizen_uses_captured_shift() {
         id: 17,
         hp: 1,
         tile: true,
-        category: CATEGORY_LAND_CITIZEN,
+        category: EEUnitCategory::kUnitCategoryLandCitizen,
         command: ACTION_IDLE.into(),
         ..Unit::default()
     };

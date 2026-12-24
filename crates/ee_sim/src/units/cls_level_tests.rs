@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{ClassId, MapHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, UnitClass, WorldView};
 
 fn installed(unit_type: u64, size: i32) -> (World, Option<UnitClassHandle>, Option<MapHandle>) {
@@ -18,7 +19,7 @@ fn installed(unit_type: u64, size: i32) -> (World, Option<UnitClassHandle>, Opti
     }
     let mesh = world.install_map(map);
     let mut class = UnitClass::new();
-    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
     class.fields.mUnitType = unit_type as u32;
     class.fields.mTileSize = size;
     let class = world.unit_classes_mut().insert(ClassId::new(1), class);
@@ -100,7 +101,7 @@ fn small_buildings_and_space_heights() {
     level_ground(&mut world, class, mesh, 16, 16, &mut z);
     assert_eq!(z, 0.5);
     let (_header, mut world, class, mesh) = fixture(T_SPACE_TURRET, 1);
-    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mCategory = 0;
+    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryAmbient;
     z = 1.;
     level_ground(&mut world, class, mesh, 16, 16, &mut z);
     assert_eq!(z, 1.7);

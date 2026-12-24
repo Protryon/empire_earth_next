@@ -7,10 +7,8 @@
 //! The placement needs a mode above 0, and nothing sets the mode (the constructor's 0): the original's placement
 //! returns after its tile and key reads, kept as it was.
 
-const CATEGORY_PROJECTILE: i32 = 9;
-const CATEGORY_BOMB: i32 = 0xb;
-const CATEGORY_MISSILE: i32 = 0xc;
-const CATEGORY_TORPEDO: i32 = 0x14;
+use ee_sim::unit_ids::EEUnitCategory;
+
 const TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
 const TYPE_WAYPOINT: i32 = ee_data::known::unit::WAYPOINT;
 const TYPE_FOUNDATION_2X2: i32 = ee_data::known::unit::FOUNDATION_2X2;
@@ -84,8 +82,14 @@ impl UnitHack {
             if !fields.mIsEnabled || !fields.mIsPlayerPlaceable {
                 continue;
             }
-            let category = fields.mCategory as i32;
-            if matches!(category, CATEGORY_PROJECTILE | CATEGORY_BOMB | CATEGORY_MISSILE | CATEGORY_TORPEDO) {
+            let category = fields.mCategory;
+            if matches!(
+                category,
+                EEUnitCategory::kUnitCategoryProjectile
+                    | EEUnitCategory::kUnitCategoryBomb
+                    | EEUnitCategory::kUnitCategoryMissile
+                    | EEUnitCategory::kUnitCategoryTorpedo
+            ) {
                 continue;
             }
             let unit_type = fields.mUnitType as i32;

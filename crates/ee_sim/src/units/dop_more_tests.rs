@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::UnitHandle;
+use crate::unit_ids::EEUnitCategory;
 use crate::world::game_hooks::{GameWorld, WorldAccess};
 use std::panic::Location;
 use std::sync::Mutex;
@@ -125,7 +126,7 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(3);
         let mut cls = crate::world::UnitClass::new();
-        cls.fields.mCategory = 2;
+        cls.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
         cls.fields.mUnitType = unit_type;
         w.unit_classes_mut().insert(cid, cls);
 

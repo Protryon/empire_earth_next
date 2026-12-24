@@ -153,7 +153,7 @@ fn simple_unit_hidden_by_a_moving_object_or_an_unowned_food_source() {
     assert!(update_hidden(&mut m, part(1), &me));
     assert_eq!(m.flags[&1], EE_UNITS_HIDDEN_HIDDEN | 1);
     m.time = 5000;
-    m.facts.get_mut(&41).unwrap().category = 6;
+    m.facts.get_mut(&41).unwrap().category = EEUnitCategory::kUnitCategoryLandCitizen;
     assert!(!update_hidden(&mut m, part(1), &me));
     assert_eq!(m.flags[&1], 0);
     // a cinematic clears it

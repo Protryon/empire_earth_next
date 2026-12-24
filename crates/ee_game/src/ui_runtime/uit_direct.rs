@@ -270,9 +270,9 @@ fn can_rally(world: &ee_sim::World, unit: UnitHandle) -> bool {
         return false;
     };
     let f = &class.fields;
-    let is_land = ee_sim::units::cls_dispatch::is_land_building(f.mCategory as usize);
+    let is_land = ee_sim::units::cls_dispatch::is_land_building(f.mCategory);
     (is_land && f.mCanSetRallyPoint)
-        || ((f.mCategory == kUnitCategoryNavalBuilding as u32 || f.mCategory == kUnitCategorySpaceBuilding as u32)
+        || ((f.mCategory == kUnitCategoryNavalBuilding || f.mCategory == kUnitCategorySpaceBuilding)
             && f.mAirTrafficType != 0)
         || f.mUnitType == kUnitTypeCpMissileBase as u32
 }
@@ -520,14 +520,14 @@ pub(crate) fn sb_is_gate_fill(call: &BoxCallHead, sim_world: &ee_sim::World) -> 
         .and_then(|id| {
             read_unit_in(
                 UnitKey::Id(id),
-                |w, u| Some(w.class(u.unit.mUnitClass?)?.fields.mCategory == EEUnitCategory::kUnitCategoryGate as u32),
+                |w, u| Some(w.class(u.unit.mUnitClass?)?.fields.mCategory == EEUnitCategory::kUnitCategoryGate),
                 sim_world,
             )
         })
         .unwrap_or(false)
 }
 pub(crate) fn sbt_class_naval_building(rec: &FormCallHead, class: ClassId, sim_world: &ee_sim::World) -> bool {
-    rec.class_at(class, |c| c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding as u32, sim_world)
+    rec.class_at(class, |c| c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding, sim_world)
         .unwrap_or(false)
 }
 /// The unit's class's improvement factor of the call's button's attribute (None past the factors or without one).

@@ -1,5 +1,7 @@
 //! Unit record changes shared by construction, movement, and combat.
 use crate::ids::{PlayerHandle, UnitHandle};
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 use crate::units::rec;
 pub(crate) const CU_VIEW_RESOURCE_NONE: u32 = 0;
 // Only arena operations run under the exclusive borrow. Combat, capture and AI
@@ -204,7 +206,7 @@ mod eu_world_tests {
         let slot = ClassId::new(1);
         let proj_slot = ClassId::new(2);
         let mut cls_a = UnitClass::new();
-        cls_a.fields.mCategory = 3; // airborne in SurvivedHit
+        cls_a.fields.mCategory = EEUnitCategory::kUnitCategoryAirplane; // airborne in SurvivedHit
         cls_a.fields.mUnitType = 101;
         cls_a.fields.mTechnology = 11;
         cls_a.links.mProjectileClass = Some(proj_slot);
@@ -212,7 +214,7 @@ mod eu_world_tests {
         let proj_a = world_a.unit_classes_mut().insert(proj_slot, UnitClass::new());
 
         let mut cls_b = UnitClass::new();
-        cls_b.fields.mCategory = 6; // land citizen (non-airborne)
+        cls_b.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen; // land citizen (non-airborne)
         cls_b.fields.mUnitType = 202;
         cls_b.fields.mTechnology = 22;
         cls_b.links.mProjectileClass = Some(proj_slot);

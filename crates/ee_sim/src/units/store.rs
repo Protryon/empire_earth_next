@@ -10,7 +10,7 @@
 //! key order and what they return does not depend on it.
 
 use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle, UnitId};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use crate::world::unit::{Unit, Units};
 use std::collections::BTreeMap;
@@ -47,8 +47,8 @@ pub struct EeUnitRecord {
     /// `RTSUnit::mTileX`, `mTileY`
     pub tile_x: i64,
     pub tile_y: i64,
-    /// `EEUnit::mUnitClass->mCategory`, `->mUnitType` (-1: no class)
-    pub category: i64,
+    /// `EEUnit::mUnitClass->mCategory`, `->mUnitType` (None, -1: no class)
+    pub category: Option<EEUnitCategory>,
     pub unit_type: i64,
     /// `EEUnit::mUnitClass->mDomains`, `->IsLandBuilding()` (0: no class)
     pub domains: Domains,
@@ -71,7 +71,8 @@ pub struct EeUnitRecord {
 
 impl EeUnitRecord {
     pub(super) fn is_airplane(&self) -> bool {
-        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type as i32, self.category as u32)
+        let category = self.category.map_or(u32::MAX, |c| c as u32);
+        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type as i32, category)
     }
 
     fn read(world: &crate::World, id: u32, listing: &Listing, unit: &Unit) -> Self {
@@ -84,7 +85,6 @@ impl EeUnitRecord {
             valid: unit.rts.mIsValid.into(),
             tile_x: unit.rts.mTileX.into(),
             tile_y: unit.rts.mTileY.into(),
-            category: -1,
             unit_type: -1,
             goal_kind: -1,
             ..Self::default()
@@ -96,7 +96,7 @@ impl EeUnitRecord {
             r.complex = if p.mComplexUnit.is_some() { EE_UNIT_COMPLEX_SELF } else { EE_UNIT_COMPLEX_NONE };
             if let Some(class) = p.mUnitClass.and_then(|class| world.class(class)) {
                 let c = &class.fields;
-                r.category = c.mCategory.into();
+                r.category = Some(c.mCategory);
                 r.unit_type = c.mUnitType.into();
                 r.domains = c.mDomains;
                 r.land_building = c.mIsLandBuildingClass.into();
@@ -360,7 +360,7 @@ pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> u64 {
     let listed = world.unit_store.listed.get(&r.id).map(|l| l.unit).filter(|&unit| world.units().contains(unit));
     let unit = listed.unwrap_or_else(|| world.units_mut().insert(Box::new(Unit::new(true)), false).0);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = r.category as _;
+    class.fields.mCategory = r.category.unwrap_or_default();
     class.fields.mUnitType = r.unit_type as u32;
     class.fields.mDomains = r.domains;
     class.fields.mIsLandBuildingClass = r.land_building != 0;
@@ -469,7 +469,7 @@ mod tests {
             hit_points: 40,
             tile_x: 3,
             tile_y: 4,
-            category: 5,
+            category: Some(EEUnitCategory::kUnitCategoryAirplane),
             unit_type: 42,
             domains: Domains::LAND,
             can_attack_ground: 1,
@@ -491,7 +491,7 @@ mod tests {
         assert_eq!((plain.built, plain.goal_kind, plain.command, plain.unit_type), (0, -1, 0, 42));
         w.units_mut().get_mut(unit).unwrap().rts.mObjectKind.mValue = EE_OBJECT_UNIT - 1;
         let object = w.unit_record(7).unwrap();
-        assert_eq!((object.hit_points, object.unit_type, object.category), (0, -1, -1));
+        assert_eq!((object.hit_points, object.unit_type, object.category), (0, -1, None));
         // The entry of a unit that is gone finds nothing.
         w.units_mut().remove(unit);
         assert_eq!(w.unit_record(7), None);

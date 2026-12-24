@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::UnitId;
+use crate::unit_ids::EEUnitCategory;
 use crate::world::Unit;
 
 #[derive(Debug, PartialEq)]
@@ -174,7 +175,7 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     UnitEdit::ComplexSelf.apply_in(&mut h.world, u);
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = 3;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryAirplane;
     h.world.unit_classes_mut().insert(class_id, class);
     let craft = h.world.units_mut().get_mut(id).unwrap();
     craft.unit.mUnitClass = Some(class_id);

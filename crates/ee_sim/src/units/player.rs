@@ -34,6 +34,8 @@
 use crate::ids::{PlayerHandle, TechNodeId, UnitHandle};
 use crate::tech::nodes::BoundTree;
 use crate::tech_tree_ids::EETechKind;
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsQueued};
 
@@ -317,7 +319,7 @@ pub trait PlayerHost {
         self.live().read(super::player_views::InSet(set, t))
     }
     #[cfg(test)]
-    fn container_category(&mut self, unit: UnitHandle) -> i32 {
+    fn container_category(&mut self, unit: UnitHandle) -> Option<EEUnitCategory> {
         panic!("no container category for {unit}");
     }
     /// Snapshot of unit `unit` for player bookkeeping.
@@ -359,14 +361,14 @@ pub fn trunc_long(v: f32) -> i32 {
     }
 }
 
-/// Economic and production data copied under one tech store borrow.
 /// The player may have this technology made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Approved {
+pub struct Approved {
     /// what it is; `None` for a number of the table that names no kind
     pub(crate) kind: Option<EETechKind>,
 }
 
+/// Economic and production data copied under one tech store borrow.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Node {
     makes_unit: bool,

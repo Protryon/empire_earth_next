@@ -4,11 +4,6 @@
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-/// Class dispatch uses row zero's category for an absent class.
-pub(super) fn building(category: u32) -> bool {
-    crate::units::cls_dispatch::is_building(category as usize)
-}
-
 pub(crate) fn clear_goals(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: UnitHandle,
@@ -42,6 +37,8 @@ use super::Owner;
 use crate::cp::Selection;
 use crate::ids::UnitHandle;
 use crate::tech_tree_ids::EETechKind;
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 
 pub(super) fn units(world: &crate::World, player: &crate::world::Player) -> Vec<UnitHandle> {
     crate::world::PlayerView::from_player(player).units_in(world).map(|u| u.key()).collect()

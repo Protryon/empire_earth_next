@@ -7,6 +7,7 @@
 //! each flag written as the original wrote it (a later read of the same unit sees it).
 
 use crate::ids::UnitHandle;
+use crate::unit_ids::EEUnitCategory;
 use crate::world::view::{MapView, UnitView, WorldView};
 
 /// `kHiddenFlagPhaseMask`, `kHiddenFlagMoved`, `kHiddenFlagHidden` (ee/EEUnitClassIDs.h)
@@ -17,9 +18,6 @@ pub const EE_UNITS_HIDDEN_HIDDEN: u8 = 0x20;
 const OFF_MAP: i64 = -10000;
 /// `kResourceFood`
 const RESOURCE_FOOD: u64 = 2;
-/// `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-const CATEGORY_LAND_CITIZEN: u64 = 6;
-const CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
 
 /// What the walk reads of a unit on a tile (an `EEUnit*` of a tile node).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -30,7 +28,7 @@ pub struct HiddenFacts {
     pub obstacle: bool,
     pub projectile: bool,
     pub max_velocity: f32,
-    pub category: u64,
+    pub category: EEUnitCategory,
     pub resource_type: u64,
     pub resource_amount: i64,
     pub hit_points: i64,
@@ -125,8 +123,8 @@ fn blocks(host: &dyn HiddenHost, node_unit: UnitHandle) -> bool {
         let resource = c.resource_type == RESOURCE_FOOD
             && c.resource_amount > 0
             && c.complex.is_some()
-            && c.category != CATEGORY_LAND_CITIZEN
-            && c.category != CATEGORY_NAVAL_CITIZEN
+            && c.category != EEUnitCategory::kUnitCategoryLandCitizen
+            && c.category != EEUnitCategory::kUnitCategoryNavalCitizen
             && c.owner == 0;
         c.can_be_hidden && (c.hit_points > 0 || resource)
     } else {

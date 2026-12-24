@@ -8,7 +8,7 @@
 
 use crate::astar::request;
 use crate::formations::units::{self as formations, FormationSource};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 
 use crate::units::msvc_sort;
@@ -206,7 +206,7 @@ pub struct GroupUnit {
     pub class: Option<UnitClassHandle>,
     pub unit_type: i64,
     pub kind_flags: i64,
-    pub category: i64,
+    pub category: Option<EEUnitCategory>,
     pub land_building: bool,
     pub domains: Domains,
     pub melee: bool,
@@ -828,8 +828,6 @@ const ACTION_IDLE: i32 = 5000;
 const TYPE_NAVAL_MINE: i64 = ee_data::known::unit::S10_NAVAL_MINE as i64;
 const TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 const TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
-/// `kUnitCategoryBuilding`, `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`
-const CATEGORY_BUILDING: i64 = 2;
 /// `EESGUnitSorter`'s wounded share
 const WOUNDED: f32 = 0.1;
 
@@ -1991,19 +1989,14 @@ pub fn flags(world: &World, g: GroupId) -> [u8; 17] {
     result
 }
 
-/// Preserve the zero category of a missing row and the signed cast used by
-/// GroupUnit. Category scans need no stats, player or terrain snapshot.
-fn member_category(world: &World, unit: UnitHandle) -> i64 {
-    world
-        .units()
-        .get_by_handle(unit)
-        .and_then(|u| world.class(u.unit.mUnitClass?))
-        .map_or(0, |class| i64::from(class.fields.mCategory as i32))
+/// The category of a member, None for one that is gone. Category scans need no stats, player or terrain snapshot.
+fn member_category(world: &World, unit: UnitHandle) -> Option<EEUnitCategory> {
+    world.units().get_by_handle(unit).and_then(|u| world.class(u.unit.mUnitClass?)).map(|class| class.fields.mCategory)
 }
 
 /// `FindUnitOfCategory(category)`: the first such unit, or 0.
-pub fn find_unit_of_category(world: &World, g: GroupId, category: i64) -> Option<UnitHandle> {
-    members(world, g).iter().copied().find(|&unit| member_category(world, unit) == category)
+pub fn find_unit_of_category(world: &World, g: GroupId, category: EEUnitCategory) -> Option<UnitHandle> {
+    members(world, g).iter().copied().find(|&unit| member_category(world, unit) == Some(category))
 }
 
 /// `FindUnitWithFlags(flags)`: the first unit whose class has one of the kind flags (none unless the group has one).
@@ -2016,8 +2009,8 @@ pub fn find_unit_with_flags(world: &World, g: GroupId, flags: u32) -> Option<Uni
 }
 
 /// `CountUnitsOfKind(category)`.
-pub fn count_units_of_kind(world: &World, g: GroupId, category: i64) -> i32 {
-    members(world, g).iter().filter(|&&unit| member_category(world, unit) == category).count() as i32
+pub fn count_units_of_kind(world: &World, g: GroupId, category: EEUnitCategory) -> i32 {
+    members(world, g).iter().filter(|&&unit| member_category(world, unit) == Some(category)).count() as i32
 }
 
 #[test]
@@ -2025,7 +2018,7 @@ fn borrowed_categories_follow_the_group_generation_and_preserve_duplicates() {
     let mut world = World::new();
     let cid = crate::ids::ClassId::new(2);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = u32::MAX;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval;
     world.unit_classes_mut().insert(cid, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -2035,12 +2028,13 @@ fn borrowed_categories_follow_the_group_generation_and_preserve_duplicates() {
     let g =
         world.groups_mut().alloc(Group { units: vec![UnitHandle::fixture(999), handle, handle], ..Default::default() });
     let group = g;
-    assert_eq!(find_unit_of_category(&world, group, -1), Some(handle));
-    assert_eq!(count_units_of_kind(&world, group, -1), 2);
-    assert_eq!(count_units_of_kind(&world, group, 0), 1);
+    assert_eq!(find_unit_of_category(&world, group, EEUnitCategory::kUnitCategoryNaval), Some(handle));
+    assert_eq!(count_units_of_kind(&world, group, EEUnitCategory::kUnitCategoryNaval), 2);
+    // the member that is gone has no category
+    assert_eq!(count_units_of_kind(&world, group, EEUnitCategory::kUnitCategoryAmbient), 0);
     world.groups_mut().remove(g);
-    assert_eq!(find_unit_of_category(&world, group, -1), None);
-    assert_eq!(count_units_of_kind(&world, group, -1), 0);
+    assert_eq!(find_unit_of_category(&world, group, EEUnitCategory::kUnitCategoryNaval), None);
+    assert_eq!(count_units_of_kind(&world, group, EEUnitCategory::kUnitCategoryNaval), 0);
     assert_eq!(flags(&world, group), [1; 17]);
 }
 
@@ -2569,7 +2563,8 @@ fn keep_member(kind: GroupKind, player: Option<PlayerHandle>, u: &GroupUnit) -> 
         GroupKind::Selected => {
             u.valid
                 || u.has_tile
-                || (Role::Airplane.is_of(u.set_roles, u.unit_type as i32, u.category as u32) && u.container.is_some())
+                || (u.category.is_some_and(|c| Role::Airplane.is_of(u.set_roles, u.unit_type as i32, c as u32))
+                    && u.container.is_some())
         }
         GroupKind::Active => u.valid && u.hit_points > 0,
     }
@@ -2619,8 +2614,7 @@ fn first_invalid_in(world: &World, group: &Group, start: usize) -> Option<(usize
             GroupKind::Saved => facts.player = crate::units::rec::player_key_in(world, unit.rts.mPlayer),
             GroupKind::Selected if !facts.valid => {
                 facts.has_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
-                facts.category =
-                    unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mCategory as i32 as i64);
+                facts.category = unit.unit.mUnitClass.and_then(|id| world.class(id)).map(|c| c.fields.mCategory);
                 if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
                     facts.container = world.units().key_of_opt(unit.complex.mContainer);
                 }
@@ -2956,7 +2950,7 @@ pub(super) fn selection_outlines(
     g: GroupId,
     changed: Option<UnitHandle>,
 ) -> Outlines {
-    if changed.is_some_and(|unit| records.snapshot(unit).category != CATEGORY_BUILDING) {
+    if changed.is_some_and(|unit| records.snapshot(unit).category != Some(EEUnitCategory::kUnitCategoryBuilding)) {
         return Outlines::Keep;
     }
     let Some((player, selected)) = records.current_selection() else { return Outlines::Keep };
@@ -2966,7 +2960,7 @@ pub(super) fn selection_outlines(
     let building = world.groups().get(selected).and_then(|group| {
         group.units.iter().find_map(|&unit| {
             let u = records.snapshot(unit);
-            if u.category != CATEGORY_BUILDING || !u.built || u.unit_type == TYPE_AIRPORT {
+            if u.category != Some(EEUnitCategory::kUnitCategoryBuilding) || !u.built || u.unit_type == TYPE_AIRPORT {
                 return None;
             }
             let &template = u.ae_templates.iter().find(|&&t| t as i32 as u32 != 0)?;

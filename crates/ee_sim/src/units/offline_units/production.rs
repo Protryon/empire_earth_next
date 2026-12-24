@@ -3,6 +3,7 @@
 //! price against installed definitions without emitting a gameplay cost event.
 use super::{idle::TECH_NONE, UnitArchive};
 use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::EEUnitCategory;
 use crate::{
     ids::{ClassId, PlayerId, TechNodeId},
     tech::pricing::PreparedCost,
@@ -179,12 +180,12 @@ impl Job {
 }
 
 impl Production {
-    pub(super) fn accepts_producer(&self, category: u32) -> bool {
+    pub(super) fn accepts_producer(&self, category: EEUnitCategory) -> bool {
         use crate::unit_ids::EEUnitCategory;
         // A citizen constructing a paid building carries its technology
         // in mCurrentResearch. Its placement queue is stored separately.
-        category == EEUnitCategory::kUnitCategoryBuilding as u32
-            || (category == EEUnitCategory::kUnitCategoryLandCitizen as u32
+        category == EEUnitCategory::kUnitCategoryBuilding
+            || (category == EEUnitCategory::kUnitCategoryLandCitizen
                 && self.queue.is_empty()
                 && self.current.as_ref().is_some_and(|job| job.flags & 1 != 0))
     }

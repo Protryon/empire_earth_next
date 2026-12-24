@@ -4,10 +4,9 @@
 //! gate of the tiles before it. No gate (or a dead one) passes; a side part never does; an open gate does, and a
 //! closed one only for its owner or a player at peace with it, while it is unlocked.
 
+use crate::unit_ids::EEUnitCategory;
 use crate::world::view::{MapView, PlayerView, UnitView};
 
-/// `kUnitCategoryGate`
-const CATEGORY_GATE: u64 = 0x19;
 /// `kActionClosed`
 const ACTION_CLOSED: u32 = 15001;
 
@@ -86,7 +85,7 @@ impl GateCheck {
             let unit = tile
                 .units_in(world)
                 .flatten()
-                .find(|u| u.class_in(world).is_some_and(|c| c.category() == CATEGORY_GATE));
+                .find(|u| u.class_in(world).is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryGate));
             Some(unit.map(|u| u.complex_unit_in(world).map(|g| self.gate(world, g, me))))
         }))
     }
@@ -119,7 +118,7 @@ mod tests {
         world.set_player(PlayerId::new(1).unwrap(), me);
         let class = ClassId::new(1);
         let mut gate_class = UnitClass::new();
-        gate_class.fields.mCategory = CATEGORY_GATE as u32;
+        gate_class.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
         world.unit_classes_mut().insert(class, gate_class);
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

@@ -4,6 +4,7 @@
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::ids::{ClassId, TechNodeId};
+use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::World;
 
 use super::command_panel::{ButtonIcon, Command};
@@ -138,7 +139,7 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn find_transport(&mut self, world: &mut World) -> bool {
         self.form(|form| form.hold_first(world).found)
     }
-    fn transport_category(&mut self, world: &World) -> i64 {
+    fn transport_category(&mut self, world: &World) -> EEUnitCategory {
         Ffi.sbt_first_category(self.call, world)
     }
     fn transport_type(&mut self, world: &World) -> i64 {

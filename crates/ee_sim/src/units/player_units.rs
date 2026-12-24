@@ -29,7 +29,9 @@
 pub(crate) mod wonders;
 
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+#[cfg(test)]
 use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 #[cfg(not(test))]
@@ -50,7 +52,7 @@ pub struct EeUnitsPlayerUnit {
     pub unit_type: u32,
     pub technology: i32,
     pub population: i32,
-    pub category: u32,
+    pub category: Option<EEUnitCategory>,
     pub ai_kind: u32,
     pub wonder_bonus: i32,
     pub wonder_unit_set: i32,
@@ -269,9 +271,6 @@ const TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
 pub(super) const TYPE_TOWN_CENTER: u32 = ee_data::known::unit::B_TOWN_CENTER as u32;
 pub(super) const TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
 const TYPE_HOUSE: u32 = ee_data::known::unit::B_HOUSE as u32;
-/// `kUnitCategoryGate`, `kUnitCategoryFortress`
-const CATEGORY_GATE: u32 = 0x19;
-pub(super) const CATEGORY_FORTRESS: i32 = 0x1d;
 /// `kTechSettlement`, `kTechTownCenter`, `kTechCapitol`, `kTechNone`
 const TECH_SETTLEMENT: i64 = ee_data::known::tech::B_SETTLEMENT as i64;
 const TECH_TOWN_CENTER: i64 = ee_data::known::tech::B_TOWN_CENTER as i64;
@@ -1002,8 +1001,9 @@ impl Removal {
                     Self::Wall
                 }
                 Self::Wall => {
-                    return (!facts.clearing && (u.blocks_tile || u.category == CATEGORY_GATE))
-                        .then_some(RosterCall::Wall)
+                    return (!facts.clearing
+                        && (u.blocks_tile || u.category == Some(EEUnitCategory::kUnitCategoryGate)))
+                    .then_some(RosterCall::Wall)
                 }
                 Self::Forest => return (u.tree && facts.update_forest).then_some(RosterCall::Forest),
             };
@@ -1140,7 +1140,7 @@ impl Population {
             let fortress = units
                 .get_by_handle(info.container)
                 .and_then(|u| w.class(u.unit.mUnitClass?))
-                .is_some_and(|class| class.fields.mCategory as i32 == CATEGORY_FORTRESS);
+                .is_some_and(|class| class.fields.mCategory == EEUnitCategory::kUnitCategoryFortress);
             result.count(&info, fortress);
         }
         result
@@ -1366,7 +1366,7 @@ impl WallUpdate {
             return None;
         }
         let class = view.class_in(world)?;
-        let gate = class.category() as u32 == CATEGORY_GATE;
+        let gate = class.category() == EEUnitCategory::kUnitCategoryGate;
         (class.blocks_tile() || gate).then_some(matches!(self, Self::Completed) && gate)
     }
 }
@@ -1781,7 +1781,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         #[cfg(test)]
         if !self.h.foundation(x) {
             let u = self.unit(x);
-            if u.blocks_tile || u.category == CATEGORY_GATE {
+            if u.blocks_tile || u.category == Some(EEUnitCategory::kUnitCategoryGate) {
                 self.h.changes().wall(owner, x, false, sim_world);
             }
         }
@@ -1934,8 +1934,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         #[cfg(test)]
         {
             let u = self.unit(c);
-            if u.blocks_tile || u.category == CATEGORY_GATE {
-                self.h.changes().wall(owner, c, u.category == CATEGORY_GATE, sim_world);
+            if u.blocks_tile || u.category == Some(EEUnitCategory::kUnitCategoryGate) {
+                self.h.changes().wall(owner, c, u.category == Some(EEUnitCategory::kUnitCategoryGate), sim_world);
             }
         }
     }
@@ -1958,7 +1958,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     while let Some((x, u)) = self.h.next_unit_info(previous) {
                         previous = Some(x);
                         if u.complex.is_some()
-                            && u.container.is_some_and(|unit| self.h.container_category(unit) == CATEGORY_FORTRESS)
+                            && u.container.is_some_and(|unit| {
+                                self.h.container_category(unit) == Some(EEUnitCategory::kUnitCategoryFortress)
+                            })
                         {
                             result = result.wrapping_add(u.population);
                         }

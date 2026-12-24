@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use std::collections::BTreeMap;
 
@@ -88,8 +89,11 @@ struct Mock {
 }
 
 /// The first category whose kinds include `kind` and none of `not`.
-fn category(kind: ClassKinds, not: ClassKinds) -> u32 {
-    (0..256).find(|&c| class_kinds_of(c).is(kind) && !class_kinds_of(c).is(not)).unwrap()
+fn category(kind: ClassKinds, not: ClassKinds) -> EEUnitCategory {
+    (0..256)
+        .filter_map(EEUnitCategory::from_id)
+        .find(|&c| class_kinds_of(c).is(kind) && !class_kinds_of(c).is(not))
+        .unwrap()
 }
 
 impl Mock {
@@ -98,8 +102,8 @@ impl Mock {
         self.answers.get(&(op, a, b, c)).copied().unwrap_or_default()
     }
 
-    fn class(&mut self, obj: u64, category: u32, unit_type: u32) -> UnitClassHandle {
-        let c = EeUnitsUnitClassFields { mCategory: category as _, mUnitType: unit_type as _, ..Default::default() };
+    fn class(&mut self, obj: u64, category: EEUnitCategory, unit_type: u32) -> UnitClassHandle {
+        let c = EeUnitsUnitClassFields { mCategory: category, mUnitType: unit_type as _, ..Default::default() };
         let class = UnitClassHandle::from_u64(obj).unwrap();
         self.classes.insert(class, Box::new(c));
         class
@@ -535,7 +539,7 @@ const ACTIVE_GOAL: GoalId = GoalId::fixture(ACTIVE_OBJ as u32);
 const STATE_OBJ: u64 = 0x6000;
 const STATE_GOAL: GoalId = GoalId::fixture(STATE_OBJ as u32);
 
-fn with(category: u32) -> Mock {
+fn with(category: EEUnitCategory) -> Mock {
     let mut m = Mock::default();
     m.class(CLASS.raw_u64(), category, 1);
     m.unit(UNIT, CLASS);

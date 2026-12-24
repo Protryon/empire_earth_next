@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::PlayerHandle;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::player_kind::EeUnitsPlayerKindTag;
 use crate::world::{Player, Unit};
 
@@ -179,7 +180,7 @@ fn recovery_requires_a_vital_non_fishing_unit_or_a_finished_training_site() {
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
     class.fields.mUnitType = 0x23;
-    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
     class.fields.mIsVital = true;
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(Unit::new(true));
@@ -194,9 +195,9 @@ fn recovery_requires_a_vital_non_fishing_unit_or_a_finished_training_site() {
     assert!(!recover(&world));
     world.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true;
     assert!(recover(&world));
-    world.unit_classes_mut().get_mut(class_id).unwrap().fields.mCategory = 0x16;
+    world.unit_classes_mut().get_mut(class_id).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen;
     assert!(!recover(&world));
-    world.unit_classes_mut().get_mut(class_id).unwrap().fields.mCategory = 6;
+    world.unit_classes_mut().get_mut(class_id).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
     assert!(recover(&world));
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
     assert!(!recover(&world));

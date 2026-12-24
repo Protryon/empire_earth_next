@@ -633,7 +633,7 @@ fn boarding_uses_live_class_stats_and_the_requested_goal_generation() {
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32;
+    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport;
     class.fields.mCanGarrison = true;
     world.unit_classes_mut().insert(class_id, class);
     let mut stats = crate::world::UnitClassUpgrade::new(None);

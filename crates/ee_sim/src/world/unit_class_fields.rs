@@ -8,6 +8,7 @@
 
 #![allow(non_snake_case)]
 
+use crate::unit_ids::EEUnitCategory;
 use ee_data::unit_roles::{Role, Roles};
 
 use crate::ids::{
@@ -60,7 +61,7 @@ pub struct EeUnitsUnitClassFields {
     pub mLoadRange: f32,
     pub mUnloadRange: f32,
     pub mIsComplex: i32,
-    pub mCategory: u32,
+    pub mCategory: EEUnitCategory,
     pub mUnitType: u32,
     pub mCombatReaction: i32,
     pub mWeapon: i32,
@@ -203,7 +204,7 @@ pub struct EeUnitsUnitClassFields {
 
 impl EeUnitsUnitClassFields {
     pub fn has_role(&self, role: Role) -> bool {
-        role.is_of(self.mSetRoles, self.mUnitType as i32, self.mCategory)
+        role.is_of(self.mSetRoles, self.mUnitType as i32, self.mCategory as u32)
     }
 }
 

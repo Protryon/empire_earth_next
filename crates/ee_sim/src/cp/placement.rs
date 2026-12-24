@@ -10,6 +10,7 @@
 
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::EEUnitCategory;
 use ee_data::era::Era;
 use ee_data::known::unit;
 use ee_data::unit_roles::Role;
@@ -74,10 +75,6 @@ pub(crate) mod names {
     pub(crate) const CP_TYPE_ORBITAL_STATION: i32 = ee_data::known::unit::W_ORBITAL_SPACE_STATION;
     pub(crate) const CP_TYPE_ROBOTIC_FARM: i32 = ee_data::known::unit::B_ROBOTIC_FARM;
 
-    pub(crate) const CP_CATEGORY_LAND_CITIZEN: i32 = 6;
-    pub(crate) const CP_CATEGORY_PROJECTILE: i32 = 9;
-    pub(crate) const CP_CATEGORY_BOMB: i32 = 0xb;
-    pub(crate) const CP_CATEGORY_MISSILE: i32 = 0xc;
     pub(crate) const CP_FAMILY_FISH: i32 = 0x12;
     pub(crate) const CP_RESOURCE_FOOD: i32 = 2;
     pub(crate) const CP_RESOURCE_GOLD: i32 = 5;
@@ -521,7 +518,10 @@ impl BuilderSite {
         shore_at: impl FnOnce(Tile) -> Vec<Tile>,
     ) -> bool {
         let Some(complex) = i.complex else { return false };
-        if i.category != CP_CATEGORY_LAND_CITIZEN || i.hit_points <= 0 || i.complex_tile[0] == CP_NO_TILE {
+        if i.category != EEUnitCategory::kUnitCategoryLandCitizen
+            || i.hit_points <= 0
+            || i.complex_tile[0] == CP_NO_TILE
+        {
             return false;
         }
         if connected(complex) {
@@ -1554,7 +1554,12 @@ impl EeCpPlacementObj {
     pub fn unit_added(&mut self, i: super::place_host::EeCpUnitInfo, terrain: Option<i32>) {
         if i.has_class == 0
             || i.hit_points <= 0
-            || matches!(i.category, CP_CATEGORY_PROJECTILE | CP_CATEGORY_BOMB | CP_CATEGORY_MISSILE)
+            || matches!(
+                i.category,
+                EEUnitCategory::kUnitCategoryProjectile
+                    | EEUnitCategory::kUnitCategoryBomb
+                    | EEUnitCategory::kUnitCategoryMissile
+            )
             || i.unit_type == CP_TYPE_PATH_POINT
             || !self.rust.types_seen.insert(i.unit_type)
         {

@@ -8,6 +8,7 @@
 
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::uu_tiles;
 use ee_data::unit_roles::Role;
 
@@ -61,7 +62,7 @@ pub struct EeCpUnitInfo {
     /// `mUnitClass->mUnitType`, `GetTileSize()`, `mCategory`, `mFamily`, `mTechnology`
     pub unit_type: i32,
     pub tile_size: i32,
-    pub category: i32,
+    pub category: EEUnitCategory,
     pub family: i32,
     pub technology: i32,
     /// `mHitPoints`, `mResourceAmount`, `mResourceType`

@@ -2,6 +2,7 @@
 
 use crate::astar::{cm_host, cm_io, cm_queries::CmArea, continent_grid::TilePoint, world_view::search_terrain};
 use crate::ids::{AreaHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::rec;
 use crate::World;
 
@@ -30,9 +31,12 @@ impl Regrowth {
         }
 
         let origin = source.map_or(TilePoint { x: 0, y: 0 }, |(u, _)| TilePoint { x: u.rts.mTileX, y: u.rts.mTileY });
-        let citizen = rec::unit_and_class_in(world, by)
-            .and_then(|(_, c)| c)
-            .is_some_and(|c| matches!(c.fields.mCategory, 6 | 0x16));
+        let citizen = rec::unit_and_class_in(world, by).and_then(|(_, c)| c).is_some_and(|c| {
+            matches!(
+                c.fields.mCategory,
+                EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
+            )
+        });
         let (radius, count) = if citizen { (world.draw_int(0, 2), world.draw_int(1, 2)) } else { (3, 3) };
         // The second containment check records the hull query even though
         // the forest lookup just tested the same tile.
@@ -176,7 +180,7 @@ mod tests {
         let (mut world, forest, unit) = fixture();
         let class = crate::ids::ClassId::new(1);
         let mut citizen = UnitClass::new();
-        citizen.fields.mCategory = 6;
+        citizen.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
         world.unit_classes_mut().insert(class, citizen);
         let mut worker = Box::new(Unit::new(true));
         worker.unit.mUnitClass = Some(class);

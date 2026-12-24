@@ -3,6 +3,7 @@
 //! (one ghost per planned wall tile). Construction follows the original statement order.
 
 use crate::ids::{GhostId, PlayerHandle, UnitClassHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::{ghost_body::*, obj_fields::GhostEdit};
 /// `kUnitTypeAirport`, `kUnitTypeAirportRunway`, the granaries, `kUnitTypeRoboticFarm`
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
@@ -10,8 +11,6 @@ const UNIT_TYPE_AIRPORT_RUNWAY: i64 = ee_data::known::unit::B_AIRPORT_RUNWAY as 
 const UNIT_TYPE_GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
 const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 const UNIT_TYPE_ROBOTIC_FARM: i64 = ee_data::known::unit::B_ROBOTIC_FARM as i64;
-/// `kUnitCategoryMiningBuilding`
-const CATEGORY_MINING_BUILDING: i64 = 0x18;
 /// .rdata 0x446dc0: the four facing yaws
 const WALL_ROTATIONS: [f32; 4] = [0.0, std::f32::consts::PI, -std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2];
 /// the gate's direction for the creation and its three parts
@@ -88,7 +87,7 @@ pub fn create<H: GhostHost + ?Sized>(
             }
         }
     }
-    if let Some(g) = g.filter(|_| class.category == CATEGORY_MINING_BUILDING) {
+    if let Some(g) = g.filter(|_| class.category == EEUnitCategory::kUnitCategoryMiningBuilding) {
         h.edit_ghosts(|r| r.edit(g, |o| o.fields.mUnitSet = class.overlap), sim_world);
     }
     h.changed(false);

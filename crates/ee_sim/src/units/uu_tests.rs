@@ -4,7 +4,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -1362,7 +1362,7 @@ fn resource_ring_keeps_the_prefix_and_checks_foundations_after_passability() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(12, 12);
     let resource = m.add(4, 4, 80, 1, |c| c.mTileSize = 2);
-    m.add(2, 2, 81, 1, |c| c.mCategory = UU_CATEGORY_LAND_CITIZEN as _);
+    m.add(2, 2, 81, 1, |c| c.mCategory = EEUnitCategory::kUnitCategoryLandCitizen);
     m.add(2, 7, 82, 1, |_| {});
     m.units[2].passable = true;
     m.units[2].foundation = true;
@@ -1383,8 +1383,8 @@ fn resource_ring_keeps_the_prefix_and_checks_foundations_after_passability() {
 fn gate_links_append_and_airport_facing_replaces_in_one_read_each() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::with_tiles(16, 16);
-    let first = m.add(3, 3, 80, 1, |c| c.mCategory = UU_CATEGORY_GATE);
-    let second = m.add(4, 3, 80, 1, |c| c.mCategory = UU_CATEGORY_GATE);
+    let first = m.add(3, 3, 80, 1, |c| c.mCategory = EEUnitCategory::kUnitCategoryGate);
+    let second = m.add(4, 3, 80, 1, |c| c.mCategory = EEUnitCategory::kUnitCategoryGate);
     m.parts = vec![first, second];
     let mut out = vec![[0, 0]];
     footprint_tiles(&mut m, Some(second), &mut out, sim_world);

@@ -12,6 +12,7 @@ use crate::combat::walks::{
     choose_target, units_in_area, EeCombatFindTargetIn, RegionCandidate, TargetCheck, TargetHost,
 };
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+#[cfg(not(test))]
 use crate::tech_tree_ids::EETechKind;
 use crate::world::unit::{Before, RtsUnitLink};
 

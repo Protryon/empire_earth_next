@@ -8,6 +8,7 @@
 
 use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_render::renderer::scene_state::ShadingSource;
+use ee_sim::unit_ids::EEUnitCategory;
 
 use ee_base::math::types::GeRectangle;
 use ee_render::gfx::lighting::EeGfxLighting;
@@ -31,8 +32,6 @@ use ee_render::renderer::system::System;
 const GU_UNIT_PANEL_RIGHT: f32 = 0.17;
 const GU_PANEL_TOP: f32 = 0.716_666_64;
 const GU_RIGHT_PANEL_LEFT: f32 = 0.8275;
-/// `kUnitCategorySubmergedNaval`: no ground shadow.
-const GS_SUBMERGED_NAVAL: i32 = 0xa;
 
 // ---- EEROUserInterface
 
@@ -176,7 +175,8 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
     for pair in frame.unit_maps[Layer::Shadow as usize].iter() {
         let Some(list_u) = frame.unit(pair.slot) else { continue };
         let u = &list_u.head;
-        if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {
+        // a submarine has no ground shadow
+        if u.category == EEUnitCategory::kUnitCategorySubmergedNaval || !(u.shadow_scale > 0.0) {
             continue;
         }
         let Some(object) = frame.graphics.and_then(|g| ee_render::gfx::effect_reads::Gobj::of(g, u.source)) else {
@@ -186,7 +186,7 @@ fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut
             transformation: u.transformation,
             model: ee_render::gfx::raster::EeGfxModel::loaded(object.shadow_model()),
             texture: ee_render::gfx::raster::EeGfxTexture::loaded(object.shadow_texture()),
-            category: u.category as i32,
+            category: u.category,
             shadow_scale: u.shadow_scale,
             ground_z: u.ground_z,
             scale: u.scale,

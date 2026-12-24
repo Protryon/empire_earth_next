@@ -6,6 +6,7 @@
 //! debug label.
 #![allow(clippy::too_many_lines)]
 
+use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -41,7 +42,7 @@ pub(crate) type FStats = ee_sim::world::unit_class_upgrade::UnitClassUpgrade;
 
 #[derive(Clone, Default)]
 struct KClass {
-    category: u32,
+    category: EEUnitCategory,
     tile: i32,
     family: u32,
     kind: u32,
@@ -183,7 +184,7 @@ fn parse() -> Golden {
         } else if head.starts_with('K') {
             let f = t[10].as_bytes();
             g.classes.push(KClass {
-                category: t[1].parse().unwrap(),
+                category: EEUnitCategory::from_id(t[1].parse().unwrap()).unwrap(),
                 tile: t[2].parse().unwrap(),
                 family: t[3].parse().unwrap(),
                 kind: t[4].parse().unwrap(),
@@ -654,7 +655,7 @@ fn parse_entry(t: &[String], classes: &[usize]) -> Entry {
     (h.scale, h.selection_size, h.shadow_scale, h.ff4, h.ground_z) = (f[0], f[1], f[2], f[3], f[4]);
     (h.opacity, h.health, h.fraction, h.sub_model_offset_scale, h.fog_scale) = (f[5], f[6], f[7], f[8], f[9]);
     let n: Vec<i64> = t[i + 14..i + 27].iter().map(|s| s.parse().unwrap()).collect();
-    h.category = n[0] as i32;
+    h.category = EEUnitCategory::from_id(n[0] as u32).unwrap();
     h.unit_class_index = n[1] as u32;
     h.l118 = n[2] as i32;
     h.command_type = n[3] as i32;
@@ -947,7 +948,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                     (
                         k.resource.0 == 2 && k.resource.1 > 0,
                         k.complex.is_some(),
-                        class.category as i32,
+                        class.category,
                         k.player as i32,
                         class.kind as i32,
                         class.tile as i32

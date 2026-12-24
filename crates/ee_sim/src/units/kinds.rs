@@ -5,12 +5,14 @@
 //! - A unit object's follow from `mObjectKind`. `mComplexUnit` does not tell: `Init` sets it, a reset clears it, and a
 //!   load builds orphans of either class.
 
+use crate::unit_ids::EEUnitCategory;
+
 /// The unit classes (`EEUC*`) a class is: its own and its bases.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ClassKinds(u64);
 
 impl ClassKinds {
-    /// No class: a category nothing is built for.
+    /// No class.
     pub const NONE: Self = Self(0);
     pub const AMBIENT: Self = Self(0x1);
     pub const RESOURCE: Self = Self(0x2);
@@ -67,44 +69,43 @@ impl core::ops::BitOr for ClassKinds {
     }
 }
 
-/// The unit classes the class of a category is (`EEUnitClassCategory`, `CreateUnitClasses`' switch); none for a
-/// category it builds no class for.
-pub const fn class_kinds_of(category: u32) -> ClassKinds {
+/// The unit classes the class of a category is (`EEUnitClassCategory`, `CreateUnitClasses`' switch).
+pub const fn class_kinds_of(category: EEUnitCategory) -> ClassKinds {
     use ClassKinds as K;
+    use EEUnitCategory::*;
     match category {
-        0 => K::AMBIENT,
-        1 => K::RESOURCE,
-        2 | 0x13 => K::BUILDING,
-        3 => K::AIRPLANE.or(K::LANDABLE),
-        4 => K::NAVAL,
-        5 | 8 | 0xf => K::LAND,
-        6 => K::LAND_CITIZEN.or(K::BASIC_CITIZEN),
-        7 => K::HELICOPTER,
-        9 => K::PROJECTILE,
-        0xa => K::SUBMERGED_NAVAL,
-        0xb => K::BOMB.or(K::PROJECTILE),
-        0xc => K::MISSILE,
-        0xd => K::LAND_PRIEST.or(K::BASIC_PRIEST),
-        0xe => K::NAVAL_PRIEST.or(K::BASIC_PRIEST),
-        0x10 => K::LAND_TRANSPORT.or(K::TRANSPORT),
-        0x11 => K::HELICOPTER_TRANSPORT.or(K::TRANSPORT),
-        0x12 => K::NAVAL_TRANSPORT.or(K::TRANSPORT),
-        0x14 => K::TORPEDO.or(K::MISSILE),
-        0x15 => K::NAVAL_BUILDING.or(K::BUILDING),
-        0x16 => K::NAVAL_CITIZEN.or(K::BASIC_CITIZEN),
-        0x17 => K::LAND_MILITARY_HERO.or(K::LAND),
-        0x18 => K::MINING_BUILDING.or(K::BUILDING),
-        0x19 => K::GATE.or(K::BUILDING),
-        0x1a => K::HELICOPTER_PRIEST.or(K::BASIC_PRIEST),
-        0x1b => K::SEA_ANIMAL.or(K::SUBMERGED_NAVAL),
-        0x1c => K::AIR_ANIMAL.or(K::AIRPLANE).or(K::LANDABLE),
-        0x1d => K::FORTRESS.or(K::LAND_TRANSPORT).or(K::TRANSPORT),
-        0x1e => K::BUILDING_PRIEST.or(K::BUILDING),
-        0x1f => K::SPACESHIP,
-        0x20 => K::SPACE_BUILDING.or(K::BUILDING),
-        0x21 => K::SPACE_TRANSPORT.or(K::TRANSPORT),
-        0x22 => K::PLANET_SPACESHIP.or(K::LANDABLE),
-        _ => K::NONE,
+        kUnitCategoryAmbient => K::AMBIENT,
+        kUnitCategoryResource => K::RESOURCE,
+        kUnitCategoryBuilding | kUnitCategoryBuilding19 => K::BUILDING,
+        kUnitCategoryAirplane => K::AIRPLANE.or(K::LANDABLE),
+        kUnitCategoryNaval => K::NAVAL,
+        kUnitCategoryLand | kUnitCategoryLand8 | kUnitCategoryLand15 => K::LAND,
+        kUnitCategoryLandCitizen => K::LAND_CITIZEN.or(K::BASIC_CITIZEN),
+        kUnitCategoryHelicopter => K::HELICOPTER,
+        kUnitCategoryProjectile => K::PROJECTILE,
+        kUnitCategorySubmergedNaval => K::SUBMERGED_NAVAL,
+        kUnitCategoryBomb => K::BOMB.or(K::PROJECTILE),
+        kUnitCategoryMissile => K::MISSILE,
+        kUnitCategoryLandPriest => K::LAND_PRIEST.or(K::BASIC_PRIEST),
+        kUnitCategoryNavalPriest => K::NAVAL_PRIEST.or(K::BASIC_PRIEST),
+        kUnitCategoryLandTransport => K::LAND_TRANSPORT.or(K::TRANSPORT),
+        kUnitCategoryHelicopterTransport => K::HELICOPTER_TRANSPORT.or(K::TRANSPORT),
+        kUnitCategoryNavalTransport => K::NAVAL_TRANSPORT.or(K::TRANSPORT),
+        kUnitCategoryTorpedo => K::TORPEDO.or(K::MISSILE),
+        kUnitCategoryNavalBuilding => K::NAVAL_BUILDING.or(K::BUILDING),
+        kUnitCategoryNavalCitizen => K::NAVAL_CITIZEN.or(K::BASIC_CITIZEN),
+        kUnitCategoryLandMilitaryHero => K::LAND_MILITARY_HERO.or(K::LAND),
+        kUnitCategoryMiningBuilding => K::MINING_BUILDING.or(K::BUILDING),
+        kUnitCategoryGate => K::GATE.or(K::BUILDING),
+        kUnitCategoryHelicopterPriest => K::HELICOPTER_PRIEST.or(K::BASIC_PRIEST),
+        kUnitCategorySeaAnimal => K::SEA_ANIMAL.or(K::SUBMERGED_NAVAL),
+        kUnitCategoryAirAnimal => K::AIR_ANIMAL.or(K::AIRPLANE).or(K::LANDABLE),
+        kUnitCategoryFortress => K::FORTRESS.or(K::LAND_TRANSPORT).or(K::TRANSPORT),
+        kUnitCategoryBuildingPriest => K::BUILDING_PRIEST.or(K::BUILDING),
+        kUnitCategorySpaceship => K::SPACESHIP,
+        kUnitCategorySpaceBuilding => K::SPACE_BUILDING.or(K::BUILDING),
+        kUnitCategorySpaceTransport => K::SPACE_TRANSPORT.or(K::TRANSPORT),
+        kUnitCategoryPlanetSpaceship => K::PLANET_SPACESHIP.or(K::LANDABLE),
     }
 }
 
@@ -164,23 +165,30 @@ mod tests {
 
     #[test]
     fn every_category_is_its_class_and_its_bases() {
-        assert_eq!(class_kinds_of(0x19), ClassKinds::GATE | ClassKinds::BUILDING);
-        assert_eq!(class_kinds_of(0x1d), ClassKinds::FORTRESS | ClassKinds::LAND_TRANSPORT | ClassKinds::TRANSPORT);
-        assert_eq!(class_kinds_of(0x1c), ClassKinds::AIR_ANIMAL | ClassKinds::AIRPLANE | ClassKinds::LANDABLE);
+        use EEUnitCategory as C;
+        assert_eq!(class_kinds_of(C::kUnitCategoryGate), ClassKinds::GATE | ClassKinds::BUILDING);
+        assert_eq!(
+            class_kinds_of(C::kUnitCategoryFortress),
+            ClassKinds::FORTRESS | ClassKinds::LAND_TRANSPORT | ClassKinds::TRANSPORT
+        );
+        assert_eq!(
+            class_kinds_of(C::kUnitCategoryAirAnimal),
+            ClassKinds::AIR_ANIMAL | ClassKinds::AIRPLANE | ClassKinds::LANDABLE
+        );
         // the three categories no record has still build their classes (CreateUnitClasses' cases)
-        assert_eq!(class_kinds_of(8), ClassKinds::LAND);
-        assert_eq!(class_kinds_of(0xf), ClassKinds::LAND);
-        assert_eq!(class_kinds_of(0x13), ClassKinds::BUILDING);
-        assert_eq!(class_kinds_of(0x23), ClassKinds::NONE);
-        assert_eq!(class_kinds_of(255), ClassKinds::NONE);
+        assert_eq!(class_kinds_of(C::from_id(8).unwrap()), ClassKinds::LAND);
+        assert_eq!(class_kinds_of(C::from_id(0xf).unwrap()), ClassKinds::LAND);
+        assert_eq!(class_kinds_of(C::kUnitCategoryBuilding19), ClassKinds::BUILDING);
         // the 35 categories, each a distinct class except the land and building twins
-        let distinct: std::collections::BTreeSet<ClassKinds> = (0..0x23).map(class_kinds_of).collect();
+        let all: Vec<C> = (0..256).filter_map(C::from_id).collect();
+        assert_eq!(all.len(), 35);
+        let distinct: std::collections::BTreeSet<ClassKinds> = all.iter().map(|&c| class_kinds_of(c)).collect();
         assert_eq!(distinct.len(), 35 - 3);
-        assert!((0..0x23).all(|c| class_kinds_of(c) != ClassKinds::NONE));
+        assert!(all.iter().all(|&c| class_kinds_of(c) != ClassKinds::NONE));
         // the transports: helicopter, land, naval, space, and the fortress through the land transport
-        let transports = (0..0x23).filter(|&c| class_kinds_of(c).is(ClassKinds::TRANSPORT)).count();
+        let transports = all.iter().filter(|&&c| class_kinds_of(c).is(ClassKinds::TRANSPORT)).count();
         assert_eq!(transports, 5);
-        let buildings = (0..0x23).filter(|&c| class_kinds_of(c).is(ClassKinds::BUILDING)).count();
+        let buildings = all.iter().filter(|&&c| class_kinds_of(c).is(ClassKinds::BUILDING)).count();
         assert_eq!(buildings, 7); // 2, 0x13, naval, mining, gate, priest, space
     }
 }

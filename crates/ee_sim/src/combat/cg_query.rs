@@ -295,7 +295,7 @@ fn reach_in(
     let (tag, result) = if let Some(distance) = gather_distance {
         input.distance_squared = distance;
         input.flag_a = i32::from(target.mIsTree);
-        input.flag_b = i32::from(unit.mCategory == EEUnitCategory::kUnitCategoryNavalCitizen as u32);
+        input.flag_b = i32::from(unit.mCategory == EEUnitCategory::kUnitCategoryNavalCitizen);
         (CBRT, crate::combat::gather_reach(&input))
     } else {
         input.distance_squared = distance_squared(world, pair);
@@ -1026,7 +1026,7 @@ mod tests {
             let mut class = crate::world::UnitClass::new();
             class.fields.mInnerCollisionSphere = f32::from(n) * 0.5;
             if n == 1 {
-                class.fields.mCategory = 0x16;
+                class.fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen;
             } else {
                 class.fields.mUnitType = 0x33a;
                 class.fields.mIsTree = true;

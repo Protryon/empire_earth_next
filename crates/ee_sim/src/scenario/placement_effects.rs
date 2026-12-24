@@ -5,7 +5,7 @@ use super::run_state::EeScenarioRunState;
 use super::unit_change::UnitMutation;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::fields::EeScenarioObjectFields;
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::atc::Airport;
 use ee_base::math::types::{Ge2DPoint, GeTransformation, GeVector};
 use ee_base::math::um::um_arctan2;
@@ -85,9 +85,11 @@ fn set_tile_position(
     }
 }
 
-fn placement_action(category: u32, flight_time: i64, home_base: impl FnOnce() -> bool) -> i64 {
+fn placement_action(category: EEUnitCategory, flight_time: i64, home_base: impl FnOnce() -> bool) -> i64 {
     // Airplanes and planet spaceships with fuel or a base circle instead of idling.
-    if matches!(category, 3 | 0x22) && (flight_time != 0 || home_base()) {
+    if matches!(category, EEUnitCategory::kUnitCategoryAirplane | EEUnitCategory::kUnitCategoryPlanetSpaceship)
+        && (flight_time != 0 || home_base())
+    {
         1008
     } else {
         5000
@@ -515,7 +517,7 @@ fn finish_move(
     let Some(unit) = crate::world::UnitView::from_world_handle(world, handle) else { return (None, 5000) };
     let Some(complex) = unit.complex_unit_in(world) else { return (None, 5000) };
     let action = unit.class_in(world).map_or(5000, |k| {
-        placement_action(k.category() as u32, complex.complex_fields().mFlightTime as i64, || {
+        placement_action(k.category(), complex.complex_fields().mFlightTime as i64, || {
             complex.home_base_id().is_some_and(|id| world.units().contains(id))
         })
     });
@@ -1002,7 +1004,7 @@ mod tests {
         let class = crate::ids::ClassId::new(0);
         let mut fields = UnitClass::new();
         fields.fields.mAirTrafficType = 1;
-        fields.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        fields.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
         fields.fields.mUnitType = 17;
         fields.fields.mTileSize = 4;
         fields.fields.mTransportCapacity = 11;
@@ -1351,11 +1353,11 @@ mod tests {
 
     #[test]
     fn only_planes_and_planet_spaceships_with_fuel_or_a_base_circle() {
-        for category in [3, 0x22] {
+        for category in [EEUnitCategory::kUnitCategoryAirplane, EEUnitCategory::kUnitCategoryPlanetSpaceship] {
             assert_eq!(placement_action(category, 0, || false), 5000);
             assert_eq!(placement_action(category, 1, || panic!("airborne with fuel")), 1008);
             assert_eq!(placement_action(category, 0, || true), 1008);
         }
-        assert_eq!(placement_action(0, 1, || panic!("land unit")), 5000);
+        assert_eq!(placement_action(EEUnitCategory::kUnitCategoryAmbient, 1, || panic!("land unit")), 5000);
     }
 }

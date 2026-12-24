@@ -183,7 +183,7 @@ fn worker_content(world: &mut World, arrival: bool) {
     script::link(&mut script);
     let installed = script.install(world, b"worker");
     let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
     class.fields.mDomains = Domains::LAND;
     class.links.mAIScript = Some(installed);
     class.links.mPhysicsModel = Some(pm::Kind::Land);
@@ -933,7 +933,7 @@ fn fishing_boat_rebinds_resource_and_goal_reacquisition_commands() {
     };
     fn fishing_boat(w: &mut World) {
         let class = w.class_mut(ClassId::new(18)).unwrap();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen as u32;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen;
         class.fields.mDomains = Domains::SEA;
         class.links.mPhysicsModel = Some(pm::Kind::Naval);
     }
@@ -1356,7 +1356,7 @@ fn boarding_content(w: &mut World, garrison: bool) {
     c.fields.mIsComplex = 1;
     c.fields.mUnitType = if garrison { 0x29 } else { 0x2a0 };
     c.fields.mCategory =
-        if garrison { EEUnitCategory::kUnitCategoryBuilding } else { EEUnitCategory::kUnitCategoryFortress } as u32;
+        if garrison { EEUnitCategory::kUnitCategoryBuilding } else { EEUnitCategory::kUnitCategoryFortress };
     c.fields.mTileSize = 3;
     c.fields.mGarrisonCapacity = 4;
     c.fields.mTransportCapacity = 8;
@@ -1663,7 +1663,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
         script::link(&mut script);
         let installed = script.install(w, b"transport");
         let carrier = w.unit_classes_mut().get_mut(CLASS).unwrap();
-        carrier.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
+        carrier.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport;
         carrier.fields.mUnloadRange = 3.5;
         carrier.fields.mDomains = Domains::LAND;
         carrier.links.mAIScript = Some(installed);
@@ -1770,7 +1770,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         let transport = w.unit_classes_mut().get_mut(ClassId::new(19)).unwrap();
         transport.fields.mWeight = 2;
         transport.fields.mIsInactive = false;
-        transport.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
+        transport.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport;
         transport.fields.mDomains = Domains::LAND;
         transport.links.mPhysicsModel = Some(pm::Kind::Land);
     }
@@ -1981,7 +1981,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         world.install_map(map);
         worker_content(world, true);
         let class = world.unit_classes_mut().get_mut(ClassId::new(18)).unwrap();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval;
         class.fields.mDomains = Domains::SEA;
         class.fields.mTerrainTypes[1] = true;
         class.links.mPhysicsModel = Some(pm::Kind::Naval);

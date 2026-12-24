@@ -880,7 +880,7 @@ pub mod game {
         EeUnitRecord {
             id: unit,
             hit_points: u.hit_points(),
-            category: class.map_or(-1, |c| c.category() as i64),
+            category: class.map(|c| c.category()),
             unit_type: class.map_or(-1, |c| c.unit_type() as i64),
             command: if u.is_complex() { i64::from(u.command_type()) } else { 0 },
             tile_x: x,
@@ -1873,6 +1873,7 @@ pub mod game {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::unit_ids::EEUnitCategory;
     use std::collections::BTreeMap;
 
     /// A host call as the mock saw it (goals by kind)
@@ -2087,7 +2088,7 @@ pub(crate) mod tests {
         /// the cheat: the class table's size, its classes (category, land building), the sender's cheat class, the
         /// classes' scale, the map's size (tiles 0..size on both axes)
         pub class_count: usize,
-        pub classes: BTreeMap<i32, (u32, bool)>,
+        pub classes: BTreeMap<i32, (EEUnitCategory, bool)>,
         pub hack_class: i32,
         pub scale: f32,
         pub map_size: i64,

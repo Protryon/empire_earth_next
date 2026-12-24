@@ -11,7 +11,7 @@ use super::step::UnitStep;
 use super::tech_cases::{queued_node, CurrentResearch};
 use crate::ids::{TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_body::{CuHost, ProductionNotice};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query};
 use ee_data::mod_events::SimEvent;
@@ -24,8 +24,6 @@ const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 #[cfg(test)]
 pub(super) const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
 const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = ee_data::known::unit::SP15_SPACE_FIGHTER as i64;
-const CATEGORY_LAND_CITIZEN: i64 = 6;
-const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 const ACTION_IDLE: i64 = 5000;
 
 /// `ee_units_uu_find_placement`'s arguments (the point is the origin: the callers' `thePoint(0, 0, 0)`).
@@ -514,7 +512,7 @@ impl CancellationQueue for UnitStep<'_> {
     fn cancel_current(&mut self, matching: Option<i32>) -> Option<Option<TechNodeId>> {
         if matching.is_some() {
             let class = super::rec::unit_and_class_in(self.world, self.handle)?.1?;
-            if !super::cls_dispatch::is_land_building(class.fields.mCategory as usize) {
+            if !super::cls_dispatch::is_land_building(class.fields.mCategory) {
                 return None;
             }
         }
@@ -1839,8 +1837,12 @@ pub fn replace_cargo<H: CuHost + ?Sized>(
     }
 }
 
+/// Whether a class's answer to `ClassField::Category` is one of the citizens'.
 fn citizen(category: i64) -> bool {
-    category == CATEGORY_LAND_CITIZEN || category == CATEGORY_NAVAL_CITIZEN
+    matches!(
+        EEUnitCategory::from_id(category as u32),
+        Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+    )
 }
 
 /// `if (c->mContainer) c->mContainer->Dereference(); c->mContainer = NULL;`

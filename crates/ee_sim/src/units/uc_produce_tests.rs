@@ -602,7 +602,7 @@ fn only_an_unassigned_human_fishing_boat_gets_an_initial_search() {
     let mut player = Box::new(Player::new());
     player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
     world.set_player(player_id, player);
-    let mut launch = |category: u32| {
+    let mut launch = |category: EEUnitCategory| {
         let class = crate::ids::ClassId::new(category as u16);
         let mut record = UnitClass::new();
         record.fields.mCategory = category;
@@ -614,8 +614,8 @@ fn only_an_unassigned_human_fishing_boat_gets_an_initial_search() {
         boat.push_owned_goal_queue(Box::default());
         world.units_mut().insert(boat, false)
     };
-    let (_, land) = launch(CATEGORY_LAND_CITIZEN as u32);
-    let (id, boat) = launch(CATEGORY_NAVAL_CITIZEN as u32);
+    let (_, land) = launch(EEUnitCategory::kUnitCategoryLandCitizen);
+    let (id, boat) = launch(EEUnitCategory::kUnitCategoryNavalCitizen);
     assert_eq!(default_fishing_order(&mut world, UnitHandle::from_u64(land)), None);
     let order = default_fishing_order(&mut world, UnitHandle::from_u64(boat)).unwrap();
     assert!(matches!(world.goals().get(order).unwrap().state, crate::world::GoalKind::Gather(_)));
@@ -718,7 +718,7 @@ fn producer_uses_the_requested_controller_and_preserves_its_generation() {
     let load = TrafficLoad::read(&world, UnitHandle::from_u64(producer), 2);
     assert_eq!((load.control, load.used, load.capacity), (Some(control), 3, 8));
     let mut product = crate::world::UnitClass::new();
-    product.fields.mCategory = 9;
+    product.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
     product.fields.mAirTrafficType = 2;
     product.fields.mWeight = 5;
     let made = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), product);
@@ -767,7 +767,7 @@ fn producer_capacity_comes_from_its_class_and_current_cargo_room() {
     u.complex.mCargoRoom = 5;
     let (_, producer) = world.units_mut().insert(u, true);
     let mut product = UnitClass::new();
-    product.fields.mCategory = 9;
+    product.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
     product.fields.mWeight = 4;
     let made = world.unit_classes_mut().insert(ClassId::new(2), product);
     assert!(matches!(
@@ -907,7 +907,10 @@ fn spawn_alignment_resumes_with_the_class_and_position_after_movement() {
     assert!(alignment.next_transform(&world, product, identity()).is_some());
 
     let fields = &mut world.unit_classes_mut().get_mut(slot).unwrap().fields;
-    fields.mCategory = (0..256).find(|&k| crate::units::cls_dispatch::flies_over(k, Domains::AIR)).unwrap() as u32;
+    fields.mCategory = (0..35)
+        .filter_map(EEUnitCategory::from_id)
+        .find(|&k| crate::units::cls_dispatch::flies_over(k, Domains::AIR))
+        .unwrap();
     fields.mDomains = Domains::AIR;
     world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 18.;
     assert_eq!(alignment.next_transform(&world, product, identity()).unwrap()[0][3], 18.);

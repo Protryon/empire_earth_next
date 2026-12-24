@@ -348,8 +348,8 @@ impl<T: Numbered> OrderHost for T {
     fn unit_type(&mut self, unit: UnitHandle, _: &World) -> i64 {
         self.of_class(unit, C_TYPE)
     }
-    fn category(&mut self, unit: UnitHandle, _: &World) -> i64 {
-        self.of_class(unit, 1)
+    fn category(&mut self, unit: UnitHandle, _: &World) -> Option<EEUnitCategory> {
+        EEUnitCategory::from_id(self.of_class(unit, 1) as u32)
     }
     fn family(&mut self, unit: UnitHandle, _: &World) -> i64 {
         self.of_class(unit, 2)

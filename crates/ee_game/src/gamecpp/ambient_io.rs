@@ -5,6 +5,7 @@
 //! The tour exercises them, no EE-SIM gate does.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use crate::app::ambient::{
@@ -55,7 +56,6 @@ fn sample_id(object: SoundObjectHandle) -> Option<SampleId> {
 }
 
 // ee/EEUnitClassIDs.h, ee/EEUnitGoal.h, ee/EETechTreeTechID.h, ee/EEResourceType.h
-const CATEGORY_LAND_CITIZEN: u32 = 6;
 const TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 const TYPE_RES_GOAT: u32 = ee_data::known::unit::RES_GOAT as u32;
 const TYPE_RES_EAGLE: u32 = ee_data::known::unit::RES_EAGLE as u32;
@@ -200,7 +200,7 @@ pub(crate) fn load_records(file: FileHandle) -> i32 {
 
 /// What the analyzer counts of a visible unit's class: citizens, farms, goats, eagles.
 pub fn count_class(c: &mut EeAppAmbientCounts, k: &EeUnitsUnitClassFields) {
-    if k.mCategory == CATEGORY_LAND_CITIZEN {
+    if k.mCategory == EEUnitCategory::kUnitCategoryLandCitizen {
         c.mNumCitizens += 1;
     }
     match k.mUnitType {
@@ -447,8 +447,11 @@ mod tests {
     #[test]
     fn the_counted_classes_and_attackers() {
         let mut c = EeAppAmbientCounts::default();
-        let mut k =
-            EeUnitsUnitClassFields { mCategory: CATEGORY_LAND_CITIZEN, mUnitType: TYPE_FARM, ..Default::default() };
+        let mut k = EeUnitsUnitClassFields {
+            mCategory: EEUnitCategory::kUnitCategoryLandCitizen,
+            mUnitType: TYPE_FARM,
+            ..Default::default()
+        };
         count_class(&mut c, &k);
         assert_eq!((c.mNumCitizens, c.mNumFarms, c.mNumGoats), (1, 1, 0));
         k.mUnitType = TYPE_RES_EAGLE;

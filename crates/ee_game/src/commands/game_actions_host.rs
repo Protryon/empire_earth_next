@@ -129,7 +129,7 @@ pub trait OrderHost: SelectHost {
     // a unit's class
     fn class(&mut self, unit: UnitHandle, world: &World) -> Option<UnitClassHandle>;
     fn unit_type(&mut self, unit: UnitHandle, world: &World) -> i64;
-    fn category(&mut self, unit: UnitHandle, world: &World) -> i64;
+    fn category(&mut self, unit: UnitHandle, world: &World) -> Option<EEUnitCategory>;
     fn family(&mut self, unit: UnitHandle, world: &World) -> i64;
     fn animal_id(&mut self, unit: UnitHandle, world: &World) -> i32;
     fn has_air_traffic(&mut self, unit: UnitHandle, world: &World) -> bool;

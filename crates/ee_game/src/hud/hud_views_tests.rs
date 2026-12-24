@@ -69,7 +69,7 @@ fn hud_reads_over_the_views() {
     let _world = with_test_world(&world.rts, &world.fields);
 
     let mut citizen_class = FakeClass::new();
-    citizen_class.fields.mCategory = CATEGORY_LAND_CITIZEN as u32;
+    citizen_class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
     citizen_class.fields.mUnitType = 7;
     citizen_class.fields.mL294 = -5;
     citizen_class.fields.mCommands = [1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -88,7 +88,7 @@ fn hud_reads_over_the_views() {
     stats.fields.mPower = 11;
     let mut airport_class = FakeClass::new();
     airport_class.fields.mUnitType = TYPE_AIRPORT as u32;
-    airport_class.fields.mCategory = CATEGORY_GATE as u32;
+    airport_class.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
 
     let mut map = Box::new(ee_sim::world::Map::new(1.0));
     map.rts.mSize = 1;
@@ -326,8 +326,8 @@ fn hud_reads_over_the_views() {
                 let unit = with_group(world, |selected| selected.unit_key(i)).flatten().unwrap();
                 category(&UnitView::from_world_handle(world, unit).unwrap())
             };
-            assert_eq!(category(0) as i64, CATEGORY_LAND_CITIZEN as i64);
-            assert_eq!(category(1) as i64, CATEGORY_GATE as i64);
+            assert_eq!(category(0), Some(EEUnitCategory::kUnitCategoryLandCitizen));
+            assert_eq!(category(1), Some(EEUnitCategory::kUnitCategoryGate));
         });
         form.o.mFirst = Some(citizen_id);
         ee_sim::world::game_hooks::with_world(|world| {
@@ -352,7 +352,10 @@ fn hud_reads_over_the_views() {
     // the status box's view: the class's, the stats', the stats' class's values; the enemy is not friendly
     let v =
         ee_sim::world::game_hooks::with_world(|sim_world| status_box_view(Some(citizen_unit), true, true, sim_world));
-    assert_eq!((v.category, v.unit_type, v.class_hit_points, v.hit_points), (6, 7, 25, 19));
+    assert_eq!(
+        (v.category, v.unit_type, v.class_hit_points, v.hit_points),
+        (EEUnitCategory::kUnitCategoryLandCitizen, 7, 25, 19)
+    );
     assert_eq!((v.max_hit_points, v.stats_attack, v.stats_class_attack, v.stats_class_range), (40, 3.25, 9, 1.5));
     assert_eq!(v.upgrades_armor, [false, false, false, true, false, false]);
     assert!(v.friendly && v.complex && v.two_bars);
@@ -495,7 +498,10 @@ fn hud_reads_over_the_views() {
     assert_eq!(keep, vec![Some(citizen_id), None]);
     assert_eq!(units.len(), 2);
     let u = units[0];
-    assert_eq!((u.unit_id, u.complex_id, u.unit_type, u.category), (77, 77, 7, 6));
+    assert_eq!(
+        (u.unit_id, u.complex_id, u.unit_type, u.category),
+        (77, 77, 7, EEUnitCategory::kUnitCategoryLandCitizen)
+    );
     assert!(u.has_complex && u.alive && u.on_tile && u.selected && u.c_commandable && u.c_contained);
     assert!(!u.c_on_tile && !u.c_disabled && !u.c_has_previous_part);
     assert_eq!((u.max_velocity, u.c_goal_kind, u.c_max_hit_points, u.command), (2.5, Some(7), 40, 5));

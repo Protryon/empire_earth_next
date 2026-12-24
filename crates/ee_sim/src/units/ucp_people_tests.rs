@@ -662,7 +662,7 @@ fn temple_world() -> (crate::World, Option<UnitClassHandle>, u64) {
     let (id, unit) = world.units_mut().insert(u, true);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     let mut temple = crate::world::UnitClass::new();
-    temple.fields.mCategory = CATEGORY_BUILDING_PRIEST as u32;
+    temple.fields.mCategory = EEUnitCategory::kUnitCategoryBuildingPriest;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), temple);
     (world, Some(class), unit)
 }

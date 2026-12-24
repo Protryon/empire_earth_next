@@ -70,7 +70,7 @@ impl Retaliation {
             return None;
         }
         if matches!(
-            EEUnitCategory::from_id(caller.category),
+            caller.category,
             Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
         ) {
             let other = unit_of_in(world, self.target)?;
@@ -88,7 +88,7 @@ fn eligible_in(world: &World, helper: Option<UnitHandle>, player: Option<PlayerH
     let Some(unit) = unit_of_in(world, helper) else { return false };
     if unit.hit_points <= 0
         || unit.player != player
-        || unit.category == EEUnitCategory::kUnitCategoryLandCitizen as u32
+        || unit.category == Some(EEUnitCategory::kUnitCategoryLandCitizen)
         || unit.projectile
     {
         return false;
@@ -354,7 +354,7 @@ mod tests {
         w.player_mut(second).unwrap().rts.mPlayerID = 0;
         assert_eq!(response.recruit_for(&w), w.player_key(PlayerId::new(1).unwrap()));
         w.unit_classes_mut().get_mut(ClassId::new(1)).unwrap().fields.mCategory =
-            EEUnitCategory::kUnitCategoryNavalCitizen as u32;
+            EEUnitCategory::kUnitCategoryNavalCitizen;
         assert_eq!(response.recruit_for(&w), None);
         w.units_mut().get_by_handle_mut(unit).unwrap().rts.mPlayer = Some(second);
         w.player_mut(second).unwrap().rts.mPlayerID = 2;

@@ -555,10 +555,10 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
     world.unit_classes_mut().insert(source, base);
     let bomb = ClassId::new(5);
     let mut warhead = UnitClass::new();
-    warhead.fields.mCategory = CATEGORY_BOMB as u32;
+    warhead.fields.mCategory = EEUnitCategory::kUnitCategoryBomb;
     let projectile = world.unit_classes_mut().insert(bomb, warhead);
     let mut launcher = UnitClass::new();
-    launcher.fields.mCategory = CATEGORY_BUILDING as u32;
+    launcher.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
     launcher.fields.mHasSpecialAttack = true;
     launcher.links.mProjectileClass = Some(bomb);
     let class = world.unit_classes_mut().insert(ClassId::new(6), launcher);

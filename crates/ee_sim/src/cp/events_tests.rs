@@ -7,6 +7,7 @@ use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD};
 use super::placement_tests::{era, Fake};
 use super::player_ops::Domain;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 
 impl Fake {
     fn human_seats(&self) -> Vec<PlayerHandle> {
@@ -261,9 +262,9 @@ fn transport_avoidance_requires_a_live_citizen_in_every_slot() {
         unit.unit.mUnitClass = Some(class_id);
         world.units_mut().insert_unit(unit, false)
     };
-    let (boat_id, boat) = insert(1, kUnitCategoryLandTransport as u32);
-    let (citizen_id, citizen) = insert(2, CP_CATEGORY_LAND_CITIZEN as u32);
-    let (soldier_id, soldier) = insert(3, 0);
+    let (boat_id, boat) = insert(1, kUnitCategoryLandTransport);
+    let (citizen_id, citizen) = insert(2, EEUnitCategory::kUnitCategoryLandCitizen);
+    let (soldier_id, soldier) = insert(3, EEUnitCategory::kUnitCategoryAmbient);
     assert!(avoids_enemies(&world, citizen));
     assert!(!avoids_enemies(&world, boat));
     assert!(!avoids_enemies(&world, soldier));
@@ -282,7 +283,7 @@ fn pending_epoch_checks_current_research_before_queue_and_skips_dead_buildings()
     let mut player = crate::world::Player::new_computer();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

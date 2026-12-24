@@ -8,6 +8,7 @@
 
 use crate::hud::status_box::BoxBar;
 use crate::menu::settings::float_to_long;
+use ee_sim::unit_ids::EEUnitCategory;
 
 /// `GetAttributeText`: the base and the bonus shown as "base+bonus", each rounded half up (`(long)(x + 0.5f)`, the
 /// Windows build's conversion); a negative bonus is taken off the base and shows as 0.
@@ -36,7 +37,7 @@ pub fn armor_attribute(stat: f32, class_base: i32, stats_class_base: i32) -> (f3
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensHudUnit {
-    pub category: u32,
+    pub category: EEUnitCategory,
     pub unit_type: u32,
     /// Hit points: the class's, the unit's, the stats' maximum, the stats' class's.
     pub class_hit_points: i32,
@@ -126,10 +127,6 @@ const SPEED: i32 = 14;
 const TRANSPORT: i32 = 15;
 
 // The unit categories and types the box tests (`ee/EEUnitClassIDs.h`).
-const CATEGORY_RESOURCE: u32 = 1;
-const CATEGORY_LAND_CITIZEN: u32 = 6;
-const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
-const CATEGORY_AIR_ANIMAL: u32 = 0x1c;
 /// The flaming archers and the royal cuirassier (their power on the fourth bar).
 const FLAMING_TYPES: [u32; 4] = [
     ee_data::known::unit::ARCH03_SIMPLE_BOWMAN_FLAMING as u32,
@@ -160,7 +157,7 @@ pub fn fill_icons(unit: &EeScreensHudUnit) -> EeScreensHudIcons {
     group(
         0,
         &[
-            (0, unit.class_attack > 0 && unit.category != CATEGORY_NAVAL_CITIZEN, 0, ATTACK),
+            (0, unit.class_attack > 0 && unit.category != EEUnitCategory::kUnitCategoryNavalCitizen, 0, ATTACK),
             (1, unit.upgrades_range, 2, RANGE),
             (2, unit.class_speed > 0.0, 4, SPEED),
             (3, unit.upgrades_area_effect, 6, AREA_EFFECT),
@@ -230,14 +227,14 @@ pub fn power_bar(unit: &EeScreensHudUnit, garrisons: bool) -> BoxBar {
 /// `Fill`'s bars.
 pub fn fill_bars(unit: &EeScreensHudUnit) -> EeScreensHudFillBars {
     let mut out = EeScreensHudFillBars {
-        hit_points: unit.class_hit_points > 0 && unit.category != CATEGORY_RESOURCE,
+        hit_points: unit.class_hit_points > 0 && unit.category != EEUnitCategory::kUnitCategoryResource,
         ..Default::default()
     };
     if !unit.complex {
         return out;
     }
     let garrisons = unit.class_garrison > 0 && unit.friendly;
-    if unit.class_flight_time > 0 && unit.category != CATEGORY_AIR_ANIMAL {
+    if unit.class_flight_time > 0 && unit.category != EEUnitCategory::kUnitCategoryAirAnimal {
         out.complex = Some(ComplexBar::FlightTime);
         out.max = unit.stats_flight_time / 1000;
         out.current = unit.flight_time / 1000;
@@ -363,7 +360,9 @@ pub fn refresh(unit: &EeScreensHudUnit) -> EeScreensHudRefresh {
             6 => 36,
             _ => -1,
         };
-        if u.category == CATEGORY_LAND_CITIZEN || u.category == CATEGORY_NAVAL_CITIZEN {
+        if u.category == EEUnitCategory::kUnitCategoryLandCitizen
+            || u.category == EEUnitCategory::kUnitCategoryNavalCitizen
+        {
             out.resource_pair = true;
             out.resource_text = [rounded(u.resource_amount), rounded(u.carry_amount)];
         } else {
@@ -421,7 +420,7 @@ mod tests {
         assert_eq!(shown, [(3, 3, 8), (-1, 3, 10), (4, 3, 12), (-1, 3, 14), (-1, 3, 16), (5, 3, 18)]);
         let transport = transport_icon(armor.next, &unit);
         assert_eq!((transport.icons[0].slot, transport.icons[0].icon, transport.next), (12, 6, 7));
-        let naval = EeScreensHudUnit { category: CATEGORY_NAVAL_CITIZEN, ..unit };
+        let naval = EeScreensHudUnit { category: EEUnitCategory::kUnitCategoryNavalCitizen, ..unit };
         assert_eq!(fill_icons(&naval).icons[0].icon, -1);
     }
 
@@ -445,7 +444,7 @@ mod tests {
         unit.flight_time = 1999;
         let bars = fill_bars(&unit);
         assert_eq!((bars.complex, bars.max, bars.current), (Some(ComplexBar::FlightTime), 45, 1));
-        unit.category = CATEGORY_AIR_ANIMAL;
+        unit.category = EEUnitCategory::kUnitCategoryAirAnimal;
         assert_eq!(fill_bars(&unit).complex, power(BoxBar::Third));
         assert_eq!(refresh(&unit).complex, Some(ComplexBar::FlightTime), "Refresh shows an air animal's flight time");
     }
@@ -463,7 +462,7 @@ mod tests {
             resource_type: 3,
             resource_amount: 9,
             carry_amount: 10,
-            category: CATEGORY_LAND_CITIZEN,
+            category: EEUnitCategory::kUnitCategoryLandCitizen,
             using_carbon: true,
             ..Default::default()
         };

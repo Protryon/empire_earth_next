@@ -86,7 +86,7 @@ impl Records for crate::World {
             let k = &c.unit_class().fields;
             info.size = c.tile_size();
             info.kind = c.unit_type() as i64;
-            info.category = c.category() as i64;
+            info.category = c.category();
             info.family = c.family() as i64;
             info.transient = k.mIsFlare || k.mIsBoobyTrap;
             info.scaled = k.mScale != 0.;
@@ -96,7 +96,7 @@ impl Records for crate::World {
     fn land_building(&self, unit: UnitHandle) -> bool {
         rec::unit_in(self, unit)
             .and_then(|u| self.class(u.unit.mUnitClass?))
-            .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
+            .is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory))
     }
     fn foundation(&self, complex: UnitHandle) -> bool {
         rec::unit_in(self, complex).is_some_and(|u| {

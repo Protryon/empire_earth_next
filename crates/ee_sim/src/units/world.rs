@@ -7,14 +7,13 @@
 //! gathering's effects and the goal calls are host operations.
 
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::build::BuildHost;
 use crate::units::gather::GatherHost;
 use crate::units::rust_goal::EeUnitsBuildUnit;
 
 /// `kActionMoveToRepairSite`
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
-/// `kUnitCategoryGate`
-const CATEGORY_GATE: i32 = 0x19;
 /// `kUnitTypeTownCenter`, `kUnitTypeSettlement`, `kUnitTypeAirportRunway`
 const UNIT_TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
 const UNIT_TYPE_SETTLEMENT: i32 = ee_data::known::unit::B_SETTLEMENT;
@@ -118,7 +117,7 @@ pub(super) trait SiteRecords {
 fn gate_parts(h: &mut impl SiteRecords, target: Option<UnitHandle>, sim_world: &crate::World) -> Vec<UnitHandle> {
     let mut parts = Vec::new();
     let t = h.site_unit(target, sim_world);
-    if t.category != CATEGORY_GATE {
+    if t.category != EEUnitCategory::kUnitCategoryGate {
         return parts;
     }
     let mut part = t.first;
@@ -402,7 +401,7 @@ mod tests {
         assert!(footprint_clear(&mut w, Some(b), Some(P), 0x42, sim_world));
         // a gate's own parts do not block it
         let g = w.unit(b);
-        (g.category, g.first) = (CATEGORY_GATE, Some(UnitHandle::fixture(0x50)));
+        (g.category, g.first) = (EEUnitCategory::kUnitCategoryGate, Some(UnitHandle::fixture(0x50)));
         w.unit(0x50_u64).next = Some(UnitHandle::fixture(0x40));
         assert!(footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
 
@@ -429,10 +428,6 @@ mod tests {
 // ---- the gathering (round 22): `BeginGathering` (0x622ae2), `Work` (0x62410b), `SearchNavalResource`'s world part
 // (0x624250), their effects host operations
 
-/// `kUnitCategoryLand`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-const CATEGORY_LAND: i32 = 5;
-const CATEGORY_LAND_CITIZEN: i32 = 6;
-pub(super) const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
 /// `kUnitTypeFarm`, `kUnitTypeResFish`
 const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
 const UNIT_TYPE_RES_FISH: i32 = ee_data::known::unit::RES_FISH;
@@ -447,9 +442,9 @@ const RESOURCE_IRON: i32 = 6;
 /// invalidates these observations, so subsequent steps reread the resource.
 #[derive(Default)]
 pub struct Harvest {
-    pub(super) worker_category: i32,
+    pub(super) worker_category: Option<EEUnitCategory>,
     pub(super) animation: i32,
-    pub(super) category: i32,
+    pub(super) category: Option<EEUnitCategory>,
     pub(super) hit_points: i32,
     pub(super) resource_type: i32,
     pub(super) unit_type: i32,
@@ -672,8 +667,8 @@ impl GatherStep {
     }
 }
 
-fn on_land(category: i32) -> bool {
-    category == CATEGORY_LAND_CITIZEN || category == CATEGORY_LAND
+fn on_land(category: Option<EEUnitCategory>) -> bool {
+    matches!(category, Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryLand))
 }
 
 /// 0x622ae2 `BeginGathering`: the animation for the resource (hunt, farm, chop, mine; with high-tech tools the fire
@@ -686,7 +681,7 @@ pub fn begin_gathering(
 ) {
     let r = h.harvest(unit, Some(resource), sim_world);
     let mut beam = false;
-    if r.worker_category == CATEGORY_NAVAL_CITIZEN {
+    if r.worker_category == Some(EEUnitCategory::kUnitCategoryNavalCitizen) {
         h.set_animation(unit, 0xb, sim_world);
     } else if on_land(r.category) {
         h.set_animation(unit, if r.hit_points > 0 { 0xb } else { 0xa }, sim_world);
@@ -709,7 +704,7 @@ pub fn begin_gathering(
         Some(resource),
         AdoptResource {
             kind: r.resource_type,
-            face: (r.worker_category != CATEGORY_NAVAL_CITIZEN).then_some(resource),
+            face: (r.worker_category != Some(EEUnitCategory::kUnitCategoryNavalCitizen)).then_some(resource),
             beam,
         },
         sim_world,
@@ -730,7 +725,7 @@ pub fn gather_work(
     if hit {
         h.take_hit(resource, unit, sim_world);
         let r = h.build_unit(resource, sim_world);
-        if on_land(r.category) {
+        if on_land(Some(r.category)) {
             let state_new = i64::from(r.hit_points > 0) + 10;
             if state_new != state {
                 h.set_animation(unit, state_new, sim_world);
@@ -778,9 +773,9 @@ mod gathering_tests {
             let worker = *self.unit(unit);
             let r = self.unit(resource);
             Harvest {
-                worker_category: worker.category,
+                worker_category: Some(worker.category),
                 animation: worker.animation,
-                category: r.category,
+                category: Some(r.category),
                 hit_points: r.hit_points,
                 resource_type: r.resource_type,
                 unit_type: r.unit_type,
@@ -863,7 +858,7 @@ mod gathering_tests {
     const U: UnitHandle = UnitHandle::fixture(0x1000);
     const R: UnitHandle = UnitHandle::fixture(0x2000);
 
-    fn world(category: i32, r_category: i32, r_type: i32, resource: i32, hp: i32) -> World {
+    fn world(category: EEUnitCategory, r_category: EEUnitCategory, r_type: i32, resource: i32, hp: i32) -> World {
         let mut w = World::default();
         w.unit(U).category = category;
         let r = w.unit(R);
@@ -1006,25 +1001,46 @@ mod gathering_tests {
             v
         };
         // a naval citizen: animation 0xb, no facing
-        let mut w = world(CATEGORY_NAVAL_CITIZEN, 0, 0x13b, RESOURCE_FOOD, 0);
+        let mut w = world(
+            EEUnitCategory::kUnitCategoryNavalCitizen,
+            EEUnitCategory::kUnitCategoryAmbient,
+            0x13b,
+            RESOURCE_FOOD,
+            0,
+        );
         begin_gathering(&mut w, U, R, sim_world);
         assert_eq!(w.log, expect(&["animation 1000 11", "type 1000 2"], false));
         // a living animal on land, a dead one
-        let mut w = world(CATEGORY_LAND_CITIZEN, CATEGORY_LAND, 7, RESOURCE_FOOD, 3);
+        let mut w =
+            world(EEUnitCategory::kUnitCategoryLandCitizen, EEUnitCategory::kUnitCategoryLand, 7, RESOURCE_FOOD, 3);
         begin_gathering(&mut w, U, R, sim_world);
         assert_eq!(w.log, expect(&["animation 1000 11", "type 1000 2"], true));
-        let mut w = world(CATEGORY_LAND_CITIZEN, CATEGORY_LAND_CITIZEN, 7, RESOURCE_FOOD, 0);
+        let mut w = world(
+            EEUnitCategory::kUnitCategoryLandCitizen,
+            EEUnitCategory::kUnitCategoryLandCitizen,
+            7,
+            RESOURCE_FOOD,
+            0,
+        );
         begin_gathering(&mut w, U, R, sim_world);
         assert_eq!(w.log, expect(&["animation 1000 10", "type 1000 2"], true));
         // a farm, berries
-        let mut w = world(CATEGORY_LAND_CITIZEN, 0, UNIT_TYPE_FARM, RESOURCE_FOOD, 0);
+        let mut w = world(
+            EEUnitCategory::kUnitCategoryLandCitizen,
+            EEUnitCategory::kUnitCategoryAmbient,
+            UNIT_TYPE_FARM,
+            RESOURCE_FOOD,
+            0,
+        );
         begin_gathering(&mut w, U, R, sim_world);
         assert_eq!(w.log, expect(&["animation 1000 6", "type 1000 2"], true));
-        let mut w = world(CATEGORY_LAND_CITIZEN, 0, 7, RESOURCE_FOOD, 0);
+        let mut w =
+            world(EEUnitCategory::kUnitCategoryLandCitizen, EEUnitCategory::kUnitCategoryAmbient, 7, RESOURCE_FOOD, 0);
         begin_gathering(&mut w, U, R, sim_world);
         assert_eq!(w.log, expect(&["animation 1000 10", "type 1000 2"], true));
         // wood with and without high-tech tools
-        let mut w = world(CATEGORY_LAND_CITIZEN, 0, 7, RESOURCE_WOOD, 0);
+        let mut w =
+            world(EEUnitCategory::kUnitCategoryLandCitizen, EEUnitCategory::kUnitCategoryAmbient, 7, RESOURCE_WOOD, 0);
         begin_gathering(&mut w, U, R, sim_world);
         assert_eq!(w.log, expect(&["animation 1000 3", "type 1000 3"], true));
         w.log.clear();
@@ -1032,11 +1048,13 @@ mod gathering_tests {
         begin_gathering(&mut w, U, R, sim_world);
         assert_eq!(w.log, expect(&["animation 1000 3", "release 1000", "type 1000 3"], true));
         // ore with the tools: the fire released, the beam; without: the animation alone
-        let mut w = world(CATEGORY_LAND_CITIZEN, 0, 7, RESOURCE_GOLD, 0);
+        let mut w =
+            world(EEUnitCategory::kUnitCategoryLandCitizen, EEUnitCategory::kUnitCategoryAmbient, 7, RESOURCE_GOLD, 0);
         w.knobs.insert("tools", 1);
         begin_gathering(&mut w, U, R, sim_world);
         assert_eq!(w.log, expect(&["animation 1000 9", "release 1000", "beam 1000 2000", "type 1000 5"], true));
-        let mut w = world(CATEGORY_LAND_CITIZEN, 0, 7, RESOURCE_IRON, 0);
+        let mut w =
+            world(EEUnitCategory::kUnitCategoryLandCitizen, EEUnitCategory::kUnitCategoryAmbient, 7, RESOURCE_IRON, 0);
         begin_gathering(&mut w, U, R, sim_world);
         assert_eq!(w.log, expect(&["animation 1000 9", "type 1000 6"], true));
     }
@@ -1045,17 +1063,25 @@ mod gathering_tests {
     fn gather_work_hits_or_takes() {
         let sim_world = &mut crate::World::new();
         // a living animal on land: hit, the animation by its life, no regrowth
-        let mut w = world(CATEGORY_LAND_CITIZEN, CATEGORY_LAND, 7, RESOURCE_FOOD, 6);
+        let mut w =
+            world(EEUnitCategory::kUnitCategoryLandCitizen, EEUnitCategory::kUnitCategoryLand, 7, RESOURCE_FOOD, 6);
         w.unit(U).animation = 11;
         gather_work(&mut w, U, Some(R), sim_world);
         assert_eq!(w.log, vec!["hit 2000 1000", "timer 1000 2000"]);
         gather_work(&mut w, U, Some(R), sim_world);
         assert_eq!(w.log[2..], ["hit 2000 1000", "animation 1000 10", "timer 1000 2000"]);
         // a farm: one unit taken; a dead tree: taken and regrown
-        let mut w = world(CATEGORY_LAND_CITIZEN, 0, UNIT_TYPE_FARM, RESOURCE_FOOD, 5);
+        let mut w = world(
+            EEUnitCategory::kUnitCategoryLandCitizen,
+            EEUnitCategory::kUnitCategoryAmbient,
+            UNIT_TYPE_FARM,
+            RESOURCE_FOOD,
+            5,
+        );
         gather_work(&mut w, U, Some(R), sim_world);
         assert_eq!(w.log, vec!["take 2000 1000", "timer 1000 2000"]);
-        let mut w = world(CATEGORY_LAND_CITIZEN, 0, 9, RESOURCE_WOOD, 0);
+        let mut w =
+            world(EEUnitCategory::kUnitCategoryLandCitizen, EEUnitCategory::kUnitCategoryAmbient, 9, RESOURCE_WOOD, 0);
         w.unit(R).is_tree = true;
         gather_work(&mut w, U, Some(R), sim_world);
         assert_eq!(w.log, vec!["take 2000 1000", "regrow 2000", "timer 1000 2000"]);
@@ -1063,7 +1089,13 @@ mod gathering_tests {
 
     #[test]
     fn naval_search_outcomes() {
-        let mut w = world(CATEGORY_NAVAL_CITIZEN, 0, UNIT_TYPE_RES_FISH, RESOURCE_FOOD, 0);
+        let mut w = world(
+            EEUnitCategory::kUnitCategoryNavalCitizen,
+            EEUnitCategory::kUnitCategoryAmbient,
+            UNIT_TYPE_RES_FISH,
+            RESOURCE_FOOD,
+            0,
+        );
         w.naval_random.set_seed(8000);
         use crate::units::{
             gather, goal_obj,

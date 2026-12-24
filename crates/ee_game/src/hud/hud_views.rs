@@ -19,6 +19,7 @@ use crate::hud::resource::Resource;
 use ee_sim::ids::{GroupId, PlayerId, UnitHandle};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
+use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::units::group_obj::PlayerGroups;
 use ee_sim::world::{GroupView, PlayerView, UnitView, WorldRead};
 
@@ -32,10 +33,6 @@ use crate::hud::main_group::{PanelUnit, UnitTraits};
 use crate::input::hot_keys::*;
 use crate::menu::diplomacy::EeScreensDiplomacyPlayer;
 
-/// `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryGate` (ee/EEUnitClassIDs.h).
-const CATEGORY_LAND_CITIZEN: u64 = 6;
-const CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
-pub(crate) const CATEGORY_GATE: u64 = 0x19;
 /// `kUnitTypeAirport`, `kUnitTypeMarketCP`.
 const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
 const TYPE_MARKET_CP: u64 = ee_data::known::unit::B_MARKET_CP as u64;
@@ -204,11 +201,12 @@ fn is_local(u: &UnitView<'_>, world: &ee_sim::World) -> bool {
     u.player().map_or(0, |p| p.handle()) == current_handle(world)
 }
 
-/// The unit's class's `mCategory` and `mUnitType` (0 without a class).
-fn category(u: &UnitView<'_>) -> u64 {
-    u.class().map_or(0, |c| c.category())
+/// The unit's class's `mCategory` (None without a class).
+fn category(u: &UnitView<'_>) -> Option<EEUnitCategory> {
+    u.class().map(|c| c.category())
 }
 
+/// The unit's class's `mUnitType` (0 without a class).
 fn unit_type(u: &UnitView<'_>) -> u64 {
     u.class().map_or(0, |c| c.unit_type())
 }
@@ -268,7 +266,7 @@ impl PanelUnit {
                 Some(UnitTraits {
                     complex: world.units().key_of_opt(u.unit.mComplexUnit).is_some(),
                     local: owner == local,
-                    land_citizen: class.is_some_and(|c| c.fields.mCategory as u64 == CATEGORY_LAND_CITIZEN),
+                    land_citizen: class.is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryLandCitizen),
                     market: class.is_some_and(|c| c.fields.mUnitType as u64 == TYPE_MARKET_CP),
                 })
             },
@@ -295,8 +293,12 @@ impl PanelUnit {
     }
 
     pub(crate) fn is_worker(self, world: &ee_sim::World) -> bool {
-        self.complex_view(world)
-            .is_some_and(|unit| matches!(category(&unit), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN))
+        self.complex_view(world).is_some_and(|unit| {
+            matches!(
+                category(&unit),
+                Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
+            )
+        })
     }
 
     pub(crate) fn class_command(self, index: usize, world: &ee_sim::World) -> u32 {
@@ -468,7 +470,8 @@ pub(crate) fn selection_takes_facing(sim_world: &ee_sim::World) -> bool {
             PlayerGroups::in_world(world, player.handle()).is_some_and(|groups| {
                 groups
                     .selected_units()
-                    .any(|u| crate::input::command_units::FACING_CATEGORIES.contains(&(category(&u) as i64)))
+                    .filter_map(|u| category(&u))
+                    .any(|category| crate::input::command_units::FACING_CATEGORIES.contains(&category))
             })
         }
     }
@@ -532,7 +535,7 @@ pub(crate) fn hot_key_units(
                         r.complex_id = c.id();
                         if let Some(class) = u.unit.mUnitClass.and_then(|id| world.class(id)) {
                             r.unit_type = class.fields.mUnitType as i32;
-                            r.category = class.fields.mCategory as u32;
+                            r.category = class.fields.mCategory;
                         }
                         r.command = c.command_type();
                         r.max_velocity = u

@@ -188,14 +188,14 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
     fn configured() -> World {
         let mut world = empty();
         let worker = world.unit_classes_mut().get_mut(CLASS).unwrap();
-        worker.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+        worker.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
         worker.fields.mWeight = 2;
         worker.fields.mDomains = Domains::LAND;
         worker.links.mPhysicsModel = Some(pm::Kind::Land);
         let mut carrier = UnitClass::new();
         carrier.fields.mIsComplex = 1;
         carrier.fields.mUnitType = 0x2a0;
-        carrier.fields.mCategory = EEUnitCategory::kUnitCategoryFortress as u32;
+        carrier.fields.mCategory = EEUnitCategory::kUnitCategoryFortress;
         carrier.fields.mTransportCapacity = 5;
         world.unit_classes_mut().insert(FORTRESS, carrier);
         world
@@ -689,7 +689,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         script::link(&mut script);
         let installed = script.install(&mut world, b"explorer");
         let class = world.unit_classes_mut().get_mut(CLASS).unwrap();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
         class.fields.mDomains = Domains::LAND;
         class.links.mAIScript = Some(installed);
         class.links.mPhysicsModel = Some(pm::Kind::Land);

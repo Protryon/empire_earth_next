@@ -9,7 +9,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
-use crate::tech::calamity_class::kind_number;
 use crate::units::host::LoadTraits;
 
 const NONE: u32 = u32::MAX;
@@ -422,7 +421,7 @@ pub(super) fn accepts_delivery(
 
 pub(super) fn target_class(class: crate::world::ClassView<'_>) -> crate::combat::leaves::EeCombatTargetableIn {
     crate::combat::leaves::EeCombatTargetableIn {
-        category: class.category() as i32,
+        category: class.category(),
         unit_type: class.unit_type() as u32,
         can_be_attacked: i32::from(!class.unit_class().fields.mIsFlare),
         ..Default::default()
@@ -440,7 +439,7 @@ pub(crate) fn targetable_input(
     if let Some(unit) = crate::world::UnitView::from_world_handle(world, attacker) {
         let ac = unit.class_in(world).expect("an attacker has a class");
         input.ammo_type = ac.unit_class().fields.mAmmoType;
-        input.land_building = i32::from(crate::units::cls_dispatch::is_land_building(ac.category() as usize));
+        input.land_building = i32::from(crate::units::cls_dispatch::is_land_building(ac.category()));
         input.computer = i32::from(unit.player_in(world).is_some_and(|p| p.has_computer_player()));
         if input.ammo_type == leaves::AMMO_ANTI_AIR && input.can_be_attacked != 0 {
             input.anti_air_damage = world.unit_classes().damage_factor(class.family() as i32, input.ammo_type);

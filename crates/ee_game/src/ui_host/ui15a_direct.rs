@@ -719,7 +719,7 @@ fn read_stats<R>(
 
 pub(crate) fn portrait_unit_building(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
     r::try_with_unit_class_in(unit, |class| class.fields.mCategory, sim_world)
-        .is_some_and(|category| ee_sim::units::cls_dispatch::is_building(category as usize))
+        .is_some_and(ee_sim::units::cls_dispatch::is_building)
 }
 
 pub(super) fn select_visible_type(

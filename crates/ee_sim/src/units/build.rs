@@ -6,6 +6,7 @@
 //! `lrintf`; the visible-site test is `GE3DPoint::DistanceToSquared` (ee_ge's).
 
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
 use ee_data::unit_roles::Role;
@@ -50,10 +51,6 @@ const UNIT_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
 const UNIT_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
 #[cfg(test)]
 const UNIT_TYPE_ROBOTIC_FARM: i32 = ee_data::known::unit::B_ROBOTIC_FARM;
-const CATEGORY_LAND_CITIZEN: i32 = 6;
-const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
-const CATEGORY_MINING_BUILDING: i32 = 0x18;
-const CATEGORY_GATE: i32 = 0x19;
 /// the save version from which the goal keeps its own site (`EESaveHasLiveState`: 0.254)
 const VERSION_LIVE_STATE: u32 = 254;
 /// the saves up to which the builder-counted flag is cleared on load (0.76)
@@ -663,7 +660,7 @@ impl super::goal_obj::GoalMutation for &mut FinishParts {
             if crate::world::UnitView::from_world_handle(world, self.outer)
                 .expect("a unit handle")
                 .class_in(world)
-                .is_some_and(|c| c.category() as i32 == CATEGORY_MINING_BUILDING)
+                .is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryMiningBuilding)
             {
                 return Some(PartCallback::Gather);
             }
@@ -699,7 +696,7 @@ fn finish_building(goal: GoalId, unit: UnitHandle, host: &mut dyn BuildHost, sim
         return false;
     }
     host.fill_parts(outer);
-    if host.build_unit(Some(outer), sim_world).category == CATEGORY_MINING_BUILDING {
+    if host.build_unit(Some(outer), sim_world).category == EEUnitCategory::kUnitCategoryMiningBuilding {
         host.start_action(outer, ACTION_GATHER_RESOURCE, sim_world);
     }
     b = state(host, goal, sim_world);
@@ -1177,7 +1174,7 @@ impl BuildStep {
             ACTION_CHANGE_TARGET_FOR_SPECIAL_REPAIR => {
                 let target = records.build(tick.goal).target.object();
                 let u = records.fields(target);
-                let complex = u.complex.filter(|_| u.category == CATEGORY_GATE)?;
+                let complex = u.complex.filter(|_| u.category == EEUnitCategory::kUnitCategoryGate)?;
                 Some(BuildAction::Gate { complex, part: records.attack_part(tick.worker, complex) })
             }
             ACTION_INSUFFICIENT_RESOURCES => Some(BuildAction::Resources),
@@ -1351,7 +1348,7 @@ impl SiteCheck {
             SiteCondition::InRange => at_build_site(b, unit, records),
             SiteCondition::GateOpen => {
                 let u = records.fields(t);
-                u.category == CATEGORY_GATE
+                u.category == EEUnitCategory::kUnitCategoryGate
                     && !u.complex.is_some_and(|gate| records.gate_side_part(gate))
                     && records.fields(u.complex).command != ACTION_CLOSED
             }
@@ -1787,7 +1784,7 @@ pub fn repair(goal: GoalId, major: u32, minor: u32, host: &mut dyn BuildHost, si
 /// `Suits`: citizens only
 fn suits(unit: UnitHandle, host: &mut dyn BuildHost, sim_world: &crate::World) -> bool {
     let category = host.build_unit(Some(unit), sim_world).category;
-    category == CATEGORY_LAND_CITIZEN || category == CATEGORY_NAVAL_CITIZEN
+    category == EEUnitCategory::kUnitCategoryLandCitizen || category == EEUnitCategory::kUnitCategoryNavalCitizen
 }
 
 /// These operations consume the current body immediately. None can read
@@ -2333,7 +2330,7 @@ pub(crate) mod tests {
             first: Some(B),
             unit_type: 11,
             tile_size: 2,
-            category: 3,
+            category: EEUnitCategory::kUnitCategoryAirplane,
             table_technology: 500,
             hit_points: 100,
             max_hit_points: 400,
@@ -2350,7 +2347,7 @@ pub(crate) mod tests {
             complex: Some(W),
             player: Some(P),
             first: Some(W),
-            category: CATEGORY_LAND_CITIZEN,
+            category: EEUnitCategory::kUnitCategoryLandCitizen,
             tile_x: 9,
             tile_y: 20,
             repair_rate: 2,
@@ -2775,7 +2772,7 @@ pub(crate) mod tests {
         let (_, worker) = world.units_mut().insert(builder, false);
         let key = crate::ids::ClassId::new(10);
         let mut mine = crate::world::UnitClass::new();
-        mine.fields.mCategory = CATEGORY_MINING_BUILDING as u32;
+        mine.fields.mCategory = EEUnitCategory::kUnitCategoryMiningBuilding;
         mine.fields.mUnitType = 10;
         world.unit_classes_mut().insert(key, mine);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
@@ -3022,7 +3019,7 @@ pub(crate) mod tests {
         let mut w = world();
         let g = goal(&mut w, sim_world);
         let gate = 0x300;
-        w.unit(B).category = CATEGORY_GATE;
+        w.unit(B).category = EEUnitCategory::kUnitCategoryGate;
         w.unit(B).complex = UnitHandle::from_u64(gate);
         w.unit(gate).command = ACTION_CLOSED;
         assert!(!evaluate(g, W, TRIGGER_REPAIR_IS_SPECIAL_UNIT, &mut w, sim_world));

@@ -721,7 +721,7 @@ impl<'a> ResourceCursor<'a> {
                 } else if let Some((center, range)) = fixed {
                     let (class, category) = super::rec::unit_and_class_in(world, unit)
                         .and_then(|(_, c)| c)
-                        .map_or((None, 0), |c| (Some(c.as_handle()), c.fields.mCategory));
+                        .map_or((None, None), |c| (Some(c.as_handle()), Some(c.fields.mCategory)));
                     (class, category, center, range)
                 } else {
                     let origin = super::rec::unit_and_class_in(world, unit)

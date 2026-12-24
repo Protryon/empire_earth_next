@@ -42,7 +42,7 @@ fn the_rows_numbers_convert_as_the_original() {
     r.unused_shadow_offset = 0.25f32.to_ne_bytes();
     r.unused_unit_group = (-2i32).to_ne_bytes();
     r.family = -1;
-    r.category = CATEGORY_LAND as i32;
+    r.category = EEUnitCategory::kUnitCategoryLand as i32;
     r.wood_gather_time = 4.9;
     r.forage_gather_time = 6.0;
     r.farm_gather_time = 7.0;
@@ -85,7 +85,7 @@ fn the_terrain_table_copies_land_into_snow() {
 #[test]
 fn towers_buildings_and_transports() {
     let mut r = row();
-    r.category = CATEGORY_BUILDING as i32;
+    r.category = EEUnitCategory::kUnitCategoryBuilding as i32;
     r.unit_type = UNIT_TYPE_GUARD_TOWER_DIGITAL as i32;
     r.can_enter_sea_transports = 1;
     let f = fill(&r, &input());
@@ -102,7 +102,7 @@ fn towers_buildings_and_transports() {
     assert!(!f.mIsTower);
     assert_eq!(f.mDomains, Domains::NONE);
     // a naval building with air traffic is military
-    r.category = CATEGORY_NAVAL_BUILDING as i32;
+    r.category = EEUnitCategory::kUnitCategoryNavalBuilding as i32;
     r.air_traffic_type = 2;
     r.can_enter_sea_transports = 0;
     let f = fill(&r, &input());
@@ -110,16 +110,16 @@ fn towers_buildings_and_transports() {
     r.air_traffic_type = 0;
     assert_eq!(fill(&r, &input()).mKindFlags, UNIT_KIND_BUILDING);
     // the prophet is military, other priests are priests
-    r.category = CATEGORY_LAND_PRIEST as i32;
+    r.category = EEUnitCategory::kUnitCategoryLandPriest as i32;
     r.unit_type = UNIT_TYPE_PROPHET as i32;
     assert_eq!(fill(&r, &input()).mKindFlags, UNIT_KIND_MILITARY);
     r.unit_type = 1;
     assert_eq!(fill(&r, &input()).mKindFlags, UNIT_KIND_PRIEST);
-    r.category = CATEGORY_TORPEDO as i32;
+    r.category = EEUnitCategory::kUnitCategoryTorpedo as i32;
     let f = fill(&r, &input());
     assert!(f.mIsProjectile);
     assert_eq!(f.mKindFlags, 0);
-    r.category = CATEGORY_AMBIENT as i32;
+    r.category = EEUnitCategory::kUnitCategoryAmbient as i32;
     r.unit_type = UNIT_TYPE_PATH_POINT as i32;
     assert_eq!(fill(&r, &input()).mKindFlags, UNIT_KIND_PATH_POINT);
     r.unit_type = UNIT_TYPE_RES_DOLPHIN as i32;

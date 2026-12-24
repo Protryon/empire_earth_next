@@ -1,6 +1,8 @@
 //! Gameplay shortcuts: typed actions over a snapshot of the units.
 //! HUD idle buttons preserve Shift from the click.
 
+use ee_sim::unit_ids::EEUnitCategory;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupAction {
     Select { add: bool },
@@ -112,7 +114,7 @@ pub struct EeScreensHotKeyUnit {
     /// The selected group contains the complex unit.
     pub selected: bool,
     pub unit_type: i32,
-    pub category: u32,
+    pub category: EEUnitCategory,
     pub command: u32,
     pub max_velocity: f32,
     pub c_commandable: bool,
@@ -132,9 +134,7 @@ pub struct EeScreensHotKeyUnit {
     pub distance: f32,
 }
 
-// the unit categories, types, families, actions and goals (ee/EEUnitClassIDs.h, ee/EEUnitGoal.h)
-const CATEGORY_LAND_CITIZEN: u32 = 6;
-const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
+// the unit types, families, actions and goals (ee/EEUnitClassIDs.h, ee/EEUnitGoal.h)
 const TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
 const TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
 const TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
@@ -209,7 +209,8 @@ fn select_units<H: HotKeyHost + ?Sized>(
     let all = h.units(false, sim_world);
     for (i, u) in all.iter().enumerate().filter(|(_, u)| u.has_complex && u.alive && u.on_tile) {
         let entry = (i, u.complex_id, u.selected);
-        let citizen = u.category == CATEGORY_LAND_CITIZEN || u.category == CATEGORY_NAVAL_CITIZEN;
+        let citizen = u.category == EEUnitCategory::kUnitCategoryLandCitizen
+            || u.category == EEUnitCategory::kUnitCategoryNavalCitizen;
         if idle_workers && citizen && (u.command == ACTION_IDLE || u.command == ACTION_WAIT_FOR_OPEN_POSITION) {
             units.push(entry);
         }

@@ -4,17 +4,15 @@ use super::next_scan::Roster;
 use super::units_state::*;
 use super::CpHandle;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::world::{ClassView, PlayerView, UnitView};
 use crate::World;
 
-pub(super) const CAT_LAND_CITIZEN: u64 = 6;
-pub(super) const CAT_NAVAL_CITIZEN: u64 = 0x16;
 pub(super) const NO_TILE: i64 = -10000;
 
 /// `EEUnitClass::IsBuilding`: the class body table's answer for its category.
 pub(super) fn is_building(c: &ClassView<'_>) -> bool {
-    let k = c.category();
-    crate::units::cls_dispatch::is_building(k as usize)
+    crate::units::cls_dispatch::is_building(c.category())
 }
 
 pub(super) enum Notice {
@@ -246,8 +244,12 @@ impl Notice {
         match self {
             Self::Damage { attacker_player, amount, lost } => {
                 let attacker = attacker_id(world, &me, gaia, u.complex_unit_in(world), true);
-                let citizen =
-                    u.class_in(world).is_some_and(|c| matches!(c.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN));
+                let citizen = u.class_in(world).is_some_and(|c| {
+                    matches!(
+                        c.category(),
+                        EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
+                    )
+                });
                 let (x, y) = u.tile_xy();
                 let mapped = on_map(world, &u);
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
@@ -481,7 +483,7 @@ mod tests {
         map.set_grid_slot(0, 0, Some(index));
         world.install_map(map);
         let mut class = UnitClass::new();
-        class.fields.mCategory = CAT_LAND_CITIZEN as u32;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
         class.fields.mUnitType = 55;
         world.unit_classes_mut().insert(ClassId::new(3), class);
         let mut attacker = Box::new(Unit::new(true));

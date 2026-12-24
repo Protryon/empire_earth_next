@@ -1,6 +1,6 @@
 //! Typed record operations. Only plain reads and stores run under the world borrow.
 use crate::ids::{PatrolGroupId, PlayerHandle, SoundInstanceHandle, UnitHandle, UnitSetHandle};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rec;
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Player;
@@ -80,9 +80,6 @@ pub(super) fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionE
     EeUnitsProductionEntry { mTechnology: technology as i32, mFlag: i32::from(flag != 0) }
 }
 
-const CU_VIEW_CATEGORY_SUBMERGED_NAVAL: u32 = 10;
-const CU_VIEW_CATEGORY_SEA_ANIMAL: u32 = 27;
-
 /// Fields shared between lookups by unit, class handle and class table slot.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum ClassField {
@@ -120,7 +117,7 @@ impl ClassField {
             Self::Inactive => i64::from(cls.fields.mIsInactive),
             Self::UnitType => i64::from(cls.fields.mUnitType as i32),
             Self::UnsignedType => i64::from(cls.fields.mUnitType),
-            Self::Category => i64::from(cls.fields.mCategory),
+            Self::Category => cls.fields.mCategory as i64,
             Self::Circles => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::Airplane)),
             Self::UnloadsAnywhere => i64::from(cls.fields.has_role(ee_data::unit_roles::Role::UnloadsAnywhere)),
             Self::TravelsBetweenPlanets => {
@@ -147,7 +144,7 @@ impl ClassField {
             Self::AiKind => i64::from(cls.fields.mAIKind),
             Self::AirCategory => i64::from(matches!(
                 cls.fields.mCategory,
-                CU_VIEW_CATEGORY_SUBMERGED_NAVAL | CU_VIEW_CATEGORY_SEA_ANIMAL
+                EEUnitCategory::kUnitCategorySubmergedNaval | EEUnitCategory::kUnitCategorySeaAnimal
             )),
         }
     }
@@ -2007,7 +2004,7 @@ mod tests {
         other.fields.mScale = 2.0;
         other.fields.mTransportCapacity = 6;
         other.fields.mInnerCollisionSphere = 2.25;
-        other.fields.mCategory = 6;
+        other.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
         other.fields.mIsDeletable = false;
         let selected = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), other);
         let mut unit = Box::new(Unit::new(true));

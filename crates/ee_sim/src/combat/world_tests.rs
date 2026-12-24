@@ -611,7 +611,7 @@ impl World {
     fn show(&mut self, unit: Option<UnitHandle>, effect: ShotEvent, sim_world: &mut crate::World) {
         use crate::combat::query_views::QueryReads;
         if matches!(&effect, ShotEvent::Trail { .. })
-            && self.category(unit) == EEUnitCategory::kUnitCategoryLandCitizen as u32
+            && self.category(unit) == Some(EEUnitCategory::kUnitCategoryLandCitizen)
             && !self.high_tech_tools(sim_world, unit)
         {
             return;

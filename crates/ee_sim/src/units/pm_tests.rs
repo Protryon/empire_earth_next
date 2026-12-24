@@ -4,6 +4,7 @@
 // the units are boxed for stable record addresses; `c_long` casts; the C++'s constants and `* -1` as written
 #![allow(clippy::vec_box, clippy::unnecessary_cast, clippy::neg_multiply, clippy::approx_constant)]
 
+use crate::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
 use ee_base::math::transform::RotationOrder;
@@ -336,7 +337,7 @@ impl PmHost for World {
                 unit,
                 point: Ge3DPoint::new(u.location.x(), u.location.y(), 0.),
                 complex: true,
-                planet: u.class.category == CATEGORY_PLANET_SPACESHIP,
+                planet: u.class.category == EEUnitCategory::kUnitCategoryPlanetSpaceship,
             };
         }
         if goal.location_action(aim) == Some(crate::units::rust_goal::GoalAction::Location) {
@@ -709,7 +710,7 @@ fn turning_and_collisions_follow_the_parent_body_of_a_tile_occupant() {
     assert!(!plain.complex);
     assert_eq!((plain.point.x, plain.point.y), (4.5, 9.5));
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = CATEGORY_PLANET_SPACESHIP;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryPlanetSpaceship;
     class.fields.mInnerCollisionSphere = 3.;
     let cid = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(cid, class);
@@ -724,10 +725,13 @@ fn turning_and_collisions_follow_the_parent_body_of_a_tile_occupant() {
     assert!(target.complex && target.planet);
     assert_eq!((target.unit, target.point.x), (Some(handle), 6.25));
     let mut tile_class = crate::world::UnitClass::new();
-    tile_class.fields.mCategory = CATEGORY_SEA_ANIMAL;
+    tile_class.fields.mCategory = EEUnitCategory::kUnitCategorySeaAnimal;
     let read = |w: &crate::World| CollisionCandidate::read(w, w.units().get(part).unwrap(), Some(&tile_class));
     let collision = read(&world).unwrap();
-    assert_eq!((collision.body, collision.radius, collision.category), (obj, 3., CATEGORY_SEA_ANIMAL));
+    assert_eq!(
+        (collision.body, collision.radius, collision.category),
+        (obj, 3., EEUnitCategory::kUnitCategorySeaAnimal)
+    );
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
     assert!(read(&world).is_none());
 }
@@ -981,7 +985,7 @@ fn collapse_freezes_the_tick_but_reads_each_successive_gate_part_after_the_previ
     let mut world = crate::World::new();
     world.set_standalone_rate(40, 1.);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = CATEGORY_GATE;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
     let key = crate::ids::ClassId::new(2);
     world.unit_classes_mut().insert(key, class);
     let [(first, handle), (middle, _), (last, _)] = [(); 3].map(|_| {
@@ -1290,7 +1294,7 @@ fn contact_push_filters_workers_and_gates_but_direct_pushes_keep_the_selected_pa
     assert!(allowed(&world, PushSource::Contact));
 
     let mut gate = crate::world::UnitClass::new();
-    gate.fields.mCategory = CATEGORY_GATE;
+    gate.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
     let gate_id = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(gate_id, gate);
     world.units_mut().get_mut(peer_key).unwrap().unit.mUnitClass = Some(gate_id);

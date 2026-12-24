@@ -13,7 +13,7 @@ use crate::ids::{
     GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
     TownHandle, UnitClassHandle, UnitHandle,
 };
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
@@ -1030,8 +1030,8 @@ impl<'t> ClassView<'t> {
     pub fn links(&self) -> &'t crate::world::unit_class_fields::EeUnitsUnitClassLinks {
         &self.unit_class().links
     }
-    pub fn category(&self) -> u64 {
-        self.unit_class().fields.mCategory as u64
+    pub fn category(&self) -> EEUnitCategory {
+        self.unit_class().fields.mCategory
     }
     pub fn unit_type(&self) -> u64 {
         self.unit_class().fields.mUnitType as u64

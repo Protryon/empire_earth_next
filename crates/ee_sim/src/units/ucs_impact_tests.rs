@@ -2,7 +2,7 @@ use super::*;
 use crate::units::uc_mock::Mock;
 use crate::units::ucs_shots::fixture::Event;
 
-fn shot(category: u32, height: f32) -> (crate::World, Option<UnitClassHandle>, u64) {
+fn shot(category: EEUnitCategory, height: f32) -> (crate::World, Option<UnitClassHandle>, u64) {
     use crate::world::{Map, Unit, UnitClass};
     let mut world = crate::World::new();
     let mut map = Box::new(Map::new(1.));
@@ -30,7 +30,7 @@ fn shot(category: u32, height: f32) -> (crate::World, Option<UnitClassHandle>, u
 #[test]
 fn a_projectile_above_the_ground_has_not_hit() {
     let sim_world = &mut crate::World::new();
-    let (world, class, unit) = shot(9, 3.);
+    let (world, class, unit) = shot(EEUnitCategory::kUnitCategoryProjectile, 3.);
     let Some(ImpactPhase::Ready(result)) =
         ImpactRequest::start(&world, class, crate::ids::UnitHandle::from_u64(unit), false)
     else {
@@ -45,7 +45,7 @@ fn a_projectile_above_the_ground_has_not_hit() {
 #[test]
 fn a_projectile_on_the_ground_attacks_after_capture() {
     let sim_world = &mut crate::World::new();
-    let (world, class, unit) = shot(9, 0.5);
+    let (world, class, unit) = shot(EEUnitCategory::kUnitCategoryProjectile, 0.5);
     let Some(ImpactPhase::Ready(result)) =
         ImpactRequest::start(&world, class, crate::ids::UnitHandle::from_u64(unit), false)
     else {
@@ -59,27 +59,31 @@ fn a_projectile_on_the_ground_attacks_after_capture() {
 #[test]
 fn water_tests_capture_cbwi_and_skip_torpedoes() {
     let sim_world = &mut crate::World::new();
-    for category in [9, 11, 12] {
+    for category in [
+        EEUnitCategory::kUnitCategoryProjectile,
+        EEUnitCategory::kUnitCategoryBomb,
+        EEUnitCategory::kUnitCategoryMissile,
+    ] {
         let (world, class, unit) = shot(category, 1.);
         let Some(ImpactPhase::Ready(result)) =
             ImpactRequest::start(&world, class, crate::ids::UnitHandle::from_u64(unit), true)
         else {
             panic!()
         };
-        assert_eq!(result.input.bomb, i32::from(category == 11));
-        assert_eq!(result.input.flight_time, if category == 12 { 0 } else { 2000 });
+        assert_eq!(result.input.bomb, i32::from(category == EEUnitCategory::kUnitCategoryBomb));
+        assert_eq!(result.input.flight_time, if category == EEUnitCategory::kUnitCategoryMissile { 0 } else { 2000 });
         let mut h = Mock::default();
         assert!(!result.apply(&mut h, sim_world));
         assert_eq!(h.shots.events, [Event::Capture(true)]);
     }
-    let (world, class, unit) = shot(0x14, 1.);
+    let (world, class, unit) = shot(EEUnitCategory::kUnitCategoryTorpedo, 1.);
     assert!(ImpactRequest::start(&world, class, crate::ids::UnitHandle::from_u64(unit), true).is_none());
 }
 
 #[test]
 fn only_a_missile_with_an_eligible_goal_yields_for_location() {
     use crate::unit_ids::EEUnitGoalKind;
-    let (mut world, class, unit) = shot(12, 3.);
+    let (mut world, class, unit) = shot(EEUnitCategory::kUnitCategoryMissile, 3.);
     let Some(ImpactPhase::Ready(result)) =
         ImpactRequest::start(&world, class, crate::ids::UnitHandle::from_u64(unit), false)
     else {

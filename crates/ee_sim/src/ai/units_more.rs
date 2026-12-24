@@ -397,8 +397,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     l.set_field(-2, c"roles");
     let domains: Domains = f.mDomains;
-    let domain = if domains.has(Domains::AIR) && !crate::units::cls_dispatch::flies_over(f.mCategory as usize, domains)
-    {
+    let domain = if domains.has(Domains::AIR) && !crate::units::cls_dispatch::flies_over(f.mCategory, domains) {
         c"air"
     } else if domains.has(Domains::SEA) {
         c"sea"
@@ -1226,7 +1225,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let plan = s.scan(|world, st| {
         use crate::units::kinds::{class_kinds_of, ClassKinds};
         let unit_type = explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Gate));
-        let class = class_at(world, unit_type).filter(|c| class_kinds_of(c.category() as u32).is(ClassKinds::GATE))?;
+        let class = class_at(world, unit_type).filter(|c| class_kinds_of(c.category()).is(ClassKinds::GATE))?;
         let tech = world.technology_of(world.player_by_handle(g.me_handle.0), class.unit_class());
         let known = tree(&g).and_then(|tr| world.tech().tree_get(tr, tech as i32)).is_some();
         let (x, y) = tile?;

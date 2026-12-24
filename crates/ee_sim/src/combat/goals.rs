@@ -1,6 +1,8 @@
 //! Combat triggers and steps with stable CBTC and CBGS capture tags.
 use crate::app::minimap::OFF_MAP;
-use crate::unit_ids::{EEUnitActionID as Command, EEUnitFamily, EEUnitGoalKind, EEUnitTriggerID as Trigger};
+use crate::unit_ids::{
+    EEUnitActionID as Command, EEUnitCategory, EEUnitFamily, EEUnitGoalKind, EEUnitTriggerID as Trigger,
+};
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,7 +118,7 @@ pub struct EeCombatConditionIn {
     pub target_enemy_of: i32,
     /// the target class's `mFamily`, `mCategory`, `IsLandBuilding()`
     pub target_family: u32,
-    pub target_category: u32,
+    pub target_category: Option<EEUnitCategory>,
     pub target_land_building: i32,
     /// the target's `mStats->mAttack`, `mStats->mMaxHitPoints`
     pub target_attack: f32,

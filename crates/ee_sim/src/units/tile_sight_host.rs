@@ -5,6 +5,8 @@
 use super::player::PlayerQuery;
 use crate::app::sight_capture::{map_recording, Scope, Sight};
 use crate::ids::{PlayerHandle, TileHandle};
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 use crate::units::dm_body;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::rec::MapSource;
@@ -527,7 +529,7 @@ mod tests {
 
         let class_id = ClassId::new(1);
         let mut cls = UnitClass::new();
-        cls.fields.mCategory = 2;
+        cls.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
         cls.fields.mUnitType = 43;
         cls.fields.mTileSize = 1;
         cls.fields.mScale = 1.0;

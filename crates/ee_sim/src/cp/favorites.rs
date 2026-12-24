@@ -51,7 +51,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Li
             medic: f.mIsMedic,
             transport: f.is_transport(),
             family: f.mFamily,
-            flies_over: crate::units::cls_dispatch::flies_over(f.mCategory as usize, f.mDomains),
+            flies_over: crate::units::cls_dispatch::flies_over(f.mCategory, f.mDomains),
             unit_type: f.mUnitType,
         };
         if !ops::screen_class(&facts, epoch, 0) {

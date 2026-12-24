@@ -207,7 +207,7 @@ impl OrderHost for CommandContext<'_> {
         selected_group(world).map_or(0, |group| group_obj::kind_flags_of(world, group) as u32)
     }
     fn group_count_of(&mut self, category: EEUnitCategory, world: &World) -> usize {
-        selected_group(world).map_or(0, |group| group_obj::count_units_of_kind(world, group, category as i64) as usize)
+        selected_group(world).map_or(0, |group| group_obj::count_units_of_kind(world, group, category) as usize)
     }
     fn group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle> {
         group_obj::unit_at(world, selected_group(world)?, index)
@@ -216,7 +216,7 @@ impl OrderHost for CommandContext<'_> {
         selected_group(world).map_or(0, |group| group_obj::unit_type_count(world, group, unit_type))
     }
     fn group_first_of(&mut self, category: EEUnitCategory, world: &World) -> Option<UnitHandle> {
-        group_obj::find_unit_of_category(world, selected_group(world)?, category as i64)
+        group_obj::find_unit_of_category(world, selected_group(world)?, category)
     }
     fn group_first_with(&mut self, kind: EEUnitKindFlag, world: &World) -> Option<UnitHandle> {
         group_obj::find_unit_with_flags(world, selected_group(world)?, kind as u32)
@@ -341,8 +341,8 @@ impl OrderHost for CommandContext<'_> {
     fn unit_type(&mut self, unit: UnitHandle, world: &World) -> i64 {
         class_view(unit, world).map_or(0, |class| i64::from(class.unit_type() as i32))
     }
-    fn category(&mut self, unit: UnitHandle, world: &World) -> i64 {
-        class_view(unit, world).map_or(0, |class| i64::from(class.category() as u32))
+    fn category(&mut self, unit: UnitHandle, world: &World) -> Option<EEUnitCategory> {
+        class_view(unit, world).map(|class| class.category())
     }
     fn family(&mut self, unit: UnitHandle, world: &World) -> i64 {
         class_view(unit, world).map_or(0, |class| i64::from(class.family() as u32))
@@ -363,8 +363,7 @@ impl OrderHost for CommandContext<'_> {
         of_class(unit, world, |class| class.fields.mIsTree)
     }
     fn is_land_building(&mut self, unit: UnitHandle, world: &World) -> bool {
-        class_view(unit, world)
-            .is_some_and(|class| ee_sim::units::cls_dispatch::is_land_building(class.category() as usize))
+        class_view(unit, world).is_some_and(|class| ee_sim::units::cls_dispatch::is_land_building(class.category()))
     }
     fn is_drop_site(&mut self, unit: UnitHandle, world: &World) -> bool {
         of_class(unit, world, |class| class.fields.is_drop_site())

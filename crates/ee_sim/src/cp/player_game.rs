@@ -16,7 +16,7 @@ use crate::ai::trace_line::scope;
 use crate::cp::Selection;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
 
@@ -896,7 +896,7 @@ impl DamageTaken {
         let ctx = controller(world, computer).expect("registered computer player");
         let player = ctx.player;
         let view = LiveUnit(unit.into()).select_in(world);
-        let category = view.and_then(|u| u.class_in(world)).map_or(0, |c| c.category() as u32);
+        let category = view.and_then(|u| u.class_in(world)).map(|c| c.category());
         let mut scope = pc::event_in(world, &ctx.session.recording, player, cpev::DAMAGE_TAKEN);
         if let Some(record) = &mut scope {
             record.word(hit.0);
@@ -1090,7 +1090,7 @@ pub(crate) fn pay_in(
         .map(|class| {
             let f = &class.fields;
             let military = f.mIsAttackUnit || f.mIsDefenseUnit;
-            (f.mCategory, super::player_world::building(f.mCategory), military)
+            (f.mCategory, crate::units::cls_dispatch::is_building(f.mCategory), military)
         });
     payment.finish(world, ops::pay_kind(epoch, facts));
 }
@@ -1216,10 +1216,10 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
         return None;
     }
     let class = u.class_in(world)?;
-    let base = match class.category() as u32 {
-        ops::CATEGORY_NAVAL_TRANSPORT => ops::TYPE_DOCK,
-        ops::CATEGORY_HELICOPTER_TRANSPORT => ops::TYPE_AIRPORT,
-        ops::CATEGORY_SPACE_TRANSPORT => ops::TYPE_SPACE_DOCK,
+    let base = match class.category() {
+        EEUnitCategory::kUnitCategoryNavalTransport => ops::TYPE_DOCK,
+        EEUnitCategory::kUnitCategoryHelicopterTransport => ops::TYPE_AIRPORT,
+        EEUnitCategory::kUnitCategorySpaceTransport => ops::TYPE_SPACE_DOCK,
         _ => return None,
     };
     let mut sorted = ops::base_tiles(world, slot as usize, base);
@@ -2084,7 +2084,7 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
                 ops::hero_walk_counts(
                     unit.complex_key_in(w).is_some(),
                     unit.hit_points() as i32,
-                    c.category() as u32,
+                    c.category(),
                     c.unit_type() as u32,
                 ) && hero(c.unit_type() as i64)
             })

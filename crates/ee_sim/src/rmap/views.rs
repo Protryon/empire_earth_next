@@ -64,7 +64,7 @@ pub(super) fn classes(
                     names.push((name, i as i32, c.fields.mTileSize.max(1) as u32));
                 }
             }
-            let kinds = crate::units::kinds::class_kinds_of(c.fields.mCategory as u32);
+            let kinds = crate::units::kinds::class_kinds_of(c.fields.mCategory);
             Some(Class {
                 placement: super::game::EeRmapGameClass {
                     tile_size: c.fields.mTileSize,

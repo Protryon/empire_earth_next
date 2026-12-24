@@ -12,7 +12,7 @@
 use super::place_capture;
 use crate::app::capture::Recording;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
@@ -224,12 +224,13 @@ pub(super) enum DamageStep {
 }
 
 pub(super) type DamageSteps = std::iter::Flatten<std::array::IntoIter<Option<DamageStep>, 3>>;
-pub(super) fn damage_steps(category: u32, attacker: i32) -> DamageSteps {
-    let citizen = matches!(category, CATEGORY_NAVAL_CITIZEN | CATEGORY_LAND_CITIZEN);
+pub(super) fn damage_steps(category: Option<EEUnitCategory>, attacker: i32) -> DamageSteps {
+    let citizen =
+        matches!(category, Some(EEUnitCategory::kUnitCategoryNavalCitizen | EEUnitCategory::kUnitCategoryLandCitizen));
     [
         (attacker > 0).then_some(DamageStep::Naval),
         citizen.then_some(DamageStep::Citizen),
-        (attacker > 0 && category == CATEGORY_LAND_CITIZEN).then_some(DamageStep::Danger),
+        (attacker > 0 && category == Some(EEUnitCategory::kUnitCategoryLandCitizen)).then_some(DamageStep::Danger),
     ]
     .into_iter()
     .flatten()
@@ -563,14 +564,6 @@ pub(crate) const AI_KIND_SIEGE: u32 = 0x14;
 pub(crate) const AI_KIND_HERO: u32 = 0x1b;
 pub(crate) const AI_KIND_ANTI_SUB_HELICOPTER: u32 = 0x1c;
 pub(crate) const AI_KIND_MECH_ZEUS: u32 = 0x1e;
-pub(crate) const CATEGORY_LAND_CITIZEN: u32 = 6;
-pub(crate) const CATEGORY_PROJECTILE: u32 = 9;
-pub(crate) const CATEGORY_BOMB: u32 = 0xb;
-pub(crate) const CATEGORY_MISSILE: u32 = 0xc;
-pub(crate) const CATEGORY_HELICOPTER_TRANSPORT: u32 = 0x11;
-pub(crate) const CATEGORY_NAVAL_TRANSPORT: u32 = 0x12;
-pub(crate) const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
-pub(crate) const CATEGORY_SPACE_TRANSPORT: u32 = 0x21;
 pub(crate) const FAMILY_MINES: u32 = 0x16;
 pub(crate) const TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
 pub(crate) const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
@@ -603,7 +596,7 @@ pub(crate) struct FavoriteClass {
     pub epoch: i32,
     pub max_velocity: f32,
     pub attack: i32,
-    pub category: u32,
+    pub category: EEUnitCategory,
     pub domains: Domains,
     pub ai_kind: u32,
     pub calamity_powers: bool,
@@ -644,8 +637,8 @@ pub(crate) fn screen_class(c: &FavoriteClass, epoch: i32, span: i32) -> bool {
         && epoch.wrapping_sub(c.epoch) <= span
         && c.max_velocity != 0.0
         && c.attack > 0
-        && c.category != CATEGORY_LAND_CITIZEN
-        && c.category != CATEGORY_NAVAL_CITIZEN
+        && c.category != EEUnitCategory::kUnitCategoryLandCitizen
+        && c.category != EEUnitCategory::kUnitCategoryNavalCitizen
 }
 
 /// One of the four `IsFavorite*` tests; `in_set(set)` answers `!GetSet(set)->IsEmpty()` and `Contains(type)` as
@@ -716,25 +709,25 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
 }
 
 /// A unit `GetHeroCount`'s class walk counts: complex, alive, no projectile, bomb, missile or path point.
-pub(crate) fn hero_walk_counts(complex: bool, hit_points: i32, category: u32, unit_type: u32) -> bool {
+pub(crate) fn hero_walk_counts(complex: bool, hit_points: i32, category: EEUnitCategory, unit_type: u32) -> bool {
     complex
         && hit_points > 0
-        && category != CATEGORY_PROJECTILE
-        && category != CATEGORY_BOMB
-        && category != CATEGORY_MISSILE
+        && category != EEUnitCategory::kUnitCategoryProjectile
+        && category != EEUnitCategory::kUnitCategoryBomb
+        && category != EEUnitCategory::kUnitCategoryMissile
         && unit_type != PL_TYPE_PATH_POINT
 }
 
 /// What a payment buys (`Pay`'s spending trace): 4 an epoch, 0 a citizen, 5 a fishing boat, 2 a building, 1 an
 /// attack or defense unit, 7 another unit, 3 none (no class).
-pub(crate) fn pay_kind(epoch: bool, class: Option<(u32, bool, bool)>) -> i32 {
+pub(crate) fn pay_kind(epoch: bool, class: Option<(EEUnitCategory, bool, bool)>) -> i32 {
     if epoch {
         return 4;
     }
     match class {
         None => 3,
-        Some((category, _, _)) if category == CATEGORY_LAND_CITIZEN => 0,
-        Some((category, _, _)) if category == CATEGORY_NAVAL_CITIZEN => 5,
+        Some((EEUnitCategory::kUnitCategoryLandCitizen, _, _)) => 0,
+        Some((EEUnitCategory::kUnitCategoryNavalCitizen, _, _)) => 5,
         Some((_, true, _)) => 2,
         Some((_, false, military)) => {
             if military {
@@ -811,11 +804,17 @@ mod tests {
     #[test]
     fn damage_rechecks_land_danger_only_after_naval_and_citizen_steps() {
         use DamageStep::*;
-        assert_eq!(damage_steps(CATEGORY_LAND_CITIZEN, 1).collect::<Vec<_>>(), [Naval, Citizen, Danger]);
-        assert_eq!(damage_steps(CATEGORY_NAVAL_CITIZEN, 1).collect::<Vec<_>>(), [Naval, Citizen]);
-        assert_eq!(damage_steps(CATEGORY_LAND_CITIZEN, 0).collect::<Vec<_>>(), [Citizen]);
-        assert_eq!(damage_steps(CATEGORY_NAVAL_TRANSPORT, 1).collect::<Vec<_>>(), [Naval]);
-        assert!(damage_steps(CATEGORY_NAVAL_TRANSPORT, 0).next().is_none());
+        assert_eq!(
+            damage_steps(Some(EEUnitCategory::kUnitCategoryLandCitizen), 1).collect::<Vec<_>>(),
+            [Naval, Citizen, Danger]
+        );
+        assert_eq!(
+            damage_steps(Some(EEUnitCategory::kUnitCategoryNavalCitizen), 1).collect::<Vec<_>>(),
+            [Naval, Citizen]
+        );
+        assert_eq!(damage_steps(Some(EEUnitCategory::kUnitCategoryLandCitizen), 0).collect::<Vec<_>>(), [Citizen]);
+        assert_eq!(damage_steps(Some(EEUnitCategory::kUnitCategoryNavalTransport), 1).collect::<Vec<_>>(), [Naval]);
+        assert!(damage_steps(Some(EEUnitCategory::kUnitCategoryNavalTransport), 0).next().is_none());
     }
 
     #[test]
@@ -1151,7 +1150,14 @@ mod tests {
     }
 
     fn soldier() -> FavoriteClass {
-        FavoriteClass { epoch: 3, max_velocity: 1.5, attack: 4, category: 1, ai_kind: 5, ..Default::default() }
+        FavoriteClass {
+            epoch: 3,
+            max_velocity: 1.5,
+            attack: 4,
+            category: EEUnitCategory::kUnitCategoryResource,
+            ai_kind: 5,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -1161,7 +1167,7 @@ mod tests {
         assert!(screen_class(&c, 5, 2));
         assert!(!screen_class(&c, 5, 1));
         assert!(!screen_class(&c, 2, 9));
-        assert!(!screen_class(&FavoriteClass { category: CATEGORY_LAND_CITIZEN, ..c }, 3, 0));
+        assert!(!screen_class(&FavoriteClass { category: EEUnitCategory::kUnitCategoryLandCitizen, ..c }, 3, 0));
         assert!(!screen_class(&FavoriteClass { max_velocity: 0.0, ..c }, 3, 0));
     }
 
@@ -1199,16 +1205,16 @@ mod tests {
 
     #[test]
     fn the_hero_walk_and_the_pay_kinds() {
-        assert!(hero_walk_counts(true, 1, 1, 2));
-        assert!(!hero_walk_counts(true, 0, 1, 2));
-        assert!(!hero_walk_counts(true, 1, CATEGORY_MISSILE, 2));
-        assert!(!hero_walk_counts(true, 1, 1, PL_TYPE_PATH_POINT));
+        assert!(hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryResource, 2));
+        assert!(!hero_walk_counts(true, 0, EEUnitCategory::kUnitCategoryResource, 2));
+        assert!(!hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryMissile, 2));
+        assert!(!hero_walk_counts(true, 1, EEUnitCategory::kUnitCategoryResource, PL_TYPE_PATH_POINT));
         assert_eq!(pay_kind(true, None), 4);
         assert_eq!(pay_kind(false, None), 3);
-        assert_eq!(pay_kind(false, Some((CATEGORY_NAVAL_CITIZEN, true, true))), 5);
-        assert_eq!(pay_kind(false, Some((1, true, false))), 2);
-        assert_eq!(pay_kind(false, Some((1, false, true))), 1);
-        assert_eq!(pay_kind(false, Some((1, false, false))), 7);
+        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryNavalCitizen, true, true))), 5);
+        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryResource, true, false))), 2);
+        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryResource, false, true))), 1);
+        assert_eq!(pay_kind(false, Some((EEUnitCategory::kUnitCategoryResource, false, false))), 7);
     }
 
     #[test]

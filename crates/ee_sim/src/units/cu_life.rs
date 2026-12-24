@@ -9,7 +9,7 @@
 
 use crate::ids::GraphicObjectHandle;
 use crate::ids::{BehaviorId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_body::*;
 #[cfg(test)]
 use crate::units::cu_records::Field;
@@ -224,9 +224,6 @@ const ACTION_MOVE_TO_WAITING_AREA: i64 = 4023;
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 /// `kUnitFamilyAnimal`
 const FAMILY_ANIMAL: i64 = 0x11;
-/// `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-const CATEGORY_LAND_CITIZEN: i64 = 6;
-const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 /// a full turn (the reset's heading)
 const TWO_PI: f32 = 6.283_185_5;
 
@@ -928,7 +925,7 @@ impl ResetStage {
                         input.garrison_count = class.map_or(0, |c| c.fields.mInitialGarrisonCount);
                         input.cloakable = class.is_some_and(|c| c.fields.mIsCloakable);
                         input.paid_for =
-                            !class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
+                            !class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory));
                     }
                     return PendingModelRelease::begin(step, input, has_class).map(ResetBoundary::Model);
                 }
@@ -1241,7 +1238,7 @@ impl CollisionFlags {
 
         let air = k.mDomains.has(Domains::AIR);
         let collidable = k.mIsCollidable
-            && (!air || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains))
+            && (!air || crate::units::cls_dispatch::flies_over(k.mCategory, k.mDomains))
             && !k.mIsProjectile
             && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
         let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
@@ -1255,8 +1252,8 @@ impl CollisionFlags {
     }
 }
 
-pub(super) fn citizen_category(category: u32) -> bool {
-    matches!(i64::from(category), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
+pub(super) fn citizen_category(category: EEUnitCategory) -> bool {
+    matches!(category, EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
 }
 
 fn initialize_collision(step: &mut super::step::UnitStep<'_>, class: Option<UnitClassHandle>) {
@@ -1892,7 +1889,7 @@ pub(super) struct InitialProperties {
     scale: f32,
     cargo_room: i32,
     collision_radius: f32,
-    category: u32,
+    category: EEUnitCategory,
     deletable: bool,
 }
 

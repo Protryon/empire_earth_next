@@ -42,8 +42,7 @@ impl GatherTime {
     pub(super) fn read(world: &crate::World, unit: UnitHandle, resource: Option<UnitHandle>) -> Self {
         use crate::world::UnitView;
         let target = UnitView::from_world_handle(world, resource).expect("a resource handle");
-        let land =
-            target.class_in(world).is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.category() as usize));
+        let land = target.class_in(world).is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.category()));
         let kind = target.resource_type();
         let index = crate::units::uu_reads::resource_index(kind, target.has_tile_node(), land);
         let ticks = UnitView::from_world_handle(world, unit)

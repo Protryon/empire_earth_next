@@ -77,7 +77,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     transition(b"GetNextMoveWaypoint", b"NextWaypointRetrieved", b"Advance", b"Idle");
     script::link(&mut script);
     let mut class = UnitClass::new();
-    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
     class.fields.mIsComplex = 1;
     class.fields.mIsDeletable = true;
     class.fields.mUnitType = u32::from(id.raw());
@@ -377,7 +377,7 @@ impl Driver {
         let mut script = Box::<script::Script>::default();
         script.actions.insert(action as i32, Box::new(script::Action::new(action)));
         let mut ambient_class = UnitClass::new();
-        ambient_class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
+        ambient_class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient;
         ambient_class.links.mAIScript = Some(script.install(&mut world, b"ambient"));
         let command = script::class_action(&world, &ambient_class, action as i32).unwrap();
         let ambient_id = ClassId::new(4);

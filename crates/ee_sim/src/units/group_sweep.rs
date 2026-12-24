@@ -11,6 +11,7 @@
 
 use crate::app::capture::Divergence;
 use crate::ids::PlayerHandle;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::dry::DryHost;
 
 /// The bodies (the record's first word).
@@ -620,13 +621,19 @@ const UNIT_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 const TECH_TELEPORT: i64 = ee_data::known::tech::TELEPORT as i64;
 
 fn land_building(c: &ClassView<'_>) -> bool {
-    let k = c.category();
-    crate::units::cls_dispatch::is_land_building(k as usize)
+    crate::units::cls_dispatch::is_land_building(c.category())
 }
 
 /// `IsTransport()`: land, helicopter, naval and space transports and the fortress
 fn transport(c: &ClassView<'_>) -> bool {
-    matches!(c.category(), 0x10 | 0x11 | 0x12 | 0x21 | 0x1d)
+    matches!(
+        c.category(),
+        EEUnitCategory::kUnitCategoryLandTransport
+            | EEUnitCategory::kUnitCategoryHelicopterTransport
+            | EEUnitCategory::kUnitCategoryNavalTransport
+            | EEUnitCategory::kUnitCategorySpaceTransport
+            | EEUnitCategory::kUnitCategoryFortress
+    )
 }
 
 fn own_unit(world: &crate::World, u: &UnitView<'_>) -> OwnUnit {

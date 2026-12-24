@@ -6,6 +6,7 @@
 // the Rust numbers' types differ (u32, i64): each is widened to compare
 #![allow(clippy::unnecessary_cast)]
 
+use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -80,7 +81,7 @@ fn status_box_constants() {
 #[test]
 fn status_button_constants() {
     assert_eq!(EE_SCREENS_SB_TYPE_TELEPORTER as i64, c("kUnitTypeTeleporter"));
-    assert_eq!(EE_SCREENS_SB_CATEGORY_FORTRESS as i64, c("kUnitCategoryFortress"));
+    assert_eq!(EEUnitCategory::kUnitCategoryFortress as i64, c("kUnitCategoryFortress"));
     assert_eq!(EE_SCREENS_SB_WORLD_JIT_DELAY as i64, c("kWorldDeathmatchJitManufacturingDelay"));
     assert_eq!(EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL as i64, c("kWorldRefusalMessageInterval"));
     assert_eq!(EE_SCREENS_SB_IDS_JIT_NOT_YET as i64, c("IDS_JUST_IN_TIME_MANUFACTURING_IS_NOT"));

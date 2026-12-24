@@ -16,14 +16,17 @@ fn the_rings_go_row_sides_row() {
 #[test]
 fn the_swept_models_and_categories() {
     let model = |kind| ClassInfo { model: Some(kind), ..ClassInfo::default() };
-    assert!(swept(model(1), 0x10));
-    assert!(swept(model(11), 0x10));
-    assert!(!swept(ClassInfo::default(), 0x10), "no model");
-    assert!(!swept(model(0), 0x10), "the land model");
-    assert!(!swept(ClassInfo { building: true, ..model(1) }, 0x10), "a building");
-    assert!(!swept(ClassInfo { land_building: true, ..model(2) }, 0x10), "a land building");
-    assert!(!swept(model(5), CATEGORY_TORPEDO));
-    assert!(!swept(model(9), CATEGORY_BOMB));
+    assert!(swept(model(1), EEUnitCategory::kUnitCategoryLandTransport));
+    assert!(swept(model(11), EEUnitCategory::kUnitCategoryLandTransport));
+    assert!(!swept(ClassInfo::default(), EEUnitCategory::kUnitCategoryLandTransport), "no model");
+    assert!(!swept(model(0), EEUnitCategory::kUnitCategoryLandTransport), "the land model");
+    assert!(!swept(ClassInfo { building: true, ..model(1) }, EEUnitCategory::kUnitCategoryLandTransport), "a building");
+    assert!(
+        !swept(ClassInfo { land_building: true, ..model(2) }, EEUnitCategory::kUnitCategoryLandTransport),
+        "a land building"
+    );
+    assert!(!swept(model(5), EEUnitCategory::kUnitCategoryTorpedo));
+    assert!(!swept(model(9), EEUnitCategory::kUnitCategoryBomb));
 }
 
 #[test]
@@ -105,7 +108,7 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     for index in [2, 4] {
         let mut class = UnitClass::new();
         class.fields.mAirTrafficType = 1;
-        class.fields.mCategory = 3;
+        class.fields.mCategory = EEUnitCategory::kUnitCategoryAirplane;
         class.links.mPhysicsModel = Some(crate::units::pm::Kind::Airplane);
         world.unit_classes_mut().insert(ClassId::new(index), class);
     }

@@ -2,6 +2,7 @@
 //! effects a test sets), shared with `resource_center_tests`.
 
 use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use ee_data::unit_roles::Role;
 use std::collections::BTreeSet;
 
@@ -713,7 +714,7 @@ fn border_counts_one_blocked_run_across_the_first_corner() {
 fn builder_reaches_across_water_only_for_shore_sites_and_the_current_tower() {
     let mut h = Fake { epoch: 0, class_size: 2, ..Default::default() };
     h.add(CP_TYPE_CITIZEN, [1, 2], true);
-    h.units[0].category = CP_CATEGORY_LAND_CITIZEN;
+    h.units[0].category = EEUnitCategory::kUnitCategoryLandCitizen;
     let tile = [3, 4];
     assert!(h.has_builder_for(tile, CP_TYPE_HOUSE));
     h.terrain[(4 * SIZE + 3) as usize] = WATER;

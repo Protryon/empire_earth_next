@@ -10,17 +10,17 @@ pub(crate) struct TownUnit {
     pub has_tile: bool,
     pub family: u32,
     pub land_building: bool,
-    pub category: u32,
+    pub category: EEUnitCategory,
     pub max_velocity: f32,
     pub wall: bool,
 }
 
-/// `IsTownUnit`'s first test: a placed, non-ambient, immobile land building (or category 0x13), no wall unless the
+/// `IsTownUnit`'s first test: a placed, non-ambient, immobile land building (or a building of the second kind), no wall unless the
 /// owner is human (`human` asked only for a wall, as the original's `||`).
 pub(crate) fn town_unit_kind(u: &TownUnit, human: impl FnOnce() -> bool) -> bool {
     u.has_tile
         && u.family != 0x23
-        && (u.land_building || u.category == 0x13)
+        && (u.land_building || u.category == EEUnitCategory::kUnitCategoryBuilding19)
         && u.max_velocity == 0.0
         && (!u.wall || human())
 }
@@ -92,7 +92,7 @@ fn is_town_unit(w: &crate::World, u: crate::world::UnitView<'_>) -> bool {
         has_tile: u.tile_in(w).is_some(),
         family: c.family() as u32,
         land_building: c.land_building(),
-        category: c.category() as u32,
+        category: c.category(),
         max_velocity: c.unit_class().fields.mMaxVelocity,
         wall: c.wall(),
     };
@@ -133,6 +133,7 @@ use super::town::{EeTownFields, EeTownUnit, Point, TownHost};
 use crate::astar::{continent_grid::TilePoint, hull::EeHullPoint, objects, world_view::search_terrain};
 use crate::ids::{PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
+use crate::unit_ids::EEUnitCategory;
 use crate::units::patrol_group::{RetainRoute, TownPatrol};
 use crate::units::player::PlayerMutation;
 
@@ -409,7 +410,7 @@ mod tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(1);
         let mut building = crate::world::UnitClass::new();
-        building.fields.mCategory = 0x13;
+        building.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding19;
         world.unit_classes_mut().insert(class, building);
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
@@ -519,10 +520,19 @@ mod tests {
 
     #[test]
     fn a_town_unit_is_an_immobile_building_and_a_wall_only_for_humans() {
-        let b =
-            TownUnit { has_tile: true, family: 1, land_building: true, category: 1, max_velocity: 0.0, wall: false };
+        let b = TownUnit {
+            has_tile: true,
+            family: 1,
+            land_building: true,
+            category: EEUnitCategory::kUnitCategoryResource,
+            max_velocity: 0.0,
+            wall: false,
+        };
         assert!(town_unit_kind(&b, || unreachable!()));
-        assert!(town_unit_kind(&TownUnit { land_building: false, category: 0x13, ..b }, || unreachable!()));
+        assert!(town_unit_kind(
+            &TownUnit { land_building: false, category: EEUnitCategory::kUnitCategoryBuilding19, ..b },
+            || unreachable!()
+        ));
         assert!(!town_unit_kind(&TownUnit { land_building: false, ..b }, || unreachable!()));
         assert!(!town_unit_kind(&TownUnit { family: 0x23, ..b }, || unreachable!()));
         assert!(!town_unit_kind(&TownUnit { max_velocity: 1.0, ..b }, || unreachable!()));

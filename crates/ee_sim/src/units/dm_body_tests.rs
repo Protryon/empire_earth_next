@@ -221,7 +221,14 @@ fn hiding_rechecks_duplicate_units_after_registering_each_image() {
     w.viewer.id = 3;
     w.sources.insert(
         unit(40),
-        Source { tile: Some(t), category: CATEGORY_RESOURCE, scaled: true, size: 1, at: (1, 1), ..Default::default() },
+        Source {
+            tile: Some(t),
+            category: EEUnitCategory::kUnitCategoryResource,
+            scaled: true,
+            size: 1,
+            at: (1, 1),
+            ..Default::default()
+        },
     );
     w.units.insert(t, vec![unit(40); 2]);
     let hidden = HiddenTile::prepare(&w, t, PLAYER).unwrap();
@@ -242,7 +249,7 @@ fn unseen_replacement_checks_the_viewer_and_only_reopens_after_disposal() {
         Source {
             tile: Some(t),
             player: PLAYER,
-            category: CATEGORY_RESOURCE,
+            category: EEUnitCategory::kUnitCategoryResource,
             scaled: true,
             size: 1,
             at: (1, 1),
@@ -275,7 +282,14 @@ fn a_hidden_tile_remembers_a_resource_out_of_sight() {
     w.viewer.current = true;
     w.sources.insert(
         unit,
-        Source { tile: Some(t), category: CATEGORY_RESOURCE, scaled: true, size: 1, at: (1, 1), ..Default::default() },
+        Source {
+            tile: Some(t),
+            category: EEUnitCategory::kUnitCategoryResource,
+            scaled: true,
+            size: 1,
+            at: (1, 1),
+            ..Default::default()
+        },
     );
     w.units.insert(t, vec![unit]);
     tile_hidden(&mut w, t, PLAYER, sim_world);

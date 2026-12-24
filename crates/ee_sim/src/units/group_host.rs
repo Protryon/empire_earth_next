@@ -69,7 +69,7 @@ mod live {
             u.class = Some(c.handle());
             u.unit_type = c.unit_type() as u32 as i32 as i64;
             u.kind_flags = f.mKindFlags as i64;
-            u.category = c.category() as u32 as i32 as i64;
+            u.category = Some(c.category());
             u.land_building = c.land_building();
             u.domains = f.mDomains;
             u.melee = f.mIsMelee;
@@ -385,7 +385,7 @@ mod live {
         fn selection_candidate(&self, unit: impl UnitHandleKey) -> Option<GroupUnit> {
             if let Some(class) = crate::units::rec::unit_in(self, unit).and_then(|u| self.class(u.unit.mUnitClass?)) {
                 let f = &class.fields;
-                if !crate::units::cls_dispatch::selectable(f.mCategory as usize, f.mUnitType, f.mIsFlare) {
+                if !crate::units::cls_dispatch::selectable(f.mCategory, f.mUnitType, f.mIsFlare) {
                     return None;
                 }
             }

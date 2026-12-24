@@ -13,6 +13,8 @@
 //! the store's check proves it each tick).
 
 use crate::ids::PlayerHandle;
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::store::{UnitView, EE_UNIT_COMPLEX_SELF};
 
@@ -59,7 +61,7 @@ mod tests {
             hit_points: 10,
             tile_x: 1,
             tile_y: 2,
-            category: 3,
+            category: Some(EEUnitCategory::kUnitCategoryAirplane),
             unit_type: 40,
             domains: Domains::LAND,
             land_building: 0,

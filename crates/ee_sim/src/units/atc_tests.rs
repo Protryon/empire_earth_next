@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ids::PlayerHandle;
+use crate::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default)]
@@ -827,7 +828,7 @@ fn a_lost_plane_credits_only_its_live_controller_and_resets_collisions() {
     let mut class = crate::world::UnitClass::new();
     class.fields.mAirTrafficType = 2;
     class.fields.mWeight = 3;
-    class.fields.mCategory = 7;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryHelicopter;
     world.unit_classes_mut().insert(slot, class);
     let mut plane = Box::new(crate::world::Unit::new(true));
     plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

@@ -13,7 +13,7 @@ use crate::astar::{
 };
 use crate::ids::GroupId;
 use crate::ids::{GoalId, HerdHandle, PathRequestId, PlayerHandle, PlayerKey, TownHandle, UnitHandle, UnitHandleKey};
-use crate::unit_ids::Domains;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::player_body::RepairRecords;
 use crate::units::player_lists::{EeUnitsPlayerLists, HeldUnits, ListOp};
 use crate::units::save_prim::{Primitive, SaveIo};
@@ -139,7 +139,7 @@ impl World {
                 class: crate::ids::UnitClassHandle::from_u64(0x100 + unit_type as u64),
                 unit_type,
                 kind_flags,
-                category: 1,
+                category: Some(EEUnitCategory::kUnitCategoryResource),
                 stats: Some(crate::ids::StatsHandle::fixture(0x200 + unit_type as usize)),
                 max_hit_points: 10,
                 max_velocity: unit_type as f32,
@@ -2703,7 +2703,7 @@ fn selection_outlines_clear_once_when_the_building_loses_its_template() {
     let mut w = World::default();
     let building = w.unit(0x10, 1, 7, 0);
     let u = w.u(building);
-    u.category = 2;
+    u.category = Some(EEUnitCategory::kUnitCategoryBuilding);
     u.built = true;
     u.ae_templates[0] = 1;
     u.ae_scale = 1.0;

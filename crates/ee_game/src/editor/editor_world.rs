@@ -51,7 +51,7 @@ pub(crate) trait EditorWorld {
 pub(super) fn class_filters(world: &ee_sim::World, class: ClassId) -> Option<ClassEntry> {
     let c = &world.class(class)?.fields;
     // a flying building is an aircraft, and a class with no domain is a resource
-    let palette = if c.mAIKind == kAIKindHero as u32 || c.mCategory == kUnitCategoryLandMilitaryHero as u32 {
+    let palette = if c.mAIKind == kAIKindHero as u32 || c.mCategory == kUnitCategoryLandMilitaryHero {
         UnitPalette::Heroes
     } else if c.mDomains.has(Domains::AIR) {
         UnitPalette::Air
@@ -242,7 +242,7 @@ mod tests {
         ship.fields.mIsScenarioSelectable = true;
         ship.fields.mIsGaiaPlaceable = true;
         ship.fields.mIsPlayerPlaceable = true;
-        ship.fields.mCategory = kUnitCategoryLandMilitaryHero as u32;
+        ship.fields.mCategory = kUnitCategoryLandMilitaryHero;
         ship.fields.mDomains = Domains::AIR | Domains::SEA | Domains::SPACE;
         ship.fields.mIsLandBuildingClass = true;
         world.unit_classes_mut().insert(ClassId::new(0), hero);

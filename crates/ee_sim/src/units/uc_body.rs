@@ -3,6 +3,8 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+#[cfg(test)]
+use crate::unit_ids::EEUnitCategory;
 use crate::units::rec::UnitRef;
 use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 use crate::world::graphic_effects::GraphicEffectId;
@@ -625,7 +627,7 @@ impl super::player::PlayerQuery for PlacementForClass {
         let land_building = world
             .unit_classes()
             .by_handle_or_pending(self.0)
-            .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
+            .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory));
         let profile = super::uc_create::ClassProfile::in_world(world, self.0).unwrap_or_default();
         let map = super::rec::order_map(world).and_then(|map| map.key());
         PlacementWorld { map, player, land_building, profile }
@@ -637,18 +639,21 @@ fn placement_keeps_the_resolved_player_and_pending_class() {
     use super::player::PlayerQuery;
     let mut world = crate::World::new();
     let pending = world.unit_classes_mut().alloc_pending();
-    world.unit_classes_mut().by_handle_mut(pending).unwrap().fields.mCategory = 2;
+    world.unit_classes_mut().by_handle_mut(pending).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
     let placement = PlacementForClass(Some(pending)).read(&world, Some(PlayerHandle::fixture(71)));
     assert_eq!(placement.player, Some(PlayerHandle::fixture(71)));
     assert!(placement.land_building);
     assert_eq!(placement.map, None);
     assert_eq!(placement.profile.handle, None);
     let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
-    world.unit_classes_mut().by_handle_mut(handle).unwrap().fields.mCategory = 2;
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
     let snapshot = PlacementForClass(Some(handle)).read(&world, Some(PlayerHandle::fixture(71)));
-    world.unit_classes_mut().by_handle_mut(handle).unwrap().fields.mCategory = 1;
-    assert_eq!(snapshot.profile.category, 2);
-    assert_eq!(PlacementForClass(Some(handle)).read(&world, Some(PlayerHandle::fixture(71))).profile.category, 1);
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryResource;
+    assert_eq!(snapshot.profile.category, EEUnitCategory::kUnitCategoryBuilding);
+    assert_eq!(
+        PlacementForClass(Some(handle)).read(&world, Some(PlayerHandle::fixture(71))).profile.category,
+        EEUnitCategory::kUnitCategoryResource
+    );
 }
 
 /// The passenger count is fixed after the timer capture. The occupants are

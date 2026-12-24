@@ -302,7 +302,7 @@ fn a_space_dock_turns_to_its_yaw() {
 fn a_mining_building_needs_its_overlap_unit() {
     let sim_world = &mut crate::World::new();
     let mut h = building(0, 3, sim_world);
-    h.records[0].0.category = CATEGORY_MINING_BUILDING;
+    h.records[0].0.category = EEUnitCategory::kUnitCategoryMiningBuilding;
     h.units = vec![40, 41];
     fill_square(&mut h, nth(1), sim_world);
     assert!(h.placement(nth(1)).placeable);

@@ -42,7 +42,7 @@ struct World {
     t_attack: bool,
     t_type: i32,
     t_tower: bool,
-    t_category: i32,
+    t_category: Option<EEUnitCategory>,
     t_enterable: bool,
     t_complex: bool,
     aim: [f32; 3],
@@ -151,7 +151,7 @@ impl CursorHost for Host<'_> {
     fn target_is_tower(&mut self, _: &ee_sim::World) -> bool {
         self.w.t_tower
     }
-    fn target_category(&mut self, _: &ee_sim::World) -> i32 {
+    fn target_category(&mut self, _: &ee_sim::World) -> Option<EEUnitCategory> {
         self.w.t_category
     }
     fn target_enterable(&mut self, _: &ee_sim::World) -> bool {
@@ -275,7 +275,7 @@ fn parse(line: &str) -> World {
     w.t_attack = b(t.n());
     w.t_type = int(t.n());
     w.t_tower = b(t.n());
-    w.t_category = int(t.n());
+    w.t_category = EEUnitCategory::from_id(int(t.n()) as u32);
     w.t_enterable = b(t.n());
     w.t_complex = b(t.n());
     w.aim = [fl(t.n()), fl(t.n()), fl(t.n())];

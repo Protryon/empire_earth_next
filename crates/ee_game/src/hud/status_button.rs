@@ -6,6 +6,7 @@
 use crate::rts::mouse::PointerShape;
 use ee_sim::game_ids::EESoundID;
 use ee_sim::ids::ClassId;
+use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::World;
 
 use crate::hud::command_panel::{
@@ -145,7 +146,7 @@ pub trait ButtonHost {
     fn in_fanatic_set(&mut self, unit_type: i64, world: &World) -> bool;
     /// Take the first selected unit as the transport; whether there is one.
     fn find_transport(&mut self, world: &mut World) -> bool;
-    fn transport_category(&mut self, world: &World) -> i64;
+    fn transport_category(&mut self, world: &World) -> EEUnitCategory;
     fn transport_type(&mut self, world: &World) -> i64;
 
     // the game
@@ -219,8 +220,6 @@ pub trait ButtonHost {
 // the original's constants
 /// `kUnitTypeTeleporter`.
 pub const EE_SCREENS_SB_TYPE_TELEPORTER: i64 = 0x313;
-/// `kUnitCategoryFortress`.
-pub const EE_SCREENS_SB_CATEGORY_FORTRESS: i64 = 0x1d;
 /// `kWorldDeathmatchJitManufacturingDelay`, `kWorldRefusalMessageInterval`.
 pub const EE_SCREENS_SB_WORLD_JIT_DELAY: i64 = 94;
 pub const EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL: i64 = 75;
@@ -327,7 +326,7 @@ fn unload(h: &mut impl ButtonHost, world: &mut World) {
         return;
     }
     if h.find_transport(world)
-        && h.transport_category(world) == EE_SCREENS_SB_CATEGORY_FORTRESS
+        && h.transport_category(world) == EEUnitCategory::kUnitCategoryFortress
         && h.transport_type(world) != EE_SCREENS_SB_TYPE_TELEPORTER
     {
         h.send(ButtonMessage::Unload, world);

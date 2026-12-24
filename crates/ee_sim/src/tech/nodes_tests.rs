@@ -1053,7 +1053,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         staged_scale: f32,
     ) -> (crate::ids::PlayerHandle, TechTreeId, crate::ids::PlayerHandle, TechTreeId) {
         let mut building = UnitClass::new();
-        building.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        building.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
         building.fields.mDomains = Domains::AIR;
         building.fields.mCanSetRallyPoint = true;
         world.unit_classes_mut().insert(ClassId::new(1), building);

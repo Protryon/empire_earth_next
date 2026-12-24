@@ -2,6 +2,7 @@
 //! still belong to the command. Reading a marker never invokes a goal action.
 
 use crate::ids::UnitId;
+use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind as Kind;
 use crate::units::{goal_calls::visual_location_in, goals::MarkerQueue, rec::MapSource};
 use crate::world::{GoalKind, Unit};
@@ -57,7 +58,7 @@ fn unload_point(world: &World, goal: Option<crate::ids::GoalId>) -> [f32; 3] {
             .units()
             .get_by_handle(transport)
             .and_then(|u| world.class(u.unit.mUnitClass?))
-            .is_some_and(|c| c.fields.mCategory == 0x1d);
+            .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryFortress);
         if fortress {
             return crate::units::unit_geom::position_of_in(world, transport);
         }

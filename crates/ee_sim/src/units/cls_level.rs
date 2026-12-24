@@ -40,7 +40,7 @@ pub fn level_ground(
     let mesh = mesh.or(selected);
     let Some(class) = world.unit_classes().by_handle(cls) else { return };
     let c = &class.fields;
-    let land = super::cls_dispatch::is_land_building(c.mCategory as usize);
+    let land = super::cls_dispatch::is_land_building(c.mCategory);
     let unit_type = u64::from(c.mUnitType);
     let size = c.mTileSize as u64;
     let (xe, ye) = (x0.wrapping_add(size), y0.wrapping_add(size));

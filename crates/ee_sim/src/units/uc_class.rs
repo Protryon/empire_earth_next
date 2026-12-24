@@ -4,7 +4,7 @@
 
 use crate::ids::UnitClassHandle;
 use crate::tech_tree_ids::EETechKind;
-use crate::units::kinds::{class_kinds_of, ClassKinds};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::unit_class_fields::EeUnitsUnitClassFillIn;
 use crate::world::UnitClassTable;
 use core::mem::offset_of;
@@ -139,7 +139,8 @@ fn apply_unit_sets(classes: &mut UnitClassTable, class: UnitClassHandle) -> Opti
 struct ClassSpec {
     row: ClassRow,
     kind: i32,
-    category: usize,
+    /// `None` for a number that names no category: nothing is made of such a row
+    category: Option<EEUnitCategory>,
     related: [i32; RELATED],
 }
 
@@ -153,7 +154,7 @@ impl ClassRow {
         if self.0[offset_of!(D, mIsEnabled)] == 0 || kind < 0 {
             return None;
         }
-        let category = self.integer(offset_of!(D, mCategory)) as usize;
+        let category = EEUnitCategory::from_id(self.integer(offset_of!(D, mCategory)) as u32);
         let related = [
             offset_of!(D, mProjectileType),
             offset_of!(D, mScaffoldingType),
@@ -201,8 +202,7 @@ impl ClassRow {
 
 impl ClassSpec {
     fn model(&self) -> Option<i8> {
-        let model = *MODEL_BY_CATEGORY.get(self.category)?;
-        (class_kinds_of(self.category as u32) != ClassKinds::NONE).then_some(model)
+        Some(MODEL_BY_CATEGORY[self.category? as usize])
     }
 
     // Forward references become valid only after every pending class is published.
@@ -218,7 +218,7 @@ impl ClassSpec {
         for (i, id) in targets.into_iter().enumerate() {
             class.set_related(i, id)
         }
-        let category = class.fields.mCategory as usize;
+        let category = class.fields.mCategory;
         class.fields.mIsLandBuildingClass = crate::units::cls_dispatch::is_land_building(category);
         Some(handle)
     }

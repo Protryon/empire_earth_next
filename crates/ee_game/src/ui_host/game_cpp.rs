@@ -456,6 +456,14 @@ impl ShimRet for Option<FormKey> {
     }
 }
 
+/// The fake's answer is the category's number.
+#[cfg(test)]
+impl ShimRet for ee_sim::unit_ids::EEUnitCategory {
+    fn from_fake(v: i64) -> Self {
+        Self::from_id(v as u32).unwrap_or_default()
+    }
+}
+
 /// The fake's answer is the kind's number.
 #[cfg(test)]
 impl ShimRet for Option<TargetKind> {
@@ -1279,7 +1287,7 @@ shims! {
     @sim_world: &ee_sim::World; fn sbt_unit_cloaked(unit: UnitHandle) -> bool = ui14a_direct::sbt_unit_cloaked;
     @sim_world: &ee_sim::World; fn sbt_unit_is_priest(unit: UnitHandle) -> bool = ui14a_direct::sbt_unit_is_priest;
     @sim_world: &ee_sim::World; fn sbt_conversion_cost(unit: UnitHandle) -> i64 = ui15a_direct::sbt_conversion_cost;
-    @sim_world: &ee_sim::World; fn sbt_first_category(rec: &FormCallHead) -> i64 = ui14a_direct::sbt_first_category;
+    @sim_world: &ee_sim::World; fn sbt_first_category(rec: &FormCallHead) -> ee_sim::unit_ids::EEUnitCategory = ui14a_direct::sbt_first_category;
     @sim_world: &ee_sim::World; fn sbt_first_type(rec: &FormCallHead) -> i64 = ui14a_direct::sbt_first_type;
     @sim_world: &ee_sim::World; fn sbt_send_unload(rec: &FormCallHead) = ui14a_direct::sbt_send_unload;
     @sim_world: &ee_sim::World; fn sbt_game_resources() -> i64 = uit_direct::sbt_game_resources;

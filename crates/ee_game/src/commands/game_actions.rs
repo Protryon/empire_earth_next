@@ -609,7 +609,7 @@ impl<H: OrderHost> Ga<'_, H> {
         self.h.unit_type(unit, world) == unit_type as i64
     }
     fn is_category(&mut self, unit: UnitHandle, category: EEUnitCategory, world: &World) -> bool {
-        self.h.category(unit, world) == category as i64
+        self.h.category(unit, world) == Some(category)
     }
 
     /// The target under the mouse as the player sees it: a unit it cannot see now is replaced by the unit the player
@@ -993,9 +993,10 @@ impl<H: OrderHost> Ga<'_, H> {
             let unit_type = self.h.unit_type(selected, world);
             let category = self.h.category(selected, world);
             if unit_type == EEUnitTypeID::kUnitTypeAirport as i64
-                || ((category == EEUnitCategory::kUnitCategoryNavalBuilding as i64
-                    || category == EEUnitCategory::kUnitCategorySpaceBuilding as i64)
-                    && self.h.has_air_traffic(selected, world)
+                || (matches!(
+                    category,
+                    Some(EEUnitCategory::kUnitCategoryNavalBuilding | EEUnitCategory::kUnitCategorySpaceBuilding)
+                ) && self.h.has_air_traffic(selected, world)
                     && self.h.family(target, world) != EEUnitFamily::kUnitFamilyFish as i64)
             {
                 let selected_id = self.h.unit_id(selected, world);

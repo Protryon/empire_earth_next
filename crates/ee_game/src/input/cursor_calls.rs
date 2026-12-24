@@ -2,6 +2,7 @@
 //! Test builds compile it too, over the recording fake.
 
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::{ClassView, PlayerView, UnitView};
 use ee_sim::World;
 
@@ -141,8 +142,8 @@ impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
     fn target_is_tower(&mut self, world: &World) -> bool {
         class_flag(self.target(world), |c| c.unit_class().fields.mIsTower)
     }
-    fn target_category(&mut self, world: &World) -> i32 {
-        self.target(world).and_then(|u| u.class()).map_or(0, |c| c.category() as i32)
+    fn target_category(&mut self, world: &World) -> Option<EEUnitCategory> {
+        self.target(world).and_then(|u| u.class()).map(|c| c.category())
     }
     fn target_enterable(&mut self, world: &World) -> bool {
         self.target(world).is_some_and(|u| u.has_tile_node() && u.complex_unit().is_some_and(|c| c.is_built()))

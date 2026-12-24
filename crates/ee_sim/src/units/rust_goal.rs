@@ -6,6 +6,7 @@
 
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_body::UnitEdit;
 use crate::units::{
     goal_obj::{self, GoalFile},
@@ -564,7 +565,7 @@ pub struct EeUnitsBuildUnit {
     pub unit_type: i32,
     pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub tile_size: i32,
-    pub category: i32,
+    pub category: EEUnitCategory,
     pub table_technology: i32,
     /// `mHitPoints`, `mStats->mMaxHitPoints`, `mNumBuilders`, the tile, the command's type (0: none)
     pub hit_points: i32,
@@ -636,8 +637,7 @@ fn same_player_in(world: &crate::World, u: &crate::world::UnitView, other: Optio
 /// The unit's class's kinds: 1 a transport, 2 an airplane (`EEUnitClassOfKind`, by its category)
 fn transport_kind(class: Option<&crate::world::view::ClassView>) -> i64 {
     use crate::units::kinds::{class_kinds_of, ClassKinds};
-    let category = class.map_or(u64::MAX, |c| c.category());
-    let kinds = u32::try_from(category).map_or(ClassKinds::NONE, class_kinds_of);
+    let kinds = class.map_or(ClassKinds::NONE, |c| class_kinds_of(c.category()));
     i64::from(kinds.is(ClassKinds::TRANSPORT)) | i64::from(kinds.is(ClassKinds::AIRPLANE)) << 1
 }
 
@@ -661,8 +661,6 @@ fn inner_sphere(world: &crate::World, u: &crate::world::UnitView) -> f32 {
 const TECH_NONE: i32 = 100_000;
 const UNIT_TYPE_MECH_ZEUS_PROTOTYPE: u64 = ee_data::known::unit::X_MECH_ZEUS_PROTOTYPE as u64;
 const UNIT_TYPE_FARM: u64 = ee_data::known::unit::B_FARM as u64;
-/// `kUnitCategoryNavalCitizen`
-const CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
 const UNIT_TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
 const UNIT_TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 
@@ -734,7 +732,7 @@ pub(super) fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, ba
         f.unit_type = c.unit_type() as i32;
         f.set_roles = c.unit_class().fields.mSetRoles;
         f.tile_size = c.tile_size() as i32;
-        f.category = c.category() as i32;
+        f.category = c.category();
         f.table_technology = building_technology_in(world, f.player, c.unit_class());
     }
     let (x, y) = u.tile_xy();
@@ -1432,9 +1430,9 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
                 let r = crate::world::UnitView::from_world_handle(world, resource);
                 let class = r.as_ref().and_then(|r| r.class_in(world));
                 Harvest {
-                    worker_category: u.as_ref().and_then(|v| v.class_in(world)).map_or(0, |c| c.category() as i32),
+                    worker_category: u.as_ref().and_then(|v| v.class_in(world)).map(|c| c.category()),
                     animation: u.filter(|v| v.is_complex()).map_or(0, |v| v.complex_fields().mAnimation as i32),
-                    category: class.as_ref().map_or(0, |c| c.category() as i32),
+                    category: class.as_ref().map(|c| c.category()),
                     hit_points: r.as_ref().map_or(0, |v| v.hit_points() as i32),
                     resource_type: r.as_ref().map_or(0, |v| v.resource_type() as i32),
                     unit_type: class.map_or(0, |c| c.unit_type() as i32),
@@ -1606,7 +1604,7 @@ impl UnloadHost for OpHost<'_> {
                 }
                 Departure::loaded((!player_human_in(world, u)).then(|| {
                     let cargo = u.cargo_in(world, 0).expect("a transport's first cargo");
-                    cargo.class_in(world).expect("a unit's class").category() as i64
+                    cargo.class_in(world).expect("a unit's class").category()
                 }))
             },
             sim_world,
@@ -2312,7 +2310,7 @@ pub(super) fn resource_in_reach(
 }
 
 pub(super) fn is_naval_citizen(world: &crate::World, unit: &crate::world::UnitView<'_>) -> bool {
-    unit.class_in(world).is_some_and(|c| c.category() == CATEGORY_NAVAL_CITIZEN)
+    unit.class_in(world).is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryNavalCitizen)
 }
 
 impl GatherHost for OpHost<'_> {
@@ -3420,12 +3418,12 @@ mod work_site_tests {
         let mut world = crate::World::new();
         let ship_id = ClassId::new(1);
         let mut ship = UnitClass::new();
-        ship.fields.mCategory = 0x12;
+        ship.fields.mCategory = EEUnitCategory::kUnitCategoryNavalTransport;
         ship.fields.mUnloadRange = 3.25;
         let ship_class = world.unit_classes_mut().insert(ship_id, ship);
         let citizen_id = ClassId::new(2);
         let mut citizen = UnitClass::new();
-        citizen.fields.mCategory = 6;
+        citizen.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
         world.unit_classes_mut().insert(citizen_id, citizen);
         let mut passenger = Box::new(Unit::new(true));
         passenger.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
