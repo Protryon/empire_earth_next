@@ -1511,20 +1511,17 @@ fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell
 }
 
 impl Physics {
-    /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left. Each
-    /// tick holds the gate from its start to its end, as the physics thread's own do: that thread still runs, and one
-    /// of its ticks in the middle of one of these would leave a World that no other machine has.
+    /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left. This thread holds the
+    /// gate until the last of them is over, so the physics thread stands still meanwhile: a tick of its own in the
+    /// middle of one of these would leave a World that no other machine has. Each step takes the World for itself, as
+    /// in every tick.
     pub(crate) fn run_owed_ticks(&self, _: &mut crate::sim_world::ReleasedWorld<'_>) {
         let p = self.worker();
         if !p.works() {
             return;
         }
-        loop {
-            let scope = WorldScope::write_session(p.owner);
-            // another session can have come while this thread waited
-            if !Arc::ptr_eq(&p.shared, &p.owner.shared()) {
-                break;
-            }
+        let scope = WorldScope::write_session(p.owner);
+        while Arc::ptr_eq(&p.shared, &p.owner.shared()) {
             let frame = PhysicsFrame::for_scope(&scope);
             if p.ticks_to_process() == 0 {
                 frame.owner.update(std::panic::Location::caller(), |sim_world| drain_input(p, frame, sim_world));
