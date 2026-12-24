@@ -4,6 +4,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_confirm::CommandPicture;
 use crate::gfx::effect_op::EeGfxGraphicFacts;
 use crate::gfx::effect_parts::EeGfx2DPart;
 use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectState as S};
@@ -127,8 +128,8 @@ pub trait EffectPictures {
     fn grounds(&self) -> &[EeGfx2DPoint];
     /// whether the player wants to see blood
     fn blood(&self) -> bool;
-    /// the command confirmation's texture `index`, one of the units' (`x` has their media)
-    fn command_texture(&self, x: &DrawList<'_>, index: u32) -> EeGfxTexture;
+    /// a command confirmation's picture, one of the units' (`x` has their media)
+    fn command_texture(&self, x: &DrawList<'_>, picture: CommandPicture) -> EeGfxTexture;
 }
 
 /// An effect as its draw sees it: what all have and its kind's own state.
@@ -266,8 +267,8 @@ impl EffectPictures for TestPictures {
     fn blood(&self) -> bool {
         self.blood
     }
-    fn command_texture(&self, _x: &DrawList<'_>, index: u32) -> EeGfxTexture {
-        self.ask(format!("command texture {index}"));
-        self.command_textures.get(index as usize).copied().unwrap_or_default()
+    fn command_texture(&self, _x: &DrawList<'_>, picture: CommandPicture) -> EeGfxTexture {
+        self.ask(format!("command texture {picture:?}"));
+        self.command_textures.get(picture as usize).copied().unwrap_or_default()
     }
 }

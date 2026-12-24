@@ -30,6 +30,7 @@ use ee_sim::ids::{GraphicObjectHandle, UnitHandle, UnitId};
 use ee_sim::world::graphic_effects::EffectMediaSetup;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_confirm::CommandPicture;
 use crate::gfx::effect_draw::{draw_effect, EffectPictures, EffectQueue};
 use crate::gfx::effect_game::EffectGame;
 use crate::gfx::effect_icons::EeGfxEffectMarching;
@@ -1829,8 +1830,8 @@ impl EffectPictures for QueuedPictures<'_> {
     fn blood(&self) -> bool {
         self.game.visibility().blood
     }
-    fn command_texture(&self, x: &DrawList<'_>, index: u32) -> EeGfxTexture {
-        x.media(|m| crate::gfx::ro_units::command_texture_in(m, index))
+    fn command_texture(&self, x: &DrawList<'_>, picture: CommandPicture) -> EeGfxTexture {
+        x.media(|m| crate::gfx::ro_units::command_texture_in(m, picture))
     }
 }
 

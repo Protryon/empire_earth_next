@@ -38,14 +38,51 @@ const PINK: EeGfxColor = EeGfxColor { red: 1.0, green: 0.5, blue: 1.0 };
 /// `GEColor()`
 const WHITE: EeGfxColor = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
 
+/// Which command a confirmation answers: its row's first whole number.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Confirms {
+    /// a move: coloured by the goal that it left with the unit
+    Move,
+    Attack,
+    #[default]
+    GatherOrOther,
+    /// a click on the ground
+    Click,
+    /// a click on a unit
+    ClickUnit,
+}
+
+impl Confirms {
+    /// The command of a row's number; none for a number that the game does not know. Such a ring is white and as large as
+    /// its row says.
+    fn of(number: i32) -> Option<Self> {
+        Some(match number {
+            0 => Self::Move,
+            1 => Self::Attack,
+            2 => Self::GatherOrOther,
+            3 => Self::Click,
+            4 => Self::ClickUnit,
+            _ => return None,
+        })
+    }
+}
+
+/// The pictures that the confirmations are drawn with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandPicture {
+    Unit,
+    Path,
+    Click,
+}
+
 /// The command confirmation's state.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxEffectConfirm {
     /// `color`
     pub color: EeGfxColor,
-    /// `state`: 0 the unit's goal, 1..4 fixed colours; `mDrawState` the queue's copy
-    pub state: i32,
-    pub draw_state: i32,
+    /// the command it answers, and the queue's copy
+    pub confirms: Option<Confirms>,
+    pub draw_confirms: Option<Confirms>,
     /// `mAge` (ms) and the queue's copy
     pub age: f32,
     pub draw_age: f32,
@@ -59,23 +96,40 @@ pub struct EeGfxEffectConfirm {
     pub goal_index: u32,
 }
 
-/// The goal a state-0 confirmation shows.
-#[repr(u32)]
+impl Default for EeGfxEffectConfirm {
+    fn default() -> Self {
+        EeGfxEffectConfirm {
+            color: WHITE,
+            confirms: Some(Confirms::default()),
+            draw_confirms: None,
+            age: 0.0,
+            draw_age: 0.0,
+            start_size: 0.0,
+            end_size: 0.0,
+            time: 0.0,
+            frame: 0,
+            draw_frame: 0,
+            goal_index: 0,
+        }
+    }
+}
+
+/// The goal that a confirmed move left with its unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EeGfxConfirmGoal {
     /// no unit or no complex unit
     #[default]
-    NoUnit = 0,
+    NoUnit,
     /// a location goal on a tile the unit cannot stand on and its player sees
-    Blocked = 1,
+    Blocked,
     /// a forced move
-    Forced = 2,
+    Forced,
     /// another location goal
-    Move = 3,
+    Move,
     /// no location goal, unloading a transport
-    Unloading = 4,
+    Unloading,
     /// no location goal
-    Other = 5,
+    Other,
 }
 
 /// Where the unit stands for the confirmation: its position; a tree's id, class tile size and tile; else whether it
@@ -116,14 +170,14 @@ fn set_up<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGra
     let c = &mut *r.own;
     c.start_size = g.start_size;
     let height = g.size;
-    let state = g.int_param1;
+    let confirms = Confirms::of(g.int_param1);
     c.end_size = g.size;
     let _ = h.own_media();
     let c = &mut *r.own;
-    c.state = state;
+    c.confirms = confirms;
     r.base.bounding_radius = height;
-    match state {
-        4 => {
+    match confirms {
+        Some(Confirms::ClickUnit) => {
             r.own.color = YELLOW;
             if g.has_unit {
                 unit_sizes(r.own, h);
@@ -132,13 +186,17 @@ fn set_up<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGra
                 }
             }
         }
-        1..=3 => {
-            r.own.color = [RED, YELLOW, GREEN][state as usize - 1];
+        Some(fixed @ (Confirms::Attack | Confirms::GatherOrOther | Confirms::Click)) => {
+            r.own.color = match fixed {
+                Confirms::Attack => RED,
+                Confirms::Click => GREEN,
+                _ => YELLOW,
+            };
             if g.has_unit {
                 unit_sizes(r.own, h);
             }
         }
-        0 => {
+        Some(Confirms::Move) => {
             let (index, position) = (r.own.goal_index, r.base.position);
             let goal = h.confirm_goal(index, [um::floor(position.x), um::floor(position.y)]);
             if goal != EeGfxConfirmGoal::NoUnit && index == 0 {
@@ -152,7 +210,7 @@ fn set_up<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGra
                 EeGfxConfirmGoal::NoUnit | EeGfxConfirmGoal::Other => PINK,
             };
         }
-        _ => {}
+        None => {}
     }
     let start = h.frames(0).start;
     let c = &mut *r.own;
@@ -165,7 +223,7 @@ fn set_up<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGra
 /// `Step`.
 fn step<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
     let frames = h.frames(0);
-    let (current, state) = (r.own.frame, r.own.state);
+    let current = r.own.frame;
     let mut frame = current;
     let age = {
         r.own.age += g.speed * 1000.0;
@@ -175,7 +233,7 @@ fn step<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraph
     if !(age <= g.duration as f32) {
         return Err(Stop::Ended);
     }
-    if state != 0 && g.has_unit {
+    if r.own.confirms != Some(Confirms::Move) && g.has_unit {
         let u = h.confirm_unit();
         let mut at = u.position;
         if u.tree {
@@ -208,7 +266,7 @@ fn step<H: ConfirmHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraph
     Ok(())
 }
 
-/// The ring, facing the camera, in the texture of its state.
+/// The ring, facing the camera, in its command's picture.
 pub(crate) fn draw(
     r: Shown<'_, EeGfxEffectConfirm>,
     g: &EeGfxGraphicFacts,
@@ -234,20 +292,21 @@ pub(crate) fn draw(
     x.model_transform(model, &t);
     x.model_scale(model, size);
     x.model_opacity(model, value);
-    if c.draw_state == 0 {
-        let texture = pictures.command_texture(x, 1);
-        x.model_texture(model, texture);
-    } else if c.draw_state == 3 {
-        let texture = pictures.command_texture(x, 2);
+    let picture = match c.draw_confirms {
+        Some(Confirms::Move) => CommandPicture::Path,
+        Some(Confirms::Click) => CommandPicture::Click,
+        _ => CommandPicture::Unit,
+    };
+    let texture = pictures.command_texture(x, picture);
+    if picture == CommandPicture::Click {
         x.model_texture_at(model, texture, c.draw_frame);
     } else {
-        let texture = pictures.command_texture(x, 0);
         x.model_texture(model, texture);
     }
     x.model_draw(model, 1.0);
 }
 
-/// The command confirmation's virtuals.
+/// The command confirmation's operations.
 pub fn confirm<H: ConfirmHost>(
     op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectConfirm>,
@@ -262,7 +321,7 @@ pub fn confirm<H: ConfirmHost>(
             }
             let c = &mut *r.own;
             c.age = 0.0;
-            c.state = 2;
+            c.confirms = Some(Confirms::default());
             c.start_size = 0.0;
             c.end_size = 0.0;
             c.color = WHITE;
@@ -274,7 +333,7 @@ pub fn confirm<H: ConfirmHost>(
             let c = &mut *r.own;
             c.draw_age = c.age;
             c.draw_frame = c.frame;
-            c.draw_state = c.state;
+            c.draw_confirms = c.confirms;
             h.queue(EffectQueue::of(r.base.kind));
             Ok(())
         }

@@ -117,28 +117,33 @@ fn made(op: EffectOp, h: &mut Host) -> EeGfxEffectRecord {
 }
 
 #[test]
-fn a_confirmation_starts_in_state_2_without_size() {
+fn a_confirmation_starts_without_size() {
     let mut h = host();
     let r = made(EffectOp::Start(EffectStart::OnUnit(None)), &mut h);
     assert!(h.calls.is_empty());
     let c = own!(r, Confirm);
-    assert_eq!((c.state, c.age, c.start_size, c.end_size, c.color), (2, 0.0, 0.0, 0.0, WHITE));
+    assert_eq!((c.age, c.start_size, c.end_size, c.color), (0.0, 0.0, 0.0, WHITE));
+    assert_eq!(c.confirms, Some(Confirms::GatherOrOther));
     let at = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     assert_eq!(made(EffectOp::Start(EffectStart::At(at)), &mut h).base.position, at);
     assert_eq!(h.calls, ["move"]);
 }
 
 #[test]
-fn the_colour_and_size_follow_the_state() {
-    for (state, color, sized) in
-        [(1, RED, true), (2, YELLOW, true), (3, GREEN, true), (4, YELLOW, true), (7, WHITE, false)]
-    {
+fn the_colour_and_size_follow_the_command() {
+    for (number, confirms, color, sized) in [
+        (1, Some(Confirms::Attack), RED, true),
+        (2, Some(Confirms::GatherOrOther), YELLOW, true),
+        (3, Some(Confirms::Click), GREEN, true),
+        (4, Some(Confirms::ClickUnit), YELLOW, true),
+        (7, None, WHITE, false),
+    ] {
         let mut h = host();
         let mut r = made(EffectOp::Start(EffectStart::OnUnit(None)), &mut h);
-        let g = EeGfxGraphicFacts { int_param1: state, ..facts() };
+        let g = EeGfxGraphicFacts { int_param1: number, ..facts() };
         assert_eq!(run(EffectOp::SetUp, &mut r, &g, &mut h), Ok(()));
         let c = own!(r, Confirm);
-        assert_eq!((c.state, c.color, r.base.bounding_radius), (state, color, 3.0));
+        assert_eq!((c.confirms, c.color, r.base.bounding_radius), (confirms, color, 3.0));
         if sized {
             assert_eq!((c.start_size, c.end_size), (2.0 * 1.25 * 0.5, 2.5));
         } else {
@@ -162,7 +167,7 @@ fn the_colour_and_size_follow_the_state() {
 }
 
 #[test]
-fn state_0_shows_the_units_goal() {
+fn a_move_shows_the_units_goal() {
     for (goal, color) in [
         (EeGfxConfirmGoal::NoUnit, PINK),
         (EeGfxConfirmGoal::Blocked, RED),
@@ -222,9 +227,9 @@ fn the_ring_ages_follows_its_unit_and_animates() {
     };
     let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
     assert_eq!(r.base.position, Ge3DPoint { x: 102.0, y: 4.0, z: 3.0 });
-    // state 0 or no unit: it stays
+    // a move or no unit: it stays
     h.calls.clear();
-    own_mut!(r, Confirm).state = 0;
+    own_mut!(r, Confirm).confirms = Some(Confirms::Move);
     let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
     assert_eq!(h.calls, ["frames 0"]);
     // past the duration
@@ -247,19 +252,20 @@ fn the_ring_queues_in_2_and_draws_in_pass_4() {
     h.queue_stop = None;
     assert_eq!(run(EffectOp::Queue, &mut r, &g, &mut h), Ok(()));
     assert_eq!(h.calls, ["base", "base", "queue Terrain"]);
-    assert_eq!((own!(r, Confirm).draw_age, own!(r, Confirm).draw_frame, own!(r, Confirm).draw_state), (500.0, 4, 3));
+    let c = own!(r, Confirm);
+    assert_eq!((c.draw_age, c.draw_frame, c.draw_confirms), (500.0, 4, Some(Confirms::Click)));
     let pictures = TestPictures::default();
     let calls = draw(&r, &g, &pictures);
-    assert_eq!(pictures.take_asked(), ["command texture 2"]);
+    assert_eq!(pictures.take_asked(), ["command texture Click"]);
     assert_eq!(
         calls[..7],
         ["fog 0", "alpharef 0.25", "zbuffer 2", "blend 4 5", "shading 0", "lighting White", "zcompare 1"]
     );
     assert!(calls.iter().any(|c| c.starts_with("frame")));
     assert_eq!(calls.last().unwrap(), "draw 1");
-    // other states' textures; no draw at the start of its life (size 0)
-    for (state, texture) in [(0, 1), (1, 0)] {
-        own_mut!(r, Confirm).draw_state = state;
+    // the other commands' textures; no draw at the start of its life (size 0)
+    for (confirms, texture) in [(Confirms::Move, "Path"), (Confirms::Attack, "Unit")] {
+        own_mut!(r, Confirm).draw_confirms = Some(confirms);
         draw(&r, &g, &pictures);
         assert_eq!(pictures.take_asked(), [format!("command texture {texture}")]);
     }
