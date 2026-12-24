@@ -129,8 +129,8 @@ impl WorldHost for World {
     }
 }
 
-const UNIT: Option<UnitHandle> = UnitHandle::from_raw(0x10);
-const TARGET: Option<UnitHandle> = UnitHandle::from_raw(0x20);
+const UNIT: Option<UnitHandle> = Some(UnitHandle::fixture(0x10));
+const TARGET: Option<UnitHandle> = Some(UnitHandle::fixture(0x20));
 
 fn ranged() -> World {
     let mut w = World::default();
@@ -403,7 +403,7 @@ fn firing_position_stays_put_when_in_reach() {
 #[test]
 fn firing_position_of_melee_contact_wall_spot_and_new_target() {
     let sim_world = &mut crate::World::new();
-    const COMPLEX: Option<UnitHandle> = UnitHandle::from_raw(0x30);
+    const COMPLEX: Option<UnitHandle> = Some(UnitHandle::fixture(0x30));
     let mut w = World::default();
     w.links.insert((Link::Complex, TARGET), COMPLEX);
     w.set(Field::Melee, UNIT, 1);
@@ -449,7 +449,7 @@ fn firing_ring_reads_origin_and_fallback_refreshes_position_without_losing_tile_
 #[test]
 fn firing_position_ring_at_half_the_range_then_the_target() {
     let sim_world = &mut crate::World::new();
-    const COMPLEX: Option<UnitHandle> = UnitHandle::from_raw(0x30);
+    const COMPLEX: Option<UnitHandle> = Some(UnitHandle::fixture(0x30));
     let mut w = World::default();
     w.real(Field::Range, UNIT, 7.9).set(Field::TileSize, TARGET, 2);
     w.real(Field::HitDistanceSquared, TARGET, 1000.0);
@@ -548,7 +548,7 @@ fn drop_inputs_read_health_and_model_from_the_issuing_world() {
     assert_eq!(drop_input_in(&w, Some(target), Some(target), None).kind, DropKind::None);
 }
 
-const DROP_COMPLEX: Option<UnitHandle> = UnitHandle::from_raw(0x40);
+const DROP_COMPLEX: Option<UnitHandle> = Some(UnitHandle::fixture(0x40));
 
 fn fixture_plan(w: &mut World, target: Option<UnitHandle>, sim_world: &mut crate::World) -> DropPlan {
     use crate::combat::query_views::QueryReads;

@@ -1984,8 +1984,8 @@ fn empty_queues_skip_detachment_and_missing_unit_diagnostics() {
     for command in [
         PathCall::FreePaths,
         PathCall::RequestPendingPaths,
-        PathCall::CompletePath { unit: UnitHandle::from_raw(77) },
-        PathCall::CancelPaths { unit: UnitHandle::from_raw(77), auto_paths: true },
+        PathCall::CompletePath { unit: Some(UnitHandle::fixture(77)) },
+        PathCall::CancelPaths { unit: Some(UnitHandle::fixture(77)), auto_paths: true },
     ] {
         assert_eq!(
             (&probe as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| call(&probe, command, sim_world)),
@@ -3616,15 +3616,15 @@ fn queued_paths_keep_a_deferred_unit_that_new_searches_cannot_bind() {
     let owner: &dyn GameWorld = &TestOwner::default();
     let mut services = test_services(owner);
     owner.update(|world| {
-        world.unit_ids.register(7, UnitHandle::from_raw(0x1100));
-        assert!(world.unit_ids.unregister(7, UnitHandle::from_raw(0x1100)));
+        world.unit_ids.register(7, Some(UnitHandle::fixture(0x1100)));
+        assert!(world.unit_ids.unregister(7, Some(UnitHandle::fixture(0x1100))));
     });
-    assert_eq!(services.held_unit(7), UnitHandle::from_raw(0x1100));
+    assert_eq!(services.held_unit(7), Some(UnitHandle::fixture(0x1100)));
     assert_eq!(owner.inspect(|world| crate::astar::pm_host::saved_unit(world, 7)), None);
     let seed = owner.inspect(|world| world.gameplay_seed());
     assert!(services.begin_unit_path(PathWalker::Saved(7), PathOrigin::Pending { to: (2, 3) }, sim_world).is_none());
     assert_eq!(owner.inspect(|world| world.gameplay_seed()), seed);
-    owner.update(|world| assert!(!world.unit_ids.unregister(7, UnitHandle::from_raw(0x1100))));
+    owner.update(|world| assert!(!world.unit_ids.unregister(7, Some(UnitHandle::fixture(0x1100)))));
     assert_eq!(services.held_unit(7), None);
 }
 

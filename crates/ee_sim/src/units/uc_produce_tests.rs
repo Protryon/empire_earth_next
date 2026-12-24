@@ -102,7 +102,7 @@ impl Production for Mock {
             assert_eq!([m[0][3], m[1][3]], [-10000., -10000.])
         }
         self.created.push((UnitHandle::opt_u64(unit), UnitClassHandle::opt_u64(class)));
-        UnitHandle::from_raw(9)
+        Some(UnitHandle::fixture(9))
     }
     fn finish_placement(
         &mut self,
@@ -165,7 +165,7 @@ impl Production for Mock {
         *index += 1;
         if self.goal_suits(goal, created, sim_world) {
             match self.goal_type(goal, sim_world) {
-                GOAL_BUILD_REPAIR => Inheritance::Build(UnitHandle::from_raw(41)),
+                GOAL_BUILD_REPAIR => Inheritance::Build(Some(UnitHandle::fixture(41))),
                 GOAL_LOAD_GARRISON => Inheritance::Board(goal),
                 _ => Inheritance::Copy(goal),
             }
@@ -303,7 +303,7 @@ impl UcHost for Mock {
         (queue, i): (usize, usize),
         _sim_world: &mut crate::World,
     ) -> Option<Option<GoalId>> {
-        assert_eq!((unit, queue), (UnitHandle::from_raw(1), 1));
+        assert_eq!((unit, queue), (Some(UnitHandle::fixture(1)), 1));
         self.reads += 1;
         self.orders.get(i).copied()
     }
@@ -332,11 +332,11 @@ impl UcHost for Mock {
         false
     }
     fn clear_goal_queue(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
-        assert_eq!(unit, UnitHandle::from_raw(9));
+        assert_eq!(unit, Some(UnitHandle::fixture(9)));
         self.handed.clear()
     }
     fn goal_suits(&mut self, goal: Option<GoalId>, unit: Option<UnitHandle>, _sim_world: &mut crate::World) -> bool {
-        assert_eq!(unit, UnitHandle::from_raw(9));
+        assert_eq!(unit, Some(UnitHandle::fixture(9)));
         goal == tagged(71)
     }
     fn clone_goal(&mut self, goal: Option<GoalId>, _sim_world: &mut crate::World) -> Option<GoalId> {
@@ -399,7 +399,7 @@ fn no_room_in_the_population_produces_nothing() {
     assert!(!produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
-        UnitHandle::from_raw(1),
+        Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(40)),
         false,
         sim_world
@@ -414,7 +414,7 @@ fn an_aircraft_is_loaded_into_the_air_traffic() {
     assert!(produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
-        UnitHandle::from_raw(1),
+        Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(40)),
         true,
         sim_world
@@ -428,7 +428,7 @@ fn an_aircraft_is_loaded_into_the_air_traffic() {
     assert!(!produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
-        UnitHandle::from_raw(1),
+        Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(40)),
         false,
         sim_world
@@ -438,7 +438,7 @@ fn an_aircraft_is_loaded_into_the_air_traffic() {
     assert!(!produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
-        UnitHandle::from_raw(1),
+        Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(40)),
         false,
         sim_world
@@ -454,7 +454,7 @@ fn the_extra_population_slot_and_local_hold_both_allow_exact_fits() {
     assert!(produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
-        UnitHandle::from_raw(1),
+        Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(40)),
         false,
         sim_world
@@ -464,7 +464,7 @@ fn the_extra_population_slot_and_local_hold_both_allow_exact_fits() {
     assert!(!produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
-        UnitHandle::from_raw(1),
+        Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(40)),
         false,
         sim_world
@@ -474,7 +474,7 @@ fn the_extra_population_slot_and_local_hold_both_allow_exact_fits() {
     assert!(!produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
-        UnitHandle::from_raw(1),
+        Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(40)),
         false,
         sim_world
@@ -490,7 +490,7 @@ fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
     assert!(produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
-        UnitHandle::from_raw(1),
+        Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(40)),
         false,
         sim_world
@@ -503,7 +503,7 @@ fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
     assert!(produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
-        UnitHandle::from_raw(1),
+        Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(40)),
         false,
         sim_world
@@ -511,7 +511,7 @@ fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
     let find = h.finds[0];
     assert_eq!(
         (find.x, find.size, find.rings, find.target, find.class),
-        (12, 2, 5, UnitHandle::from_raw(1), Some(UnitClassHandle::fixture(40)))
+        (12, 2, 5, Some(UnitHandle::fixture(1)), Some(UnitClassHandle::fixture(40)))
     );
     assert_eq!(find.flags, [true, false, false, false], "a computer's search takes corners");
     // not placed: nothing
@@ -519,7 +519,7 @@ fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
     assert!(!produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
-        UnitHandle::from_raw(1),
+        Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(40)),
         false,
         sim_world
@@ -537,7 +537,7 @@ fn the_queued_goals_are_handed_on() {
     assert!(produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
-        UnitHandle::from_raw(1),
+        Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(40)),
         false,
         sim_world
@@ -546,7 +546,7 @@ fn the_queued_goals_are_handed_on() {
     assert_eq!(h.reads, 3);
     assert_eq!(h.lines, [(9, [5, 6])]);
     let moved = h.finds.last().unwrap();
-    assert_eq!((moved.unit, moved.rings, moved.flags), (UnitHandle::from_raw(9), 2, [true, true, true, false]));
+    assert_eq!((moved.unit, moved.rings, moved.flags), (Some(UnitHandle::fixture(9)), 2, [true, true, true, false]));
     assert_eq!(h.moved, [(tagged(80), [7., 0., 0.])]);
     assert_eq!((moved.x, moved.y, moved.point), (3, 0, [4., 3., 0.]));
     assert_eq!(h.handed, [(9, tagged(80))]);
@@ -564,7 +564,7 @@ fn placement_can_change_the_order_before_the_attack_check() {
     assert!(produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
-        UnitHandle::from_raw(1),
+        Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(40)),
         false,
         sim_world
@@ -583,7 +583,7 @@ fn a_citizens_attack_becomes_gathering() {
     assert!(produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
-        UnitHandle::from_raw(1),
+        Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(40)),
         false,
         sim_world
@@ -662,7 +662,7 @@ fn garrison_notifies_the_cloned_goal_and_the_active_load() {
     assert!(produce_unit(
         &mut h,
         Some(UnitClassHandle::fixture(100)),
-        UnitHandle::from_raw(1),
+        Some(UnitHandle::fixture(1)),
         Some(UnitClassHandle::fixture(40)),
         false,
         sim_world

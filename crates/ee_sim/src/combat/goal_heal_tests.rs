@@ -202,8 +202,9 @@ fn the_goal_is_made_at_its_targets_position_and_holds_it() {
             sim_world,
         )
     });
-    (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| replace_unit(&mut w, goal, crate::ids::UnitHandle::from_raw(0x999), second, sim_world));
+    (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        replace_unit(&mut w, goal, Some(crate::ids::UnitHandle::fixture(0x999)), second, sim_world)
+    });
     assert_eq!(
         (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| heal_of_for(w.session.as_ref(), goal, sim_world))
@@ -267,14 +268,14 @@ fn the_checksum_and_the_location() {
         (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| destination(
             &mut w,
             goal,
-            crate::ids::UnitHandle::from_raw(0x300),
+            Some(crate::ids::UnitHandle::fixture(0x300)),
             [1, 2, 3],
             sim_world
         )),
         bits([9.0, 9.5, 1.0])
     );
     let told = w.log.last().unwrap();
-    assert_eq!(told, &Event::Tell(crate::ids::UnitHandle::from_raw(0x300), bits([9.0, 9.5, 1.0])));
+    assert_eq!(told, &Event::Tell(Some(crate::ids::UnitHandle::fixture(0x300)), bits([9.0, 9.5, 1.0])));
     // without a target: 0, and the point as it was
     let empty = w.new_goal();
     (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -687,7 +688,14 @@ fn the_heal_goal_through_the_dispatch() {
     // Start does nothing
     let before = w.log.len();
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        run(GoalAction::Start, goal, GoalArgs::Unit(crate::ids::UnitHandle::from_raw(0x300)), &mut w, &mut p, sim_world)
+        run(
+            GoalAction::Start,
+            goal,
+            GoalArgs::Unit(Some(crate::ids::UnitHandle::fixture(0x300))),
+            &mut w,
+            &mut p,
+            sim_world,
+        )
     });
     assert_eq!(w.log.len(), before);
     // the location and destination are the target's position
@@ -699,7 +707,7 @@ fn the_heal_goal_through_the_dispatch() {
         run(
             GoalAction::Destination,
             goal,
-            GoalArgs::Unit(crate::ids::UnitHandle::from_raw(0x300)),
+            GoalArgs::Unit(Some(crate::ids::UnitHandle::fixture(0x300))),
             &mut w,
             &mut q,
             sim_world,
@@ -708,14 +716,21 @@ fn the_heal_goal_through_the_dispatch() {
     assert_eq!(q, p);
     // the step and the trigger test preserve the heal kind (2), the target and the goal
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        run(GoalAction::Step, goal, GoalArgs::Unit(crate::ids::UnitHandle::from_raw(0x300)), &mut w, &mut p, sim_world)
+        run(
+            GoalAction::Step,
+            goal,
+            GoalArgs::Unit(Some(crate::ids::UnitHandle::fixture(0x300))),
+            &mut w,
+            &mut p,
+            sim_world,
+        )
     });
-    assert_eq!(w.step, Some((CombatGoal::Heal, crate::ids::UnitHandle::from_raw(0x300), goal, first)));
+    assert_eq!(w.step, Some((CombatGoal::Heal, Some(crate::ids::UnitHandle::fixture(0x300)), goal, first)));
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
         run(
             GoalAction::Evaluate,
             goal,
-            GoalArgs::Event(crate::ids::UnitHandle::from_raw(0x300), EEUnitTriggerID::kTriggerCompletedUnitFacing),
+            GoalArgs::Event(Some(crate::ids::UnitHandle::fixture(0x300)), EEUnitTriggerID::kTriggerCompletedUnitFacing),
             &mut w,
             &mut p,
             sim_world,
@@ -725,7 +740,7 @@ fn the_heal_goal_through_the_dispatch() {
         w.condition,
         Some((
             CombatGoal::Heal,
-            crate::ids::UnitHandle::from_raw(0x300),
+            Some(crate::ids::UnitHandle::fixture(0x300)),
             EEUnitTriggerID::kTriggerCompletedUnitFacing,
             first,
             goal
@@ -822,7 +837,7 @@ fn the_heal_goal_through_the_dispatch() {
         run(
             GoalAction::Work,
             Some(copy),
-            GoalArgs::Unit(crate::ids::UnitHandle::from_raw(0x300)),
+            GoalArgs::Unit(Some(crate::ids::UnitHandle::fixture(0x300))),
             &mut w,
             &mut p,
             sim_world,
@@ -832,7 +847,7 @@ fn the_heal_goal_through_the_dispatch() {
         w.capture,
         Some((
             w.log.len(),
-            crate::ids::UnitHandle::from_raw(0x300),
+            Some(crate::ids::UnitHandle::fixture(0x300)),
             second,
             GoalCapture::HealWork {
                 elapsed: (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)

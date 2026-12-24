@@ -48,7 +48,7 @@ fn complex(object: Option<UnitHandle>, id: u32, player: Option<PlayerHandle>) ->
 #[test]
 fn the_condition_record_takes_the_stores_fields() {
     let mut w = crate::World::new();
-    let mut u = complex(UnitHandle::from_raw(0x100), 41, PlayerHandle::from_raw(0x9000));
+    let mut u = complex(Some(UnitHandle::fixture(0x100)), 41, PlayerHandle::from_raw(0x9000));
     u.goal_kind = 2;
     u.reload_timer = 1500;
     u.herd = 1;
@@ -58,7 +58,7 @@ fn the_condition_record_takes_the_stores_fields() {
     u.cloak_timer = 0xffff_fff0;
     u.flight_time = -7;
     w.combat_records.put_unit(u);
-    let mut t = complex(UnitHandle::from_raw(0x200), 42, PlayerHandle::from_raw(0x9100));
+    let mut t = complex(Some(UnitHandle::fixture(0x200)), 42, PlayerHandle::from_raw(0x9100));
     t.hit_points = 55;
     t.tile_x = 12;
     t.tile_y = -10000;
@@ -67,7 +67,7 @@ fn the_condition_record_takes_the_stores_fields() {
     t.category = Some(EEUnitCategory::kUnitCategoryGate);
     t.land_building = 1;
     w.combat_records.put_unit(t);
-    let mut c = complex(UnitHandle::from_raw(0x300), 43, PlayerHandle::from_raw(0x9100));
+    let mut c = complex(Some(UnitHandle::fixture(0x300)), 43, PlayerHandle::from_raw(0x9100));
     c.velocity = 1.25f32.to_bits();
     c.cloakable = 0;
     c.cloaked = 1;
@@ -80,10 +80,10 @@ fn the_condition_record_takes_the_stores_fields() {
         &w,
         &mut i,
         2,
-        UnitHandle::from_raw(0x100),
+        Some(UnitHandle::fixture(0x100)),
         EEUnitTriggerID::kTriggerNoMoreWaypoints,
-        UnitHandle::from_raw(0x200),
-        UnitHandle::from_raw(0x300),
+        Some(UnitHandle::fixture(0x200)),
+        Some(UnitHandle::fixture(0x300)),
     );
     let want = EeCombatConditionIn {
         kind: 2,
@@ -122,14 +122,22 @@ fn the_condition_record_takes_the_stores_fields() {
 #[test]
 fn the_condition_record_without_target_complex_class_or_players() {
     let mut w = crate::World::new();
-    w.combat_records.put_unit(complex(UnitHandle::from_raw(0x110), 51, None));
-    let mut t = complex(UnitHandle::from_raw(0x210), 52, None);
+    w.combat_records.put_unit(complex(Some(UnitHandle::fixture(0x110)), 51, None));
+    let mut t = complex(Some(UnitHandle::fixture(0x210)), 52, None);
     t.unit_type = None;
     t.category = None;
     t.family = 9;
     w.combat_records.put_unit(t);
     let mut i = EeCombatConditionIn::default();
-    fill_condition(&w, &mut i, 1, UnitHandle::from_raw(0x110), EEUnitTriggerID::kTriggerObstacleDetected, None, None);
+    fill_condition(
+        &w,
+        &mut i,
+        1,
+        Some(UnitHandle::fixture(0x110)),
+        EEUnitTriggerID::kTriggerObstacleDetected,
+        None,
+        None,
+    );
     assert_eq!(
         i,
         EeCombatConditionIn {
@@ -144,9 +152,9 @@ fn the_condition_record_without_target_complex_class_or_players() {
         &w,
         &mut i,
         1,
-        UnitHandle::from_raw(0x110),
+        Some(UnitHandle::fixture(0x110)),
         EEUnitTriggerID::kTriggerObstacleDetected,
-        UnitHandle::from_raw(0x210),
+        Some(UnitHandle::fixture(0x210)),
         None,
     );
     assert_eq!(i.has_target, 1);
@@ -161,14 +169,14 @@ fn the_condition_record_without_target_complex_class_or_players() {
 #[test]
 fn the_step_record_takes_command_and_ids() {
     let mut w = crate::World::new();
-    let mut u = complex(UnitHandle::from_raw(0x120), 61, None);
+    let mut u = complex(Some(UnitHandle::fixture(0x120)), 61, None);
     u.command = 15001;
     w.combat_records.put_unit(u);
-    w.combat_records.put_unit(complex(UnitHandle::from_raw(0x220), 62, None));
+    w.combat_records.put_unit(complex(Some(UnitHandle::fixture(0x220)), 62, None));
     let mut i = EeCombatStepIn { count: 4, reload_time: 3, ..Default::default() };
-    fill_step(&w, &mut i, 3, UnitHandle::from_raw(0x120), UnitHandle::from_raw(0x220));
+    fill_step(&w, &mut i, 3, Some(UnitHandle::fixture(0x120)), Some(UnitHandle::fixture(0x220)));
     assert_eq!(i, EeCombatStepIn { kind: 3, command: 15001, unit_id: 61, target_id: 62, ..Default::default() });
-    fill_step(&w, &mut i, 3, UnitHandle::from_raw(0x120), None);
+    fill_step(&w, &mut i, 3, Some(UnitHandle::fixture(0x120)), None);
     assert_eq!(i.target_id, 0);
 }
 
@@ -177,23 +185,23 @@ fn no_object_no_record() {
     let w = crate::World::new();
     assert_eq!(unit_of_in(&w, None), None);
     assert_eq!(player_of_in(&w, None), None);
-    assert_eq!(unit_of_in(&w, UnitHandle::from_raw(0xdead)), None);
+    assert_eq!(unit_of_in(&w, Some(UnitHandle::fixture(0xdead))), None);
     assert!(!at_war_in(&w, PlayerHandle::from_raw(0xdead), 1));
 }
 
 #[test]
 fn the_heal_work_record_takes_command_hit_points_and_players() {
     let mut w = crate::World::new();
-    let mut u = complex(UnitHandle::from_raw(0x130), 71, PlayerHandle::from_raw(0x9200));
+    let mut u = complex(Some(UnitHandle::fixture(0x130)), 71, PlayerHandle::from_raw(0x9200));
     u.command = 16001;
     w.combat_records.put_unit(u);
-    let mut t = complex(UnitHandle::from_raw(0x230), 72, PlayerHandle::from_raw(0x9300));
+    let mut t = complex(Some(UnitHandle::fixture(0x230)), 72, PlayerHandle::from_raw(0x9300));
     t.hit_points = 40;
     w.combat_records.put_unit(t);
     w.combat_records.put_player(0x9200, 1, &[]);
     w.combat_records.put_player(0x9300, 2, &[1]);
     let mut i = EeCombatHealWorkIn { elapsed: 9, healing: 3, ..Default::default() };
-    fill_heal_work(&w, &mut i, UnitHandle::from_raw(0x130), UnitHandle::from_raw(0x230));
+    fill_heal_work(&w, &mut i, Some(UnitHandle::fixture(0x130)), Some(UnitHandle::fixture(0x230)));
     let want = EeCombatHealWorkIn {
         command: 16001,
         has_target: 1,
@@ -204,11 +212,11 @@ fn the_heal_work_record_takes_command_hit_points_and_players() {
     };
     assert_eq!(i, want);
     // no target: the command alone
-    fill_heal_work(&w, &mut i, UnitHandle::from_raw(0x130), None);
+    fill_heal_work(&w, &mut i, Some(UnitHandle::fixture(0x130)), None);
     assert_eq!(i, EeCombatHealWorkIn { command: 16001, ..Default::default() });
     // the same player: no enemy table read
-    w.combat_records.put_unit(complex(UnitHandle::from_raw(0x231), 73, PlayerHandle::from_raw(0x9200)));
-    fill_heal_work(&w, &mut i, UnitHandle::from_raw(0x130), UnitHandle::from_raw(0x231));
+    w.combat_records.put_unit(complex(Some(UnitHandle::fixture(0x231)), 73, PlayerHandle::from_raw(0x9200)));
+    fill_heal_work(&w, &mut i, Some(UnitHandle::fixture(0x130)), Some(UnitHandle::fixture(0x231)));
     assert_eq!((i.same_player, i.target_enemy_of), (1, 0));
 }
 
@@ -235,10 +243,10 @@ fn the_records_take_the_stats_tables_fields() {
     target_stats.attack = 3.0f32.to_bits();
     target_stats.max_hit_points = 250;
     w.combat_records.put_stats(0x7100, target_stats);
-    let mut u = complex(UnitHandle::from_raw(0x140), 81, None);
+    let mut u = complex(Some(UnitHandle::fixture(0x140)), 81, None);
     u.stats = StatsHandle::from_raw(0x7000);
     w.combat_records.put_unit(u);
-    let mut t = complex(UnitHandle::from_raw(0x240), 82, None);
+    let mut t = complex(Some(UnitHandle::fixture(0x240)), 82, None);
     t.stats = StatsHandle::from_raw(0x7100);
     w.combat_records.put_unit(t);
     let mut i = EeCombatConditionIn::default();
@@ -246,19 +254,19 @@ fn the_records_take_the_stats_tables_fields() {
         &w,
         &mut i,
         1,
-        UnitHandle::from_raw(0x140),
+        Some(UnitHandle::fixture(0x140)),
         EEUnitTriggerID::kTriggerObstacleDetected,
-        UnitHandle::from_raw(0x240),
+        Some(UnitHandle::fixture(0x240)),
         None,
     );
     assert_eq!((i.range, i.reload_time, i.fire_over_walls, i.flight_time_max), (7.25, 2400, 1, 900));
     // the `long`'s low 32 bits, as the C++'s cast
     assert_eq!((i.target_attack, i.target_max_hp), (3.0, 250));
     let mut s = EeCombatStepIn::default();
-    fill_step(&w, &mut s, 1, UnitHandle::from_raw(0x140), UnitHandle::from_raw(0x240));
+    fill_step(&w, &mut s, 1, Some(UnitHandle::fixture(0x140)), Some(UnitHandle::fixture(0x240)));
     assert_eq!((s.reload_time, s.fire_over_walls), (2400, 1));
     let mut h = EeCombatHealWorkIn::default();
-    fill_heal_work(&w, &mut h, UnitHandle::from_raw(0x140), UnitHandle::from_raw(0x240));
+    fill_heal_work(&w, &mut h, Some(UnitHandle::fixture(0x140)), Some(UnitHandle::fixture(0x240)));
     assert_eq!((h.healing, h.max_hp), (6, 250));
     // the target's own stats are the unit's here: max hit points 0x50
     t.stats = StatsHandle::from_raw(0x7000);
@@ -267,9 +275,9 @@ fn the_records_take_the_stats_tables_fields() {
         &w,
         &mut i,
         1,
-        UnitHandle::from_raw(0x140),
+        Some(UnitHandle::fixture(0x140)),
         EEUnitTriggerID::kTriggerObstacleDetected,
-        UnitHandle::from_raw(0x240),
+        Some(UnitHandle::fixture(0x240)),
         None,
     );
     assert_eq!(i.target_max_hp, 0x50);
@@ -278,27 +286,27 @@ fn the_records_take_the_stats_tables_fields() {
 #[test]
 fn no_stats_object_leaves_the_stats_fields_zero() {
     let mut w = crate::World::new();
-    let mut u = complex(UnitHandle::from_raw(0x150), 91, None);
+    let mut u = complex(Some(UnitHandle::fixture(0x150)), 91, None);
     // a stats object the table lacks reads as none
     u.stats = StatsHandle::from_raw(0x7fff);
     w.combat_records.put_unit(u);
-    w.combat_records.put_unit(complex(UnitHandle::from_raw(0x250), 92, None));
+    w.combat_records.put_unit(complex(Some(UnitHandle::fixture(0x250)), 92, None));
     let mut i = EeCombatConditionIn::default();
     fill_condition(
         &w,
         &mut i,
         1,
-        UnitHandle::from_raw(0x150),
+        Some(UnitHandle::fixture(0x150)),
         EEUnitTriggerID::kTriggerObstacleDetected,
-        UnitHandle::from_raw(0x250),
+        Some(UnitHandle::fixture(0x250)),
         None,
     );
     assert_eq!((i.range, i.reload_time, i.fire_over_walls, i.flight_time_max), (0.0, 0, 0, 0));
     assert_eq!((i.target_attack, i.target_max_hp), (0.0, 0));
     let mut h = EeCombatHealWorkIn::default();
-    fill_heal_work(&w, &mut h, UnitHandle::from_raw(0x150), None);
+    fill_heal_work(&w, &mut h, Some(UnitHandle::fixture(0x150)), None);
     assert_eq!((h.healing, h.max_hp), (0, 0));
-    assert_eq!(unit_stats_in(&w, UnitHandle::from_raw(0x150)), None);
+    assert_eq!(unit_stats_in(&w, Some(UnitHandle::fixture(0x150))), None);
     assert_eq!(stats_of_in(&w, None), None);
 }
 
@@ -416,21 +424,21 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
 fn mock_records_are_local_to_one_world_and_reset_with_it() {
     let mut a = crate::World::new();
     let mut b = crate::World::new();
-    a.combat_records.put_unit(complex(UnitHandle::from_raw(0x123), 99, PlayerHandle::from_raw(0x456)));
+    a.combat_records.put_unit(complex(Some(UnitHandle::fixture(0x123)), 99, PlayerHandle::from_raw(0x456)));
     a.combat_records.put_player(0x456, 2, &[1]);
     a.combat_records.put_stats(0x789, some_stats());
-    assert_eq!(unit_of_in(&a, UnitHandle::from_raw(0x123)).unwrap().id, 99);
+    assert_eq!(unit_of_in(&a, Some(UnitHandle::fixture(0x123))).unwrap().id, 99);
     assert!(at_war_in(&a, PlayerHandle::from_raw(0x456), 1));
     assert_eq!(stats_of_in(&a, StatsHandle::from_raw(0x789)), Some(some_stats()));
     let assert_empty = |empty: &crate::World| {
-        assert_eq!(unit_of_in(empty, UnitHandle::from_raw(0x123)), None);
+        assert_eq!(unit_of_in(empty, Some(UnitHandle::fixture(0x123))), None);
         assert_eq!(player_of_in(empty, PlayerHandle::from_raw(0x456)), None);
         assert_eq!(stats_of_in(empty, StatsHandle::from_raw(0x789)), None);
     };
     assert_empty(&b);
-    b.combat_records.put_unit(complex(UnitHandle::from_raw(0x123), 7, PlayerHandle::from_raw(0x456)));
-    assert_eq!(unit_of_in(&a, UnitHandle::from_raw(0x123)).unwrap().id, 99);
+    b.combat_records.put_unit(complex(Some(UnitHandle::fixture(0x123)), 7, PlayerHandle::from_raw(0x456)));
+    assert_eq!(unit_of_in(&a, Some(UnitHandle::fixture(0x123))).unwrap().id, 99);
     a.clear();
     assert_empty(&a);
-    assert_eq!(unit_of_in(&b, UnitHandle::from_raw(0x123)).unwrap().id, 7);
+    assert_eq!(unit_of_in(&b, Some(UnitHandle::fixture(0x123))).unwrap().id, 7);
 }
