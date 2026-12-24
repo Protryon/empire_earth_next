@@ -487,3 +487,37 @@ December 23, on `rust-lobby-consts`.
 - `mLoadType` is still a number in the options and in `gamecpp`.
 - The menus' events are given to the game by number (the live tests, the simulation driver), but only tests ask an event for its number now.
 - Numbers that stay: the setup's control ids, which are keys of `dbuicontrols`, of the recording and of the live tests' commands; the string ids; and the recorded calls' numbers, which only tests have.
+
+## Eighteenth round: the numbered constants of `commands/` and `gamecpp/`
+
+December 24, on `rust-hud-consts`. The seventeenth round, `hud/` and `input/`, is on `rust-ops2-next7`.
+
+| Was | Now |
+| --- | --- |
+| A file opened with 1, 2 or 3, under eight names | `ee_base::lle_enums::FileAccess` |
+| How a game is joined, 0 to 4 | `Join::{Host, Address}`. The other three (a detected game, a Sierra id, a WON game) were begun by nothing and are gone with their code |
+| The seat that a host's migration gives, 0xfe, 0xff or a slot | `MigrationSlot` |
+| 1000 for "no animal", compared in four places | `NO_ANIMAL` and `is_animal` |
+| The two reasons 0x1a and 0x1c for a unit in a spell | `is_in_a_spell` |
+| -10000 for a place off the map, five copies | `ee_sim::app::minimap::OFF_MAP` |
+| The 26 events of an update and the 2 of a start in a calamity's capture | `UpdateEvent`, `StartEvent` |
+| The 7 edits of the terrain in the map's capture | `MapEdit` |
+| The tags of a saved game's chunks, 1 to 12 | `EEPersistentTag` |
+| Copies of terrain, category, family, goal, resource, effect and sound numbers | the enums of `unit_ids` and `game_ids`; a goal's kind and a unit's category are compared as `Option` of the enum |
+| Copies of string numbers | `ee_base::string_ids`, which `wstr::resource` takes as it is |
+| Copies of the slots 0xfe and 0xff, of the engine's kinds, of a server's states and of "no error" | `msgmgr::{SLOT_SERVER, SLOT_NONE}`, `EECPEngineKind`, `ee_net::net::server::STATE_*`, `PF_OK` |
+
+- Tests pin what a capture or a save holds: `the_edits_keep_the_numbers_of_the_capture`, `the_events_keep_the_numbers_of_the_capture`, and the tables in `gamecpp/cpp_consts_tests.rs`.
+- The recorded actions (`golden_game_actions.txt`) lost the 24 cases of the three ways to join that are gone.
+
+What is left, by the command below: 81 in `commands/` (86 before) and 98 in `gamecpp/` (232 before).
+
+- `commands/`: 79 are the numbers of the recorded calls, which only tests have. The other two are bits of the keyboard.
+- `gamecpp/`: 40 are the sizes and offsets of the global records (`global_objects.rs`); most others are single values with a name (limits, sizes of pools, lengths).
+- `gamecpp/server.rs`, `session_objs.rs`, `graphics.rs` and `msg_capture.rs` still have about 20 (slots, the graphics thread's messages, the tags of the message capture): `rust-game1-ghosts` rewrites these files.
+- The statuses `PF_OK`, `PF_FAILED` and `PF_BEYOND_END` are still numbers in the save path.
+
+```
+git grep -hP '^\s*(pub(\([a-z: ]+\))? )?const \w+: *[ui](8|16|32|64|size) = ' <commit> -- \
+    crates/ee_game/src/commands crates/ee_game/src/gamecpp | grep -vc 'known::\|from_le_bytes'
+```
