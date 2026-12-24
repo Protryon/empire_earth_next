@@ -208,7 +208,7 @@ These stay, because more than one thread uses the value:
 
 | Static | File | Way out |
 |---|---|---|
-| `MENUS`, `SETTINGS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `LOBBY`, `SHELL`, `BUILDER_CIV`, `LOBBY_SAVE`, `SERVICE`, `LIVE`, `PHASE`, `PLAYING`, `KEPT` | `menu`, `lobby`, `iced_ui`, `ui_host` | one value for the state of the UI's screens, made by the UI thread and handed down with the World |
+| `MENUS`, `SETTINGS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `LOBBY`, `SHELL`, `BUILDER_CIV`, `LOBBY_SAVE`, `SERVICE`, `LIVE`, `PHASE`, `PLAYING`, `KEPT` | `menu`, `lobby`, `iced_ui`, `ui_host` | stay: no other thread can reach them, so nothing waits (base-globals.md says why they are not one value) |
 | `ARCHIVES` | `menu/file_archive.rs` | an archive is a value of the load that reads it |
 | the 7 of `geometry.rs`, `EDITOR_PATHS`, `PICKER_PATH`, `CAMPAIGN_FILES`, `EDITOR_FILES` | `ui_host` | return values and arguments |
 | `GRABS`, `AIRPORT_SHIFT`, `RALLY_SHIFT` | `input` | the same value, or fields of the HUD |
