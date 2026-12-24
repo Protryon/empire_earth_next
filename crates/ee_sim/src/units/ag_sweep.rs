@@ -25,6 +25,8 @@ use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::unit_geom::position;
 use crate::world::UnitView;
+#[cfg(not(test))]
+use ee_data::known;
 
 const TAG: u32 = u32::from_le_bytes(*b"AGPL");
 
@@ -49,10 +51,6 @@ mod live {
     use crate::units::{ag, ag_host, goal_calls};
     use crate::world::{game_hooks::GameWorld, WorldView};
     use std::sync::Arc;
-    // ee/EEUnitAction.h
-    // ee/EEUnitClassIDs.h
-    const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
-    const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 
     enum SweepGoal {
         Ready(crate::ids::GoalId),
@@ -248,7 +246,9 @@ mod live {
             let ty = class.unit_type();
             if velocity > 0.0 && mobile.len() < 10 {
                 mobile.push(c.key());
-            } else if (ty == TYPE_AIRPORT || ty == TYPE_NAVY_YARD || class.tile_size() > 1) && buildings.len() < 3 {
+            } else if (ty == known::unit::B_AIRPORT || ty == known::unit::B_NAVY_YARD || class.tile_size() > 1)
+                && buildings.len() < 3
+            {
                 buildings.push(c.key());
             }
         }

@@ -7,7 +7,7 @@
 use crate::astar::cm_query::PathRegion;
 use crate::astar::kinds::ContinentCategory;
 use crate::game_ids::TerrainType;
-use crate::ids::{MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::uu::{
@@ -18,9 +18,8 @@ use crate::units::uu_tiles::{tile_direction, tile_in_direction, turn_direction, 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, floor_unsigned, lrintf, um_arctan2, um_cos, um_sin};
+use ee_data::known;
 
-const TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
-const TYPE_DOCK: u32 = ee_data::known::unit::B_DOCK as u32;
 const TWO_PI: f32 = 6.283_185_5;
 const HALF_PI: f32 = 1.570_796_4;
 
@@ -28,16 +27,16 @@ const HALF_PI: f32 = 1.570_796_4;
 
 pub(super) struct PlacementSite {
     pub(super) position: Tile,
-    pub(super) unit_type: i32,
+    pub(super) unit_type: ClassId,
     pub(super) class: crate::units::uu::EeUnitsUuClass,
     pub(super) map: Option<MapHandle>,
     pub(super) tile: Option<TileHandle>,
 }
 
 impl PlacementSite {
-    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, unit_type: i32, position: Tile) -> Self {
+    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, unit_type: ClassId, position: Tile) -> Self {
         let map = reader.map_handle();
-        let class = reader.class_at(unit_type as usize).unwrap_or_default();
+        let class = reader.class_at(unit_type).unwrap_or_default();
         let tile = reader.tile_handle(map, position);
         Self { position, unit_type, class, map, tile }
     }
@@ -53,7 +52,7 @@ pub fn can_place_unit_on_tile<H: SearchHost + ?Sized>(
     h: &mut H,
     player: Option<PlayerHandle>,
     unit: Option<UnitHandle>,
-    unit_type: i32,
+    unit_type: ClassId,
     x: i32,
     y: i32,
     skip_player_checks: bool,
@@ -131,7 +130,7 @@ pub(super) fn check_site(
 pub fn block_takes(
     h: &mut dyn SearchTerrain,
     player: Option<PlayerHandle>,
-    unit_type: i32,
+    unit_type: ClassId,
     [x, y]: Tile,
     [width, height]: Tile,
     ignore_owner: bool,
@@ -492,7 +491,8 @@ pub(super) fn dock_ship_placement<H: DockTerrain>(
                         && oc.domains().has(domain)
                         && !oc.is_decoration()
                         && oc.family() != ee_data::known::family::FISH)
-                        || (Some(u) != complex && (oc.unit_type() == TYPE_NAVY_YARD || oc.unit_type() == TYPE_DOCK));
+                        || (Some(u) != complex
+                            && (oc.unit_type() == known::unit::B_NAVY_YARD || oc.unit_type() == known::unit::B_DOCK));
                 }
                 found = !blocked;
                 if found {

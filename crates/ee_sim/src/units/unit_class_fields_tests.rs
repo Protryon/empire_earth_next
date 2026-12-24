@@ -1,6 +1,7 @@
 use super::*;
 use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitActionID;
+use ee_data::known;
 
 /// a zeroed row (every field of the generated record is an integer, float or byte array)
 fn row() -> EEUnitClassRecord {
@@ -101,7 +102,7 @@ fn the_terrain_table_copies_land_into_snow() {
 fn towers_buildings_and_transports() {
     let mut r = row();
     r.category = EEUnitCategory::kUnitCategoryBuilding as i32;
-    r.unit_type = UNIT_TYPE_GUARD_TOWER_DIGITAL as i32;
+    r.unit_type = known::unit::B_GUARD_TOWER_DIGITAL.raw().into();
     r.can_enter_sea_transports = 1;
     let f = fill(&r, &input());
     assert!(f.is_tower);
@@ -112,7 +113,7 @@ fn towers_buildings_and_transports() {
         f.kind_flags,
         UnitKinds::MILITARY | UnitKinds::CAN_ENTER_SEA_TRANSPORTS | UnitKinds::CAN_ENTER_SPACE_TRANSPORTS
     );
-    r.unit_type = (UNIT_TYPE_AMB_STARFISH3) as i32;
+    r.unit_type = (known::unit::AMB_STARFISH3).raw() as i32;
     let f = fill(&r, &input());
     assert!(!f.is_tower);
     assert_eq!(f.domains, Domains::NONE);
@@ -126,7 +127,7 @@ fn towers_buildings_and_transports() {
     assert_eq!(fill(&r, &input()).kind_flags, UnitKinds::BUILDING);
     // the prophet is military, other priests are priests
     r.category = EEUnitCategory::kUnitCategoryLandPriest as i32;
-    r.unit_type = UNIT_TYPE_PROPHET as i32;
+    r.unit_type = known::unit::PROPHET.raw().into();
     assert_eq!(fill(&r, &input()).kind_flags, UnitKinds::MILITARY);
     r.unit_type = 1;
     assert_eq!(fill(&r, &input()).kind_flags, UnitKinds::PRIEST);
@@ -135,12 +136,12 @@ fn towers_buildings_and_transports() {
     assert!(f.is_projectile);
     assert_eq!(f.kind_flags, UnitKinds::NONE);
     r.category = EEUnitCategory::kUnitCategoryAmbient as i32;
-    r.unit_type = UNIT_TYPE_PATH_POINT as i32;
+    r.unit_type = known::unit::PATHPOINT.raw().into();
     assert_eq!(fill(&r, &input()).kind_flags, UnitKinds::PATH_POINT);
-    r.unit_type = UNIT_TYPE_RES_DOLPHIN as i32;
+    r.unit_type = known::unit::RES_DOLPHIN.raw().into();
     r.is_collidable = 1;
     assert!(!fill(&r, &input()).is_collidable);
-    r.unit_type = ee_data::known::unit::A_CATALINA;
+    r.unit_type = known::unit::A_CATALINA.raw().into();
     assert!(fill(&r, &input()).has_role(ee_data::unit_roles::Role::EntersNavyYards));
 }
 

@@ -712,7 +712,7 @@ fn the_heal_goal_through_the_dispatch() {
         use crate::world::{unit_class_upgrade::UnitClassUpgrade, UnitClass};
         let id = ClassId::new(2);
         let mut class = UnitClass::new();
-        class.fields.unit_type = 7;
+        class.fields.unit_type = ClassId::new(7);
         class.fields.heal_threshold = 0.9;
         world.unit_classes_mut().insert(id, class);
         let mut stats = UnitClassUpgrade::new(Some(id));

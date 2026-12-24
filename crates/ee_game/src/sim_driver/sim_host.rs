@@ -7,9 +7,10 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp as gc;
+use ee_data::known;
 
 use ee_sim::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
+use ee_sim::unit_ids::EEUnitCategory;
 
 use crate::iced_ui::ScreenId;
 use crate::menu::menu_event::MenuEvent;
@@ -433,7 +434,7 @@ pub fn volcano(
         |_, unit| {
             let [x, y] = unit.rts.tile_or_far().map(|v| v + 6);
             let order = CastOrder {
-                class: 9,
+                class: ee_data::known::calamity::VOLCANO,
                 caster: u32::MAX,
                 player: player.raw().into(),
                 target: CastTarget::Location(x, y),
@@ -454,13 +455,13 @@ pub fn volcano(
 
 /// The volcano's boulders on the map (every player's volcano projectiles' ids).
 pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
-    let boulder = EEUnitTypeID::kUnitTypeVolcanoProjectile as i64;
+    let boulder = known::unit::VOLCANO_PROJECTILE;
     let mut out = Vec::new();
     for i in 0..i64::from(sim_world.rts_record.num_players) {
         let p = crate::tech_tree::objects::published_player(i, sim_world);
         let mut next = crate::gamecpp::records::first_unit(p, sim_world);
         while let Some(u) = next {
-            if i64::from(super::dump::unit_type_raw(u, sim_world) as i32) == boulder {
+            if super::dump::unit_type(u, sim_world) == boulder {
                 out.push(gc::unit_id(u, sim_world) as u32);
             }
             next = crate::gamecpp::records::next_unit(u, sim_world);

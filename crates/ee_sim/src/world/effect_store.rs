@@ -16,6 +16,7 @@ pub mod smoke;
 pub mod tracer;
 pub mod wall;
 
+use ee_data::known;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, Hash};
 use std::sync::{
@@ -525,11 +526,12 @@ impl IconFrame {
             let kind = world.class(complex.unit.unit_class?)?.fields.unit_type;
             let group = world.player(complex.rts.player?)?.objects.active_group;
             let group = world.groups().get(group)?;
-            let has = |ty: u32| group.type_counts.contains_key(&i64::from(ty));
-            // Town centers and capitols share a selection.
-            const TOWN: u32 = ee_data::known::unit::B_TOWN_CENTER as u32;
-            const CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
-            Some(has(kind) || (matches!(kind, TOWN | CAPITOL) && (has(TOWN) || has(CAPITOL))))
+            let has = |ty| group.type_counts.contains_key(&ty);
+            Some(
+                has(kind)
+                    || (matches!(kind, known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL)
+                        && (has(known::unit::B_TOWN_CENTER) || has(known::unit::B_CAPITOL))),
+            )
         }
 
         let Some(complex) = super::UnitView::from_world_id(world, id) else { return Self::Hidden };
@@ -1044,7 +1046,7 @@ mod tests {
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let class = ClassId::new(1);
         let mut town = UnitClass::new();
-        town.fields.unit_type = 0x23;
+        town.fields.unit_type = ClassId::new(0x23);
         world.unit_classes_mut().insert(class, town);
         let mut unit = Box::new(Unit::new(true));
         unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
@@ -1053,7 +1055,7 @@ mod tests {
         unit.complex.is_built = true;
         let (id, _) = world.units_mut().insert(unit, false);
         assert_eq!(IconFrame::project(&world, id), IconFrame::Hidden);
-        world.groups_mut().get_mut(group).unwrap().type_counts.insert(0x29, 1);
+        world.groups_mut().get_mut(group).unwrap().type_counts.insert(ClassId::new(0x29), 1);
         assert_eq!(IconFrame::project(&world, id), IconFrame::Visible);
         world.groups_mut().get_mut(group).unwrap().type_counts.clear();
         crate::app::ghosts::push_in(&mut world, GhostId::from_parts(1, 1));

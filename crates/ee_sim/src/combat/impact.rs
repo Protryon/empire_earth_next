@@ -88,7 +88,7 @@ pub struct EeCombatImpactIn {
     pub unit_tile: [i32; 2],
     /// the class has a shell hole effect
     pub shell_hole: i32,
-    /// the launcher is a missile base (`kUnitTypeCpMissileBase`, `kUnitTypeMissileBase`) (missile ground)
+    /// the launcher is a missile base (`known::unit::CP_MISSILE_BASE`, `known::unit::X_MISSILE_BASE`) (missile ground)
     pub launcher_cp_base: i32,
     pub launcher_missile_base: i32,
     pub ground_read: i32,

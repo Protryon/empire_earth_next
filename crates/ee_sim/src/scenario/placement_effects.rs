@@ -3,7 +3,7 @@
 //! before a callback can run another effect.
 use super::run_state::EeScenarioRunState;
 use super::unit_change::UnitMutation;
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::ids::{ClassId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -263,7 +263,7 @@ impl<'a> CreationView<'a> {
     fn class(
         &self,
         search: &super::placement::Search,
-        unit_type: i32,
+        unit_type: ClassId,
         copy_from: Option<u32>,
     ) -> Option<UnitClassHandle> {
         let world = self.0;
@@ -276,7 +276,7 @@ impl<'a> CreationView<'a> {
                     .and_then(|u| u.class_in(world))
                     .map(|k| k.handle())
             }
-            None => usize::try_from(unit_type).ok().and_then(|index| world.unit_classes().handle_at(index)),
+            None => world.class(unit_type).map(crate::world::UnitClass::as_handle),
         }
     }
 
@@ -330,7 +330,7 @@ struct AreaPlacement {
     object: crate::ids::ScenarioElementId,
     area: u32,
     saved: AreaFilter,
-    search_kind: Option<u32>,
+    search_kind: Option<ClassId>,
 }
 
 /// The off-map area skips the location search. Otherwise read the unit class
@@ -353,7 +353,8 @@ fn prepare_area(
             .units()
             .get_by_handle(handle)
             .and_then(|u| world.class(u.unit.unit_class?))
-            .map_or(0, |class| class.fields.unit_type)
+            .map(|class| class.fields.unit_type)
+            .unwrap_or_default()
     });
     let filter = AreaFilter { check: 1, area, near: 0 };
     let saved = filter.replace(&mut world.scenario_mut().element_mut(object)?.as_object_mut()?.fields);
@@ -445,7 +446,7 @@ enum PlacementPhase {
 enum PlacementAction {
     JoinGroup,
     Depart(DepartureAction),
-    Find(AreaPlacement, u32, super::placement::Search),
+    Find(AreaPlacement, ClassId, super::placement::Search),
     Move(AreaPlacement, Destination),
     Start(AreaPlacement, Option<UnitHandle>, EEUnitActionID),
     Notify(AreaPlacement, crate::units::uck_kinds::ActionChange),
@@ -791,7 +792,7 @@ mod live {
     struct Request {
         object: crate::ids::ScenarioElementId,
         player: i32,
-        unit_type: i32,
+        unit_type: ClassId,
         copy_from: Option<u32>,
     }
 
@@ -876,7 +877,7 @@ mod live {
     pub(in crate::scenario) fn create_unit(
         host: &mut EeScenarioHost<'_>,
         player: i32,
-        unit_type: i32,
+        unit_type: ClassId,
         sim_world: &mut crate::World,
     ) {
         let object = host.ctx.run_mut().expect("effect run").object.expect("live scenario element id");
@@ -909,7 +910,7 @@ mod live {
                 }
                 SpawnAction::Search(request, class, search) => {
                     let kind = request.unit_type;
-                    if entry::find_placement(scene, search, kind as u32, &mut run.state.create_location, sim_world) {
+                    if entry::find_placement(scene, search, kind, &mut run.state.create_location, sim_world) {
                         Spawn::Place(request, class)
                     } else if batch {
                         Spawn::Plan
@@ -1010,7 +1011,7 @@ mod tests {
         let mut fields = UnitClass::new();
         fields.fields.air_traffic_type = 1;
         fields.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
-        fields.fields.unit_type = 17;
+        fields.fields.unit_type = ClassId::new(17);
         fields.fields.tile_size = 4;
         fields.fields.transport_capacity = 11;
         fields.fields.is_land_building_class = false;
@@ -1128,7 +1129,7 @@ mod tests {
         let Some(PlacementAction::Find(area, kind, search)) = step(PlacementPhase::Begin(effect), &mut state) else {
             panic!("search")
         };
-        assert_eq!(kind, 17);
+        assert_eq!(kind, ClassId::new(17));
         assert_eq!(search.object, object);
         assert_eq!(search.fields.area, 0);
         state.place = Ge2DPoint { x: 3., y: 3. };
@@ -1257,7 +1258,7 @@ mod tests {
             assert_eq!(search.fields.attribute_max, 42);
             assert!(search.area.is_none());
             let creation = CreationView::new(world);
-            let class = creation.class(&search, 0, None);
+            let class = creation.class(&search, ClassId::new(0), None);
             assert_ne!(class, None);
             assert!(!creation.is_wall(PlayerHandle::fixture(1), class));
             assert!(matches!(

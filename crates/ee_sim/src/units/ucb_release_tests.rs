@@ -162,16 +162,16 @@ impl UcbRust for Mock {
             unit,
             |(h, world), unit, edit| h.edit_unit(unit, edit, world),
             |(h, sim_world)| match h.class_profile(class, sim_world).unit_type {
-                UNIT_TYPE_AIRPORT | UNIT_TYPE_SPACE_DOCK => {
+                known::unit::B_AIRPORT | known::unit::B_SPACE_DOCK => {
                     let mut t = GeTransformation::IDENTITY;
                     h.read_transform(unit, &mut t.m, sim_world);
-                    if h.creation.unit_type == UNIT_TYPE_AIRPORT {
+                    if h.creation.unit_type == known::unit::B_AIRPORT {
                         BuildingFacing::Airport(t, h.building.quarter)
                     } else {
                         BuildingFacing::Dock(t, 0.75)
                     }
                 }
-                UNIT_TYPE_NAVY_YARD => BuildingFacing::NavyYard(3),
+                known::unit::B_NAVY_YARD => BuildingFacing::NavyYard(3),
                 _ => BuildingFacing::Unchanged,
             },
         );
@@ -343,7 +343,7 @@ fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
 #[test]
 fn an_airport_faces_its_quarter() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().unit_type(UNIT_TYPE_AIRPORT);
+    let mut h = Mock::default().unit_type(known::unit::B_AIRPORT);
     h.building.quarter = 2;
     unit_created(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert_eq!(h.building.built, Some(u(2)));
@@ -360,11 +360,11 @@ fn an_airport_faces_its_quarter() {
 #[test]
 fn naval_buildings_store_facing_and_space_docks_only_turn_the_model() {
     let sim_world = &mut crate::World::new();
-    let mut navy = Mock::default().unit_type(UNIT_TYPE_NAVY_YARD);
+    let mut navy = Mock::default().unit_type(known::unit::B_NAVY_YARD);
     unit_created(&mut navy, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert!(navy.edited(Some(UnitHandle::fixture(2)), UnitEdit::Facing(3)));
     assert!(navy.transform_reads.is_empty());
-    let mut dock = Mock::default().unit_type(UNIT_TYPE_SPACE_DOCK);
+    let mut dock = Mock::default().unit_type(known::unit::B_SPACE_DOCK);
     unit_created(&mut dock, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), sim_world);
     assert!(dock.edited(Some(UnitHandle::fixture(2)), UnitEdit::RegenerationTimer(1000)));
     assert!(dock.edits.iter().any(|(_, unit, edit)| *unit == 2 && matches!(edit, UnitEdit::Transform(_))));
@@ -423,7 +423,7 @@ fn buildings_sit_just_above_the_ground_and_docks_on_the_water() {
     create_unit_at(&mut h, Some(UnitClassHandle::fixture(1)), m, 3, false, None, sim_world);
     // the transformation BaseCreateUnitAt levels: its z read into the levelling
     assert_eq!(h.levels[0], 2.0 + BUILDING_LIFT);
-    let mut h = Mock::default().unit_type(UNIT_TYPE_DOCK).complex(1);
+    let mut h = Mock::default().unit_type(known::unit::B_DOCK).complex(1);
     create_unit_at(&mut h, Some(UnitClassHandle::fixture(1)), m, 3, false, None, sim_world);
     assert_eq!(h.levels[0], 0.0);
 }
@@ -456,7 +456,7 @@ fn a_mine_ties_to_the_first_resource_it_can_gather() {
 
 #[test]
 fn an_airport_ring_runs_along_its_runway() {
-    let mut h = Mock::default().unit_type(UNIT_TYPE_AIRPORT);
+    let mut h = Mock::default().unit_type(known::unit::B_AIRPORT);
     h.building.runway = ([10, 20], 3);
     let mut tiles = vec![[1, 1]];
     surrounding_tiles(
@@ -563,12 +563,12 @@ fn mine_scan_uses_widened_bounds_and_skips_an_absent_map() {
 
 #[test]
 fn water_buildings_skip_terrain_and_only_on_map_buildings_get_lift() {
-    for kind in [UNIT_TYPE_DOCK, UNIT_TYPE_NAVY_YARD] {
+    for kind in [known::unit::B_DOCK, known::unit::B_NAVY_YARD] {
         assert_eq!(building_site(kind, [2, 3], |_| unreachable!()), [2.5, 3.5, 0.]);
     }
-    assert_eq!(building_site(0, [2, 3], |_| None), [-10000., -10000., 0.]);
+    assert_eq!(building_site(ClassId::new(0), [2, 3], |_| None), [-10000., -10000., 0.]);
     assert_eq!(
-        building_site(0, [2, 3], |center| {
+        building_site(ClassId::new(0), [2, 3], |center| {
             assert_eq!(center, [2.5, 3.5, 0.]);
             Some([2., 3., -1.])
         }),

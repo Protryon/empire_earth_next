@@ -11,7 +11,7 @@
 //! accessor), so every body reads and writes the record around its host calls instead of holding a copy across them.
 
 use crate::game_ids::ResourceType;
-use crate::ids::{GoalId, UnitHandle};
+use crate::ids::{ClassId, GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
@@ -252,7 +252,7 @@ pub(super) fn active_resource_in(world: &crate::World, goal: impl Into<Option<Go
 pub struct GatherUnit {
     pub valid: bool,
     pub disabled: bool,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub hit_points: i32,
     pub resource_type: ResourceType,
     pub resource_amount: i32,
@@ -283,7 +283,7 @@ impl GatherUnit {
         Self {
             valid: u.valid(),
             disabled: u.is_complex() && u.complex_fields().is_disabled,
-            unit_type: u.class_in(world).map_or(0, |c| c.unit_type() as i32),
+            unit_type: u.class_in(world).map(|c| c.unit_type()).unwrap_or_default(),
             hit_points: u.hit_points() as i32,
             resource_type: u.resource_type(),
             resource_amount: u.resource_amount() as i32,
@@ -1935,7 +1935,7 @@ mod tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(3);
         let mut fields = crate::world::UnitClass::new();
-        fields.fields.unit_type = known::unit::B_FARM as u32;
+        fields.fields.unit_type = known::unit::B_FARM;
         world.unit_classes_mut().insert(class, fields);
         let mut farm = Box::new(crate::world::Unit::new(false));
         farm.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
@@ -2117,7 +2117,7 @@ mod tests {
         map.set_grid_slot(6, 6, Some(slot));
         let class = crate::ids::ClassId::new(1);
         let mut farm_class = UnitClass::new();
-        farm_class.fields.unit_type = known::unit::B_FARM as _;
+        farm_class.fields.unit_type = known::unit::B_FARM;
         world.unit_classes_mut().insert(class, farm_class);
         let [(worker, _), (farm, handle)] = [None, Some(class)].map(|class| {
             let mut unit = Box::new(Unit::new(true));

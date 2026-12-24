@@ -1,5 +1,6 @@
 use super::*;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
@@ -449,7 +450,7 @@ fn dolphin_path_releases_each_observed_draw_before_publishing_once() {
     world.set_standalone_rate(2, 1.);
     let mut class = crate::world::UnitClass::new();
     class.fields.category = EEUnitCategory::kUnitCategorySeaAnimal;
-    class.fields.unit_type = 0x295;
+    class.fields.unit_type = ClassId::new(0x295);
     let id = crate::ids::ClassId::new(27);
     world.unit_classes_mut().insert(id, class);
     let mut dolphin = Box::new(crate::world::Unit::new(true));

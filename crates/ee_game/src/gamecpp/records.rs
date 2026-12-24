@@ -354,8 +354,7 @@ pub(crate) fn owner_and_type(
         UnitKey::of(u),
         |world, unit| {
             let owner = unit.rts.player.and_then(|id| world.player_key(id));
-            let unit_type = world.class(unit.unit.unit_class?)?.fields.unit_type;
-            Some((owner, ee_sim::ids::ClassId::from_record(unit_type as i32)?))
+            Some((owner, world.class(unit.unit.unit_class?)?.fields.unit_type))
         },
         sim_world,
     )
@@ -790,7 +789,7 @@ mod tests {
 /// Remembered buildings can outlive the source unit. Their recorded frame
 /// and built state retain their meaning even after removal from the map.
 pub mod dop {
-    use ee_sim::ids::DoppelgangerId;
+    use ee_sim::ids::{ClassId, DoppelgangerId};
     use ee_sim::unit_ids::EEUnitCategory;
     use ee_sim::units::obj_fields::DoppelgangerObj;
 
@@ -806,7 +805,7 @@ pub mod dop {
         pub collision: f32,
         pub tile_size: i32,
         pub category: EEUnitCategory,
-        pub kind: u32,
+        pub kind: ClassId,
     }
 
     /// Owned image fields and the owner's current upgrade. Re-read the
@@ -842,7 +841,7 @@ pub mod dop {
         });
         let upgrade = class.and_then(|c| {
             let upgrades = &world.player_by_handle(owner)?.objects.upgrades;
-            world.upgrade(*upgrades.get(c.fields.unit_type as usize)?)
+            world.upgrade(*upgrades.get(c.fields.unit_type.index())?)
         });
         let model = object.complex_fields().map_or_else(|| upgrade.and_then(|up| up.links.model), |cx| cx.model.live());
         Image {

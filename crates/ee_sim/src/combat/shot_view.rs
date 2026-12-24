@@ -256,7 +256,7 @@ impl Shot<'_> {
     fn can_ignite(w: &crate::World, unit: Option<UnitHandle>) -> bool {
         let set = w
             .calamity_classes
-            .class(crate::tech::calamity_class::ClassKey::Index(0x17))
+            .class(crate::tech::calamity_class::ClassKey::Index(known::calamity::FLAMING_ARROWS))
             .map_or(0, |c| c.unit_set as usize);
         let Some(cx) = UnitView::from_world_handle(w, unit).and_then(|v| v.complex_unit_in(w)) else { return false };
         let Some(goal) = cx.goal_id().and_then(|id| w.goals().get(id)) else { return false };
@@ -266,7 +266,8 @@ impl Shot<'_> {
         let target = attack_target(w, cx.goal_id());
         let target_type = UnitView::from_world_handle(w, target)
             .and_then(|t| t.class_in(w))
-            .map_or(0, |class| class.unit_type() as u32);
+            .map(|class| class.unit_type())
+            .unwrap_or_default();
         crate::app::unit_sets::contains_in(w, set, target_type)
     }
     fn try_fire(step: &mut UnitStep<'_>, roll: IgnitionRoll) -> Option<crate::tech::calamity_record::CastAdmission> {
@@ -289,7 +290,10 @@ impl Shot<'_> {
             .and_then(|cx| cx.complex.goal_state);
         let target = attack_target(w, goal);
         let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.unit_id);
-        Some(CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }.issue(w))
+        Some(
+            CastOrder { class: known::calamity::FA_FIRE, caster: u32::MAX, player, target: CastTarget::Unit(tid) }
+                .issue(w),
+        )
     }
 
     /// Run local edits together up to the next sight, UI, RNG or cast callback.
@@ -607,7 +611,7 @@ mod tests {
             w.unit_classes_mut().set_slot(remains_id, Some(remains_handle));
             {
                 let mut cls = UnitClass::new();
-                cls.fields.unit_type = 0x2d5;
+                cls.fields.unit_type = ClassId::new(0x2d5);
                 cls.fields.is_projectile = true;
                 cls.fields.rotting_time = 40 + seed_offset;
                 cls.fields.weight = 3 + seed_offset;
@@ -961,7 +965,7 @@ mod tests {
             Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         owner.update(|w| {
             w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.unit_type =
-                known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT as u32;
+                known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
             w.units_mut().get_mut(ids.container_id).unwrap().complex.is_tinted = true;
             w.goals_mut().get_mut(ids.goal_id).unwrap().state =
                 GoalKind::AttackUnit(EeCombatAttackGoal { target: ids.container_handle, ..Default::default() });
@@ -1079,8 +1083,7 @@ mod tests {
         shot_a.owner.update(|sim_world| shot_a.animate(ShotAnimation::Rotting, sim_world));
         owner_a.update(|w| {
             let class = w.units().get(a.shot_id).unwrap().unit.unit_class.unwrap();
-            w.unit_classes_mut().get_mut(class).unwrap().fields.unit_type =
-                known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT as u32;
+            w.unit_classes_mut().get_mut(class).unwrap().fields.unit_type = known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
         });
         assert_eq!(
             shot_a.owner.update(|sim_world| shot_a.settle_projectile(sim_world)),
