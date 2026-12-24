@@ -1,0 +1,21 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -1185,6 +1185,18 @@
+             gun.id, target.id, gun.x, gun.y, target.x, target.y))
+     end
+     if view.guard_hits and view.guard_hits[gun.id] == target.id then line.expires = now + 8000 end
++    local dx, dy = gun.x - target.x, gun.y - target.y
++    if dx == 0 and dy == 0 then dx, dy = view.town_x - gun.x, view.town_y - gun.y end
++    local dist = math.max(math.sqrt(dx*dx+dy*dy), 1)
++    local x, y = gun.x + math.floor(5*dx/dist+0.5), gun.y + math.floor(5*dy/dist+0.5)
++    if now < (g.gun_keep or 0) and gun.action == "move" then
++        M.committed[gun.id] = true
++    elseif now >= (g.gun_keep or 0) and near(gun.x, gun.y, target.x, target.y, 5)
++            and not defended(defences_near(x, y, 20, 1), x, y) and ai.reach(gun.x, gun.y, x, y)
++            and ai.move({gun.id}, x, y, {forced=true}) == "ok" then
++        M.committed[gun.id] = true
++        g.gun_keep = now + 6500
++    end
+     if defended(defences_near(target.x, target.y, 24, 1), target.x, target.y) then return end
+     local troops, orders = {}, {}
+     for _, u in ipairs(recs) do

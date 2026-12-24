@@ -17,19 +17,26 @@ FORT = ("army.lua", "build.lua")
 ARMS = {"outerpost": FORT, "frontgate": FORT, "firstgun": (*FORT, "units.lua"), "fundgun": (*FORT, "units.lua")}
 ARMS.update(gunview=ARMS["firstgun"], fundview=ARMS["fundgun"])
 ARMS["sparegun"] = ARMS["fundgun"]
+ARMS["guardgate"] = ARMS["fundgun"]
+ARMS["fundgate"] = ARMS["fundgun"]
 ARMS["twingun"] = ARMS["fundgun"]
 ARMS["lineview"] = ARMS["fundgun"]
 FIRE = ("fort.fire", "fort.hold")
 BATTERY = ("fort.volley", "fort.passage")
+ESCORT = (*BATTERY, "fort.rescue", "fort.wait", "fort.extend", "fort.follow")
 FOLLOW = {"mend": ("outerpost", "fort.mend"), "wing": ("outerpost", "fort.wing"),
           "shell": ("fundview", FIRE), "shoot": ("gunview", FIRE),
           "covergun": ("gunview", BATTERY), "bringgun": ("fundview", BATTERY),
           "screengun": ("fundview", BATTERY), "battery": ("fundview", BATTERY),
-          "crossgun": ("fundview", BATTERY),
+          "crossgun": ("fundview", BATTERY), "towerlead": ("fundview", BATTERY),
+          "gunmix": ("fundview", "fort.mix"), "batterycap": ("fundview", "fort.mix"),
+          "prepgap": ("fundview", ESCORT), "charge": ("fundview", ESCORT),
+          "watchgap": ("fundview", ESCORT),
+          "gatewatch": ("fundgate", ESCORT),
           "gap": ("fundview", FIRE), "opengap": ("gunview", FIRE)}
 ARMS.update({trial: ARMS[base] for trial, (base, _) in FOLLOW.items()})
 for mode, (_, trigger) in FOLLOW.items():
-    if trigger in (FIRE, BATTERY):
+    if trigger in (FIRE, BATTERY, ESCORT):
         ARMS[mode] += ("lib/groups.lua",)
 
 
@@ -105,6 +112,10 @@ def gate_sample(when, gate, segment, home, posts):
 
 def receipt(d, payment, spent):
     """Rebuild reserve spending from stock, actual train cost and measured deposits."""
+    if "face" in d or "tower" in d:
+        if (not d.get("face") or not d.get("tower") or int(d["tower"]) <= 0 or d["wall"] == d["tower"]
+                or hypot(*(a-b for a, b in zip(xy(d["at"]), xy(d["face"])))) > 9):
+            raise ValueError("no tower covering this wall")
     if (payment.get("result") != "ok" or payment.get("n") != "1" or payment.get("b") != "1"
             or d["tech"] != payment.get("a") or int(payment["first"]) <= 0):
         raise ValueError("missing single train receipt")
@@ -295,6 +306,18 @@ def responses(lines, seat, label):
                 if d["result"] == "ok" and d["n"] == "1":
                     receipts.add((int(event[1]), event[5].split()[0], d["first"], d["a"]))
     for ms, tag, d in pursuit.events(lines, seat, label if isinstance(label, tuple) else (label,)):
+        if tag == "fort.mix":
+            guns, picks, maximum = int(d["guns"]), int(d["picks"]), int(d["limit"])
+            if not (0 <= guns <= min(picks, maximum) and d["why"] in ("limit", "allocated")):
+                raise ValueError("invalid ranged siege order count")
+            if d["why"] == "allocated" and (int(d["ready"]) < 1 or not d["first"].startswith("gun_siege")):
+                raise ValueError("invalid credit for an available gun")
+        if tag == "fort.rescue":
+            if (int(d["gun"]) <= 0 or int(d["target"]) <= 0 or d["gun"] == d["target"]
+                    or hypot(*(a-b for a, b in zip(xy(d["at"]), xy(d["near"])))) > 9):
+                raise ValueError("invalid siege rescue")
+        if tag in ("fort.follow", "fort.wait") and d["group"] == d["battery"]:
+            raise ValueError("cannot escort own group")
         if label == "fort.mend":
             hp, maximum = map(int, d["hp"].split("/"))
             if (not 0 < hp*10 < maximum*9 or d["job"] not in ("idle", "gather")
@@ -381,20 +404,41 @@ def fort_losses(lines, seat, end):
                 broken_towers=losses["guard_tower"], unfinished_works=losses["unfinished"])
 
 
-def score(root, seeds, arm=None, offsets=(0,), reverse=None):
+def check_plan_only(game, base, first):
+    """An altered wish list can change demand logs without placing any orders."""
+    def stream(run):
+        for line in audit.extension_rows.events(run.path):
+            if (f" p{game.seat} next next.print classic_lua " in line
+                    and int(line.split()[1]) >= first):
+                continue
+            yield line
+
+    if (game.seat != base.seat or game.seed != base.seed
+            or (game.path/"ticks").read_bytes() != (base.path/"ticks").read_bytes()
+            or any(x != y for x, y in zip_longest(stream(game), stream(base)))):
+        raise ValueError(f"simulation changed despite no orders for {game.path}")
+
+
+def policies(arm, reverse, combined):
+    observer = "fortwatch" if reverse else "home"
+    base, change = FOLLOW.get(arm, (observer, None))
+    if combined and change != ESCORT:
+        raise ValueError("the combined test needs siege production and escort orders")
+    return (observer if combined else base), change
+
+
+def score(root, seeds, arm=None, offsets=(0,), reverse=None, combined=False):
     names = play.pressure.priority.units()
     table = play.pressure.priority.exchange.TREE.with_name("dbobjects.csv")
     objects = play.weapons.table(table)
     products = dict(games=[], gates=[], decisions=[], surveys=[], posts=[], actions=[])
     arms = {"home": (root, ()), "fortwatch": (root, FORT)}
-    reference, change = FOLLOW.get(arm, ("home", None))
+    reference, change = policies(arm, reverse, combined)
     if reverse:
-        if (change and change != BATTERY) or tuple(offsets) != (0,):
+        if (change and change not in (BATTERY, ESCORT, "fort.mix")) or tuple(offsets) != (0,):
             raise ValueError("reverse only the ordinary draw of a siege pilot")
-        if not change:
-            reference = "fortwatch"
         del arms["home"]
-    if change:
+    if change and not combined:
         arms[reference] = (root, ARMS[reference])
     if arm:
         arms[arm] = (root, ARMS[arm])
@@ -422,11 +466,20 @@ def score(root, seeds, arm=None, offsets=(0,), reverse=None):
                     raise ValueError("observer gave orders")
                 if g is not base:
                     triggers = actions if change else orders
+                    if combined:
+                        triggers = sorted(orders + actions, key=lambda r: r["ms"])
                     first = triggers[0]["ms"] if triggers else None
                     diff = audit.compare(g, base, earliest=first if first is not None else data["sample_ms"])
-                    if diff["order_ms"] is None:
-                        audit.check_replay(g, base.path, observation=change or (*OBSERVE, "fort.face", "fort.battery", "fort.gun"))
-                    elif first is None or not g.roll_ms or first < g.roll_ms:
+                    if first is not None and (not g.roll_ms or first < g.roll_ms):
+                        raise ValueError("unexpected intervention before the draw")
+                    if diff["order_ms"] is None and first is not None and change == "fort.mix":
+                        check_plan_only(g, base, first)
+                    elif diff["order_ms"] is None:
+                        observed = (*change, "fort.gun") if arm == "gatewatch" else change
+                        if combined:
+                            observed = (*change, *OBSERVE, "fort.gun")
+                        audit.check_replay(g, base.path, observation=observed or (*OBSERVE, "fort.face", "fort.battery", "fort.gun"))
+                    elif first is None:
                         raise ValueError("unexpected change before the intervention")
                     data.update(diff, first_ms=first, active=sum(d["ms"] < data["sample_ms"] for d in triggers))
                 products["games"].append(data | result)
@@ -443,18 +496,20 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("seeds", nargs="+", type=int)
     parser.add_argument("--arm", choices=ARMS)
+    parser.add_argument("--combined", action="store_true",
+                        help="test purchases and firing orders together against the original budget")
     parser.add_argument("--reverse", type=Path, help="match a forward-tower run against the opposite observer seat")
     parser.add_argument("--offsets", nargs="+", type=int, default=[0])
     args = parser.parse_args()
     if (len(set(args.seeds)) != len(args.seeds) or args.offsets[0] != 0 or
             args.offsets != sorted(set(args.offsets)) or args.offsets[-1] > 10):
         parser.error("use distinct seeds and ascending Copper offsets starting at zero")
-    data = score(args.root, args.seeds, args.arm, args.offsets, args.reverse)
+    data = score(args.root, args.seeds, args.arm, args.offsets, args.reverse, args.combined)
     args.out.mkdir(exist_ok=True, parents=True)
     for name, rows in data.items():
         panel.write(args.out/(name+".csv"), rows, ["seed", "seat"])
     with (args.out/"plan").open("w") as f:
-        base = FOLLOW.get(args.arm, ("fortwatch" if args.reverse else "home", None))[0]
+        base, _ = policies(args.arm, args.reverse, args.combined)
         for item in frontier.confirm.opening.unfinished(data["games"], False, base) if args.arm else ():
             print(*item, file=f)
     print(len(data["games"]), "games", len(data["decisions"]), "decisions")
