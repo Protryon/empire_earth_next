@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+On [other maps](CLASSIC_DEFENSE_RETESTS.md) the half-income
+rule left 6.6 more troops on average, four on the median
+map. The early reduction in citizen deaths did not repeat.
+The narrower tower filter cost more in soldiers lost to
+towers. Keep testing the wider filter.
+
 The [influence audit](CLASSIC_ROLL_INFLUENCE.md) compares typical
 gains with averages for 25 policies. It identifies five
 [retests](CLASSIC_ROLL_DEVELOPMENT.md#reopen-decisions-sensitive-to-a-single-match)

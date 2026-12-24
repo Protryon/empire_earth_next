@@ -62,6 +62,7 @@ to its own [result tables](results/).
 * [Compare the first ten minutes of protection with the later cost of training](CLASSIC_EMERGENCY_TRAINING.md).
 * [Check the towns that bought substitute defenders and the farms they lost](CLASSIC_SUBSTITUTES.md).
 * [See what happened when a second building could train defenders](CLASSIC_TOWN_RETESTS.md).
+* [Recheck half-income training and attacks on workers near towers](CLASSIC_DEFENSE_RETESTS.md).
 * [Compare a second producer with spending the advance reserve](CLASSIC_EMERGENCY_PRICES.md).
 * [Limit extra training by soldier count or the threat to the town](CLASSIC_TRAINING_LIMITS.md).
 
