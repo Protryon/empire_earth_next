@@ -10,7 +10,7 @@ use crate::app::settings::SettingsTexts;
 use crate::iced_ui::ScreenId;
 use crate::ui_host::data_file::DataFile;
 use crate::ui_host::game_cpp::PlayerInformation;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::Ordering;
 use ee_sim::app::options_fields::LobbyOption;
 
 use ee_base::ustring::until_nul;
@@ -25,7 +25,6 @@ use ee_base::fs::ResultCode as _;
 // ---- the helpers
 
 use crate::ui_runtime::ui_objects::UiSignal;
-use crate::ui_runtime::world_form::FormKey;
 
 /// `set_lobby_defaults(&gWorld.lobby_options)`.
 pub fn options_set_defaults(sim_world: &ee_sim::World) {
@@ -106,30 +105,6 @@ pub fn gv_has_conductor() -> bool {
 /// `gCommunications != NULL`.
 pub fn gv_comms() -> bool {
     crate::gamecpp::net::present()
-}
-
-// ---- the saved main game form (0x563144, gSavedMainGameForm: only the screens read it)
-
-static SAVED_MAIN_FORM: AtomicUsize = AtomicUsize::new(0);
-
-/// `gSavedMainGameForm = gUIManager->GetMainGameForm()`.
-pub fn save_main_game_form() {
-    SAVED_MAIN_FORM.store(FormKey::word(crate::ui_runtime::ui_objects::main_game_form()), Ordering::Relaxed);
-}
-
-/// `gSavedMainGameForm = NULL`.
-pub fn rc_forget_main_form() {
-    SAVED_MAIN_FORM.store(0, Ordering::Relaxed);
-}
-
-/// `gSavedMainGameForm != NULL`.
-pub fn gv_saved_main_form() -> bool {
-    SAVED_MAIN_FORM.load(Ordering::Relaxed) != 0
-}
-
-/// `gUserInterface->OpenForm(gSavedMainGameForm)`.
-pub fn rc_open_saved_main_form() {
-    UiSignal::OpenForm(FormKey::from_word(SAVED_MAIN_FORM.load(Ordering::Relaxed))).post();
 }
 
 // ---- the window's platform calls (platform/PlatWindow.h: ee_base's)
