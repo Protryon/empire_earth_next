@@ -55,14 +55,14 @@ impl Orders {
             let route = order.route(record);
             let actor = match route {
                 OrderRoute::Independent => None,
-                OrderRoute::NamedGroup(index) => match roster {
-                    Some(header) => header.of(world).in_arena(world).player(index as usize),
+                OrderRoute::NamedGroup(named) => match roster {
+                    Some(header) => named.and_then(|named| header.of(world).in_arena(world).player(named.index())),
                     // An installed AI can only name its own selection. The
                     // sender already passed the borrowed-slot check.
                     None => {
                         let actor = sender?;
-                        let slot = crate::ids::PlayerId::from_index(usize::try_from(index).ok()?)?;
-                        if world.player(slot)?.handle() != actor.key() || actor.id() != u32::from(slot.raw()) {
+                        let named = named?;
+                        if world.player(named)?.handle() != actor.key() || actor.player_id() != Some(named) {
                             return None;
                         }
                         Some(actor)

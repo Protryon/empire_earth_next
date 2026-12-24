@@ -1,6 +1,7 @@
 //! Game UI manager startup and scenario editor setup.
 //! The settings and random map models own their extra controls and layout.
 
+use ee_sim::ids::LobbySeat;
 use ee_sim::World;
 
 /// What the manager's constructor asks, in its order.
@@ -20,10 +21,10 @@ pub(crate) enum EditorName {
     Computer,
 }
 
-/// One lobby slot configured at editor startup. The slot is also the colour.
+/// One seat of the lobby at the editor's start. Its number is also the colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct EditorPlayer {
-    pub slot: u32,
+    pub seat: LobbySeat,
     /// The local player, a human. The others are computers.
     pub human: bool,
     pub starting_citizens: u32,
@@ -99,14 +100,14 @@ pub(crate) fn start_scenario_editor<H: EditorHost>(h: &mut H, world: &mut World)
     h.enter_editor(world);
     h.replace_server();
     h.set_default_options(world);
-    for slot in 0..16 {
-        match slot {
+    for seat in LobbySeat::all() {
+        match seat.index() {
             0 => h.load_name(EditorName::Human),
             1 => h.load_name(EditorName::Computer),
             _ => {}
         }
         let starting_citizens = h.starting_citizens();
-        h.set_player(EditorPlayer { slot, human: slot == 0, starting_citizens }, world);
+        h.set_player(EditorPlayer { seat, human: seat == LobbySeat::HOST, starting_citizens }, world);
     }
     h.start_loading();
 }

@@ -4,10 +4,8 @@
 //! game's options and the lobby's copies are values of their own.
 
 use super::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
+use crate::ids::LobbySeat;
 use crate::wide_text::WideText;
-
-/// How many players a game's options have room for.
-pub const SLOTS: usize = 16;
 
 /// A slot: who plays it, and the player's name.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,8 +25,8 @@ impl Default for GameOptionsPlayer {
 #[derive(Clone, Debug, PartialEq)]
 pub struct GameOptions {
     pub fields: EeAppOptionsFields,
-    /// By slot: player 1 has slot 0.
-    pub players: [GameOptionsPlayer; SLOTS],
+    /// By [`LobbySeat`]: player 1 has the first.
+    pub players: [GameOptionsPlayer; LobbySeat::COUNT],
     pub campaign_name: WideText,
     pub scenario_name: WideText,
     /// A new game's random map generator, else the name of the file to load.
@@ -65,6 +63,16 @@ impl GameOptions {
     /// The map of the campaign's scenario.
     pub fn campaign_map(&self) -> Option<&WideText> {
         (self.is_campaign() && !self.map_name.bytes().is_empty()).then_some(&self.map_name)
+    }
+
+    /// The slot of this seat.
+    pub fn seat(&self, seat: LobbySeat) -> &GameOptionsPlayer {
+        &self.players[seat.index()]
+    }
+
+    /// As [`Self::seat`], to change it.
+    pub fn seat_mut(&mut self, seat: LobbySeat) -> &mut GameOptionsPlayer {
+        &mut self.players[seat.index()]
     }
 
     /// The slot of the player with this id. Player 0, the world's own, has none.

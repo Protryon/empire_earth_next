@@ -617,7 +617,9 @@ pub(crate) fn send_full_player_information(server: SessionId, slot: &GameOptions
     };
     let info = super::mrecord::new_full_player(&player, slot.name.bytes());
     handles(server).local_input(info, None).ok();
-    super::msg_direct::ui_lobby_update_player(player.slot as i32, None);
+    if let Some(seat) = LobbySeat::from_index(player.slot as usize) {
+        super::msg_direct::ui_lobby_update_player(seat, None);
+    }
 }
 
 /// `EENewFullPlayer(player, player.name)`: a lobby slot player's message.
@@ -636,7 +638,7 @@ pub(crate) fn refuse_slot(server: SessionId, seat: LobbySeat) {
 
 /// A human player's connection quality sent to everyone.
 pub(super) fn send_ping_stat(server: SessionId, seat: LobbySeat, ping: f32, sim_world: &ee_sim::World) {
-    if sim_world.lobby_options.players[seat.index()].fields.kind().is_person() {
+    if sim_world.lobby_options.seat(seat).fields.kind().is_person() {
         // kMessageUpdatePingStat {the seat, the ping (a float)} to the server's local input
         let values = [
             super::mrecord::EeGamecppMrValue::integer(seat.raw().into()),

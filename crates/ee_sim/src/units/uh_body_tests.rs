@@ -1,7 +1,11 @@
 use super::*;
 use crate::game_ids::EECalamityEnum as Calamity;
-use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, PlayerId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
+
+fn player(number: u8) -> PlayerId {
+    PlayerId::new(number).unwrap()
+}
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -297,7 +301,7 @@ fn the_cheats_units() {
         .answer(Trace::HasTileNode, 0, 40, 0, 1)
         .answer(Trace::UpgradeCreationSound, 0, 0, 7, 41)
         .answer(Trace::CurrentPlayerId, 0, 0, 0, 2);
-    hack_create_unit(&mut h, 7, 1.0, 2.0, 2, sim_world);
+    hack_create_unit(&mut h, 7, 1.0, 2.0, player(2), sim_world);
     let mut expected = ee_base::math::types::GeTransformation::default();
     expected.set_orientation(ee_base::math::transform::RotationOrder::Ypr, std::f32::consts::PI, 0., 0.);
     expected.m[0][3] = 2.;
@@ -318,7 +322,7 @@ fn the_cheats_units() {
         ]
     );
     let mut h = Mock::default().answer(Trace::CurrentPlayerId, 0, 0, 0, 1);
-    hack_create_building(&mut h, 7, 3, 4, 2, |_, _sim_world| panic!("unplaced building completed"), sim_world);
+    hack_create_building(&mut h, 7, 3, 4, player(2), |_, _sim_world| panic!("unplaced building completed"), sim_world);
     assert_eq!(h.asked(Trace::CreateBuilding), vec![(Trace::CreateBuilding, 7, 2, 3, 4)]);
     assert!(h.asked(Trace::StatsCreationSound).is_empty());
 }
@@ -328,7 +332,7 @@ fn cheat_completes_the_placed_building() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::CreateBuilding, 7, 2, 3, 42).answer(Trace::HasTileNode, 0, 42, 0, 1);
     let mut completed = None;
-    hack_create_building(&mut h, 7, 3, 4, 2, |unit, _sim_world| completed = Some(unit), sim_world);
+    hack_create_building(&mut h, 7, 3, 4, player(2), |unit, _sim_world| completed = Some(unit), sim_world);
     assert_eq!(completed, Some(UnitHandle::fixture(42)));
 }
 
@@ -437,7 +441,7 @@ impl UnitOrders for Mock {
 }
 
 impl PlacementServices for Mock {
-    fn finish_placement(&mut self, source: Creation, player: i64, _sim_world: &mut crate::World) {
+    fn finish_placement(&mut self, source: Creation, player: PlayerId, _sim_world: &mut crate::World) {
         let upgrade = match source {
             Creation::Unit { kind, unit } => {
                 let handle = UnitHandle::opt_u64(unit);
@@ -445,11 +449,11 @@ impl PlacementServices for Mock {
                     self.record(Trace::ClearReload, 0, handle, 0, 0);
                     self.record(Trace::FullPower, 0, handle, 0, 0);
                 }
-                self.record(Trace::UpgradeCreationSound, 0, 0, i64::from(kind), player) as u64
+                self.record(Trace::UpgradeCreationSound, 0, 0, i64::from(kind), player.raw().into()) as u64
             }
             Creation::Building(_) => 0,
         };
-        if player != i64::from(self.record(Trace::CurrentPlayerId, 0, 0, 0, 0) as u32) {
+        if i64::from(player.raw()) != i64::from(self.record(Trace::CurrentPlayerId, 0, 0, 0, 0) as u32) {
             return;
         }
         let sound = match source {

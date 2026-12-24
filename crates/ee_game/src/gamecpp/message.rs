@@ -526,11 +526,10 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
             md::ui_set_load_percent(player as i32, percent as u32);
         }
         WorldCommand::OptionsChanged => md::ui_lobby_update_options(),
-        WorldCommand::PlayerInfo { slot_index, field, raw, ping } => {
-            // lobby slot i1's field i2 set to i3, the ping f0
+        WorldCommand::PlayerInfo { seat, field, raw, ping } => {
+            // the seat's field i2 set to i3, the ping f0
             let value = raw as u32;
-            let slot = usize::try_from(slot_index).ok().and_then(|i| sim_world.lobby_options.players.get_mut(i));
-            let Some(slot) = slot.map(|slot| &mut slot.fields) else { return };
+            let slot = &mut sim_world.lobby_options.seat_mut(seat).fields;
             match field {
                 SlotField::Engine => {
                     let listed = i64::from(value) < crate::cp_engine::engine_choice_count() as u32 as i64;
@@ -544,7 +543,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
                 // (as it comes: a number that names no kind is kept)
                 SlotField::Kind => slot.kind = value,
             }
-            md::ui_lobby_update_player(slot_index as i32, Some(field));
+            md::ui_lobby_update_player(seat, Some(field));
         }
         WorldCommand::TimerExpired => {
             md::ui_post_event(crate::ui_runtime::game_event::UiEvent::new(

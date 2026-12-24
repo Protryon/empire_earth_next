@@ -49,7 +49,7 @@ pub fn client_slot_update(seat: LobbySeat, player: &EeAppOptionsPlayerFields) {
         // new EEABootClientFromCanceledGame (no string)
         super::post_action(super::app_direct::boot_client_action(0));
     } else {
-        super::msg_direct::ui_lobby_update_player(seat.raw().into(), None);
+        super::msg_direct::ui_lobby_update_player(seat, None);
     }
 }
 
@@ -173,11 +173,11 @@ impl SessHost for session_objs::Frame {
         &self.incoming
     }
     fn load_slot(&self, seat: LobbySeat, sim_world: &ee_sim::World) -> LobbyPlayer {
-        let slot = &sim_world.lobby_options.players[seat.index()];
+        let slot = sim_world.lobby_options.seat(seat);
         LobbyPlayer { fields: slot.fields, name: slot.name.bytes_vec() }
     }
     fn store_slot(&mut self, seat: LobbySeat, player: &LobbyPlayer, sim_world: &mut ee_sim::World) {
-        let slot = &mut sim_world.lobby_options.players[seat.index()];
+        let slot = sim_world.lobby_options.seat_mut(seat);
         slot.fields = player.fields;
         slot.name.assign_bytes(&player.name);
     }
@@ -486,7 +486,7 @@ impl SessHost for session_objs::Frame {
     }
 
     fn lobby_player(&mut self, seat: LobbySeat) {
-        super::msg_direct::ui_lobby_update_player(seat.raw().into(), None);
+        super::msg_direct::ui_lobby_update_player(seat, None);
     }
     fn post_remove(&mut self, slot: NetSlot, exiting: bool, _: &mut ee_sim::World) {
         super::post_action(super::app_direct::remove_player_action(slot, exiting));
