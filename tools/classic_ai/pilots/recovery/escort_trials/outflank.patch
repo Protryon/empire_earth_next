@@ -1,0 +1,97 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -454,63 +454,50 @@
+         end
+     end
+ end
+--- If the escort meets a sortie in overlapping tower fire, reform
+--- the whole party outside the defended area before approaching again.
++-- A sortie under overlapping towers can break the screen before
++-- the guns finish firing. End this approach on actual tower fire.
+ local function crossfire(g, recs, view)
+-    local now = view.time
+-    local h = g.pause
+-    if h then
+-        if not same_goal(g,h) or h.until_ms <= now then
+-            g.pause = nil
+-        else
+-            if near(g.cx,g.cy,h.x,h.y,2) then return "hold" end
+-            g.was_fighting = false
+-            return "advance", h.x, h.y
+-        end
+-    end
+     local hits = view.guard_hits
+-    if not hits or (g.renew or 0) > now then return end
+-    local gun, t
+-    for _,u in ipairs(recs) do
++    if not hits then return end
++    local gun, tower
++    for _, u in ipairs(recs) do
+         if not G.committed[u.id] then
+-            if weapon[u.type] then gun = gun or u end
++            if not gun and weapon[u.type] then gun = u end
+             if hits[u.id] then
+                 local src = ai.unit(hits[u.id])
+-                if src and src.armed and src.type:find("^b_guard_tower_")
+-                        and src.player ~= ai.me() and (g.target==0 or g.target==src.player) then t=src end
+-            end
+-        end
+-    end
+-    if not gun or not t or not near(gun.x,gun.y,t.x,t.y,15) then return end
++                if src and src.armed and src.type:find("^b_guard_tower_") and src.player ~= ai.me()
++                        and (g.target == 0 or g.target == src.player) then tower = src end
++            end
++        end
++    end
++    if not gun or not tower or not near(gun.x, gun.y, tower.x, tower.y, 15) then return end
+     local towers, foes = 0, 0
+-    local dx,dy = 0,0
+-    for _,id in ipairs(ai.seen{enemy=true,armed=true,near={gun.x,gun.y,15}}) do
+-        local b = ai.unit(id)
+-        if b and b.armed then
+-            if b.type:find("^b_guard_tower_") then
+-                towers=towers+1
+-                dx,dy=dx+gun.x-b.x,dy+gun.y-b.y
+-            elseif b.category=="soldier" and near(gun.x,gun.y,b.x,b.y,10) then foes=foes+1 end
+-        end
+-    end
+-    if towers<2 or foes==0 then return end
+-    local x,y=g.home_x,g.home_y
+-    if not x or x<0 then x,y=view.town_x,view.town_y end
+-    if not x or x<0 or not ai.reach(gun.x,gun.y,x,y) then return end
++    for _, id in ipairs(ai.seen{enemy=true, armed=true, near={gun.x, gun.y, 15}}) do
++        local u = ai.unit(id)
++        if u and u.armed then
++            if u.type:find("^b_guard_tower_") then towers = towers + 1
++            elseif u.category == "soldier" and near(gun.x, gun.y, u.x, u.y, 10) then foes = foes + 1 end
++        end
++    end
++    if towers < 2 or foes == 0 then return end
++    local x, y = g.home_x, g.home_y
++    if not x or x < 0 then x, y = view.town_x, view.town_y end
++    if not x or x < 0 or not y or y < 0 or not ai.reach(gun.x, gun.y, x, y) then return end
+     print(string.format("classic_lua fort.reform group=%d gun=%d target=%d at=%d,%d back=%d,%d towers=%d foes=%d",
+-        g.id,gun.id,t.id,gun.x,gun.y,x,y,towers,foes))
+-    g.aims,g.line,g.shelter,g.way_t = {},nil,nil,0
+-    g.task,g.x,g.y = "retreat",x,y
++        g.id, gun.id, tower.id, gun.x, gun.y, x, y, towers, foes))
++    -- Keep update_groups from treating the retreat as an ended
++    -- fight and assigning another attack on the next tick.
++    g.aims, g.line, g.shelter, g.way_t = {}, nil, nil, 0
++    g.task, g.x, g.y = "retreat", x, y
+     g.was_fighting = false
+-    return "advance",x,y
+-end
+-
++    return "advance", x, y
++end
+ -- A separate attack with the same approach can see the same
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)
+     if not offensive(g) then return end
+     local order, x, y = crossfire(g, recs, view)
+-    if order then return order,x,y end
++    if order then return order, x, y end
+     shelter(g, recs, view)
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
