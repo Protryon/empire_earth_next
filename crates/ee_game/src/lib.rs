@@ -101,12 +101,8 @@ pub fn ee_rust_abi_version() -> u32 {
     EE_RUST_ABI_VERSION
 }
 
-/// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
-pub fn ee_rust_init(log: impl Fn(&str) + Send + Sync + 'static) -> ee_sim::world::game_hooks::GameSession {
-    init_with_owner(log).1
-}
-
-/// Initialize a session and return the world that owns its game callbacks.
+/// Initialize a session and return the world that owns its game callbacks. Call once: it installs the panic hook too
+/// (a Rust panic gives `log` one line, then the process aborts).
 pub fn init_with_owner(
     log: impl Fn(&str) + Send + Sync + 'static,
 ) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
