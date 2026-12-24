@@ -736,6 +736,7 @@ pub(super) fn doppelganger(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_render::gfx::effect_kinds::EffectKind;
 
     #[test]
     fn queued_builds_extend_only_the_primary_path_and_skip_dead_sites() {
@@ -855,21 +856,62 @@ mod tests {
     /// An emitter's sound once read the head while an earlier read still held it, and the game stopped.
     #[test]
     fn an_emitters_sound_steps_through_the_games_answers() {
-        step_through_the_games_answers(0x3a);
+        step_through_the_games_answers(EffectKind(0x3a));
     }
 
     #[test]
     fn an_impact_steps_through_the_games_answers() {
-        step_through_the_games_answers(6);
+        step_through_the_games_answers(EffectKind(6));
     }
 
     #[test]
     fn rains_sounds_step_through_the_games_answers() {
-        step_through_the_games_answers(0x2a);
+        step_through_the_games_answers(EffectKind(0x2a));
     }
 
-    /// An effect of a kind that needs no unit, made and stepped twice by a manager with the game's own answers.
-    fn step_through_the_games_answers(kind: i32) {
+    fn step_through_the_games_answers(kind: EffectKind) {
+        use crate::gamecpp::fx_world;
+        with_an_effect(kind, |cell, made, world| {
+            let manager = fx_world::current(cell, world).unwrap();
+            for _ in 0..2 {
+                let tick = fx_world::with_display(world.effect_tick(), world);
+                crate::sim_world::WorldScope::outputs(world).apply(|scope| manager.update(scope.token(), tick, world));
+            }
+            assert!(manager.find(made).is_some());
+        });
+    }
+
+    /// A game loaded over one that is played: both managers are there until the new one is installed. An effect of the
+    /// old one that a storm still holds goes when the storm lets go of it.
+    #[test]
+    fn a_loaded_games_manager_takes_the_place_of_the_played_ones() {
+        use crate::gamecpp::fx_world;
+        with_an_effect(EffectKind(6), |cell, made, world| {
+            let session = cell.shared();
+            let played = world.world_record.effect_manager.unwrap();
+            let staged = fx_world::new_manager(cell, &session);
+            let current = fx_world::current(cell, world).unwrap();
+            let held = current.visual(made).expect("the old game's effect");
+            held.get().reference();
+            assert!(fx_world::manager(cell, staged).unwrap().find(made).is_none());
+            drop(current);
+            fx_world::install_manager(cell, Some(staged), world);
+            assert!(fx_world::manager(cell, played).is_none());
+            assert_eq!(world.world_record.effect_manager, Some(staged));
+            assert!(fx_world::current(cell, world).is_some());
+            assert!(held.get().is_live(), "the storm's reference");
+            held.get().release(world);
+            assert!(!held.get().is_live());
+            fx_world::install_manager(cell, None, world);
+            assert!(fx_world::manager(cell, staged).is_none());
+        });
+    }
+
+    /// `test` of a game with the game's own answers and one effect, of a kind that needs no unit.
+    fn with_an_effect(
+        kind: EffectKind,
+        test: impl FnOnce(&'static crate::sim_world::WorldCell, u32, &mut ee_sim::World),
+    ) {
         use crate::gamecpp::fx_world::{self, EffectSite};
         use ee_data::tables::EeDataGraphicEffectFields;
         use ee_render::gfx::gobj_media::{GraphicMedia, GraphicMediaLoader, LoadedGraphic};
@@ -907,19 +949,14 @@ mod tests {
                 world,
                 PublishedWorld::standalone(rts, fields, Default::default(), Default::default()),
             );
-            let slot = super::super::persistent::new_effect_manager(cell, &session);
-            world.world_record.effect_manager = slot as _;
-            let fields = EeDataGraphicEffectFields { kind, duration: 5000, ..Default::default() };
+            let manager = fx_world::new_manager(cell, &session);
+            world.world_record.effect_manager = Some(manager);
+            let fields = EeDataGraphicEffectFields { kind: kind.0, duration: 5000, ..Default::default() };
             let graphic = Some(session.graphic_effects.fixture(fields, object));
             let at = Ge3DPoint::new(1.5, 1.5, 0.0);
-            let site = if kind == 0x2a { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };
-            let made = fx_world::create(graphic, site, world).expect("an effect");
-            let manager = fx_world::current(world).unwrap();
-            for _ in 0..2 {
-                let tick = fx_world::with_display(world.effect_tick(), world);
-                crate::sim_world::WorldScope::outputs(world).apply(|scope| manager.update(scope.token(), tick, world));
-            }
-            assert!(manager.find(made).is_some());
+            let site = if kind == EffectKind(0x2a) { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };
+            let made = fx_world::create(cell, graphic, site, world).expect("an effect");
+            test(cell, made, world);
         });
     }
 }

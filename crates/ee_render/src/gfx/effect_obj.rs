@@ -304,8 +304,8 @@ pub struct EeGfxEffectWorld {
     /// None means off-map. Even a free camera cannot display that tile.
     pub tile_seen: fn([i64; 2], &ee_sim::World) -> Option<bool>,
     pub doppelganger: fn([i64; 2], Silhouette, &ee_sim::World) -> bool,
-    /// the frustum test of a sphere (`ee_gfx_effect_in_view` over `gViewport`, `gOrthographicView`)
-    pub in_view: fn(point: &Ge3DPoint, radius: f32) -> bool,
+    /// Whether a sphere is in the view of the game's camera.
+    pub in_view: fn(EffectScope<'_>, point: &Ge3DPoint, radius: f32) -> bool,
     /// Fresh sample for creation or a new queue pass. Updates already have an admitted tick.
     pub tick: fn(EffectScope<'_>, &ee_sim::World) -> EeGfxEffectTick,
     /// `gScreenIndex` (false) or the preferences' screen (true)
@@ -755,7 +755,7 @@ impl EeGfxEffectRecord {
             return Err(Stop::Unseen);
         }
         let radius = self.bounding_radius;
-        if !(w.in_view)(&at, radius) {
+        if !(w.in_view)(token, &at, radius) {
             return Err(Stop::Unseen);
         }
         Ok(())

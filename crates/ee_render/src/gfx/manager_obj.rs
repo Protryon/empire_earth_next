@@ -52,8 +52,6 @@ pub struct EeGfxManagerWorld {
     /// the damage controller's tick facts (the unit's damage points, health, cloak) from its graphic effect, its
     /// unit's retained generation and whether it finished
     pub damaged_tick: DamagedTick,
-    /// the game's manager (`gEffectManager`'s Rust object; none between games)
-    pub current: fn(&ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>>,
     /// the goal markers' questions (their effect calls are answered here)
     pub goals: &'static dyn GoalQueries,
     /// the save's version (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`)
@@ -302,7 +300,7 @@ fn step(
 
 /// The game's manager (none between games).
 pub(crate) fn current(token: EffectScope<'_>, world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
-    (token.effects().manager_world().current)(world)
+    token.effects().current_manager(world)
 }
 
 /// `f` on the effect under `handle` on the game's manager.
