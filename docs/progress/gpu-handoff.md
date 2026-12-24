@@ -59,8 +59,6 @@ backend and measures the game's own processor work alone.
 - `EE_GX_NOVSYNC=1`: no waiting for the display. `EE_RENDER_STATS=1`: the game's own times and counts.
 - Test at the display's full Retina size, windowed and full screen, and note the model of the Mac.
 
-</content>
-</invoke>
 ## What changed, and how to see it
 
 Each commit builds by itself. Measure `18.ees` at zoom 100 and `36.ees` at zoom 200 before and after.
