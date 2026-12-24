@@ -988,6 +988,10 @@ mod tests {
 
     impl Hosted {
         fn new() -> Self {
+            Self::with_sizes(Box::new(Arc::new(QueueLog::default())))
+        }
+
+        fn with_sizes(queue: Box<dyn QueueServices>) -> Self {
             let runtime = crate::runtime::NetRuntime::new().unwrap();
             let port = std::net::UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
             let received = Arc::new(Received::default());
@@ -1002,7 +1006,8 @@ mod tests {
                 ..io()
             };
             let network = Some(NetworkGame { announce: false, adapter: 0 });
-            let server = server_with(&sockets(&runtime, port), network, Box::new(received.clone()), messages);
+            let services = Box::new(received.clone());
+            let server = server_with_sizes(&sockets(&runtime, port), network, services, queue, messages);
             assert_eq!(server.get(EeNetSvGet::GameWasPublished), Some(1));
             assert_eq!(server.start_threads(), Ok(()));
             Self { server, received, port, runtime }
@@ -1111,22 +1116,49 @@ mod tests {
         server.free();
     }
 
+    const LARGE: u8 = 0x96;
+
+    /// Message sizes: [`LARGE`] is longer than a tick can be.
+    struct Sizes;
+
+    impl QueueServices for Sizes {
+        fn msg_reference(&self, _: Msg) {}
+        fn msg_dereference(&self, _: Msg) {}
+        fn msg_export_size(&self, m: Msg) -> u32 {
+            if m as u8 == LARGE {
+                0x300
+            } else {
+                20
+            }
+        }
+    }
+
+    /// The same for an order that another machine sent, as a packet of its own or inside its answer to a tick.
+    #[test]
+    fn a_players_order_too_large_for_a_tick_is_refused() {
+        let hosted = Hosted::with_sizes(Box::new(Sizes));
+        hosted.received.takes.store(true, SeqCst);
+        let send = hosted.client();
+        send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
+        send(&[0, LARGE, 0xff, 0]);
+        send(&[0, MSG_COMMUNICATIONS_TICK_RESPONSE, 0xff, 0, LARGE, 0]);
+        send(&[0, ORDER, 0xff, 0]);
+        hosted.wait(3, 0);
+        assert_eq!(hosted.server.sim_communications_tick(), Ok(()));
+        let [_, refused] = hosted.wait(3, 2);
+        assert_eq!(refused, [(LARGE, 0); 2]);
+        let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while hosted.received.sent.lock().unwrap().is_empty() {
+            assert!(std::time::Instant::now() < patience, "the order behind the large ones never went");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(*hosted.received.sent.lock().unwrap(), [ORDER]);
+        hosted.stop();
+    }
+
     /// An order that no tick can carry stayed first in the queue: the game took no order after it.
     #[test]
     fn an_order_too_large_for_a_tick_holds_up_no_other() {
-        const LARGE: u8 = 0x96;
-        struct Sizes;
-        impl QueueServices for Sizes {
-            fn msg_reference(&self, _: Msg) {}
-            fn msg_dereference(&self, _: Msg) {}
-            fn msg_export_size(&self, m: Msg) -> u32 {
-                if m as u8 == LARGE {
-                    0x300
-                } else {
-                    20
-                }
-            }
-        }
         let received = Arc::new(Received::default());
         received.takes.store(true, SeqCst);
         let messages = MessageIo { make_fixed: |kind, _| Msg::from(kind), ..io() };
