@@ -32,9 +32,6 @@ use crate::astar::kinds::ContinentCategory;
 // the unit types, categories and constants the searches name (ee/EEUnitTypes.h and friends; kept out of the C
 // header: their bare names would clash)
 pub(crate) mod names {
-
-    pub(crate) const CP_FAMILY_FISH: i32 = 0x12;
-
     /// `kNextDockReach`, `kNextDockSpacing` (tiles)
     pub(crate) const CP_NEXT_DOCK_REACH: i64 = 30;
     pub(crate) const CP_NEXT_DOCK_SPACING: i64 = 12;
@@ -1283,7 +1280,7 @@ fn next_dock_fish_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile, fish: &
     let mut best_d2: i64 = 0;
     for f in nature {
         let i = h.unit(f);
-        if i.family != CP_FAMILY_FISH
+        if i.family != known::family::FISH
             || i.resource_type != ResourceType::FOOD
             || i.resource_amount <= 0
             || i.has_tile == 0

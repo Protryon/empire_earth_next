@@ -5,7 +5,7 @@
 #[path = "checkpoint_requests.rs"]
 mod requests;
 use super::archive::{load_footprint, save_footprint, StormRecord, WeatherArchive};
-use super::{is_rain, is_snow, StormSchedule, StormState};
+use super::{StormSchedule, StormState};
 use crate::astar::{pm, request, world_view::search_terrain};
 use crate::ids::{EnvironmentHandle, PathRequestId};
 #[cfg(not(test))]
@@ -46,7 +46,7 @@ impl StormSchedule {
             let bounds = s.area.bounds();
             if record.effect == 0
                 || !ids.insert(record.effect)
-                || !(is_rain(f.kind) || is_snow(f.kind))
+                || f.kind.is_none()
                 || !(1..=8).contains(&f.state)
                 || ![f.intensity, f.target_intensity, f.step].into_iter().all(f32::is_finite)
                 || bounds.left < 0
@@ -714,10 +714,10 @@ impl StormSchedule {
 fn native_manager_matches_its_snow_without_admitting_scenario_rain() {
     use crate::app::storm::{
         archive::{save_storms, NativeFootprint},
-        new_fields, STORM_SNOW,
+        new_fields, StormKind,
     };
     let mut file = MemoryBuffer::new(256, true, 1);
-    let mut state = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    let mut state = StormState { fields: new_fields(StormKind::Snow), ..Default::default() };
     state.fields.state = 2;
     save_storms(&mut file, std::iter::once(StormRecord { effect: 23, state })).unwrap();
     crate::records::EeEnvironmentFields::default().save_weather_fields(&mut file).unwrap();
@@ -734,7 +734,7 @@ fn native_manager_matches_its_snow_without_admitting_scenario_rain() {
     assert_eq!(pending.records.len(), 1);
     let storm = &pending.records[0];
     assert_eq!(storm.effect, 23);
-    assert_eq!((storm.state.fields.kind, storm.state.fields.state), (STORM_SNOW, 8));
+    assert_eq!((storm.state.fields.kind, storm.state.fields.state), (Some(StormKind::Snow), 8));
     assert_eq!(storm.state.center, footprints[1].center);
     assert_eq!(storm.state.tiles, footprints[1].tiles);
 }

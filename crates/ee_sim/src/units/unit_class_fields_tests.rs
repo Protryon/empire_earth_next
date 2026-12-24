@@ -64,8 +64,7 @@ fn the_rows_numbers_convert_as_the_original() {
     assert_eq!(f.f19c, 4.5);
     assert_eq!(f.l170, 0.25);
     assert_eq!(f.l208, -2);
-    // an unsigned long from an int32: sign-extended
-    assert_eq!(f.family, u32::MAX);
+    assert_eq!(f.family, crate::ids::FamilyId::new(-1));
     assert_eq!(f.domains, Domains::LAND);
     // wood, stone, gold, iron, hunt, forage, farm
     assert_eq!(f.gather_times, [4, 0, 0, 0, 0, 6, 7]);

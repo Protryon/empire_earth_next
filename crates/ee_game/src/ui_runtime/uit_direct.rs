@@ -7,6 +7,7 @@
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
 use crate::ui_runtime::world_form::FormKey;
 use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::ids::FamilyId;
 use ee_sim::ids::{
     ButtonHandle, CalamityId, ClassId, PlayerHandle, PlayerKey, TechNodeId, TechnologyId, UnitClassHandle, UnitHandle,
     UnitHandleKey,
@@ -217,7 +218,7 @@ pub(crate) fn portrait_build_scale(
 /// The icon of a unit's kind; None without a button in its player's upgrades.
 pub(crate) fn unit_stats_icon(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<i32> {
     let button = read_unit_in(UnitKey::of(unit), |w, u| w.upgrade(u.unit.stats)?.links.button, sim_world)?;
-    Some(mg_object_id(button.raw()) as i32)
+    Some(mg_object_id(Some(button)) as i32)
 }
 
 /// `(int64_t)R(rec)->mNode->mData->mCalamity` (an `unsigned long`).
@@ -243,11 +244,11 @@ pub(crate) fn sbt_node_name_id(node: TechNodeId, sim_world: &ee_sim::World) -> i
 }
 /// The place on the panel of the node's button (0 without one).
 pub(crate) fn mg_node_position(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    button_fields(ButtonHandle::opt_raw(tt::nf(node, sim_world).button)).map_or(0, |button| button.position as i64)
+    button_fields(tt::nf(node, sim_world).button).map_or(0, |button| button.position as i64)
 }
 /// The command number of the node's button (0 without one).
 pub(crate) fn mg_node_command(node: TechNodeId, sim_world: &ee_sim::World) -> i64 {
-    mg_object_id(ButtonHandle::opt_raw(tt::nf(node, sim_world).button))
+    mg_object_id(tt::nf(node, sim_world).button)
 }
 pub(crate) fn mg_node_allowed(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
     tt::nf(node, sim_world).is_allowed
@@ -322,7 +323,7 @@ pub(crate) fn ui_mute_in_background() -> bool {
 pub(crate) use crate::gamecpp::db_media::button_fields;
 use ee_sim::units::obj_fields::GhostKey;
 
-pub(crate) fn mg_object_id(object: usize) -> i64 {
+pub(crate) fn mg_object_id(object: Option<ButtonHandle>) -> i64 {
     button_fields(object).map_or(0, |r| r.id as i64)
 }
 
@@ -468,11 +469,11 @@ pub(crate) fn mf_has_node(rec: &FormCallHead) -> bool {
 pub(crate) fn mf_has_calamity(rec: &FormCallHead) -> bool {
     rec.o.calamity.is_some()
 }
-/// `EEDamageFactor(a, b)`: the damage table's checked read.
-pub(crate) fn md_damage(rec: &FormCallHead, a: i64, b: i64, sim_world: &ee_sim::World) -> f32 {
+/// `EEDamageFactor(family, column)`: the damage table's checked read.
+pub(crate) fn md_damage(rec: &FormCallHead, family: FamilyId, column: i64, sim_world: &ee_sim::World) -> f32 {
     rec.owner.map_or(0.0, |_owner| {
         let world = &*sim_world;
-        world.unit_classes().damage_factor(a as i32, b as i32)
+        world.unit_classes().damage_factor(family, column as i32)
     })
 }
 pub(crate) fn md_has_picked(rec: &FormCallHead) -> bool {
@@ -695,7 +696,7 @@ pub(crate) fn cur_t_targetable(ctx: &CursorRead, sim_world: &ee_sim::World) -> b
 mod button_tests {
     #[test]
     fn command_metadata_ignores_absent_and_unregistered_buttons() {
-        for object in [0, usize::MAX] {
+        for object in [None, ee_sim::ids::ButtonHandle::from_raw(usize::MAX)] {
             assert_eq!(super::mg_object_id(object), 0);
         }
     }

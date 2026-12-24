@@ -150,7 +150,6 @@ impl Default for EeAiUnitsTuning {
 }
 
 const RESOURCE_NAMES: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"];
-const FAMILY_MINES: u64 = 0x16;
 const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"area", c"tower"];
 
 fn exec(g: &CommandSeat<'_>, s: StateRef, mode: Execution, id: EEMessageID, values: &[V]) {
@@ -234,10 +233,9 @@ pub(super) fn lua_can_hurt(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let a = class_at(world, attacker)?;
                 let b = class_at(world, target)?;
                 let ammo = a.unit_class().fields.ammo_type;
-                let family = b.family() as i32;
+                let family = b.family();
                 Some(
                     ammo >= 0
-                        && family >= 0
                         && !b.unit_class().fields.is_flare
                         && world.unit_classes().damage_factor(family, ammo) != 0.,
                 )
@@ -368,7 +366,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     l.set_fields(&[
         (c"type", text(name.resolve(l, s).as_cstr())),
         (c"category", text(category)),
-        (c"family", int(f.family as i32)),
+        (c"family", int(f.family.raw())),
         (c"tech", int(TechnologyId::to_record(f.technology))),
     ]);
     push_cost(l, &g, node, known::unit::B_TOWN_CENTER, 0);
@@ -410,7 +408,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         (c"converts", Scalar::Bool(f.has_calamity_powers || rate != 0.0)),
         (c"is_transport", Scalar::Bool(transport)),
         (c"planet_spaceship", Scalar::Bool(f.has_role(Role::TravelsBetweenPlanets))),
-        (c"mine", Scalar::Bool((f.family as u64) == FAMILY_MINES)),
+        (c"mine", Scalar::Bool(f.family == known::family::MINES)),
         (c"influence", int(f.influence as i32)),
         (c"epoch", int(f.epoch as i32)),
         (c"pop", int(f.weight as i32)),
@@ -728,13 +726,14 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 }
 
 /// `ai.improve_cost(class, what)` -> {food=, wood=, stone=, gold=, iron=, level=, max=}: the next level's cost of a
-/// class's improvement (what: "attack", "hit_points", "range", "speed" or its number), or nil
+/// class's improvement (what: "attack", "hit_points", "range", "speed" or its number 0..15), or nil. Number 13 is no
+/// improvement but has an answer too ([`case_ops::ImprovementPlace`])
 pub(super) fn lua_improve_cost(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::charged(l, me_handle, COST_CALL);
     let unit_type = class_arg(l, s, 1);
-    let kind = if is_int(l, 2) {
-        EEImprovementKind::from_id(int_at(l, 2) as u32)
+    let place = if is_int(l, 2) {
+        case_ops::ImprovementPlace::from_number(int_at(l, 2) as u32)
     } else if l.type_of(2) == LUA_TSTRING {
         match l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) {
             b"range" => Some(EEImprovementKind::kImprovementRange),
@@ -743,13 +742,15 @@ pub(super) fn lua_improve_cost(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             b"speed" => Some(EEImprovementKind::kImprovementSpeed),
             _ => None,
         }
+        .map(case_ops::ImprovementPlace::Kind)
     } else {
         None
     };
-    let Some((unit_type, kind)) = ClassId::from_record(unit_type).zip(kind) else { return 0 };
+    let Some((unit_type, place)) = ClassId::from_record(unit_type).zip(place) else { return 0 };
     let Some(g) = input.command_seat(l) else { return 0 };
-    let order = crate::units::player::ImprovementOrder { unit_type, kind };
-    let Some(c) = s.read(|world, _| case_ops::improve_cost(world, g.me_handle.0, order)) else { return 0 };
+    let Some(c) = s.read(|world, _| case_ops::improve_cost(world, g.me_handle.0, unit_type, place)) else {
+        return 0;
+    };
     l.create_table(0, 7);
     for (i, name) in RESOURCE_NAMES.iter().enumerate() {
         set_int(l, name, c.cost[i]);
@@ -1193,19 +1194,22 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::charged(l, me_handle, COST_COMMAND);
     let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let id = if is_int(l, 1) { int_at(l, 1) } else { 0 };
-    let kind =
-        if is_int(l, 2) { u32::try_from(l.to_integer(2)).ok().and_then(EEImprovementKind::from_id) } else { None };
-    let Some(kind) = kind else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let place = if is_int(l, 2) {
+        u32::try_from(l.to_integer(2)).ok().and_then(case_ops::ImprovementPlace::from_number)
+    } else {
+        None
+    };
+    let Some(place) = place else { return result(l, BAD_ARGUMENT, 0, 0) };
     let unit = s.read(|world, state| {
         let unit = g.own_in(world, state, id)?;
         let unit_type = ClassId::from_record(unit.class_in(world)?.unit_type() as i32)?;
+        let case_ops::ImprovementPlace::Kind(kind) = place else { return Some((unit.id(), None)) };
         let economy = crate::units::player_econ::game::EconomyView { world, player: Some(me_handle.0) };
-        Some((unit.id(), economy.can_buy(crate::units::player::ImprovementOrder { unit_type, kind }, None, world)))
+        let order = crate::units::player::ImprovementOrder { unit_type, kind };
+        Some((unit.id(), economy.can_buy(order, None, world).then_some(kind)))
     });
     let Some((unit_id, affordable)) = unit else { return result(l, BAD_ARGUMENT, 0, 0) };
-    if !affordable {
-        return result(l, CANNOT_AFFORD, 0, 0);
-    }
+    let Some(kind) = affordable else { return result(l, CANNOT_AFFORD, 0, 0) };
     exec(&g, s, Execution::Borrowed, EEMessageID::kMessageImproveUnit, &[V::I(i64::from(unit_id)), V::I(kind as i64)]);
     result(l, OK, 1, 0)
 }

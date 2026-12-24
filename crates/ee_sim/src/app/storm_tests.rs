@@ -1,23 +1,20 @@
 //! Exercise storm state transitions against a simulation world without renderer callbacks.
 
-use crate::app::storm::{self, StormState, STORM_BLIZZARD, STORM_RAIN, STORM_SNOW};
+use crate::app::storm::{self, StormKind, StormState};
 use crate::astar::kinds::TileKind;
 use crate::world::game_hooks::{GameSession, TestOwner};
 use crate::world::{view_tests::FakeWorld, WorldView};
 
 #[test]
 fn names_and_the_constructor() {
-    assert_eq!(storm::type_name(STORM_SNOW).to_bytes(), b"Snow");
-    assert_eq!(storm::type_name(8).to_bytes(), b"PlaceHolder4");
-    assert_eq!(storm::type_name(9).to_bytes(), b"Type Not defined");
-    let s = storm::new_fields(STORM_BLIZZARD);
+    let s = storm::new_fields(StormKind::Blizzard);
     assert!(s.is_severe && s.state == 1 && s.end_time == 0xffff_ffff && s.step == 0.02);
-    assert!(!storm::new_fields(STORM_RAIN).is_severe);
+    assert!(!storm::new_fields(StormKind::Rain).is_severe);
 }
 
 #[test]
 fn the_fades_step_toward_the_target() {
-    let mut s = storm::new_fields(STORM_RAIN);
+    let mut s = storm::new_fields(StormKind::Rain);
     storm::set_target_intensity(&mut s, 5.0);
     assert_eq!(s.target_intensity, 2.0);
     storm::set_target_intensity(&mut s, -1.0);
@@ -62,7 +59,7 @@ fn the_step_routes_moves_lingers_and_ends() {
     let mut expected = ee_base::random::URandom::new(6000);
     let handle = request::new(owner, 1, 0, [1, 0], [10, 0], &[true; 17]);
     let mut s = StormState {
-        fields: storm::new_fields(STORM_RAIN),
+        fields: storm::new_fields(StormKind::Rain),
         request: Some(handle),
         center: [1, 0],
         tiles: [[0, 0], [2, 0], [1, 2]].repeat(15),
@@ -113,7 +110,8 @@ fn the_step_routes_moves_lingers_and_ends() {
     assert!(!tick(&mut s, 20).moved);
     assert!(s.is_over());
     assert!(tick(&mut s, 20).output.end_effect);
-    let mut snow = StormState { fields: storm::new_fields(STORM_SNOW), tiles: vec![[0, 0]; 100], ..Default::default() };
+    let mut snow =
+        StormState { fields: storm::new_fields(StormKind::Snow), tiles: vec![[0, 0]; 100], ..Default::default() };
     snow.fields.state = 3;
     tick(&mut snow, 5);
     let stay = expected.generate_range(15000., 45000.);

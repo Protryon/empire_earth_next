@@ -9,6 +9,7 @@
 //! prints the same file, and the same on seeds 2-4 at 25,000 cases.
 
 use super::*;
+use ee_sim::ids::FamilyId;
 use ee_sim::unit_ids::EEUnitCategory;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_hot_keys.txt");
@@ -22,7 +23,7 @@ struct Unit {
     id: u32,
     unit_type: i32,
     category: EEUnitCategory,
-    family: u32,
+    family: FamilyId,
     ammo: u32,
     command: i64,
     velocity: u32,
@@ -167,7 +168,7 @@ fn read_unit(text: &str) -> Unit {
         id: n(v[4], "id") as u32,
         unit_type: n(v[5], "ty") as i32,
         category: EEUnitCategory::from_id(n(v[6], "ca") as u32).unwrap(),
-        family: n(v[7], "fa") as u32,
+        family: FamilyId::new(n(v[7], "fa") as i32),
         ammo: n(v[8], "am") as u32,
         command: n(v[9], "cmd"),
         velocity: hex(v[10].strip_prefix('v').unwrap()),

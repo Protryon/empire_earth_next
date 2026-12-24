@@ -6,6 +6,7 @@ use crate::game_ids::TerrainType;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Default)]
@@ -961,12 +962,12 @@ fn animal_split_checks_attack_eligibility_and_destination_after_removal() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::new();
     let target = m.soldier(9., 9.);
-    m.set(target, |t| t.family = FAMILY_ANIMAL);
+    m.set(target, |t| t.family = known::family::ANIMAL);
     let unit = m.soldier(1., 1.);
     let group = m.group_of(&[unit], None, EEUnitActionID::kActionIdle);
     m.remove_effect = Some(|m, _| {
         m.can_attack = false;
-        m.units.values_mut().find(|u| u.family == FAMILY_ANIMAL).unwrap().tile_x = 7;
+        m.units.values_mut().find(|u| u.family == known::family::ANIMAL).unwrap().tile_x = 7;
     });
     spread_around_resource(&mut m, group, Some(target), sim_world);
     assert_eq!(m.plan_reads.get(), 2);

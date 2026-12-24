@@ -14,14 +14,19 @@ use crate::astar::pm::PathHost;
 use crate::astar::pm_host::PathDelivery;
 use crate::astar::search_pool::TileSearchId;
 use crate::ids::{MapHandle, UnitHandle};
-/// PMSP and its kinds
+
 const PMSP: u32 = 0x5053_4d50;
-const KIND_TRIM: u32 = 1;
-const KIND_APPEND: u32 = 2;
-const KIND_JOIN: u32 = 3;
-const KIND_DETOUR: u32 = 4;
-const KIND_SHORT_PATH: u32 = 5;
-const KIND_FAILED_BOUNDS: u32 = 6;
+
+/// What a PMSP record is about, its first word.
+#[derive(Clone, Copy)]
+enum Splice {
+    Trim = 1,
+    Append = 2,
+    Join = 3,
+    Detour = 4,
+    ShortPath = 5,
+    FailedBounds = 6,
+}
 
 /// A PMSP record (TEST ONLY): kept only while the capture is on.
 struct Record {
@@ -32,6 +37,9 @@ struct Record {
 impl Record {
     fn new(host: &mut dyn PathHost, on: bool) -> Record {
         Record { on: on && host.recording(), data: Vec::new() }
+    }
+    fn splice(&mut self, splice: Splice) {
+        self.u32(splice as u32);
     }
     fn u32(&mut self, v: u32) {
         self.data.extend_from_slice(&v.to_le_bytes());
@@ -85,7 +93,7 @@ fn trim_at(
     let (x, y) = position.location;
     let mut rec = Record::new(host, true);
     if rec.on {
-        rec.u32(KIND_TRIM);
+        rec.splice(Splice::Trim);
         rec.u32(waypoints as u32);
         rec.f32(x);
         rec.f32(y);
@@ -116,7 +124,7 @@ pub fn append_unit_waypoints(
     let mut waypoints = Vec::new();
     let position = host.path_position(unit, Some(&mut waypoints), sim_world);
     if rec.on {
-        rec.u32(KIND_APPEND);
+        rec.splice(Splice::Append);
         rec.points(path);
         rec.points(&waypoints);
     }
@@ -149,7 +157,7 @@ fn join(
 ) -> bool {
     let mut rec = Record::new(host, true);
     if rec.on {
-        rec.u32(KIND_JOIN);
+        rec.splice(Splice::Join);
         rec.points(path);
         rec.points(detour);
         rec.i32(count as i32);
@@ -237,7 +245,7 @@ fn finish_failed_path(
         let bounds = bounds_around(from, 26, size);
         let mut rec = Record::new(host, true);
         if rec.on {
-            rec.u32(KIND_FAILED_BOUNDS);
+            rec.splice(Splice::FailedBounds);
             rec.i32(from.0);
             rec.i32(from.1);
             rec.i32(size);
@@ -259,7 +267,7 @@ fn finish_failed_path(
                 let index = detour_join_count(&path, &detour);
                 let mut rec = Record::new(host, true);
                 if rec.on {
-                    rec.u32(KIND_DETOUR);
+                    rec.splice(Splice::Detour);
                     rec.points(&path);
                     rec.points(&detour);
                     rec.i32(index.map_or(-1, |i| i as i32));
@@ -331,7 +339,7 @@ pub(super) fn try_short_path(
             let bounds = bounds_around(from, revs.wrapping_add(1), size);
             let mut rec = Record::new(host, true);
             if rec.on {
-                rec.u32(KIND_SHORT_PATH);
+                rec.splice(Splice::ShortPath);
                 for v in [queued, from.0, from.1, to.0, to.1, size, revs] {
                     rec.i32(v);
                 }
@@ -469,7 +477,7 @@ mod tests {
         assert_eq!(path.len(), 2);
         assert_eq!(host.dropped, 1);
         let r = &host.records[0];
-        assert_eq!(word(r, 0), KIND_TRIM);
+        assert_eq!(word(r, 0), Splice::Trim as u32);
         assert_eq!(word(r, 1), 1);
         assert_eq!(f32::from_bits(word(r, 2)), 2.7);
         assert_eq!(word(r, 4), 4);
@@ -489,9 +497,9 @@ mod tests {
         assert_eq!(path, vec![p(1.5, 1.5), p(8.5, 8.5), p(7.5, 7.5)]);
         assert_eq!(host.dropped, 1);
         assert_eq!(host.records.len(), 2);
-        assert_eq!(word(&host.records[0], 0), KIND_TRIM);
+        assert_eq!(word(&host.records[0], 0), Splice::Trim as u32);
         let r = &host.records[1];
-        assert_eq!(word(r, 0), KIND_APPEND);
+        assert_eq!(word(r, 0), Splice::Append as u32);
         // kind, the path (1 point), the waypoints (2), the trim flag, the path after (3)
         assert_eq!(r.len(), 4 * (1 + 4 + 7 + 1 + 10));
         assert_eq!(word(r, 12), 0);
@@ -506,7 +514,7 @@ mod tests {
         assert!(join(&mut host, &path, &[p(1.9, 1.1), p(4.5, 4.5)], &mut out, 2, &mut crate::World::new()));
         assert_eq!(out, vec![p(0.5, 0.5), p(1.9, 1.1), p(4.5, 4.5)]);
         let r = &host.records[0];
-        assert_eq!(word(r, 0), KIND_JOIN);
+        assert_eq!(word(r, 0), Splice::Join as u32);
         assert_eq!(word(r, 1 + 10 + 7), 2);
         assert_eq!(word(r, 1 + 10 + 7 + 1), 1);
         assert!(!join(&mut host, &path, &[], &mut Vec::new(), 1, &mut crate::World::new()));

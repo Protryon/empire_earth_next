@@ -59,7 +59,7 @@ impl GateCheck {
         let closed = self == Self::Wall || gate.command_type() == EEUnitActionID::kActionClosed;
         let friendly = closed
             && match (me, gate.player_in(world)) {
-                (Some(me), Some(owner)) => me.handle() == owner.handle() || owner.enemy(me.id() as usize) == 0,
+                (Some(me), Some(owner)) => me.key() == owner.key() || owner.enemy(me.id() as usize) == 0,
                 // The wall planner historically compared the two handles before checking for null.
                 (None, None) => self == Self::Wall,
                 _ => false,

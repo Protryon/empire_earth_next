@@ -23,6 +23,7 @@
 #![allow(clippy::float_cmp, clippy::unnecessary_cast)]
 
 use crate::game_ids::TerrainType;
+use crate::ids::FamilyId;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
@@ -483,7 +484,7 @@ pub struct NearbyRequest {
 #[derive(Default)]
 pub struct Combatant {
     class: Option<UnitClassHandle>,
-    family: u32,
+    family: FamilyId,
     ammo: i32,
     building: bool,
     armed: bool,
@@ -608,7 +609,7 @@ impl TriggerRecords for Records<'_> {
             .is_some_and(|stats| stats.fields.attack != 0.);
         Combatant {
             class: class.as_ref().map(|c| c.handle()),
-            family: class.as_ref().map_or(0, |c| c.unit_class().fields.family),
+            family: class.as_ref().map(|c| c.unit_class().fields.family).unwrap_or_default(),
             ammo: class.as_ref().map_or(0, |c| c.unit_class().fields.ammo_type),
             building: class.as_ref().is_some_and(|c| super::uu::class_flags(c).0 != 0),
             armed,
@@ -616,9 +617,9 @@ impl TriggerRecords for Records<'_> {
         }
     }
     fn can_damage(&mut self, target: &Combatant, ammo: i32) -> bool {
-        super::rec::ClassRef::Handle(target.class).resolve(self.world).is_some_and(|c| {
-            !c.fields.is_flare && self.world.unit_classes().damage_factor(target.family as i32, ammo) != 0.
-        })
+        super::rec::ClassRef::Handle(target.class)
+            .resolve(self.world)
+            .is_some_and(|c| !c.fields.is_flare && self.world.unit_classes().damage_factor(target.family, ammo) != 0.)
     }
 }
 
@@ -721,8 +722,6 @@ fn asks_citizen_goal(event: EEUnitTriggerID) -> bool {
             | EEUnitTriggerID::kTriggerGoalIsWaitingArea
     )
 }
-
-const FAMILY_BUILDING: u32 = 3;
 const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
 #[cfg(test)]
 const UNIT_TYPE_SPACE_DOCK: u32 = ee_data::known::unit::B_SPACE_DOCK as u32;
@@ -1378,7 +1377,7 @@ fn read_base<T: TriggerRecords>(r: &mut T, x: &Condition, g: Option<Goal>) -> Ba
         EEUnitTriggerID::kTriggerReloaded => r.unit_snap(u).reloaded,
         EEUnitTriggerID::kTriggerAttackerIsNotBuilding => {
             let attacker = last_attacker(r);
-            attacker.is_some() && r.combatant(attacker).family != FAMILY_BUILDING
+            attacker.is_some() && r.combatant(attacker).family != ee_data::known::family::BUILDING
         }
         EEUnitTriggerID::kTriggerCanDamageAttacker => {
             let attacker = last_attacker(r);

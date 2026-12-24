@@ -614,10 +614,10 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
         WorldCommand::TributeText { from, to_player, viewer, order, amounts } => {
             // "<you tribute> <to> " (viewer 1) or "<from> <tributes you> ", the amounts
             let mut text = if viewer == 1 {
-                let to = crate::gamecpp::player_name(PlayerHandle::opt_raw(to_player), sim_world);
+                let to = crate::gamecpp::player_name(to_player, sim_world);
                 format_texts(b"%s %s ", &[&wstr::text(IDS_YOU_TRIBUTE), &to])
             } else {
-                let from = crate::gamecpp::player_name(PlayerHandle::opt_raw(from), sim_world);
+                let from = crate::gamecpp::player_name(from, sim_world);
                 format_texts(b"%s %s ", &[&from, &wstr::text(IDS_TRIBUTES_YOU)])
             };
             for resource in order {

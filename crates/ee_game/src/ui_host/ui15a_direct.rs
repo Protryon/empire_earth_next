@@ -463,7 +463,7 @@ pub(crate) fn move_technology(
     crate::gamecpp::editor_actions_host::sea_new(SewKind::TechTree { first, last, left: from_enabled }, sim_world);
 }
 
-pub(crate) fn sh_tree_mark_player(tree: usize, sim_world: &ee_sim::World) {
+pub(crate) fn sh_tree_mark_player(tree: ee_sim::ids::TechTreeId, sim_world: &ee_sim::World) {
     // SetPlayer records the owner's ID in the tree, including on reset and copy.
     let pid = crate::tech_tree::objects::with_tree(tree, |t| t.player_index, sim_world);
     let Some(player) = usize::try_from(pid).ok().and_then(ee_sim::ids::PlayerId::from_index) else { return };
@@ -888,7 +888,7 @@ pub(crate) fn mf_info_has_button(call: &FormCallHead, sim_world: &ee_sim::World)
 
 /// Recheck the player's upgrade after any intervening UI action.
 pub(crate) fn mf_info_portrait_id(call: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    dialog_portrait(call, sim_world).map_or(-1, |button| crate::ui_runtime::uit_direct::mg_object_id(button.raw()))
+    dialog_portrait(call, sim_world).map_or(-1, |button| crate::ui_runtime::uit_direct::mg_object_id(Some(button)))
 }
 
 pub(crate) fn mf_info_load_sound(call: &FormCallHead) -> Option<SampleId> {
@@ -966,7 +966,7 @@ pub(crate) fn mf_population_limit(_rec: &FormCallHead, sim_world: &mut ee_sim::W
         let player = ee_sim::world::WorldView::from_world(world)
             .and_then(|view| view.current_player())
             .expect("live current player")
-            .handle();
+            .key();
         i64::from(ee_sim::cp::player_game::production_limit(world, player))
     }
 }

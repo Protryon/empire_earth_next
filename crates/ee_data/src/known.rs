@@ -1,4 +1,4 @@
-//! The rows of dbobjects, dbtechtree, dbcalamity and dbareaeffect that the code itself names: each by its id in the
+//! The rows of dbobjects, dbtechtree, dbcalamity, dbareaeffect and dbfamily that the code itself names: each by its id in the
 //! data, with the number the game knows it by. A technology's number is its `id`, any other row's its place; neither
 //! moves when a mod adds rows.
 //!
@@ -6,7 +6,7 @@
 //! and `check` compares the list with the data when the game loads it.
 
 use crate::content::Index;
-use crate::ids::TechnologyId;
+use crate::ids::{FamilyId, TechnologyId};
 
 /// A row's number that has no type of its own yet.
 const fn number(number: i32) -> i32 {
@@ -275,6 +275,29 @@ known! {
     CLOAKING_FROM_CAPITOL = 46, "cloaking_from_capitol";
 }
 
+known! {
+    /// The unit families, by their row in dbfamily.
+    family: FamilyId, FamilyId::new, FamilyId::raw;
+    RESOURCE = 1, "resource";
+    BUILDING = 3, "building";
+    AIRCRAFT = 5, "aircraft";
+    HERO = 8, "hero";
+    SHIP = 9, "ship";
+    HELICOPTER = 16, "helicopter";
+    ANIMAL = 17, "animal";
+    FISH = 18, "fish";
+    BOMBER = 20, "bomber";
+    MINES = 22, "mines";
+    AMBIENT = 35, "ambient";
+    TOWERS = 37, "towers";
+    ATOMIC_BOMBER = 42, "atomic_bomber";
+    WALLS = 44, "walls";
+    AA_BUILDING = 46, "aa_building";
+    ICBM = 55, "icbm";
+    SPACE_FIGHTER = 57, "space_fighter";
+    TOWER_SPACE_TURRET = 59, "tower_space_turret";
+}
+
 /// Whether the rows the code names are where it takes them to be. A row that the data does not have is no fault: what
 /// the code does with it then never happens.
 pub fn check(table: &str, index: &Index) -> Result<(), String> {
@@ -283,6 +306,7 @@ pub fn check(table: &str, index: &Index) -> Result<(), String> {
         "dbtechtree" => tech::ALL,
         "dbcalamity" => calamity::ALL,
         "dbareaeffect" => area_effect::ALL,
+        "dbfamily" => family::ALL,
         _ => return Ok(()),
     };
     for (number, id) in known {
@@ -304,6 +328,7 @@ pub fn number_of_path(path: &str) -> Option<i64> {
         ("tech", name) => (tech::ALL, tech::NAMES, name),
         ("calamity", name) => (calamity::ALL, calamity::NAMES, name),
         ("area_effect", name) => (area_effect::ALL, area_effect::NAMES, name),
+        ("family", name) => (family::ALL, family::NAMES, name),
         _ => return None,
     };
     names.iter().position(|known| *known == name).map(|at| i64::from(rows[at].0))
@@ -328,6 +353,7 @@ mod tests {
             ("dbtechtree", tech::ALL),
             ("dbcalamity", calamity::ALL),
             ("dbareaeffect", area_effect::ALL),
+            ("dbfamily", family::ALL),
         ] {
             let index = index(table);
             check(table, &index).unwrap();

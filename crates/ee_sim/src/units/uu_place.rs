@@ -21,7 +21,6 @@ use ee_base::math::um::{floor, floor_unsigned, lrintf, um_arctan2, um_cos, um_si
 
 const TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 const TYPE_DOCK: u32 = ee_data::known::unit::B_DOCK as u32;
-const FAMILY_FISH: u32 = 0x12;
 const TWO_PI: f32 = 6.283_185_5;
 const HALF_PI: f32 = 1.570_796_4;
 
@@ -492,7 +491,7 @@ pub(super) fn dock_ship_placement<H: DockTerrain>(
                     blocked = (other.hit_points() > 0
                         && oc.domains().has(domain)
                         && !oc.is_decoration()
-                        && oc.family() != FAMILY_FISH)
+                        && oc.family() != ee_data::known::family::FISH)
                         || (Some(u) != complex && (oc.unit_type() == TYPE_NAVY_YARD || oc.unit_type() == TYPE_DOCK));
                 }
                 found = !blocked;

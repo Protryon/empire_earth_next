@@ -5,6 +5,7 @@
 use super::goals::QueueEntry;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::unit_ids::EEUnitActionID;
@@ -12,6 +13,7 @@ use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{AiKind, EEUnitCategory};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
+use ee_data::known;
 use ee_data::unit_roles::{Role, Roles};
 
 #[path = "ag_marker.rs"]
@@ -27,7 +29,6 @@ const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 const UNIT_TYPE_HURRICANE: u32 = ee_data::known::unit::HURRICANE as u32;
 #[cfg(test)]
 const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
-const FAMILY_ANIMAL: u32 = 0x11;
 
 /// LayOutFormation's constants (0x446ce8, 0x446cec, 0x446cf0)
 const FULL_SLOT_SIZE: f32 = 1.0;
@@ -64,7 +65,7 @@ pub struct EeUnitsAgUnit {
     pub unit_type: u32,
     pub set_roles: Option<Roles>,
     pub ai_kind: AiKind,
-    pub family: u32,
+    pub family: FamilyId,
     pub tile_size: i32,
     pub air_traffic_type: i32,
     pub class_max_velocity: f32,
@@ -89,7 +90,7 @@ pub struct EeUnitsAgUnit {
 
 impl EeUnitsAgUnit {
     fn has_role(&self, role: Role) -> bool {
-        role.is_of(self.set_roles, self.unit_type as i32, self.category as u32)
+        role.is_of(self.set_roles, self.unit_type as i32, Some(self.category))
     }
     fn flies(&self) -> bool {
         self.has_role(Role::Airplane)
@@ -683,7 +684,7 @@ impl FilterWalk {
                             } else {
                                 self.target
                                     .as_ref()
-                                    .filter(|(_, t)| t.family == FAMILY_ANIMAL)
+                                    .filter(|(_, t)| t.family == known::family::ANIMAL)
                                     .map_or(SplitRoute::Move, |(_, t)| SplitRoute::Animal(t.class_obj))
                             };
                             Some(Departure::Split(unit, route))
@@ -1090,7 +1091,7 @@ impl AfterCheck {
                 let clear = !behind
                     && current.flatten().is_some_and(|id| {
                         let old = r.unit(id);
-                        old.resource_type != ResourceType::WOOD && old.family != FAMILY_ANIMAL
+                        old.resource_type != ResourceType::WOOD && old.family != known::family::ANIMAL
                     });
                 Some((unit, MemberOrder::GatherOrder { clear, behind }))
             }
