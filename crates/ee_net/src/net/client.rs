@@ -74,14 +74,6 @@ pub use crate::net::comms::Comms;
 pub use crate::net::ffi_client::EeNetClMsgFlag as MsgFlag;
 pub use crate::net::ffi_comms::EeNetCommsField as BaseField;
 
-/// A game the search found (`GetDetectedGame`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DetectedGame {
-    pub name: Vec<u8>,
-    pub host: Vec<u8>,
-    pub address: Vec<u8>,
-}
-
 /// How far a client's connect to its server is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConnectionState {
@@ -110,25 +102,13 @@ pub trait ClientHost: QHost + Send + Sync + 'static {
     fn thread_priority(&self, t: &Self::Thread);
 
     /// `Connect(name, host, address, 2, event, out, timeout)`
-    fn connect(
-        &self,
-        name: &[u8],
-        host: &[u8],
-        address: &[u8],
-        event: &Self::Event,
-        timeout: u32,
-    ) -> Result<Self::Connection, ProtocolError>;
+    fn connect(&self, name: &[u8], event: &Self::Event, timeout: u32) -> Result<Self::Connection, ProtocolError>;
     /// `NEConnection::Close()`
     fn conn_close(&self, connection: Self::Connection) -> Result<(), ProtocolError>;
     /// `NEConnection::Receive(buffer's size, buffer, length)`: the packet's length
     fn conn_receive(&self, connection: Self::Connection, buf: &mut [u8]) -> Result<usize, ProtocolError>;
     /// `NEConnection::Send(data, size)`
     fn conn_send(&self, connection: Self::Connection, data: &mut [u8]) -> Result<(), ProtocolError>;
-    fn detected_game_count(&self) -> u32;
-    /// `GetDetectedGame(index)`
-    fn detected_game(&self, index: u32) -> Result<DetectedGame, ProtocolError>;
-    /// `SearchForGame(UString("Anything"), UString("EEService"), start)`
-    fn search_for_game(&self, start: bool) -> Result<(), ProtocolError>;
 
     fn msg_type(&self, m: Msg) -> u8;
     fn msg_flag(&self, m: Msg, f: MsgFlag) -> bool;
@@ -337,14 +317,13 @@ impl<H: ClientHost> Client<H> {
         c
     }
 
-    /// The destructor's work: the last tick reply given back, the search stopped, the threads, the lag
+    /// The destructor's work: the last tick reply given back, the threads, the lag
     /// simulator and the events freed.
     pub fn release(&self) {
         let r = self.last_tick_response.load(SeqCst);
         if r != 0 {
             self.host.msg_dereference(r);
         }
-        let _ = self.search_for_game(false);
         self.receive_thread.free(&self.host);
         self.main_thread.free(&self.host);
         self.lag().release();
@@ -399,9 +378,6 @@ impl<H: ClientHost> Client<H> {
     pub fn set_max_num_connection_trys(&self, max: u32) {
         self.max_num_connection_trys.store(max, SeqCst)
     }
-    pub fn detected_game_count(&self) -> u32 {
-        self.host.detected_game_count()
-    }
 
     /// `ClearIncomingMessages`: every received message not yet handed over given back.
     pub fn clear_incoming_messages(&self) {
@@ -453,9 +429,9 @@ impl<H: ClientHost> Client<H> {
     // ---- the connections
 
     /// `Connect`: a failed one leaves the connection there was.
-    pub fn connect(&self, name: &[u8], host: &[u8], address: &[u8]) -> Result<(), ProtocolError> {
+    pub fn connect(&self, name: &[u8]) -> Result<(), ProtocolError> {
         let timeout = self.host.connect_timeout();
-        let new = self.host.connect(name, host, address, self.ev(EV_INCOMING_PACKET_AVAILABLE), timeout)?;
+        let new = self.host.connect(name, self.ev(EV_INCOMING_PACKET_AVAILABLE), timeout)?;
         *lock(&self.connection) = Some(new);
         Ok(())
     }
@@ -467,15 +443,6 @@ impl<H: ClientHost> Client<H> {
             Some(connection) => self.host.conn_close(connection).map_err(NetError::from),
             None => Err(NetError::NotConnected),
         }
-    }
-
-    pub fn detected_game(&self, index: u32) -> Result<DetectedGame, ProtocolError> {
-        self.host.detected_game(index)
-    }
-
-    /// `SearchForGame`: "EEService" games searched for (or no longer).
-    pub fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
-        self.host.search_for_game(start)
     }
 
     // ---- the queues' callbacks

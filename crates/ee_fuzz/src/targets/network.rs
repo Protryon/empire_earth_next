@@ -158,9 +158,6 @@ impl Host for Wire {
     fn set_non_blocking(&self, _: Sock, _: bool) -> SocketResult {
         Ok(())
     }
-    fn set_broadcast(&self, _: Sock, _: bool) -> SocketResult {
-        Ok(())
-    }
     fn send_to(&self, _: Sock, data: &[u8], _: SocketAddrV4) -> SocketResult<usize> {
         Ok(data.len())
     }
@@ -188,27 +185,18 @@ impl Host for Wire {
     fn adapters(&self, _: u32) -> Vec<Adapter> {
         Vec::new()
     }
-    fn sleep_ms(&self, _: u32) {}
     fn time_ms(&self) -> u32 {
         0
     }
     fn port_offset(&self) -> i32 {
         0
     }
-    fn collect_datagrams(&self, socket: Sock, _: u32, on_datagram: &mut dyn FnMut(&mut [u8], SocketAddrV4)) {
-        let mut buffer = [0u8; 0x200];
-        while let Ok((n, from)) = self.recv_from(socket, &mut buffer) {
-            if n > 0 {
-                on_datagram(&mut buffer[..n], from);
-            }
-        }
-    }
 }
 
-/// Datagrams from any sender through the plug-in's three readers: a host's, a client's and the game search.
+/// Datagrams from any sender through the plug-in's two readers: a host's and a client's.
 pub fn tcp_datagrams(data: &[u8]) {
     let host = SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 1), 33334);
-    let mut server = Server::new(b"game", b"10.0.0.9", false, true);
+    let mut server = Server::default();
     server.datagram = Some(1);
     let mut buffer = [0u8; 0x200];
 
@@ -223,11 +211,6 @@ pub fn tcp_datagrams(data: &[u8]) {
     let connection = Connection { socket: 1, address: host };
     while !tcp.host.0.lock().unwrap().is_empty() {
         let _ = tcp.receive(&connection, &mut buffer);
-    }
-    let tcp = Tcp::new(Wire::new(data));
-    let _ = tcp.query_games(b"game");
-    for i in 0..tcp.detected_game_count() {
-        assert!(tcp.detected_game(i).is_some());
     }
 
     // the datagrams' cipher is its own inverse

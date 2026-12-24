@@ -239,7 +239,7 @@ pub trait SessionHost {
     fn has_session(&mut self) -> bool;
     fn close_session(&mut self);
     fn start_client(&mut self);
-    fn start_server(&mut self, name: &[u8], publish: bool);
+    fn start_server(&mut self);
     fn is_published(&mut self) -> bool;
     /// Both names of a game this machine hosts kept in the settings.
     fn remember_host(&mut self, player: &[u8], game: &[u8]);
@@ -251,9 +251,6 @@ pub trait SessionHost {
     fn connect(&mut self, address: &[u8]) -> bool;
     /// The connection request of `player` given as local input; `start`: announced first.
     fn request_connection(&mut self, player: &[u8], start: bool);
-    fn detected_count(&mut self) -> u32;
-    fn detected_game(&mut self, index: u32) -> Option<DetectedGame>;
-    fn connect_detected(&mut self, game: &DetectedGame) -> bool;
 
     /// The owed ticks run, the client marked as migrating.
     fn begin_migration(&mut self);
@@ -281,14 +278,6 @@ pub trait SessionHost {
 pub enum SessionName {
     Player,
     Game,
-}
-
-/// A game found on the network.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct DetectedGame {
-    pub name: Vec<u8>,
-    pub service: Vec<u8>,
-    pub address: Vec<u8>,
 }
 
 /// The player who hosts after a migration: where the others connect, and the name they are told.

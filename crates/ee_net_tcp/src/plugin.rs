@@ -1,16 +1,11 @@
 //! The TCP/IP plug-in's logic, generic over `Host`: the result codes and every branch are the former C++
 //! (`TCP Protocol.cpp`), including its error paths (a would-block is 7, a closed peer 9, ...).
 //!
-//! Changes from the C++, kept small: `strcpy` into the fixed packet fields is bounded; the 1-second query loop's
-//! sockets are closed on its failure paths too; a datagram's cipher loop has no 16-bit counter limit; the searcher
-//! thread is a Rust thread woken by a channel instead of TSEvents, and it no longer sets the FPU mode.
+//! Changes from the C++, kept small: a datagram's cipher loop has no 16-bit counter limit; the search for games on the
+//! LAN is gone (the lobby's discovery finds them).
 
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::Arc;
-use std::thread::JoinHandle;
-use std::time::Duration;
 
 use ee_base::random::URandom;
 use parking_lot::Mutex;
@@ -23,9 +18,7 @@ use crate::host::*;
 pub enum ProtocolError {
     /// A socket call failed.
     Socket(SocketError),
-    /// The LAN has a game at this address already.
-    Taken,
-    /// No such client or detected game.
+    /// No such client.
     BadIndex,
     /// Nothing has arrived yet.
     WouldBlock,
@@ -38,7 +31,7 @@ pub enum ProtocolError {
 impl ProtocolError {
     pub const fn code(self) -> i32 {
         match self {
-            Self::Socket(_) | Self::Taken => 1,
+            Self::Socket(_) => 1,
             Self::BadIndex => 3,
             Self::WouldBlock => 7,
             Self::Unavailable => 9,
@@ -61,8 +54,7 @@ impl std::fmt::Display for ProtocolError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Socket(error) => return write!(f, "a socket call failed: {error}"),
-            Self::Taken => "a game has this address already",
-            Self::BadIndex => "no such client or game",
+            Self::BadIndex => "no such client",
             Self::WouldBlock => "nothing has arrived yet",
             Self::Unavailable => "not available",
             Self::IndexRange => "no client with that number",
@@ -90,12 +82,6 @@ const MAX_ADAPTERS: u32 = 64;
 /// The most clients one server numbers. The engine keeps a client's number as a send slot of one byte, and 0xfe and
 /// 0xff there are the server itself and no one: a 255th sender would have been taken for the server.
 pub const MAX_CLIENTS: usize = 0xfe;
-const QUERY_PACKET_SIZE: usize = 0x43;
-const ANNOUNCEMENT_PACKET_SIZE: usize = 0x88;
-const QUERY_PACKET_TYPE: u8 = 0x15;
-const ANNOUNCEMENT_PACKET_TYPE: u8 = 0x16;
-const NAME_FIELD: usize = 0x41;
-const ADDRESS_FIELD: usize = 0x45;
 
 /// An open connection (`TCPConnection`); [`Tcp::close_connection`] ends it.
 #[derive(Clone, Copy, Debug)]
@@ -105,48 +91,24 @@ pub struct Connection {
     pub address: SocketAddrV4,
 }
 
-/// What a game is published with (`NPIMPublish`).
-pub struct Publication<'a> {
-    pub name: &'a [u8],
-    pub address: &'a [u8],
-    /// Set when a client's packet arrives.
-    pub data_event: &'a Event,
-    /// Publish even when the LAN has a game at this address: no search for one first.
-    pub allow_duplicates: bool,
-    /// Answer the LAN's game searches.
-    pub announce: bool,
-    /// The network adapter (1-based; 0: the system's choice).
-    pub adapter: u32,
-}
-
 /// A hosted server (`TCPServer`). The threads of its game share it.
 pub struct Server {
     /// The socket of the clients' datagrams, when the game was published with one.
     pub datagram: Option<Sock>,
-    pub name: Vec<u8>,
-    pub address: Vec<u8>,
-    pub allow_duplicates: bool,
-    pub announce: bool,
     allow_new_connections: AtomicBool,
     /// The clients' addresses, by the number the engine knows a client by; a reset one has port 0. Never held across a
     /// socket call.
     clients: Mutex<Vec<SocketAddrV4>>,
 }
 
-impl Server {
-    /// A server with no sockets yet that takes new clients.
-    pub fn new(name: &[u8], address: &[u8], allow_duplicates: bool, announce: bool) -> Self {
-        Server {
-            datagram: None,
-            name: name.to_vec(),
-            address: address.to_vec(),
-            allow_duplicates,
-            announce,
-            allow_new_connections: AtomicBool::new(true),
-            clients: Mutex::default(),
-        }
+impl Default for Server {
+    /// A server with no socket yet that takes new clients.
+    fn default() -> Self {
+        Server { datagram: None, allow_new_connections: AtomicBool::new(true), clients: Mutex::default() }
     }
+}
 
+impl Server {
     pub fn allow_new_connections(&self, allow: bool) {
         self.allow_new_connections.store(allow, Ordering::Relaxed);
     }
@@ -187,31 +149,13 @@ impl Server {
     }
 }
 
-/// A game found by the LAN search.
-#[derive(Clone)]
-pub struct DetectedGame {
-    pub socket_address: SocketAddrV4,
-    pub name: Vec<u8>,
-    pub host: Vec<u8>,
-    pub address: Vec<u8>,
-}
-
-struct Searcher {
-    exit: Sender<()>,
-    thread: JoinHandle<()>,
-}
-
 /// The plug-in. All state the engine sees is here or behind the raw handles.
 pub struct Tcp<H: Host> {
     pub host: H,
-    detected: Mutex<Vec<DetectedGame>>,
-    /// One search at a time: each binds the game's port to hear the answers.
-    search_lock: Mutex<()>,
     cipher: Mutex<Cipher>,
     random: Mutex<Option<URandom>>,
     valid: AtomicBool,
     adapter_index: AtomicU32,
-    searcher: Mutex<Option<Searcher>>,
 }
 
 fn c_field(field: &[u8]) -> &[u8] {
@@ -221,24 +165,14 @@ fn c_field(field: &[u8]) -> &[u8] {
     }
 }
 
-/// `strcpy` into a fixed field: the text, cut to fit, and its terminator.
-fn copy_c_string(field: &mut [u8], text: &[u8]) {
-    let count = text.len().min(field.len() - 1);
-    field[..count].copy_from_slice(&text[..count]);
-    field[count] = 0;
-}
-
 impl<H: Host> Tcp<H> {
     pub fn new(host: H) -> Self {
         Tcp {
             host,
-            detected: Mutex::new(Vec::new()),
-            search_lock: Mutex::new(()),
             cipher: Mutex::new(Cipher::new()),
             random: Mutex::new(None),
             valid: AtomicBool::new(false),
             adapter_index: AtomicU32::new(0),
-            searcher: Mutex::new(None),
         }
     }
 
@@ -318,20 +252,17 @@ impl<H: Host> Tcp<H> {
         let _ = self.host.close(socket);
     }
 
-    /// `NPIMConnect`.
-    pub fn connect(
-        &self,
-        name: &[u8],
-        host_name: &[u8],
-        address: &[u8],
-        event: &Event,
-        adapter: u32,
-    ) -> Result<Connection, ProtocolError> {
+    /// `NPIMConnect`: a connection to the game at `name`, an address or a machine's name.
+    pub fn connect(&self, name: &[u8], event: &Event, adapter: u32) -> Result<Connection, ProtocolError> {
         self.adapter_index.store(self.find_adapter_address_index(adapter), Ordering::Relaxed);
-        let (socket, target) = self.resolve_address(name, host_name, address)?;
+        let socket = self.host.open().map_err(ProtocolError::Socket)?;
+        let Some(ip) = self.resolve_address(name) else {
+            self.close_unused(socket);
+            return Err(ProtocolError::Unavailable);
+        };
         self.or_close(socket, self.host.bind(socket, ANY))?;
         self.signal_on(socket, event);
-        Ok(Connection { socket, address: target })
+        Ok(Connection { socket, address: SocketAddrV4::new(ip, self.game_port()) })
     }
 
     /// The result of the calls that prepared a new socket; a failure closes it.
@@ -347,38 +278,11 @@ impl<H: Host> Tcp<H> {
         let _ = self.host.select_event(socket, event);
     }
 
-    /// The socket for a connection to a game and the game's address; else the result code.
-    fn resolve_address(
-        &self,
-        name: &[u8],
-        host_name: &[u8],
-        address: &[u8],
-    ) -> Result<(Sock, SocketAddrV4), ProtocolError> {
-        let detected = self.detected.lock();
-        let socket = self.host.open().map_err(ProtocolError::Socket)?;
-        if !detected.is_empty() {
-            let found = detected.iter().find(|g| g.name == name && g.host == host_name && g.address == address);
-            match found {
-                Some(game) => Ok((socket, SocketAddrV4::new(*game.socket_address.ip(), self.game_port()))),
-                None => {
-                    self.close_unused(socket);
-                    Err(ProtocolError::BadIndex)
-                }
-            }
-        } else {
-            // gethostbyname, else (a dotted address) inet_addr + gethostbyaddr
-            let found =
-                self.host.resolve_ipv4(name).first().copied().or_else(|| {
-                    self.host.parse_ipv4(name).filter(|&parsed| self.host.reverse_lookup(parsed).is_some())
-                });
-            match found {
-                Some(ip) => Ok((socket, SocketAddrV4::new(ip, self.game_port()))),
-                None => {
-                    self.close_unused(socket);
-                    Err(ProtocolError::Unavailable)
-                }
-            }
-        }
+    /// The first address of a machine's name, else (a dotted address whose machine has a name) that address:
+    /// gethostbyname, else inet_addr + gethostbyaddr.
+    fn resolve_address(&self, name: &[u8]) -> Option<Ipv4Addr> {
+        let named = self.host.resolve_ipv4(name).first().copied();
+        named.or_else(|| self.host.parse_ipv4(name).filter(|&parsed| self.host.reverse_lookup(parsed).is_some()))
     }
 
     /// The index of an adapter's IP in the local host's address list (0 when not found).
@@ -413,14 +317,6 @@ impl<H: Host> Tcp<H> {
     pub fn get_client_address(&self, server: &Server, index: u32) -> Result<Vec<u8>, ProtocolError> {
         let client = server.client(index).ok_or(ProtocolError::BadIndex)?;
         Ok(client.ip().to_string().into_bytes())
-    }
-
-    pub fn detected_game(&self, index: u32) -> Option<DetectedGame> {
-        self.detected.lock().get(index as usize).cloned()
-    }
-
-    pub fn detected_game_count(&self) -> u32 {
-        self.detected.lock().len() as u32
     }
 
     /// Up to 10 adapter descriptions, in the system's order.
@@ -462,30 +358,20 @@ impl<H: Host> Tcp<H> {
         Ok(socket)
     }
 
-    /// `NPIMPublish`: the game's socket, open to its clients.
-    pub fn publish(&self, game: &Publication) -> Result<Server, ProtocolError> {
-        let port = self.game_port();
-        if !game.allow_duplicates
-            && self.query_games(game.name).is_ok()
-            && self.detected.lock().iter().any(|g| g.address == game.address)
-        {
-            return Err(ProtocolError::Taken);
-        }
-        self.adapter_index.store(self.find_adapter_address_index(game.adapter), Ordering::Relaxed);
-        let mut server = Server::new(game.name, game.address, game.allow_duplicates, game.announce);
-        let socket = self.create_socket(port)?;
-        server.datagram = Some(socket);
-        self.signal_on(socket, game.data_event);
-        Ok(server)
+    /// `NPIMPublish`: the game's socket, open to its clients. `data_event` is set when a client's packet arrives;
+    /// `adapter` is the network adapter (1-based; 0: the system's choice).
+    pub fn publish(&self, data_event: &Event, adapter: u32) -> Result<Server, ProtocolError> {
+        self.adapter_index.store(self.find_adapter_address_index(adapter), Ordering::Relaxed);
+        let socket = self.create_socket(self.game_port())?;
+        self.signal_on(socket, data_event);
+        Ok(Server { datagram: Some(socket), ..Default::default() })
     }
 
-    /// `NPIMReceive`: the bytes received. A datagram's discovery packets are dropped and other senders skipped.
+    /// `NPIMReceive`: the bytes received. Other senders' packets are skipped.
     pub fn receive(&self, connection: &Connection, buffer: &mut [u8]) -> Result<usize, ProtocolError> {
         loop {
             let (n, from) = self.receive_datagram(connection.socket, buffer)?;
-            let discovery = (n == ANNOUNCEMENT_PACKET_SIZE && buffer[1] == ANNOUNCEMENT_PACKET_TYPE)
-                || (n == QUERY_PACKET_SIZE && buffer[1] == QUERY_PACKET_TYPE);
-            if !discovery && from == connection.address {
+            if from == connection.address {
                 return Ok(n);
             }
         }
@@ -502,22 +388,12 @@ impl<H: Host> Tcp<H> {
         Ok((n, from))
     }
 
-    /// `NPIMReceiveFrom`: the bytes received and their client's number. A LAN search's query is answered, and
-    /// other strangers' packets are dropped ([`ProtocolError::WouldBlock`]); a new client the server does not take
+    /// `NPIMReceiveFrom`: the bytes received and their client's number. Strangers'
+    /// packets are dropped ([`ProtocolError::WouldBlock`]); a new client the server does not take
     /// reads as 0 bytes from client 0.
     pub fn receive_from(&self, server: &Server, buffer: &mut [u8]) -> Result<(usize, u32), ProtocolError> {
         let socket = server.datagram.ok_or(ProtocolError::Unavailable)?;
         let (n, from) = self.receive_datagram(socket, buffer)?;
-        if n == QUERY_PACKET_SIZE && buffer[1] == QUERY_PACKET_TYPE {
-            if c_field(&buffer[2..2 + NAME_FIELD]) == server.name.as_slice()
-                && server.allows_new_connections()
-                && !server.allow_duplicates
-                && server.announce
-            {
-                self.send_announcement(server, from);
-            }
-            return Err(ProtocolError::WouldBlock);
-        }
         if let Some(index) = server.client_at(from) {
             return Ok((n, index));
         }
@@ -525,20 +401,6 @@ impl<H: Host> Tcp<H> {
             return Ok(server.add_client(from).map_or((0, 0), |index| (n, index)));
         }
         Err(ProtocolError::WouldBlock)
-    }
-
-    fn send_announcement(&self, server: &Server, mut from: SocketAddrV4) {
-        let Ok(socket) = self.host.open() else { return };
-        let mut packet = [0u8; ANNOUNCEMENT_PACKET_SIZE];
-        packet[1] = ANNOUNCEMENT_PACKET_TYPE;
-        copy_c_string(&mut packet[2..2 + NAME_FIELD], &server.name);
-        copy_c_string(&mut packet[0x43..0x43 + ADDRESS_FIELD], &server.address);
-        let key = self.new_key();
-        packet[0] = key;
-        self.encipher(&mut packet[1..], key);
-        from.set_port(self.game_port());
-        let _ = self.host.send_to(socket, &packet, from);
-        self.close_unused(socket);
     }
 
     /// `NPIMSend`.
@@ -595,97 +457,9 @@ impl<H: Host> Tcp<H> {
         result
     }
 
-    /// Broadcasts a game query and gathers the announcements answering within a second into the detected list.
-    pub fn query_games(&self, name: &[u8]) -> Status {
-        if name.is_empty() {
-            return Ok(());
-        }
-        let _one_search = self.search_lock.lock();
-        let send_socket = self.host.open().map_err(ProtocolError::Socket)?;
-        let result = self.query_games_with(send_socket, name);
-        self.close_unused(send_socket);
-        result
-    }
-
-    fn query_games_with(&self, send_socket: Sock, name: &[u8]) -> Status {
-        let to = SocketAddrV4::new(Ipv4Addr::BROADCAST, self.game_port());
-        self.host.set_broadcast(send_socket, true).map_err(ProtocolError::Socket)?;
-        let local = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, self.game_port());
-        let receive_socket = self.host.open().map_err(ProtocolError::Socket)?;
-        let ready =
-            self.host.bind(receive_socket, local).and_then(|()| self.host.set_non_blocking(receive_socket, true));
-        self.or_close(receive_socket, ready)?;
-        let mut query = [0u8; QUERY_PACKET_SIZE];
-        query[1] = QUERY_PACKET_TYPE;
-        copy_c_string(&mut query[2..2 + NAME_FIELD], name);
-        let key = self.new_key();
-        query[0] = key;
-        self.encipher(&mut query[1..], key);
-        self.or_close(receive_socket, self.host.send_to(send_socket, &query, to).map(drop))?;
-        let mut found: Vec<DetectedGame> = Vec::new();
-        self.host.collect_datagrams(receive_socket, 1000, &mut |packet, from| {
-            let key = packet[0];
-            self.encipher(&mut packet[1..], key);
-            if packet.len() == ANNOUNCEMENT_PACKET_SIZE && packet[1] == ANNOUNCEMENT_PACKET_TYPE {
-                let ip = from.ip().to_string().into_bytes();
-                if found.iter().all(|g| g.name != ip) {
-                    found.push(DetectedGame {
-                        name: ip,
-                        host: c_field(&packet[2..2 + NAME_FIELD]).to_vec(),
-                        address: c_field(&packet[0x43..0x43 + ADDRESS_FIELD]).to_vec(),
-                        socket_address: from,
-                    });
-                }
-            }
-        });
-        *self.detected.lock() = found;
-        self.close_unused(receive_socket);
-        Ok(())
-    }
-
-    /// `NPIMSearchForGame`: starts or stops the background search.
-    pub fn search_for_game(self: &Arc<Self>, name: &[u8], start: bool) -> Status {
-        if name.is_empty() {
-            return Ok(());
-        }
-        let mut guard = self.searcher.lock();
-        if start {
-            if guard.is_none() {
-                self.detected.lock().clear();
-                let (exit, inbox) = mpsc::channel();
-                let tcp = Arc::clone(self);
-                let name = name.to_vec();
-                let search = move || loop {
-                    match inbox.recv_timeout(Duration::from_millis(50)) {
-                        Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
-                        Err(RecvTimeoutError::Timeout) => {
-                            // (a failed round leaves the list as it was; the next one tries again)
-                            let _ = tcp.query_games(&name);
-                        }
-                    }
-                };
-                let thread = std::thread::Builder::new().name("lan search".into());
-                let thread = thread.spawn(search).expect("the search's thread");
-                *guard = Some(Searcher { exit, thread });
-            }
-        } else {
-            if let Some(searcher) = guard.take() {
-                let _ = searcher.exit.send(());
-                let _ = searcher.thread.join();
-            }
-            self.detected.lock().clear();
-        }
-        Ok(())
-    }
-
     #[cfg(test)]
     pub(crate) fn set_adapter_index(&self, index: u32) {
         self.adapter_index.store(index, Ordering::Relaxed);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_detected(&self, games: Vec<DetectedGame>) {
-        *self.detected.lock() = games;
     }
 
     #[cfg(test)]

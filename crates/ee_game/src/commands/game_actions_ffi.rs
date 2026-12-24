@@ -568,17 +568,10 @@ fn chat_line(string: u32, name: &[u8]) {
     add_chat_text(&game_actions_host::format_name(format, name));
 }
 
-/// The search for games stopped, then the client connected to `address`. (No live client: not connected.)
+/// The client connected to `address`. (No live client: not connected.)
 fn connect_to(address: &[u8]) -> bool {
-    let session = net::global();
-    // (the search's status is not reported)
-    if let Some(server) = session.server {
-        server.search_for_game(false).ok();
-    } else if let Some(client) = &session.client {
-        client.search_for_game(false).ok();
-    }
     let address = address.split(|&b| b == 0).next().unwrap_or_default();
-    session.client.is_some_and(|client| client.connect_text(address, b"EEService", b"").is_ok())
+    net::global().client.is_some_and(|client| client.connect(address).is_ok())
 }
 
 fn delete_session() {
@@ -622,8 +615,8 @@ impl game_actions_host::Promotion for Promoted<'_> {
     }
     fn start_migrated_server(&mut self, state: ClientState) {
         let adapter = global_objects::with_settings(|settings| settings.mNetworkAdapter as u32);
-        let network = Some(ee_net::net::ffi_server::NetworkGame { announce: false, adapter });
-        session_objs::server_new(b"Migrated Server", network, state.turns, state.tick, self.owner);
+        let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
+        session_objs::server_new(network, state.turns, state.tick, self.owner);
         start_server_threads();
         self.owner.physics().clear_server_messages();
         net::global().set(EeNetCommsField::IsMultiplayerSession, 1);
@@ -686,10 +679,10 @@ impl SessionHost for CommandContext<'_> {
             client.start_threads().ok();
         }
     }
-    fn start_server(&mut self, name: &[u8], publish: bool) {
+    fn start_server(&mut self) {
         let adapter = global_objects::with_settings(|settings| settings.mNetworkAdapter as u32);
-        let network = Some(ee_net::net::ffi_server::NetworkGame { announce: publish, adapter });
-        session_objs::server_new(name, network, 0, 0, self.action_owner());
+        let network = Some(ee_net::net::ffi_server::NetworkGame { adapter });
+        session_objs::server_new(network, 0, 0, self.action_owner());
         start_server_threads();
     }
     fn is_published(&mut self) -> bool {
@@ -725,17 +718,6 @@ impl SessionHost for CommandContext<'_> {
             client.send_start_connect_message(request).ok();
         }
         net::global().local_input(request, NESlot::kSlotNone as u8).ok();
-    }
-    fn detected_count(&mut self) -> u32 {
-        // no live client has detected nothing
-        net::global().client.and_then(|client| client.detected_game_count()).unwrap_or(0)
-    }
-    fn detected_game(&mut self, index: u32) -> Option<DetectedGame> {
-        let game = net::global().client?.detected_game(index).ok()?;
-        Some(DetectedGame { name: game.name, service: game.host, address: game.address })
-    }
-    fn connect_detected(&mut self, game: &DetectedGame) -> bool {
-        net::global().client.is_some_and(|client| client.connect_text(&game.name, &game.service, &game.address).is_ok())
     }
 
     fn begin_migration(&mut self) {

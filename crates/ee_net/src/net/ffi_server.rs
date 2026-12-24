@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::{Arc, OnceLock, Weak};
 
-use ee_net_tcp::plugin::{self, ProtocolError, Publication};
+use ee_net_tcp::plugin::{self, ProtocolError};
 
 use crate::net::comms::Comms;
 use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
@@ -137,7 +137,6 @@ pub struct EeNetSvArgs {
     pub send_interval_decrement: u32,
     pub current_communications_tick: u32,
     pub current_physics_tick: u32,
-    pub name: Vec<u8>,
     /// None: a game on this machine only, which needs no socket.
     pub network: Option<NetworkGame>,
 }
@@ -145,21 +144,15 @@ pub struct EeNetSvArgs {
 /// How a game that others join is on the network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkGame {
-    /// Answer the LAN's game searches.
-    pub announce: bool,
     /// The network adapter (1-based; 0: the system's choice).
     pub adapter: u32,
 }
-
-/// The service the game publishes and searches for
-const SERVICE: &[u8] = b"EEService";
 
 /// The game's server: the game's [`ServerServices`], its session's network plug-in (with the constructor's publish
 /// arguments and the published server), the engine's clock, events and threads.
 pub struct SvFfiHost {
     services: Box<dyn ServerServices>,
     q: QueueAdapter,
-    name: Vec<u8>,
     network: Option<NetworkGame>,
     plugin: Arc<Plugin>,
     published: OnceLock<plugin::Server>,
@@ -249,17 +242,14 @@ impl ServerHost for SvFfiHost {
         self
     }
     fn publish(&self, data_event: &native::Event) -> Result<(), ProtocolError> {
-        let Some(NetworkGame { announce, adapter }) = self.network else {
+        let Some(NetworkGame { adapter }) = self.network else {
             // nobody joins a local game: its player's input does not come through a socket, and a server without
             // one cannot fail because another program has the game's port
-            let server = plugin::Server::new(SERVICE, &self.name, false, false);
-            return self.published.set(server).map_err(|_| ProtocolError::Unavailable);
+            return self.published.set(plugin::Server::default()).map_err(|_| ProtocolError::Unavailable);
         };
-        let game =
-            Publication { name: SERVICE, address: &self.name, data_event, allow_duplicates: false, announce, adapter };
         let server = self
             .plugin
-            .publish(&game)
+            .publish(data_event, adapter)
             .inspect_err(|error| eprintln!("network: the game's server could not take its port: {error}"))?;
         // (the constructor publishes once)
         self.published.set(server).map_err(|_| ProtocolError::Unavailable)
@@ -268,9 +258,6 @@ impl ServerHost for SvFfiHost {
         if let Some(server) = self.published.get() {
             server.allow_new_connections(allow);
         }
-    }
-    fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
-        self.plugin.search_for_game(SERVICE, start)
     }
     fn server_send_to(&self, slot: u8, data: &mut [u8]) -> Result<(), ProtocolError> {
         self.plugin.send_to(self.published()?, u32::from(slot), data)
@@ -430,7 +417,6 @@ impl ServerHandle {
         send_interval_decrement: u32,
         current_communications_tick: u32,
         current_physics_tick: u32,
-        name: &[u8],
         network: Option<NetworkGame>,
     ) -> Self {
         let args = EeNetSvArgs {
@@ -445,7 +431,6 @@ impl ServerHandle {
             send_interval_decrement,
             current_communications_tick,
             current_physics_tick,
-            name: name.to_vec(),
             network,
         };
         Self::new(plugin, services, queue, io, &args, comms)
@@ -464,7 +449,6 @@ impl ServerHandle {
         let h = SvFfiHost {
             services,
             q: QueueAdapter { services: queue, io },
-            name: a.name.clone(),
             network: a.network,
             plugin,
             published: OnceLock::new(),
@@ -597,10 +581,6 @@ impl ServerHandle {
         game_is_exiting: bool,
     ) -> Result<(), NetError> {
         self.op(|srv| srv.remove_player_from_game_in_progress(slot, was_booted, is_oos, game_is_exiting))
-    }
-    /// `SearchForGame`: the plug-in's status as [`NetError::Protocol`] when it failed.
-    pub fn search_for_game(&self, start: bool) -> Result<(), NetError> {
-        Ok(self.live().ok_or(NetError::Gone)?.search_for_game(start)?)
     }
     /// `SendTo` one client: the message's number.
     pub fn send_message_to(&self, slot: u8, msg: usize, guaranteed: bool) -> Result<u32, NetError> {
@@ -779,7 +759,6 @@ mod tests {
         let h = SvFfiHost {
             services: Box::new(log.clone()),
             q: QueueAdapter { services: Box::new(queue.clone()), io: io() },
-            name: b"game".to_vec(),
             network: None,
             plugin: unused_plugin(),
             published: OnceLock::new(),
@@ -819,7 +798,6 @@ mod tests {
             send_interval_decrement: 25,
             current_communications_tick: 0,
             current_physics_tick: 0,
-            name: b"game".to_vec(),
             network,
         };
         ServerHandle::new(plugin.clone(), services, queue, messages, &args, Arc::new(Comms::new(0)))
@@ -833,7 +811,7 @@ mod tests {
         let sockets = crate::net::tokio_host::TokioHost::with_port_offset(runtime.net_handle(), offset);
         let plugin: Arc<Plugin> = Arc::new(plugin::Tcp::new(Box::new(sockets)));
 
-        let network = server_on(&plugin, Some(NetworkGame { announce: false, adapter: 0 }), Arc::default());
+        let network = server_on(&plugin, Some(NetworkGame { adapter: 0 }), Arc::default());
         assert_eq!(network.get(EeNetSvGet::GameWasPublished), Some(0), "the port is taken");
         network.free();
 
@@ -1005,7 +983,7 @@ mod tests {
                 player_input: |m, _| Some(m >> 16 | 1 << 40),
                 ..messages
             };
-            let network = Some(NetworkGame { announce: false, adapter: 0 });
+            let network = Some(NetworkGame { adapter: 0 });
             let services = Box::new(received.clone());
             let server = server_with_sizes(&sockets(&runtime, port), network, services, queue, messages);
             assert_eq!(server.get(EeNetSvGet::GameWasPublished), Some(1));
@@ -1018,7 +996,7 @@ mod tests {
             let client = sockets(&self.runtime, self.port);
             client.get_status(); // (the cipher's key)
             let event = Arc::new(ee_base::ts::Event::new(false));
-            let connection = client.connect(b"127.0.0.1", b"", b"", &event, 0).unwrap();
+            let connection = client.connect(b"127.0.0.1", &event, 0).unwrap();
             move |bytes| client.send(&connection, &mut bytes.to_vec()).unwrap()
         }
 
@@ -1278,7 +1256,7 @@ mod tests {
         };
         loses(lost > 0);
         assert_eq!(client.start_threads(), Ok(()));
-        assert_eq!(client.connect_text(b"127.0.0.1", b"", b""), Ok(()));
+        assert_eq!(client.connect(b"127.0.0.1"), Ok(()));
         assert_eq!(client.set_max_num_connection_trys(3), Ok(()));
         let request = MSG_CLIENT_CONNECTION_REQUEST.into();
         assert_eq!(client.send_start_connect_message(request), Ok(()));
@@ -1322,7 +1300,6 @@ mod tests {
         assert_eq!(gone.tune_server(), None);
         assert_eq!(gone.process_local_user_input(5, 0), Err(NetError::Gone));
         assert_eq!(gone.broadcast_message(5), Err(NetError::Gone));
-        assert_eq!(gone.search_for_game(true), Err(NetError::Gone));
         assert_eq!(gone.send_message_to(1, 5, true), Err(NetError::Gone));
         assert_eq!(gone.send_message_to_all(5, true), Err(NetError::Gone));
         assert_eq!(gone.send_to_all_and_wait(5, 1, 1), Err(NetError::Gone));

@@ -194,7 +194,7 @@ impl QHost for Replay {
 fn status(code: i64) -> Result<(), ProtocolError> {
     Err(match code {
         0 => return Ok(()),
-        1 => ProtocolError::Taken,
+        1 => ProtocolError::Socket(ee_net_tcp::host::SocketError::ConnectionReset),
         3 => ProtocolError::BadIndex,
         7 => ProtocolError::WouldBlock,
         10 => ProtocolError::IndexRange,
@@ -231,14 +231,7 @@ impl ClientHost for Replay {
     fn thread_priority(&self, t: &usize) {
         self.num(format!("c1 t{t}"));
     }
-    fn connect(
-        &self,
-        _name: &[u8],
-        _host: &[u8],
-        _address: &[u8],
-        event: &usize,
-        timeout: u32,
-    ) -> Result<usize, ProtocolError> {
+    fn connect(&self, _name: &[u8], event: &usize, timeout: u32) -> Result<usize, ProtocolError> {
         let before = self.client().connection().unwrap_or(0);
         opened(&self.op(format!("c6 e{event} c{before} {timeout}")))
     }
@@ -251,15 +244,6 @@ impl ClientHost for Replay {
     }
     fn conn_send(&self, connection: usize, data: &mut [u8]) -> Result<(), ProtocolError> {
         status(self.num(format!("c10 c{connection} {}", hex(data))))
-    }
-    fn detected_game_count(&self) -> u32 {
-        self.num("c11".into()) as u32
-    }
-    fn detected_game(&self, index: u32) -> Result<DetectedGame, ProtocolError> {
-        status(self.num(format!("c12 {index}"))).map(|()| DetectedGame::default())
-    }
-    fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
-        status(self.num(format!("c13 {}", start as u32)))
     }
     fn msg_type(&self, m: Msg) -> u8 {
         self.num(format!("c16 m{m}")) as u8
@@ -447,7 +431,7 @@ fn replay(lines: Vec<String>) {
                 expect_ret(&host, crate::net::status_code(r).into());
             }
             "connect" => {
-                let r = client.as_ref().unwrap().connect(b"", b"", b"");
+                let r = client.as_ref().unwrap().connect(b"");
                 expect_ret(&host, status_code(r).into());
             }
             "disconnect" => {
@@ -457,16 +441,6 @@ fn replay(lines: Vec<String>) {
             "startconnect" => {
                 client.as_ref().unwrap().send_start_connect_message(id(w[1]));
                 expect_ret(&host, 0);
-            }
-            "search" => {
-                let r = client.as_ref().unwrap().search_for_game(w[1] == "1");
-                expect_ret(&host, status_code(r).into());
-            }
-            "detected" => {
-                let c = client.as_ref().unwrap();
-                c.detected_game_count();
-                let r = c.detected_game(w[1].parse().unwrap()).map(drop);
-                expect_ret(&host, status_code(r).into());
             }
             "set" => {
                 let c = client.as_ref().unwrap();

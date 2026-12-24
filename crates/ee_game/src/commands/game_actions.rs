@@ -93,7 +93,7 @@ pub struct GaState {
     /// The improvement and its unit (by id: `EEUnitHandle`, referenced while the action lives).
     pub mImprovement: i32,
     pub mUnit: u32,
-    /// The join's mode (0 host, 1 join a detected game, 2/3 connect to an address, 4 the WON host).
+    /// The join's mode (0 host, 2/3 connect to an address, 4 the WON host).
     pub mJoinMode: i32,
     /// The build's queue flag (`EEMBuildUnit`'s).
     pub mIsQueued: u8,
@@ -244,8 +244,6 @@ const SHIFT: u32 = ee_base::lle_enums::ModifierState::Shift as u32;
 const CONTROL: u32 = ee_base::lle_enums::ModifierState::Control as u32;
 /// A unit off the map has no tile, and its event no place.
 const NO_TILE: i32 = -10000;
-/// The service a game of ours answers for.
-const SERVICE: &[u8] = b"EEService";
 
 /// Camera changes are applied to the owner of the dispatched action, even
 /// when the UI has switched to a different screen since posting.
@@ -1487,7 +1485,7 @@ impl<H: SessionHost> Ga<'_, H> {
         } else {
             self.h.close_session();
             if self.h.valid_name(SessionName::Game, &game) {
-                self.h.start_server(&game, mode != 4);
+                self.h.start_server();
                 if !self.h.is_published() {
                     self.h.show_string(IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, true);
                     self.h.close_session();
@@ -1507,18 +1505,6 @@ impl<H: SessionHost> Ga<'_, H> {
                 if self.h.connect(&game) {
                     self.h.request_connection(&player, true);
                     self.h.remember_player(&player, mode == 3);
-                }
-            }
-            1 => {
-                for k in 0..self.h.detected_count() {
-                    let Some(found) = self.h.detected_game(k) else { break };
-                    if found.service == SERVICE && found.address == game {
-                        if self.h.connect_detected(&found) {
-                            self.h.request_connection(&player, true);
-                            self.h.remember_player(&player, false);
-                        }
-                        break;
-                    }
                 }
             }
             0 | 4 => self.h.request_connection(&player, false),
