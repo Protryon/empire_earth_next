@@ -5,7 +5,9 @@ use ee_render::renderer::system::Graphics;
 use std::sync::{Arc, Mutex};
 
 pub(crate) fn start() -> Arc<Graphics> {
-    Arc::new(Graphics::new(ee_render::media::GameMedia::new(crate::gamecpp::fx_world::live_effects())))
+    let effects = crate::gamecpp::fx_world::live_effects();
+    let pictures = Box::new(crate::gamecpp::pictures::GamePictures);
+    Arc::new(Graphics::new(ee_render::media::GameMedia::new(effects, pictures)))
 }
 
 pub(crate) struct RunGraphics(Mutex<Option<Arc<Graphics>>>);

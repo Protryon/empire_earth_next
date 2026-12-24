@@ -1,6 +1,6 @@
 //! The unit utilities over the world (the unit utilities lane, round 1): the tile and unit searches, the placement
 //! tests and the wall lines of `src/Empire Earth/User Interface Thread/EEFOFindNewTargetNearOldTarget.cpp` (the
-//! original's "EEUnitUtilities.cpp"), whole. Their pure geometry is [`crate::uu_tiles`].
+//! original's "EEUnitUtilities.cpp"), whole. Their pure geometry is [`super::uu_tiles`].
 //!
 //! The world is the [`UuHost`]: the map's tiles and their unit lists (walked in node order, as the C++ did), the
 //! virtuals a body called (`IsPassableBy`, `CanMoveOnTerrain`, `GetPosition`, `GetSurroundingTiles`), the continent
@@ -35,7 +35,6 @@ use ee_base::math::um::{floor, um_arctan2};
 use ee_data::unit_roles::Role;
 
 /// The unit types, categories, families, movement bits and terrains the bodies test (the C++ enums' values).
-/// cbindgen:ignore
 pub mod k {
     pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
     pub const UU_TYPE_GRANARY: u32 = ee_data::known::unit::B_GRANARY as u32;
@@ -229,7 +228,6 @@ pub struct EeUnitsUuClass {
 }
 
 /// A unit class record's members.
-/// cbindgen:ignore
 #[derive(Clone, Copy, Debug)]
 pub struct UuClassView(pub EeUnitsUnitClassFields, pub Option<UnitClassHandle>);
 
@@ -285,7 +283,6 @@ impl UuClassView {
 }
 
 /// A unit's plain members, read in place.
-/// cbindgen:ignore
 #[derive(Clone, Copy, Debug)]
 pub struct UuView(pub EeUnitsUuUnit);
 
@@ -442,7 +439,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
             .is_some_and(|d| super::cls_answers::can_move_on_terrain(&d.class.fields, target.stats(), terrain))
     }
     fn water_flag(&mut self, [x, y]: Tile) -> i32 {
-        crate::astar::world_view::ee_astar_tile_flag(self.0, x, y)
+        crate::astar::world_view::astar_tile_flag(self.0, x, y)
     }
     fn naval_obstacle(&mut self, at: Tile) -> bool {
         let map = super::rec::MapSource::Order.select(self.0).expect("naval path requires a region table");

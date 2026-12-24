@@ -3,8 +3,8 @@
 //! each armor kind's base from the unit's class, its bonus from the unit's stats over their own class, nudged away
 //! from a rounding tie by 0.0001).
 //!
-//! The C++ keeps the unit, its class and stats (read under the world's read lock, as the UI thread updates the
-//! forms), the icons and the labels; it hands the numbers over and formats and shows the result.
+//! The caller reads the unit, its class and stats under the world's read lock, as the UI thread updates the forms,
+//! hands the numbers over, and formats and shows the result.
 
 use crate::hud::status_box::BoxBar;
 use crate::menu::settings::float_to_long;
@@ -34,8 +34,8 @@ pub fn armor_attribute(stat: f32, class_base: i32, stats_class_base: i32) -> (f3
 }
 
 /// What the status box's `Fill` and `Refresh` read of the selected unit: its class (`theClass`), its stats
-/// (`theStats`), the stats' own class (`theStats->mUnitClass`: an upgraded unit's stats keep their class), the unit
-/// and its complex unit. The C++ reads them under the world's read lock and hands them over.
+/// (`theStats`), the stats' own class (`theStats->mUnitClass`: an upgraded unit's stats keep their class), the unit and
+/// its complex unit. The caller reads them under the world's read lock and hands them over.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensHudUnit {

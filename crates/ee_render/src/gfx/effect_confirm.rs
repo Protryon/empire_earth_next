@@ -23,7 +23,7 @@ use ee_base::math::um;
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_state::{EeGfxEffectRecord, OpResult, Stop};
+use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -101,43 +101,39 @@ fn unit_sizes<H: Effect2DHost>(c: &mut EeGfxEffectConfirm, h: &mut H) {
 }
 
 /// `SetUp`.
-///
-/// # Safety
-/// As `confirm`.
-fn set_up<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
-    // SAFETY (every access below): the function's contract; no reference lives across a host call
-    let c = &mut r.confirm;
+fn set_up<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+    let c = &mut *r.own;
     c.start_size = g.start_size;
     let height = g.size;
     let state = g.int_param1;
     c.end_size = g.size;
     let _ = h.load_media();
-    let c = &mut r.confirm;
+    let c = &mut *r.own;
     c.state = state;
-    r.bounding_radius = height;
+    r.base.bounding_radius = height;
     match state {
         4 => {
-            r.confirm.color = YELLOW;
+            r.own.color = YELLOW;
             if g.has_unit {
-                unit_sizes(&mut r.confirm, h);
+                unit_sizes(r.own, h);
                 if h.confirm_enemy() {
-                    r.confirm.color = RED;
+                    r.own.color = RED;
                 }
             }
         }
         1..=3 => {
-            r.confirm.color = [RED, YELLOW, GREEN][state as usize - 1];
+            r.own.color = [RED, YELLOW, GREEN][state as usize - 1];
             if g.has_unit {
-                unit_sizes(&mut r.confirm, h);
+                unit_sizes(r.own, h);
             }
         }
         0 => {
-            let (index, position) = (r.confirm.goal_index, r.position);
+            let (index, position) = (r.own.goal_index, r.base.position);
             let goal = h.confirm_goal(index, [um::floor(position.x), um::floor(position.y)]);
             if goal != EeGfxConfirmGoal::NoUnit && index == 0 {
-                unit_sizes(&mut r.confirm, h);
+                unit_sizes(r.own, h);
             }
-            r.confirm.color = match goal {
+            r.own.color = match goal {
                 EeGfxConfirmGoal::Blocked => RED,
                 EeGfxConfirmGoal::Forced => GREEN,
                 EeGfxConfirmGoal::Move => ORANGE,
@@ -148,7 +144,7 @@ fn set_up<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: 
         _ => {}
     }
     let start = h.frames(0).start;
-    let c = &mut r.confirm;
+    let c = &mut *r.own;
     c.time = 0.0;
     c.frame = start;
     c.draw_frame = 0;
@@ -156,19 +152,15 @@ fn set_up<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: 
 }
 
 /// `Step`.
-///
-/// # Safety
-/// As `confirm`.
-fn step<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
+fn step<H: Effect2DHost>(r: &mut EffectOf<'_, EeGfxEffectConfirm>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
     let frames = h.frames(0);
-    // SAFETY (every access below): the function's contract; no reference lives across a host call
-    let (current, state) = (r.confirm.frame, r.confirm.state);
+    let (current, state) = (r.own.frame, r.own.state);
     let mut frame = current;
     let age = {
-        r.confirm.age += g.speed * 1000.0;
-        r.confirm.age
+        r.own.age += g.speed * 1000.0;
+        r.own.age
     };
-    let mut time = g.tick_time + r.confirm.time;
+    let mut time = g.tick_time + r.own.time;
     if !(age <= g.duration as f32) {
         return Err(Stop::Ended);
     }
@@ -184,8 +176,8 @@ fn step<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
             let offset = Ge3DPoint { x: u.top.x * u.scale, y: u.top.y * u.scale, z: u.top.z };
             at = h.unit_location().apply_point(offset);
         }
-        r.position = at;
-        h.move_to_position(r);
+        r.base.position = at;
+        h.move_to_position(r.base);
     }
     if time >= frames.time as f32 {
         let n = um::lrintf(time / frames.time as f32);
@@ -199,20 +191,21 @@ fn step<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
             }
         }
     }
-    let c = &mut r.confirm;
+    let c = &mut *r.own;
     c.frame = frame;
     c.time = time;
     Ok(())
 }
 
 /// `DrawPass4`.
-///
-/// # Safety
-/// As `confirm`.
-fn draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) -> OpResult {
+fn draw<H: Effect2DHost>(
+    r: &mut EffectOf<'_, EeGfxEffectConfirm>,
+    g: &EeGfxGraphicFacts,
+    h: &mut H,
+    x: &mut DrawList,
+) -> OpResult {
     let model = h.model();
-    // SAFETY: the function's contract
-    let (c, position) = (r.confirm, r.position);
+    let (c, position) = (*r.own, r.base.position);
     // clamped as the original (a NaN stays NaN, as f32::clamp keeps it)
     let value = um::um_cos(1.5707964 - c.draw_age / g.duration as f32 * 3.1415927).clamp(0.0, 1.0);
     let size = (c.end_size - c.start_size) * value + c.start_size;
@@ -244,8 +237,7 @@ fn draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
         x.model_texture(model, texture);
     } else if c.draw_state == 3 {
         let texture = h.command_texture(x, 2);
-        x.texture_frame(texture, c.draw_frame);
-        x.model_texture(model, texture);
+        x.model_texture_at(model, texture, c.draw_frame);
     } else {
         let texture = h.command_texture(x, 0);
         x.model_texture(model, texture);
@@ -258,23 +250,20 @@ fn draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
 }
 
 /// The command confirmation's virtuals.
-///
-/// # Safety
-/// As `effect_2d::effect2d`.
 pub fn confirm<H: Effect2DHost>(
     op: EeGfxEffect3DOp,
-    r: &mut EeGfxEffectRecord,
+    r: &mut EffectOf<'_, EeGfxEffectConfirm>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
 ) -> OpResult {
     match op {
-        EeGfxEffect3DOp::Create | EeGfxEffect3DOp::CreateAt => {
-            if op == EeGfxEffect3DOp::CreateAt {
-                h.move_to_position(r);
+        EeGfxEffect3DOp::Create(_) | EeGfxEffect3DOp::CreateAt(_) => {
+            if let EeGfxEffect3DOp::CreateAt(at) = op {
+                r.base.position = at;
+                h.move_to_position(r.base);
             }
-            // SAFETY (every access below): the function's contract
-            let c = &mut r.confirm;
+            let c = &mut *r.own;
             c.age = 0.0;
             c.state = 2;
             c.start_size = 0.0;
@@ -284,8 +273,8 @@ pub fn confirm<H: Effect2DHost>(
         }
         EeGfxEffect3DOp::SetUp => set_up(r, g, h),
         EeGfxEffect3DOp::Queue => {
-            h.base_queue(r)?;
-            let c = &mut r.confirm;
+            h.base_queue(r.base)?;
+            let c = &mut *r.own;
             c.draw_age = c.age;
             c.draw_frame = c.frame;
             c.draw_state = c.state;

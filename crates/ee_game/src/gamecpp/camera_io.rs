@@ -1,7 +1,6 @@
-//! The camera's host (game core lane, round 11, lane B; was EECameraControl.cpp's `EECameraHost`, `EECameraUnit`
-//! and `AddKey`): ee_game app camera_ffi.rs's callback answered in Rust, each C++ call or member a one-statement
-//! case of EECameraControl.cpp's `EECore10OpD7`. The context is the
-//! camera; a unit is resolved from its id each call (NULL for none or one that no longer resolves).
+//! The camera's host (game core lane, round 11, lane B; was EECameraControl.cpp's `EECameraHost`, `EECameraUnit` and
+//! `AddKey`): the answers to ee_game app camera.rs's questions. The context is the camera; a unit is resolved from its
+//! id each call (`None` for none or one that no longer resolves).
 //!
 //! The camera runs on the UI thread and the physics thread's update (the tour draws it; the app capture profile
 //! compares CAMU).
@@ -618,7 +617,7 @@ impl CameraHost for CameraIoHost<'_> {
             self.targets.free(),
             super::records::with_settings(|s| s.b5c6), // gFarRearClipping
             sim_world.world_record.in_cinematic,
-            super::orthographic(),
+            self.targets.orthographic(),
             self.map.is_some(),
         )
     }
@@ -643,32 +642,28 @@ impl CameraHost for CameraIoHost<'_> {
         EeGfxEdgePlanes { front, back, left, right }
     }
     fn screen_line(&mut self, x: f32, y: f32) -> Ge3DLine {
-        super::map::screen_line(ee_base::math::types::Ge2DPoint { x, y })
+        super::map::screen_line(self.targets, ee_base::math::types::Ge2DPoint { x, y })
     }
     fn location_on_line(&mut self, line: &Ge3DLine, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
         let (tile, point) = super::map_more::location_on_line(self.map, line, true, sim_world);
         point.filter(|_| tile.is_some())
     }
     fn viewport(&mut self) -> (f32, f32, f32) {
-        let x = super::rast::game_viewport().x_center;
-        let y = super::rast::game_viewport().y_center;
-        let z = super::rast::game_viewport().half_height;
-        (x, y, z)
+        let viewport = self.targets.viewport();
+        (viewport.x_center, viewport.y_center, viewport.half_height)
     }
     fn viewport_camera(&mut self) -> Ge3DPoint {
-        let camera = super::rast::game_viewport().camera.m;
+        let camera = self.targets.viewport().camera.m;
         Ge3DPoint::new(camera[0][3], camera[1][3], camera[2][3])
     }
     fn front_clipping(&mut self) -> f32 {
-        super::rast::game_viewport().front_clipping_distance
+        self.targets.viewport().front_clipping_distance
     }
     fn set_clipping(&mut self, front: f32, rear: f32) {
-        let viewport = super::rast::update_game_viewport(|viewport| {
+        self.targets.edit_viewport(|viewport| {
             viewport.set_front_clipping_distance(front);
             viewport.set_rear_clipping_distance(rear);
-            *viewport
         });
-        self.targets.set_projection(viewport, super::orthographic());
     }
 }
 

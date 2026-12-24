@@ -583,7 +583,7 @@ mod game {
             }
         }
         fn step_aside(&mut self, movement: crate::units::uu_world::SiteMove, sim_world: &mut crate::World) {
-            crate::units::cu_life::game::ee_units_cu_step_aside(
+            crate::units::cu_life::game::complex_step_aside(
                 self.0,
                 movement.complex,
                 (movement.player, movement.class),

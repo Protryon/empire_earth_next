@@ -1,12 +1,12 @@
 //! The civilization being edited in the builder whole: the original `EECBEditableCivilization` (a player's
-//! civilization: points left, the upgrades picked here, a name, sent as `EEMCivUpgradesRequested` when applied) and
-//! its subclass `EECBCivilizationCreator` (a civilization made in the editor: applied by nothing, always changeable;
-//! unlimited with the free camera, its points then counting up as spent). The `EECivilization` it edits stays C++:
+//! civilization: points left, the upgrades picked here, a name, sent as `EEMCivUpgradesRequested` when applied) and its
+//! subclass `EECBCivilizationCreator` (a civilization made in the editor: applied by nothing, always changeable;
+//! unlimited with the free camera, its points then counting up as spent). The civilization it edits is the caller's:
 //! its costs, purchases, points and name come from the host ([`CivCatalog`], [`CivGame`]).
 
 use std::sync::{Mutex, MutexGuard};
 
-use ee_sim::tech::civ::ee_tech_civ_count_in_category;
+use ee_sim::tech::civ::civ_count_in_category;
 
 use crate::civilization::civ_whole::{CivCatalog, CivGame};
 use crate::civilization::CivSource;
@@ -140,8 +140,8 @@ impl Editable {
 
     /// `PickedInCategory`: the upgrades of its category picked here and owned by the civilization.
     pub fn picked_in_category<H: CivCatalog>(&self, h: &mut H, upgrade: u32, sim_world: &ee_sim::World) -> u32 {
-        let here = ee_tech_civ_count_in_category(upgrade, &self.choices().upgrades) as u32;
-        let owned = ee_tech_civ_count_in_category(upgrade, &self.purchased(h, sim_world)) as u32;
+        let here = civ_count_in_category(upgrade, &self.choices().upgrades) as u32;
+        let owned = civ_count_in_category(upgrade, &self.purchased(h, sim_world)) as u32;
         owned.wrapping_add(here)
     }
 

@@ -2,7 +2,7 @@
 //!
 //! - Top tab bar (`Map`, `Terrain`, `Elevation`, `Players`, `Units`, `Triggers`, `Areas`, `Instructions`, `Groups`,
 //!   `Tech`) and toolbar (home camera, quick load and save, `Load`, `Save`, `Test`, `Menu`, `Hide UI`).
-//! - Docked left tool sidebar powered by [`ee_iced`] editor widgets ([`PaletteList`], [`PropertyGrid`], [`TreeView`])
+//! - Docked left tool sidebar powered by [`ee_iced`] editor widgets (`PaletteList`, `PropertyGrid`, `TreeView`)
 //!   for Terrain painting, Elevation sculpting, Unit/Object placement, Triggers/Areas hierarchy, and Map/Player/Instruction
 //!   properties.
 //! - Bottom status/help strip and bottom-right minimap frame.

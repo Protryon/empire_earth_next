@@ -1,13 +1,12 @@
 //! The game messages without a C++ class of their own (RUST_PLAN R5b.4, game messages round 3): `EEMRecord`
-//! (ee/EEMessage.h) carries any of these types: its codec class's fixed members after the selection id, packed in
-//! wire order in a byte record, and at most one string (round 4: the chat lines, the lobby's options and slots),
-//! which the C++ object keeps beside the record (`mString`); round 5: at most one list (records of a size: unit ids,
-//! civilization upgrades) or blob (the box selection's compressed units), kept beside it too (`mList`), and members
-//! that are not on the wire (`locals`: the box selection's rectangle and unit type, which the scenario editor reads).
-//! The C++ asks here for the layout, the type's flags, its send-to-all-and-wait member, its response rule and its
-//! debug label. The classes these types had (`EEMCheatCode`,
-//! `EEMPayTribute`, ...) were touched only by their senders' constructors, their own `Execute` and the capture (which
-//! reads every message through its codec slots).
+//! (ee/EEMessage.h) carries any of these types: its codec class's fixed members after the selection id, packed in wire
+//! order in a byte record, and at most one string (round 4: the chat lines, the lobby's options and slots), kept beside
+//! the record (`mString`); round 5: at most one list (records of a size: unit ids, civilization upgrades) or blob (the
+//! box selection's compressed units), kept beside it too (`mList`), and members that are not on the wire (`locals`: the
+//! box selection's rectangle and unit type, which the scenario editor reads). The callers ask here for the layout, the
+//! type's flags, its send-to-all-and-wait member, its response rule and its debug label. The classes these types had
+//! (`EEMCheatCode`, `EEMPayTribute`, ...) were touched only by their senders' constructors, their own `Execute` and the
+//! capture (which reads every message through its codec slots).
 
 use crate::netmsg::classes::*;
 use crate::netmsg::schema::{Field, Kind};
@@ -216,11 +215,11 @@ pub const EE_NETMSG_RECORD_FIELD_FLOAT: u8 = 3;
 pub const EE_NETMSG_RECORD_FIELD_POINT: u8 = 4;
 /// A `GEVector` (three floats).
 pub const EE_NETMSG_RECORD_FIELD_VECTOR: u8 = 5;
-/// The type's string (`UWideString`; the C++ object's `mString`, not in the record: offset and size 0 of it).
+/// The type's string (the message's `mString`, not in the record: offset and size 0 of it).
 pub const EE_NETMSG_RECORD_FIELD_STRING: u8 = 6;
-/// The type's list (the C++ object's `mList`, not in the record: offset 0, size one record's).
+/// The type's list (the message's `mList`, not in the record: offset 0, size one record's).
 pub const EE_NETMSG_RECORD_FIELD_LIST: u8 = 7;
-/// The type's blob (the C++ object's `mList`, as many bytes as the member before it says: offset 0, size 1).
+/// The type's blob (the message's `mList`, as many bytes as the member before it says: offset 0, size 1).
 pub const EE_NETMSG_RECORD_FIELD_BLOB: u8 = 8;
 /// A member that is not on the wire, as bytes (the box selection's rectangle).
 pub const EE_NETMSG_RECORD_FIELD_RAW: u8 = 9;
@@ -326,27 +325,27 @@ pub fn record_member(message_type: u8, index: u32) -> EeNetMsgRecordField {
 }
 
 /// The codec class of a record message type, or `u32::MAX` for a type with a class of its own (or none).
-pub fn ee_netmsg_record_class(message_type: u8) -> u32 {
+pub fn netmsg_record_class(message_type: u8) -> u32 {
     record_type(message_type).map_or(u32::MAX, |r| r.class)
 }
 
 /// A record type's flags (`EE_NETMSG_RECORD_PAUSED`, `EE_NETMSG_RECORD_WHEN_OUT`); 0 for any other type.
-pub fn ee_netmsg_record_flags(message_type: u8) -> u8 {
+pub fn record_flags(message_type: u8) -> u8 {
     record_type(message_type).map_or(0, |r| r.flags)
 }
 
 /// A record type's debug label (`GetMessageLabel`), "" for any other type.
-pub fn ee_netmsg_record_label(message_type: u8) -> &'static str {
+pub fn record_label(message_type: u8) -> &'static str {
     record_type(message_type).map_or("", |r| r.label)
 }
 
 /// Member `index` of a record class (1 = the first after the selection id; NONE past the last).
-pub fn ee_netmsg_record_field(class_id: u32, index: u32) -> EeNetMsgRecordField {
+pub fn netmsg_record_field(class_id: u32, index: u32) -> EeNetMsgRecordField {
     record_field(class_id, index)
 }
 
 /// Member `index` of a record type: the wire's, then the members that are not on the wire (NONE past the last).
-pub fn ee_netmsg_record_member(message_type: u8, index: u32) -> EeNetMsgRecordField {
+pub fn netmsg_record_member(message_type: u8, index: u32) -> EeNetMsgRecordField {
     record_member(message_type, index)
 }
 
@@ -361,7 +360,7 @@ pub struct EeNetMsgRecordRules {
 }
 
 /// A record type's rules (all 0 for any other type).
-pub fn ee_netmsg_record_rules(message_type: u8) -> EeNetMsgRecordRules {
+pub fn record_rules(message_type: u8) -> EeNetMsgRecordRules {
     let (wait_field, (response_type, response_mine, response_theirs)) =
         record_type(message_type).map_or((0, (0, 0, 0)), |r| (r.wait_field, r.response));
     EeNetMsgRecordRules { wait_field, response_type, response_mine, response_theirs }
@@ -388,7 +387,7 @@ pub struct EeNetMsgSweepShape {
 }
 
 /// The sweep shape of a game message type (its codec class's layout; all 0 for no game type).
-pub fn ee_netmsg_sweep_shape(message_type: u8) -> EeNetMsgSweepShape {
+pub fn sweep_shape(message_type: u8) -> EeNetMsgSweepShape {
     let Some(&(_, class)) = TYPES.iter().find(|t| t.0 == message_type) else {
         return EeNetMsgSweepShape { kind: 0, prefix: 0, suffix: 0 };
     };
@@ -417,7 +416,7 @@ pub struct EeNetMsgEngineSweepShape {
 }
 
 /// The sweep shape of an engine message type (its codec class's layout).
-pub fn ee_netmsg_engine_sweep_shape(message_type: u8) -> EeNetMsgEngineSweepShape {
+pub fn engine_sweep_shape(message_type: u8) -> EeNetMsgEngineSweepShape {
     use crate::netmsg::engine::{ENGINE_CLASSES, ENGINE_TYPES};
     let Some(&(_, class)) = ENGINE_TYPES.iter().find(|t| t.0 == message_type) else {
         return EeNetMsgEngineSweepShape { fixed: 0, strings: 0, inputs: 0 };
@@ -470,12 +469,12 @@ mod tests {
     #[test]
     fn layouts_flags_and_labels() {
         // EEMPayTribute (0x44): food, gold, iron, stone, wood, receiver
-        assert_eq!(ee_netmsg_record_class(0x44), EE_NETMSG_PAY_TRIBUTE);
+        assert_eq!(netmsg_record_class(0x44), EE_NETMSG_PAY_TRIBUTE);
         assert_eq!(
-            ee_netmsg_record_field(EE_NETMSG_PAY_TRIBUTE, 6),
+            netmsg_record_field(EE_NETMSG_PAY_TRIBUTE, 6),
             EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_INTEGER, offset: 20, size: 1 }
         );
-        assert_eq!(ee_netmsg_record_flags(0x44), PAUSED);
+        assert_eq!(record_flags(0x44), PAUSED);
         // EEMSetAirportCommand: the point first
         let f = |i| record_field(EE_NETMSG_SET_AIRPORT_COMMAND, i);
         assert_eq!(f(1), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_POINT, offset: 0, size: 8 });
@@ -485,7 +484,7 @@ mod tests {
         assert_eq!(record_field(EE_NETMSG_RETURN_TO_BASE, 2).kind, EE_NETMSG_RECORD_FIELD_BOOL);
         assert_eq!(record_field(EE_NETMSG_GAME_SPEED, 1).kind, EE_NETMSG_RECORD_FIELD_FLOAT);
         // EEMPathTo (0x4d, round 4): facing, x, y, then four flags
-        assert_eq!(ee_netmsg_record_class(0x4d), EE_NETMSG_PATH_TO);
+        assert_eq!(netmsg_record_class(0x4d), EE_NETMSG_PATH_TO);
         let p = |i| record_field(EE_NETMSG_PATH_TO, i);
         assert_eq!(p(1), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_FLOAT, offset: 0, size: 4 });
         assert_eq!(p(3), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_FLOAT, offset: 8, size: 4 });
@@ -503,13 +502,13 @@ mod tests {
         let h = |i| record_field(EE_NETMSG_HACK_A_NEW_UNIT, i);
         assert_eq!(h(2), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_POINT, offset: 4, size: 8 });
         assert_eq!(h(3), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_INTEGER, offset: 12, size: 1 });
-        assert_eq!(ee_netmsg_record_class(0x5c), EE_NETMSG_KILL_UNIT);
-        assert_eq!(ee_netmsg_record_flags(0x5c), 0);
+        assert_eq!(netmsg_record_class(0x5c), EE_NETMSG_KILL_UNIT);
+        assert_eq!(record_flags(0x5c), 0);
         // the two selection toggles share a class, each with its label; End Cinematic is a record no factory row has
-        assert_eq!(ee_netmsg_record_class(0x49), EE_NETMSG_ADD_UNIT_TO_SELECTED_GROUP);
-        assert_eq!(ee_netmsg_record_class(0x76), EE_NETMSG_ADD_UNIT_TO_SELECTED_GROUP);
-        assert_eq!(ee_netmsg_record_flags(0x76), PAUSED | WHEN_OUT);
-        assert_eq!(ee_netmsg_record_class(0x9d), EE_NETMSG_END_CINEMATIC);
+        assert_eq!(netmsg_record_class(0x49), EE_NETMSG_ADD_UNIT_TO_SELECTED_GROUP);
+        assert_eq!(netmsg_record_class(0x76), EE_NETMSG_ADD_UNIT_TO_SELECTED_GROUP);
+        assert_eq!(record_flags(0x76), PAUSED | WHEN_OUT);
+        assert_eq!(netmsg_record_class(0x9d), EE_NETMSG_END_CINEMATIC);
         assert!(!TYPES.iter().any(|t| t.0 == 0x9d));
         // the string types: EEMPlayerSlotInfo (0x6a) the player, slot, firewall, then the address; EEMFullPlayerInformation
         // (0x5b) the name between the loaded type and the ping, which follows the three integers
@@ -520,14 +519,14 @@ mod tests {
         let f = |i| record_field(EE_NETMSG_FULL_PLAYER_INFORMATION, i);
         assert_eq!(f(4).kind, EE_NETMSG_RECORD_FIELD_STRING);
         assert_eq!(f(5), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_FLOAT, offset: 12, size: 4 });
-        assert_eq!(ee_netmsg_record_flags(0x5b), PAUSED);
-        assert_eq!(ee_netmsg_record_flags(0x7d), PAUSED | WHEN_OUT); // EEMInGameChat
+        assert_eq!(record_flags(0x5b), PAUSED);
+        assert_eq!(record_flags(0x7d), PAUSED | WHEN_OUT); // EEMInGameChat
         assert_eq!(record_field(EE_NETMSG_FULL_GAME_OPTIONS, 18).offset, 44); // the last fixed member
                                                                               // EEMStartLoadingResponse (0x5e)
-        assert_eq!(ee_netmsg_record_flags(0x5e), PAUSED | WHEN_OUT);
+        assert_eq!(record_flags(0x5e), PAUSED | WHEN_OUT);
         // no type
-        assert_eq!(ee_netmsg_record_class(0x40), u32::MAX);
-        assert_eq!(ee_netmsg_record_flags(0x40), 0);
+        assert_eq!(netmsg_record_class(0x40), u32::MAX);
+        assert_eq!(record_flags(0x40), 0);
         let label = |t| record_type(t).map_or("", |r| r.label);
         assert_eq!(label(0x44), "Pay Tribute");
         assert_eq!(label(0x4d), "Path To");
@@ -537,13 +536,13 @@ mod tests {
         assert_eq!(label(0x9d), "End Cinematic");
         assert_eq!(label(0x40), "");
         let select = TYPES.iter().find(|t| t.1 == EE_NETMSG_SELECT_UNIT).unwrap().0;
-        assert_eq!(ee_netmsg_record_flags(select), PAUSED | WHEN_OUT);
+        assert_eq!(record_flags(select), PAUSED | WHEN_OUT);
     }
 
     #[test]
     fn every_factory_type_is_a_record() {
         for &(t, class) in &TYPES {
-            assert_eq!(ee_netmsg_record_class(t), class, "{t:#x}");
+            assert_eq!(netmsg_record_class(t), class, "{t:#x}");
         }
     }
 
@@ -552,8 +551,8 @@ mod tests {
         let none = EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_NONE, offset: 0, size: 0 };
         // the box selections: the count, the blob, then the rectangle and the unit type off the wire
         for t in [0x4e, 0x4f, 0x50] {
-            assert_eq!(ee_netmsg_record_class(t), EE_NETMSG_SELECT_UNITS);
-            assert_eq!(ee_netmsg_record_flags(t), PAUSED | WHEN_OUT);
+            assert_eq!(netmsg_record_class(t), EE_NETMSG_SELECT_UNITS);
+            assert_eq!(record_flags(t), PAUSED | WHEN_OUT);
             let m = |i| record_member(t, i);
             assert_eq!(m(1), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_INTEGER, offset: 0, size: 1 });
             assert_eq!(m(2), EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_BLOB, offset: 1, size: 1 });
@@ -568,15 +567,15 @@ mod tests {
             record_member(0x96, 1),
             EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_LIST, offset: 0, size: 4 }
         );
-        assert_eq!(ee_netmsg_record_flags(0x96), PAUSED | WHEN_OUT);
+        assert_eq!(record_flags(0x96), PAUSED | WHEN_OUT);
         // the upgrades: the player, the name string, the upgrades, the name; only the purchase may be sent while out
         assert_eq!(record_member(0x7f, 3).kind, EE_NETMSG_RECORD_FIELD_LIST);
         assert_eq!(
             record_member(0x7f, 4),
             EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_STRING, offset: 5, size: 0 }
         );
-        assert_eq!(ee_netmsg_record_flags(0x7e), PAUSED);
-        assert_eq!(ee_netmsg_record_flags(0x7f), PAUSED | WHEN_OUT);
+        assert_eq!(record_flags(0x7e), PAUSED);
+        assert_eq!(record_flags(0x7f), PAUSED | WHEN_OUT);
         // the load or save request: the tick at 2, the wait id at 11, the file name; its rules
         assert_eq!(
             record_member(0x64, 3),
@@ -588,11 +587,11 @@ mod tests {
         );
         assert_eq!(record_member(0x64, 7).kind, EE_NETMSG_RECORD_FIELD_STRING);
         assert_eq!(
-            ee_netmsg_record_rules(0x64),
+            record_rules(0x64),
             EeNetMsgRecordRules { wait_field: 6, response_type: 0x9a, response_mine: 3, response_theirs: 1 }
         );
         assert_eq!(
-            ee_netmsg_record_rules(0x5d),
+            record_rules(0x5d),
             EeNetMsgRecordRules { wait_field: 0, response_type: 0, response_mine: 0, response_theirs: 0 }
         );
         // the start: the humans, then the seed (the legacy harness writes it at record offset 1)
@@ -600,7 +599,7 @@ mod tests {
             record_member(0x5d, 2),
             EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_INTEGER, offset: 1, size: 4 }
         );
-        assert_eq!(ee_netmsg_record_flags(0x5d), PAUSED);
+        assert_eq!(record_flags(0x5d), PAUSED);
     }
 
     #[test]
@@ -711,11 +710,11 @@ mod tests {
             (0xae, 0, 11, 0),
         ];
         for (t, kind, prefix, suffix) in table {
-            let s = ee_netmsg_sweep_shape(t);
+            let s = sweep_shape(t);
             let prefix = if kind == EE_NETMSG_SWEEP_THESE_UNITS { 5 } else { prefix };
             assert_eq!(s, EeNetMsgSweepShape { kind, prefix, suffix }, "{t:#x}");
         }
-        assert_eq!(ee_netmsg_sweep_shape(0x9d), EeNetMsgSweepShape { kind: 0, prefix: 0, suffix: 0 });
+        assert_eq!(sweep_shape(0x9d), EeNetMsgSweepShape { kind: 0, prefix: 0, suffix: 0 });
     }
 
     #[test]
@@ -750,8 +749,8 @@ mod tests {
             (0x3a, 0, 0, 0),
         ];
         for (t, fixed, strings, inputs) in table {
-            assert_eq!(ee_netmsg_engine_sweep_shape(t), EeNetMsgEngineSweepShape { fixed, strings, inputs }, "{t:#x}");
+            assert_eq!(engine_sweep_shape(t), EeNetMsgEngineSweepShape { fixed, strings, inputs }, "{t:#x}");
         }
-        assert_eq!(ee_netmsg_engine_sweep_shape(0x2c), EeNetMsgEngineSweepShape { fixed: 0, strings: 0, inputs: 0 });
+        assert_eq!(engine_sweep_shape(0x2c), EeNetMsgEngineSweepShape { fixed: 0, strings: 0, inputs: 0 });
     }
 }

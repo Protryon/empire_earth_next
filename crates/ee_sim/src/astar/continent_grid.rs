@@ -63,7 +63,7 @@ pub struct FillTile {
     pub kind: u8,
 }
 
-/// What `CreateContinentGrid` computes, for the C++ to store.
+/// What `CreateContinentGrid` computes, for the caller to store.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContinentGrid {
     /// `mContinentIDs` (`x * width + y`)

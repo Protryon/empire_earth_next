@@ -1,6 +1,6 @@
-//! The unit class's answers that read only its records (the unit classes cluster, round 1; EEUnitClass.cpp until
-//! this round): `CanEnter`, `GetNumGoalQueues`, `SharesRallyPoint`, `SharesResearch`, `CanMoveOnTerrain`,
-//! `GetPassableFlags`. The C++ members are one-line calls of the entry points below, given the records' addresses.
+//! The unit class's answers that read only its records (the unit classes cluster, round 1; EEUnitClass.cpp until this
+//! round): `CanEnter`, `GetNumGoalQueues`, `SharesRallyPoint`, `SharesResearch`, `CanMoveOnTerrain`,
+//! `GetPassableFlags`.
 
 use crate::game_ids::TerrainType;
 use crate::unit_ids::{AiKind, EEUnitCategory};
@@ -9,7 +9,6 @@ use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_data::unit_roles::Role;
 
 /// The C++ enums the answers test.
-/// cbindgen:ignore
 mod k {
     pub const T_CITIZEN: u64 = ee_data::known::unit::CITIZEN as u64;
     pub const T_BARRACKS: u64 = ee_data::known::unit::B_BARRACKS as u64;
@@ -128,11 +127,11 @@ pub fn passable_flags(c: &EeUnitsUnitClassFields, stats: Option<&EeUnitsUnitClas
 
 // ---- the entry points (records by address; `stats` 0: no unit)
 
-pub fn ee_units_cls_can_enter(c: &EeUnitsUnitClassFields, other: &EeUnitsUnitClassFields) -> u8 {
+pub fn class_can_enter(c: &EeUnitsUnitClassFields, other: &EeUnitsUnitClassFields) -> u8 {
     u8::from(can_enter(c, other))
 }
 
-pub fn ee_units_cls_can_move_on_terrain(
+pub fn class_can_move_on_terrain(
     c: &EeUnitsUnitClassFields,
     stats: Option<&EeUnitsUnitClassUpgradeFields>,
     terrain: TerrainType,

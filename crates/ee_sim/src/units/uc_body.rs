@@ -2389,7 +2389,7 @@ pub(crate) mod game {
             unit: Option<UnitHandle>,
             sim_world: &mut crate::World,
         ) {
-            crate::units::cls_status_host::ee_units_st_camouflage_in(self.records.owner, class, unit, sim_world);
+            crate::units::cls_status_host::class_camouflage(self.records.owner, class, unit, sim_world);
         }
         fn advance_effects(
             &mut self,

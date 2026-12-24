@@ -60,7 +60,6 @@ mod player_archive;
 pub mod player_hosts;
 mod record;
 pub mod records;
-pub(crate) mod slots;
 //
 //
 
@@ -100,7 +99,6 @@ pub mod msg_capture;
 pub mod camera_host;
 pub mod cheats;
 pub(crate) mod rmap_host;
-/// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod scenario_host;
 pub(crate) mod scenario_text;
@@ -112,12 +110,9 @@ pub mod weather;
 //
 
 // ---- round 10, lane E: the entry, the start screen, the test drivers
-/// cbindgen:ignore
 pub mod saved_games;
-/// cbindgen:ignore
 pub mod start_screen;
 pub(crate) mod status;
-/// cbindgen:ignore
 pub mod world_stats;
 //
 //
@@ -125,10 +120,9 @@ pub mod world_stats;
 // ---- round 11, lane A: the Graphics Thread and the Map
 pub mod fx_world;
 pub mod map_more;
+pub(crate) mod pictures;
 pub mod ro_lists;
 pub mod ro_misc;
-pub mod ro_models;
-pub mod ro_raster;
 pub(crate) mod texture_layers;
 //
 //
@@ -181,10 +175,8 @@ mod texture_pack_scan_tests;
 
 // ---- round 12, fork D: the Empire Earth directory (EECore11OpB)
 //
-/// cbindgen:ignore
 pub mod posix_main;
 pub mod teams;
-/// cbindgen:ignore
 pub mod window_pump;
 //
 
@@ -412,11 +404,7 @@ pub(crate) fn compute_sound(volume: f32, at: [f32; 3], sim_world: &ee_sim::World
 
 /// Sets `gViewport`'s view rectangle.
 pub(crate) fn viewport_set_view_rect(camera: &ee_render::camera::GameCamera, rect: &ee_base::math::types::GeRectangle) {
-    let vp = rast::update_game_viewport(|vp| {
-        vp.set_view_rectangle(rect);
-        *vp
-    });
-    rast::publish_projection(camera, &vp);
+    camera.edit_viewport(|vp| vp.set_view_rectangle(rect));
 }
 
 /// OS window actions on the game window: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.
@@ -495,11 +483,11 @@ impl EffectQueue {
 pub(crate) fn effect_queues_draw_in(g: &mut ee_render::renderer::system::System, queue: EffectQueue) {
     let record = queue != EffectQueue::Labels;
     if record {
-        ro_models::held::scene_effects(g, true);
+        g.begin_block(ee_render::renderer::RecordTarget::Effects);
     }
     ee_render::gfx::effect_obj::queues_draw(g, queue.pass());
     if record {
-        ro_models::held::scene_effects(g, false);
+        g.end_block(ee_render::renderer::RecordTarget::Effects);
     }
 }
 
@@ -567,11 +555,6 @@ impl Drop for WorldReadGuard {
 pub(crate) fn with_world_read_lock<R>(f: impl FnOnce() -> R) -> R {
     let _guard = WorldReadGuard::acquire();
     f()
-}
-
-/// `gOrthographicView`.
-pub(crate) fn orthographic() -> bool {
-    global_objects::with_settings(|p| p.b5d6)
 }
 
 /// `unit->GetUnitID()` (0 for no unit).

@@ -1,9 +1,8 @@
-//! The continent manager's inline lookups the C++ header wrote out (ee/EEAIContinentManager.h: the tile and unit
-//! overloads of GetContinentID, GetContinentAt, GetPathSector, GetPathSubSectorID, GetPathSubSectorAt, the area
-//! lookups by a unit, CanGetToUnit) and the list fillers of its members that hand back vectors (the adjacent ids,
-//! the choke points, the tiles next to an area): each member is now one call of these. A unit is its handle, read
-//! through the world's views (its tile); none of these writes a capture record of its own (the CNTQ records are
-//! the queries' they call, in the order the C++ called them).
+//! The continent manager's inline lookups (the tile and unit overloads of GetContinentID, GetContinentAt,
+//! GetPathSector, GetPathSubSectorID, GetPathSubSectorAt, the area lookups by a unit, CanGetToUnit) and the list
+//! fillers of its members that hand back vectors (the adjacent ids, the choke points, the tiles next to an area). A
+//! unit is its handle, read through the world's views (its tile); none of these writes a capture record of its own (the
+//! CNTQ records are the queries' they call, in the order the C++ called them).
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 

@@ -453,7 +453,7 @@ pub(super) fn return_to_airport(
         },
         sim_world,
     );
-    let r = crate::units::cls_carrier_host::ee_units_cr_return_to_airport(owner, class, unit, sim_world) != 0;
+    let r = crate::units::cls_carrier_host::class_return_to_airport(owner, class, unit, sim_world) != 0;
     n.i(i64::from(r));
     ResultNote::State(unit).commit(owner, n, sim_world);
     r
@@ -507,7 +507,7 @@ pub(super) fn next_flight_state(
         },
         sim_world,
     );
-    let r = crate::units::cls_host::ee_units_cls_next_flight_state(owner, unit, sim_world);
+    let r = crate::units::cls_host::class_next_flight_state(owner, unit, sim_world);
     n.i(i64::from(r));
     n.commit(sim_world);
     r

@@ -1,7 +1,7 @@
 //! The movement bodies of `EEUnitClass` (the unit classes cluster, round 1; EEUnitClass.cpp until this round):
 //! `FindPath` (the melee sidestep, the bounded path toward the next waypoints), the class's `NextWaypoint` (the
 //! blocked-tile and cut-corner tests), `PathToGoal`, `PathToward`, `AddWaypointAt`, `BaseHasArrived`, `Flee` and
-//! `FleeAttacker`. The C++ members are one-line calls of the entry points in cls_move_host.rs.
+//! `FleeAttacker`.
 //!
 //! The world is the [`MoveHost`]: the unit's and class's plain members are read (and the plain stores the C++ made
 //! on them written) in place on the records their objects derive from ([`EeUnitsUuUnit`]), never across a host call;
@@ -31,7 +31,6 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::{floor, floor_unsigned, lrintf, um_arctan2};
 
 /// The C++ enums the bodies test.
-/// cbindgen:ignore
 pub mod k {
     pub const MV_GOAL_LOCATION: i32 = 1;
     pub const MV_GOAL_ATTACK_UNIT: i32 = 2;

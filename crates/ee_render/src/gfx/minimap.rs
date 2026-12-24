@@ -1,9 +1,9 @@
-//! The mini map's arithmetic (`src/Empire Earth/Map/EEMiniMap.cpp`): `SetMap`'s four transformations (the map to
-//! the 128-pixel mini map, rotated a quarter turn and flipped, centred; the map to the battle grid of the smaller
-//! side, at most 64; and their inverses) with the size of one mini-map pixel on the map, `ProjectToGround` (a
-//! screen point's ray onto a height, or its far point when it misses) and `Refresh`'s view trapezoid (the camera
-//! tilted 30 degrees, at least height 5, its sides shortened to the near edge's width, at least 32). The C++ keeps
-//! the class, its surfaces, the dots and the drawing.
+//! The mini map's arithmetic (`src/Empire Earth/Map/EEMiniMap.cpp`): `SetMap`'s four transformations (the map to the
+//! 128-pixel mini map, rotated a quarter turn and flipped, centred; the map to the battle grid of the smaller side, at
+//! most 64; and their inverses) with the size of one mini-map pixel on the map, `ProjectToGround` (a screen point's ray
+//! onto a height, or its far point when it misses) and `Refresh`'s view trapezoid (the camera tilted 30 degrees, at
+//! least height 5, its sides shortened to the near edge's width, at least 32). The surfaces, the dots and the drawing
+//! are the caller's.
 //!
 //! The camera's `Update` refreshes the trapezoid every tick (EE-SIM included) and `SetMap` runs at a game's start:
 //! simulation-run code under RUST_PLAN 2.1 (the C++'s f32 order), though nothing it computes feeds the simulation.

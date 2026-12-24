@@ -8,12 +8,12 @@
 //! kind's override chosen as its vtable chose it ([`Kind`]). Aircraft death rolls use the same arithmetic with a
 //! motion sample borrowed during the class update.
 //!
-//! The unit's plain members are its records (`EeUnitsRtsUnitFields`, `EeUnitsUnitFields`,
-//! `EeUnitsComplexUnitFields`, the C++ object's bases): read and written in place through [`EeUnitsPmUnit`]'s
-//! pointers, one field at a time, never as a reference held across a host call. Everything else (the location's
-//! transformation, the angular velocity and orientation, the path, the goals, the map, the tiles' units, the effects,
-//! the class's virtuals) is a [`PmHost`] call, made where the C++ made it. The transformation arithmetic is ee_ge's
-//! (the C++'s `Apply`, `SetOrientationYPR`, `Revolve`, the `UM*` tables forward there).
+//! The unit's plain members are its records (`EeUnitsRtsUnitFields`, `EeUnitsUnitFields`, `EeUnitsComplexUnitFields`):
+//! read and written in place through [`EeUnitsPmUnit`]'s pointers, one field at a time, never as a reference held
+//! across a host call. Everything else (the location's transformation, the angular velocity and orientation, the path,
+//! the goals, the map, the tiles' units, the effects, the class's virtuals) is a [`PmHost`] call, made where the C++
+//! made it. The transformation arithmetic is ee_ge's (the C++'s `Apply`, `SetOrientationYPR`, `Revolve`, the `UM*`
+//! tables forward there).
 //!
 //! Determinism (RUST_PLAN 2.1): the C++'s `f32` statements in their order and association; the random draws
 //! (`EEPMBuilding::Step2`'s two) in order; the USST notes of the arithmetic leaves (physics.rs, motion.rs) with the
@@ -3395,7 +3395,7 @@ impl PhysicsStep {
 
 /// The kind's `Step0(unit)` alone (EE-SIM's missile sweep).
 #[cfg(not(test))]
-pub fn ee_units_pm_step0(
+pub fn missile_step0(
     owner: &dyn crate::world::game_hooks::GameWorld,
     kind: Kind,
     unit: crate::ids::UnitId,

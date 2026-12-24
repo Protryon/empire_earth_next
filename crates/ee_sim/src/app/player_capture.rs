@@ -4,8 +4,8 @@
 //! the player holds (the statistics, the events, the queue).
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::units::player::ee_units_queued_digest;
-use crate::units::player_events::ee_units_events_digest;
+use crate::units::player::queued_digest;
+use crate::units::player_events::events_digest;
 use crate::units::player_stats::EeUnitsPlayerStats;
 use crate::world::player::Player;
 
@@ -114,8 +114,8 @@ pub(crate) fn capture_player_state(world: &crate::World, player: Option<&Player>
     put(&mut r, pl.rts.player_id as u32);
     put(&mut r, game_time);
     put_hash(&mut r, statistics_digest(&pl.stats_store, pl.statistics.end_time));
-    put_hash(&mut r, ee_units_events_digest(events));
-    put_hash(&mut r, ee_units_queued_digest(&pl.fields.queued));
+    put_hash(&mut r, events_digest(events));
+    put_hash(&mut r, queued_digest(&pl.fields.queued));
     put_hash(&mut r, fields_digest(pl));
     let s = &pl.saved;
     for v in &s.resource_caps[2..7] {

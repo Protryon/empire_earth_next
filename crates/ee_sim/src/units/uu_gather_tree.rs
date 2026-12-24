@@ -295,7 +295,7 @@ pub(crate) mod game {
             )
         }
     }
-    pub fn ee_units_gather_next_tree(
+    pub fn next_tree_to_gather(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: Option<UnitHandle>,
         resource: Option<UnitHandle>,

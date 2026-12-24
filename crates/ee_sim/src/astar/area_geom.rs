@@ -1,7 +1,7 @@
-//! The AI areas' geometry on their hulls (`EEAIArea.cpp`, `EEAIContinent.cpp`): the closest points of an area's
-//! tiles (or a continent's shore) to another area's hull, the hull point nearest a tile, the hulls' distance, the
-//! tiles under a hull, and a continent's shore tiles in a set of water bodies or space regions. The C++ classes keep
-//! their objects; the shore walk asks the continent manager through `ShoreHost` in the C++'s order and number.
+//! The AI areas' geometry on their hulls (`EEAIArea.cpp`, `EEAIContinent.cpp`): the closest points of an area's tiles
+//! (or a continent's shore) to another area's hull, the hull point nearest a tile, the hulls' distance, the tiles under
+//! a hull, and a continent's shore tiles in a set of water bodies or space regions. The shore walk asks the continent
+//! manager through `ShoreHost` in the C++'s order and number.
 
 use crate::astar::hull::{self, EeHullPoint};
 

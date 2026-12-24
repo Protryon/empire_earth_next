@@ -1,0 +1,177 @@
+"""Measure human wall placement, AI tower deaths and siege receipts from a normal game log."""
+import argparse
+from collections import Counter, defaultdict
+from math import hypot
+from pathlib import Path
+import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import copper_weapon_targets as weapons
+import playtest_pressure as pressure
+import raid_parties
+
+TARGET = re.compile(r"\btarget=(\d+):([\w-]+):p(\d+)@(\d+),(\d+)")
+ORDER = re.compile(r"EE-GAME (\d+) p(\d+) order verb=(\w+) ")
+KV = pressure.game_log.kv
+
+
+def relation(xy, segment, home):
+    """Distance to a finite segment, then signed depth normal to it. Positive is away from home."""
+    (x, y), (a, b) = xy, segment
+    dx, dy = b[0]-a[0], b[1]-a[1]
+    length = hypot(dx, dy)
+    if not length:
+        raise ValueError("zero-length wall")
+    u, v = x-a[0], y-a[1]
+    pos = (u*dx+v*dy)/(length*length)
+    clamped = min(1, max(0, pos))
+    d = hypot(u-dx*clamped, v-dy*clamped)
+    cross = (home[0]-a[0])*dy - (home[1]-a[1])*dx
+    depth = (u*dy-v*dx)/length * (-1 if cross > 0 else 1) if cross else None
+    return dict(distance=round(d, 3), depth=None if depth is None else round(depth, 3),
+                along=round(pos, 4))
+
+
+def nearest(xy, now, walls, home):
+    choices = [(relation(xy, segment, home), ms) for ms, segment in walls if ms <= now]
+    if not choices:
+        return dict(wall_ms=None, distance=None, depth=None, along=None)
+    fields, at = min(choices, key=lambda c:(c[0]["distance"], -c[1]))
+    return dict(wall_ms=at, **fields)
+
+
+def orders(lines, seat):
+    home = None
+    posts, walls, actions = {}, [], []
+    for line in lines:
+        e = ORDER.match(line)
+        if not e or int(e[2]) != seat:
+            continue
+        at, verb = int(e[1]), e[3]
+        target = TARGET.search(line)
+        if target and int(target[3]) == seat:
+            xy = int(target[4]), int(target[5])
+            if target[2] == "b_capitol" and home is None:
+                home = xy
+            if target[2].startswith("b_guard_tower_"):
+                unit = target[1]
+                if posts.setdefault(unit, xy) != xy:
+                    raise ValueError("moving tower ID")
+                if verb == "repair":
+                    actions.append((at, verb, xy, unit))
+        points = [tuple(map(int, xy)) for xy in re.findall(r"\bat=(\d+),(\d+)", line)]
+        if verb == "wall" and len(points) == 2 and points[0] != points[1]:
+            walls.append((at, tuple(points)))
+        if (verb == "gate" or (verb == "build" and "class=b_guard_tower_" in line)) and points:
+            actions.append((at, verb, points[0], None))
+    if not home:
+        raise ValueError("the player's Capitol is missing from the orders")
+    details = [dict(ms=t, verb=v, x=xy[0], y=xy[1], id=u) | nearest(xy, t, walls, home)
+               for t, v, xy, u in actions]
+    return home, posts, walls, details
+
+
+def fortifications(lines, human):
+    home, posts, walls, details = orders(lines, human)
+    for t, ((x, y), (u, v)) in walls:
+        yield "walls", dict(ms=t, x=x, y=y, end_x=u, end_y=v, home_x=home[0], home_y=home[1])
+    for row in details:
+        yield "orders", row
+    groups = {}
+    for line in lines:
+        event = pressure.EVENT.match(line)
+        if not event or int(event[2]) == human:
+            continue
+        ms, seat, verb, msg = int(event[1]), int(event[2]), event[4], event[5].partition(" |")[0]
+        if verb == "next.print":
+            d = KV(msg)
+            if msg.startswith("classic_lua party.sent "):
+                if seat not in groups:
+                    groups[seat] = raid_parties.Party(ms, d, "")
+                groups[seat].add(ms, d)
+            if seat not in groups:
+                continue
+            raid = groups[seat]
+            if msg.startswith("classic_lua army.raid sent="):
+                raid.launch(ms, d)
+                raid.enemy = int(d["enemy"])
+            elif msg.startswith("classic_lua party.swap ") and d["id"] == raid.group:
+                if d["old"] in raid.members:
+                    raid.members.remove(d["old"])
+                    raid.members.add(d["new"])
+            elif msg.startswith("classic_lua army.raid done ") or (
+                    msg.startswith("group gone ") and d["id"] == raid.group):
+                del groups[seat]
+        if verb != "unit.death" or not event[3] == "cp":
+            continue
+        d = KV(msg)
+        if not d["killer"].startswith(f"{human}:b_guard_tower_"):
+            continue
+        xy, unit = (int(d["x"]), int(d["y"])), d["last"]
+        known = nearest(posts[unit], ms, walls, home) if unit in posts else {}
+        raid = groups.get(seat)
+        member = raid if raid and d["id"] in raid.members and raid.sent is not None else None
+        yield "deaths", dict(ms=ms, seat=seat, unit=d["unit"], victim=d["id"], x=xy[0], y=xy[1],
+                             raid=member.group if member else None, enemy=member.enemy if member else None,
+                             tower=unit, tower_x=posts[unit][0] if unit in posts else None,
+                             tower_y=posts[unit][1] if unit in posts else None,
+                             tower_depth=known.get("depth"), tower_distance=known.get("distance"),
+                             **nearest(xy, ms, walls, home))
+
+
+def siege(lines, names, objects):
+    """Classify orders by the data files. A build receipt does not imply completion."""
+    by_class = {o["row"]:k for k, o in objects.items()}
+    producers = {}
+    for line in lines:
+        event = pressure.EVENT.match(line)
+        if not event:
+            continue
+        ms, seat, verb, msg = int(event[1]), int(event[2]), event[4], event[5].partition(" |")[0]
+        if verb == "building.lost" and "unit=b_siege_factory " in msg:
+            d = KV(msg)
+            site = producers.get((seat, d["id"]))
+            if site:
+                site.update(lost=ms, built=int(d["built"]))
+        if verb != "next.cmd" or not msg.startswith(("build ", "train ")):
+            continue
+        d = KV(msg)
+        if d["result"] != "ok":
+            continue
+        if msg.startswith("build "):
+            if by_class.get(d["a"]) == "b_siege_factory":
+                producers[seat, d["b"]] = dict(ms=ms, seat=seat, site=d["b"], built=None, lost=None,
+                                                training=0, first=None)
+            continue
+        count = int(d["b"])
+        producer = producers.get((seat, d["first"]))
+        if producer:
+            producer["training"] += count
+            producer["first"] = producer["first"] or ms
+        name = names[d["a"]]
+        kind = int(objects[name]["mAIKind"] or 0)
+        if kind == 20 or name.startswith(("gun_spear", "gun_cannon", "inf10_trench_mortar")) or producer:
+            yield "units", dict(ms=ms, seat=seat, unit=name, kind=kind, n=count, site=d["first"])
+    for row in producers.values():
+        yield "factories", row
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("log", type=Path)
+    cli.add_argument("out", type=Path)
+    cli.add_argument("--player", type=int, default=1)
+    args = cli.parse_args()
+    source = list(weapons.panel.audit.LOG.path_lines(args.log))
+    groups = defaultdict(list)
+    for label, r in fortifications(source, args.player):
+        groups[label].append(r)
+    table = weapons.table(pressure.priority.exchange.TREE.with_name("dbobjects.csv"))
+    for label, r in siege(source, pressure.priority.units(), table):
+        groups[label].append(r)
+    args.out.mkdir(exist_ok=True, parents=True)
+    for label, rows in groups.items():
+        weapons.panel.write(args.out/(label+".csv"), rows)
+        print(label, len(rows))
+    print("deaths by opponent", dict(Counter(d["seat"] for d in groups["deaths"])))

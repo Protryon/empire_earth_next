@@ -1200,7 +1200,7 @@ impl RandomMap {
     }
 }
 
-/// One random map generator (the C++'s `EERMGenerator`, 0x38 bytes): each text NUL-terminated for the C++.
+/// One random map generator (the original's `EERMGenerator`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Generator {
     /// The script's name (the game options' map type).

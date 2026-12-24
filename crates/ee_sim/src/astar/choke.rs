@@ -8,8 +8,8 @@
 //! the flagged runs between areas become the choke points.
 //!
 //! Part of the deterministic game (RUST_PLAN 2.1): integer arithmetic only, the C++'s loop order, and the serial it
-//! spreads is the last non-zero-kind neighbour's in that order, zero or not (the C++ keeps that variable outside the
-//! tile loops, but only uses it when a non-zero kind was read, so nothing carries over).
+//! spreads is the last non-zero-kind neighbour's in that order, zero or not (the original kept that variable outside
+//! the tile loops, but only used it when a non-zero kind was read, so nothing carries over).
 
 /// A tile of an area of its own (`0x36`).
 pub const KIND_AREA: i32 = 0x36;

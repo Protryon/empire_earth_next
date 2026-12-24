@@ -1,8 +1,6 @@
-//! The player's economy and improvements (`EEPlayer`, EEPlayer.cpp): the members the C++ class kept after the saved
-//! record (`EeUnitsPlayerFields`, a record `EEPlayer` derives from: their C++ names and types, so every reader, the
-//! classic AI's among them, is unchanged), the queued improvements by unit type as a Rust map the record points to
-//! (`queued`), and the decisions over them as the C++ bodies in their order over one host ([`PlayerHost`], the
-//! C++ `EEPlayerHost`'s operations):
+//! The player's economy and improvements (`EEPlayer`, EEPlayer.cpp): the members after the saved record
+//! (`EeUnitsPlayerFields`), the queued improvements by unit type (`queued`), and the decisions over them in the
+//! original's order over one host ([`PlayerHost`]):
 //!
 //! - the costs: `CanAffordScaled`, `CanAffordSingleResource` (one resource, or iron and gold together with the
 //!   metallurgy power, and the required statistic), `CanAfford`, `CanAffordTechnology`, `CanProduce` (the
@@ -959,7 +957,7 @@ pub fn save_list(list: &[u32], file: &mut impl SaveIo) -> i32 {
     result
 }
 
-// ---- the C ABI
+// ---- the game's inputs
 /// Game-owned inputs for the player. Every method finishes before the
 /// simulation borrows another player, unit or upgrade record.
 #[derive(Clone, Copy, Debug, Default)]
@@ -1562,13 +1560,13 @@ impl EeUnitsQueued {
 }
 
 /// The portrait's progress of unit type `a` (its timer; 0 without an entry).
-pub fn ee_units_queued_timer(q: &EeUnitsQueued, a: u32) -> f32 {
+pub fn queued_timer(q: &EeUnitsQueued, a: u32) -> f32 {
     q.map.get(&a).map_or(0.0, |e| e.0)
 }
 
 /// TEST ONLY: the capture's digest of a queue (PLST): FNV-1a 64 of the count, then per entry its key, timer, count and
 /// improvements as words.
-pub fn ee_units_queued_digest(q: &EeUnitsQueued) -> u64 {
+pub fn queued_digest(q: &EeUnitsQueued) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     let mut word = |w: u32| {
         for b in w.to_le_bytes() {

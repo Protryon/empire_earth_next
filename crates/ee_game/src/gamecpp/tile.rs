@@ -1,9 +1,7 @@
-//! A map tile's game side in Rust (game core lane, round 9; was EETile.cpp): the building images' part of the
-//! the load, the out-of-sync dump and the save, and the terrain type (deep and shallow
-//! water from the tile's height and its corners). Each C++ call or member is a case of the lane B chain
-//! (EEMiniMap.cpp's `EECore9OpB3`). The map's Rust calls these bodies directly (`ee_gamecpp_tile_*`; EETile's C++
-//! forwards are gone since the scenario/RTS lane's round 4), with image removal handled by the simulation. The RTSTile part of the
-//! load, dump and save is rts tile.rs', called directly.
+//! A map tile's game side in Rust (game core lane, round 9; was EETile.cpp): the building images' part of the load, the
+//! out-of-sync dump and the save, and the terrain type (deep and shallow water from the tile's height and its corners).
+//! The map calls these bodies directly; the simulation removes the images. The RTSTile part of the load, dump and save
+//! is rts tile.rs', called directly.
 //!
 //! Simulation code (RUST_PLAN 2.1): the terrain type's comparisons are the C++'s.
 

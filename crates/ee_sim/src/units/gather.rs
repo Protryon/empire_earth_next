@@ -1,12 +1,11 @@
-//! The gather goal whole in Rust (RUST_PLAN R5b.4, the nineteenth round): `EEUGGather`'s state (the waiting area,
-//! the destination, the resource and the storage, the gathering and waiting flags) and every body (the constructor's
+//! The gather goal whole in Rust (RUST_PLAN R5b.4, the nineteenth round): `EEUGGather`'s state (the waiting area, the
+//! destination, the resource and the storage, the gathering and waiting flags) and every body (the constructor's
 //! destination, `GetDestination`'s searches, `Step` and its command handlers, the triggers, `PathTaken`, the copies,
-//! the checksum, the texts, `Save`, `Load`, `RepairPointers`, `ReplaceUnit`) by the goal's object. The C++ class is
-//! gone: a gather goal is an `EEUGRust` of kind `kGoalGather` (ee/EEUGRust.h) over the Rust goals' host
-//! (rust_goal.rs). The world's own work stays C++ host operations: the resource spot, free tile, farm tile, gather
-//! spot and gather room searches, the citizen class's resource and storage searches, the gathering itself (`Work`),
-//! the gather animations and effects, the hunt, the next tree of a forest, the settlements to build, the naval search,
-//! the reach tests, the path length.
+//! the checksum, the texts, `Save`, `Load`, `RepairPointers`, `ReplaceUnit`) by the goal's object. A gather goal is a
+//! goal of kind `kGoalGather` over the goals' host (rust_goal.rs). The world's own work is the host's operations: the
+//! resource spot, free tile, farm tile, gather spot and gather room searches, the citizen class's resource and storage
+//! searches, the gathering itself (`Work`), the gather animations and effects, the hunt, the next tree of a forest, the
+//! settlements to build, the naval search, the reach tests, the path length.
 //!
 //! Reentrancy: a host call may come back into this goal (the settlements' search sets the storage through the goal's
 //! accessor), so every body reads and writes the record around its host calls instead of holding a copy across them.

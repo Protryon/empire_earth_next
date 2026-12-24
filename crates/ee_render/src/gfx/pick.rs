@@ -1,9 +1,9 @@
-//! The unit picker's decisions (`src/Empire Earth/Graphics Thread/EEUnitPicker.cpp`): the screen ray through a
-//! point of the game view (also the mini map's `ProjectToGround`), `FindUnit`'s tolerances, the entries' pick scale,
-//! the "large on screen" test and the ranking of the ray's hits (exact hits beat bounding hits, then the nearest,
-//! the click priority deciding near ties), `GetUnitPickPriority`, `AddUnit`'s admission and `GetIsEntryInView`'s
-//! bounding-sphere test against the selection frustum's side planes. The C++ keeps the entries, the model tests
-//! (`GEPhysicalModel::Intersects`, `GERasterizer::GetPixelSize`, the vertex walk), the lock and the world.
+//! The unit picker's decisions (`src/Empire Earth/Graphics Thread/EEUnitPicker.cpp`): the screen ray through a point of
+//! the game view (also the mini map's `ProjectToGround`), `FindUnit`'s tolerances, the entries' pick scale, the "large
+//! on screen" test and the ranking of the ray's hits (exact hits beat bounding hits, then the nearest, the click
+//! priority deciding near ties), `GetUnitPickPriority`, `AddUnit`'s admission and `GetIsEntryInView`'s bounding-sphere
+//! test against the selection frustum's side planes. The entries, the model tests (`GEPhysicalModel::Intersects`,
+//! `GERasterizer::GetPixelSize`, the vertex walk), the lock and the world are the caller's.
 //!
 //! This is the UI's and the renderer's, not the simulation's.
 

@@ -1,6 +1,6 @@
-//! The unit utilities' plain reads (round 3): the bodies EEFOFindNewTargetNearOldTarget.cpp still had that only read
-//! the world, as pure functions of what they read. The game's entry points (uu_ffi.rs) read the members through
-//! `ee_sim::world`'s views; the C++ keeps forwarders for its callers.
+//! The unit utilities' plain reads (round 3): the bodies of EEFOFindNewTargetNearOldTarget.cpp that only read the
+//! world, as pure functions of what they read. The game's entry points (uu_ffi.rs) read the members through
+//! `ee_sim::world`'s views.
 
 use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, UnitHandle};

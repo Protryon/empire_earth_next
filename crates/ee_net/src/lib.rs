@@ -1,4 +1,4 @@
-//! The Network Engine (its TCP plug-in is the crate ee_net_tcp, reached through its C ABI).
+//! The Network Engine (its TCP plug-in is the crate ee_net_tcp).
 
 // `c_long`/`c_ulong` are `i32`/`u32` on Windows and `i64`/`u64` on Linux and macOS: a cast or `from` that one data
 // model needs is to the same type on the other. The Windows gate keeps both lints; off Windows they would flag
@@ -10,7 +10,7 @@
 pub mod llm;
 /// The Internet lobby service for the UI (docs/progress/lobby-protocol-plan.md P2).
 pub mod lobby;
-/// The Network Engine's named constants (message ids, slots, connection results) for its C++ headers.
+/// The Network Engine's named constants (message ids, slots, connection results).
 pub mod msgid;
 /// The crate ee_net before the restructure.
 pub mod net;

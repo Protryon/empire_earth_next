@@ -1,8 +1,8 @@
-//! The capture's per-frame state and arithmetic (`EERenderObject::Fn10C036` and the fades' starts,
-//! `src/Empire Earth/Graphics Thread/EERenderObject.cpp`): the grid, water and cloud clocks, the light fade, the
-//! letterbox's zoom with its view band and cleared bars, and the time-of-day light blend (the 17 key frames, the
-//! three fill lights, the prelit colour). The C++ keeps the state's storage (one `EeGfxSceneFade`), the rasterizer's
-//! clears and viewport, the UI's backgrounds and the render environment it writes these values into.
+//! The capture's per-frame state and arithmetic (`EERenderObject::Fn10C036` and the fades' starts, `src/Empire
+//! Earth/Graphics Thread/EERenderObject.cpp`): the grid, water and cloud clocks, the light fade, the letterbox's zoom
+//! with its view band and cleared bars, and the time-of-day light blend (the 17 key frames, the three fill lights, the
+//! prelit colour). The state's storage (one `EeGfxSceneFade`), the rasterizer's clears and viewport, the UI's
+//! backgrounds and the render environment that takes these values are the caller's.
 //!
 //! Drawn only (the renderer's thread): EE-SIM never runs it. The fade's and letterbox's progress is `f64`, as the
 //! C++'s (the x87 build kept it in an extended register: a fade "at once" is the rate `f32::MAX`, whose product with
@@ -150,7 +150,7 @@ pub fn letterbox(zoom: f32, height: f32) -> EeGfxLetterbox {
     }
 }
 
-/// What a frame's fade and letterbox step asks the C++ to do.
+/// What a frame's fade and letterbox step asks the caller to do.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxSceneStep {
     /// the light fade moved (the terrain is lit again)

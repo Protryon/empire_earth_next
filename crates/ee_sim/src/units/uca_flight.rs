@@ -453,7 +453,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         snap: bool,
         sim_world: &mut crate::World,
     ) {
-        crate::units::cls_move_host::ee_units_mv_path_toward_in(
+        crate::units::cls_move_host::class_path_toward(
             self.records.owner,
             unit,
             from[0],

@@ -49,7 +49,7 @@ pub(crate) struct UnitTextures<'a> {
     /// None when no mod gives a unit another texture.
     library: Option<Arc<TextureLibrary>>,
     /// By player and unit class, as far as a unit was drawn.
-    names: RefCell<BTreeMap<(i32, i32), Option<String>>>,
+    names: RefCell<BTreeMap<(PlayerId, i32), Option<String>>>,
 }
 
 impl<'a> UnitTextures<'a> {
@@ -61,15 +61,16 @@ impl<'a> UnitTextures<'a> {
     }
 
     /// What a unit is drawn with in the place of `own`, which its graphic has for the part that is drawn (`None`: that
-    /// one): the mods' texture for it, and the layers laid on that.
+    /// one): the mods' texture for it, and the layers laid on that. A unit without a player has its own texture.
     pub(crate) fn drawn(
         &self,
         world: &World,
-        player: i32,
+        player: Option<PlayerId>,
         class: i32,
         graphic: &Gobj,
         own: Option<AnimatedTextureId>,
     ) -> Option<AnimatedTextureId> {
+        let player = player?;
         let given = own.and_then(|own| self.of_unit(world, player, class, graphic, own));
         layered(own, given, |under| self.textures.borrow_mut().layers.texture_for(player, class, under, world))
     }
@@ -77,7 +78,7 @@ impl<'a> UnitTextures<'a> {
     fn of_unit(
         &self,
         world: &World,
-        player: i32,
+        player: PlayerId,
         class: i32,
         graphic: &Gobj,
         own: AnimatedTextureId,
@@ -93,8 +94,8 @@ impl<'a> UnitTextures<'a> {
         )
     }
 
-    fn name(world: &World, player: i32, class: i32) -> Option<String> {
-        let player = world.player(PlayerId::from_index(usize::try_from(player).ok()?)?)?;
+    fn name(world: &World, player: PlayerId, class: i32) -> Option<String> {
+        let player = world.player(player)?;
         let tree = ee_sim::tech::nodes::active_tree(world, player.handle())?;
         let epoch = world.tech().tree_fields(tree).current_epoch;
         let traits = world.player_traits(player);
@@ -155,7 +156,7 @@ impl Given {
             ee_render::gfx::gobj_media::object_texture_load(detail, has_alpha, mip_maps, mip_bias)
         });
         let started = std::thread::Builder::new().name("mods' textures".into()).spawn(move || {
-            let texture = crate::gamecpp::ro_models::load_animated(&library, &name, &load);
+            let texture = library.load(&name, &load);
             if texture.is_none() {
                 super::running::tell(vec![format!(
                     "the texture {name} cannot be read: its units are drawn with their own"

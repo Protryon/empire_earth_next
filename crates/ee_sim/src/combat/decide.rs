@@ -1,8 +1,7 @@
-//! The unit decisions over plain records (R5b.2, second round): whether a priest can convert a target
-//! (`EECanConvert`, `EEUCBasicPriest.cpp`), whether a unit can heal one (`EECanHeal`,
-//! `EEFOFindNewTargetNearOldTarget.cpp`) and where a shot or a dropped unit lands on a target
-//! (`EEFindDropLocation`'s drop point). The C++ gathers every input (pure reads of the world) and acts on the
-//! result; the field order is the CBCN/CBCH/CBDP capture's layout.
+//! The unit decisions over plain records (R5b.2, second round): whether a priest can convert a target (`EECanConvert`,
+//! `EEUCBasicPriest.cpp`), whether a unit can heal one (`EECanHeal`, `EEFOFindNewTargetNearOldTarget.cpp`) and where a
+//! shot or a dropped unit lands on a target (`EEFindDropLocation`'s drop point). The caller gathers every input (pure
+//! reads of the world) and acts on the result; the field order is the CBCN/CBCH/CBDP capture's layout.
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 

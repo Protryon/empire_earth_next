@@ -1,9 +1,8 @@
-//! `EETown`'s bodies (the AI Thread cluster, round 2): a player's town as an AI area (EETown.cpp 0xabbaf..0xac7b9).
-//! Its counters, continent, reach and flags are the record [`EeTownFields`] the C++ class derives from (`class EETown :
-//! public EEAIArea, public EeTownFields`, ee/EETown.h, the original's names and meanings); the owner and the patrol
-//! group stay the class's typed members, reached through the host. Every body is here over the town's world
-//! ([`TownHost`]: the units, the area the town is, the continent manager, the patrol groups; the game's host is
-//! town_game.rs over town_world.rs, Rust's whole), in the original's order of calls.
+//! `EETown`'s bodies (the AI Thread cluster, round 2): a player's town as an AI area (EETown.cpp 0xabbaf..0xac7b9). Its
+//! counters, continent, reach and flags are the record [`EeTownFields`]; the owner and the patrol group are reached
+//! through the host. Every body is here over the town's world ([`TownHost`]: the units, the area the town is, the
+//! continent manager, the patrol groups; the game's host is town_game.rs over town_world.rs, Rust's whole), in the
+//! original's order of calls.
 
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]

@@ -1,6 +1,5 @@
-//! The game messages' `Execute` decisions (RUST_PLAN R5b.4 leaf 4): the tests and the arithmetic of
-//! `EEMessage.cpp`'s bodies over plain values. The C++ keeps the objects, the locks and the world calls; it reads the
-//! values, asks here, and applies the answer (ee/EEMessageExecute.h).
+//! The game messages' `Execute` decisions (RUST_PLAN R5b.4 leaf 4): the tests and the arithmetic of `EEMessage.cpp`'s
+//! bodies over plain values. The caller reads the values, asks here, and applies the answer.
 //!
 //! - the selection id check (`EEMessage::ExecuteSelectionMessage`, `ExecuteMessage`) and the selection toggles'
 //!   passes;
@@ -175,27 +174,27 @@ pub fn disband_refund(hit_points: i64, max_hit_points: i64, can_disband: bool) -
 }
 
 pub mod ffi {
-    //! The C ABI (ee/EEMessageExecute.h's declarations; `ee_rust.h`).
+    //! The entry points.
     use super::*;
 
-    pub fn ee_netmsg_selection_marks_local(is_server: u8, is_local: u8) -> u8 {
+    pub fn netmsg_selection_marks_local(is_server: u8, is_local: u8) -> u8 {
         selection_marks_local(is_server != 0, is_local != 0) as u8
     }
 
-    pub fn ee_netmsg_selection_copies(is_local: u8, message_id: u8, current_id: u8) -> u8 {
+    pub fn netmsg_selection_copies(is_local: u8, message_id: u8, current_id: u8) -> u8 {
         selection_copies(is_local != 0, message_id, current_id) as u8
     }
 
-    pub fn ee_netmsg_command_runs(is_server: u8, message_type: u8, message_id: u8, last_id: u8) -> u8 {
+    pub fn netmsg_command_runs(is_server: u8, message_type: u8, message_id: u8, last_id: u8) -> u8 {
         command_runs(is_server != 0, message_type, message_id, last_id) as u8
     }
 
-    pub fn ee_netmsg_selection_passes(executing_selection: u8) -> u32 {
+    pub fn netmsg_selection_passes(executing_selection: u8) -> u32 {
         selection_passes(executing_selection != 0)
     }
 
     /// 0 nothing, 1 add, 2 take.
-    pub fn ee_netmsg_add_remove(add: u8, amount: u32, have: i64) -> u8 {
+    pub fn netmsg_add_remove(add: u8, amount: u32, have: i64) -> u8 {
         add_remove(add != 0, amount, have) as u8
     }
 
@@ -226,11 +225,11 @@ pub mod ffi {
         trade_price(rate, trade as i64, buy)
     }
 
-    pub fn ee_netmsg_exchange_step(is_sell: u8, price: i64, have: i64) -> EeNetMsgExchangeStep {
+    pub fn netmsg_exchange_step(is_sell: u8, price: i64, have: i64) -> EeNetMsgExchangeStep {
         exchange_step(is_sell != 0, price, have)
     }
 
-    pub fn ee_netmsg_tribute_viewer(local_is_from: u8, local_is_to: u8) -> u8 {
+    pub fn netmsg_tribute_viewer(local_is_from: u8, local_is_to: u8) -> u8 {
         tribute_viewer(local_is_from != 0, local_is_to != 0)
     }
 }

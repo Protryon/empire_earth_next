@@ -40,7 +40,7 @@ fn moving(location: [f32; 3], together: bool, yaw: f32) -> GoalSeed {
 }
 
 #[cfg(not(test))]
-pub use live::ee_units_ag_sweep;
+pub use live::active_group_sweep;
 
 #[cfg(not(test))]
 mod live {
@@ -424,7 +424,7 @@ mod live {
 
     /// `EEActiveGroupCaptureSweep()` (EE-SIM's game end, with the capture's groups profile): the capture only takes AGPL
     /// records while it runs, and alone.
-    pub fn ee_units_ag_sweep(
+    pub fn active_group_sweep(
         arena: &dyn crate::world::game_hooks::GameWorld,
         owner: &Arc<Recording>,
         sim_world: &mut crate::World,

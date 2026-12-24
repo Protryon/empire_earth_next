@@ -30,7 +30,7 @@ pub struct EeAppMiniMapItem {
     pub y: i32,
 }
 
-// the constants (static_assert'd in EEMiniMap.cpp)
+// the constants
 /// A class without a mini map colour.
 const MM_NO_COLOR: i32 = 0x44;
 const MM_TYPE_FORAGE_BUSH: u32 = ee_data::known::unit::RES_FORAGE_BUSH as u32;

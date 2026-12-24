@@ -370,7 +370,7 @@ pub fn farm_drop_sites_in(world: &crate::World, unit: Option<UnitHandle>) -> Vec
 }
 
 /// `EEPickWallPieces`: one piece per tile into `out`.
-pub fn ee_units_uu_pick_wall_pieces(
+pub fn pick_wall_pieces(
     owner: &dyn GameWorld,
     map: Option<crate::ids::MapHandle>,
     tiles: &[Tile],

@@ -1,8 +1,7 @@
-//! The database's unit sets whole (`EEUnitSet`, `EEUnitSetManager`, `gUnitSetManager`; db\dbunitset; was
-//! EEUnitSet.cpp and EEUnitSetManager.cpp, the game's leaves round 2). A set holds unit families and unit types and
-//! may name an included and an excluded set; `Contains` is the test the effects, the calamities, the civilization
-//! builder, the tech tree and the scenario editor ask. The C++ classes are inline readers (ee/EEUnitSetManager.h): an
-//! `EEUnitSet*` is this module's set, boxed (its address is stable until the table is cleared).
+//! The database's unit sets whole (`EEUnitSet`, `EEUnitSetManager`, `gUnitSetManager`; db\dbunitset; was EEUnitSet.cpp
+//! and EEUnitSetManager.cpp, the game's leaves round 2). A set holds unit families and unit types and may name an
+//! included and an excluded set; `Contains` is the test the effects, the calamities, the civilization builder, the tech
+//! tree and the scenario editor ask.
 
 use crate::ids::UnitSetHandle;
 use crate::world::unit_class::UnitClassTable;
@@ -232,7 +231,7 @@ fn class_count_in(_w: &crate::World) -> u32 {
 }
 
 /// The size of a dbunitset record.
-pub fn ee_unit_sets_record_size() -> usize {
+pub fn unit_sets_record_size() -> usize {
     std::mem::size_of::<DbUnitSet>()
 }
 
@@ -584,7 +583,7 @@ mod tests {
         assert_eq!(unit_types_in(&w, 1).len(), 0);
         assert_eq!(unit_types_in(&w, 7).len(), 0);
         assert!(!contains_in(&w, 1, 12), "an unused slot holds nothing");
-        assert_eq!(ee_unit_sets_record_size(), 184);
+        assert_eq!(unit_sets_record_size(), 184);
         replace_records(&[]);
         assert_eq!(crate::world::game_hooks::with_world(count_in), 0);
     }
