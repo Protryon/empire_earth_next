@@ -1,0 +1,13 @@
+study,base,policy,method,maps,pairs,mean,median_map,median_pair,above,below,positive,negative,low,high
+pursuit,home,boundary,normal,8,32,-319.9062,453.125,0.0,4,3,14,14,-3066.9286,2448.9286
+pursuit,home,boundary,victims,8,32,3.5312,690.625,0.0,4,3,14,14,-2550.8571,2588.2143
+pursuit,home,boundary,flow_half,8,32,130.2344,756.5,0.0,4,3,15,13,-1679.2321,2100.3214
+pursuit,home,boundary,flow_free,8,32,580.375,288.625,64.5,5,2,16,12,-291.5357,1751.7143
+pursuit,home,boundary,stock_half,8,32,7.9688,721.8125,0.0,4,3,15,13,-1815.2679,2140.5
+pursuit,home,boundary,stock_free,8,32,335.8438,320.25,219.5,5,2,16,12,-563.6071,1832.0714
+pursuit,home,nearhand,normal,8,32,5670.9062,4842.875,6723.5,6,1,20,8,3718.0,7526.9286
+pursuit,home,nearhand,victims,8,32,5328.7188,4436.625,6347.0,6,1,21,7,3468.0,7175.1429
+pursuit,home,nearhand,flow_half,8,32,4643.2812,3520.375,5791.0,6,1,22,6,3284.4464,6031.8036
+pursuit,home,nearhand,flow_free,8,32,3615.6562,3162.375,4641.0,6,1,21,7,2850.8929,4536.6786
+pursuit,home,nearhand,stock_half,8,32,4612.5625,3635.0,5671.0,6,1,22,6,3251.3393,6068.2679
+pursuit,home,nearhand,stock_free,8,32,3554.2188,3307.625,4588.5,6,1,22,6,2769.1071,4609.6071
