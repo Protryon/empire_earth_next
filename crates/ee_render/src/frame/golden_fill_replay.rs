@@ -470,7 +470,8 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.complex.next_frame = c.next_frame;
             u.complex.animation = c.animation;
             if c.goal >= 0 {
-                let goal = ee_sim::units::goal_obj::goal_new_in(&mut w.sim_world, c.goal as u8, false, 0);
+                let kind = ee_sim::unit_ids::EEUnitGoalKind::from_id(c.goal as u32).expect("a goal kind");
+                let goal = ee_sim::units::goal_obj::goal_new_in(&mut w.sim_world, kind, false, 0);
                 u.complex.active_goal = Some(goal);
             }
             if c.command >= 0 {

@@ -10,6 +10,8 @@ use super::tech_cases::{Front, ProductionFront, ProductionTime};
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle, UnitSetHandle};
 use crate::unit_ids::EEUnitActionID;
+#[cfg(test)]
+use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_records::{
     Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query, RecordQuery, SlotPlayer,
@@ -338,7 +340,12 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn unit_player(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> Option<PlayerHandle>;
     #[cfg(test)]
-    fn goal_kind_of(&mut self, unit: Option<UnitHandle>, goal: Option<GoalId>, sim_world: &mut crate::World) -> u8;
+    fn goal_kind_of(
+        &mut self,
+        unit: Option<UnitHandle>,
+        goal: Option<GoalId>,
+        sim_world: &mut crate::World,
+    ) -> Option<EEUnitGoalKind>;
     #[cfg(test)]
     fn in_reach(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>, sim_world: &mut crate::World) -> bool;
     #[cfg(test)]

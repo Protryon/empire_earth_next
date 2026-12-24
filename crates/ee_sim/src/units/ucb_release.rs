@@ -196,11 +196,11 @@ impl RallyOrder {
         let entries = super::rec::unit_in(world, unit)?.owned_goal_queue(queue)?;
         let goal = entries.goal(index)?;
         let k = super::goal_obj::goal_kind_at_in(world, goal);
-        let rally = if k == K::kGoalAttackUnit as u8 {
+        let rally = if k == Some(K::kGoalAttackUnit) {
             Rally::Attack
-        } else if k == K::kGoalExplore as u8 {
+        } else if k == Some(K::kGoalExplore) {
             Rally::Explore
-        } else if k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8 {
+        } else if k == Some(K::kGoalLocation) || k == Some(K::kGoalHealUnit) {
             Rally::Location
         } else {
             Rally::Other
@@ -361,9 +361,7 @@ pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(
 /// A suitable attack on a live target can be cloned. Otherwise issue a move order.
 fn attack_destination(world: &crate::World, goal: Option<GoalId>, suits: bool) -> Option<[i32; 2]> {
     let target = world.goals().get(goal).and_then(|g| match &g.state {
-        crate::world::GoalKind::AttackUnit(attack)
-            if g.kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 =>
-        {
+        crate::world::GoalKind::AttackUnit(attack) if g.kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit => {
             super::rec::unit_in(world, attack.target)
         }
         _ => None,

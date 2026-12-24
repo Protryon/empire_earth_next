@@ -669,7 +669,7 @@ fn the_drop_location_without_a_target_asks_the_active_goal() {
     let mut arena = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     arena.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-    let goal = arena.goals_mut().alloc(2, false, 0);
+    let goal = arena.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     source.unit.unit_class = Some(class);
@@ -698,7 +698,7 @@ fn the_drop_location_without_a_target_asks_the_active_goal() {
     assert!(stored(&arena, &mut host).is_some());
     assert_eq!(host.log, [Capture]);
     assert_eq!(host.captures[0].0, u32::from_le_bytes(*b"CBDP"));
-    arena.goals_mut().get_mut(goal).unwrap().kind = 1;
+    arena.goals_mut().get_mut(goal).unwrap().kind = EEUnitGoalKind::kGoalLocation;
     let plan = DropPlan::read(&arena, Some(unit), None);
     assert!(matches!(plan,DropPlan::Goal(g) if g==Some(goal)));
     let mut w = dropping();

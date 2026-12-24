@@ -18,10 +18,6 @@ pub(super) fn clamp(map: &crate::world::Map, tile: (i32, i32)) -> (i32, i32) {
     }
 }
 
-/// `kGoalLocation`, `kGoalAttackUnit`
-const GOAL_LOCATION: u8 = 1;
-const GOAL_ATTACK_UNIT: u8 = 2;
-
 /// A found graph path's request part: the tiles from the goal's end (the path's last sub sector first) and the
 /// summed distance (`UMAbs` of each tile's offsets from the last, the start's offsets from it first).
 pub fn request_path(locations: &[(i32, i32)], from: Option<(i32, i32)>) -> (Vec<(i32, i32)>, i32) {
@@ -76,8 +72,9 @@ fn prepare_unit_path(world: &mut crate::World, unit: UnitHandle) -> Option<UnitP
     let (attack, forced) = match u.complex.goal_state.and_then(|id| world.goals_mut().get_mut(id)) {
         Some(goal) => {
             goal.b1d = true;
-            let forced = goal.kind != GOAL_LOCATION || matches!(&goal.state,GoalKind::Location(l) if l.forced_move);
-            (goal.kind == GOAL_ATTACK_UNIT && !goal.b1c, forced)
+            let forced = goal.kind != EEUnitGoalKind::kGoalLocation
+                || matches!(&goal.state,GoalKind::Location(l) if l.forced_move);
+            (goal.kind == EEUnitGoalKind::kGoalAttackUnit && !goal.b1c, forced)
         }
         None => (false, true),
     };
@@ -99,6 +96,7 @@ pub(super) struct PathCapture {
     pub requests: i32,
     pub bounded: u32,
     pub queued: u32,
+    /// The goal's kind; -1 for none, 0 when the goal is gone.
     pub kind: i32,
     pub xy: (f32, f32),
 }
@@ -108,11 +106,12 @@ pub(super) fn capture_facts_in(world: &crate::World, unit: UnitHandle) -> Option
     let queued = u.owned_goal_queue(0).map_or(0, |queue| queue.len() as u32);
     use crate::world::goal::{Goal, GoalKind};
     let xy = match u.complex.goal_state.and_then(|id| world.goals().get(id)) {
-        Some(Goal { kind: GOAL_LOCATION, state: GoalKind::Location(l), .. }) => (l.location[0], l.location[1]),
+        Some(Goal { kind: EEUnitGoalKind::kGoalLocation, state: GoalKind::Location(l), .. }) => {
+            (l.location[0], l.location[1])
+        }
         _ => (0.0, 0.0),
     };
-    // No handle is -1 on the wire. A stale nonzero handle was encoded as 0.
-    let kind = u.complex.goal_state.map_or(-1, |id| i32::from(world.goals().kind_id(id).0));
+    let kind = u.complex.goal_state.map_or(-1, |id| world.goals().kind(id).map_or(0, |kind| kind as i32));
     Some(PathCapture {
         done: u.complex.is_path_done,
         requests: u.complex.num_path_requests,
@@ -124,6 +123,7 @@ pub(super) fn capture_facts_in(world: &crate::World, unit: UnitHandle) -> Option
 }
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
+use crate::unit_ids::EEUnitGoalKind;
 /// Sub sector `id`'s location (`GetPathSubSector(id)->GetLocation()`) in `world`.
 fn sub_location_in(world: &crate::World, r: &EeAStarCmRecord, id: i32) -> Option<(i32, i32)> {
     let &handle = r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(id as u16 as usize)?;
@@ -249,8 +249,8 @@ mod tests {
         use crate::units::location::EeUnitsLocationGoal;
         use crate::world::goal::GoalKind;
         let mut world = crate::World::new();
-        let original = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
-        let attack = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+        let original = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
+        let attack = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
         let mut location = EeUnitsLocationGoal { location: [1.25, -2.5, 4.0], forced_move: true, ..Default::default() };
         world.goals_mut().set_kind_state(original, GoalKind::Location(location));
         let mut u = Box::new(crate::world::Unit::new(true));
@@ -292,7 +292,7 @@ mod tests {
         assert_eq!(capture_facts_in(&world, UnitHandle::fixture(1)), None);
         let facts = capture_facts_in(&world, handle).unwrap();
         assert_eq!((facts.done, facts.requests, facts.bounded, facts.kind), (true, -2, 1, -1));
-        let other = crate::World::new().goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let other = crate::World::new().goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
         world.units_mut().get_mut(id).unwrap().complex.goal_state = Some(other);
         assert_eq!(capture_facts_in(&world, handle).unwrap().kind, 0);
     }

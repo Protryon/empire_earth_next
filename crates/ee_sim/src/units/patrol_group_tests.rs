@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::UnitHandle;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::world::game_hooks::{GameWorld, TestOwner};
 
 #[test]
@@ -403,7 +404,7 @@ fn a_point_that_was_not_created_leaves_the_route_as_it_was() {
 
 #[test]
 fn an_order_without_a_route_gets_no_point() {
-    use crate::units::{goal_obj::goal_new_in, rust_goal::GOAL_PATROL};
+    use crate::units::goal_obj::goal_new_in;
     let mut w = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
     player.rts.player_id = 1;
@@ -413,7 +414,7 @@ fn an_order_without_a_route_gets_no_point() {
     let target = point(&mut w, 3, 7);
     let id = w.units().id_of_handle(target).unwrap();
     w.units_mut().register_saved_id(crate::ids::SavedUnitId::new(17), id);
-    let routeless = goal_new_in(&mut w, GOAL_PATROL, false, 0);
+    let routeless = goal_new_in(&mut w, EEUnitGoalKind::kGoalPatrol, false, 0);
     for goal in [None, Some(routeless)] {
         let cursor = RouteCursor::Goal { owner, goal, at: [3, 4] };
         assert_eq!((cursor, &mut RouteEdit::Register { owner, goal }).prepare_in(&mut w), (None, None));
@@ -665,14 +666,14 @@ fn ordered_points_resolve_the_saved_target_and_sender_before_creation() {
 
 #[test]
 fn point_creation_registers_the_goals_current_route_after_the_callback() {
-    use crate::units::{goal_obj::goal_new_in, patrol::Patrol, rust_goal::GOAL_PATROL};
+    use crate::units::{goal_obj::goal_new_in, patrol::Patrol};
     use crate::world::GoalKind;
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
     player.rts.player_id = 7;
     player.lists = Some(Box::default());
     let owner = world.register_unplaced_player(player);
-    let goal = goal_new_in(&mut world, GOAL_PATROL, false, 0);
+    let goal = goal_new_in(&mut world, EEUnitGoalKind::kGoalPatrol, false, 0);
     let old = new_group_in(world.patrol_groups_mut());
     let new = new_group_in(world.patrol_groups_mut());
     world.goals_mut().set_kind_state(goal, GoalKind::Patrol(Patrol::empty(old)));

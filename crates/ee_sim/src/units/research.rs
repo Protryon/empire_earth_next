@@ -219,7 +219,7 @@ mod tests {
             unit_type,
             hit_points: 100,
             built: true,
-            goal_kind: -1,
+            goal_kind: None,
             ..Default::default()
         }
     }

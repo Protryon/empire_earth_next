@@ -268,16 +268,16 @@ impl Repaired {
         Self { goal, version: Version { major, minor }, classed: true, primary, success: true }
     }
 
-    fn follow_up(self, kind: u8) -> FollowUp {
-        if self.success && kind == Goal::kGoalAttackUnit as u8 && self.version.major == 0 && self.version.minor < 0xe0 {
+    fn follow_up(self, kind: Goal) -> FollowUp {
+        if self.success && kind == Goal::kGoalAttackUnit && self.version.major == 0 && self.version.minor < 0xe0 {
             FollowUp::RestoreAttacker
         } else if !self.classed {
             FollowUp::None
-        } else if !self.success && kind == Goal::kGoalPatrol as u8 {
+        } else if !self.success && kind == Goal::kGoalPatrol {
             FollowUp::Repatrol
-        } else if kind == Goal::kGoalLocation as u8 {
+        } else if kind == Goal::kGoalLocation {
             FollowUp::CheckWaypoint
-        } else if self.success && self.primary && kind == Goal::kGoalBuildRepair as u8 {
+        } else if self.success && self.primary && kind == Goal::kGoalBuildRepair {
             FollowUp::ResumeBuild
         } else {
             FollowUp::None

@@ -1585,11 +1585,11 @@ pub(super) mod tests {
         world: &mut crate::World,
     ) -> (UnitHandle, crate::ids::GoalId, crate::units::location::EeUnitsLocationGoal) {
         use crate::units::goals::EeUnitsGoalQueue;
-        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+        use crate::units::location::EeUnitsLocationGoal;
         use crate::world::goal::GoalKind;
 
         world.goals_mut().enable_fixture_orders();
-        let original = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let original = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation, false, 0);
         let order = EeUnitsLocationGoal { forced_move: true, ..Default::default() };
         world.goals_mut().set_kind_state(original, GoalKind::Location(order));
         let mut unit = Box::new(crate::world::Unit::new(true));

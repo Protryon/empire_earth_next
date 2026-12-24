@@ -8,27 +8,19 @@
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 
-use crate::units::build::GOAL_BUILD_REPAIR;
-use crate::units::gather::GOAL_GATHER;
 use crate::units::goal_obj::{GoalMutation, GoalSeed};
 use crate::units::host::EeGoalSpec;
 use crate::units::host::EE_UNIT_ID_NONE;
-use crate::units::location::GOAL_LOCATION;
-use crate::units::rust_goal::{
-    EeUnitsGoalIo, GOAL_CAST_CALAMITY, GOAL_EXPLORE, GOAL_HEAL_UNIT, GOAL_PATROL, GOAL_UNLOAD_TRANSPORT,
-};
-
-/// `kGoalAttackUnit`, `kGoalAttackGround` (ee/EEUnitGoal.h).
-pub(crate) const GOAL_ATTACK_UNIT: u8 = 2;
-pub(crate) const GOAL_ATTACK_GROUND: u8 = 3;
+use crate::units::rust_goal::EeUnitsGoalIo;
 
 /// What a spec makes: `EEUnitGoal::Make(kind, arg)`, then the body `op` with `a`, `b` and the block (`i`, `f`); a
 /// location goal's group movement set afterwards (`SetUseGroupMovement`) when given.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GoalPlan {
-    pub kind: u8,
+    pub kind: EEUnitGoalKind,
     pub arg: bool,
     pub op: GoalAction,
     pub args: GoalArgs,
@@ -48,11 +40,16 @@ pub(crate) enum Constructor {
 
 impl GoalPlan {
     pub(crate) fn attack(arg: bool, attacker: Option<UnitHandle>, target: Option<UnitHandle>, convert: bool) -> Self {
-        Self::new(GOAL_ATTACK_UNIT, arg, GoalAction::NewAttack { convert }, GoalArgs::Units(attacker, target))
+        Self::new(
+            EEUnitGoalKind::kGoalAttackUnit,
+            arg,
+            GoalAction::NewAttack { convert },
+            GoalArgs::Units(attacker, target),
+        )
     }
 
     pub(crate) fn patrol_route(arg: bool, group: Option<PatrolGroupId>, point: Option<UnitHandle>) -> Self {
-        Self::new(GOAL_PATROL, arg, GoalAction::NewPatrol, GoalArgs::Route { group, point })
+        Self::new(EEUnitGoalKind::kGoalPatrol, arg, GoalAction::NewPatrol, GoalArgs::Route { group, point })
     }
 
     /// The caller has resolved both handles. Allocate before leaving their
@@ -61,7 +58,7 @@ impl GoalPlan {
         Order::Plan(self).prepare_in(world).expect("a resolved plan has no missing inputs")
     }
 
-    fn new(kind: u8, arg: bool, op: GoalAction, args: GoalArgs) -> Self {
+    fn new(kind: EEUnitGoalKind, arg: bool, op: GoalAction, args: GoalArgs) -> Self {
         GoalPlan { kind, arg, op, args, i: [0; 4], f: [0.0; 4], group_movement: None }
     }
 }
@@ -69,7 +66,7 @@ impl GoalPlan {
 /// The location goal's block (`NewLocationGoal`: forced move, facing, auto waypoint, group path state; the point
 /// and the yaw).
 fn location(arg: bool, forced: bool, face: bool, point: [f32; 3], yaw: f32) -> GoalPlan {
-    let mut p = GoalPlan::new(GOAL_LOCATION, arg, GoalAction::NewLocation, GoalArgs::None);
+    let mut p = GoalPlan::new(EEUnitGoalKind::kGoalLocation, arg, GoalAction::NewLocation, GoalArgs::None);
     p.i = [i64::from(forced), i64::from(face), 0, 0];
     p.f = [point[0], point[1], point[2], yaw];
     p
@@ -86,22 +83,25 @@ pub fn plan(
 ) -> Option<GoalPlan> {
     use EeGoalSpec::*;
     Some(match *spec {
-        Explore { b1c } => GoalPlan::new(GOAL_EXPLORE, b1c, GoalAction::NewExplore, GoalArgs::None),
+        Explore { b1c } => GoalPlan::new(EEUnitGoalKind::kGoalExplore, b1c, GoalAction::NewExplore, GoalArgs::None),
         AttackGround { point, b1c } => {
-            let mut p = GoalPlan::new(GOAL_ATTACK_GROUND, b1c, GoalAction::NewGround, GoalArgs::None);
+            let mut p = GoalPlan::new(EEUnitGoalKind::kGoalAttackGround, b1c, GoalAction::NewGround, GoalArgs::None);
             p.f[..3].copy_from_slice(&point);
             p
         }
         AttackUnit { attacker, target, b1c, convert } => {
             GoalPlan::attack(b1c, unit(attacker), Some(unit(target)?), convert)
         }
-        Gather { resource, dropoff, b1c } => {
-            GoalPlan::new(GOAL_GATHER, b1c, GoalAction::NewGather, GoalArgs::Units(unit(resource), unit(dropoff)))
-        }
+        Gather { resource, dropoff, b1c } => GoalPlan::new(
+            EEUnitGoalKind::kGoalGather,
+            b1c,
+            GoalAction::NewGather,
+            GoalArgs::Units(unit(resource), unit(dropoff)),
+        ),
         Heal { target, b1c } => {
-            GoalPlan::new(GOAL_HEAL_UNIT, b1c, GoalAction::NewHeal, GoalArgs::Unit(Some(unit(target)?)))
+            GoalPlan::new(EEUnitGoalKind::kGoalHealUnit, b1c, GoalAction::NewHeal, GoalArgs::Unit(Some(unit(target)?)))
         }
-        Patrol { b1c } => GoalPlan::new(GOAL_PATROL, b1c, GoalAction::PatrolNewEmpty, GoalArgs::None),
+        Patrol { b1c } => GoalPlan::new(EEUnitGoalKind::kGoalPatrol, b1c, GoalAction::PatrolNewEmpty, GoalArgs::None),
         PatrolRoute { route, target, b1c } => GoalPlan::patrol_route(b1c, route, unit(target)),
         Location { point, forced, rotating, facing, group_movement } => {
             let mut p = location(true, forced, rotating, point, facing);
@@ -110,7 +110,7 @@ pub fn plan(
         }
         Unload { first, tile, b1c } => {
             let mut p = GoalPlan::new(
-                GOAL_UNLOAD_TRANSPORT,
+                EEUnitGoalKind::kGoalUnloadTransport,
                 b1c,
                 GoalAction::NewUnload,
                 GoalArgs::Unit(complex_of(unit(first)?)),
@@ -122,11 +122,11 @@ pub fn plan(
         Build { target, b1c } => {
             let target = unit(target)?;
             let site = GoalArgs::Site { player: player_of(target), building: Some(target) };
-            GoalPlan::new(GOAL_BUILD_REPAIR, b1c, GoalAction::NewBuild, site)
+            GoalPlan::new(EEUnitGoalKind::kGoalBuildRepair, b1c, GoalAction::NewBuild, site)
         }
         Cast { caster, target, tile: [x, y], technology, b1c } => {
             let mut p = GoalPlan::new(
-                GOAL_CAST_CALAMITY,
+                EEUnitGoalKind::kGoalCastCalamity,
                 b1c,
                 GoalAction::NewCalamity,
                 GoalArgs::Units(Some(unit(caster)?), unit(target)),
@@ -153,7 +153,7 @@ fn prepare(plan: GoalPlan) -> (GoalSeed, bool, Option<GoalPlan>) {
     let deferred = |p: GoalPlan| (GoalSeed::Bare(p.kind), p.arg, Some(p));
     let [x, y, z, yaw] = plan.f;
     let seed = match (plan.kind, plan.op, plan.group_movement) {
-        (GOAL_LOCATION, GoalAction::NewLocation, movement) => {
+        (EEUnitGoalKind::kGoalLocation, GoalAction::NewLocation, movement) => {
             GoalSeed::Location(crate::units::location::EeUnitsLocationGoal {
                 location: [x, y, z],
                 yaw,
@@ -164,31 +164,31 @@ fn prepare(plan: GoalPlan) -> (GoalSeed, bool, Option<GoalPlan>) {
                 group_path_state: plan.i[3] as u8,
             })
         }
-        (GOAL_ATTACK_UNIT, GoalAction::NewAttack { convert }, None) => {
+        (EEUnitGoalKind::kGoalAttackUnit, GoalAction::NewAttack { convert }, None) => {
             let (attacker, target) = plan.args.units();
             GoalSeed::Attack { attacker, target, convert }
         }
-        (GOAL_BUILD_REPAIR, GoalAction::NewBuild, None) => {
+        (EEUnitGoalKind::kGoalBuildRepair, GoalAction::NewBuild, None) => {
             let (player, target) = plan.args.site();
             GoalSeed::Build { player, target }
         }
-        (GOAL_CAST_CALAMITY, GoalAction::NewCalamity, None) => {
+        (EEUnitGoalKind::kGoalCastCalamity, GoalAction::NewCalamity, None) => {
             let (source, target) = plan.args.units();
             let tile = [plan.i[0] as i32, plan.i[1] as i32];
             GoalSeed::Cast(super::calamity::Cast::new(source, target, tile, TechnologyId::new(plan.i[2] as i32)))
         }
-        (GOAL_HEAL_UNIT, GoalAction::NewHeal, None) => GoalSeed::Heal(plan.args.unit()),
-        (GOAL_GATHER, GoalAction::NewGather, None) => {
+        (EEUnitGoalKind::kGoalHealUnit, GoalAction::NewHeal, None) => GoalSeed::Heal(plan.args.unit()),
+        (EEUnitGoalKind::kGoalGather, GoalAction::NewGather, None) => {
             let (resource, storage) = plan.args.units();
             GoalSeed::Gather { resource, storage }
         }
-        (GOAL_ATTACK_GROUND, GoalAction::NewGround, None) => GoalSeed::Ground([x, y, z]),
-        (GOAL_PATROL, GoalAction::PatrolNewEmpty, None) => GoalSeed::Patrol,
-        (GOAL_PATROL, GoalAction::NewPatrol, None) => {
+        (EEUnitGoalKind::kGoalAttackGround, GoalAction::NewGround, None) => GoalSeed::Ground([x, y, z]),
+        (EEUnitGoalKind::kGoalPatrol, GoalAction::PatrolNewEmpty, None) => GoalSeed::Patrol,
+        (EEUnitGoalKind::kGoalPatrol, GoalAction::NewPatrol, None) => {
             let (group, target) = plan.args.route();
             GoalSeed::PatrolRoute { group, target }
         }
-        (GOAL_EXPLORE, GoalAction::NewExplore, None) => GoalSeed::Explore,
+        (EEUnitGoalKind::kGoalExplore, GoalAction::NewExplore, None) => GoalSeed::Explore,
         _ => return deferred(plan),
     };
     (seed, plan.arg, None)
@@ -225,7 +225,10 @@ impl<U: super::unit_queries::UnitAddress> GoalMutation for Construction<'_, U> {
         if !world.goals().executes_orders() {
             return insert_seed(world, (GoalSeed::Bare(plan.kind), plan.arg, Some(plan)));
         }
-        if matches!((plan.kind, plan.op, plan.group_movement), (GOAL_UNLOAD_TRANSPORT, GoalAction::NewUnload, None)) {
+        if matches!(
+            (plan.kind, plan.op, plan.group_movement),
+            (EEUnitGoalKind::kGoalUnloadTransport, GoalAction::NewUnload, None)
+        ) {
             return Some(prepare_unload(
                 world,
                 UnloadOrder { transport: plan.args.unit(), arg: plan.arg, tile: [plan.i[0] as i32, plan.i[1] as i32] },

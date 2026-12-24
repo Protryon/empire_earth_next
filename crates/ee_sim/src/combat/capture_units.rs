@@ -3,9 +3,9 @@
 //! words, read through the world views, then folded (capture_fold.rs: CBSO, CBXA, CBQR, CBXR).
 
 use crate::combat::cg_query::{ActionRecord, ShotRecord};
-use crate::combat::goal_dispatch::{GOAL_ATTACK_GROUND, GOAL_ATTACK_UNIT};
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::EEUnitGoalKind;
 
 /// What a shot's and an action's record read of a unit (`EEComplexUnit`'s members).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -17,7 +17,7 @@ pub struct UnitFacts {
     pub hit_points: u32,
     /// the goal's kind (None: no goal) and, for an attack goal, its target's id (0 none); for an attack-ground goal,
     /// its point's bits
-    pub goal: Option<u8>,
+    pub goal: Option<EEUnitGoalKind>,
     pub attack_target: u32,
     pub ground: [u32; 3],
     pub location: [f32; 3],
@@ -49,10 +49,10 @@ pub fn shot_words(func: ShotRecord, u: &UnitFacts, before: u32) -> [u32; 22] {
     r[4] = u.animation;
     r[5] = u.physics_action;
     r[6] = u.hit_points;
-    r[7] = u.goal.map_or(0xffff_ffff, u32::from);
+    r[7] = u.goal.map_or(0xffff_ffff, |kind| kind as u32);
     match u.goal {
-        Some(GOAL_ATTACK_UNIT) => r[8] = u.attack_target,
-        Some(GOAL_ATTACK_GROUND) => r[9..12].copy_from_slice(&u.ground),
+        Some(EEUnitGoalKind::kGoalAttackUnit) => r[8] = u.attack_target,
+        Some(EEUnitGoalKind::kGoalAttackGround) => r[9..12].copy_from_slice(&u.ground),
         _ => {}
     }
     r[12] = u.location[0].to_bits();
@@ -85,9 +85,9 @@ pub fn action_words(func: ActionRecord, u: &UnitFacts, target: Option<&UnitFacts
         u32::from(u.special_attack),
         u32::from(u.firing_high),
         u.experience,
-        u.goal.map_or(0xffff_ffff, u32::from),
+        u.goal.map_or(0xffff_ffff, |kind| kind as u32),
         // EECombatShotTarget: the attack goal's target
-        if u.goal == Some(GOAL_ATTACK_UNIT) { u.attack_target } else { 0 },
+        if u.goal == Some(EEUnitGoalKind::kGoalAttackUnit) { u.attack_target } else { 0 },
         target.map_or(0, |t| t.hit_points),
         target.map_or(0, |t| t.resource_amount),
         u.last_attacker,
@@ -102,7 +102,7 @@ fn impact_words(w: &crate::World, unit: Option<crate::ids::UnitId>, found: Optio
     let target = source
         .and_then(|u| u.complex.goal_state)
         .and_then(|id| w.goals().get(id))
-        .filter(|g| g.kind == GOAL_ATTACK_UNIT)
+        .filter(|g| g.kind == EEUnitGoalKind::kGoalAttackUnit)
         .and_then(|g| match &g.state {
             crate::world::GoalKind::AttackUnit(attack) => w.units().get_by_handle(attack.target),
             _ => None,
@@ -227,14 +227,14 @@ pub(super) mod facts {
         let goal_id = c.active_goal;
         f.goal = goal_id.and_then(|gid| w.goals().get(gid).map(|x| x.kind));
         match f.goal {
-            Some(GOAL_ATTACK_UNIT) => {
+            Some(EEUnitGoalKind::kGoalAttackUnit) => {
                 let target = match goal_id.and_then(|gid| w.goals().get(gid).map(|x| &x.state)) {
                     Some(crate::world::GoalKind::AttackUnit(a)) => a.target,
                     _ => None,
                 };
                 f.attack_target = id_in(w, target);
             }
-            Some(GOAL_ATTACK_GROUND) => {
+            Some(EEUnitGoalKind::kGoalAttackGround) => {
                 f.ground = match goal_id.and_then(|gid| w.goals().get(gid).map(|x| &x.state)) {
                     Some(crate::world::GoalKind::AttackGround(g)) => g.target,
                     _ => [0; 3],
@@ -471,7 +471,7 @@ mod tests {
         let (_, target) = add(13);
         let (_, found) = add(14);
         assert_eq!(impact_words(&w, Some(source), None), [1, 11, 0, 0, 0, u32::MAX, 0]);
-        let goal = w.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+        let goal = w.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, false, 0);
         w.goals_mut().get_mut(goal).unwrap().state =
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
                 target: Some(target),
@@ -488,7 +488,7 @@ mod tests {
     fn a_shot_record_puts_the_goal_target_where_its_kind_says() {
         let mut u = UnitFacts {
             id: 7,
-            goal: Some(GOAL_ATTACK_UNIT),
+            goal: Some(EEUnitGoalKind::kGoalAttackUnit),
             attack_target: 9,
             ground: [1, 2, 3],
             ..Default::default()
@@ -499,7 +499,7 @@ mod tests {
         assert_eq!(r[7], 2);
         assert_eq!(&r[8..12], &[9, 0, 0, 0]);
         assert_eq!(r[12], 1.0f32.to_bits());
-        u.goal = Some(GOAL_ATTACK_GROUND);
+        u.goal = Some(EEUnitGoalKind::kGoalAttackGround);
         assert_eq!(&shot_words(ShotRecord::TorpedoUpdate, &u, 4)[8..12], &[0, 1, 2, 3]);
         u.goal = None;
         let r = shot_words(ShotRecord::TorpedoUpdate, &u, 4);
@@ -511,7 +511,7 @@ mod tests {
     fn an_action_record_reads_its_target() {
         let u = UnitFacts {
             id: 1,
-            goal: Some(GOAL_ATTACK_UNIT),
+            goal: Some(EEUnitGoalKind::kGoalAttackUnit),
             attack_target: 3,
             special_attack: true,
             ..Default::default()
