@@ -3,6 +3,7 @@
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
+use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_record::{own, own_mut};
 use crate::gfx::effect_state::EeGfxEffectRecord;
@@ -11,7 +12,7 @@ use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::Stop;
 use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_SHOCKWAVE;
 use crate::gfx::effect_vent::EeGfxFrames;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 
 #[derive(Default)]
@@ -26,8 +27,8 @@ impl Effect2DHost for Host {
         self.calls.push("base".into());
         self.base.map_or(Ok(()), Err)
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         panic!("the shockwave loads its media through object_media")
@@ -37,9 +38,6 @@ impl Effect2DHost for Host {
     }
     fn move_to_point(&mut self, _r: &mut EffectBase, _at: Ge3DPoint) {
         self.calls.push("move".into());
-    }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
     }
     fn selection_size(&mut self) -> f32 {
         0.0
@@ -67,13 +65,6 @@ impl Effect2DHost for Host {
         self.calls.push("media".into());
         self.media.map_or(Ok(()), Err)
     }
-    fn object_texture(&mut self, index: u32) -> EeGfxTexture {
-        self.calls.push(format!("texture {index}"));
-        EeGfxTexture::NONE
-    }
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
 }
 
 fn facts() -> EeGfxGraphicFacts {
@@ -90,10 +81,16 @@ fn facts() -> EeGfxGraphicFacts {
 }
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
-    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
+    let x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     // SAFETY: a live record, not otherwise borrowed during the call
-    let result = x.drawn(op.draws(), |l| effect2d(op, r, g, h, l));
+    let result = effect2d(op, r, g, h);
     (result, x)
+}
+
+fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
+    drawn_effect(&mut x, r, g, pictures);
+    x
 }
 
 #[test]
@@ -122,7 +119,7 @@ fn queue_and_step() {
     assert_eq!(own!(r, Shockwave).draw_age, 0.0);
     h.base = None;
     let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
-    assert_eq!((own!(r, Shockwave).draw_age, h.calls.last().map(String::as_str)), (0.25, Some("queue 4")));
+    assert_eq!((own!(r, Shockwave).draw_age, h.calls.last().map(String::as_str)), (0.25, Some("queue Water")));
     let mut results = Vec::new();
     for _ in 0..4 {
         results.push(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0);
@@ -135,9 +132,7 @@ fn the_draw_swells_and_fades() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHOCKWAVE);
     r.base.position = Ge3DPoint { x: 5.0, y: 6.0, z: 7.0 };
     own_mut!(r, Shockwave).draw_age = 0.75;
-    let mut h = Host::default();
-    let (result, x) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
-    assert_eq!(result, Ok(()));
+    let x = draw(&r, &facts(), &TestPictures::default());
     // eased out: 1 - (1/16)^2 of the way from 1 to 4; past half way the light fades: (1 - 0.75) x 0.5 x 2
     let scale = 3.0 * (1.0 - (0.0625f32 * 0.0625)) + 1.0;
     assert_eq!(
@@ -153,13 +148,12 @@ fn the_draw_swells_and_fades() {
             format!("scale {scale}"),
             "fogfactor 5 6 7 1".into(),
             "ambient 0.25 0.25 0.25".into(),
-            "draw 1".into(),
-            "fog 1".into()
+            "draw 1".into()
         ]
     );
     // young and eased in (flag 1): the fog factor's light, (1/4)^2 of the way
     own_mut!(r, Shockwave).draw_age = 0.25;
-    let (_, x) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &EeGfxGraphicFacts { flag1: true, ..facts() }, &mut h);
+    let x = draw(&r, &EeGfxGraphicFacts { flag1: true, ..facts() }, &TestPictures::default());
     let fade = 0.75f32 * 0.75;
     assert_eq!(x.calls[7], format!("scale {}", 3.0 * (fade * fade) + 1.0));
     assert_eq!(x.calls[9], "ambient 0.5 0.5 0.5");

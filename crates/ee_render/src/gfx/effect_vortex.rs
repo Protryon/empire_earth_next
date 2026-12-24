@@ -3,20 +3,17 @@
 //! original's: a Rust list the record owns, `effect_orbit.rs`'s) posed at the angles the draw keeps (all 0, as the
 //! original's never set).
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_record::VortexState;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
-use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
-use crate::gfx::effect_orbit::orbitals;
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
+use crate::gfx::effect_orbit::{orbitals, turn_orbitals};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
-use crate::gfx::lighting::EeGfxLighting;
 
 /// `kEffect2DVortex`.
 pub const EE_GFX_EFFECT_KIND_VORTEX: EffectKind = EffectKind(0x31);
@@ -27,7 +24,6 @@ pub fn vortex<H: Effect2DHost>(
     r: &mut EffectOf<'_, VortexState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0xe777f at the point: age 0, frame 0, no orbitals
@@ -48,7 +44,7 @@ pub fn vortex<H: Effect2DHost>(
             }
             Ok(media?)
         }
-        // 0xe787e: the frame, age, spin and position for the draw, render queue 3
+        // 0xe787e: the frame, age, spin and position for the draw, the units' queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             {
@@ -58,38 +54,7 @@ pub fn vortex<H: Effect2DHost>(
                 s.draw_angle = s.angle;
                 s.draw_position = r.base.position;
             }
-            h.queue(3);
-            Ok(())
-        }
-        // 0xe7949: the graphic's model 0.2 above the point with its orbitals posed, fading over the last tenth of life
-        EeGfxEffect3DOp::DrawPass5 => {
-            let model = h.object_model();
-            x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            x.set_zbuffer(ZBufferMode::TestAndWrite);
-            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(ShadingSource::Material);
-            x.lighting(EeGfxLighting::Unit);
-            let s = r.own.sprite;
-            let mut t = GeTransformation::IDENTITY;
-            t.m[0][3] = s.draw_position.x;
-            t.m[1][3] = s.draw_position.y;
-            t.m[2][3] = s.draw_position.z + 0.2;
-            x.model_transform(model, &t);
-            x.model_frame(model, s.draw_frame);
-            x.model_scale(model, g.size);
-            let count = r.own.orbit.count;
-            for i in 0..count.max(0) as usize {
-                let angle = orbitals(&mut r.own.orbit).angles[i];
-                let mut turn = GeTransformation::IDENTITY;
-                turn.set_orientation(RotationOrder::Ypr, angle, 0.0, 0.0);
-                x.model_pre_transform(h.orbital_model(i as u32), &turn);
-            }
-            let texture = h.object_texture(0);
-            x.model_texture(model, texture);
-            if s.draw_age >= 0.9 {
-                x.model_opacity(model, (1.0 - s.draw_age) * 10.0);
-            }
-            x.model_draw(model, 1.0);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xe7c57: ages and spins; follows a unit with a complex unit; the orbitals turn; 7 once over
@@ -145,6 +110,27 @@ pub fn vortex_file<H: Effect2DHost, F: FileIo>(
         f.write_f32(r.own.sprite.age)?;
         f.write_f32(r.own.sprite.angle)
     }
+}
+
+/// The vortex: its model with its parts turned, blended, fading over the last tenth of its age.
+pub(crate) fn draw(r: Shown<'_, VortexState>, g: &EeGfxGraphicFacts, pictures: &dyn EffectPictures, x: &mut DrawList) {
+    let model = pictures.model();
+    x.look(Look::SOLID, g);
+    let s = r.own.sprite;
+    let mut t = GeTransformation::IDENTITY;
+    t.m[0][3] = s.draw_position.x;
+    t.m[1][3] = s.draw_position.y;
+    t.m[2][3] = s.draw_position.z + 0.2;
+    x.model_transform(model, &t);
+    x.model_frame(model, s.draw_frame);
+    x.model_scale(model, g.size);
+    turn_orbitals(&r.own.orbit, pictures, x);
+    let texture = pictures.texture(0);
+    x.model_texture(model, texture);
+    if s.draw_age >= 0.9 {
+        x.model_opacity(model, (1.0 - s.draw_age) * 10.0);
+    }
+    x.model_draw(model, 1.0);
 }
 
 #[cfg(test)]

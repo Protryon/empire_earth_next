@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_draw::{drawn_effect, EffectQueue, TestPictures};
 use crate::gfx::effect_file_mock::NoFile;
 use crate::gfx::effect_record::{own, own_mut};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
@@ -9,10 +10,10 @@ use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::EffectBase;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::Stop;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 use ee_base::fs::Result;
-use ee_base::math::types::GeVector;
+use ee_base::math::types::{Ge3DPoint, GeVector};
 
 #[derive(Default)]
 struct Host {
@@ -34,24 +35,14 @@ impl Effect3DHost for Host {
     fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
         self.queue_stop.map_or(Ok(()), Err)
     }
-    fn queue(&mut self, index: u32) {
-        self.calls.push(format!("queue {index}"));
+    fn queue(&mut self, queue: EffectQueue) {
+        self.calls.push(format!("queue {queue:?}"));
     }
     fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
         Err(Error::NotFound)
     }
-    fn model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
-    fn texture(&mut self) -> EeGfxTexture {
-        self.calls.push("texture".into());
-        EeGfxTexture::NONE
-    }
     fn follow_unit(&mut self, _r: &mut EffectBase) {}
-    fn model_at(&mut self, _index: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -86,13 +77,6 @@ impl Effect3DHost for Host {
         self.calls.push("frame".into());
         EeGfxUnitFrame { frame: 9, animation: 2 }
     }
-    fn unit_model_at(&mut self, index: u32) -> EeGfxModel {
-        self.calls.push(format!("model {index}"));
-        EeGfxModel::NULL
-    }
-    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
 }
 
 fn facts() -> EeGfxGraphicFacts {
@@ -101,8 +85,14 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let mut x = LogRaster { fog: true, fog_value: 0.25, ..Default::default() };
-    let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
+    let result = x.drawn(false, |l| effect3d(op, r, g, h, l));
     (result, x)
+}
+
+fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -> LogRaster {
+    let mut x = LogRaster { fog: true, fog_value: 0.25, ..Default::default() };
+    drawn_effect(&mut x, r, g, pictures);
+    x
 }
 
 #[test]
@@ -117,7 +107,7 @@ fn the_pass_follows_its_unit_and_queues_its_frame() {
     assert_eq!((own!(r, Additive).scale, r.base.bounding_radius, r.base.transformation.m[1][3]), (2.0, 3.0, 6.0));
     h.calls.clear();
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
-    assert_eq!(h.calls, ["frame", "queue 3"]);
+    assert_eq!(h.calls, ["frame", "queue Units"]);
     assert_eq!((own!(r, Additive).frame, own!(r, Additive).model_index, own!(r, Additive).draw_scale), (9, 2, 2.0));
     assert_eq!(own!(r, Additive).draw_transformation, r.base.transformation);
     // a refused queue copies nothing
@@ -143,15 +133,14 @@ fn the_pass_follows_its_unit_and_queues_its_frame() {
 
 #[test]
 fn the_draw_redraws_the_unit_model_additively() {
-    let mut h = Host::default();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ADDITIVE_PASS);
     own_mut!(r, Additive).draw_transformation.m[0][3] = 4.0;
     own_mut!(r, Additive).frame = 6;
     own_mut!(r, Additive).model_index = 3;
     own_mut!(r, Additive).draw_scale = 1.25;
-    let (result, x) = run(EeGfxEffect3DOp::DrawPass5, &mut r, &facts(), &mut h);
-    assert_eq!(result, Ok(()));
-    assert_eq!(h.calls, ["model 3", "texture"]);
+    let pictures = TestPictures::default();
+    let x = draw(&r, &facts(), &pictures);
+    assert_eq!(pictures.take_asked(), ["unit model 3", "texture 0"]);
     assert_eq!(
         x.calls,
         [
@@ -166,16 +155,11 @@ fn the_draw_redraws_the_unit_model_additively() {
             "frame 6",
             "scale 1.25",
             "transform 4 0 0",
-            "draw 1",
-            "fog 1"
+            "draw 1"
         ]
     );
     let g = EeGfxGraphicFacts { has_object: false, ..facts() };
-    assert_eq!(run(EeGfxEffect3DOp::DrawPass5, &mut r, &g, &mut h).1.calls[0], "alpharef 0");
-    for op in [EeGfxEffect3DOp::DrawPass2, EeGfxEffect3DOp::DrawPass4, EeGfxEffect3DOp::DrawPass6] {
-        let (result, x) = run(op, &mut r, &facts(), &mut h);
-        assert_eq!((result, x.calls.len()), (Ok(()), 0));
-    }
+    assert_eq!(draw(&r, &g, &TestPictures::default()).calls[0], "alpharef 0");
 }
 
 #[test]

@@ -84,11 +84,11 @@ fn scene_models(g: &mut System, on: bool) {
     }
 }
 
-/// The units' pass of the effects: queue 3 (`DrawPass5`), batched per texture, in the held graphics system.
+/// The effects among the units, batched per texture, in the held graphics system.
 fn ru_units_effects(g: &mut System) {
-    // Flush any R3.7 unit/object bars recorded right before effects pass 5.
+    // the bars recorded before the effects go under them
     g.flush_world2d();
-    super::effect_queues_draw_in(g, super::EffectQueue::Units);
+    super::effect_queues_draw_in(g, ee_render::gfx::effect_draw::EffectQueue::Units);
 }
 
 /// The frame's render lists drawn by ee_gfx (the models and rings, or the labels) with the scene's settings, in the
@@ -123,14 +123,11 @@ pub fn render_units_draw(g: &mut System, lists: &FrameLists, frame: &Snapshot, l
     }
 }
 
-/// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3, in the graphics system the
-/// caller holds (`g`).
+/// EEROUnits::FrameDone: the unit labels (not in cinematics), in the graphics system the caller holds (`g`).
 pub fn render_units_frame_done(g: &mut System, lists: &FrameLists, frame: &Snapshot) {
     if !frame.in_cinematic {
         render_units_draw(g, lists, frame, true);
     }
-    super::effect_queues_draw_in(g, super::EffectQueue::Labels);
-    // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).
     g.flush_world2d();
 }
 

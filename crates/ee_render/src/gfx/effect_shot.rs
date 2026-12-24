@@ -3,21 +3,19 @@
 //! weapon point (the C++ constructor's: `EECombatEffectWeaponPoint`) to its end, facing along it, at the effect's
 //! duration value over the path's length per millisecond. The ball pulses its scale every tenth of the way and grows as
 //! an explosion with its glow model past the end (7 at 1.5); a tracer places its impact effect and reports the hit at
-//! the end (7); a shell draws alpha blended in pass 5 as well. All on `EEE3DRust` like `effect_rising.rs`.
+//! the end (7); a shell draws as a tracer. All on `EEE3DRust` like `effect_rising.rs`.
 
-use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
-use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
 use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep};
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::EeGfxLighting;
 
 /// The tracers, the shells (a tracer with a pass-5 draw) and the pulse cannon ball.
 pub const EE_GFX_EFFECT_KIND_TRACERS: EffectKind = EffectKind(0x21);
@@ -63,7 +61,6 @@ pub(crate) fn shot<H: Effect3DHost>(
     r: &mut EffectOf<'_, EeGfxEffectShot>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     let kind = r.base.kind;
     let ball = kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL;
@@ -115,71 +112,7 @@ pub(crate) fn shot<H: Effect3DHost>(
                 }
                 s.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             }
-            h.queue(4);
-            Ok(())
-        }
-        EeGfxEffect3DOp::DrawPass6 => {
-            let (mut t, s) = (r.base.transformation, *r.own);
-            let mut glow_t = t;
-            let model = h.model();
-            let glow = if ball { h.model_at(1) } else { crate::gfx::raster::EeGfxModel::NULL };
-            let scale = g.size;
-            x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            let fog = x.get_fog();
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_blending(BlendFactor::One, BlendFactor::One);
-            x.set_shading_source(ShadingSource::Material);
-            x.lighting(EeGfxLighting::White);
-            if ball || !g.flag1 {
-                let texture = h.texture();
-                x.model_texture(model, texture);
-            } else {
-                x.model_color(model, s.color);
-            }
-            let location = s.location;
-            let value = x.fog_factor(&location, fog);
-            t.m[0][3] = location.x;
-            t.m[1][3] = location.y;
-            t.m[2][3] = location.z;
-            x.model_transform(model, &t);
-            if ball {
-                x.model_scale(model, scale * s.draw_scale);
-                x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
-                x.model_draw(model, 1.0);
-                glow_t.m[0][3] = location.x;
-                glow_t.m[1][3] = location.y;
-                glow_t.m[2][3] = location.z;
-                x.model_transform(glow, &glow_t);
-                x.model_scale(glow, scale * s.draw_glow_scale);
-                let texture = h.texture();
-                x.model_texture(glow, texture);
-                x.model_draw(glow, 1.0);
-            } else {
-                x.model_scale(model, scale);
-                let light = if s.draw_position >= 0.5 { (1.0 - s.draw_position) * value * 2.0 } else { value };
-                x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
-                x.model_draw(model, 1.0);
-            }
-            x.set_fog(fog);
-            Ok(())
-        }
-        EeGfxEffect3DOp::DrawPass5 if kind == EE_GFX_EFFECT_KIND_SHELLS => {
-            let (mut t, s) = (r.base.transformation, *r.own);
-            let model = h.model();
-            x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(ShadingSource::Material);
-            x.lighting(EeGfxLighting::Unit);
-            let texture = h.texture();
-            x.model_texture(model, texture);
-            t.m[0][3] = s.location.x;
-            t.m[1][3] = s.location.y;
-            t.m[2][3] = s.location.z;
-            x.model_transform(model, &t);
-            x.model_scale(model, g.size);
-            x.model_opacity(model, if s.draw_position >= 0.5 { (1.0 - s.draw_position) * 2.0 } else { 1.0 });
-            x.model_draw(model, 1.0);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         EeGfxEffect3DOp::Step => {
@@ -303,6 +236,49 @@ pub fn save_shot<F: FileIo>(r: &EffectOf<'_, EeGfxEffectShot>, f: &mut F) -> Res
         f.write_f32(s.glow_scale)?;
     }
     Ok(())
+}
+
+/// A shot, additive and lit by the fog at its place: the ball with its glow, a tracer or a shell in its colour (flag 1)
+/// or textured, dimming over the second half of its way.
+pub(crate) fn draw(
+    r: Shown<'_, EeGfxEffectShot>,
+    g: &EeGfxGraphicFacts,
+    pictures: &dyn EffectPictures,
+    x: &mut DrawList,
+) {
+    let (mut t, s) = (r.base.transformation, *r.own);
+    let mut glow_t = t;
+    let ball = r.base.kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL;
+    let model = pictures.model();
+    let glow = if ball { pictures.model_at(1) } else { crate::gfx::raster::EeGfxModel::NULL };
+    let scale = g.size;
+    x.look(Look::ADDED, g);
+    if ball || !g.flag1 {
+        let texture = pictures.texture(0);
+        x.model_texture(model, texture);
+    } else {
+        x.model_color(model, s.color);
+    }
+    let location = s.location;
+    let value = x.fog_factor(&location);
+    t.place(&location);
+    x.model_transform(model, &t);
+    if ball {
+        x.model_scale(model, scale * s.draw_scale);
+        x.light(value);
+        x.model_draw(model, 1.0);
+        glow_t.place(&location);
+        x.model_transform(glow, &glow_t);
+        x.model_scale(glow, scale * s.draw_glow_scale);
+        let texture = pictures.texture(0);
+        x.model_texture(glow, texture);
+        x.model_draw(glow, 1.0);
+    } else {
+        x.model_scale(model, scale);
+        let light = if s.draw_position >= 0.5 { (1.0 - s.draw_position) * value * 2.0 } else { value };
+        x.light(light);
+        x.model_draw(model, 1.0);
+    }
 }
 
 #[cfg(test)]

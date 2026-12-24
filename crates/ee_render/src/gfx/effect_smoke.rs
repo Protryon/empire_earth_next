@@ -120,7 +120,7 @@ mod tests {
     use crate::gfx::effect_state::EeGfxEffectRecord;
     use crate::gfx::effect_state::EffectBase;
     use crate::gfx::effect_state::EffectRandom;
-    use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+    use crate::gfx::raster::LogRaster;
     use ee_base::fs::Result;
 
     #[derive(Default)]
@@ -149,20 +149,11 @@ mod tests {
         fn base_queue(&mut self, _r: &mut EffectBase) -> OpResult {
             Ok(())
         }
-        fn queue(&mut self, _index: u32) {}
+        fn queue(&mut self, _queue: crate::gfx::effect_draw::EffectQueue) {}
         fn load_media(&mut self) -> Result<()> {
             Ok(())
         }
-        fn model(&mut self) -> EeGfxModel {
-            EeGfxModel::NULL
-        }
-        fn texture(&mut self) -> EeGfxTexture {
-            EeGfxTexture::NONE
-        }
         fn follow_unit(&mut self, _r: &mut EffectBase) {}
-        fn model_at(&mut self, _index: u32) -> EeGfxModel {
-            EeGfxModel::NULL
-        }
         fn beam_start(&mut self) -> Ge3DPoint {
             Ge3DPoint::default()
         }
@@ -183,14 +174,11 @@ mod tests {
             self.calls.push(format!("place {}", p.z));
             Ok(())
         }
-        fn orbital_model(&mut self, _: u32) -> EeGfxModel {
-            EeGfxModel::NULL
-        }
     }
 
     fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
         let mut x = LogRaster::default();
-        x.drawn(op.draws(), |l| effect3d(op, r, g, h, l))
+        x.drawn(false, |l| effect3d(op, r, g, h, l))
     }
 
     #[test]
