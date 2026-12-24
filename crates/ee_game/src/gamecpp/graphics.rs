@@ -77,7 +77,7 @@ pub(crate) fn handle(
     // World: what needs it is put off while another thread has it.
     match request {
         Request::Scene(change) => g.scene_changes.push(change),
-        Request::AmbientSounds(switch) => g.ambient.change(switch),
+        Request::AmbientSounds(switch) => g.fill.ambient.change(switch),
         Request::StepGrid { backwards } => g.frame.step_grid(backwards),
         Request::ReleaseScene(released) => {
             if !try_release_scene(owner) {

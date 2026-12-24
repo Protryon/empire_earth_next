@@ -21,7 +21,7 @@ use std::convert::Infallible;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
-use crate::gamecpp::{ambient_io, render_to::ScreenCapture};
+use crate::gamecpp::{ambient_io, render_object::FillState, render_to::ScreenCapture};
 use crate::rts::render_objects::{RenderObject, RenderPass};
 
 /// What the other threads ask of the graphics thread, which does it between two frames, in the order asked.
@@ -285,7 +285,7 @@ pub struct GraphicsWorker {
     pub mRenderObjects: Vec<RenderObject>,
     /// what the frame being drawn reads of the world, copied at its start
     pub(crate) frame: crate::gamecpp::ro_views::Snapshot,
-    pub(crate) ambient: crate::gamecpp::ambient_io::AmbientSounds,
+    pub(crate) fill: FillState,
 }
 
 /// The most render objects drawn; a further one is ignored.
@@ -307,7 +307,7 @@ impl GraphicsWorker {
             session: None,
             mRenderObjects: Vec::new(),
             frame: Default::default(),
-            ambient: crate::gamecpp::ambient_io::AmbientSounds::new(&[]),
+            fill: FillState::new(&[]),
         }
     }
 
@@ -464,7 +464,7 @@ fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: &mut
         crate::iced_ui::release_graphics_runtime();
         // Whoever waits for the end may count on the session and the sounds' samples being let go.
         worker.session = None;
-        worker.ambient = crate::gamecpp::ambient_io::AmbientSounds::new(&[]);
+        worker.fill = FillState::new(&[]);
         worker.state.pause.end();
         drop(ended);
         return false;
@@ -700,7 +700,7 @@ pub fn construct_direct(
     let graphics = owner.graphics();
     let mut worker = GraphicsWorker::new(Arc::clone(&state), requests.clone(), Arc::clone(&graphics));
     worker.session = Some((owner, shared));
-    worker.ambient = ambient_io::AmbientSounds::new(&crate::gamecpp::database::ambient());
+    worker.fill = FillState::new(&crate::gamecpp::database::ambient());
     let run = move || {
         ee_rtsgcpp_main(Plat(queue), worker);
     };
@@ -728,10 +728,10 @@ pub fn render_direct(worker: &mut GraphicsWorker, draw_mouse: bool, show_scene: 
 /// The render objects' passes.
 #[cfg(not(test))]
 pub fn objects_pass_direct(system: &mut FrameSystem, worker: &mut GraphicsWorker, which: RenderPass) {
-    let GraphicsWorker { session, mRenderObjects: objects, frame, ambient, .. } = worker;
+    let GraphicsWorker { session, mRenderObjects: objects, frame, fill, .. } = worker;
     let (owner, session) = session.as_ref().expect("graphics session");
     objects_pass(system, &mut Ffi, objects, frame.map.is_some(), which, |g, kind, pass| {
-        crate::rts::render_objects::pass(g, frame, ambient, owner, session, kind, pass)
+        crate::rts::render_objects::pass(g, frame, fill, owner, session, kind, pass)
     })
 }
 
