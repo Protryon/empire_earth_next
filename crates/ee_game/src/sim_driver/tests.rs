@@ -1,7 +1,7 @@
 //! The driver's unit tests: the options, the lobby's choices, the samples' counts and the report's text (the
 //! formats tools/sim.py and the harness read).
 
-use super::driver::{count_unit, is_building_category, realtime_factor, SampleUnit};
+use super::driver::{count_unit, is_building_category, realtime_factor, SampleUnit, StandingMessage};
 use super::lobby::{lobby_options, lower, resolve};
 use super::options::*;
 use super::report::*;
@@ -18,6 +18,23 @@ fn speed_counts_only_the_simulated_interval() {
     assert_eq!(realtime_factor(7_140_000, 7_140_000, 1.0), 0.0);
     assert_eq!(realtime_factor(7_140_000, 0, 1.0), 0.0);
     assert_eq!(realtime_factor(0, 1_000, 0.0), 0.0);
+}
+
+#[test]
+fn a_wait_ends_at_a_message_that_stays() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let text = || Some("The save game isn't valid.".to_owned());
+    let mut standing = StandingMessage::default();
+    assert_eq!(standing.seen(text(), at(0)), None);
+    assert_eq!(standing.seen(text(), at(999)), None);
+    // closed by the game, or another one: from the beginning
+    assert_eq!(standing.seen(None, at(1000)), None);
+    assert_eq!(standing.seen(text(), at(1500)), None);
+    assert_eq!(standing.seen(Some("other".into()), at(2600)), None);
+    assert_eq!(standing.seen(text(), at(2700)), None);
+    assert_eq!(standing.seen(text(), at(3700)), Some("The save game isn't valid."));
 }
 
 #[test]
