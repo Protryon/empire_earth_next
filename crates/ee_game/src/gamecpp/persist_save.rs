@@ -239,7 +239,7 @@ pub fn reload_from_directory(
     if loaded.is_ok() && !quiet && super::net::global().is_server() {
         // `gUserInterface->OpenForm(gUIManager->GetMainGameForm())`, then `gGraphics->mRenderNow->Wait(kTSWaitInfinite)`
         super::server_direct::ui_open_main_game_form();
-        crate::rts::graphics::wait_render_now();
+        owner.graphics_thread.wait_render_now();
     }
     loaded
 }

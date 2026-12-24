@@ -19,7 +19,7 @@ fn contact_distance_includes_height_and_reads_both_units_in_one_session() {
     let mut world = crate::World::new();
     let mut insert = |position: [f32; 3]| {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         for (axis, value) in position.into_iter().enumerate() {
             unit.physical_model.location.m[axis][3] = value;
         }
@@ -37,7 +37,7 @@ fn health_is_resolved_again_after_a_building_part_changes() {
     let mut stats = UnitClassUpgrade::new(None);
     stats.fields.max_hit_points = 250;
     let mut part = Box::new(Unit::new(true));
-    part.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    part.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     part.unit.stats = Some(world.register_upgrade(stats));
     let (id, part) = world.units_mut().insert(part, false);
     let mut outer = Box::new(Unit::new(true));
@@ -89,11 +89,11 @@ fn gather_timing_uses_the_work_factor_from_the_same_world_as_the_unit() {
         let mut stats = UnitClassUpgrade::new(None);
         stats.fields.gather_times[0] = 8;
         let mut worker = Box::new(Unit::new(true));
-        worker.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         worker.unit.stats = Some(world.register_upgrade(stats));
         let (_, unit) = world.units_mut().insert(worker, true);
         let mut wood = Box::new(Unit::new(false));
-        wood.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        wood.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         wood.unit.resource_type = ResourceType::WOOD;
         let (_, resource) = world.units_mut().insert(wood, false);
         (world, unit, resource)
@@ -111,7 +111,7 @@ fn gather_timing_uses_the_work_factor_from_the_same_world_as_the_unit() {
 fn a_resource_without_a_rate_still_controls_variant_scaling() {
     let mut world = crate::World::new();
     let mut resource = Box::new(crate::world::Unit::new(false));
-    resource.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    resource.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     resource.unit.resource_type = ResourceType::STONE;
     let (id, handle) = world.units_mut().insert(resource, false);
     let stone = GatherTime::read(&world, UnitHandle::fixture(999), Some(handle));

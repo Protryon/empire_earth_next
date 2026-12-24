@@ -321,7 +321,7 @@ fn completion_runs_after_placement_and_before_grounding() {
     world.set_player(slot, p);
     let player = world.player_key(slot).unwrap();
     let mut u = Box::new(ee_sim::world::unit::Unit::new(true));
-    u.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
     u.rts.unit_id = 7;
     let (id, unit) = world.units_mut().insert(u, false);
     world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);

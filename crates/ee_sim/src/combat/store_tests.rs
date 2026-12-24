@@ -37,7 +37,7 @@ fn complex(object: Option<UnitHandle>, id: u32, player: Option<PlayerHandle>) ->
         object,
         player,
         id,
-        object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
         complex: StoredComplex::Itself,
         goal_kind: None,
         unit_type: Some(0x10),
@@ -61,8 +61,7 @@ fn the_condition_record_takes_the_stores_fields() {
     w.combat_records.put_unit(u);
     let mut t = complex(Some(UnitHandle::fixture(0x200)), 42, Some(PlayerHandle::fixture(0x9100)));
     t.hit_points = 55;
-    t.tile_x = 12;
-    t.tile_y = -10000;
+    t.tile = Some([12, -10000]);
     t.cloak_radius = 3;
     t.family = FamilyId::new(-0x7fff_ffff);
     t.category = Some(EEUnitCategory::kUnitCategoryGate);
@@ -101,7 +100,7 @@ fn the_condition_record_takes_the_stores_fields() {
         has_target: 1,
         target_id: 42,
         target_hp: 55,
-        target_tile: [12, -10000],
+        target_tile: Some([12, -10000]),
         target_complex: 1,
         target_velocity: 1.25,
         target_cloakable: 0,
@@ -146,6 +145,7 @@ fn the_condition_record_without_target_complex_class_or_players() {
             event: EEUnitTriggerID::kTriggerObstacleDetected,
             unit_id: 51,
             goal_kind: None,
+            target_tile: Some([0, 0]),
             ..Default::default()
         }
     );
@@ -368,9 +368,8 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     let mut unit1 = Box::new(Unit::new(true));
     unit1.rts.unit_id = 101;
     unit1.rts.player = Some(p1);
-    unit1.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit1.rts.tile_x = 15;
-    unit1.rts.tile_y = 25;
+    unit1.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    unit1.rts.tile_xy = Some([15, 25]);
     unit1.unit.hit_points = 180;
     unit1.unit.unit_class = Some(cid);
     unit1.unit.stats = Some(stats_handle);
@@ -388,9 +387,8 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     let mut unit2 = Box::new(Unit::new(true));
     unit2.rts.unit_id = 202;
     unit2.rts.player = Some(p2);
-    unit2.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit2.rts.tile_x = 16;
-    unit2.rts.tile_y = 26;
+    unit2.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    unit2.rts.tile_xy = Some([16, 26]);
     unit2.unit.hit_points = 90;
     unit2.unit.unit_class = Some(cid);
     unit2.unit.stats = Some(stats_handle);

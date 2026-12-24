@@ -28,7 +28,12 @@ pub trait SearchCallbacks {
     fn can_attack_class(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool;
     fn ignored(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool;
     fn attacks_unit(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool;
-    fn hit_distance_squared(&mut self, unit: Option<UnitHandle>, x: f32, y: f32, sim_world: &mut crate::World) -> f32;
+    fn hit_distance_squared(
+        &mut self,
+        unit: Option<UnitHandle>,
+        center: Option<[f32; 2]>,
+        sim_world: &mut crate::World,
+    ) -> f32;
     fn attack_factor(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> f32;
     fn line_blocked(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool;
     fn reachable(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool;
@@ -104,8 +109,13 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
     fn target(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> EeCombatSearchTarget {
         self.calls.target(unit, sim_world)
     }
-    fn hit_distance_squared(&mut self, unit: Option<UnitHandle>, x: f32, y: f32, sim_world: &mut crate::World) -> f32 {
-        self.calls.hit_distance_squared(unit, x, y, sim_world)
+    fn hit_distance_squared(
+        &mut self,
+        unit: Option<UnitHandle>,
+        center: Option<[f32; 2]>,
+        sim_world: &mut crate::World,
+    ) -> f32 {
+        self.calls.hit_distance_squared(unit, center, sim_world)
     }
     fn attack_factor(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> f32 {
         self.calls.attack_factor(unit, sim_world)

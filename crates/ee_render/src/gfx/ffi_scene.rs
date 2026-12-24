@@ -5,7 +5,7 @@
 use ee_base::math::types::Ge3DPoint;
 
 use crate::frame::capture::{self, GroundHeights, EE_GFX_RING_POINTS};
-use crate::gfx::effect_common::EeGfxParticleGround;
+use crate::gfx::effect_particle::EeGfxParticleGround;
 
 // ---- the capture's per-object arithmetic (capture.rs)
 

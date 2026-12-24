@@ -171,7 +171,8 @@ pub(super) fn impact_region(world: &crate::World, unit: Option<UnitHandle>) -> O
     let table = world.map()?.unit_regions_ref()?;
     let u = world.units().get_by_handle(unit)?;
     let size = table.size();
-    table.region(u.rts.tile_x.wrapping_div(size) as u32, u.rts.tile_y.wrapping_div(size) as u32).cloned()
+    let [x, y] = u.rts.tile_or_far().map(|v| v.wrapping_div(size) as u32);
+    table.region(x, y).cloned()
 }
 
 impl ImpactWalk for crate::World {
@@ -201,9 +202,7 @@ impl ImpactWalk for crate::World {
     }
 
     fn at(&self, object: Option<UnitHandle>) -> Ge3DPoint {
-        if let Some(r) =
-            store::unit_of_in(self, object).filter(|r| r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-        {
+        if let Some(r) = store::unit_of_in(self, object).filter(|r| r.object_kind.is_complex()) {
             let [x, y, z] = r.location.map(f32::from_bits);
             return Ge3DPoint { x, y, z };
         }
@@ -661,7 +660,7 @@ impl EnemyWalk for crate::World {
         let Some(u) = self.units().get_by_handle(object) else { return SearchTile::default() };
         let r = store::unit_record(self, u);
         SearchTile {
-            xy: (r.tile_x, r.tile_y),
+            xy: r.tile_or_far().into(),
             player: r.player,
             hp: r.hit_points,
             complex: complex_in(self, object, r.complex),
@@ -982,9 +981,8 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     }
     #[cfg(test)]
     fn position(&mut self, object: Option<UnitHandle>, sim_world: &crate::World) -> Ge3DPoint {
-        if let Some(r) = self
-            .read_records(|w| store::unit_of_in(w, object), sim_world)
-            .filter(|r| r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        if let Some(r) =
+            self.read_records(|w| store::unit_of_in(w, object), sim_world).filter(|r| r.object_kind.is_complex())
         {
             return Ge3DPoint {
                 x: f32::from_bits(r.location[0]),

@@ -40,9 +40,8 @@ pub struct EeCombatHitDistanceIn {
     pub from: [f32; 3],
     /// the target's point (its drop point, a melee unit's: its position)
     pub to: [f32; 3],
-    /// the point to measure from instead of the unit's (x -10000: none)
-    pub x: f32,
-    pub y: f32,
+    /// the point to measure from instead of the unit's
+    pub center: Option<[f32; 2]>,
 }
 
 /// The screens' test (`Virtual04` and `Virtual08` are one body): alive, then nearer than the range.
@@ -60,15 +59,11 @@ pub fn screen(i: &EeCombatScreenIn) -> i32 {
     screen_accepts(i.hit_points, i.range, || i.distance).0 as i32
 }
 
-/// `EEGetHitDistanceSquared`: from the unit's position (or (x, y) when x is not -10000) to the target's point, both
+/// `EEGetHitDistanceSquared`: from the unit's position (or the given point) to the target's point, both
 /// at height 0 (`GE3DPoint::DistanceToSquared`).
 pub fn hit_distance(i: &EeCombatHitDistanceIn) -> f32 {
-    let mut from = Ge3DPoint { x: i.from[0], y: i.from[1], z: 0.0 };
-    if i.x != -10000.0 {
-        from.x = i.x;
-        from.y = i.y;
-    }
-    from.distance_to_squared(Ge3DPoint { x: i.to[0], y: i.to[1], z: 0.0 })
+    let [x, y] = i.center.unwrap_or([i.from[0], i.from[1]]);
+    Ge3DPoint { x, y, z: 0.0 }.distance_to_squared(Ge3DPoint { x: i.to[0], y: i.to[1], z: 0.0 })
 }
 
 /// A screen's test: `input.kind`, `hit_points` and `range` in; `read` and `distance` written for the capture.
@@ -101,7 +96,7 @@ pub fn screen_melee_target(
     sim_world: &mut crate::World,
 ) -> bool {
     let (record, accepted) = melee_screen(hit_points, range, || {
-        crate::combat::cg_query::hit_distance_squared_for(world_owner, unit, candidate, (-10000.0, -10000.0), sim_world)
+        crate::combat::cg_query::hit_distance_squared_for(world_owner, unit, candidate, None, sim_world)
     });
     if owner.active() {
         let mut r = crate::app::capture_record::Payload::default();
@@ -147,9 +142,9 @@ mod tests {
 
     #[test]
     fn the_hit_distance_is_on_the_map_plane() {
-        let i = EeCombatHitDistanceIn { from: [1.0, 2.0, 9.0], to: [4.0, 6.0, -3.0], x: -10000.0, y: -10000.0 };
+        let i = EeCombatHitDistanceIn { from: [1.0, 2.0, 9.0], to: [4.0, 6.0, -3.0], center: None };
         assert_eq!(hit_distance(&i), 25.0);
-        let i = EeCombatHitDistanceIn { x: 4.0, y: 3.0, ..i };
+        let i = EeCombatHitDistanceIn { center: Some([4.0, 3.0]), ..i };
         assert_eq!(hit_distance(&i), 9.0);
     }
 
@@ -173,7 +168,7 @@ mod tests {
         let i = EeCombatScreenIn { kind: ScreenKind::Melee, hit_points: 3, range: 9.0, read: 1, distance: 4.0 };
         assert_eq!(replay(&records(&encode(b"CBFS", &i, &1i32)).unwrap()[0]), Some(Ok(true)));
         assert_eq!(replay(&records(&encode(b"CBFS", &i, &0i32)).unwrap()[0]), Some(Ok(false)));
-        let d = EeCombatHitDistanceIn { from: [1.0, 2.0, 9.0], to: [4.0, 6.0, -3.0], x: -10000.0, y: -10000.0 };
+        let d = EeCombatHitDistanceIn { from: [1.0, 2.0, 9.0], to: [4.0, 6.0, -3.0], center: None };
         assert_eq!(replay(&records(&encode(b"CBHD", &d, &25.0f32)).unwrap()[0]), Some(Ok(true)));
         assert_eq!(replay(&records(&encode(b"CBHD", &d, &24.0f32)).unwrap()[0]), Some(Ok(false)));
     }

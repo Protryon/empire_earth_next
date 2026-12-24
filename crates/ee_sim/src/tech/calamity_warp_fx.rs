@@ -288,7 +288,7 @@ mod tests {
         stats.fields.scale = 2.;
         stats.fields.max_hit_points = 100;
         let mut head = Box::new(Unit::new(true));
-        head.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        head.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         head.unit.stats = Some(world.register_upgrade(stats));
         head.unit.hit_points = 50;
         head.complex.is_built = false;

@@ -107,7 +107,7 @@ impl<'a, 'view> Geography<'a, 'view> {
                     (-1, false)
                 } else {
                     let source = world.units().get_by_handle(handle);
-                    let position = source.map(|u| (u.rts.tile_x, u.rts.tile_y)).unwrap_or_default();
+                    let position = source.map(|u| u.rts.tile_or_far().into()).unwrap_or_default();
                     let previous = source.and_then(|u| u.unit.complex_unit).map(|id| {
                         world
                             .units()

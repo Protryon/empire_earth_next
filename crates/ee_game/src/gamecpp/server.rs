@@ -454,8 +454,8 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn resume_graphics(&mut self) {
-        super::gfx_resume_pause(true);
-        crate::rts::graphics::wait_paused(false);
+        let owner = self.owner().expect("live session owner");
+        owner.graphics_thread.resume();
     }
     fn start_physics(&mut self, _: &mut ee_sim::World) {
         let owner = self.owner().expect("live session owner");
@@ -519,9 +519,6 @@ impl SessHost for session_objs::Frame {
     }
     fn host_migrated(&mut self) {
         sd::ui_host_migrated();
-    }
-    fn connect_status(&mut self, connected: bool) {
-        sd::lobby_connect_status(connected);
     }
     fn retry(&mut self, text: i64) {
         // the connecting box with the retries ("%s Retry: %ld times")

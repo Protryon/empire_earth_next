@@ -196,8 +196,7 @@ fn farm_sort_resolves_every_id_before_reordering_and_preserves_duplicates() {
     for (id, x, y) in [(1, 3, 5), (2, 9, 9)] {
         let mut farm = Box::new(crate::world::Unit::new(true));
         farm.rts.unit_id = id;
-        farm.rts.tile_x = x;
-        farm.rts.tile_y = y;
+        farm.rts.tile_xy = Some([x, y]);
         let (_, handle) = world.units_mut().insert(farm, false);
         world.unit_ids.register(id, Some(handle));
     }
@@ -555,7 +554,7 @@ fn resource_delivery_checks_the_load_only_for_non_farm_orders() {
     };
     let rts = &mut w.units_mut().get_mut(carrier_id).unwrap().rts;
     rts.unit_id = 9;
-    rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     crate::units::us_fill::insert(&mut w, carrier, Some((0, None)));
     load(&mut w, 0);
     assert!(!accepts_delivery(&w, Some(carrier), Some(site), Some(9)));
@@ -577,7 +576,7 @@ fn a_visible_rally_target_uses_the_saved_class_even_while_ids_are_shadowed() {
     w.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let (_, old) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let mut fresh = Box::new(crate::world::Unit::new(true));
-    fresh.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    fresh.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     fresh.unit.unit_class = Some(class);
     let (key, _) = w.units_mut().insert(fresh, true);
     w.units_mut().register_saved_id(SavedUnitId::new(42), key);
@@ -636,14 +635,12 @@ fn live_actor_stops_at_the_first_blocking_footprint() {
     class.fields.tile_size = 3;
     world.unit_classes_mut().insert(class_id, class);
     let mut actor = Box::new(crate::world::Unit::new(true));
-    actor.rts.tile_x = 7;
-    actor.rts.tile_y = 6;
+    actor.rts.tile_xy = Some([7, 6]);
     let (_, actor) = world.units_mut().insert(actor, false);
     world.unit_ids.register(3, Some(actor));
     let mut building = Box::new(crate::world::Unit::new(true));
-    building.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    building.rts.tile_x = 4;
-    building.rts.tile_y = 4;
+    building.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    building.rts.tile_xy = Some([4, 4]);
     building.unit.unit_class = Some(class_id);
     building.unit.hit_points = 100;
     let (id, building) = world.units_mut().insert(building, false);

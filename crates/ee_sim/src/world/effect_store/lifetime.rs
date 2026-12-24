@@ -5,10 +5,6 @@ use crate::world::graphic_effects::GraphicKind;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um;
 
-pub const SCREEN_FLASH: GraphicKind = GraphicKind(0x46);
-pub const WATER_RIPPLE: GraphicKind = GraphicKind(0x22);
-pub const BLAST_WAVE: GraphicKind = GraphicKind(0x18);
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgeStep {
     Active,
@@ -30,7 +26,7 @@ pub fn age_step(
     duration: u32,
 ) -> AgeStep {
     let past_end = expired(age, seconds * 1000.0, duration);
-    if kind == WATER_RIPPLE {
+    if kind == GraphicKind::WATER_RIPPLE {
         if *age <= 1.0 {
             transform.m[2][3] = 0.0;
             let y = um::floor(transform.m[1][3]);
@@ -39,7 +35,7 @@ pub fn age_step(
         }
         return AgeStep::Finished;
     }
-    if past_end || (kind == SCREEN_FLASH && *age == 1.0) {
+    if past_end || (kind == GraphicKind::SCREEN_FLASH && *age == 1.0) {
         AgeStep::Finished
     } else {
         AgeStep::Active
@@ -66,7 +62,7 @@ pub struct TimedTick {
 
 impl TimedTick {
     pub fn step(&self, kind: GraphicKind, age: &mut f32, aging: bool, z: &mut f32) -> Motion {
-        if kind == BLAST_WAVE {
+        if kind == GraphicKind::BLAST_WAVE {
             if aging && expired(age, self.tick_time, self.duration) {
                 return Motion::Finished;
             }
@@ -96,10 +92,10 @@ mod tests {
         t.m[2][3] = 3.0;
         t.m[1][3] = 5.5;
         let mut age = 0.5;
-        assert_eq!(age_step(SCREEN_FLASH, &mut age, &mut t, 0.5, 1000), AgeStep::Finished);
-        assert_eq!(age_step(WATER_RIPPLE, &mut age, &mut t, 0.0, 1000), AgeStep::CheckBlocked([0, 5]));
+        assert_eq!(age_step(GraphicKind::SCREEN_FLASH, &mut age, &mut t, 0.5, 1000), AgeStep::Finished);
+        assert_eq!(age_step(GraphicKind::WATER_RIPPLE, &mut age, &mut t, 0.0, 1000), AgeStep::CheckBlocked([0, 5]));
         assert_eq!(t.m[2][3], 0.0);
-        assert_eq!(age_step(WATER_RIPPLE, &mut age, &mut t, 0.01, 1000), AgeStep::Finished);
+        assert_eq!(age_step(GraphicKind::WATER_RIPPLE, &mut age, &mut t, 0.01, 1000), AgeStep::Finished);
     }
 
     #[test]
@@ -107,15 +103,15 @@ mod tests {
         let tick = TimedTick { tick_seconds: 0.25, tick_time: 500.0, duration: 500, speed: 4.0, sinking: true };
         let mut age = 0.0;
         let mut z = 1.0;
-        assert_eq!(tick.step(BLAST_WAVE, &mut age, false, &mut z), Motion::Stationary);
+        assert_eq!(tick.step(GraphicKind::BLAST_WAVE, &mut age, false, &mut z), Motion::Stationary);
         assert_eq!(age, 0.0);
-        assert_eq!(tick.step(BLAST_WAVE, &mut age, true, &mut z), Motion::Stationary);
+        assert_eq!(tick.step(GraphicKind::BLAST_WAVE, &mut age, true, &mut z), Motion::Stationary);
         assert_eq!(age, 1.0);
-        assert_eq!(tick.step(BLAST_WAVE, &mut age, true, &mut z), Motion::Finished);
+        assert_eq!(tick.step(GraphicKind::BLAST_WAVE, &mut age, true, &mut z), Motion::Finished);
         age = 250.0;
-        assert_eq!(tick.step(GraphicKind(0x44), &mut age, false, &mut z), Motion::Moved);
+        assert_eq!(tick.step(GraphicKind::TIME_WARP, &mut age, false, &mut z), Motion::Moved);
         assert_eq!((age, z), (500.0, 0.0));
-        assert_eq!(tick.step(GraphicKind(0x44), &mut age, false, &mut z), Motion::Finished);
+        assert_eq!(tick.step(GraphicKind::TIME_WARP, &mut age, false, &mut z), Motion::Finished);
         assert_eq!(z, 0.0);
     }
 }

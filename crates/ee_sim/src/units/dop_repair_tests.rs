@@ -108,7 +108,7 @@ fn repair_links_before_the_next_callback_and_keep_a_previous_failure() {
     let order = unload::Unload { transport: Held::Saved(11), destination: (7, 4), ..unload::EMPTY };
     world.goals_mut().set_kind_state(unload, GoalKind::Unload(order));
     let mut ship = Box::new(Unit::new(true));
-    ship.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    ship.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     ship.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
         goals: vec![Some(patrol), Some(unload), Some(gather)],
         ..Default::default()
@@ -143,7 +143,7 @@ fn repair_reads_new_goals_after_callbacks_and_clears_only_failing_queues() {
         GoalKind::Location(crate::units::location::EeUnitsLocationGoal { auto_waypoint: true, ..Default::default() }),
     );
     let mut u = Box::new(Unit::new(true));
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.unit.unit_class = Some(crate::ids::ClassId::new(1));
     u.complex.current_research = Some(TechnologyId::new(37));
     u.pending_load_refs_mut().patrol_group = u32::MAX;
@@ -328,7 +328,7 @@ fn roster_repair_prepares_one_complex_unit_then_follows_its_live_link() {
     let (head, first) = world.units_mut().insert(Box::new(Unit::new(false)), false);
     let mut complex = || {
         let mut u = Box::new(Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.complex.current_research = Some(TechnologyId::new(12));
         world.units_mut().insert(u, true)
     };
@@ -358,7 +358,7 @@ fn idle_repair_checks_class_again_before_restoring_saved_links() {
     use crate::units::dop_records::RecordUpdate;
     let mut world = crate::World::new();
     let mut unit = Box::new(Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(crate::ids::ClassId::new(1));
     unit.complex.current_research = Some(TechnologyId::new(12));
     let (id, handle) = world.units_mut().insert(unit, true);

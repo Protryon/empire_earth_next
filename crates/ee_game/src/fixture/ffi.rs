@@ -8,8 +8,3 @@ pub fn fixture_configure(owner: &crate::sim_world::WorldCell, sim_world: &mut ee
     host::mark_configured();
     super::poll::configure(owner, sim_world);
 }
-
-/// The fixture's start (EETestFixtureStart, after the engine is initialised).
-pub fn fixture_start(worker: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    super::poll::start(worker, sim_world);
-}

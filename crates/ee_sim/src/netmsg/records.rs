@@ -339,16 +339,6 @@ pub fn record_label(message_type: u8) -> &'static str {
     record_type(message_type).map_or("", |r| r.label)
 }
 
-/// Member `index` of a record class (1 = the first after the selection id; NONE past the last).
-pub fn netmsg_record_field(class_id: u32, index: u32) -> EeNetMsgRecordField {
-    record_field(class_id, index)
-}
-
-/// Member `index` of a record type: the wire's, then the members that are not on the wire (NONE past the last).
-pub fn netmsg_record_member(message_type: u8, index: u32) -> EeNetMsgRecordField {
-    record_member(message_type, index)
-}
-
 /// A record type's rules: its send-to-all-and-wait member (0: none) and `IsResponse`'s (the response's type, 0
 /// for none; this message's member and the response's, equal as 32-bit integers).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -471,7 +461,7 @@ mod tests {
         // EEMPayTribute (0x44): food, gold, iron, stone, wood, receiver
         assert_eq!(netmsg_record_class(0x44), EE_NETMSG_PAY_TRIBUTE);
         assert_eq!(
-            netmsg_record_field(EE_NETMSG_PAY_TRIBUTE, 6),
+            record_field(EE_NETMSG_PAY_TRIBUTE, 6),
             EeNetMsgRecordField { kind: EE_NETMSG_RECORD_FIELD_INTEGER, offset: 20, size: 1 }
         );
         assert_eq!(record_flags(0x44), PAUSED);

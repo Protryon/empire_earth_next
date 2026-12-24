@@ -19,7 +19,7 @@ use ee_sim::{
         lists::ScenarioElementKind::{Effects, Objects},
         round::OfflineRound,
     },
-    units::{game_over::OfflineVictory, kinds::EE_OBJECT_COMPLEX_UNIT, player_kind::EeUnitsPlayerKindTag},
+    units::{game_over::OfflineVictory, kinds::ObjectKind, player_kind::EeUnitsPlayerKindTag},
     world::{game_hooks::WorldStore, Player, Unit, WorldView},
     World,
 };
@@ -42,7 +42,7 @@ impl Session {
         player.kind.kind = EeUnitsPlayerKindTag::Human;
         let saved = SavedUnitId::from_parts(slot, 5).raw();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.unit_id = saved;
         unit.rts.player = Some(slot);
         unit.unit.hit_points = 42;
@@ -309,7 +309,7 @@ fn dynamic_classes_validate_the_whole_roster_before_shuffle_and_rebuild_each_tim
         kind.fields.is_scenario_selectable = true;
         world.unit_classes_mut().insert(class, kind);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.unit_id = other;
         unit.rts.player = Some(slot);
         unit.rts.previous = Some(s.key);
@@ -486,8 +486,7 @@ fn rejected_members_need_no_class_upgrade_and_observer_choices_draw_exactly_once
         p.objects.last_unit = p.objects.first_unit;
         p.objects.upgrades.clear();
         let unit = world.units_mut().get_mut(s.key).unwrap();
-        unit.rts.tile_x = 3;
-        unit.rts.tile_y = 4;
+        unit.rts.tile_xy = Some([3, 4]);
         let store = world.scenario_mut();
         let area = store.new_element(Areas);
         store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(area);
@@ -535,7 +534,7 @@ fn rejected_members_need_no_class_upgrade_and_observer_choices_draw_exactly_once
         s.owner.update(|world| {
             let u = world.units_mut().get_mut(s.key).unwrap();
             u.unit.hit_points = hp;
-            u.rts.tile_x = x;
+            u.rts.tile_xy.get_or_insert_default()[0] = x;
         });
         assert_eq!(apply(&mut s, id), Ok(()));
         rng.generate_int(0, 1);
@@ -546,7 +545,7 @@ fn rejected_members_need_no_class_upgrade_and_observer_choices_draw_exactly_once
             assert_eq!(world.upgrade(stats).unwrap().fields.attack, 15.);
         });
     }
-    s.owner.update(|world| world.units_mut().get_mut(s.key).unwrap().rts.tile_x = 3);
+    s.owner.update(|world| world.units_mut().get_mut(s.key).unwrap().rts.tile_xy.get_or_insert_default()[0] = 3);
     assert_eq!(apply(&mut s, id), Err(EffectError::Unsupported { kind: 1, action: 12 }));
     assert_eq!(s.owner.inspect(|world| world.gameplay_seed()), rng.seed);
     // A guaranteed nonempty rename takes the member's stats directly.
@@ -651,8 +650,7 @@ fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: Playe
     s.owner.update(|world| {
         let mover = world.units_mut().get_mut(s.key).unwrap();
         mover.rts.tile = Some(ee_sim::ids::TilePos::new(3, 2));
-        mover.rts.tile_x = 3;
-        mover.rts.tile_y = 2;
+        mover.rts.tile_xy = Some([3, 2]);
     });
 }
 
@@ -668,8 +666,7 @@ fn prepare_task(action: u32, task: u32) -> (Session, ScenarioElementId, UnitId) 
         mover.complex.is_commandable = true;
         mover.rts.is_valid = true;
         mover.rts.tile = Some(TilePos::new(1, 1));
-        mover.rts.tile_x = 1;
-        mover.rts.tile_y = 1;
+        mover.rts.tile_xy = Some([1, 1]);
         let class = mover.unit.unit_class.unwrap();
         let fields = &mut world.unit_classes_mut().get_mut(class).unwrap().fields;
         fields.max_velocity = 1.;
@@ -678,11 +675,10 @@ fn prepare_task(action: u32, task: u32) -> (Session, ScenarioElementId, UnitId) 
         fields.can_patrol = true;
         let target = SavedUnitId::from_parts(slot, 6).raw();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.player = Some(slot);
         unit.rts.unit_id = target;
-        unit.rts.tile_x = 3;
-        unit.rts.tile_y = 4;
+        unit.rts.tile_xy = Some([3, 4]);
         unit.rts.tile = Some(TilePos::new(3, 4));
         unit.unit.hit_points = 1;
         unit.unit.unit_class = Some(class);
@@ -781,8 +777,7 @@ fn load_object_validates_carrier_before_issuing_both_goals() {
         world.set_standalone_rate(2, 1.);
         let mover = world.units_mut().get_mut(s.key).unwrap();
         mover.rts.tile = Some(TilePos::new(3, 2));
-        mover.rts.tile_x = 3;
-        mover.rts.tile_y = 2;
+        mover.rts.tile_xy = Some([3, 2]);
         let class = mover.unit.unit_class.unwrap();
         world.unit_classes_mut().get_mut(class).unwrap().fields.can_enter_land_transports = true;
         let id = ClassId::new(4);
@@ -841,8 +836,7 @@ fn unload_orders_distinguish_connected_land_from_forced_movement() {
             world.set_standalone_rate(2, 1.);
             let mover = world.units_mut().get_mut(s.key).unwrap();
             mover.rts.tile = Some(TilePos::new(3, 2));
-            mover.rts.tile_x = 3;
-            mover.rts.tile_y = 2;
+            mover.rts.tile_xy = Some([3, 2]);
             mover.complex.cargo.push(Some(cargo));
             let class = mover.unit.unit_class.unwrap();
             world.unit_classes_mut().get_mut(class).unwrap().fields.category =
@@ -931,10 +925,10 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
                     .map(|&p| {
                         let unit = world.units().get_by_handle(p).unwrap();
                         assert_eq!(unit.rts.player, Some(slot));
-                        (unit.rts.tile_x, unit.rts.tile_y)
+                        unit.rts.tile_xy.unwrap()
                     })
                     .collect();
-                assert_eq!(tiles, [(3, 2), (3, 4)]);
+                assert_eq!(tiles, [[3, 2], [3, 4]]);
                 return;
             }
             assert!(matches!(order, GoalKind::Location(_)));
@@ -957,8 +951,7 @@ fn instant_facing_uses_the_installed_mesh_without_allocating_a_goal() {
         class.fields.category = kUnitCategorySubmergedNaval;
         class.fields.pitches_with_terrain = true;
         let root = world.units_mut().get_mut(s.key).unwrap();
-        root.rts.tile_x = 3;
-        root.rts.tile_y = 4;
+        root.rts.tile_xy = Some([3, 4]);
         let pose = &mut root.physical_model.location.m;
         *pose = ee_base::math::types::GeTransformation::IDENTITY.m;
         pose[0][3] = 3.5;
@@ -986,14 +979,14 @@ fn instant_facing_uses_the_installed_mesh_without_allocating_a_goal() {
             }
         }
         // Reject a stale position before the turn could move the unit.
-        world.units_mut().get_mut(s.key).unwrap().rts.tile_x = 2;
+        world.units_mut().get_mut(s.key).unwrap().rts.tile_xy.get_or_insert_default()[0] = 2;
     });
     assert_eq!(turn(&mut s), rejected);
     s.owner.update(|world| {
         let root = world.units_mut().get_mut(s.key).unwrap();
         assert_eq!(root.physical_model.location.m[0][0], 1.);
         assert_eq!(root.physical_model.location.m[2][3], 7.);
-        root.rts.tile_x = 3;
+        root.rts.tile_xy.get_or_insert_default()[0] = 3;
     });
     turn(&mut s).unwrap();
     s.owner.inspect(|world| {
@@ -1374,7 +1367,7 @@ fn loaded_creation_distinguishes_none_off_map_and_an_empty_placement_search() {
             assert_eq!(created.len(), count as usize);
             for &saved in created {
                 let u = ee_sim::units::player_units::player_unit_in(world, player.handle(), saved).unwrap();
-                assert_eq!((u.rts.tile_x, u.rts.tile_y), (-10000, -10000));
+                assert_eq!(u.rts.tile_xy, None);
                 assert!(u.rts.tile.is_none());
                 // Linked RTS units keep a chain node even without a map tile.
                 assert!(u.rts.tile_node.is_some() && u.tile_node.is_some());
@@ -2230,8 +2223,7 @@ fn flares_use_the_area_center_or_the_carrier_and_announce_only_to_the_selected_s
         world.set_player(remote, player);
         let mut carrier = Box::new(Unit::new(true));
         carrier.rts.tile = Some(TilePos::new(3, 5));
-        carrier.rts.tile_x = 3;
-        carrier.rts.tile_y = 5;
+        carrier.rts.tile_xy = Some([3, 5]);
         let (key, _) = world.units_mut().insert(carrier, false);
         world.units_mut().get_mut(s.key).unwrap().complex.container = Some(key);
         let store = world.scenario_mut();
@@ -2571,7 +2563,7 @@ fn graphic_pairs_recheck_the_selection_after_each_delivery() {
     s.owner.update(|world| {
         let slot = PlayerId::new(1).unwrap();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.player = Some(slot);
         unit.rts.unit_id = other;
         unit.unit.hit_points = 10;
@@ -2639,8 +2631,7 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
             fields.fields.is_deletable = true;
             world.unit_classes_mut().insert(class, fields);
             let unit = world.units_mut().get_mut(s.key).unwrap();
-            unit.rts.tile_x = 3;
-            unit.rts.tile_y = 3;
+            unit.rts.tile_xy = Some([3, 3]);
             unit.rts.is_valid = true;
             unit.unit.unit_class = Some(class);
             unit.complex.is_deletable = true;
@@ -3080,7 +3071,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             .iter()
             .map(|&h| {
                 let p = w.units().get_by_handle(h).unwrap();
-                (p.rts.unit_id, p.rts.tile_x, p.rts.tile_y)
+                (p.rts.unit_id, p.rts.tile_or_far()[0], p.rts.tile_or_far()[1])
             })
             .collect();
         assert_eq!(actual, [(mover.raw() + 1, 3, 4), (mover.raw() + 2, 3, 2), (mover.raw() + 3, 5, 3)]);
@@ -3230,7 +3221,7 @@ fn walk_patrol(
         let target = store.inspect(|w| ee_sim::units::patrol::route_in(w, goal).1.expect("a patrol point"));
         store.inspect(|w| {
             let unit = w.units().get_by_saved(mover).unwrap();
-            let tile = (unit.rts.tile_x, unit.rts.tile_y);
+            let tile: (i32, i32) = unit.rts.tile_or_far().into();
             assert!(w.map().unwrap().tile(tile.0.into(), tile.1.into()).unwrap().has_unit(unit.key().unwrap()));
             Sample {
                 tile,

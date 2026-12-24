@@ -91,7 +91,8 @@ impl MapCheck {
             }
             Self::Space => super::cu_records::Query::InSpace.get(world, source.and_then(crate::world::Unit::key)) != 0,
             Self::Stray => source.is_some_and(|u| {
-                let point = Ge3DPoint::new(u.rts.tile_x as f32 + 0.5, u.rts.tile_y as f32 + 0.5, u.complex.height);
+                let [x, y] = u.rts.tile_or_far().map(|v| v as f32 + 0.5);
+                let point = Ge3DPoint::new(x, y, u.complex.height);
                 let distance = world
                     .data
                     .entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32)
@@ -99,10 +100,7 @@ impl MapCheck {
                 u.physical_model.location.distance_to_point(point) > distance
             }),
             Self::BelowGround => {
-                let [x, y, z] = source
-                    .filter(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-                    .map(position)
-                    .unwrap_or_default();
+                let [x, y, z] = source.filter(|u| u.rts.object_kind.is_complex()).map(position).unwrap_or_default();
                 let map = MapSource::Order.select(world).expect("terrain map");
                 z < crate::terrain::ground::ground_point(&map.terrain, &Ge3DPoint::new(x, y, z)).z
             }
@@ -177,7 +175,7 @@ impl ActiveGoal {
         source: Option<&crate::world::Unit>,
         event: EEUnitTriggerID,
     ) -> Option<Self> {
-        let unit = source.filter(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT)?;
+        let unit = source.filter(|u| u.rts.object_kind.is_complex())?;
         let id = unit.complex.active_goal?;
         let link = crate::units::goal_obj::GoalLink::read(world, Some(id));
         Some(Self { goal: Goal::from_record(id, link.record), trigger: link.evaluate(unit, event) })
@@ -359,7 +357,7 @@ impl TriggerState {
                 ..Default::default()
             };
         }
-        if u.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if !u.rts.object_kind.is_complex() {
             return TriggerState::default();
         }
         let cx = &u.complex;

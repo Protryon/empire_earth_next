@@ -155,6 +155,7 @@ pub fn client_record() -> EeClientFields {
         server_lost_after_loading: false,
         was_booted: false,
         current_physics_tick: 0,
+        accepted: None,
     }
 }
 
@@ -297,7 +298,6 @@ pub trait SessHost {
     fn cancel_game(&mut self);
     fn lobby_form(&mut self);
     fn host_migrated(&mut self);
-    fn connect_status(&mut self, connected: bool);
     fn retry(&mut self, text: i64);
     fn leave(&mut self, text_id: i64, how: Leave, message: &Self::Msg, sim_world: &mut crate::World);
     fn play_server_sound(&mut self, out_of_sync: bool);
@@ -1242,7 +1242,7 @@ pub fn connection_state<H: SessHost + ?Sized>(s: &mut Session<H>, state: i64, si
     match state {
         0 => {
             if s.multiplayer(sim_world) {
-                s.h.connect_status(false);
+                s.h.client(|t| t.accepted = Some(false));
             } else {
                 s.h.close_form();
                 s.h.display(IDS_COULD_NOT_CONNECT_TO_SELECTED, false, true);
@@ -1362,7 +1362,7 @@ pub fn client_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
                 s.h.client(|t| t.ui_slot_number = ui_slot as u8);
                 s.h.set_local_out(false);
                 if s.multiplayer(sim_world) {
-                    s.h.connect_status(true);
+                    s.h.client(|t| t.accepted = Some(true));
                 } else {
                     s.h.open_form(FORM_LOBBY, sim_world);
                 }
@@ -1372,7 +1372,7 @@ pub fn client_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_
                 s.h.cts_in_physics();
             } else if s.h.client(|t| i64::from(t.ui_slot_number)) == 0xff {
                 if s.multiplayer(sim_world) {
-                    s.h.connect_status(false);
+                    s.h.client(|t| t.accepted = Some(false));
                 } else if let Some((text, how)) = refusal(error, true) {
                     s.h.leave(text, how, m, sim_world);
                 }
@@ -1759,7 +1759,6 @@ mod tests {
         fn cancel_game(&mut self) {}
         fn lobby_form(&mut self) {}
         fn host_migrated(&mut self) {}
-        fn connect_status(&mut self, _: bool) {}
         fn retry(&mut self, _: i64) {}
         fn leave(&mut self, text_id: i64, how: Leave, message: &u64, _sim_world: &mut crate::World) {
             self.events.push(Event::Leave(text_id, how, *message));

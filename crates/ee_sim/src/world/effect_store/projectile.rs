@@ -103,7 +103,7 @@ mod tests {
     fn point_beams_follow_session_flags_and_admission_without_media_setup() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = 2;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         let (id, _) = world.units_mut().insert(unit, true);
         world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         let unit = UnitView::from_world_id(&world, id).unwrap().key();

@@ -441,14 +441,13 @@ fn build(g: &Golden, f: &KFrame) -> World {
     for k in &f.units {
         let mut u = Box::new(Unit::new(k.complex.is_some()));
         u.rts.unit_id = k.id;
-        u.rts.tile_x = k.tile.0;
-        u.rts.tile_y = k.tile.1;
+        u.rts.tile_xy = ee_sim::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(k.tile.0, k.tile.1);
         u.rts.is_editor_selected = k.editor;
         u.unit.resource_type = ResourceType::from_saved(k.resource.0);
         u.unit.resource_amount = k.resource.1;
         u.unit.hit_points = k.hp;
         u.hidden_flags.set(ee_sim::units::hidden::HiddenFlags::from_bits(k.hidden));
-        u.rts.object_kind.value = 1;
+        u.rts.object_kind = ee_sim::units::kinds::ObjectKind::Unit;
         u.rts.tile = w
             .sim_world
             .map()
@@ -458,7 +457,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         u.unit.unit_class = Some(ee_sim::ids::ClassId::new(k.class as u16));
         u.unit.stats = ee_sim::ids::StatsHandle::from_raw(w.stats[k.stats] as usize);
         if let Some(c) = &k.complex {
-            u.rts.object_kind.value = 2;
+            u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
             u.physical_model.location.m = c.transform;
             u.complex.is_tinted = c.tinted;
             u.complex.is_built = c.built;
@@ -931,8 +930,15 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                     assert_eq!((vent.dead, vent.max_hit_points), (c.command == 6003, stats.max as f32));
                     let farm = effect_views::farm_unit(sw, u);
                     assert_eq!(
-                        (farm.tile_x, farm.tile_y, farm.tile_size, farm.built),
-                        (k.tile.0 as i32, k.tile.1 as i32, class.tile as i32, c.built)
+                        (farm.tile, farm.tile_size, farm.built),
+                        (
+                            ee_sim::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(
+                                k.tile.0 as i32,
+                                k.tile.1 as i32
+                            ),
+                            class.tile as i32,
+                            c.built
+                        )
                     );
                     assert_eq!(effect_views::market_unbuilt(sw, u), class.kind == 0x321 && !c.built && !c.foundation);
                 }

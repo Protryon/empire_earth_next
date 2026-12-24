@@ -111,7 +111,7 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     let mut w = crate::World::new();
     let (id, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let linked = w.units_mut().get_mut(id).unwrap();
-    linked.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    linked.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     linked.complex.times_updated = u32::MAX;
     linked.complex.height = -0.0;
     for i in 0..3 {
@@ -120,10 +120,9 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     let (parent, _) = w.units_mut().insert(Box::new(Unit::new(false)), false);
     let u = w.units_mut().get_mut(parent).unwrap();
     u.unit.complex_unit = Some(id);
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.rts.unit_id = 73;
-    u.rts.tile_x = 5;
-    u.rts.tile_y = 1;
+    u.rts.tile_xy = Some([5, 1]);
     u.unit.hit_points = -7;
     u.rts.tile_node = Some(parent);
     u.tile_node = Some(crate::world::unit::RtsUnitLink {
@@ -139,7 +138,7 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     w.units_mut().get_mut(parent).unwrap().rts.tile_node = None;
     assert_eq!(chain_hash(&w), (1, 0x8000_0004));
     w.units_mut().get_mut(parent).unwrap().rts.tile_node = Some(parent);
-    w.units_mut().get_mut(parent).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    w.units_mut().get_mut(parent).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [0; 2], Some(UnitHandle::fixture(8))));
 }
 

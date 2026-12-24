@@ -53,7 +53,7 @@ impl<'a> SavedUnit<'a> {
 
     pub(super) fn target_tile(&self) -> Option<(UnitHandle, [i32; 2])> {
         let u = self.world.units().get_by_handle(self.handle)?;
-        Some((self.handle?, [u.rts.tile_x, u.rts.tile_y]))
+        Some((self.handle?, u.rts.tile_or_far()))
     }
 
     /// A graphic needs only the current part and whether it can originate a pair.
@@ -113,7 +113,7 @@ impl SavedUnit<'_> {
     pub(super) fn transform(&self) -> Option<ee_base::math::types::GeTransformation> {
         views::unit_transform(self.world, self.handle)
     }
-    pub(super) fn unit_tile(&self) -> (i32, i32) {
+    pub(super) fn unit_tile(&self) -> Option<(i32, i32)> {
         views::unit_tile(self.world, self.handle)
     }
     pub(super) fn line_of_sight(&self) -> f32 {
@@ -241,8 +241,7 @@ mod tests {
         let handle = owner.update(|world| {
             let (complex, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             let mut part = Box::new(crate::world::Unit::new(false));
-            part.rts.tile_x = 15;
-            part.rts.tile_y = 7;
+            part.rts.tile_xy = Some([15, 7]);
             part.unit.hit_points = 0;
             part.unit.complex_unit = Some(complex);
             world.units_mut().insert(part, false).1
@@ -277,7 +276,7 @@ mod tests {
             stats.fields.max_hit_points = 120;
             let upgrade = w.register_upgrade(stats);
             let mut unit = Box::new(Unit::new(false));
-            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+            unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
             unit.unit.unit_class = Some(ClassId::new(1));
             unit.unit.stats = Some(upgrade);
             let (id, handle) = w.units_mut().insert(unit, false);

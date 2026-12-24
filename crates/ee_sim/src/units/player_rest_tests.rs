@@ -689,7 +689,7 @@ fn finish_load_rebuilds_the_foundations_of_old_saves_only() {
     world.unit_classes_mut().insert(class_id, class);
     let mut foundation = || {
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.unit_class = Some(class_id);
         unit.unit.hit_points = 1;
         unit.complex.is_built = false;
@@ -783,14 +783,14 @@ fn death_series_reads_the_live_class_and_ignores_missing_units() {
     class.fields.unit_type = 5;
     world.unit_classes_mut().insert(id, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(id);
     let (id, unit) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
     assert_eq!(death_series(&world, unit), 14);
-    world.units_mut().get_mut(id).unwrap().rts.object_kind.value = 0;
+    world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::RtsUnit;
     assert_eq!(death_series(&world, unit), 0);
-    world.units_mut().get_mut(id).unwrap().rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    world.units_mut().get_mut(id).unwrap().rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     assert_eq!(death_series(&world, unit), 14);
     world.units_mut().get_mut(id).unwrap().unit.unit_class = None;
     assert_eq!(death_series(&world, unit), 0);

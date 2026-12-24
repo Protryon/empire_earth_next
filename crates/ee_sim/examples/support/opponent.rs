@@ -10,9 +10,7 @@ use ee_sim::{
     },
     ids::PlayerId,
     tech::civ_file::Civilization,
-    units::{
-        kinds::EE_OBJECT_UNIT, player_body::game::PlayerRetirement, tick_driver::offline, world_save::SavedSchedule,
-    },
+    units::{kinds::ObjectKind, player_body::game::PlayerRetirement, tick_driver::offline, world_save::SavedSchedule},
     world::{game_hooks::WorldStore, Unit, WorldView},
 };
 use std::rc::Rc;
@@ -56,7 +54,7 @@ fn install_unit(world: &mut ee_sim::World) {
     // One ordinary, non-complex unit keeps the seat active without
     // adding another physics timer or changing active-list order.
     let mut unit = Box::new(Unit::new(false));
-    unit.rts.object_kind.value = EE_OBJECT_UNIT;
+    unit.rts.object_kind = ObjectKind::Unit;
     unit.rts.unit_id = 0x0200_0001;
     unit.rts.player = Some(slot());
     unit.unit.hit_points = 10;

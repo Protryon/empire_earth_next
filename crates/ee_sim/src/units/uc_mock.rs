@@ -838,6 +838,9 @@ impl UcHost for Mock {
     fn unit_tile(&mut self, _unit: Option<UnitHandle>) -> u64 {
         self.current_tile
     }
+    fn on_map(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
+        self.tile_coords(unit, sim_world)[0] != -10000
+    }
     fn tile_coords(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> [i32; 2] {
         self.coord_reads.push(UnitHandle::opt_u64(unit));
         self.coords

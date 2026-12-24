@@ -21,6 +21,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Rows = BTreeMap<SavedUnitId, Row>;
 type Lists = BTreeMap<usize, Vec<SavedUnitId>>;
+/// The placed tile of a unit whose rows were checked to have one on the map.
+fn tile_pos(rts: &crate::world::unit_fields::EeUnitsRtsUnitFields) -> TilePos {
+    let [x, y] = rts.tile_or_far();
+    TilePos::new(x as u16, y as u16)
+}
+
 const NO_COMPLEX: SavedUnitId = SavedUnitId::new(u32::MAX);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,7 +135,7 @@ impl Placement {
             }
             let tiled = unit.rts.tile.is_some();
             let region_width = if tiled && region_size != 0 {
-                let tile = [unit.rts.tile_x, unit.rts.tile_y];
+                let tile = unit.rts.tile_or_far();
                 region_width(unit.unit.unit_class.and_then(|id| world.class(id)), tile, region_size, side)?
             } else {
                 1
@@ -360,7 +366,7 @@ impl Placement {
         for &Node { id, tiled, .. } in &self.chain {
             let key = ids.resolve(id).expect("validated unit");
             let unit = world.units_mut().get_mut(key).expect("validated unit");
-            unit.rts.tile = tiled.then(|| TilePos::new(unit.rts.tile_x as u16, unit.rts.tile_y as u16));
+            unit.rts.tile = tiled.then(|| tile_pos(&unit.rts));
             unit.rts.tile_node = Some(key);
             unit.tile_node = Some(Default::default());
             let handle = unit.key().expect("validated handle");
@@ -370,7 +376,7 @@ impl Placement {
         for &id in &self.tile_only {
             let key = ids.resolve(id).expect("validated unit");
             let rts = &mut world.units_mut().get_mut(key).unwrap().rts;
-            rts.tile = Some(TilePos::new(rts.tile_x as u16, rts.tile_y as u16));
+            rts.tile = Some(tile_pos(rts));
         }
         let handle = |world: &World, id| {
             world.units().key_of(ids.resolve(id).expect("validated unit")).expect("validated handle")
