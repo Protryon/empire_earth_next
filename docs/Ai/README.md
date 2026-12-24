@@ -15,6 +15,8 @@ to its own [result tables](results/).
 * [Follow seven defenders when an outpost is abandoned](CLASSIC_FRONTIER_AID.md).
 * [Trace a missed raid and compare repair trips and town defense](CLASSIC_GUARD_DECISIONS.md).
 * [Measure the effect of sending the guard to nearby farms](CLASSIC_FARM_RELIEF.md).
+* [Check siege targets and replay a settlement attack](CLASSIC_WEAPON_TARGETS.md).
+* [Test who controls the Canine Scout and where it goes](CLASSIC_DOG_DRAFT.md).
 * [Compare hospitals on 16 maps](CLASSIC_ROLL_COMPARISONS.md) and [test why some rolls do better](CLASSIC_ROLL_STRATEGIES.md).
 * [Revisit home defense, raids and wall repairs](CLASSIC_ROLL_RETESTS.md).
 * [Check those rules on fresh maps and try targeted scouting](CLASSIC_ROLL_SCREEN.md).
