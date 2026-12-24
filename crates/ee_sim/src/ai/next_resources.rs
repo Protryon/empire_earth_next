@@ -109,7 +109,7 @@ mod tests {
         assert!(center.active);
         assert_eq!(center.main, Some(UnitHandle::fixture(100)));
         assert_eq!(center.units, [101, 100].map(UnitHandle::fixture));
-        first.unit_ids.unregister(9, UnitHandle::from_raw(101));
+        first.unit_ids.unregister(9, Some(UnitHandle::fixture(101)));
         assert_eq!(a.centers(&first).next().unwrap().units, [100].map(UnitHandle::fixture));
         assert_eq!(b.centers(&second).next().unwrap().units, [201, 200].map(UnitHandle::fixture));
     }

@@ -450,7 +450,7 @@ fn drop_location_starts_clear() {
     let mut h = Mock { point: [1., 2., 3.], ..Default::default() }.answer(Step::FindDrop, 0, 44);
     let (target, point) = drop_location(&mut h, U, sim_world);
     assert_eq!(h.point_input, Some([0.0; 3]));
-    assert_eq!((target, point), (UnitHandle::from_u64(44), [1.0, 2.0, 3.0]));
+    assert_eq!((target, point), (Some(UnitHandle::fixture(44)), [1.0, 2.0, 3.0]));
     assert_eq!(h.ops(), vec![Step::FindDrop]);
 }
 

@@ -169,15 +169,15 @@ impl GateHost for Mock {
         self.occupants.contains(&8).then_some(3)
     }
     fn previous(&mut self, u: Option<UnitHandle>) -> Option<UnitHandle> {
-        if u == UnitHandle::from_raw(3) {
-            UnitHandle::from_raw(2)
+        if u == Some(UnitHandle::fixture(3)) {
+            Some(UnitHandle::fixture(2))
         } else {
             None
         }
     }
     fn next(&mut self, u: Option<UnitHandle>) -> Option<UnitHandle> {
-        if u == UnitHandle::from_raw(2) {
-            UnitHandle::from_raw(3)
+        if u == Some(UnitHandle::fixture(2)) {
+            Some(UnitHandle::fixture(3))
         } else {
             None
         }
@@ -191,7 +191,7 @@ impl GateHost for Mock {
     ) {
         assert_eq!(corners, 1);
         self.visits.push(UnitHandle::opt_u64(u));
-        if u == UnitHandle::from_raw(2) {
+        if u == Some(UnitHandle::fixture(2)) {
             out.extend([[1, 2], [3, 2], [1, 2], [0, 1]])
         }
     }
@@ -261,7 +261,7 @@ fn a_gate_is_built_from_the_five_walls() {
     assert_eq!(h.posts, [(24, 20.), (20, 20.)]);
     assert_eq!(
         completion.map(|(plan, g)| (plan.player, plan.class, g)),
-        Some((Some(PlayerHandle::fixture(5)), Some(UnitClassHandle::fixture(42)), UnitHandle::from_raw(22)))
+        Some((Some(PlayerHandle::fixture(5)), Some(UnitClassHandle::fixture(42)), Some(UnitHandle::fixture(22))))
     );
 }
 #[test]
@@ -281,7 +281,7 @@ fn a_replaced_gate_piece_takes_its_four_pieces_along() {
     gate_replaced(
         &mut h,
         UnitQueries { class: Some(UnitClassHandle::fixture(1)), unit: Some(UnitHandle::fixture(2)) },
-        UnitHandle::from_raw(32),
+        Some(UnitHandle::fixture(32)),
         replace,
         sim_world,
     );
@@ -296,7 +296,7 @@ fn a_missing_gate_piece_is_skipped() {
     gate_replaced(
         &mut h,
         UnitQueries { class: Some(UnitClassHandle::fixture(1)), unit: Some(UnitHandle::fixture(2)) },
-        UnitHandle::from_raw(32),
+        Some(UnitHandle::fixture(32)),
         replace,
         sim_world,
     );
@@ -311,7 +311,7 @@ fn a_broken_chain_does_not_take_the_gate_or_a_piece_twice() {
     gate_replaced(
         &mut h,
         UnitQueries { class: Some(UnitClassHandle::fixture(1)), unit: Some(UnitHandle::fixture(7)) },
-        UnitHandle::from_raw(32),
+        Some(UnitHandle::fixture(32)),
         replace,
         sim_world,
     );
@@ -341,18 +341,18 @@ fn the_nearest_target_building_is_found_ring_by_ring() {
         rings.push(radius);
         (radius == 2).then_some(UnitHandle::fixture(8))
     });
-    assert_eq!(result, UnitHandle::from_raw(8));
+    assert_eq!(result, Some(UnitHandle::fixture(8)));
     assert_eq!(rings, [1, 2]);
 }
 #[test]
 fn a_gate_lists_the_tiles_of_its_pieces_not_left_out() {
     let mut h = Mock::default();
     let mut tiles = vec![[7, 7]];
-    gate_surrounding(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(3), &mut tiles, 1, false);
+    gate_surrounding(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(3)), &mut tiles, 1, false);
     assert_eq!(h.visits, [2, 3]);
     assert_eq!(tiles, [[0, 1], [3, 2], [1, 2]]);
     tiles.push([5, 2]);
-    gate_surrounding(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(3), &mut tiles, 1, true);
+    gate_surrounding(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(3)), &mut tiles, 1, true);
     assert_eq!(tiles, [[0, 1], [5, 2], [3, 2], [1, 2]]);
 }
 #[test]
@@ -375,10 +375,10 @@ fn gates_and_space_buildings_run_base_creation_first() {
 fn a_space_building_arrives_on_its_waypoint_tile() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { at: [3, 4], point: [3.5, 4.5, 0.], ..Default::default() };
-    assert!(space_arrived(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), 1.0, sim_world));
+    assert!(space_arrived(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), 1.0, sim_world));
     h.at = [0, 0];
-    assert!(space_arrived(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), 0.05, sim_world));
-    assert!(!space_arrived(&mut h, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), 1.0, sim_world));
+    assert!(space_arrived(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), 0.05, sim_world));
+    assert!(!space_arrived(&mut h, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), 1.0, sim_world));
 }
 
 #[test]

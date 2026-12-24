@@ -178,7 +178,7 @@ mod tests {
         shooter.unit.unit_class = Some(class_id);
         let (_, handle) = w.units_mut().insert(Box::new(shooter), true);
         let unit = Some(handle);
-        let target = UnitHandle::from_raw(456);
+        let target = Some(UnitHandle::fixture(456));
         impact_sparks(&mut w, Obstruction::Unit(handle));
         w.unit_classes_mut().by_handle_mut(class).unwrap().links.impact_sparks_effect = GraphicEffectId::from_handle(0);
         impact_sparks(&mut w, Obstruction::Unit(handle));
@@ -187,7 +187,7 @@ mod tests {
         special_effect(&mut w, Some(class), unit, target);
         shot_effect(&mut w, Some(class), unit, None, [3., 4., 5.]);
         let at_unit = EffectPlace::Unit { unit: Some(handle), keeps_unit: false, tag_point: 0, goal_index: 0 };
-        let between = EffectPlace::BetweenUnits { from: Some(handle), to: UnitHandle::from_u64(456) };
+        let between = EffectPlace::BetweenUnits { from: Some(handle), to: Some(UnitHandle::fixture(456)) };
         let at_point = EffectPlace::UnitToPoint { unit: Some(handle), at: Ge3DPoint::new(3., 4., 5.), goal_index: 0 };
         assert_eq!(
             w.take_outputs().unwrap(),
@@ -214,13 +214,16 @@ mod tests {
         let mut w = crate::World::new();
         impact_sparks(&mut w, Obstruction::Terrain([0, 0]));
         impact_sparks(&mut w, Obstruction::Unit(UnitHandle::fixture(1)));
-        flash(&mut w, None, UnitHandle::from_raw(1));
-        special_effect(&mut w, None, UnitHandle::from_raw(1), UnitHandle::from_raw(2));
-        shot_effect(&mut w, None, UnitHandle::from_raw(1), UnitHandle::from_raw(2), [0.; 3]);
+        flash(&mut w, None, Some(UnitHandle::fixture(1)));
+        special_effect(&mut w, None, Some(UnitHandle::fixture(1)), Some(UnitHandle::fixture(2)));
+        shot_effect(&mut w, None, Some(UnitHandle::fixture(1)), Some(UnitHandle::fixture(2)), [0.; 3]);
         assert!(w.take_outputs().is_none());
-        shot_effect(&mut w, None, UnitHandle::from_raw(1), None, [1., 2., 3.]);
-        let place =
-            EffectPlace::UnitToPoint { unit: UnitHandle::from_u64(1), at: Ge3DPoint::new(1., 2., 3.), goal_index: 0 };
+        shot_effect(&mut w, None, Some(UnitHandle::fixture(1)), None, [1., 2., 3.]);
+        let place = EffectPlace::UnitToPoint {
+            unit: Some(UnitHandle::fixture(1)),
+            at: Ge3DPoint::new(1., 2., 3.),
+            goal_index: 0,
+        };
         assert_eq!(w.take_outputs().unwrap(), [effect(0, place)]);
     }
 }

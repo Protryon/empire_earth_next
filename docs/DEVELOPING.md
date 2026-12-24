@@ -149,8 +149,9 @@ OUT/run.sh                                         # sets EE_DATA_ROOT=OUT
 Status: the Linux and macOS builds are checked by CI (`.github/workflows/posix.yml`, branch `posix-ci`: the game is
 built and run with `--smoke-test` under Xvfb + lavapipe and on Metal, and without data it must exit with the "game
 data not found" message). On macOS (arm64, Metal) the game runs with the data bundle: menus, the lobby and AI games
-(PORT_LEARNINGS.md "The POSIX game with real data"). On Linux the gates' tours, AI games and LAN games run with the real
-data under `xvfb-run` (`tools/gates.sh` starts it when there is no display).
+(PORT_LEARNINGS.md "The POSIX game with real data"). On Linux the gates run with the real
+data, which `tools/fetch_data.py` puts in `build/data-root`, under `xvfb-run` (`tools/gates.sh` starts it when there is no
+display).
 
 `tools/harness/posix_game.py` drives the POSIX game the way the Windows harness does (the menus, the lobby, an AI
 game, telemetry and, on macOS, window captures), through a UI fixture the game carries (on only with `EE_TEST_UI`):

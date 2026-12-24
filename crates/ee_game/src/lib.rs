@@ -27,7 +27,7 @@ use ee_base as _;
 use ee_base as _;
 // the Error System (ee_error): Filter.txt, ESVerify, the native error, the checksum sets
 use ee_base as _;
-// the Time Manager (ee_time): TMPoll, TMTimer, the clocks
+// the Time Manager (ee_time): TMPoll, the clocks
 use ee_base as _;
 // the Thread System (ee_ts): the locks, the events, the threads and their registry
 use ee_base as _;

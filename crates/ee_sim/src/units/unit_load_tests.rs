@@ -598,7 +598,7 @@ fn queue_load_detaches_the_owner_and_distinguishes_an_extra_section() {
     assert!(current.goals.is_empty());
     assert_eq!(current.unit, Some(unit));
     assert!(TakeSavedQueue(1).apply(&mut world, unit).is_none());
-    assert!(TakeSavedQueue(0).apply(&mut world, UnitHandle::from_raw(0xffff_0000).unwrap()).is_none());
+    assert!(TakeSavedQueue(0).apply(&mut world, UnitHandle::fixture(0xffff_0000)).is_none());
 }
 
 #[test]

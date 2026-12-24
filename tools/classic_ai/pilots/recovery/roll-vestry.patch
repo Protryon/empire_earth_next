@@ -1,0 +1,24 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4858,6 +4858,21 @@
+         local u = ai.unit(id)
+         if u and u.hp > 0 then seen[#seen + 1] = u end
+     end
++    if view.time % 15000 < 3200 then
++        for _, id in ipairs(ids) do
++            local u = ai.unit(id)
++            if u and u.type ~= "prophet" then
++                local d
++                for _, t in ipairs(seen) do
++                    local here = d2(u.x, u.y, t.x, t.y)
++                    if not d or here < d then d = here end
++                end
++                print(string.format("classic_lua temple.unit id=%d kind=%s x=%d y=%d owner=%s order=%s inside=%d"
++                    .. " power=%d range=%d next=%d", id, u.type, u.x, u.y, u.held or "-", u.action or "-",
++                    u.inside and 1 or 0, u.power or -1, u.range or -1, d or -1))
++            end
++        end
++    end
+     if #seen == 0 then return end
+     local ordered = 0
+     for _, id in ipairs(ids) do

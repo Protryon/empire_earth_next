@@ -348,16 +348,16 @@ fn flaming_arrows_draw_once_only_for_eligible_targets_before_reading_the_chance(
 fn a_dead_target_leaves_its_tile_but_a_live_target_redirects_to_its_container() {
     for (missile, health, want) in [
         (false, 0, vec![Ground([4., 7., 2.5], false)]),
-        (false, 5, vec![Retarget(Some(GoalId::fixture(61)), UnitHandle::from_raw(97))]),
+        (false, 5, vec![Retarget(Some(GoalId::fixture(61)), Some(UnitHandle::fixture(97)))]),
         (true, 0, vec![Start(EEUnitActionID::kActionDying), ActionChanged]),
-        (true, 5, vec![Retarget(Some(GoalId::fixture(61)), UnitHandle::from_raw(97))]),
+        (true, 5, vec![Retarget(Some(GoalId::fixture(61)), Some(UnitHandle::fixture(97)))]),
     ] {
         let mut m = Shot::new(EEUnitActionID::kActionSelectNewTarget);
         m.target = AttackTarget {
             goal: Some(GoalId::fixture(61)),
             health,
             tile: [4., 7., 2.5],
-            container: UnitHandle::from_raw(97),
+            container: Some(UnitHandle::fixture(97)),
         };
         if missile {
             m.run(missile_action)
@@ -490,7 +490,7 @@ fn the_heal_goal_works_each_second() {
 fn the_shots_plain_reads_come_from_the_unit_store() {
     let mut world = crate::World::new();
     world.combat_records.put_unit(crate::combat::store::EeCombatStoredUnit {
-        object: UnitHandle::from_raw(0x700),
+        object: Some(UnitHandle::fixture(0x700)),
         command: 6002,
         location: [1.0f32.to_bits(), 2.0f32.to_bits(), (-0.5f32).to_bits()],
         goal_kind: -1,
@@ -502,12 +502,12 @@ fn the_shots_plain_reads_come_from_the_unit_store() {
         cloak_timer: 0x8000_0005,
         ..Default::default()
     });
-    let record = Flight::read(&world, UnitHandle::from_raw(0x700));
+    let record = Flight::read(&world, Some(UnitHandle::fixture(0x700)));
     assert_eq!(record.command, Some(EEUnitActionID::kActionUnitRotting));
     assert_eq!(record.location, [1., 2., -0.5]);
     assert_eq!((record.goal, record.unit_type, record.health), (None, 0x2d5, 12));
     assert_eq!((record.flight_time, record.cloak), (77, i32::MIN + 5));
-    assert_eq!(Flight::read(&world, UnitHandle::from_raw(0x701)).command, None);
+    assert_eq!(Flight::read(&world, Some(UnitHandle::fixture(0x701))).command, None);
 }
 
 #[test]
