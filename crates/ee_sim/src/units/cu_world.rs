@@ -6,9 +6,9 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::ClassId;
 use super::cu_transition::{Pause, UnitTransition};
 use crate::astar::cm_query::PathRegion;
+use crate::ids::ClassId;
 use crate::ids::{GoalId, PlayerHandle, TownHandle, UnitHandle};
 use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
 use crate::tech::area_records::AreaLinks;
@@ -373,7 +373,8 @@ impl Continent {
             return Self::Flight(tile);
         }
         if domains.has(Domains::SPACE)
-            || super::cu_records::unit_type_in(Query::Class(ClassField::UnitType).get(world, unit)) == Some(known::unit::B_SPACE_TURRET)
+            || super::cu_records::unit_type_in(Query::Class(ClassField::UnitType).get(world, unit))
+                == Some(known::unit::B_SPACE_TURRET)
             || !super::rec::MapSource::Order.select(world).is_some_and(|map| map.terrain.is_space_map())
         {
             return Self::Different(false);

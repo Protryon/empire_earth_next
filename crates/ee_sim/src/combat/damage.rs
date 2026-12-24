@@ -3,13 +3,13 @@
 //! Determinism (RUST_PLAN 2.1): the food share is `long x float` rounded by `lrintf` (ApplyHit) or the x86 ceiling
 //! (the splash). A moving space unit samples its reaction after damage delivery.
 
-#[cfg(not(test))]
-use crate::ids::ClassId;
 use crate::combat::reads::Stored;
 use crate::combat::walks::{AreaRead, AreaScan, EeCombatAreaIn};
 use crate::combat::world::WorldHost;
 use crate::combat::{ceil, damage, hit_factor, EeCombatDamageIn};
 use crate::game_ids::{EEDamageForm, ResourceType};
+#[cfg(not(test))]
+use crate::ids::ClassId;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_base::math::um::lrintf;

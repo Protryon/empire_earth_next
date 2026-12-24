@@ -205,8 +205,7 @@ impl CastQueries for Cast<'_> {
             Op::NearStorm => {
                 out.ok = rec::unit_in(self.world, self.near[c.index as usize]).is_some_and(|u| {
                     u.unit.hit_points > 0
-                        && [known::unit::HURRICANE, known::unit::ANTI_MATTER_STORM]
-                            .contains(&unit_type(self.world, u))
+                        && [known::unit::HURRICANE, known::unit::ANTI_MATTER_STORM].contains(&unit_type(self.world, u))
                 });
             }
             Op::TileSize => out.value = self.tile_size,

@@ -372,7 +372,8 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
 fn retirement_visibility_stops_at_first_viewer_in_roster_order() {
     let mut queries = Vec::new();
     let retired = CP_RETIRED_TYPES[0];
-    let units = [(7, retired), (3, 0), (6, retired), (2, retired)].map(|(unit, ty)| (UnitHandle::fixture(unit), ty));
+    let units = [(7, retired), (3, ClassId::new(0)), (6, retired), (2, retired)]
+        .map(|(unit, ty)| (UnitHandle::fixture(unit), ty));
     assert_eq!(
         unseen_retirements(&[PlayerHandle::fixture(9), PlayerHandle::fixture(4)], units.into_iter(), |unit, seat| {
             queries.push((unit.raw(), seat.raw()));

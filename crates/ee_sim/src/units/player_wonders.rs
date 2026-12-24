@@ -2,8 +2,8 @@
 //! Resolve the timer, statistic and power together after that operation. Only
 //! hit point and sight callbacks need to resume the walk in a fresh world.
 
-use crate::ids::ClassId;
 use super::*;
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 #[cfg(test)]
@@ -144,7 +144,12 @@ enum Callback {
 impl Walk {
     /// Keep the zero count visible throughout callbacks. Recheck enemies
     /// after sharing and finish health changes before removing the count.
-    fn next(&mut self, world: &mut crate::World, player: PlayerHandle, cleanup: &mut Option<ClassId>) -> Option<Callback> {
+    fn next(
+        &mut self,
+        world: &mut crate::World,
+        player: PlayerHandle,
+        cleanup: &mut Option<ClassId>,
+    ) -> Option<Callback> {
         if let Self::Start(change) = *self {
             *self = Self::Power(change);
             if !change.loading {

@@ -122,16 +122,8 @@ pub fn can_place_on_tile<U: PlacementQueries + ?Sized>(
     flag: &mut bool,
 ) -> bool {
     let mut f = 2u8;
-    let r = u.can_place_unit_on_tile(
-        player,
-        unit,
-        unit_type,
-        tile[0] as i32,
-        tile[1] as i32,
-        skip,
-        ignore as i32,
-        &mut f,
-    );
+    let r =
+        u.can_place_unit_on_tile(player, unit, unit_type, tile[0] as i32, tile[1] as i32, skip, ignore as i32, &mut f);
     if f != 2 {
         *flag = f != 0;
     }

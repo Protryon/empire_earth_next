@@ -4,9 +4,9 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::ClassId;
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;

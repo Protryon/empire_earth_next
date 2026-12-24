@@ -5,6 +5,7 @@
 use super::*;
 use crate::hud::main_form::golden::{mode_state, mouse_mode, Field, Io, Op, Trace, GHOST_LOCK};
 use ee_data::known;
+use ee_sim::ids::ClassId;
 
 const GOLDEN: &str = include_str!("../golden_mouse_modes.txt");
 
@@ -58,7 +59,7 @@ fn gate_of(g: [i32; 6]) -> EeScreensBuildGateFields {
         tile_x: g[0],
         tile_y: g[1],
         technology: technology(g[2]),
-        wall_type: g[3],
+        wall_type: ClassId::from_record(g[3]),
         direction: g[4],
         player: PlayerId::from_index(g[5] as usize),
         editor: false,
@@ -288,17 +289,19 @@ fn a_quick_cancel_clears_the_ghost_without_building() {
 #[test]
 fn an_unplaceable_ghost_stops_the_build_unless_it_is_one_of_several_farms() {
     let world = &mut World::new();
-    for (count, ty, built) in [(2, known::unit::B_FARM, true), (1, known::unit::B_FARM, false), (2, 7, false)] {
+    for (count, ty, built) in
+        [(2, known::unit::B_FARM, true), (1, known::unit::B_FARM, false), (2, ClassId::new(7), false)]
+    {
         let mut h = Script {
             answers: vec![
                 (Op::MdButtons, 0, 0, LEFT_RELEASED),
                 (Op::MdGhost, -1, 0, count),
-                (Op::MdGhost, i64::MIN, GHOST_TYPE, ty.into()),
+                (Op::MdGhost, i64::MIN, GHOST_TYPE, ty.raw().into()),
             ],
             ..Default::default()
         };
         run(&mut h, MouseMode::Build, world);
-        assert_eq!(h.asked(Op::MdBuild), built, "{count} {ty}");
+        assert_eq!(h.asked(Op::MdBuild), built, "{count} {ty:?}");
     }
 }
 

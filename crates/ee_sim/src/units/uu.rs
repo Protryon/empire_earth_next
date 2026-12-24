@@ -199,12 +199,10 @@ pub(super) fn inspect_unit(
     let unit = unit_record(world, obj);
     let allowed = overlap.is_some_and(|source| {
         let set = match source {
-            Overlap::Class(slot) => {
-                crate::units::rec::ClassRef::Slot(slot).resolve(world).map_or_else(
-                    || EeUnitsUuClass::default().fields.overlap_unit_set,
-                    |class| class.fields.overlap_unit_set,
-                )
-            }
+            Overlap::Class(slot) => crate::units::rec::ClassRef::Slot(slot).resolve(world).map_or_else(
+                || EeUnitsUuClass::default().fields.overlap_unit_set,
+                |class| class.fields.overlap_unit_set,
+            ),
             Overlap::Set(set) => set,
         };
         crate::app::unit_sets::contains_in(world, set as u32 as usize, UuView(unit).class().unit_type())

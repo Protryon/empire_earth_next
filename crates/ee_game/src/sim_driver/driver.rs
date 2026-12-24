@@ -1870,7 +1870,7 @@ fn sample_player(
                 hit_points: unit.hit_points() as i32,
                 attack: unit.stats().map(|s| s.upgrade().fields.attack),
             };
-            live.push((u, class.technology(), class.unit_type().raw() as u32));
+            live.push((u, class.technology(), class.unit_type()));
         },
         sim_world,
     );

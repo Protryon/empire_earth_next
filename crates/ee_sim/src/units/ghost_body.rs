@@ -1,8 +1,8 @@
 //! Placement footprints and cursor previews. Ghosts are checked simulation handles.
 //! Editor simulation fills the same squares without querying a viewport.
-use crate::ids::ClassId;
 use super::obj_fields::{GhostEdit, GhostObj};
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{GhostId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;

@@ -1,8 +1,8 @@
 use super::*;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
-use ee_data::known;
 use crate::unit_ids::EEUnitGoalKind;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Default)]

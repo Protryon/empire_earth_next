@@ -653,26 +653,26 @@ fn placement_player(player: Option<PlayerId>, sim_world: &ee_sim::World) -> Opti
 pub(crate) fn pl_gate_highlight(
     owner: &crate::sim_world::WorldCell,
     player: Option<PlayerId>,
-    wall_type: i32,
+    wall_type: ClassId,
     sim_world: &mut ee_sim::World,
 ) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
         placement_player(player, sim_world),
-        i64::from(wall_type),
+        wall_type,
         sim_world,
     )
 }
 pub(crate) fn pl_gate_unhighlight(
     owner: &crate::sim_world::WorldCell,
     player: Option<PlayerId>,
-    wall_type: i32,
+    wall_type: ClassId,
     sim_world: &mut ee_sim::World,
 ) {
     ee_sim::units::ucb_gate::clear_gate_highlights(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
         placement_player(player, sim_world),
-        i64::from(wall_type),
+        wall_type,
         sim_world,
     )
 }
@@ -812,7 +812,15 @@ fn can_produce(
     sim_world: &mut ee_sim::World,
 ) -> bool {
     let Some(player) = r::current_player_in(sim_world) else { return false };
-    ee_sim::units::player_kind::can_produce(owner, player, (Some(technology), class.raw().into(), count), true, 3, reason, sim_world)
+    ee_sim::units::player_kind::can_produce(
+        owner,
+        player,
+        (Some(technology), class.raw().into(), count),
+        true,
+        3,
+        reason,
+        sim_world,
+    )
 }
 pub(crate) fn can_produce_research(
     rec: &mut FormCallHead,
@@ -905,7 +913,7 @@ pub(crate) fn mf_gate_wall_type_from_node(rec: &FormCallHead, sim_world: &ee_sim
     let node = rec.o.node.expect("the form's tech node");
     let wall_type = tt::unit_class(node, 0, sim_world);
     if let Some(gate) = crate::hud::main_form_fields::gate(form(rec)) {
-        gate.set(|g| g.wall_type = wall_type);
+        gate.set(|g| g.wall_type = ClassId::from_record(wall_type));
     }
 }
 pub(crate) fn sh_tree_depends(
@@ -949,7 +957,8 @@ pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead, sim_world: &ee_sim::Wo
 }
 pub(crate) fn hud_node_cost(rec: &mut FormCallHead, r: crate::hud::status_button::Research, sim_world: &ee_sim::World) {
     let node = current_node(rec, r.technology, sim_world).expect("live technology node");
-    rec.text.with_wide(|text| crate::tech_tree::host::write_tech_cost(node, r.unit_type.raw().into(), 1.0, text, sim_world))
+    rec.text
+        .with_wide(|text| crate::tech_tree::host::write_tech_cost(node, r.unit_type.raw().into(), 1.0, text, sim_world))
 }
 pub(crate) fn improvement_cost(
     node: ee_sim::ids::TechNodeId,

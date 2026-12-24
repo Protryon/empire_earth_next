@@ -232,8 +232,7 @@ impl Placement {
             if size == 0
                 || kinds.is(ClassKinds::MISSILE | ClassKinds::PROJECTILE)
                 || (!building(kinds)
-                    && class
-                        .is_some_and(|c| [known::unit::WAYPOINT, known::unit::PATHPOINT].contains(&c.kind)))
+                    && class.is_some_and(|c| [known::unit::WAYPOINT, known::unit::PATHPOINT].contains(&c.kind)))
             {
                 continue;
             }

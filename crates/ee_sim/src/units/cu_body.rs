@@ -4,10 +4,10 @@
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
-#[cfg(not(test))]
-use crate::ids::ClassId;
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
+#[cfg(not(test))]
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle, UnitSetHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -407,7 +407,9 @@ impl DeathCount {
             Self::Unit { special } | Self::Cargo { special, .. } => special,
             Self::Garrison { .. } => return None,
         };
-        if super::cu_records::unit_type_in(read(Query::Class(ClassField::UnitType))) == Some(known::unit::PATHPOINT) || special {
+        if super::cu_records::unit_type_in(read(Query::Class(ClassField::UnitType))) == Some(known::unit::PATHPOINT)
+            || special
+        {
             return None;
         }
         let category = EEUnitCategory::from_id(read(Query::Class(ClassField::Category)) as u32);
@@ -1216,7 +1218,9 @@ impl Insurance {
 
     fn coverage(power: &crate::tech::civ::EeTechCivPower, mut query: impl FnMut(Query) -> i64) -> Option<f32> {
         (query(Query::InUnitSet(power.unit_set as u32)) != 0
-            && (super::cu_records::unit_type_in(query(Query::Class(ClassField::UnitType))) != Some(known::unit::B_FARM) || query(Query::Built) != 0))
+            && (super::cu_records::unit_type_in(query(Query::Class(ClassField::UnitType)))
+                != Some(known::unit::B_FARM)
+                || query(Query::Built) != 0))
             .then_some(power.amount)
     }
 }
@@ -2290,7 +2294,8 @@ impl Completion {
                 }
                 PartPhase::Completed => {
                     self.phase = PartPhase::Pay;
-                    let kind = super::cu_records::unit_type_in(Query::Class(ClassField::UnitType).get(step.world, self.part));
+                    let kind =
+                        super::cu_records::unit_type_in(Query::Class(ClassField::UnitType).get(step.world, self.part));
                     if matches!(kind, Some(known::unit::B_GRANARY_IMPROVED | known::unit::B_GRANARY)) {
                         step.world.request_replant(step.id);
                         return PartAction::Publish;

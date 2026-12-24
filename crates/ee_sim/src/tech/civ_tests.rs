@@ -468,7 +468,13 @@ impl CivHost for World {
             }
         }
     }
-    fn checked_value(&mut self, player: i32, unit: ClassId, value: LevelValue, _sim_world: &crate::World) -> Option<f32> {
+    fn checked_value(
+        &mut self,
+        player: i32,
+        unit: ClassId,
+        value: LevelValue,
+        _sim_world: &crate::World,
+    ) -> Option<f32> {
         assert_eq!(player, 1);
         (1..5).contains(&unit.raw()).then(|| value.resolve(|| 0.5))
     }

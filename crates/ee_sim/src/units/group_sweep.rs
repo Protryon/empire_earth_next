@@ -741,7 +741,10 @@ impl PlayerInput {
         });
         let nodes = nodes(world, &p);
         let find = |unit_type: ClassId| {
-            nodes.iter().find(|(_, d)| d.is_some_and(|d| d.unit_class as i64 == unit_type.raw() as i64)).map(|(id, _)| *id)
+            nodes
+                .iter()
+                .find(|(_, d)| d.is_some_and(|d| d.unit_class as i64 == unit_type.raw() as i64))
+                .map(|(id, _)| *id)
         };
         let build_techs = [find(known::unit::B_GRANARY), find(known::unit::B_HOUSE), find(known::unit::B_CAPITOL)];
         let calamity_indices = nodes

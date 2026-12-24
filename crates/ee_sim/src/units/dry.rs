@@ -898,7 +898,14 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         sim_world: &crate::World,
     ) -> bool {
         let r = self.game.can_place_on_tile(player, unit_type, [x, y], sim_world);
-        self.log(&[CAN_PLACE, self.game.pid(self.inputs, player), unit_type.raw() as u32, x as u32, y as u32, u32::from(r)]);
+        self.log(&[
+            CAN_PLACE,
+            self.game.pid(self.inputs, player),
+            unit_type.raw() as u32,
+            x as u32,
+            y as u32,
+            u32::from(r),
+        ]);
         true
     }
     fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>, sim_world: &mut crate::World) {

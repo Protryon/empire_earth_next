@@ -3,9 +3,9 @@
 //! Resolve stats when queried because upgrades modify their values in place.
 //! Float fields retain their exact bit patterns.
 
-use crate::ids::ClassId;
 use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, StatsHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;

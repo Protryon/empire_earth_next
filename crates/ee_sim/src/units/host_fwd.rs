@@ -5,10 +5,10 @@
 #![allow(clippy::unnecessary_cast)]
 #![deny(unreachable_patterns, non_snake_case)]
 
-use ee_data::known;
 use crate::ids::{ClassId, GoalId, GraphicObjectHandle, PlayerId, UnitClassHandle, UnitHandle};
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
+use ee_data::known;
 
 use super::cu_small::ModelChange;
 use super::dop_records::RecordUpdate;

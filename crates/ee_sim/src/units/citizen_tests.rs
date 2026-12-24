@@ -5,8 +5,8 @@ use super::*;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::TileHandle;
-use ee_data::known;
 use crate::unit_ids::EEUnitGoalKind;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 #[derive(Default)]

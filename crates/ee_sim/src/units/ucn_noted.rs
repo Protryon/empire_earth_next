@@ -2,7 +2,6 @@
 //! The dispatch class may differ from the unit's current class. Keep both in
 //! one request and resolve world records only during the relevant phase.
 
-use crate::ids::ClassId;
 use super::{
     cls_host::{ClsGame, TransportView},
     cls_transport::{self as tr, Cls},
@@ -10,6 +9,7 @@ use super::{
     unit_queries::UnitQueries,
 };
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::ucbd_note::Note;
 use crate::world::game_hooks::GameWorld;

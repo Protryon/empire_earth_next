@@ -5,8 +5,8 @@
 //! Determinism (RUST_PLAN 2.1): the amounts are the original's `f32` expressions, `UMCeil` and `UMFloatToLong` over
 //! `lrintf`; the visible-site test is `GE3DPoint::DistanceToSquared` (ee_ge's).
 
-use crate::ids::ClassId;
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -755,7 +755,8 @@ impl Construction for crate::World {
         let Some(&resource) = ResourceType::STOCKED.get(next) else {
             return refund.destination(self);
         };
-        let pricing = crate::tech::pricing::PreparedCost::in_world(self, refund.node, known::unit::CITIZEN.raw().into());
+        let pricing =
+            crate::tech::pricing::PreparedCost::in_world(self, refund.node, known::unit::CITIZEN.raw().into());
         let computer =
             self.player_by_handle(player).and_then(|p| p.computer.as_deref()).map(|cp| cp.fields.cost_scale());
         BuildAction::Price(RefundPrice { refund, resource, pricing, computer })
@@ -857,7 +858,14 @@ impl Construction for crate::World {
             let technology = super::rec::unit_and_class_in(self, outer).and_then(|(_, c)| c);
             let technology = technology
                 .map_or(Some(TechnologyId::of_epoch(0)), |c| self.technology_of(self.player_by_handle(player), c));
-            super::player_kind::can_produce_in(self, player, (technology, known::unit::CITIZEN.raw().into(), 1), true, 3, None)
+            super::player_kind::can_produce_in(
+                self,
+                player,
+                (technology, known::unit::CITIZEN.raw().into(), 1),
+                true,
+                3,
+                None,
+            )
         }
         #[cfg(test)]
         {

@@ -146,7 +146,8 @@ impl PlayerMutation for WriteStat {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         let player = self.player.resolve_key(world);
-        let Some(&handle) = world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(self.unit_type.index())) else {
+        let Some(&handle) = world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(self.unit_type.index()))
+        else {
             return;
         };
         let Some((upgrade, table)) = world.upgrade_and_class_table_mut(handle) else {
@@ -224,7 +225,13 @@ pub struct StatBatch<'a> {
 
 pub trait CivHost {
     fn apply_stats(&mut self, player: i32, stats: StatBatch<'_>, sim_world: &mut crate::World);
-    fn checked_value(&mut self, player: i32, unit_type: ClassId, value: LevelValue, sim_world: &crate::World) -> Option<f32>;
+    fn checked_value(
+        &mut self,
+        player: i32,
+        unit_type: ClassId,
+        value: LevelValue,
+        sim_world: &crate::World,
+    ) -> Option<f32>;
     fn sight(&mut self, player: i32, unit_type: ClassId, enabled: bool, sim_world: &mut crate::World);
     fn change_player(&mut self, player: i32, change: PlayerChange, sim_world: &mut crate::World);
     fn research(&mut self, player: i32, tech: TechnologyId, sim_world: &mut crate::World);
@@ -335,11 +342,7 @@ pub(super) fn apply_level<H: CivHost>(
     if sight {
         h.sight(player, unit_type, false, sim_world);
     }
-    h.apply_stats(
-        player,
-        StatBatch { units: &[unit_type], value: LevelValue::Fixed(value), changes },
-        sim_world,
-    );
+    h.apply_stats(player, StatBatch { units: &[unit_type], value: LevelValue::Fixed(value), changes }, sim_world);
     if sight {
         h.sight(player, unit_type, true, sim_world);
     }

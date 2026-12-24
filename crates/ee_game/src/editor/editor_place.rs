@@ -669,7 +669,9 @@ mod tests {
         let mut world = World::new();
         let airport = known::unit::B_AIRPORT;
         class(&mut world, airport, EEUnitCategory::kUnitCategoryBuilding, |_| {});
-        class(&mut world, ClassId::new(9), EEUnitCategory::kUnitCategoryHelicopter, |class| class.fields.cruise_altitude = 9.0);
+        class(&mut world, ClassId::new(9), EEUnitCategory::kUnitCategoryHelicopter, |class| {
+            class.fields.cruise_altitude = 9.0
+        });
         for kind in [airport, ClassId::new(9)] {
             let mut ghost = ee_sim::units::obj_fields::GhostObj::default();
             ghost.fields.unit_class = Some(kind);

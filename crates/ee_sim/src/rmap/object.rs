@@ -14,8 +14,8 @@
 
 #![allow(clippy::unnecessary_cast)] // `long` and `unsigned long` are 32-bit here, 64-bit on LP64
 
-use crate::ids::ClassId;
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use ee_base::plat_core::utf8;
 
 use ee_base::math::types::Ge2DPoint;
@@ -591,9 +591,7 @@ fn create_unit(
     };
     let mut game = Game::for_owner(world.owner);
     let selected = match class {
-        PlacementClass::Slot(slot) => {
-            slot.map_or_else(Default::default, |class| game.class_by_type(class, sim_world))
-        }
+        PlacementClass::Slot(slot) => slot.map_or_else(Default::default, |class| game.class_by_type(class, sim_world)),
         PlacementClass::Wall(kind) => (kind.handle, kind),
     };
     let (point, tile) = site.coordinates();

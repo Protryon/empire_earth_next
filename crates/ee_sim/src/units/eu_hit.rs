@@ -619,7 +619,8 @@ pub mod game {
                         if matches!(damage, Damage::Killed(0)) {
                             let kind = rec::unit_and_class_in(world, unit)
                                 .and_then(|(_, c)| c)
-                                .map(|c| c.fields.unit_type).unwrap_or_default();
+                                .map(|c| c.fields.unit_type)
+                                .unwrap_or_default();
                             if damage.explodes(kind) {
                                 let effect = world
                                     .shared

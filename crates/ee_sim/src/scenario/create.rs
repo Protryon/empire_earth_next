@@ -852,8 +852,14 @@ mod tests {
         let mut scan = Copies { next: 0, count: 3 };
         let dead = Some(Source { player: 2, class: ClassId::new(11), alive: false });
         let live = Some(Source { player: 3, class: ClassId::new(12), alive: true });
-        assert_eq!(scan.next([dead, live, live].into_iter()), Some(CopyUnit { index: 1, player: 2, class: ClassId::new(12) }));
-        assert_eq!(scan.next([None, live, live].into_iter()), Some(CopyUnit { index: 2, player: 3, class: ClassId::new(12) }));
+        assert_eq!(
+            scan.next([dead, live, live].into_iter()),
+            Some(CopyUnit { index: 1, player: 2, class: ClassId::new(12) })
+        );
+        assert_eq!(
+            scan.next([None, live, live].into_iter()),
+            Some(CopyUnit { index: 2, player: 3, class: ClassId::new(12) })
+        );
         assert_eq!(scan.next([None, live, live, live].into_iter()), None);
     }
 

@@ -9,7 +9,6 @@
 // the constants the game glue (player_game.rs, absent from a test binary) reads
 #![cfg_attr(test, allow(dead_code))]
 
-use ee_data::known;
 use super::place_capture;
 use crate::app::capture::Recording;
 use crate::game_ids::ResourceType;
@@ -18,6 +17,7 @@ use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
+use ee_data::known;
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
@@ -499,7 +499,8 @@ pub(super) fn next_idle_passenger(
         let u = crate::world::UnitView::from_world_id(world, id)?;
         let complex = u.complex_key_in(world)?;
         let ty = u.class_in(world)?.unit_type();
-        (matches!(ty, known::unit::CITIZEN | known::unit::FEMALE_CITIZEN) && passengers.contains(&complex)).then_some(complex)
+        (matches!(ty, known::unit::CITIZEN | known::unit::FEMALE_CITIZEN) && passengers.contains(&complex))
+            .then_some(complex)
     })
 }
 

@@ -1,7 +1,7 @@
 //! Unit bookkeeping and player roster snapshots.
 
-use crate::ids::ClassId;
 use super::player::PlayerQuery;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::player_units::EeUnitsPlayerUnit;

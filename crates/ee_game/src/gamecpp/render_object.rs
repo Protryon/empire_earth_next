@@ -764,7 +764,8 @@ fn fill_live(
             };
             let r = fill_unit_fields(sim_world, view, &mut list_u, &frame, &mut host);
             // (its class and its hit points are the unit's own: what the original looked up again after the fill)
-            list_u.second_full_opacity = list_u.unit_class_index == known::unit::B_ROBOTIC_FARM && record.unit.hit_points == 1;
+            list_u.second_full_opacity =
+                list_u.unit_class_index == known::unit::B_ROBOTIC_FARM && record.unit.hit_points == 1;
             let slot = lists.add_unit(list_u);
             host.file(lists, slot);
             // A normal complex unit is its own physical model. Keep the

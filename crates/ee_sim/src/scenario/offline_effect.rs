@@ -1,9 +1,9 @@
 //! Timed actions for a session with installed player slots and an explicit
 //! manager. Reject unsupported data before selecting a player or drawing RNG.
-use crate::ids::ClassId;
 use super::{daylight_hour, requested_attribute, trigger_changes};
 #[cfg(not(test))]
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::ids::ClassId;
 use crate::ids::{PlayerId, ScenarioElementId};
 use crate::scenario::condition::PlayerChoice;
 use crate::scenario::fields::EeScenarioEffectFields;
@@ -265,7 +265,7 @@ fn check_object(
                     .and_then(|id| world.player(id));
                 let class = ClassId::from_record(e.attribute_unit_type as i32).filter(|&c| c != ClassId::default());
                 return if class.zip(player).is_some_and(|(class, p)| {
-                        crate::scenario::class_effects::installed_upgrade(world, p, class, e.attribute)
+                    crate::scenario::class_effects::installed_upgrade(world, p, class, e.attribute)
                 }) {
                     Ok(())
                 } else {

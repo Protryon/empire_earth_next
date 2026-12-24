@@ -135,7 +135,12 @@ pub struct GateSurvey {
 
 pub trait GateConstruction: GateHost {
     fn survey(&mut self, order: GateOrder, sim_world: &crate::World) -> Option<GateSurvey>;
-    fn player_walls(&mut self, kind: ClassId, player: Option<PlayerHandle>, sim_world: &crate::World) -> Vec<UnitHandle>;
+    fn player_walls(
+        &mut self,
+        kind: ClassId,
+        player: Option<PlayerHandle>,
+        sim_world: &crate::World,
+    ) -> Vec<UnitHandle>;
     fn created(&mut self, building: UnitQueries, sim_world: &mut crate::World);
     fn close_head(&mut self, building: UnitQueries, sim_world: &mut crate::World);
     fn complete_space(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
@@ -339,10 +344,10 @@ pub(super) fn wall_gate_fit<H: GateSite + ?Sized>(
 pub fn clear_gate_highlights<H: GateConstruction + ?Sized>(
     h: &mut H,
     player: Option<PlayerHandle>,
-    kind: i64,
+    kind: ClassId,
     sim_world: &mut crate::World,
 ) {
-    let walls = h.player_walls(kind as i32, player, sim_world);
+    let walls = h.player_walls(kind, player, sim_world);
     if !walls.is_empty() {
         h.clear_faces(&walls, sim_world);
     }
@@ -353,15 +358,15 @@ pub fn clear_gate_highlights<H: GateConstruction + ?Sized>(
 pub fn highlight_gate_walls<H: GateConstruction + ?Sized>(
     h: &mut H,
     player: Option<PlayerHandle>,
-    kind: i64,
+    kind: ClassId,
     sim_world: &mut crate::World,
 ) {
     clear_gate_highlights(&mut *h, player, kind, sim_world);
-    for u in h.player_walls(kind as i32, player, sim_world) {
+    for u in h.player_walls(kind, player, sim_world) {
         let mut sides: [Vec<UnitHandle>; 4] = Default::default();
         let fits: [bool; 4] = std::array::from_fn(|d| {
             let tile = h.tile(Some(u), sim_world);
-            h.fits(tile, d as i32 + 1, kind as u32, &mut sides[d], sim_world)
+            h.fits(tile, d as i32 + 1, kind, &mut sides[d], sim_world)
         });
         if fits[0] ^ fits[1] ^ fits[2] ^ fits[3] {
             if let Some(d) = fits.iter().position(|&f| f) {

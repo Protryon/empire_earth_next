@@ -5,13 +5,13 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
-use crate::ids::ClassId;
 use super::place_host::{distance_squared, Layout, Rect, SiteShore, Tile};
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::{cm_queries, objects};
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::ids::{AreaHandle, PlayerHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::tech_consts::EEAreaEffectKind;

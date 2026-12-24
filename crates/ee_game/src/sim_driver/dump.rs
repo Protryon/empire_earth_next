@@ -426,7 +426,7 @@ fn player_dump(world: &ee_sim::World, slots: &[Option<PlayerHandle>]) -> String 
         let snapshot = ee_sim::units::player_lists::player_area_snapshot(world, p.handle());
         for town in snapshot.towns {
             s.push_str(&format!(
-                "known::unit::B_TOWN_CENTER {i} {} units={} patrol={} hull=",
+                "TOWN {i} {} units={} patrol={} hull=",
                 town.id,
                 town.units,
                 town.patrol.map_or(-1, |id| id as i32)

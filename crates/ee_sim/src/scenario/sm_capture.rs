@@ -11,9 +11,9 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::ClassId;
 use super::store::{self, ScenarioLists, ScenarioManager};
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
+use crate::ids::ClassId;
 use crate::ids::{ScenarioElementId, ScenarioManagerId, UnitHandle};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::fs::{spec::MemoryFile, MemoryBuffer};

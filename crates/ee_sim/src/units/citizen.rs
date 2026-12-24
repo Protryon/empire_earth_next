@@ -6,8 +6,8 @@ use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{ClassId, GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
-use ee_data::known;
 use crate::unit_ids::EEUnitGoalKind;
+use ee_data::known;
 
 /// The tile pairs the unit utilities return (`U2DPoint<long>`).
 pub type CzTile = [i32; 2];

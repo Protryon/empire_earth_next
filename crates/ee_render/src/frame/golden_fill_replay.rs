@@ -932,7 +932,10 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                         (farm.tile_x, farm.tile_y, farm.tile_size, farm.built),
                         (k.tile.0 as i32, k.tile.1 as i32, class.tile as i32, c.built)
                     );
-                    assert_eq!(effect_views::market_unbuilt(sw, u), class.kind == ClassId::new(0x321) && !c.built && !c.foundation);
+                    assert_eq!(
+                        effect_views::market_unbuilt(sw, u),
+                        class.kind == ClassId::new(0x321) && !c.built && !c.foundation
+                    );
                 }
                 // the drawn facts of a unit on its tile
                 let raw_tile = sw.units().get(w.unit_ids[i]).unwrap().rts.tile;

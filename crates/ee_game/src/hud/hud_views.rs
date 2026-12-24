@@ -175,7 +175,8 @@ pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (
     unit_owner(
         crate::gamecpp::records::UnitKey::of(handle),
         |world, unit, owner| {
-            let key = unit.unit.unit_class.and_then(|id| world.class(id)).map(|c| c.fields.unit_type).unwrap_or_default();
+            let key =
+                unit.unit.unit_class.and_then(|id| world.class(id)).map(|c| c.fields.unit_type).unwrap_or_default();
             let (timer, items) = owner.player().fields.queued.map.get(&key)?;
             Some((items.first().copied(), *timer))
         },

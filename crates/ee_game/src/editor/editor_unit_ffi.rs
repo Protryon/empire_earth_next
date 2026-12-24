@@ -235,7 +235,7 @@ impl UnitHost for Host<'_> {
                     let wall_type = crate::tech_tree::objects::unit_class(node, 0, world);
                     gate.set(|gate| {
                         gate.technology = Some(technology);
-                        gate.wall_type = wall_type;
+                        gate.wall_type = ClassId::from_record(wall_type);
                         gate.unit_class = class;
                     });
                     gate_initialize(self.owner, gate, player, world);
@@ -281,7 +281,7 @@ impl UnitHost for Host<'_> {
                 if player.is_some() {
                     let node = get(player_tree(player, world), technology, world).expect("the tree's tech node");
                     let wall_type = unit_class(node, 0, world);
-                    gate.set(|tool| tool.wall_type = wall_type);
+                    gate.set(|tool| tool.wall_type = ClassId::from_record(wall_type));
                 }
             }
             let class = crate::gamecpp::records::class_of(unit, world);
@@ -296,7 +296,9 @@ impl UnitHost for Host<'_> {
         traced(sim_world, EditorOp::GateHighlights, [0; 4], |world| {
             let gate = self.tools.gate.snapshot();
             let player = gate.player.and_then(|player| player_in(world, player.index()));
-            ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, i64::from(gate.wall_type), world);
+            if let Some(wall_type) = gate.wall_type {
+                ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, wall_type, world);
+            }
         });
     }
 

@@ -98,9 +98,7 @@ fn effect_host_rs_constants() {
 /// Once EEMiniMap.cpp's "gamecpp minimap.rs", EEMap.cpp's "gamecpp map.rs" and EETile.cpp's "gamecpp tile.rs".
 #[test]
 fn minimap_map_and_tile_rs_constants() {
-    check(&[
-        ("kUnitCategoryResource", 1),
-    ]);
+    check(&[("kUnitCategoryResource", 1)]);
 }
 
 /// The messages' click markers and sounds, and the storms' effects.

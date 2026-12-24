@@ -133,9 +133,7 @@ mod live {
         }
         fn classes<const N: usize>(&self, types: [ClassId; N]) -> [Class; N] {
             types.map(|unit_type| {
-                self.class(unit_type)
-                    .map(|c| Class::from_fields(c.as_handle(), &c.fields))
-                    .unwrap_or_default()
+                self.class(unit_type).map(|c| Class::from_fields(c.as_handle(), &c.fields)).unwrap_or_default()
             })
         }
         fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class {

@@ -322,12 +322,7 @@ pub(super) struct SeaDepth {
 
 impl SeaDepth {
     pub(super) fn new(depth: f32, unit_type: ClassId, count: usize) -> Self {
-        Self {
-            depth,
-            dolphin: unit_type == known::unit::RES_DOLPHIN,
-            remaining: count,
-            phase: DepthPhase::Ground,
-        }
+        Self { depth, dolphin: unit_type == known::unit::RES_DOLPHIN, remaining: count, phase: DepthPhase::Ground }
     }
 
     pub(super) fn advance(

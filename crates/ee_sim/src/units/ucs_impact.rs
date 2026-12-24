@@ -1,8 +1,8 @@
 //! Lazy impact reads and ordered ground and water captures.
 //! Placement, goals and decals happen after the decision has been recorded.
-use crate::ids::ClassId;
 use crate::combat::captured::FormulaTrace;
 use crate::combat::impact::*;
+use crate::ids::ClassId;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::rec;

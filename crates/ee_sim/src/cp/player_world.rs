@@ -33,10 +33,10 @@ pub(crate) fn start_action(
     crate::units::uck_kinds::game::current_action(owner, Some(unit), false, sim_world);
 }
 
-use crate::ids::ClassId;
 use super::Owner;
 use crate::cp::Selection;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::tech_tree_ids::EETechKind;

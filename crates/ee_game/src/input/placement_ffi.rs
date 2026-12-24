@@ -86,7 +86,9 @@ pub fn gate_clear_ghosts(
     sim_world: &mut ee_sim::World,
 ) {
     let (player, wall_type) = gate.get(|g| (g.player, g.wall_type));
-    crate::ui_host::ui14a_direct::pl_gate_unhighlight(owner, player, wall_type, sim_world);
+    if let Some(wall_type) = wall_type {
+        crate::ui_host::ui14a_direct::pl_gate_unhighlight(owner, player, wall_type, sim_world);
+    }
     ee_sim::app::ghosts::clear_in(sim_world);
 }
 
@@ -96,7 +98,9 @@ pub fn gate_initialize(
     player: Option<PlayerId>,
     sim_world: &mut ee_sim::World,
 ) {
-    crate::ui_host::ui14a_direct::pl_gate_highlight(owner, player, gate.get(|g| g.wall_type), sim_world);
+    if let Some(wall_type) = gate.get(|g| g.wall_type) {
+        crate::ui_host::ui14a_direct::pl_gate_highlight(owner, player, wall_type, sim_world);
+    }
     gate.set(|g| {
         g.tile_x = -99;
         g.tile_y = -99;

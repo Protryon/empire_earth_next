@@ -624,7 +624,14 @@ pub(crate) struct FarmPlot {
 impl FarmPlot {
     #[cfg(not(test))]
     pub(crate) fn approved(&self, world: &mut crate::World, player: PlayerHandle) -> bool {
-        super::player_kind::can_produce_in(world, player, (self.technology, known::unit::CITIZEN.raw().into(), 1), false, 3, None)
+        super::player_kind::can_produce_in(
+            world,
+            player,
+            (self.technology, known::unit::CITIZEN.raw().into(), 1),
+            false,
+            3,
+            None,
+        )
     }
 
     /// Keep the original 3x3 indices for robotic farm orientations, even
@@ -727,9 +734,7 @@ impl FarmPlot {
     ) -> usize {
         let Some(kind) = farm_type_in(world, player) else { return 0 };
         let Some(plot) = Self::at(world, player, kind, center) else { return 0 };
-        plot.count_available(explored, |at| {
-            super::uu_ffi::block_takes_at(world, player, kind, at, [plot.size; 2])
-        })
+        plot.count_available(explored, |at| super::uu_ffi::block_takes_at(world, player, kind, at, [plot.size; 2]))
     }
 
     fn count_available(&self, explored: impl Fn(i32, i32) -> bool, mut clear: impl FnMut([i32; 2]) -> bool) -> usize {
@@ -1266,7 +1271,10 @@ impl super::step::UnitStep<'_> {
         let stats = unit.and_then(|u| self.world.upgrade(u.unit.stats));
         Shot {
             projectile: projectile.map(|c| c.as_handle()),
-            unit_type: unit.and_then(|u| self.world.class(u.unit.unit_class?)).map(|c| c.fields.unit_type).unwrap_or_default(),
+            unit_type: unit
+                .and_then(|u| self.world.class(u.unit.unit_class?))
+                .map(|c| c.fields.unit_type)
+                .unwrap_or_default(),
             special: unit.is_some_and(|u| u.complex.is_special_attack),
             has_special: launcher.is_some_and(|c| c.fields.has_special_attack),
             building: launcher.is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryBuilding),

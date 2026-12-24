@@ -1817,7 +1817,11 @@ pub mod game {
                 epoch: node.epoch,
             })
         }
-        fn research_candidate(&mut self, unit: u32, building_type: Option<ClassId>) -> crate::units::research::Candidate {
+        fn research_candidate(
+            &mut self,
+            unit: u32,
+            building_type: Option<ClassId>,
+        ) -> crate::units::research::Candidate {
             let world = *self;
             world
                 .command_member(unit)
@@ -2947,7 +2951,11 @@ pub(crate) mod tests {
                 .get(&technology.raw())
                 .map(|node| crate::units::research::ResearchNode { scenario: self.scenario, ..*node })
         }
-        fn research_candidate(&mut self, unit: u32, building_type: Option<ClassId>) -> crate::units::research::Candidate {
+        fn research_candidate(
+            &mut self,
+            unit: u32,
+            building_type: Option<ClassId>,
+        ) -> crate::units::research::Candidate {
             let sim_world = &mut crate::World::new();
             let complex = self.unit_complex_id(unit, sim_world);
             let selected = crate::units::rally::selected(self, unit, sim_world);

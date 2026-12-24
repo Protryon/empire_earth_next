@@ -1,9 +1,9 @@
 //! Orders issued by a calamity. Resolve the actors and price together before
 //! capture, then release the world for goal destruction, payment and effects.
 
-use crate::ids::ClassId;
 use super::calamity_class::{ClassSnapshot, Phase};
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::ids::ClassId;
 use crate::ids::{CastHandle, PlayerHandle, TechNodeId, UnitHandle};
 use crate::units::rec;
 use crate::world::{
@@ -254,8 +254,7 @@ struct Spell {
     target: UnitHandle,
     player: PlayerHandle,
     node: Option<TechNodeId>,
-    /// the caster's, as a price names it
-    unit_type: i32,
+    unit_type: ClassId,
 }
 
 impl Spell {
@@ -264,12 +263,16 @@ impl Spell {
         #[cfg(not(test))]
         {
             use crate::units::player_econ::game::Purchase;
-            let query = crate::cp::player_game::AffordQuery { node: self.node, unit_type: self.unit_type, count: 1 };
+            let query = crate::cp::player_game::AffordQuery {
+                node: self.node,
+                unit_type: self.unit_type.raw().into(),
+                count: 1,
+            };
             Purchase { query, base: false }.read(world, Some(self.player))
         }
         #[cfg(test)]
         {
-            crate::units::player::AffordQuote { node: self.node, unit_class: self.unit_type, count: 1 }
+            crate::units::player::AffordQuote { node: self.node, unit_class: self.unit_type.raw().into(), count: 1 }
                 .read(world, Some(self.player))
                 .1
         }
@@ -281,7 +284,7 @@ impl Spell {
             return None;
         }
         let (caster, class) = rec::unit_and_class_in(world, caster)?;
-        let unit_type = class?.fields.unit_type.raw() as i32;
+        let unit_type = class?.fields.unit_type;
         let player = world.player_key(caster.rts.player?)?;
         let node = world
             .player_by_handle(player)?
@@ -629,7 +632,12 @@ mod tests {
         world.units_mut().get_mut(id).unwrap().unit.hit_points = 5;
         assert_eq!(
             Spell::resolve(&world, Some(caster), Some(part)),
-            Some(Spell { target, player: world.player_key(seat).unwrap(), node: Some(node), unit_type: 91 })
+            Some(Spell {
+                target,
+                player: world.player_key(seat).unwrap(),
+                node: Some(node),
+                unit_type: ClassId::new(91)
+            })
         );
         let order = |w: &crate::World| OrderPhase::Conscript.prepare(w, [Some(caster), Some(part)], [0.; 3]).0;
         world.player_mut(seat).unwrap().saved.resource_caps[3] = 14;

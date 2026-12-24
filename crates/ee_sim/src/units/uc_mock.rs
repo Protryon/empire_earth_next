@@ -1,8 +1,8 @@
 //! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
-use crate::ids::ClassId;
 use crate::combat::captured::FormulaTrace;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;

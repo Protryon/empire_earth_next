@@ -174,10 +174,7 @@ impl super::player::PlayerQuery for Caster {
             if hp <= 0 || matches!(self.check, CastCheck::RejectedTarget) {
                 return None;
             }
-            record.map_or_else(
-                || Some(world.class(saved?.unit.unit_class?)?.fields.unit_type),
-                |u| u.unit_type,
-            )
+            record.map_or_else(|| Some(world.class(saved?.unit.unit_class?)?.fields.unit_type), |u| u.unit_type)
         };
         let includes = || {
             let tech = world.tech();

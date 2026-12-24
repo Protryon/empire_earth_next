@@ -1799,7 +1799,8 @@ impl HealthWalk {
     fn advance(mut self, w: &mut crate::World) -> Option<HealthUpgrade> {
         while let Some(unit) = self.next(w) {
             let Some(complex) = Self::linked_unit(w, unit) else { continue };
-            let kind = complex.unit.unit_class.and_then(|id| w.class(id)).map(|c| c.fields.unit_type).unwrap_or_default();
+            let kind =
+                complex.unit.unit_class.and_then(|id| w.class(id)).map(|c| c.fields.unit_type).unwrap_or_default();
             let foundation = complex.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
                 && complex.complex.is_foundation;
             let hp = complex.unit.hit_points;

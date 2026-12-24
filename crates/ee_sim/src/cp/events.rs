@@ -495,8 +495,7 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
         let tree = owner.objects.technologies?;
         let class = complex.class_in(world)?;
         let node = world.tech().tree_get(tree, world.technology_of(Some(owner), class.unit_class())?)?;
-        (world.tech().is_obsolete(node) && complex.hit_points() > 0)
-            .then(|| (complex.key(), class.unit_type().raw() as i32))
+        (world.tech().is_obsolete(node) && complex.hit_points() > 0).then(|| (complex.key(), class.unit_type()))
     });
     unseen_retirements(&humans, candidates, |unit, viewer| {
         crate::combat::leaves::seen_by_in(world, Some(unit), Some(Some(viewer)), true)
@@ -505,7 +504,7 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
 
 pub(super) fn unseen_retirements(
     humans: &[PlayerHandle],
-    candidates: impl Iterator<Item = (UnitHandle, i32)>,
+    candidates: impl Iterator<Item = (UnitHandle, ClassId)>,
     mut seen: impl FnMut(UnitHandle, PlayerHandle) -> bool,
 ) -> Vec<UnitHandle> {
     if humans.is_empty() {

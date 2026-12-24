@@ -668,10 +668,7 @@ fn push_producers(l: LuaCtx<'_>, s: StateRef, tr: TechTreeId, node: TechNodeId, 
                 .and_then(|id| store.tree_get(tr, id))
                 .and_then(|id| store.node_data(id))
                 .is_some_and(|other| !store.is_epoch_id(other.fields.id))
-                && !matches!(
-                    ClassId::from_record(producer),
-                    Some(known::unit::CITIZEN | known::unit::FEMALE_CITIZEN)
-                );
+                && !matches!(ClassId::from_record(producer), Some(known::unit::CITIZEN | known::unit::FEMALE_CITIZEN));
             Some((TypeName::read(state, producer), ordinary))
         }) else {
             continue;
@@ -1222,7 +1219,8 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let tile = (is_int(l, 2) && is_int(l, 3)).then(|| (int_at(l, 2), int_at(l, 3)));
     let plan = s.scan(|world, st| {
         use crate::units::kinds::{class_kinds_of, ClassKinds};
-        let unit_type = explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Gate).raw().into());
+        let unit_type =
+            explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Gate).raw().into());
         let class = class_at(world, unit_type).filter(|c| class_kinds_of(c.category()).is(ClassKinds::GATE))?;
         let tech = world.technology_of(world.player_by_handle(g.me_handle.0), class.unit_class());
         let known = tree(&g).and_then(|tr| world.tech().tree_get(tr, tech?)).is_some();
@@ -1699,15 +1697,8 @@ pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             st.ids.extend_from_slice(units);
             st.used = true;
             let (mode, class) = (mode.filter(|_| admitted)?, class?);
-            let request = crate::cp::placement::SiteRequest {
-                class,
-                mode,
-                at: [x, y],
-                first,
-                last,
-                site: site - 1,
-                units,
-            };
+            let request =
+                crate::cp::placement::SiteRequest { class, mode, at: [x, y], first, last, site: site - 1, units };
             Some(crate::cp::place_game::search_site(world, me_handle.0, request))
         })
     };

@@ -174,17 +174,11 @@ pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> 
         ScenarioRead::ClassFamily(a) => class(a, |k| i64::from(k.family)),
         ScenarioRead::ClassAiKind(a) => class(a, |k| k.ai_kind.number().into()),
         ScenarioRead::ClassType(a) => class(a, |k| k.unit_type.raw().into()),
-        ScenarioRead::CategoryInSet(category, set) => {
-            Some(i64::from(in_set(category, set as u32 as usize)))
-        }
+        ScenarioRead::CategoryInSet(category, set) => Some(i64::from(in_set(category, set as u32 as usize))),
         ScenarioRead::UnitSetCount => Some(count_in(world) as i64),
         ScenarioRead::UnitSetHas(set, category) => {
             let index = set as u32 as usize;
-            Some(if set_handle_in(world, index).is_none() {
-                -1
-            } else {
-                i64::from(in_set(category, index))
-            })
+            Some(if set_handle_in(world, index).is_none() { -1 } else { i64::from(in_set(category, index)) })
         }
         _ => None,
     }

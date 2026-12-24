@@ -63,7 +63,12 @@ impl<T: super::host::Host> ClassEffects for T {
 /// Resolve the same upgrade slot as ClassTarget before committing to a
 /// selection. A stand-in from a partial restore cannot supply base values.
 #[cfg(not(test))]
-pub(super) fn installed_upgrade(world: &crate::World, player: &crate::world::Player, ty: ClassId, attribute: u32) -> bool {
+pub(super) fn installed_upgrade(
+    world: &crate::World,
+    player: &crate::world::Player,
+    ty: ClassId,
+    attribute: u32,
+) -> bool {
     let Some(&handle) = player.objects.upgrades.get(ty.index()) else { return false };
     let Some(upgrade) = world.upgrade(handle) else { return false };
     let (Some(base), projectile) = upgrade.linked_classes(world.unit_classes()) else { return false };

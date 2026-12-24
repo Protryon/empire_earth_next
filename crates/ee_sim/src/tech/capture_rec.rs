@@ -5,8 +5,8 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::app::capture;
-use crate::ids::{ClassId, PlayerHandle};
 use crate::ids::TechnologyId;
+use crate::ids::{ClassId, PlayerHandle};
 use crate::tech::civ::{self, CivRecord, EeTechCivEntry, EeTechCivPower, EeTechCivUpgrade};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 
@@ -542,10 +542,20 @@ mod tests {
         p.fields.mining_limit = 9;
         assert!(civilization_fields(Some(&p)).1);
         let player = Some(world.register_unplaced_player(Box::new(p)));
-        let before = words(&civilization_upgrades(&world, player, &[ClassId::new(1), ClassId::new(u16::MAX)], UpgradePhase::Before));
+        let before = words(&civilization_upgrades(
+            &world,
+            player,
+            &[ClassId::new(1), ClassId::new(u16::MAX)],
+            UpgradePhase::Before,
+        ));
         assert_eq!(before[0], 4);
         assert_eq!(&before[7..], &[9, 2, 1, 0, 65535, 0]);
-        let after = words(&civilization_upgrades(&world, player, &[ClassId::new(1), ClassId::new(u16::MAX)], UpgradePhase::After));
+        let after = words(&civilization_upgrades(
+            &world,
+            player,
+            &[ClassId::new(1), ClassId::new(u16::MAX)],
+            UpgradePhase::After,
+        ));
         assert_eq!(&after[7..], &[9, 0, 0]);
         assert_eq!(words(&civilization_upgrades(&world, None, &[ClassId::new(1)], UpgradePhase::After)), [-1, 0]);
     }

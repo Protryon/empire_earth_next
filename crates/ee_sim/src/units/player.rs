@@ -1483,7 +1483,9 @@ impl PlayerQuery for CitizenContains {
         // Standalone resource owners can have no technology tree. There
         // are then no citizen producers whose capitol permissions change.
         if super::rec::standalone_orders(w) {
-            return node.and_then(|id| w.tech().node_data(id)).is_some_and(|data| data.contains_class(self.0.raw().into()));
+            return node
+                .and_then(|id| w.tech().node_data(id))
+                .is_some_and(|data| data.contains_class(self.0.raw().into()));
         }
         w.tech().node_data(node.expect("the citizen")).expect("the citizen's data").contains_class(self.0.raw().into())
     }

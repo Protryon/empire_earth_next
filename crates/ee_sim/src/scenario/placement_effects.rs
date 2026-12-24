@@ -351,7 +351,8 @@ fn prepare_area(
             .units()
             .get_by_handle(handle)
             .and_then(|u| world.class(u.unit.unit_class?))
-            .map(|class| class.fields.unit_type).unwrap_or_default()
+            .map(|class| class.fields.unit_type)
+            .unwrap_or_default()
     });
     let filter = AreaFilter { check: 1, area, near: 0 };
     let saved = filter.replace(&mut world.scenario_mut().element_mut(object)?.as_object_mut()?.fields);
@@ -907,7 +908,7 @@ mod live {
                 }
                 SpawnAction::Search(request, class, search) => {
                     let kind = request.unit_type;
-                    if entry::find_placement(scene, search, kind.raw() as u32, &mut run.state.create_location, sim_world) {
+                    if entry::find_placement(scene, search, kind, &mut run.state.create_location, sim_world) {
                         Spawn::Place(request, class)
                     } else if batch {
                         Spawn::Plan

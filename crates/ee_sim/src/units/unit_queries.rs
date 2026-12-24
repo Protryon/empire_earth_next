@@ -134,7 +134,8 @@ impl UnitMembership {
             .units()
             .get_by_handle(self.unit)
             .and_then(|unit| world.class(unit.unit.unit_class?))
-            .map(|class| class.fields.unit_type).unwrap_or_default();
+            .map(|class| class.fields.unit_type)
+            .unwrap_or_default();
         crate::app::unit_sets::contains_in(world, self.index, kind)
     }
 }

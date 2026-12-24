@@ -1,12 +1,12 @@
 //! Resource, movement and role predicates on a unit's class record.
 
-use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitCategory::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
+use ee_data::known;
 use ee_data::unit_roles::Role;
 
 impl EeUnitsUnitClassFields {

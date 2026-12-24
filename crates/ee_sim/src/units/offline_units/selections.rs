@@ -2,8 +2,8 @@
 //! Running then pending groups follow in command order. Every active member
 //! must own its link back to the group before the checkpoint.
 //! Neither a group arena key nor a formation registry handle crosses worlds.
-use crate::ids::ClassId;
 use super::{attacks::Attack, group_lists::GroupLists, group_order::GroupOrder, UnitArchive};
+use crate::ids::ClassId;
 use crate::unit_ids::UnitKinds;
 use crate::{
     formations::units::{self as formations, EeFormationFields, FormationSource},

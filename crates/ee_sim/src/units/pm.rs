@@ -981,7 +981,6 @@ pub(crate) const CONTACT_WINDOW: f32 = 0.25;
 /// `kMoveDistance` (motion.rs's push past the move distance: the USST note's word)
 const MOVE_DISTANCE: f32 = 0.03;
 
-
 /// The USST kinds of the arithmetic leaves (ee/EEUnitStore.h `EEUnitStateKind`).
 const NOTE_ROLL: u32 = 3;
 const NOTE_PUSH: u32 = 4;

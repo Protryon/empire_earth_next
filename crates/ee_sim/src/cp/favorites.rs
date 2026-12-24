@@ -1,9 +1,9 @@
 //! Choose the four favourite classes in domain order, pausing only
 //! for the two random draws needed to choose a line and then a type.
-use crate::ids::ClassId;
 use super::events::FavoriteChoice;
 use super::player_ops::{self as ops, Domain};
 use super::Selection;
+use crate::ids::ClassId;
 use crate::ids::PlayerHandle;
 use crate::unit_ids::AiKind;
 use crate::units::player::PlayerMutation;
@@ -92,8 +92,8 @@ fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Li
                 ops::plce::COUNT_OWN,
             );
             let placements = owned.get_or_insert_with(|| super::place_world::owned_placements_in(w, player));
-            let count = ClassId::from_record(first)
-                .map_or(0, |first| super::placement::count_living(placements, first));
+            let count =
+                ClassId::from_record(first).map_or(0, |first| super::placement::count_living(placements, first));
             if let Some(mut note) = scope {
                 note.word(first as u32);
                 note.word(count as u32);

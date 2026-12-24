@@ -206,13 +206,7 @@ pub struct EeScenarioMessageFields {
 impl Default for EeScenarioMessageFields {
     /// The constructor's: no scroll speed (-1), the rest 0.
     fn default() -> Self {
-        EeScenarioMessageFields {
-            scroll_speed: -1,
-            unit_type: 0,
-            duration: 0,
-            unit_id: 0,
-            is_cinematic: false,
-        }
+        EeScenarioMessageFields { scroll_speed: -1, unit_type: 0, duration: 0, unit_id: 0, is_cinematic: false }
     }
 }
 

@@ -22,7 +22,6 @@ use crate::frame::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
 use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 
-
 /// The frame's values the fill reads (`EERenderFrameInfo` and the render globals).
 #[derive(Clone, Debug)]
 pub struct EeGfxFillFrame {

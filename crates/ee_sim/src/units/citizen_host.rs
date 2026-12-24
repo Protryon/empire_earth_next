@@ -3,9 +3,9 @@
 
 #![cfg(not(test))]
 
-use crate::ids::ClassId;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::ClassId;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::units::citizen::{CitizenRecords, CzTile, EeUnitsCzUnit, StorageRecords};
 use std::ops::Deref;
@@ -92,10 +92,7 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
     fn wall_type(&mut self, goal: Option<GoalId>) -> Option<ClassId> {
         let world = self.0.deref();
         let (kind, class) = crate::units::build::target_type_and_class_in(world, goal);
-        crate::units::host_fwd::class_fields_in(world, class)
-            .expect("a build target's class")
-            .is_wall
-            .then_some(kind)
+        crate::units::host_fwd::class_fields_in(world, class).expect("a build target's class").is_wall.then_some(kind)
     }
     fn can_take(&mut self, storage: Option<UnitHandle>, resource_type: ResourceType) -> bool {
         // `storage->CanTake(u, type)` (ee/EEUnit.h): a storage of any resource, or of this one

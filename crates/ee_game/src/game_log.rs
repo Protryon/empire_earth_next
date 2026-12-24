@@ -384,8 +384,13 @@ pub fn unit_value(
     let mut value: i32 = 0;
     if let Some(node) = node.filter(|&n| crate::tech_tree::objects::has_data(n, sim_world)) {
         for r in ResourceType::STOCKED {
-            value =
-                value.wrapping_add(crate::tech_tree::objects::tech_obj_cost(node, r, unit_type.raw().into(), 1.0, sim_world));
+            value = value.wrapping_add(crate::tech_tree::objects::tech_obj_cost(
+                node,
+                r,
+                unit_type.raw().into(),
+                1.0,
+                sim_world,
+            ));
         }
     }
     value

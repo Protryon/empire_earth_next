@@ -2055,8 +2055,7 @@ pub(super) fn player_count(world: &crate::World) -> u32 {
 
 pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by_class: bool, requests: bool) -> i32 {
     let hero = |class: ClassId| {
-        class != ClassId::default()
-            && w.class(class).is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO)
+        class != ClassId::default() && w.class(class).is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO)
     };
     let makes_hero = |tech: TechnologyId| {
         owner

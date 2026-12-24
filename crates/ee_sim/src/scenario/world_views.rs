@@ -1596,15 +1596,13 @@ impl ScenarioRecords<'_> {
                 i64::from(self.current_lists().object(index as usize).expect("live object").units.items[i as usize])
             }
             #[cfg(not(test))]
-            BlockTakes(class, x, y, span) => {
-                i64::from(crate::units::uu_ffi::block_takes_at(
-                    self.world,
-                    None,
-                    ClassId::from_record(class).unwrap_or_default(),
-                    [x, y],
-                    [span; 2],
-                ))
-            }
+            BlockTakes(class, x, y, span) => i64::from(crate::units::uu_ffi::block_takes_at(
+                self.world,
+                None,
+                ClassId::from_record(class).unwrap_or_default(),
+                [x, y],
+                [span; 2],
+            )),
             Population(slot) => {
                 let Some(player) = roster_player(self.world, self.view, slot) else {
                     return Some(0);

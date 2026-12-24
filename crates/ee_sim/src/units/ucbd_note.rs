@@ -2,9 +2,9 @@
 //! FNV-1a 64; the record (the tick, the calls, the digest) is written when a later tick's first note ends. Every 20,000
 //! ticks the kinds' counts go to stderr (`EE-UCBD-COUNT`). Nothing is noted unless the capture runs.
 
-use crate::ids::ClassId;
 use super::notes::{Call, CallNotes, Output};
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 

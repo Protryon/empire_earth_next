@@ -2,6 +2,7 @@
 //! base value, clamp the result by attribute kind, and record the change
 //! for replay when the effect is pending.
 
+use crate::ids::ClassId;
 use crate::scenario::aivar::lrintf;
 use crate::scenario::effect_types::AttributeChange;
 use crate::scenario::ftol;
