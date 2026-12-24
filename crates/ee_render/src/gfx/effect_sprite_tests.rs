@@ -279,7 +279,22 @@ fn lightning_flickers_and_stops_on_a_failed_load() {
     own_mut!(r, Sprite).draw_frame = 2;
     let mut x = LogRaster::default();
     drawn_effect(&mut x, &r, &facts(), &pictures(&h));
-    assert_eq!(x.calls.len(), 12);
+    assert_eq!(
+        x.calls,
+        [
+            "alpharef 0.5",
+            "zbuffer 2",
+            "blend 1 1",
+            "shading 0",
+            "lighting White",
+            "texture",
+            "fogfactor 7 6 13 0",
+            "ambient 0 0 0",
+            "transform 7 6 13",
+            "scale 4",
+            "draw 1"
+        ]
+    );
     let mut m = WordFile { items: vec![0, 1], ..Default::default() };
     let mut failing = Host { media: Some(Error::AlreadyOpen), ..Default::default() };
     assert_eq!(
