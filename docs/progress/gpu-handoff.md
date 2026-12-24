@@ -75,6 +75,7 @@ Measure `battle.ees` and `crowd.ees` at zoom 200 before and after each commit.
 | `f46b27405d` | the terrain's opaque base without blending | the same, for the ground under models |
 | `ab7c878ede` | the model shaders read only the used fields, and no buffer per pixel | shader time a vertex and a pixel |
 | `f10edeae68` | waiting for the GPU sleeps, no polling | processor use of the drawing thread with v-sync on; wgpu's own wait on Metal is a loop with 1 ms sleeps, so look at frame pacing |
+| `88a8788c3e` | the render-resolution setting works at the display's own size: at 75% and 50% the 3D scene has a smaller target of its own, the interface stays sharp; at 100% nothing changes | **probably the largest gain on a Retina display**: GPU time at 100, 75 and 50% (`EE_GX_RENDER_SCALE=0.5` forces it; the log says `GX: the 3D scene at WxH`) |
 | `434c043106` | the 3D world's 22 pipelines are made while a match loads | hitches at the first explosion, first selection; the log's `GX: ... pipeline ... made at its first draw` lines name what the list misses |
 
 Render passes a frame (medians, WARP; before, a submit each; now 2 submits):
@@ -102,16 +103,20 @@ at its end about what went wrong on the way.
 4. Pacing: the world is submitted before iced draws and before the window's image is acquired. Look for waits on the
    drawable and for added latency.
 5. The time the match takes to load, with the pipelines made ahead.
+6. Render resolution 75% and 50%: no dark edge around the view, bars and rings at their units, picking and the selection
+   box where the pointer is, the panels in front of the world. The percentage
+   is of the frame's size: if a Retina window's frame already has fewer pixels than the display, the two reductions add
+   up, so compare `GX: the 3D scene at WxH` with the window's pixels first. Then propose a default for Retina displays; it
+   is still 100%. Textures look a little softer below it, because their detail level is not adjusted.
+7. One of 13 window captures without v-sync was mostly black here, a half-drawn frame. Probably the capture's moment, but
+   unproven: watch for a flicker.
 
 ## Not done; in the order I would try them
 
-- **Render resolution at native size.** The setting has no effect when the mode is the display's own size
-  (`modes.rs`, `render_scale`: anything under 1.05 becomes 1.0). On a Retina display this is probably the largest single
-  gain: the 3D scene at 50-75% in a target of its own, the interface at full size over it. In work on
-  `rust-gpu-frame`; see "Status".
 - **Texture compression.** All textures are raw RGBA8; the 4x pack's memory and bandwidth would fall to a quarter with
   BC7 (Apple Silicon Macs support BC on macOS; ASTC as well). It needs an offline converter and a new media release, so
   measure the texture memory with the 4x pack first, and propose it before building.
+- **Pipelines and textures at first use.** Textures, meshes and iced's own pipelines are still made when first drawn.
 - **Memoryless depth.** The depth is never loaded or stored now, so on Metal it could live in tile memory alone. We
   found no usage flag for it in wgpu 27.
 - **The sky behind the terrain.** It is drawn first, and hidden by the terrain after it. The terrain's border tiles
@@ -122,8 +127,14 @@ at its end about what went wrong on the way.
 
 ## Processor time, for comparison
 
-Without any GPU (wgpu's empty backend, a shared and busy Windows machine), before these changes: 4 to 6 ms a frame in
-views of towns. Numbers of the scenes above follow. The simulation is not in these numbers.
+A frame's processor time without any GPU (wgpu's empty backend, a quiet Windows machine, game running, two runs each;
+median, and what 95% of the frames stay under). The simulation is not in it, nor a driver.
+
+| Scene | before | with this branch |
+|---|---|---|
+| `battle.ees`, zoom 100 | 4.0 ms, 6.0 | 3.8 ms, 5.7 |
+| `battle.ees`, zoom 200 | 7.9 ms, 10.8 | 7.1 ms, 9.7 |
+| `crowd.ees`, zoom 200 | 8.8 ms, 11.9 | 6.6 ms, 9.1 |
 
 ## Rules that matter here
 
@@ -138,4 +149,14 @@ views of towns. Numbers of the scenes above follow. The simulation is not in the
 
 ## Status
 
-Written while the last checks ran. The renderer's 698 tests pass on the merged code.
+Everything in the table is merged here. On Windows with the software adapter, at `e4096ba1e3`: clippy, formatting, the
+unsafe ratchet, 3,186 tests of `ee_render` and `ee_game`, and `tools/gates.sh` (tour, computer players' game, LAN game)
+pass. The pictures were compared one merge earlier (`0a2e0fd9e3`, the same drawing code): of 33 shots 21 are identical
+to the base, and 12 differ by one level in the same 213 pixels of the interface.
+
+- The session `ui-world2d` of `tools/render_compare.py --set extended` stops with `drag-stalled`, with the base build
+  too: its script's fault, not the renderer's.
+- The test `every_waiter_on_the_queue_waits_for_its_own_request` (`ee_game`) hung once on a very busy machine and passed
+  every other time. Its order of two threads probably depends on 50 ms being enough.
+- Nothing has run on Metal, on a real GPU or on a real display.
+- The branch is not merged into `rust`.
