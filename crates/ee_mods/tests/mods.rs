@@ -3,13 +3,13 @@
 
 use ee_data::content::Content;
 use ee_data::generated::rules_gen::DOCUMENTS;
+use ee_data::ids::ClassId;
 use ee_data::known;
 use ee_data::rules::Rules;
 use ee_data::spec::table;
 use ee_data::unit_category::EEUnitCategory;
 use ee_data::unit_roles::Roles;
 use ee_mods::{load, strings, Loaded, Options, Source};
-use ee_sim::ids::ClassId;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
