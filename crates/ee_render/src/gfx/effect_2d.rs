@@ -177,9 +177,9 @@ pub trait Effect2DHost {
     fn orbital(&mut self, _index: u32) -> EeGfxOrbital {
         EeGfxOrbital { speed: 0.0, angle: 0.0 }
     }
-    fn orbital_model(&mut self, _index: u32) -> EeGfxModel {
-        EeGfxModel::NULL
-    }
+    /// The loaded model of orbiting part `index`, which only a drawing asks for. Every host has to answer: a part
+    /// without its model gets no texture and does not turn.
+    fn orbital_model(&mut self, index: u32) -> EeGfxModel;
     /// the marching icons' (the tests' other hosts answer no unit)
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         EeGfxIconUnit::default()

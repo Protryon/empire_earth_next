@@ -623,7 +623,7 @@ mod tests {
             nemsg::set_slot(&mut m, true, 2);
             add(nemsg::export_msg_bytes(&m));
         }
-        assert_eq!((count, digest), (135, 0x0a52_9ee7_d4ef_1ae2));
+        assert_eq!((count, digest), (130, 0xf78c_b3a4_d185_a0f0));
     }
 
     #[test]

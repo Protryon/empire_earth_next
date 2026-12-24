@@ -89,6 +89,9 @@ impl Effect3DHost for Host {
         self.calls.push(format!("tile {x} {y}"));
         self.space.contains(&(x, y))
     }
+    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
+        EeGfxModel::NULL
+    }
 }
 
 fn facts() -> EeGfxGraphicFacts {

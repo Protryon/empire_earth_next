@@ -65,6 +65,9 @@ impl Effect2DHost for Host {
     fn wind(&mut self) -> Ge3DPoint {
         Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 }
     }
+    fn orbital_model(&mut self, _: u32) -> EeGfxModel {
+        EeGfxModel::NULL
+    }
 }
 
 fn facts() -> EeGfxGraphicFacts {
