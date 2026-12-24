@@ -312,8 +312,8 @@ fn circle_icon(angle: f32, radius: f32) -> Ge3DPoint {
 pub(super) fn square_icon(angle: f32, radius: f32) -> Ge3DPoint {
     let mut angle = angle;
     let sign: i32 = if angle >= 0.0 { 1 } else { -1 };
-    while sign as f32 * angle > 6.2831855 {
-        angle -= sign as f32 * 6.2831855;
+    if sign as f32 * angle > 6.2831855 {
+        angle %= 6.2831855;
     }
     let mut fraction = angle.abs() * 0.15915494;
     let mut p = Ge3DPoint::default();

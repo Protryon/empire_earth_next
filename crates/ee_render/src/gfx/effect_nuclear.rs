@@ -249,8 +249,8 @@ fn wave<H: BlastHost>(op: EffectOp, r: &mut EffectOf<'_, BlastState>, g: &EeGfxG
             {
                 let b = &mut r.own.blast;
                 b.phase += elapsed / g.param1;
-                while b.phase >= 1.0 {
-                    b.phase -= 1.0;
+                if b.phase >= 1.0 {
+                    b.phase = b.phase.fract();
                 }
                 r.own.age += elapsed / g.duration as f32;
                 if r.own.age >= 1.0 {
