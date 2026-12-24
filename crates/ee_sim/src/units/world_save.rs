@@ -239,6 +239,8 @@ pub struct PlayerRules {
 /// a civilization bonus. Replaying just the levels in a fixed order can change the last bit of
 /// a float, enough for a hit to round to a different integer. Keep the direct floating-point
 /// inputs to `change_level_records` on improved classes, keyed by class within this player.
+/// Technology and civilization bonuses can also change movement without buying a level.
+/// A one-bit speed difference changes collisions on the first tick after loading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ImprovedStats {
     class: crate::ids::ClassId,
@@ -247,13 +249,16 @@ struct ImprovedStats {
 }
 
 impl ImprovedStats {
-    fn capture(upgrade: &crate::world::UnitClassUpgrade) -> Option<Self> {
-        if !upgrade.levels.iter().any(|&level| level > 1) {
+    fn capture(world: &crate::World, upgrade: &crate::world::UnitClassUpgrade) -> Option<Self> {
+        let class = upgrade.class_id()?;
+        let f = &upgrade.fields;
+        if !upgrade.levels.iter().any(|&level| level > 1)
+            && f.max_velocity.to_bits() == world.class(class)?.fields.max_velocity.to_bits()
+        {
             return None;
         }
-        let f = &upgrade.fields;
         let values = [f.area_effect, f.attack, f.leadership, f.range, f.line_of_sight, f.max_velocity];
-        Some(Self { class: upgrade.class_id()?, values: values.map(f32::to_bits), armor: f.armor.map(f32::to_bits) })
+        Some(Self { class, values: values.map(f32::to_bits), armor: f.armor.map(f32::to_bits) })
     }
 
     fn load<F: SaveIo + ?Sized>(file: &mut F) -> Result<Self, i32> {
@@ -355,7 +360,7 @@ impl PlayerRules {
                         .objects
                         .upgrades
                         .iter()
-                        .filter_map(|&key| ImprovedStats::capture(world.upgrade(key)?))
+                        .filter_map(|&key| ImprovedStats::capture(world, world.upgrade(key)?))
                         .collect(),
                 })
             })
