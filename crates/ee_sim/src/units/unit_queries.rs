@@ -246,7 +246,8 @@ impl Target<'_> {
         self.unit().and_then(|unit| super::pm_host::swim_state(self.world, unit)).unwrap_or(false)
     }
     pub(crate) fn aircraft_carrier(&self) -> bool {
-        self.inspect_class(|_, _, class| Some(class.ai_kind() == 0xf)).unwrap_or_default()
+        self.inspect_class(|_, _, class| Some(class.ai_kind() == crate::unit_ids::AiKind::AIRCRAFT_CARRIER))
+            .unwrap_or_default()
     }
     pub(super) fn can_idle_armed(&self) -> bool {
         self.inspect_dispatch(|host| !host.land_building() || host.unit_class().fields.mAttack > 0).unwrap_or(true)

@@ -2,7 +2,7 @@
 //! this round): `CanEnter`, `GetNumGoalQueues`, `SharesRallyPoint`, `SharesResearch`, `CanMoveOnTerrain`,
 //! `GetPassableFlags`. The C++ members are one-line calls of the entry points below, given the records' addresses.
 
-use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::{AiKind, EEUnitCategory};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_data::unit_roles::Role;
@@ -10,7 +10,6 @@ use ee_data::unit_roles::Role;
 /// The C++ enums the answers test.
 /// cbindgen:ignore
 mod k {
-    pub const AI_AIRCRAFT_CARRIER: u64 = 0xf;
     pub const T_CITIZEN: u64 = ee_data::known::unit::CITIZEN as u64;
     pub const T_BARRACKS: u64 = ee_data::known::unit::B_BARRACKS as u64;
     pub const T_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
@@ -32,13 +31,13 @@ use k::*;
 
 /// `EEUnitClass::CanEnter(other)`: whether units of `c` may board a container of class `other`.
 pub fn can_enter(c: &EeUnitsUnitClassFields, other: &EeUnitsUnitClassFields) -> bool {
-    let (cat, ty, ai) = (other.mCategory, other.mUnitType as u64, other.mAIKind as u64);
+    let (cat, ty) = (other.mCategory, other.mUnitType as u64);
     (c.mCanEnterAirTransports && cat == EEUnitCategory::kUnitCategoryHelicopterTransport)
         || (c.mCanEnterLandTransports && cat == EEUnitCategory::kUnitCategoryLandTransport)
         || (c.mCanEnterSeaTransports && cat == EEUnitCategory::kUnitCategoryNavalTransport)
         || (c.mCanEnterSpaceTransports && cat == EEUnitCategory::kUnitCategorySpaceTransport)
         || (c.mCanEnterFortresses && cat == EEUnitCategory::kUnitCategoryFortress)
-        || (c.mCanEnterCarriers && ai == AI_AIRCRAFT_CARRIER)
+        || (c.mCanEnterCarriers && other.mAIKind == AiKind::AIRCRAFT_CARRIER)
         || (c.mCanEnterAirports && ty == T_AIRPORT)
         || (c.has_role(Role::EntersNavyYards) && ty == T_NAVY_YARD)
         || (c.mUnitType as u64 == T_SP15_SPACE_FIGHTER && ty == T_SP15_SPACE_CARRIER)
@@ -158,7 +157,7 @@ mod tests {
         let fighter = class(EEUnitCategory::kUnitCategoryResource, T_SP15_SPACE_FIGHTER);
         assert!(can_enter(&fighter, &class(EEUnitCategory::kUnitCategoryResource, T_SP15_SPACE_CARRIER)));
         let mut carrier = class(EEUnitCategory::kUnitCategoryResource, 7);
-        carrier.mAIKind = AI_AIRCRAFT_CARRIER as _;
+        carrier.mAIKind = AiKind::AIRCRAFT_CARRIER;
         c.mCanEnterCarriers = true;
         assert!(can_enter(&c, &carrier));
     }

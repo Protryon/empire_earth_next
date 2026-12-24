@@ -477,7 +477,7 @@ fn research_uses_the_registered_nodes_own_class() {
     fields.mMakesUnit = true;
     fields.mKind = 4;
     let mut class = crate::world::UnitClass::new();
-    class.fields.mAIKind = crate::unit_ids::EEUnitAIKind::kAIKindHero as u32;
+    class.fields.mAIKind = crate::unit_ids::AiKind::HERO;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(7), class);
     let props = ResearchProperties::from_node(&world, node);
     assert!(props.hero && props.makes_unit);

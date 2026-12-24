@@ -14,7 +14,7 @@
 
 use crate::ids::{MapHandle, PlayerHandle, TechNodeId, TechTreeId, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
-use crate::unit_ids::Domains;
+use crate::unit_ids::{AiKind, Domains};
 use ee_data::unit_roles::Role;
 use std::ffi::{c_int, CStr};
 
@@ -383,10 +383,10 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         (c"garrison", int(f.mGarrisonCapacity)),
         (c"transport", int(f.mTransportCapacity)),
         (c"can_garrison", Scalar::Bool(f.mCanGarrison)),
-        (c"ai_kind", int(f.mAIKind as i32)),
+        (c"ai_kind", int(f.mAIKind.number())),
     ]);
     l.create_table(3, 0);
-    let counters: [i32; 3] = [f.mCounterKind1 as i32, f.mCounterKind2 as i32, f.mCounterKind3 as i32];
+    let counters: [i32; 3] = [f.mCounterKind1, f.mCounterKind2, f.mCounterKind3].map(AiKind::number);
     push_ints(l, &counters);
     l.set_field(-2, c"counters");
     let rate: f32 = f.mConversionRate;

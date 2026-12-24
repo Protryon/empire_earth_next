@@ -28,7 +28,6 @@ pub(crate) mod names {
     pub(crate) const CP_RESOURCE_STONE: i32 = 4;
     pub(crate) const CP_TYPE_FORAGE: i32 = ee_data::known::unit::RES_FORAGE_BUSH;
     pub(crate) const CP_TYPE_FISH: i32 = ee_data::known::unit::RES_FISH;
-    pub(crate) const CP_AI_KIND_NONE: i32 = 0;
     pub(crate) const CP_TECH_NONE: i32 = 100000;
     pub(crate) const CP_CHEAT_POP_BAND: i32 = 16;
     pub(crate) const CP_CHEAT_RETIRE: i32 = 64;

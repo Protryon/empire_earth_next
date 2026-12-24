@@ -141,7 +141,7 @@ impl ClassField {
             #[cfg(test)]
             Self::Technology => i64::from(cls.fields.mTechnology),
             #[cfg(test)]
-            Self::AiKind => i64::from(cls.fields.mAIKind),
+            Self::AiKind => cls.fields.mAIKind.number().into(),
             Self::AirCategory => i64::from(matches!(
                 cls.fields.mCategory,
                 EEUnitCategory::kUnitCategorySubmergedNaval | EEUnitCategory::kUnitCategorySeaAnimal

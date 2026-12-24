@@ -1042,8 +1042,8 @@ impl<'t> ClassView<'t> {
     pub fn technology(&self) -> i64 {
         self.unit_class().fields.mTechnology as i64
     }
-    pub fn ai_kind(&self) -> u64 {
-        self.unit_class().fields.mAIKind as u64
+    pub fn ai_kind(&self) -> crate::unit_ids::AiKind {
+        self.unit_class().fields.mAIKind
     }
     /// `IsLandBuilding()` (`mIsLandBuildingClass`)
     pub fn land_building(&self) -> bool {

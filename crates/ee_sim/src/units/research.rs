@@ -17,7 +17,7 @@ const NO_QUEUE: usize = 10000;
 pub struct ResearchNode {
     /// `mData->mKind`
     pub kind: i32,
-    /// `mData->mUnitClass > 0 && gUnitClassTable[it] && its mAIKind == kAIKindHero`
+    /// `mData->mUnitClass > 0 && gUnitClassTable[it] && its mAIKind == AiKind::HERO`
     pub hero: bool,
     /// Match rule sampled with the selected technology.
     pub scenario: bool,

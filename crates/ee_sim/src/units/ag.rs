@@ -4,7 +4,7 @@
 
 use super::goals::QueueEntry;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
-use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::{AiKind, EEUnitCategory};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 use ee_data::unit_roles::{Role, Roles};
@@ -47,9 +47,6 @@ const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as 
 const TERRAIN_SPACE: i32 = 12;
 const RESOURCE_WOOD: u32 = 3;
 const FAMILY_ANIMAL: u32 = 0x11;
-/// `kAIKindAircraftCarrier`, `kAIKindSpaceCarrier` (the class's `mAIKind`)
-const AG_AI_KIND_AIRCRAFT_CARRIER: u32 = 0xf;
-const AG_AI_KIND_SPACE_CARRIER: u32 = 0x27;
 
 /// LayOutFormation's constants (0x446ce8, 0x446cec, 0x446cf0)
 const FULL_SLOT_SIZE: f32 = 1.0;
@@ -85,7 +82,7 @@ pub struct EeUnitsAgUnit {
     pub category: EEUnitCategory,
     pub unit_type: u32,
     pub set_roles: Option<Roles>,
-    pub ai_kind: u32,
+    pub ai_kind: AiKind,
     pub family: u32,
     pub tile_size: i32,
     pub air_traffic_type: i32,
@@ -121,7 +118,7 @@ impl EeUnitsAgUnit {
             || self.category == EEUnitCategory::kUnitCategoryNavalCitizen
     }
     fn carrier(&self) -> bool {
-        self.ai_kind == AG_AI_KIND_AIRCRAFT_CARRIER || self.ai_kind == AG_AI_KIND_SPACE_CARRIER
+        matches!(self.ai_kind, AiKind::AIRCRAFT_CARRIER | AiKind::SPACE_CARRIER)
     }
     /// `mVelocity == 0 || mTile->GetHeight() == location z`
     fn landed(&self) -> bool {

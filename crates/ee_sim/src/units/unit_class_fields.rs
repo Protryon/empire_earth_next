@@ -13,7 +13,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::unit_ids::{Domains, EEUnitCategory, UnitKinds};
+use crate::unit_ids::{AiKind, Domains, EEUnitCategory, UnitKinds};
 use ee_data::generated::specs_gen::records::EEUnitClassRecord;
 
 pub use crate::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -260,10 +260,10 @@ macro_rules! fill_fields_body {
         f.mMissileDelayTime = trunc($f32!(missile_delay_time) * 1000.0);
         f.mLaunchPitch = $f32!(launch_pitch) * DEGREES_TO_RADIANS;
         f.mCanSetRallyPoint = flag($u8!(can_set_rally_point));
-        f.mAIKind = $i32!(ai_kind) as u32;
-        f.mCounterKind1 = $i32!(counter_kind_1) as u32;
-        f.mCounterKind2 = $i32!(counter_kind_2) as u32;
-        f.mCounterKind3 = $i32!(counter_kind_3) as u32;
+        f.mAIKind = AiKind::new($i32!(ai_kind));
+        f.mCounterKind1 = AiKind::new($i32!(counter_kind_1));
+        f.mCounterKind2 = AiKind::new($i32!(counter_kind_2));
+        f.mCounterKind3 = AiKind::new($i32!(counter_kind_3));
         f.mB305 = flag($u8!(unused_ground_flag));
         f.mIsGaiaPlaceable = flag($u8!(is_gaia_placeable));
         f.mConvertsBuildings = false;

@@ -695,7 +695,7 @@ fn plan_attack_unit_by_kind() {
     let landed = m.soldier(2.0, 0.0);
     m.set(landed, |u| (u.category, u.velocity) = (EEUnitCategory::kUnitCategoryPlanetSpaceship, 0.0));
     let carrier = m.soldier(3.0, 0.0);
-    m.set(carrier, |u| u.ai_kind = AG_AI_KIND_AIRCRAFT_CARRIER);
+    m.set(carrier, |u| u.ai_kind = AiKind::AIRCRAFT_CARRIER);
     let plain = m.soldier(4.0, 0.0);
     let priest = m.soldier(5.0, 0.0);
     m.set(priest, |u| u.is_priest = 1);

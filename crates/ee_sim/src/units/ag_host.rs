@@ -662,7 +662,7 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
         o.category = c.category();
         o.unit_type = c.unit_type() as u32;
         o.set_roles = f.mSetRoles;
-        o.ai_kind = c.ai_kind() as u32;
+        o.ai_kind = c.ai_kind();
         o.family = c.family() as u32;
         o.tile_size = c.tile_size() as i32;
         o.air_traffic_type = f.mAirTrafficType;

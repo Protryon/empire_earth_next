@@ -387,7 +387,7 @@ fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
         ..Default::default()
     };
     let mut hero = complex(1, unit(0x50));
-    hero.ai_kind = AI_KIND_HERO;
+    hero.ai_kind = AiKind::HERO;
     let mut gate = complex(2, unit(TYPE_TELEPORTER));
     gate.category = Some(EEUnitCategory::kUnitCategoryGate);
     w.units = vec![hero, gate];
@@ -1171,7 +1171,7 @@ fn camera_projects_both_coordinates_and_resolves_tile_on_the_supplied_map() {
 fn hero_recount_uses_the_owners_tree_and_ignores_dead_producers() {
     let mut w = crate::World::new();
     let mut class = crate::world::unit_class::UnitClass::new();
-    class.fields.mAIKind = AI_KIND_HERO;
+    class.fields.mAIKind = AiKind::HERO;
     class.fields.mUnitType = TYPE_TELEPORTER;
     let id = crate::ids::ClassId::new(5);
     w.unit_classes_mut().insert(id, class);
@@ -1417,7 +1417,7 @@ fn removal_rechecks_the_live_complex_and_class_after_membership_callbacks() {
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(replacement);
     assert_eq!(Removal::Herd.advance(&mut world, player, unit), Some(RosterCall::Herd(other)));
     let class = &mut world.class_mut(kind).unwrap().fields;
-    class.mAIKind = AI_KIND_HERO;
+    class.mAIKind = AiKind::HERO;
     class.mUnitType = TYPE_TELEPORTER;
     assert_eq!(Removal::Counts.advance(&mut world, player, unit), Some(RosterCall::Account { site: None }));
     let pl = world.player_by_handle(player).unwrap();
@@ -1476,7 +1476,7 @@ fn placement_counts_on_screen_once_and_wall_rechecks_the_foundation_after_callba
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     let mut class = crate::world::UnitClass::new();
-    class.fields.mAIKind = AI_KIND_HERO;
+    class.fields.mAIKind = AiKind::HERO;
     class.fields.mUnitType = TYPE_TELEPORTER;
     class.fields.mCategory = EEUnitCategory::kUnitCategoryGate;
     let id = crate::ids::ClassId::new(3);

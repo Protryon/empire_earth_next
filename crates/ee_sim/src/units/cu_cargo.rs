@@ -11,14 +11,13 @@ use super::step::UnitStep;
 use super::tech_cases::{queued_node, CurrentResearch};
 use crate::ids::{TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
-use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
 use crate::units::cu_body::{CuHost, ProductionNotice};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query};
 use ee_data::mod_events::SimEvent;
 
-/// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
+/// `kTechNone`, the unit types, categories and actions the bodies test
 const TECH_NONE: i64 = 100000;
-const AI_KIND_HERO: i64 = 0x1b;
 const UNIT_TYPE_FORTRESS: i64 = ee_data::known::unit::B_FORTRESS as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 #[cfg(test)]
@@ -112,7 +111,7 @@ impl crate::units::cu_records::RecordQuery for HeroClass {
         u16::try_from(self.0)
             .ok()
             .and_then(|id| world.class(crate::ids::ClassId::new(id)))
-            .is_some_and(|class| i64::from(class.fields.mAIKind) == AI_KIND_HERO)
+            .is_some_and(|class| class.fields.mAIKind == AiKind::HERO)
     }
     #[cfg(test)]
     fn recorded(
@@ -121,7 +120,8 @@ impl crate::units::cu_records::RecordQuery for HeroClass {
         mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
     ) -> bool {
         let class = UnitClassHandle::from_u64(Query::LookupClass(self.0).recorded(peer, &mut read) as u64);
-        class.is_some() && Query::SelectedClass(class, ClassField::AiKind).recorded(peer, read) == AI_KIND_HERO
+        class.is_some()
+            && Query::SelectedClass(class, ClassField::AiKind).recorded(peer, read) == i64::from(AiKind::HERO.number())
     }
 }
 

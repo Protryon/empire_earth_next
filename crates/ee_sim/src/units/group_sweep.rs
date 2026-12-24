@@ -615,7 +615,6 @@ fn run_body(
 
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
 
-const AI_KIND_HERO: u64 = 0x1b;
 const UNIT_TYPE_HOUSE: u64 = ee_data::known::unit::B_HOUSE as u64;
 const UNIT_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 const TECH_TELEPORT: i64 = ee_data::known::tech::TELEPORT as i64;
@@ -725,7 +724,10 @@ impl PlayerInput {
                 }
                 if by_kind[10] == NONE
                     && class > 0
-                    && world.unit_classes().at(class as usize).is_some_and(|c| c.fields.mAIKind as u64 == AI_KIND_HERO)
+                    && world
+                        .unit_classes()
+                        .at(class as usize)
+                        .is_some_and(|c| c.fields.mAIKind == crate::unit_ids::AiKind::HERO)
                 {
                     by_kind[10] = *id as i32;
                 }

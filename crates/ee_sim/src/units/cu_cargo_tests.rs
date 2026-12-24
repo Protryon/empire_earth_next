@@ -586,7 +586,7 @@ fn a_hero_slot_tracks_only_the_current_owner_and_a_live_hero_class() {
     source.rts.mPlayer = Some(player);
     let (_, handle) = world.units_mut().insert(source, true);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mAIKind = AI_KIND_HERO as u32;
+    class.fields.mAIKind = AiKind::HERO;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(3), class);
     let mut change = |op: HeroSlot, index| {
         op.apply_in(&mut UnitStep::new(&mut world, handle, false), HeroClass(index));
@@ -740,7 +740,7 @@ fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_
     let ordinary = FakeWorld::default();
     let (mut world, _, unit, node, slot) = research_queue();
     let mut class = crate::world::UnitClass::new();
-    class.fields.mAIKind = AI_KIND_HERO as u32;
+    class.fields.mAIKind = AiKind::HERO;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(3), class);
     world.tech_mut().node_data_mut(node).unwrap().fields.mUnitClass = 3;
     world.tech_mut().fields_mut(node).mIsAllowed = true;
@@ -782,7 +782,7 @@ fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_
 fn cancelling_a_hero_releases_the_slot_once_and_restores_the_node() {
     let (mut world, _, unit, epoch, slot) = research_queue();
     let mut class = crate::world::UnitClass::new();
-    class.fields.mAIKind = AI_KIND_HERO as u32;
+    class.fields.mAIKind = AiKind::HERO;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(3), class);
     let data = world.tech().fields(epoch).mData.unwrap();
     world.tech_mut().data_mut(data).unwrap().fields.mUnitClass = 3;

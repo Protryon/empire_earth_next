@@ -2065,7 +2065,7 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
             && u16::try_from(class)
                 .ok()
                 .and_then(|id| w.class(crate::ids::ClassId::new(id)))
-                .is_some_and(|c| c.fields.mAIKind == ops::AI_KIND_HERO)
+                .is_some_and(|c| c.fields.mAIKind == crate::unit_ids::AiKind::HERO)
     };
     let makes_hero = |tech: i64| {
         owner

@@ -530,7 +530,7 @@ December 24, on `rust-units-category`.
 - Where a missing class had category 0 and that number was looked up in a rule (the elevation bonus, a role), `unwrap_or_default` keeps the answer.
 - Not a unit's category, and unchanged: the continent's category in `astar`, the powers' category of a civilization, and those of sounds and palettes.
 
-## Twenty-second round: three small sets of flags of a unit
+## Twenty-second round: three small sets of flags of a unit, and its line
 
 December 24, on `rust-units-small`.
 
@@ -539,6 +539,8 @@ December 24, on `rust-units-small`.
 | The bits of `mHiddenFlags`, as constants in three crates over an `AtomicU8` that each reader loaded itself | `HiddenFlags` in a `HiddenCell` (`units/hidden.rs`) |
 | Six yes-or-no fields of the commands' copy of a unit (`EeUnitRecord`) as `u8`, one with its own constants for 0 and 1 | `bool` |
 | The kinds of a unit's class and of a group (`mKindFlags`, `kind_flags`), as `i32`, `i64` and `u32`, with an enum of 18 bits, a copy of it as constants and a second copy in the pointer's code | `UnitKinds` (`unit_ids.rs`) |
+| The line of a class for the computer players (`mAIKind`, `mCounterKind1..3`), as `u32`, `i32`, `i64` and `u64`, with six copies of the hero's 0x1b | `AiKind` (`unit_ids.rs`), a number of the table with names for the lines the code asks for: a mod may add lines, so it is no enum |
 
 - `the_flags_keep_their_bits` pins the bits of `HiddenFlags`: the checksum of the state and the drawing's recordings hold them.
 - `the_unit_kinds_keep_their_bits` pins `UnitKinds`: saved groups and selections write the number, and the recorded pointers and clicks hold it.
+- `the_ai_kinds_keep_their_numbers` pins `AiKind`.

@@ -8,7 +8,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::unit_ids::{EEUnitCategory, UnitKinds};
+use crate::unit_ids::{AiKind, EEUnitCategory, UnitKinds};
 use ee_data::unit_roles::{Role, Roles};
 
 use crate::ids::{
@@ -67,10 +67,10 @@ pub struct EeUnitsUnitClassFields {
     pub mWeapon: i32,
     pub mFamily: u32,
     pub mAmmoType: i32,
-    pub mAIKind: u32,
-    pub mCounterKind1: u32,
-    pub mCounterKind2: u32,
-    pub mCounterKind3: u32,
+    pub mAIKind: AiKind,
+    pub mCounterKind1: AiKind,
+    pub mCounterKind2: AiKind,
+    pub mCounterKind3: AiKind,
     pub mKindFlags: UnitKinds,
     pub mTechnology: i32,
     pub mGarrisonTechnology: i32,

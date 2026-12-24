@@ -12,7 +12,7 @@
 use super::place_capture;
 use crate::app::capture::Recording;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
-use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
@@ -556,14 +556,6 @@ pub(crate) mod plce {
 }
 
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
-pub(crate) const AI_KIND_ANTI_TANK: u32 = 1;
-pub(crate) const AI_KIND_SPECIAL: u32 = 3;
-pub(crate) const AI_KIND_ANTI_AIR: u32 = 0xd;
-pub(crate) const AI_KIND_ARTILLERY: u32 = 0x10;
-pub(crate) const AI_KIND_SIEGE: u32 = 0x14;
-pub(crate) const AI_KIND_HERO: u32 = 0x1b;
-pub(crate) const AI_KIND_ANTI_SUB_HELICOPTER: u32 = 0x1c;
-pub(crate) const AI_KIND_MECH_ZEUS: u32 = 0x1e;
 pub(crate) const FAMILY_MINES: u32 = 0x16;
 pub(crate) const TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
 pub(crate) const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
@@ -598,7 +590,7 @@ pub(crate) struct FavoriteClass {
     pub attack: i32,
     pub category: EEUnitCategory,
     pub domains: Domains,
-    pub ai_kind: u32,
+    pub ai_kind: AiKind,
     pub calamity_powers: bool,
     pub conversion_rate: f32,
     pub priest: bool,
@@ -650,36 +642,36 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
     let k = c.ai_kind;
     let excluded = match d {
         Domain::Air => {
-            k == AI_KIND_HERO
+            k == AiKind::HERO
                 || c.calamity_powers
                 || c.conversion_rate != 0.0
                 || c.priest
                 || c.ammo_type == 7
                 || c.medic
-                || k == AI_KIND_SPECIAL
+                || k == AiKind::SPECIAL
                 || c.transport
                 || c.family == FAMILY_MINES
         }
         Domain::Sea | Domain::Space => {
-            k == AI_KIND_HERO
+            k == AiKind::HERO
                 || c.medic
                 || c.calamity_powers
                 || c.conversion_rate != 0.0
                 || c.priest
-                || k == AI_KIND_SPECIAL
+                || k == AiKind::SPECIAL
                 || c.transport
                 || c.family == FAMILY_MINES
         }
         Domain::Land => {
-            k == AI_KIND_HERO
+            k == AiKind::HERO
                 || c.medic
                 || c.calamity_powers
                 || c.conversion_rate != 0.0
-                || k == AI_KIND_ANTI_TANK
-                || k == AI_KIND_SPECIAL
-                || k == AI_KIND_SIEGE
-                || k == AI_KIND_ANTI_AIR
-                || k == AI_KIND_ARTILLERY
+                || k == AiKind::ANTI_TANK
+                || k == AiKind::SPECIAL
+                || k == AiKind::SIEGE
+                || k == AiKind::ANTI_AIR
+                || k == AiKind::ARTILLERY
                 || c.transport
                 || c.family == FAMILY_MINES
         }
@@ -688,8 +680,10 @@ pub(crate) fn is_favorite(c: &FavoriteClass, d: Domain, mut in_set: impl FnMut(i
         return false;
     }
     let refused = match k {
-        AI_KIND_SPECIAL | AI_KIND_ARTILLERY | AI_KIND_SIEGE | AI_KIND_ANTI_SUB_HELICOPTER | AI_KIND_MECH_ZEUS => true,
-        AI_KIND_ANTI_AIR => d != Domain::Air,
+        AiKind::SPECIAL | AiKind::ARTILLERY | AiKind::SIEGE | AiKind::ANTI_SUBMARINE_HELICOPTER | AiKind::MECH_ZEUS => {
+            true
+        }
+        AiKind::ANTI_AIR => d != Domain::Air,
         _ => false,
     };
     if refused {
@@ -1155,7 +1149,7 @@ mod tests {
             max_velocity: 1.5,
             attack: 4,
             category: EEUnitCategory::kUnitCategoryResource,
-            ai_kind: 5,
+            ai_kind: AiKind::new(5),
             ..Default::default()
         }
     }
@@ -1189,18 +1183,18 @@ mod tests {
         let flier = FavoriteClass { flies_over: true, ..c };
         assert!(!is_favorite(&flier, Domain::Land, |s| Some(s == SET_AIR)));
         // anti-air: refused at sea, kept in the air
-        let aa = FavoriteClass { ai_kind: AI_KIND_ANTI_AIR, ..c };
+        let aa = FavoriteClass { ai_kind: AiKind::ANTI_AIR, ..c };
         assert!(!is_favorite(&aa, Domain::Sea, |_| None));
         assert!(is_favorite(&aa, Domain::Air, |_| None));
         assert!(!is_favorite(&aa, Domain::Land, |_| None));
         // anti-tank only on land; ammo 7 only in the air
-        let at = FavoriteClass { ai_kind: AI_KIND_ANTI_TANK, ..c };
+        let at = FavoriteClass { ai_kind: AiKind::ANTI_TANK, ..c };
         assert!(!is_favorite(&at, Domain::Land, |_| None));
         assert!(is_favorite(&at, Domain::Sea, |_| None));
         let ammo = FavoriteClass { ammo_type: 7, ..c };
         assert!(!is_favorite(&ammo, Domain::Air, |_| None));
         assert!(is_favorite(&ammo, Domain::Space, |_| None));
-        assert!(!is_favorite(&FavoriteClass { ai_kind: AI_KIND_HERO, ..c }, Domain::Sea, |_| None));
+        assert!(!is_favorite(&FavoriteClass { ai_kind: AiKind::HERO, ..c }, Domain::Sea, |_| None));
     }
 
     #[test]

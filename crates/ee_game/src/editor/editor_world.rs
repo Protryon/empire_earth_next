@@ -10,8 +10,8 @@
 
 use crate::editor::editor_unit::*;
 use ee_sim::ids::ClassId;
+use ee_sim::unit_ids::AiKind;
 use ee_sim::unit_ids::Domains;
-use ee_sim::unit_ids::EEUnitAIKind::kAIKindHero;
 use ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandMilitaryHero;
 
 /// The editor can be constructed without a live world. Never retain a manager
@@ -51,7 +51,7 @@ pub(crate) trait EditorWorld {
 pub(super) fn class_filters(world: &ee_sim::World, class: ClassId) -> Option<ClassEntry> {
     let c = &world.class(class)?.fields;
     // a flying building is an aircraft, and a class with no domain is a resource
-    let palette = if c.mAIKind == kAIKindHero as u32 || c.mCategory == kUnitCategoryLandMilitaryHero {
+    let palette = if c.mAIKind == AiKind::HERO || c.mCategory == kUnitCategoryLandMilitaryHero {
         UnitPalette::Heroes
     } else if c.mDomains.has(Domains::AIR) {
         UnitPalette::Air
@@ -235,7 +235,7 @@ mod tests {
         let mut world = ee_sim::World::new();
         let mut hero = ee_sim::world::UnitClass::new();
         hero.fields.mUnitType = 77;
-        hero.fields.mAIKind = kAIKindHero as u32;
+        hero.fields.mAIKind = AiKind::HERO;
         hero.fields.mDomains = Domains::LAND;
         let mut ship = ee_sim::world::UnitClass::new();
         ship.fields.mUnitType = 5;
@@ -270,7 +270,7 @@ mod tests {
         let palette = |hero: bool, domains: Domains, building: bool| {
             let mut world = ee_sim::World::new();
             let mut class = ee_sim::world::UnitClass::new();
-            class.fields.mAIKind = if hero { kAIKindHero as u32 } else { 0 };
+            class.fields.mAIKind = if hero { AiKind::HERO } else { AiKind::NONE };
             class.fields.mDomains = domains;
             class.fields.mIsLandBuildingClass = building;
             world.unit_classes_mut().insert(ClassId::new(0), class);

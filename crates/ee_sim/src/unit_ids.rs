@@ -5,48 +5,39 @@
 
 use crate::numbered::with_from_id;
 
-/// The AI's unit kinds (dbobjects record +0x224, EEUnitClass::mL1D0 / mAIKind; counter kinds mL1D4..mL1DC). Provisional
-/// names from the dbobjects members of each kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EEUnitAIKind {
-    /// 386 dbobjects records (resources, projectiles, ambients); the AI tests `!= 0` for 'has a kind' (provisional name)
-    kAIKindNone = 0,
-    /// data: AT guns, Bazooka Infantry, Grenade Launcher (provisional name)
-    kAIKindAntiTank = 1,
-    /// data: Priest, Prophet, Citizen, Female Citizen, Diplomat, Emissary, Senator, Flame Thrower, Trident/Triton submarines; EECPASGUPCTargetIsUnitSetScreenRangedOrSpecialUnits (provisional name)
-    kAIKindSpecial = 3,
-    /// data: Stone Thrower, Scorpion, Balistae, Culverin, Bronze Cannon, Catapult ME (provisional name)
-    kAIKindFieldWeapon = 0xa,
-    /// data: the fighters and carrier fighters (provisional name)
-    kAIKindFighter = 0xc,
-    /// data: Stinger Soldier, AA guns, AA tanks, missile towers, Anti Missile Battery (provisional name)
-    kAIKindAntiAir = 0xd,
-    /// data: the bombers, AT fighters, Transport C-47 (provisional name)
-    kAIKindBomber = 0xe,
-    /// data: Enterprise, Nexus, Japanese Flattop carriers (provisional name)
-    kAIKindAircraftCarrier = 0xf,
-    /// data: Bombard, Artillery, Colossus (provisional name)
-    kAIKindArtillery = 0x10,
-    /// data: the naval transports, fishing boats, Naval Mine (provisional name)
-    kAIKindNavalTransport = 0x11,
-    /// data: rams, siege towers, catapults, trebuchets, siege cannons (provisional name)
-    kAIKindSiege = 0x14,
-    /// data: Nautilus, Hammerhead, U Boat (provisional name)
-    kAIKindSubmarine = 0x15,
-    /// data: bowmen, slingers, cavalry/chariot/elephant archers (provisional name)
-    kAIKindArcher = 0x18,
-    /// data: walls, gates, towers, barbed wire, tank obstacles (provisional name)
-    kAIKindFortification = 0x19,
-    /// data: the buildings and wonders (85 records) (provisional name)
-    kAIKindBuilding = 0x1a,
-    /// data: the heroes (50 records); EECPUGatherHeroesCount counts it (provisional name)
-    kAIKindHero = 0x1b,
-    /// data: Sea King, Sea King II (provisional name)
-    kAIKindAntiSubmarineHelicopter = 0x1c,
-    /// data: Mech Zeus, Mech Zeus (prototype) (provisional name)
-    kAIKindMechZeus = 0x1e,
-    /// data: Sp15 Space Carrier (provisional name)
-    kAIKindSpaceCarrier = 0x27,
+/// The line of units a class belongs to for the computer players (`mAIKind` of dbobjects): what they train together
+/// and count, and what a class counters (`mCounterKind1..3`). The table may have lines without a name here, and a mod
+/// may add its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AiKind(i32);
+
+impl AiKind {
+    /// Resources, projectiles, ambients.
+    pub const NONE: Self = Self(0);
+    pub const ANTI_TANK: Self = Self(1);
+    /// Priests, citizens, prophets, flame throwers and what else is no plain fighter.
+    pub const SPECIAL: Self = Self(3);
+    pub const ANTI_AIR: Self = Self(0xd);
+    pub const AIRCRAFT_CARRIER: Self = Self(0xf);
+    pub const ARTILLERY: Self = Self(0x10);
+    /// Rams, siege towers, catapults.
+    pub const SIEGE: Self = Self(0x14);
+    /// Walls, gates, towers.
+    pub const FORTIFICATION: Self = Self(0x19);
+    pub const HERO: Self = Self(0x1b);
+    pub const ANTI_SUBMARINE_HELICOPTER: Self = Self(0x1c);
+    pub const MECH_ZEUS: Self = Self(0x1e);
+    pub const SPACE_CARRIER: Self = Self(0x27);
+
+    /// The table's number.
+    pub const fn new(number: i32) -> Self {
+        Self(number)
+    }
+
+    /// The number the table, the scripts and the recordings hold.
+    pub const fn number(self) -> i32 {
+        self.0
+    }
 }
 
 with_from_id! {
@@ -1588,7 +1579,7 @@ pub enum EEUnitGoalKind {
 
 #[cfg(test)]
 mod tests {
-    use super::{Domains, EEUnitCategory, UnitKinds};
+    use super::{AiKind, Domains, EEUnitCategory, UnitKinds};
 
     /// The db tables, the saved scenarios' units, the checksums and the recordings hold them.
     #[test]
@@ -1601,6 +1592,28 @@ mod tests {
         }
         assert_eq!([0x23, 64, u32::MAX].map(EEUnitCategory::from_id), [None; 3]);
         assert_eq!(EEUnitCategory::default(), kUnitCategoryAmbient);
+    }
+
+    /// `dbobjects` and the computer players' scripts hold them.
+    #[test]
+    fn the_ai_kinds_keep_their_numbers() {
+        let named = [
+            AiKind::NONE,
+            AiKind::ANTI_TANK,
+            AiKind::SPECIAL,
+            AiKind::ANTI_AIR,
+            AiKind::AIRCRAFT_CARRIER,
+            AiKind::ARTILLERY,
+            AiKind::SIEGE,
+            AiKind::FORTIFICATION,
+            AiKind::HERO,
+            AiKind::ANTI_SUBMARINE_HELICOPTER,
+            AiKind::MECH_ZEUS,
+            AiKind::SPACE_CARRIER,
+        ];
+        assert_eq!(named.map(AiKind::number), [0, 1, 3, 13, 15, 16, 20, 25, 27, 28, 30, 39]);
+        // a line of a mod's own stays what it is
+        assert_eq!(AiKind::new(4000).number(), 4000);
     }
 
     /// The saved groups and selections and the recordings hold them.

@@ -1,17 +1,18 @@
 //! Choose the four favourite classes in domain order, pausing only
 //! for the two random draws needed to choose a line and then a type.
-use super::events::{names::CP_AI_KIND_NONE, FavoriteChoice};
+use super::events::FavoriteChoice;
 use super::player_ops::{self as ops, Domain};
 use super::Selection;
 use crate::ids::PlayerHandle;
+use crate::unit_ids::AiKind;
 use crate::units::player::PlayerMutation;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
-pub(super) struct Lines(BTreeMap<i32, Vec<i32>>);
+pub(super) struct Lines(BTreeMap<AiKind, Vec<i32>>);
 impl Lines {
-    fn add(&mut self, line: i32, unit: i32) {
-        if line != CP_AI_KIND_NONE {
+    fn add(&mut self, line: AiKind, unit: i32) {
+        if line != AiKind::NONE {
             self.0.entry(line).or_default().push(unit);
         }
     }
@@ -99,7 +100,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, wanted: Domain) -> Li
             }
         }
         if eligible {
-            lines.add(f.mAIKind as i32, f.mUnitType as i32);
+            lines.add(f.mAIKind, f.mUnitType as i32);
         }
     }
     lines
@@ -164,9 +165,9 @@ mod tests {
     fn favorite_by_line() {
         let mut lines = Lines::default();
         for (kind, unit) in [(5, 40), (2, 41), (5, 42), (0, 43)] {
-            lines.add(kind, unit);
+            lines.add(AiKind::new(kind), unit);
         }
-        assert_eq!(lines.0, BTreeMap::from([(2, vec![41]), (5, vec![40, 42])]));
+        assert_eq!(lines.0, BTreeMap::from([(AiKind::new(2), vec![41]), (AiKind::new(5), vec![40, 42])]));
         let mut world = crate::World::new();
         let mut expected = ee_base::random::LcgRandom { seed: 31, ..Default::default() };
         world.restore_gameplay_seed(31);

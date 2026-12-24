@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::AiKind;
 #[cfg(test)]
 use crate::units::rec;
 #[cfg(test)]
@@ -105,7 +106,7 @@ impl Placement {
 pub(super) struct Occupant {
     pub complex: Option<UnitHandle>,
     pub player: Option<PlayerHandle>,
-    pub ai_kind: i32,
+    pub ai_kind: AiKind,
     pub animation: i32,
 }
 
@@ -128,7 +129,7 @@ pub(super) fn wall_site(
                 .map_or(0, |u| u.complex.mAnimation as i32),
             complex: u.unit.mComplexUnit.and_then(|id| world.units().key_of(id)),
             player: u.rts.mPlayer.and_then(|id| world.player_key(id)),
-            ai_kind: u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mAIKind as i32),
+            ai_kind: u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(AiKind::NONE, |c| c.fields.mAIKind),
         }
     });
     Some((tile.terrain_type(), occupied))

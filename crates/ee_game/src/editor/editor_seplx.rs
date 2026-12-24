@@ -8,6 +8,7 @@ use crate::editor::editor_players::*;
 use crate::hud::hud_direct::resource_string;
 use ee_base::string_ids;
 use ee_sim::ids::PlayerId;
+use ee_sim::unit_ids::AiKind;
 
 /// Filename bytes can be non-UTF-8. Keep them separate from the localized display names.
 pub(crate) trait CivHost {
@@ -65,11 +66,11 @@ pub(crate) fn civ_apply(
 }
 
 /// The list a technology belongs to, by its unit class: whether that is a land building, and its AI kind.
-pub(crate) fn tech_filter(class: Option<(bool, u32)>) -> TechFilter {
+pub(crate) fn tech_filter(class: Option<(bool, AiKind)>) -> TechFilter {
     match class {
         None => TechFilter::Technologies,
         Some((true, _)) => TechFilter::Buildings,
-        Some((false, kind)) if kind == ee_sim::unit_ids::EEUnitAIKind::kAIKindHero as u32 => TechFilter::Heroes,
+        Some((false, AiKind::HERO)) => TechFilter::Heroes,
         Some(_) => TechFilter::Units,
     }
 }
@@ -95,7 +96,7 @@ pub(crate) fn collect_techs(sim_world: &mut ee_sim::World) {
         let class = nd(get(tree, id, sim_world).expect("the database tree's node"), sim_world).mUnitClass;
         let facts = usize::try_from(class).ok().and_then(|class| {
             crate::gamecpp::records::with_class_at_in(sim_world, class, |c| {
-                (crate::editor::editor_selt::is_land_building(c.category()), c.unit_class().fields.mAIKind as u32)
+                (crate::editor::editor_selt::is_land_building(c.category()), c.unit_class().fields.mAIKind)
             })
         });
         lists[tech_filter(facts) as usize].push(id);

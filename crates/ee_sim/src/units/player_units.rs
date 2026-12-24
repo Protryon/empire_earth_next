@@ -31,7 +31,7 @@ pub(crate) mod wonders;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 #[cfg(test)]
 use crate::tech_tree_ids::EETechKind;
-use crate::unit_ids::EEUnitCategory;
+use crate::unit_ids::{AiKind, EEUnitCategory};
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 #[cfg(not(test))]
@@ -53,7 +53,7 @@ pub struct EeUnitsPlayerUnit {
     pub technology: i32,
     pub population: i32,
     pub category: Option<EEUnitCategory>,
-    pub ai_kind: u32,
+    pub ai_kind: AiKind,
     pub wonder_bonus: i32,
     pub wonder_unit_set: i32,
     /// the class's `IsLandBuilding()`, `mIsVital`, `mIsInactive`, `mBlocksTile`, `mIsWall`, `mIsTree`
@@ -264,8 +264,6 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
         );
     }
 }
-/// `kAIKindHero`
-const AI_KIND_HERO: u32 = 0x1b;
 /// `kUnitTypeTeleporter`, `kUnitTypeTownCenter`, `kUnitTypeCapitol`, `kUnitTypeHouse`
 const TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
 pub(super) const TYPE_TOWN_CENTER: u32 = ee_data::known::unit::B_TOWN_CENTER as u32;
@@ -907,7 +905,7 @@ impl Removal {
                 && super::player::RemovedWonder(unit).read(world, player),
             hero: self == Self::Counts
                 && u.complex.is_some()
-                && super::player_views::unit_info(world, u.complex).ai_kind == AI_KIND_HERO,
+                && super::player_views::unit_info(world, u.complex).ai_kind == AiKind::HERO,
             clearing: state.as_ref().is_some_and(|v| v.clearing()),
             update_forest: state.map_or_else(
                 || u.tree && super::rec::standalone_orders(world) && super::rec::order_terrain(world).is_some(),
@@ -1019,8 +1017,8 @@ struct HeroCounts {
 }
 
 impl HeroCounts {
-    fn add(&mut self, unit_type: u32, ai_kind: u32, orders: impl Iterator<Item = bool>) {
-        self.living = self.living.wrapping_add(i32::from(ai_kind == AI_KIND_HERO));
+    fn add(&mut self, unit_type: u32, ai_kind: AiKind, orders: impl Iterator<Item = bool>) {
+        self.living = self.living.wrapping_add(i32::from(ai_kind == AiKind::HERO));
         self.teleporters = self.teleporters.wrapping_add(i32::from(unit_type == TYPE_TELEPORTER));
         for hero in orders {
             self.in_production = self.in_production.wrapping_add(i32::from(hero));
@@ -1093,7 +1091,7 @@ impl HeroCounts {
                 .chain(fields.mBuildQueue.iter().rev().map(|entry| entry.mTechnology));
             counts.add(
                 source.class_in(w).map_or(0, |c| c.unit_type() as u32),
-                unit.class_in(w).map_or(0, |c| c.ai_kind() as u32),
+                unit.class_in(w).map_or(AiKind::NONE, |c| c.ai_kind()),
                 orders.map(makes_hero),
             );
         }
@@ -1295,7 +1293,7 @@ impl super::step::UnitStep<'_> {
 }
 
 fn count_placed(f: &mut EeUnitsPlayerFields, u: EeUnitsPlayerUnit) {
-    if u.ai_kind == AI_KIND_HERO {
+    if u.ai_kind == AiKind::HERO {
         f.mNumHeroes = f.mNumHeroes.wrapping_add(1);
     }
     if u.unit_type == TYPE_TELEPORTER {
@@ -1341,7 +1339,7 @@ fn note_placement(step: super::step::UnitStep<'_>, player: Option<PlayerHandle>)
         .and_then(|key| step.world.units().get(key))
         .and_then(|row| step.world.units().get(row.unit.mComplexUnit?))
         .is_some_and(|part| part.complex.mIsFoundation);
-    if u.complex.is_some() && (u.ai_kind == AI_KIND_HERO || u.unit_type == TYPE_TELEPORTER) {
+    if u.complex.is_some() && (u.ai_kind == AiKind::HERO || u.unit_type == TYPE_TELEPORTER) {
         count_placed(&mut step.world.player_by_handle_mut(player).expect("placement owner").fields, u);
     }
     Some((u.complex, foundation))
@@ -1817,7 +1815,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                         node.is_some() && self.h.node_info(node).kind == Some(EETechKind::kTechKindWonder)
                     };
                     let hero = step == Removal::Counts
-                        && unit.complex.is_some_and(|complex| self.h.unit_info(complex).ai_kind == AI_KIND_HERO);
+                        && unit.complex.is_some_and(|complex| self.h.unit_info(complex).ai_kind == AiKind::HERO);
                     let info =
                         RemovalFacts { unit, wonder, hero, clearing: state.clearing, update_forest: state.game_screen };
                     step.decide(info, &mut saved.borrow_mut(), &mut fields.borrow_mut())

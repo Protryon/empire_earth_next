@@ -30,7 +30,7 @@ pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPl
         r.technology = c.technology() as i32;
         r.population = population(&c);
         r.category = Some(c.category());
-        r.ai_kind = c.ai_kind() as u32;
+        r.ai_kind = c.ai_kind();
         r.wonder_bonus = c.unit_class().fields.mWonderBonus;
         r.wonder_unit_set = c.unit_class().fields.mWonderUnitSet;
         r.land_building = land_building(&c);
