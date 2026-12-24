@@ -2,31 +2,31 @@
 //! 0xf4bf3..0xf5d94, `EEE3DParticleEmitter` 0xf5d94..0xf69e3, `EEE3DMarchingLine` 0xf3580..0xf4247, deleted).
 //!
 //! - The particle (kind 0x39): placed at a point or a line's start (moving along its direction), set up with a random
-//!   turn and brightness, moved by the render queue (drag, gravity, wind, rise, a bounce off the terrain), drawn in
-//!   pass 6 growing and fading (or additive), its position applied by the step. Its set-up, move, tick and files were
-//!   already `effect_state.rs`'s; the original's memory pool is gone (a `new` effect each).
+//!   turn and brightness, moved by the render queue (drag, gravity, wind, rise, a bounce off the terrain), drawn
+//!   after the water growing and fading (or additive), its position applied by the step. Its set-up, move, tick and
+//!   files were already `effect_state.rs`'s; the original's memory pool is gone (a `new` effect each).
 //! - The emitter (kind 0x3a): at a point, along a line, or on a unit's tag point; each step it follows its unit's tag
 //!   point (the host's `emitter_unit`) or moves itself, ends with its unit or duration, plays its animation sound and
 //!   launches bursts of line particles (`emitter_burst`). It draws nothing (its queue answers 10).
 //! - The marching line (kind 0x2d): a waypoint line between two points (or units), registered in the map's effect
-//!   regions along it (the C++'s), drawn in pass 4 as a screen line fading from opaque to 0.3; its age, its ends and
-//!   its files.
+//!   regions along it (the C++'s), drawn with the terrain as a screen line fading from opaque to 0.3; its age, its ends
+//!   and its files.
 //!
 //! The particles' and the emitter's steps, set-ups and files are simulation-side (the effects' random draws:
 //! RUST_PLAN 2.1); the queues and draws are the renderer's.
 
-use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
+use crate::gestate::CompareFunction;
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-pub use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
 use ee_sim::world::effect_store::emitter::Path;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::Ground;
+use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_record::ParticleState;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost, LineEnd};
 use crate::gfx::effect_state::{
@@ -92,7 +92,6 @@ pub(crate) fn particle<H: Effect3DHost>(
     r: &mut EffectOf<'_, ParticleState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0x4f4d77 / 0x4f4e27: at the point or along the line, the game clock, the graphic effect's duration
@@ -119,17 +118,16 @@ pub(crate) fn particle<H: Effect3DHost>(
             }
             Ok(h.load_media()?)
         }
-        // 0x4f4d0f: the base's, the move (0x4f50b2), render queue 4
+        // 0x4f4d0f: the base's, the move (0x4f50b2), the water's queue
         EeGfxEffect3DOp::Queue => {
             h.base_queue(r.base)?;
             let p = r.base.display_position(position(r.base));
             let tick = h.particle_tick(&p);
             let table = ground(h);
             particle_update(r, &tick, &mut Ground(&table))?;
-            h.queue(4);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::DrawPass6 => particle_draw(r, g, h, x),
         // 0x4f588d: 7 once outlived; the moved position applied
         EeGfxEffect3DOp::Step => {
             let p = position(r.base);
@@ -143,50 +141,39 @@ pub(crate) fn particle<H: Effect3DHost>(
     }
 }
 
-/// `EEE3DParticle::DrawPass6` (0x4f556b): the model in the effect's colour growing from the start size, alpha blended
+/// The particle's draw (0x4f556b): the model in the effect's colour growing from the start size, alpha blended
 /// and fading with age (or additive and lit by the fog factor with the effect's flag 1), at the particle's turn and
 /// position; the model's colour, opacity and the fog restored.
-fn particle_draw<H: Effect3DHost>(
-    r: &mut EffectOf<'_, ParticleState>,
+pub(crate) fn draw_particle(
+    r: Shown<'_, ParticleState>,
     g: &EeGfxGraphicFacts,
-    h: &mut H,
+    pictures: &dyn EffectPictures,
     x: &mut DrawList,
-) -> OpResult {
+) {
     let p = r.own.display();
-    let model = h.model();
+    let model = pictures.model();
     let color = EeGfxColor { red: g.param5, green: g.param6, blue: g.param7 };
     let size = (g.size - g.start_size) * p.draw_age + g.start_size;
-    x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    let fog = x.get_fog();
-    x.set_zbuffer(ZBufferMode::TestOnly);
-    x.set_shading_source(ShadingSource::Material);
     if !g.flag1 {
-        x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-        x.lighting(EeGfxLighting::Unit);
+        x.look(Look::BLENDED, g);
         x.model_opacity(model, (1.0 - p.draw_age) * g.param1);
-        x.set_ambient(EeGfxColor { red: p.brightness, green: p.brightness, blue: p.brightness });
+        x.light(p.brightness);
     } else {
-        let light = x.fog_factor(&p.draw_position, fog);
-        x.set_blending(BlendFactor::One, BlendFactor::One);
-        x.lighting(EeGfxLighting::White);
+        let light = x.fog_factor(&p.draw_position);
+        x.look(Look::ADDED, g);
         x.model_opacity(model, g.param1);
-        let v = (1.0 - p.draw_age) * p.brightness * light;
-        x.set_ambient(EeGfxColor { red: v, green: v, blue: v });
+        x.light((1.0 - p.draw_age) * p.brightness * light);
     }
     x.model_color(model, color);
-    let texture = h.texture();
+    let texture = pictures.texture(0);
     x.model_texture(model, texture);
     let mut t = identity();
     t.set_orientation(RotationOrder::Ypr, p.yaw, p.pitch, p.roll);
-    t.m[0][3] = p.draw_position.x;
-    t.m[1][3] = p.draw_position.y;
-    t.m[2][3] = p.draw_position.z;
+    t.place(&p.draw_position);
     t.m[3] = [0.0, 0.0, 0.0, 1.0];
     x.model_transform(model, &t);
     x.model_scale(model, size);
     x.model_draw(model, 1.0);
-    x.set_fog(fog);
-    Ok(())
 }
 
 /// The emitter's virtuals.
@@ -323,7 +310,6 @@ pub(crate) fn march<H: Effect3DHost>(
     r: &mut EffectOf<'_, EeGfxEffectMarch>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
-    x: &mut DrawList,
 ) -> OpResult {
     match op {
         // 0x4f38a4: the timers, the graphic object's media
@@ -340,33 +326,12 @@ pub(crate) fn march<H: Effect3DHost>(
             h.march_media();
             Ok(())
         }
-        // 0x4f3793: the base effect's (not the 3D one's), the ends for the draw, render queue 2
+        // 0x4f3793: the base effect's (not the 3D one's), the ends for the draw, the terrain's queue
         EeGfxEffect3DOp::Queue => {
             h.effect_queue(r.base)?;
             let (from, to) = (r.own.from, r.own.to);
             [r.own.draw_from, r.own.draw_to] = h.march_ends(&from, &to);
-            h.queue(2);
-            Ok(())
-        }
-        // 0x4f3c68: a screen line between the projected ends, opaque to 0.3, without fog, depth test only
-        EeGfxEffect3DOp::DrawPass4 => {
-            x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            let (from, to) = (r.own.draw_from, r.own.draw_to);
-            let start = x.screen_point(&from);
-            let end = x.screen_point(&to);
-            let fog = x.get_fog();
-            let zbuffer = x.get_zbuffer();
-            let zcompare = x.get_zcompare();
-            x.set_fog(false);
-            x.set_zbuffer(ZBufferMode::TestOnly);
-            x.set_zcompare(CompareFunction::Less);
-            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(ShadingSource::Vertex);
-            x.lighting(EeGfxLighting::White);
-            x.screen_line(start, end, 1.0, 0.3);
-            x.set_fog(fog);
-            x.set_zbuffer(zbuffer);
-            x.set_zcompare(zcompare);
+            h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0x4f4068: 7 once a set duration is up
@@ -449,6 +414,17 @@ fn save_march<H: Effect3DHost, F: FileIo>(r: &EffectOf<'_, EeGfxEffectMarch>, f:
         }
     }
     Ok(())
+}
+
+/// A line on the screen between the ends, from opaque to 0.3, without fog, over the terrain only (0x4f3c68).
+pub(crate) fn draw_march(r: Shown<'_, EeGfxEffectMarch>, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+    let (from, to) = (r.own.draw_from, r.own.draw_to);
+    let start = x.screen_point(&from);
+    let end = x.screen_point(&to);
+    x.set_fog(false);
+    x.look(Look { shading: ShadingSource::Vertex, lighting: EeGfxLighting::White, ..Look::BLENDED }, g);
+    x.set_zcompare(CompareFunction::Less);
+    x.screen_line(start, end, 1.0, 0.3);
 }
 
 #[cfg(test)]
