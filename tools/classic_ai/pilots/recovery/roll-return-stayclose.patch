@@ -1,0 +1,23 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4315,6 +4315,20 @@
+             g.extra_fire = true
+             print(string.format("classic_lua fort.extend group=%d target=%d at=%d,%d", g.id, fort.id or 0, fort.x, fort.y))
+         end
++        if over and elapsed >= o.out_ms and g.task == o.task and g.state ~= "arrived"
++                and alive * 3 >= (g.raid_n or 0) and g.bombarded then
++            local gun = ai.unit(g.bombarded)
++            if gun and gun.player == ai.me() and not gun.inside and not G.committed[gun.id]
++                    and #ai.seen{enemy=true, armed=true, near={gun.x, gun.y, 12}, limit=1} > 0 then
++                if elapsed < o.out_ms + 90000 then
++                    if not g.stand_by then
++                        print(string.format("classic_lua fort.guard group=%d gun=%d", g.id, gun.id))
++                        g.stand_by = true
++                    end
++                    return
++                end
++            end
++        end
+         if over then
+             print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
+                 g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"

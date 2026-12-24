@@ -102,9 +102,20 @@ class SiegeRaid(unittest.TestCase):
                 escort.verify_scripts(info, detail, 2, scripts)
             detail["raid_code"] = digest(us/"army.lua")
             escort.verify_scripts(info, detail, 2, scripts)
-            (enemy/"army.lua").write_text("-- clock")
+            replacement = scripts/"trial.lua.txt"
+            replacement.write_text("-- keep orders")
+            (us/"trial_groups.lua").write_text(replacement.read_text())
+            detail["group_code"] = digest(replacement)
             with self.assertRaises(ValueError):
                 escort.verify_scripts(info, detail, 2, scripts)
+            escort.verify_scripts(info, detail, 2, scripts, replacement)
+            replacement.write_text("-- different")
+            with self.assertRaises(ValueError):
+                escort.verify_scripts(info, detail, 2, scripts, replacement)
+            replacement.write_text("-- keep orders")
+            (enemy/"army.lua").write_text("-- clock")
+            with self.assertRaises(ValueError):
+                escort.verify_scripts(info, detail, 2, scripts, replacement)
 
     def test_longer_replay_must_preserve_events_as_well_as_ticks(self):
         with TemporaryDirectory() as temp:
