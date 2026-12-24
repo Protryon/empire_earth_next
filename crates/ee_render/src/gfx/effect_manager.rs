@@ -221,6 +221,7 @@ pub fn update<S: StoreAccess, H: ManagerHost>(
 mod tests {
     use super::*;
     use crate::gfx::effect_file_mock::TypedFile;
+    use crate::gfx::effect_record::{of, own};
     use ee_base::fs::Error;
     use std::collections::BTreeMap;
 
@@ -539,13 +540,16 @@ mod tests {
             file.at = 6;
             let mut record = state::EeGfxEffectRecord::new(kind);
             let mut base = state::EeGfxEffectLoaded::default();
-            assert_eq!(state::load_base(&mut record, &mut file, &mut base), Ok(()));
-            assert_eq!((record.handle, base.graphic_effect_id, base.unit_id), (2, graphic_id as u32, u32::MAX));
-            assert_eq!(state::load_3d(&mut record, &mut file), Ok(()));
+            assert_eq!(state::load_base(&mut record.base, &mut file, &mut base), Ok(()));
+            assert_eq!((record.base.handle, base.graphic_effect_id, base.unit_id), (2, graphic_id as u32, u32::MAX));
+            assert_eq!(state::load_3d(&mut record.base, &mut file), Ok(()));
             let mut lists = storm::EeGfxStormLists::default();
-            assert_eq!(storm::load_storm(&mut record, &mut lists, &mut file), Ok(()));
+            assert_eq!(storm::load_storm(of!(record, Storm), &mut lists, &mut file), Ok(()));
             assert_eq!(lists.tiles, tiles);
-            assert_eq!((record.storm.center_x, record.storm.center_y, record.storm.intensity), (1, 2, 0.5));
+            assert_eq!(
+                (own!(record, Storm).center_x, own!(record, Storm).center_y, own!(record, Storm).intensity),
+                (1, 2, 0.5)
+            );
             assert_eq!(&file.items[file.at..], &[('u', 6), ('u', 3), ('u', 0), ('u', 1), ('u', 1)]);
             assert_eq!(store.0.find(2), None);
         }

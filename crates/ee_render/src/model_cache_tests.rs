@@ -208,7 +208,7 @@ fn an_edit(points: Vec<[f32; 3]>, uvs: Vec<[f32; 2]>) -> VertexEdit {
     let mut d = ModelDrawState::default();
     let points = points.into_iter().map(|[x, y, z]| [x + 0.5, y, z * 2.0]).collect();
     let uvs = uvs.into_iter().map(|[u, v]| [u, v + 0.25]).collect();
-    d.push_vertex_edit(&[], Some(points), uvs);
+    d.edit_vertices(&[], Some(points), uvs);
     d.vertex_edit(&[]).cloned().unwrap()
 }
 
@@ -266,12 +266,15 @@ fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
     assert!(Arc::ptr_eq(&cache.info(grandchild).unwrap(), info.sub_model(0).unwrap().sub_model(0).unwrap()));
     assert_eq!((cache.parent(grandchild), cache.parent(child), cache.parent(root)), (Some(child), Some(root), None));
     assert_eq!(cache.sub_models(root), [Some(child)]);
-    assert_eq!(cache.with_root_draw(grandchild, |_, path| path.to_vec()), Some(vec![0, 0]));
-    assert_eq!(cache.with_root_draw(root, |_, path| path.to_vec()), Some(Vec::new()));
+    assert_eq!(cache.root_and_path(grandchild), Some((root, vec![0, 0])));
+    assert_eq!(cache.root_and_path(root), Some((root, Vec::new())));
     let mut turned = GeTransformation::IDENTITY;
     turned.m[0][3] = 4.0;
-    cache.with_root_draw(grandchild, |d, path| d.set_pre(path, turned.m));
-    cache.with_root_draw(root, |d, path| d.set_opacity(path, 0.5));
+    let mut pose = ModelDrawState::default();
+    pose.set_pre(&[0, 0], turned.m);
+    pose.set_opacity(&[], 0.5);
+    cache.set_draw(root, pose.clone());
+    assert_eq!(cache.last_drawn(root), Some(pose));
     let view = cache.draw_view(root, false).unwrap();
     assert_eq!(view.draw.node(&[0, 0]).and_then(|o| o.pre_transform), Some(turned.m));
     assert_eq!(view.draw.opacity, 0.5);
@@ -299,7 +302,7 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     assert!(!cache.is_live(root) && !cache.is_live(child));
     assert!(cache.info(root).is_none());
     assert!(cache.render_entries(root).is_none());
-    assert!(cache.with_root_draw(child, |_, _| ()).is_none());
+    assert!(cache.root_and_path(child).is_none() && cache.last_drawn(root).is_none());
     assert!(cache.draw_view(root, true).is_none());
     assert!(cache.draws.lock().is_empty() && meshes.iter().all(|mesh| mesh.upgrade().is_none()));
     // a load of the name again makes a new model; the stale handle stays stale

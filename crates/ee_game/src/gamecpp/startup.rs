@@ -189,30 +189,13 @@ pub fn startup_strtoul(text: &[u8]) -> u32 {
 
 use super::gameops_direct::verify;
 
-/// The start-up's and a screen change's draw state of the 3D scene (EEInitializeGraphics, EEChangeGameScreen): fog off
-/// and black, white ambient light at 0, colour keying, clockwise culling, lighting, no specular, no z-buffer,
-/// less-equal z, alpha testing above 0, the water ripple; and the preferences' vertical sync.
+/// The start-up's and a screen change's settings of the drawing (EEInitializeGraphics, EEChangeGameScreen): the water's
+/// ripple and the preferences' vertical sync.
 fn render_states(graphics: &ee_render::renderer::system::Graphics) {
-    use ee_render::gestate::{CompareFunction, CullMode, ZBufferMode};
     graphics.settings().set_wait_for_vsync(super::records::with_settings(|s| s.wait_for_vsync));
-    super::rast::scene(graphics, |s| {
-        s.fog_on = false;
-        s.set_fog_color([0.0; 3]);
-        s.fog.kind = 0;
-        s.set_ambient_color([1.0; 3]);
-        s.set_ambient_intensity(0.0);
-        s.color_keying = true;
-        s.culling = CullMode::Cw;
-        s.lighting = true;
-        s.specular = false;
-        s.z_buffer = ZBufferMode::Disabled;
-        s.z_compare = CompareFunction::LessEqual;
-        s.alpha_testing = true;
-        s.alpha_compare = CompareFunction::Greater;
-        s.alpha_ref = 0.0;
-        let [time_rate, water_height, terrain_height] = START_WATER_RIPPLE;
-        s.ripple = ee_render::renderer::terrain::Ripple { time_rate, water_height, terrain_height };
-    });
+    let [time_rate, water_height, terrain_height] = START_WATER_RIPPLE;
+    let ripple = ee_render::renderer::terrain::Ripple { time_rate, water_height, terrain_height };
+    graphics.access(|g| g.renderer().scene_view_mut().ripple = ripple);
 }
 
 /// Waits for the graphics thread to pause after asking it to.
@@ -299,18 +282,17 @@ fn initialize_graphics(
 
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models(graphics: &ee_render::renderer::system::Graphics) {
-    super::ro_raster::media(graphics, |l| {
-        ee_render::gfx::effect_batch::create_planes(l, &graphics.media().built_counts)
-    });
+    let counts = &graphics.media().built_counts;
+    graphics.access(|g| g.drawn(|l| ee_render::gfx::effect_batch::create_planes(l, counts)));
 }
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
 /// shadows' media.
 pub fn load_media(graphics: &ee_render::renderer::system::Graphics) {
     #[cfg(not(test))]
-    crate::iced_ui::minimap_flare::load();
+    crate::iced_ui::minimap_flare::load(&graphics.media().textures);
     graphics.access(|g| {
-        let area = super::ro_raster::raster_table().drawn_in(g, false, |l| {
+        let area = g.drawn(|l| {
             ee_render::gfx::effect_batch::create_planes(l, &graphics.media().built_counts);
             super::ro_units::render_units_load_media(l);
             let area = super::ro_views::create_sky_model(l);
@@ -326,7 +308,7 @@ pub fn unload_media(graphics: &ee_render::renderer::system::Graphics) {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::unload();
     graphics.access(|g| {
-        super::ro_raster::raster_table().drawn_in(g, false, |l| {
+        g.drawn(|l| {
             ee_render::gfx::effect_batch::release_planes(l, &graphics.media().built_counts);
             ee_render::gfx::ro_units::release_media(l);
             ee_render::gfx::ro_terrain::release_sky_models(l);

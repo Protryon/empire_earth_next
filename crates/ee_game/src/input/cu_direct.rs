@@ -7,22 +7,12 @@ use crate::input::command_units_ops;
 use crate::ui_host::obj_direct;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_render::camera::GameCamera;
-use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
+use ee_render::gfx::raster::EeGfxModel;
+use ee_render::renderer::model_store::ModelDrawState;
+use ee_render::renderer::posed_models::PosedModel;
+use ee_render::renderer::scene_pass::ScenePass;
 use ee_render::renderer::system::System;
-use ee_render::renderer::textures::AnimatedTextureId;
-
-// ---- the facing arrow's draw
-
-/// The arrow model drawn now at `transform` and `scale`, with `texture` (`Pass::Models`).
-fn draw_model(g: &mut System, m: EeGfxModel, transform: GeTransformation, scale: f32, texture: EeGfxTexture) {
-    let draw = ee_render::renderer::model_store::ModelDrawState {
-        world_transform: Some(transform.m),
-        scale,
-        ..Default::default()
-    };
-    let orthographic = g.renderer().media().camera.orthographic();
-    crate::gamecpp::ro_models::held::draw_model_with_state(g, m, draw, texture, 1.0, orthographic);
-}
+use ee_render::renderer::textures::{AnimatedTextureId, MaterialTexture};
 
 // ---- the ground point under the mouse
 
@@ -100,17 +90,18 @@ impl Arrow {
         ground(&self.camera, at, height)
     }
 
-    /// The arrow drawn facing `angle` at `at`, over the world: the scene's states set for it, then put back.
+    /// The arrow drawn facing `angle` at `at`, over the world.
     pub fn draw(&self, g: &mut System, angle: f32, at: Ge3DPoint) {
-        let viewport = self.camera.frame.set_depth_range(0., 0.);
-        let saved = command_units_ops::ArrowScene::enter(g.renderer().scene_state_mut(), &viewport);
+        let state = command_units_ops::arrow_state(g.renderer().pass_state(ScenePass::Water));
         let mut transform = GeTransformation::IDENTITY;
         transform.set_orientation(ee_base::math::transform::RotationOrder::Ypr, angle, 0.0, 0.0);
         (transform.m[0][3], transform.m[1][3], transform.m[2][3]) = (at.x, at.y, at.z);
         let scale = command_units_ops::arrow_scale(&self.camera);
-        draw_model(g, self.model, transform, scale, EeGfxTexture::loaded(self.texture));
-        self.camera.frame.set_depth_range(0., 1.);
-        saved.leave(g.renderer().scene_state_mut());
+        let mut pose = ModelDrawState { world_transform: Some(transform.m), scale, ..Default::default() };
+        if let Some(texture) = self.texture {
+            pose.set_material_texture(&[], 0, Some(MaterialTexture::current(texture)));
+        }
+        g.draw_posed(PosedModel { model: self.model, pose, detail: 1.0, state });
     }
 }
 
@@ -118,7 +109,7 @@ impl Drop for Arrow {
     fn drop(&mut self) {
         obj_direct::release_arrow(&self.graphics, self.model);
         if let Some(texture) = self.texture.take() {
-            crate::gamecpp::ro_models::release_loaded(&self.graphics.media().textures, texture);
+            self.graphics.media().textures.release(texture);
         }
     }
 }
