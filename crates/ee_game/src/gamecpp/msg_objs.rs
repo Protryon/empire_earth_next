@@ -68,7 +68,7 @@ pub(crate) fn selection_packets(ids: &[u32], owner: u32, kind: u8) -> Vec<(u8, V
 const NAMED_LIMIT: usize = 120;
 
 /// The messages that select the local player's units `ids`: the first ones by name, those past [`NAMED_LIMIT`] added
-/// as a box adds them.
+/// as a box adds them: sorted by number, not in the order of `ids`.
 ///
 /// They rarely fit into one tick. No order acts on a part of the selection: the ticks take the messages in the order
 /// in which they were sent, and an order runs only when the selection before it was the sender's last.
