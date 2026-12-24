@@ -14,6 +14,7 @@ use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
+use ee_data::known;
 use std::ffi::{c_int, CStr, CString};
 
 use crate::ai::lua_api::*;
@@ -3825,7 +3826,7 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     // Generic placement permits inland docks whose production
                     // can never launch. The dock check takes the center of the
                     // 2x2 footprint, while Lua build orders take its origin.
-                    if unit_type == crate::cp::placement::names::CP_TYPE_SPACE_DOCK
+                    if unit_type == known::unit::B_SPACE_DOCK
                         && !crate::units::uu_cloak::space_dock_site_open(
                             &mut &*world,
                             tx + 1,

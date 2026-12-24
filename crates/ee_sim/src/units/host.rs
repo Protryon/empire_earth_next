@@ -14,6 +14,7 @@ use crate::units::hack;
 #[cfg(test)]
 use crate::units::players::PlayerRecord;
 use crate::units::store::EeUnitRecord;
+use ee_data::known;
 
 /// A missing unit in a group command.
 pub const EE_UNIT_ID_NONE: u32 = u32::MAX;
@@ -306,7 +307,7 @@ impl BuildingRequest {
         }
     }
     pub(super) fn blocked(class: i32, capitols: i32) -> bool {
-        class == super::commands::EE_UNIT_TYPE_CAPITOL && capitols != 0
+        class == known::unit::B_CAPITOL && capitols != 0
     }
 }
 
@@ -2474,7 +2475,7 @@ pub(crate) mod tests {
             let first = builder.first(|group| self.groups.get(&(group.simulated()))?.first().copied())?;
             self.calls.push(Call::TechClass(technology));
             let class = self.tech_classes.get(&technology).copied()?;
-            if class == crate::units::commands::EE_UNIT_TYPE_CAPITOL {
+            if class == known::unit::B_CAPITOL {
                 self.calls.push(Call::Capitols);
             }
             if matches!(builder, BuildingRequest::Group(_)) {

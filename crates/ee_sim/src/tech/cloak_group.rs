@@ -3,7 +3,7 @@ use crate::ids::UnitHandle;
 use crate::{
     ids::AreaEffectHandle,
     units::{
-        commands::{EE_ACTION_CALAMITY_PRE_CAST, EE_UNIT_TYPE_CAPITOL},
+        commands::EE_ACTION_CALAMITY_PRE_CAST,
         goals::{CombatOrder, PendingCombatOrder},
         kinds::EE_OBJECT_COMPLEX_UNIT,
         rust_goal::{EeUnitsGoalHost, GoalHost, OpHost, GOAL_CAST_CALAMITY},
@@ -12,8 +12,7 @@ use crate::{
     world::{effects::EffectRequest, game_hooks::GameWorld, UnitView},
     World,
 };
-
-const CLOAK_TECHNOLOGY: i32 = ee_data::known::tech::CLOAKING_EFFECT;
+use ee_data::known;
 
 /// Collect the original roster once. A utility observer can change the
 /// area before the overlap scan, and each queued cast can change later
@@ -76,7 +75,7 @@ impl Propagation {
                     let mut candidates = Vec::new();
                     let search = crate::units::uu_ffi::PlayerUnits::collect(
                         world,
-                        EE_UNIT_TYPE_CAPITOL,
+                        known::unit::B_CAPITOL,
                         player as i32,
                         &mut candidates,
                     );
@@ -92,7 +91,7 @@ impl Propagation {
                         .and_then(|id| crate::world::PlayerView::from_world(world, id))
                         .into_iter()
                         .flat_map(|p| p.units_in(world))
-                        .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == EE_UNIT_TYPE_CAPITOL as u64))
+                        .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == known::unit::B_CAPITOL as u64))
                         .map(|u| u.key())
                         .collect::<Vec<_>>()
                 }
@@ -118,7 +117,7 @@ fn next_order(
     for member in members {
         let Some(id) = world.units().id_of_handle(member) else { continue };
         if let Some(tile) = prepare(UnitStep::retained(world, id), cost) {
-            let order = CombatOrder::Cast { target: None, tile, technology: CLOAK_TECHNOLOGY };
+            let order = CombatOrder::Cast { target: None, tile, technology: known::tech::CLOAKING_EFFECT };
             return Some(Event::Order(member, order.begin(world, Some(member))));
         }
     }

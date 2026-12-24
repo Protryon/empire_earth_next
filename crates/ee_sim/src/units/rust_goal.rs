@@ -12,6 +12,7 @@ use crate::units::{
     goal_obj::{self, GoalFile},
     goals,
 };
+use ee_data::known;
 
 use crate::tech::calamity_class::TargetKind;
 use crate::units::build::{BuildHost, WorkSite, GOAL_BUILD_REPAIR};
@@ -816,9 +817,6 @@ fn unit_line_of_sight(u: &crate::world::UnitView) -> f32 {
     u.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight) + u.sight()
 }
 
-/// `kUnitTypeLighthouseAtAlexandria` (the owns-lighthouse test)
-const LIGHTHOUSE_AT_ALEXANDRIA: i32 = ee_data::known::unit::W_LIGHTHOUSE_AT_ALEXANDRIA;
-
 #[cfg(not(test))]
 use crate::units::patrol_group as pg;
 
@@ -1319,7 +1317,7 @@ impl ExploreHost for OpHost<'_> {
                     #[cfg(not(test))]
                     return super::uu_ffi::PlayerUnits::collect(
                         world,
-                        LIGHTHOUSE_AT_ALEXANDRIA,
+                        known::unit::W_LIGHTHOUSE_AT_ALEXANDRIA,
                         player,
                         &mut Vec::new(),
                     );
@@ -1327,7 +1325,9 @@ impl ExploreHost for OpHost<'_> {
                     u.player_in(world).is_some_and(|p| {
                         p.id() as i32 == player
                             && p.units_in(world).any(|member| {
-                                member.class_in(world).is_some_and(|c| c.unit_type() as i32 == LIGHTHOUSE_AT_ALEXANDRIA)
+                                member
+                                    .class_in(world)
+                                    .is_some_and(|c| c.unit_type() as i32 == known::unit::W_LIGHTHOUSE_AT_ALEXANDRIA)
                             })
                     })
                 });

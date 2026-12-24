@@ -15,6 +15,7 @@ use crate::ids::{GoalId, UnitHandle};
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
+use ee_data::known;
 
 use super::world_save::SavedTarget;
 use crate::units::build::BuildHost;
@@ -41,9 +42,6 @@ const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_STORAGE: i64 = 8009;
 
 const RESOURCE_WOOD: i32 = 3;
-const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
-const UNIT_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
-const UNIT_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
 const FAMILY_ANIMAL: i32 = 0x11;
 const FAMILY_FISH: i32 = 0x12;
 /// the squared distance from the resource's centre within which a gatherer stops waiting (0x4475a0)
@@ -614,11 +612,13 @@ fn destination(
     if g.waiting {
         *out = g.waiting_area;
     } else if g.gathering && g.resource != Held::None {
-        let farm = g.resource.object().filter(|&r| host.build_unit(Some(r), sim_world).unit_type == UNIT_TYPE_FARM);
+        let farm =
+            g.resource.object().filter(|&r| host.build_unit(Some(r), sim_world).unit_type == known::unit::B_FARM);
         if let Some(r) = farm {
             let s = g.storage.object();
             let st = host.build_unit(s, sim_world).unit_type;
-            let near = s.filter(|_| st == UNIT_TYPE_GRANARY_IMPROVED || st == UNIT_TYPE_GRANARY).unwrap_or(unit);
+            let near =
+                s.filter(|_| st == known::unit::B_GRANARY_IMPROVED || st == known::unit::B_GRANARY).unwrap_or(unit);
             let (x, y) = host.farm_tile(r, near, sim_world);
             out[0] = x as f32 + 0.5;
             out[1] = y as f32 + 0.5;
@@ -831,7 +831,7 @@ pub fn step(goal: GoalId, unit: UnitHandle, host: &mut dyn GatherHost, sim_world
         ACTION_MOVE_TO_STORAGE => {
             // BuildFarms
             let r = Stop::ReadResource.apply(goal, unit, host, sim_world);
-            if host.build_unit(r, sim_world).unit_type != UNIT_TYPE_FARM {
+            if host.build_unit(r, sim_world).unit_type != known::unit::B_FARM {
                 host.build_farms(unit, goal, sim_world);
             }
             Edit::ReturnToStorage.apply_for(host, goal, sim_world);
@@ -939,7 +939,7 @@ impl Gather {
                 !u.valid || u.hit_points == 0 || u.disabled
             }),
             EEUnitTriggerID::kTriggerResourceTargetIsTree => r.is_some_and(|r| read(r).resource_type == RESOURCE_WOOD),
-            EEUnitTriggerID::kTriggerImAFarmer => r.is_some_and(|r| read(r).unit_type == UNIT_TYPE_FARM),
+            EEUnitTriggerID::kTriggerImAFarmer => r.is_some_and(|r| read(r).unit_type == known::unit::B_FARM),
             EEUnitTriggerID::kTriggerFarmNotFound => true,
             EEUnitTriggerID::kTriggerGoalIsResource => self.gathering,
             EEUnitTriggerID::kTriggerGoalIsStorage => !self.gathering && !self.waiting,
@@ -1937,7 +1937,7 @@ mod tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(3);
         let mut fields = crate::world::UnitClass::new();
-        fields.fields.mUnitType = UNIT_TYPE_FARM as u32;
+        fields.fields.mUnitType = known::unit::B_FARM as u32;
         world.unit_classes_mut().insert(class, fields);
         let mut farm = Box::new(crate::world::Unit::new(false));
         farm.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
@@ -2016,7 +2016,7 @@ mod tests {
         assert_eq!(out, [1.0, 2.0, 3.0]);
         assert_eq!(get(g, sim_world).resource, Held::Object(R2));
         // a farm: the tile nearest the gatherer
-        w.unit(R2).unit_type = UNIT_TYPE_FARM;
+        w.unit(R2).unit_type = known::unit::B_FARM;
         destination(g, W, &mut out, &mut w, sim_world);
         assert_eq!(out, [7.5, 8.5, 3.0]);
         assert!(w.log.contains(&"farm tile 400 200".to_string()));
@@ -2119,7 +2119,7 @@ mod tests {
         map.set_grid_slot(6, 6, Some(slot));
         let class = crate::ids::ClassId::new(1);
         let mut farm_class = UnitClass::new();
-        farm_class.fields.mUnitType = UNIT_TYPE_FARM as _;
+        farm_class.fields.mUnitType = known::unit::B_FARM as _;
         world.unit_classes_mut().insert(class, farm_class);
         let [(worker, _), (farm, handle)] = [None, Some(class)].map(|class| {
             let mut unit = Box::new(Unit::new(true));

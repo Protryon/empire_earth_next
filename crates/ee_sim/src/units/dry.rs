@@ -18,6 +18,7 @@ use crate::units::host::{
     EeGoalSpec, Formation, GoalHandle, GroupGoal, GroupRef, GroupStart, GroupTransfer, Host, LoadGoalRef, OrderWarning,
 };
 use crate::units::host::{LoadCarrier, OrderMember, PatrolInsert, PatrolTarget, EE_UNIT_ID_NONE};
+use ee_data::known;
 
 /// USGC output fields. Constructor numbers are recorded for comparisons only.
 pub(super) struct GoalTrace {
@@ -875,7 +876,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
             u32::from(choice.is_some()),
             choice.map_or(-1, |(_, class, _)| class) as u32,
         ]);
-        if let Some((_, crate::units::commands::EE_UNIT_TYPE_CAPITOL, n)) = choice {
+        if let Some((_, known::unit::B_CAPITOL, n)) = choice {
             self.log(&[CAPITOLS, pid, n as u32]);
         }
         let (_, class, capitols) = choice?;

@@ -13,6 +13,7 @@ use super::place_capture;
 use crate::app::capture::Recording;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
+use ee_data::known;
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
@@ -557,10 +558,7 @@ pub(crate) mod plce {
 
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
 pub(crate) const FAMILY_MINES: u32 = 0x16;
-pub(crate) const TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
-pub(crate) const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
 pub(crate) const PL_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
-pub(crate) const TYPE_SPACE_DOCK: i32 = ee_data::known::unit::B_SPACE_DOCK;
 pub(crate) const TERRAIN_CLIFF: i64 = 9;
 pub(crate) const TECH_NONE: i32 = 100000;
 pub(crate) const GOAL_LOAD_TRANSPORT: u8 = 7;
@@ -1237,7 +1235,7 @@ mod tests {
     fn base_scan_keeps_roster_order_and_signed_tiles() {
         let mut w = crate::World::new();
         let mut dock = crate::world::UnitClass::new();
-        dock.fields.mUnitType = TYPE_DOCK as _;
+        dock.fields.mUnitType = known::unit::B_DOCK as _;
         let class = crate::ids::ClassId::new(2);
         w.unit_classes_mut().insert(class, dock);
         let mut owner = crate::world::Player::new();
@@ -1257,13 +1255,13 @@ mod tests {
         w.units_mut().get_mut(first).unwrap().rts.mNext = Some(missing);
         w.units_mut().get_mut(missing).unwrap().rts.mNext = Some(last);
         w.set_player(crate::ids::PlayerId::new(2).unwrap(), Box::new(owner));
-        assert!(base_tiles(&w, 2, TYPE_DOCK).is_empty());
+        assert!(base_tiles(&w, 2, known::unit::B_DOCK).is_empty());
         w.set_standalone_rate(2, 1.);
-        assert!(base_tiles(&w, 1, TYPE_DOCK).is_empty());
+        assert!(base_tiles(&w, 1, known::unit::B_DOCK).is_empty());
         assert_eq!(
-            base_tiles(&w, 2, TYPE_DOCK),
+            base_tiles(&w, 2, known::unit::B_DOCK),
             [BaseTile { handle: a, id: 33, tile: (33, 4) }, BaseTile { handle: b, id: (-7i32) as u32, tile: (-7, 4) }]
         );
-        assert!(base_tiles(&w, 2, TYPE_AIRPORT).is_empty());
+        assert!(base_tiles(&w, 2, known::unit::B_AIRPORT).is_empty());
     }
 }

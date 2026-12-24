@@ -15,6 +15,7 @@
 use crate::ids::{MapHandle, PlayerHandle, TechNodeId, TechTreeId, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::{AiKind, Domains};
+use ee_data::known;
 use ee_data::unit_roles::Role;
 use std::ffi::{c_int, CStr};
 
@@ -148,9 +149,6 @@ impl Default for EeAiUnitsTuning {
 
 const RESOURCE_NAMES: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"];
 const RESOURCE_GOLD: i32 = 5;
-const TYPE_TOWN_CENTER_L: i32 = ee_data::known::unit::B_TOWN_CENTER;
-const TYPE_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
-const TYPE_CITIZEN_2: i32 = ee_data::known::unit::FEMALE_CITIZEN;
 const FAMILY_MINES: u64 = 0x16;
 const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"area", c"tower"];
 
@@ -375,7 +373,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         (c"family", int(f.mFamily as i32)),
         (c"tech", int(f.mTechnology)),
     ]);
-    push_cost(l, &g, node, TYPE_TOWN_CENTER_L, 0);
+    push_cost(l, &g, node, known::unit::B_TOWN_CENTER, 0);
     l.set_fields(&[
         (c"building", Scalar::Bool(building)),
         (c"size", int(f.mTileSize)),
@@ -530,7 +528,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let class = fields.mUnitClass as i32;
                 let class = (fields.mMakesUnit && class_at(world, class).is_some()).then(|| TypeName::read(st, class));
                 let producers = data.unit_classes().len();
-                let first = if producers > 0 { data.unit_class(0) as i32 } else { TYPE_CITIZEN };
+                let first = if producers > 0 { data.unit_class(0) as i32 } else { known::unit::CITIZEN };
                 Some((
                     id,
                     fields,
@@ -547,7 +545,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             continue;
         };
         let did: i32 = d.mID;
-        let price_type = class.as_ref().map_or(TYPE_CITIZEN, |name| name.id);
+        let price_type = class.as_ref().map_or(known::unit::CITIZEN, |name| name.id);
         let class = class.map(|name| name.resolve(l, s));
         let kept = into && push_kept(l, n + 1, did, class.as_ref());
         all_kept &= kept;
@@ -673,8 +671,8 @@ fn push_producers(l: LuaCtx<'_>, s: StateRef, tr: TechTreeId, node: TechNodeId, 
                 .tree_get(tr, tech as i32)
                 .and_then(|id| store.node_data(id))
                 .is_some_and(|other| !crate::tech::tree::is_epoch_id(other.fields.mID, store.epoch_count()))
-                && producer != TYPE_CITIZEN
-                && producer != TYPE_CITIZEN_2;
+                && producer != known::unit::CITIZEN
+                && producer != known::unit::FEMALE_CITIZEN;
             Some((TypeName::read(state, producer), ordinary))
         }) else {
             continue;
@@ -725,7 +723,7 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_str(l, c"name", tech_name(l, id, &mut buf));
     set_int(l, c"required_sol", e.mRequiredSOL);
     set_int(l, c"current_sol", e.mCurrentSOL);
-    push_cost(l, g, Some(node), TYPE_TOWN_CENTER_L, 5);
+    push_cost(l, g, Some(node), known::unit::B_TOWN_CENTER, 5);
     set_bool(l, c"available", available);
     set_bool(l, c"researched", researched);
     1
@@ -2231,7 +2229,7 @@ impl PlayerMutation for PrepareRoute<'_> {
             crate::units::rec::MapSource::Order.select(world)?;
         }
         self.input.slot_in(world, self.enemy)?;
-        let citizen = world.unit_classes().handle_at(TYPE_CITIZEN as usize)?;
+        let citizen = world.unit_classes().handle_at(known::unit::CITIZEN as usize)?;
         let key = self.input.player.units_key(world).expect("admitted route binding");
         key.clear_routes(world);
         Some((

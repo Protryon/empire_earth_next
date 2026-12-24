@@ -17,6 +17,7 @@ use crate::units::{
 use crate::units::{cu_body, rust_goal::GoalAction, uc_body};
 use crate::world::effects::{EffectPlace, EffectRequest};
 use crate::world::{game_hooks::GameWorld, goal::GoalKind, view::UnitView};
+use ee_data::known;
 
 pub(super) struct Shot<'a> {
     pub owner: &'a dyn GameWorld,
@@ -156,7 +157,7 @@ impl PostFire {
             }
         }
         let flight = Flight::read(w, unit);
-        if flight.unit_type == super::shots::TYPE_FLAMING_ARROW && Shot::can_ignite(w, unit) {
+        if flight.unit_type == known::unit::FLAMING_ARROW && Shot::can_ignite(w, unit) {
             let draw = w.try_gameplay_draw()?;
             return Self::Roll(IgnitionRoll::from_draw(draw)).advance(step);
         }
@@ -961,7 +962,7 @@ mod tests {
             Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         owner.update(|w| {
             w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mUnitType =
-                super::super::shots::TYPE_BOMB_FOR_SAS as u32;
+                known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT as u32;
             w.units_mut().get_mut(ids.container_id).unwrap().complex.mIsTinted = true;
             w.goals_mut().get_mut(ids.goal_id).unwrap().state =
                 GoalKind::AttackUnit(EeCombatAttackGoal { target: ids.container_handle, ..Default::default() });
@@ -1080,7 +1081,7 @@ mod tests {
         owner_a.update(|w| {
             let class = w.units().get(a.shot_id).unwrap().unit.mUnitClass.unwrap();
             w.unit_classes_mut().get_mut(class).unwrap().fields.mUnitType =
-                super::super::shots::TYPE_BOMB_FOR_SAS as u32;
+                known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT as u32;
         });
         assert_eq!(
             shot_a.owner.update(|sim_world| shot_a.settle_projectile(sim_world)),
