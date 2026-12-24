@@ -48,6 +48,17 @@ pub struct GridHeader {
     pub players: u32,
 }
 
+impl GridHeader {
+    /// Whether a file with this many bytes left can hold the map. The tiles fill half of a grid that is as wide as
+    /// both sides together, and each has its height, a word for every two players and the number of its images.
+    fn fits(self, bytes: usize) -> bool {
+        let Self { width, height, players } = self;
+        let size = u128::from(width.unsigned_abs()) + u128::from(height.unsigned_abs());
+        let tile = 8 + 4 * u128::from(players.div_ceil(2));
+        width > 0 && height > 0 && size * size / 2 * tile <= bytes as u128
+    }
+}
+
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct MapRecords {
     pub grid: GridHeader,
@@ -151,6 +162,9 @@ fn rts_load(h: &mut impl MapIo, sim_world: &mut crate::World) -> i32 {
     h.apply(MapChange::Grid { width: grid.width, height, players }, sim_world);
     if result != OK {
         return result;
+    }
+    if h.remaining_bytes().is_some_and(|bytes| !grid.fits(bytes)) {
+        return ee_base::fs::Error::EndOfFile.code();
     }
     h.create_map(grid, sim_world);
     let records = h.records(sim_world);
@@ -423,6 +437,19 @@ mod tests {
             assert_eq!(ee_units_map_load(&mut h, 0, 0xcc, sim_world), 3);
             assert_eq!(h.fields.u19565c, expected);
             assert_eq!(h.log.last(), Some(&Event::Finished));
+        }
+    }
+
+    #[test]
+    fn a_map_must_fit_into_its_file() {
+        let grid = |width, height, players| GridHeader { width, height, players };
+        // four rows of a 2 x 2 map, each tile with room for four players
+        assert!(grid(2, 2, 4).fits(8 * 16));
+        assert!(!grid(2, 2, 4).fits(8 * 16 - 1));
+        for bad in
+            [grid(i32::MAX, i32::MAX, 4), grid(i32::MAX, 1, 4), grid(2, 2, u32::MAX), grid(0, 4, 4), grid(-2, 4, 4)]
+        {
+            assert!(!bad.fits(1 << 30), "{bad:?}");
         }
     }
 
