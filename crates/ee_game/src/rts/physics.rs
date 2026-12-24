@@ -1114,7 +1114,7 @@ mod tests {
         tick.wait_timeout(30); // one may have been in flight
         assert!(!tick.wait_timeout(30), "stopped");
         handle_message(&mut p, &object, 0x404);
-        assert_eq!(set_speed(&mut p, &object, 0.004), 250);
+        assert_eq!(set_speed(&mut p, &object, 1.0 / 256.0), 256);
         assert!(tick.wait_timeout(20_000), "restarted at the new speed");
         destruct(&mut p, &object);
         tick.wait_timeout(30);
