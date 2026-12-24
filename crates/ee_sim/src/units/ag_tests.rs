@@ -979,7 +979,7 @@ fn split_calamity_casters_holds_a_reference_across_the_removal() {
     let r = m.log.iter().position(|l| *l == format!("ref {weak}")).unwrap();
     assert_eq!(m.log[r + 1], format!("remove {g_id} {weak}", g_id = g.index()));
     assert!(m.log[r + 3] == format!("deref {weak}") || m.log[r + 2] == format!("deref {weak}"));
-    assert!(m.log.last().unwrap().contains(&format!("true kActionAttackEnemyUnit 0 0xb8")));
+    assert!(m.log.last().unwrap().contains(&"true kActionAttackEnemyUnit 0 0xb8".to_string()));
 }
 
 #[test]
