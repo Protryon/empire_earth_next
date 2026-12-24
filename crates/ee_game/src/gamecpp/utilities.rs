@@ -13,6 +13,7 @@ use std::ffi::CStr;
 use ee_audio::sound::managerobj::Node;
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
+use ee_render::camera::GameCamera;
 
 use ee_net::net::server::{STATE_OPEN, STATE_PAUSED, STATE_RUNNING};
 use ee_sim::game_ids::EEGraphicEffectID;
@@ -183,7 +184,7 @@ pub fn order_at_cursor(
     unit: impl UnitHandleKey,
     sim_world: &mut ee_sim::World,
 ) {
-    let point = point_unit_or_tile(*screen, true, sim_world).position;
+    let point = point_unit_or_tile(&owner.camera, *screen, true, sim_world).position;
     make_click_effect(owner, session, &point, unit, sim_world);
 }
 
@@ -254,36 +255,48 @@ fn resolve_ground_pick<T>(
     GroundPick { hit: false, position, tile: world.tile_by_handle(key) }
 }
 
-pub(crate) fn point_tile_xy(screen: Ge2DPoint, water: bool, world: &ee_sim::World) -> GroundPick<'_, [i32; 2]> {
-    point_tile_xy_on(super::map::map_in(world), screen, water, world)
+pub(crate) fn point_tile_xy<'a>(
+    camera: &GameCamera,
+    screen: Ge2DPoint,
+    water: bool,
+    world: &'a ee_sim::World,
+) -> GroundPick<'a, [i32; 2]> {
+    point_tile_xy_on(camera, super::map::map_in(world), screen, water, world)
 }
 
-pub(super) fn point_tile_xy_on(
+pub(super) fn point_tile_xy_on<'a>(
+    camera: &GameCamera,
     map: Option<ee_sim::ids::MapHandle>,
     screen: Ge2DPoint,
     water: bool,
-    world: &ee_sim::World,
-) -> GroundPick<'_, [i32; 2]> {
-    let (key, position) = super::map_more::pick_tile(map, screen, water, world);
+    world: &'a ee_sim::World,
+) -> GroundPick<'a, [i32; 2]> {
+    let (key, position) = super::map_more::pick_tile(camera, map, screen, water, world);
     resolve_ground_pick(world, (key, position.map(|(x, y)| [x, y])), || {
-        let (tile, x, y) = super::map::closest_tile(map, screen, world);
+        let (tile, x, y) = super::map::closest_tile(camera, map, screen, world);
         (tile, [x, y])
     })
 }
 
 /// On a miss use the centre of the closest tile at terrain height.
-pub(crate) fn point_unit_or_tile(screen: Ge2DPoint, water: bool, world: &ee_sim::World) -> GroundPick<'_, Ge3DPoint> {
-    point_unit_or_tile_on(super::map::map_in(world), screen, water, world)
+pub(crate) fn point_unit_or_tile<'a>(
+    camera: &GameCamera,
+    screen: Ge2DPoint,
+    water: bool,
+    world: &'a ee_sim::World,
+) -> GroundPick<'a, Ge3DPoint> {
+    point_unit_or_tile_on(camera, super::map::map_in(world), screen, water, world)
 }
 
-pub(super) fn point_unit_or_tile_on(
+pub(super) fn point_unit_or_tile_on<'a>(
+    camera: &GameCamera,
     map: Option<ee_sim::ids::MapHandle>,
     screen: Ge2DPoint,
     water: bool,
-    world: &ee_sim::World,
-) -> GroundPick<'_, Ge3DPoint> {
-    resolve_ground_pick(world, super::map_more::location_at(map, screen, water, world), || {
-        let (tile, x, y) = super::map::closest_tile(map, screen, world);
+    world: &'a ee_sim::World,
+) -> GroundPick<'a, Ge3DPoint> {
+    resolve_ground_pick(world, super::map_more::location_at(camera, map, screen, water, world), || {
+        let (tile, x, y) = super::map::closest_tile(camera, map, screen, world);
         let px = x as f32 + 0.5;
         let py = y as f32 + 0.5;
         let pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py), world);

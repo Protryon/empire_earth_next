@@ -488,9 +488,6 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
         ee_game_platform::load_test_presentation();
         #[cfg(not(test))]
         {
-            // Replaces Empire Earth.cpp's static `gViewportConstructed`, EEGraphics.cpp's `sWonFrontHostSet` /
-            // `sWonLobbyGameInit`, and EETestFixture.cpp's `sEETestFixtureRegistered`.
-            super::rast::update_game_viewport(|viewport| *viewport = Default::default());
             world.command(|sim_world| crate::fixture::ffi::ee_fixture_configure(world, sim_world));
         }
         let mut splash = super::start_screen::StartScreen::new();

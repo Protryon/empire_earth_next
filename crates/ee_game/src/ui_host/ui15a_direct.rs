@@ -46,20 +46,22 @@ fn shim_bytes(t: EeScreensShimText<'_>) -> &[u8] {
     t.bytes()
 }
 
-/// `gViewport` (`gU4E8F08`): the main 3D viewport's center.
-fn viewport_center() -> Ge2DPoint {
-    let vp = crate::gamecpp::rast::game_viewport();
+/// The middle of the camera's view, on the screen.
+fn viewport_center(camera: &ee_render::camera::GameCamera) -> Ge2DPoint {
+    let vp = camera.viewport();
     Ge2DPoint { x: vp.x_center, y: vp.y_center }
 }
 
 use crate::iced_ui::with_editor_campaign;
+use crate::ui_host::obj_direct::game_camera;
 
 // ---- hot keys (EEScreens.cpp)
 
 /// The aircraft target under the viewport centre; `None` off the map.
 pub(crate) fn hk_location_at(sim_world: &ee_sim::World) -> Option<Ge2DPoint> {
     let map = sim_world.rts_record.map;
-    let (tile, point) = crate::gamecpp::map_more::location_at(map, viewport_center(), true, sim_world);
+    let camera = &game_camera();
+    let (tile, point) = crate::gamecpp::map_more::location_at(camera, map, viewport_center(camera), true, sim_world);
     tile?;
     let point = point.unwrap_or_default();
     Some(Ge2DPoint { x: point.x, y: point.y })
@@ -68,7 +70,8 @@ pub(crate) fn hk_location_at(sim_world: &ee_sim::World) -> Option<Ge2DPoint> {
 /// Closest tile to the viewport center.
 pub(crate) fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_world: &ee_sim::World) {
     let map = sim_world.rts_record.map;
-    let (_, tx, ty) = crate::gamecpp::map::closest_tile(map, viewport_center(), sim_world);
+    let camera = &game_camera();
+    let (_, tx, ty) = crate::gamecpp::map::closest_tile(camera, map, viewport_center(camera), sim_world);
     (*x.0, *y.0) = (tx, ty);
 }
 
@@ -527,7 +530,7 @@ pub(crate) fn sh_key_down(key: EditorKey) -> bool {
 }
 
 pub(crate) fn sh_screen_line(x: f32, y: f32) -> ee_base::math::types::Ge3DLine {
-    crate::gamecpp::map::screen_line(Ge2DPoint { x, y })
+    crate::gamecpp::map::screen_line(&game_camera(), Ge2DPoint { x, y })
 }
 
 pub(crate) fn improvement_name(unit: UnitHandle, attr: i32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
@@ -630,7 +633,7 @@ pub(super) fn select_visible_type(
     mode: i64,
     sim_world: &mut ee_sim::World,
 ) {
-    let rect = crate::gamecpp::rast::game_viewport().view_rectangle;
+    let rect = owner.camera.viewport().view_rectangle;
     let Some((unit_type, unit_id)) = r::read_unit_in(
         r::UnitKey::of(unit),
         |world, unit| {
@@ -646,7 +649,7 @@ pub(super) fn select_visible_type(
 
 /// The unit or tile (water too) under the screen point: its map point, `None` on a miss.
 pub(crate) fn uh_point(x: f32, y: f32, sim_world: &ee_sim::World) -> Option<Ge2DPoint> {
-    let pick = crate::gamecpp::utilities::point_unit_or_tile(Ge2DPoint { x, y }, true, sim_world);
+    let pick = crate::gamecpp::utilities::point_unit_or_tile(&game_camera(), Ge2DPoint { x, y }, true, sim_world);
     pick.hit.then_some(Ge2DPoint { x: pick.position.x, y: pick.position.y })
 }
 
@@ -856,7 +859,9 @@ pub(crate) fn mf_gate_update(call: &FormCallHead, sim_world: &mut ee_sim::World)
 }
 
 pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_world: &ee_sim::World) {
-    [*x.0, *y.0] = crate::gamecpp::utilities::point_tile_xy(crate::rts::mouse::position(), true, sim_world).position;
+    [*x.0, *y.0] =
+        crate::gamecpp::utilities::point_tile_xy(&game_camera(), crate::rts::mouse::position(), true, sim_world)
+            .position;
 }
 
 pub(crate) fn gate_preview_at_mouse(
@@ -1045,7 +1050,7 @@ pub(crate) fn md_point(
     y: f32,
     sim_world: &ee_sim::World,
 ) -> (bool, ee_base::math::types::Ge3DPoint) {
-    let pick = crate::gamecpp::utilities::point_unit_or_tile(Ge2DPoint { x, y }, true, sim_world);
+    let pick = crate::gamecpp::utilities::point_unit_or_tile(&game_camera(), Ge2DPoint { x, y }, true, sim_world);
     call.o.tile = pick.tile.and_then(|t| t.key());
     (pick.hit, pick.position)
 }
@@ -1058,7 +1063,7 @@ pub(crate) fn md_point_xy(
     tile_y: EeScreensShimLongOut,
     sim_world: &ee_sim::World,
 ) -> bool {
-    let pick = crate::gamecpp::utilities::point_tile_xy(Ge2DPoint { x, y }, true, sim_world);
+    let pick = crate::gamecpp::utilities::point_tile_xy(&game_camera(), Ge2DPoint { x, y }, true, sim_world);
     [*tile_x.0, *tile_y.0] = pick.position;
     call.o.tile = pick.tile.and_then(|t| t.key());
     pick.hit

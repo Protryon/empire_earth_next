@@ -12,12 +12,13 @@ use super::{rast, ro_models};
 
 fn model_draw(g: &mut System, model: EeGfxModel, opacity: f32) {
     if !held::record(g, model, opacity) {
-        held::draw_model(g, model, opacity, super::orthographic());
+        let orthographic = g.renderer().media().camera.orthographic();
+        held::draw_model(g, model, opacity, orthographic);
     }
 }
 /// The main viewport as the frame set it and the orthographic view (what `GetScreenPoint` projects through).
 fn frame_view(media: &ee_render::media::GameMedia) -> (ee_sim::geom::viewport::GeViewport, bool) {
-    (media.camera.frame.snapshot(), super::orthographic())
+    (media.camera.frame.snapshot(), media.camera.orthographic())
 }
 fn depth_range(g: &mut System, near: f32, far: f32) {
     let viewport = g.renderer().media().camera.frame.set_depth_range(near, far);

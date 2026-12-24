@@ -24,9 +24,9 @@ use ee_sim::world::game_hooks::GameWorld;
 fn regions(world: &ee_sim::World) -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
     ee_sim::world::WorldView::from_world(world)?.map()?.as_map().effect_regions()
 }
-fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
-    let vp = super::rast::game_viewport();
-    ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.b5d6), *point, radius)
+fn in_view(scope: ee_render::gfx::effect_reads::EffectScope<'_>, point: &Ge3DPoint, radius: f32) -> bool {
+    let (viewport, orthographic) = scope.graphics.media().camera.projection();
+    ee_render::gfx::view::effect_in_view(&viewport, orthographic, *point, radius)
 }
 
 // Creation and queue construction run outside the admitted update. The manager reads the clock of its own session's

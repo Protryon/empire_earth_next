@@ -229,7 +229,7 @@ pub fn fixture_direct(
             1
         }
         Op::FxViewSide => {
-            let r = crate::ui_host::obj_direct::view_rect();
+            let r = owner.camera.viewport().view_rectangle;
             c.f[0] = match i[0] {
                 0 => r.left,
                 1 => r.top,
@@ -251,7 +251,7 @@ pub fn fixture_direct(
             .map_or(0, |unit| unit.raw() as i64),
         Op::FxPointUnitOrTile => {
             let screen = Ge2DPoint { x: c.f[0], y: c.f[1] };
-            let pick = gc::utilities::point_unit_or_tile(screen, true, sim_world);
+            let pick = gc::utilities::point_unit_or_tile(&owner.camera, screen, true, sim_world);
             c.h2 = TileHandle::opt_u64(pick.tile.and_then(|tile| tile.key()));
             c.f[2] = pick.position.x;
             c.f[3] = pick.position.y;
