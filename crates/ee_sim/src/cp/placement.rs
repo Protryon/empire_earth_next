@@ -26,6 +26,7 @@ use super::place_host::{
     SiteShore, Tile, CP_NO_TILE,
 };
 use super::resource_center as rc;
+use crate::astar::kinds::ContinentCategory;
 
 // the unit types, categories and constants the searches name (ee/EEUnitTypes.h and friends; kept out of the C
 // header: their bare names would clash)
@@ -221,12 +222,12 @@ pub fn has_enemy_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
 
 // ---- the site tiles
 
-/// `CollectSiteTiles`: the dock tiles (kind 2: water) or space dock tiles (4: space) on the largest such area next to
+/// `CollectSiteTiles`: the dock tiles (of water) or space dock tiles (of space) on the largest such area next to
 /// the town centre's continent, nearest the town first; then the tiles are marked collected.
 pub(super) fn collect_site_tiles(
     s: &mut EeCpPlacement,
     center: Tile,
-    kind: i32,
+    category: ContinentCategory,
     shore: SiteShore,
     mut ring: impl FnMut(Tile) -> Vec<Tile>,
     terrain_at: impl Fn(Tile) -> Option<TerrainType>,
@@ -235,7 +236,8 @@ pub(super) fn collect_site_tiles(
         return;
     }
     if let SiteShore::Adjacent(extra) = shore {
-        let mut tiles = std::mem::take(if kind == 2 { &mut s.water_sites } else { &mut s.space_sites });
+        let mut tiles =
+            std::mem::take(if category == ContinentCategory::Water { &mut s.water_sites } else { &mut s.space_sites });
         tiles.extend(extra);
         let region = tiles.clone();
         for t in &region {
@@ -247,7 +249,7 @@ pub(super) fn collect_site_tiles(
         let mut kept = Vec::with_capacity(tiles.len());
         for t in tiles {
             let ok = match terrain_at(t) {
-                Some(terrain) if kind == 2 => terrain.is_water(),
+                Some(terrain) if category == ContinentCategory::Water => terrain.is_water(),
                 Some(terrain) => terrain == TerrainType::SPACE,
                 None => false,
             };
@@ -259,7 +261,7 @@ pub(super) fn collect_site_tiles(
             let keys: Vec<_> = kept.iter().map(|&t| distance_squared(center, t)).collect();
             kept = super::place_world::sort_order(&keys).into_iter().map(|i| kept[i as usize]).collect();
         }
-        *(if kind == 2 { &mut s.water_sites } else { &mut s.space_sites }) = kept;
+        *(if category == ContinentCategory::Water { &mut s.water_sites } else { &mut s.space_sites }) = kept;
     }
     s.site_tiles_collected = true;
 }

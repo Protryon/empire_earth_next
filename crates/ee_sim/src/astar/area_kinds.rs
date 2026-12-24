@@ -6,6 +6,7 @@
 //! RUST_PLAN 2.1: `long` is `c_long`, the C++'s; the orders are the C++'s.
 
 use crate::astar::area_geom::EeHullRect;
+use crate::astar::kinds::TileKind;
 
 /// A list of ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -25,7 +26,7 @@ pub struct EeAStarPathAreaRecord {
     /// `id`: the index in the manager's path areas
     pub id: u16,
     /// `kind`: the tile kind (`EEAIGetTileKind`)
-    pub kind: i32,
+    pub kind: Option<TileKind>,
     /// `unit_id`: the wall or gate of an obstacle area, -1
     pub unit_id: i32,
     /// the region ids by kind
@@ -135,7 +136,7 @@ impl EeAStarPathAreaRecord {
             sector_ids: Vec::new(),
             continent_id: 0,
             id: 0,
-            kind: 0,
+            kind: None,
             unit_id: -1,
             surface_region: 0,
             water_body: 0,

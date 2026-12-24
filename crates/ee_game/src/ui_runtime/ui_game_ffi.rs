@@ -118,9 +118,7 @@ impl LoopHost for GameHost<'_, Ffi> {
         self.ui.session.camera.free()
     }
     fn update_camera(&mut self, seconds: f32, world: &mut World) {
-        crate::gamecpp::with_world_read_lock(|| {
-            crate::gamecpp::camera_host::update(self.ui.owner, &self.ui.session, seconds, world)
-        });
+        crate::gamecpp::camera_host::update(self.ui.owner, &self.ui.session, seconds, world);
     }
 }
 

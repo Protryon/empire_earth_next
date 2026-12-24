@@ -13,6 +13,11 @@ impl ClassId {
         Self(index)
     }
 
+    /// Reads a record's or a message's number. One that no table can have, -1 among them, names no unit type.
+    pub fn from_record(number: i32) -> Option<Self> {
+        u16::try_from(number).ok().map(Self)
+    }
+
     /// Returns the index as `usize` for slice indexing.
     pub const fn index(self) -> usize {
         self.0 as usize
@@ -104,6 +109,16 @@ mod tests {
         assert_eq!(c.raw(), 42);
         assert_eq!(c.index(), 42);
         assert!(ClassId::new(1) < ClassId::new(2));
+    }
+
+    #[test]
+    fn a_number_past_every_table_names_no_unit_type() {
+        for number in [i32::MIN, -1, 65_536, i32::MAX] {
+            assert_eq!(ClassId::from_record(number), None, "{number}");
+        }
+        for number in [0, 1, 65_535] {
+            assert_eq!(ClassId::from_record(number).map(|class| i32::from(class.raw())), Some(number));
+        }
     }
 
     #[test]

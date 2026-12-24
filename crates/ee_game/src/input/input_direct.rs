@@ -180,16 +180,3 @@ pub(crate) fn manager_relayout_all() {
         form.relayout_at(width, height);
     }
 }
-
-pub(crate) fn world_write_lock() {
-    crate::gamecpp::world_write_lock(true)
-}
-pub(crate) fn world_write_unlock() {
-    crate::gamecpp::world_write_lock(false)
-}
-pub(crate) fn world_read_lock() {
-    crate::gamecpp::world_read_lock(true)
-}
-pub(crate) fn world_read_unlock() {
-    crate::gamecpp::world_read_lock(false)
-}

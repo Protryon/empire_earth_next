@@ -74,7 +74,7 @@ pub fn give_up() {
     if LAUNCH.with(LaunchState::give_up) {
         eprintln!("lobby: left while a game was launched: the launch is given up");
         session::abandon();
-        if let Some(protocol) = ee_net::net::protocol::current() {
+        if let Some(protocol) = crate::ui_runtime::ui_objects::network() {
             protocol.end_chosen_host();
         }
     }
@@ -110,7 +110,7 @@ fn prepare(
 /// goes on.
 pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>, file: Option<&(String, FileData)>) {
     let Some(plan) = prepare(&launch, staging, me, file) else { return };
-    let Some(protocol) = ee_net::net::protocol::current() else {
+    let Some(protocol) = crate::ui_runtime::ui_objects::network() else {
         eprintln!("lobby: no network: the launch of {} is dropped", launch.game_id);
         return;
     };
@@ -161,9 +161,9 @@ fn write_game_file(load_type: u32, name: &str, bytes: &[u8]) -> Result<(), Strin
 pub(super) fn pump(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) {
     let next = match LAUNCH.with(|launch| launch.phase.take()) {
         Phase::Opening { making, opened } => match opened.try_recv() {
-            Ok(Ok(relay)) => match ee_net::net::protocol::current() {
+            Ok(Ok(relay)) => match world_cell.network() {
                 Some(protocol) => {
-                    let sockets = Sockets::Relay(relay.install(&protocol));
+                    let sockets = Sockets::Relay(relay.install(protocol));
                     Phase::Ready { making, sockets, at: Instant::now() }
                 }
                 None => Phase::Failed("no network".to_owned()),
@@ -252,7 +252,7 @@ pub fn returned() {
     let Some((game, origin)) = LAUNCH.with(|launch| launch.playing.take()) else { return };
     eprintln!("lobby: back from the game {game}: leaving it");
     session::abandon();
-    if let Some(protocol) = ee_net::net::protocol::current() {
+    if let Some(protocol) = crate::ui_runtime::ui_objects::network() {
         protocol.end_chosen_host();
     }
     let leave = |staging: Option<&Staging>| staging.is_some_and(|staging| staging.game.id == game);

@@ -6,11 +6,9 @@ use crate::app::capture_record::{Geometry, Record};
 use crate::astar::area_geom;
 use crate::astar::area_ops::{self, points};
 use crate::astar::hull::EeHullPoint;
+use crate::astar::kinds::AreaType;
 use crate::astar::objects::{self, AreaKey};
 use crate::ids::AreaRef;
-
-/// `kAIAreaContinent`
-const CONTINENT: i32 = 1;
 
 /// A single read of the two area bases and their optional continent shores.
 /// The second area can be absent. A continent still produces its AREA 2 record.
@@ -41,10 +39,10 @@ impl<'w> Pair<'w> {
                 area_ops::closest_points(record, &self.first.tiles, &other.area, &other.tiles, &mut out.0, &mut out.1)
             })
         };
-        if self.first.area.area_type != CONTINENT {
+        if self.first.area.area_type != Some(AreaType::Continent) {
             return (ordinary(&mut out, record), out);
         }
-        let other_continent = self.second.filter(|o| o.area.area_type == CONTINENT);
+        let other_continent = self.second.filter(|o| o.area.area_type == Some(AreaType::Continent));
         let result = if let Some(other) = other_continent.filter(|_| !self.shore.is_empty() && self.other_has_shore) {
             if let Some(pair) = area_geom::closest_points_to_hull(self.shore, other.area.hull_points()) {
                 out = pair;
@@ -82,7 +80,9 @@ impl Measurements {
     ) -> R {
         let Some(pair) = Pair::read(w, a, b) else { return R::default() };
         let kind = match kind {
-            Geometry::ClosestPoints if pair.first.area.area_type == CONTINENT => Geometry::ContinentClosestPoints,
+            Geometry::ClosestPoints if pair.first.area.area_type == Some(AreaType::Continent) => {
+                Geometry::ContinentClosestPoints
+            }
             _ if pair.second.is_none() => return R::default(),
             other => other,
         };
@@ -141,7 +141,7 @@ mod tests {
         let (_, b) = world.areas_mut().alloc(EeAStarCmTable::Continents);
         for (h, x) in [(a, 0), (b, 10)] {
             objects::with_area_in(&mut world, h, |rec, tiles| {
-                rec.area_type = CONTINENT;
+                rec.area_type = Some(AreaType::Continent);
                 tiles.set.create(&[
                     TilePoint { x, y: 0 },
                     TilePoint { x, y: 3 },

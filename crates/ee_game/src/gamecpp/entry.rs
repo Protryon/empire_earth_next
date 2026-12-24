@@ -172,8 +172,11 @@ impl BuildIdentity {
 /// computer players' AIs, the mods and the archives' timestamps), its low 13 bits appended to the game version. The executable
 /// is not summed. The session keeps the result (`WorldCell::build_identity`).
 pub fn entry_initialize_network(net_handle: ee_net::runtime::NetHandle, cell: &crate::sim_world::WorldCell) {
-    let started = ee_net::net::protocol::initialize(net_handle);
+    let started = ee_net::net::protocol::Protocol::start(net_handle);
     crate::gamecpp::gameops_direct::verify(started.is_ok(), 1578);
+    if let Ok(protocol) = started {
+        cell.set_network(protocol);
+    }
     ee_base::time::current_time();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
     // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is

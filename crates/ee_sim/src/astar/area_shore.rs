@@ -9,10 +9,9 @@ use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::cm_queries;
 use crate::astar::cm_query::PathRegion;
 use crate::astar::hull::EeHullPoint;
+use crate::astar::kinds::ContinentCategory;
 use crate::astar::objects;
 use crate::ids::AreaHandle;
-
-const CATEGORY_LAND: u8 = 1;
 
 fn shore(world: &crate::World, h: Option<AreaHandle>) -> Vec<EeHullPoint> {
     let Some(objects::AreaPayload::Continent(c)) = world.areas().payload(h) else {
@@ -36,7 +35,7 @@ impl ShoreHost for Manager<'_> {
     fn is_land(&mut self, tile: EeHullPoint) -> bool {
         let pt = crate::astar::continent_grid::TilePoint { x: tile.x, y: tile.y };
         let c = self.record.continent_at_in(self.world, pt);
-        objects::inspect_continent_in(self.world, c, |r| r.category == CATEGORY_LAND).unwrap_or(false)
+        objects::inspect_continent_in(self.world, c, |r| r.category == Some(ContinentCategory::Land)).unwrap_or(false)
     }
     fn region(&mut self, tile: EeHullPoint, space: bool) -> u16 {
         let pt = crate::astar::continent_grid::TilePoint { x: tile.x, y: tile.y };

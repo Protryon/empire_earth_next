@@ -59,7 +59,10 @@ fn hud_reads_over_the_views() {
     enemy.saved.enemies[1] = 1;
     me.saved.resource_caps = [0, 0, 10, 20, 30, 40, 50];
     me.saved.game_result = 3;
-    me.fields.queued.map.insert(7, (0.25, vec![12, 19]));
+    me.fields.queued.map.insert(
+        ee_sim::ids::ClassId::new(7),
+        (0.25, vec![EEImprovementKind::kImprovementRepair, EEImprovementKind::kImprovementRange]),
+    );
     let [me_addr, enemy_addr] =
         ee_sim::world::game_hooks::with_world_mut(|w| [w.name_player(&mut me).raw(), w.name_player(&mut enemy).raw()]);
     world.rts.players[1] = ee_sim::ids::PlayerHandle::from_raw(me_addr);
@@ -233,11 +236,11 @@ fn hud_reads_over_the_views() {
     );
     assert_eq!(
         ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(citizen_unit, sim_world)),
-        (ee_sim::game_ids::EEImprovementKind::from_id(12), 0.25)
+        (Some(EEImprovementKind::kImprovementRepair), 0.25)
     );
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(airport_h, sim_world)), (None, 0.0));
     ee_sim::world::game_hooks::with_world_mut(|w| {
-        w.player_mut(me_id).unwrap().fields.queued.map.get_mut(&7).unwrap().1.clear();
+        w.player_mut(me_id).unwrap().fields.queued.map.get_mut(&ee_sim::ids::ClassId::new(7)).unwrap().1.clear();
     });
     assert_eq!(
         ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(citizen_unit, sim_world)),

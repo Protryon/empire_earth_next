@@ -1,8 +1,9 @@
 use super::*;
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::ResourceType;
-use crate::ids::TechnologyId;
-use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, PlayerId, UnitHandle};
+use crate::ids::{
+    CalamityClassHandle, ClassId, GoalId, PatrolGroupId, PlayerHandle, PlayerId, TechnologyId, UnitHandle,
+};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 
@@ -102,14 +103,14 @@ impl UhHost for Mock {
     }
     fn create_on_ground(
         &mut self,
-        unit_type: i32,
-        player: i32,
+        unit_type: ClassId,
+        player: PlayerId,
         [x, y]: [f32; 2],
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
         self.log.push((Trace::GroundPoint, 0, 0, 0, 0));
         self.created = Some(ground_transform([x + 1., y + 2., 7.]));
-        UnitHandle::from_u64(self.record(Trace::CreateAt, 0, 0, unit_type.into(), player.into()) as u64)
+        UnitHandle::from_u64(self.record(Trace::CreateAt, 0, 0, unit_type.raw().into(), player.raw().into()) as u64)
     }
     fn pg_new_with_point(&mut self, player: PlayerHandle, _: [i32; 2], _sim_world: &mut crate::World) -> PatrolGroupId {
         let player = player.raw_u64();
@@ -305,7 +306,7 @@ fn the_cheats_units() {
         .answer(Trace::HasTileNode, 0, 40, 0, 1)
         .answer(Trace::UpgradeCreationSound, 0, 0, 7, 41)
         .answer(Trace::CurrentPlayerId, 0, 0, 0, 2);
-    hack_create_unit(&mut h, 7, 1.0, 2.0, player(2), sim_world);
+    hack_create_unit(&mut h, ClassId::new(7), 1.0, 2.0, player(2), sim_world);
     let mut expected = ee_base::math::types::GeTransformation::default();
     expected.set_orientation(ee_base::math::transform::RotationOrder::Ypr, std::f32::consts::PI, 0., 0.);
     expected.m[0][3] = 2.;
@@ -326,7 +327,15 @@ fn the_cheats_units() {
         ]
     );
     let mut h = Mock::default().answer(Trace::CurrentPlayerId, 0, 0, 0, 1);
-    hack_create_building(&mut h, 7, 3, 4, player(2), |_, _sim_world| panic!("unplaced building completed"), sim_world);
+    hack_create_building(
+        &mut h,
+        ClassId::new(7),
+        3,
+        4,
+        player(2),
+        |_, _sim_world| panic!("unplaced building completed"),
+        sim_world,
+    );
     assert_eq!(h.asked(Trace::CreateBuilding), vec![(Trace::CreateBuilding, 7, 2, 3, 4)]);
     assert!(h.asked(Trace::StatsCreationSound).is_empty());
 }
@@ -336,7 +345,15 @@ fn cheat_completes_the_placed_building() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::CreateBuilding, 7, 2, 3, 42).answer(Trace::HasTileNode, 0, 42, 0, 1);
     let mut completed = None;
-    hack_create_building(&mut h, 7, 3, 4, player(2), |unit, _sim_world| completed = Some(unit), sim_world);
+    hack_create_building(
+        &mut h,
+        ClassId::new(7),
+        3,
+        4,
+        player(2),
+        |unit, _sim_world| completed = Some(unit),
+        sim_world,
+    );
     assert_eq!(completed, Some(UnitHandle::fixture(42)));
 }
 
@@ -400,13 +417,13 @@ impl UnitOrders for Mock {
     }
     fn create_building(
         &mut self,
-        kind: i32,
-        player: i32,
+        kind: ClassId,
+        player: PlayerId,
         tile: [i32; 2],
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
         let [x, y] = tile.map(i64::from);
-        UnitHandle::from_u64(self.record(Trace::CreateBuilding, kind as u64, player as u64, x, y) as u64)
+        UnitHandle::from_u64(self.record(Trace::CreateBuilding, kind.raw().into(), player.raw().into(), x, y) as u64)
     }
     fn add_build_target(&mut self, id: u32, target: u32, _sim_world: &mut crate::World) {
         self.record(Trace::AddBuildTarget, id as u64, target as u64, 0, 0);
@@ -456,7 +473,7 @@ impl PlacementServices for Mock {
                     self.record(Trace::ClearReload, 0, handle, 0, 0);
                     self.record(Trace::FullPower, 0, handle, 0, 0);
                 }
-                self.record(Trace::UpgradeCreationSound, 0, 0, i64::from(kind), player.raw().into()) as u64
+                self.record(Trace::UpgradeCreationSound, 0, 0, kind.raw().into(), player.raw().into()) as u64
             }
             Creation::Building(_) => 0,
         };

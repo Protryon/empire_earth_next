@@ -708,7 +708,10 @@ pub trait SearchTerrain: PlacementReader {
     fn passable_flags(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> i32;
     fn build_continent(&mut self, at: Tile) -> u16;
     fn build_region(&mut self, id: u16) -> Option<AreaHandle>;
-    fn selected_region(&mut self, player: Option<PlayerHandle>) -> Option<(AreaHandle, u8)>;
+    fn selected_region(
+        &mut self,
+        player: Option<PlayerHandle>,
+    ) -> Option<(AreaHandle, Option<crate::astar::kinds::ContinentCategory>)>;
     fn citizen_flags(&mut self, player: Option<PlayerHandle>) -> i32;
     fn surface(&mut self, tile: TileHandle) -> TerrainType;
     fn flat_site(&mut self, at: Tile) -> bool;

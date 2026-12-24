@@ -1,7 +1,7 @@
 //! The dry host's log over the mock host (its reads): the words the C++ dry host wrote, in its order.
 
 use super::*;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, TechnologyId};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::host::tests::{Call, MockHost};
 use crate::units::host::ConstructionHost;

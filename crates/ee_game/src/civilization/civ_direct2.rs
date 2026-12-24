@@ -76,10 +76,10 @@ pub(crate) fn cbh_civ_name(civ: CivSource, o: EeScreensShimOut, sim_world: &ee_s
     shim_out(o, &civ_name(civ, sim_world));
 }
 
-/// `gWorld.mPlayers[player]->mCivilizationFile + ".civ" == file`.
-pub(crate) fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText, sim_world: &ee_sim::World) -> bool {
+/// Whether the player's civilization comes from this file.
+pub(crate) fn cbh_player_civ_file_is(player: PlayerId, file: EeScreensShimText, sim_world: &ee_sim::World) -> bool {
     let published = crate::gamecpp::records::PublishedWorld::from_world(sim_world);
-    let handle = published.at(player as i64);
+    let handle = published.at(player.raw().into());
     let Some(mut name) =
         ee_sim::units::player::with_player_in(sim_world, handle, |p| p.names.civilization_file.bytes_vec())
     else {
@@ -133,25 +133,31 @@ fn raw_bytes<'a>(t: &EeScreensShimText<'a>) -> &'a [u8] {
 
 /// `new EEMRecord(kind, {player, points, upgrades, name})`: a civilization's upgrades
 /// requested or purchased.
-pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: i32, upgrades: &[u32], name: &[u8]) -> NetMessage {
+pub(crate) fn civ_upgrades_message(
+    kind: u8,
+    player: PlayerId,
+    points: i32,
+    upgrades: &[u32],
+    name: &[u8],
+) -> NetMessage {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(upgrades));
-    new_record(kind, &[V::integer(i64::from(player)), V::integer(points as i64), list, V::string(name)])
+    new_record(kind, &[V::integer(player.raw().into()), V::integer(points as i64), list, V::string(name)])
 }
 
-fn civ_request(player: u8, name: EeScreensShimText, upgrades: &[u32]) -> NetMessage {
+fn civ_request(player: PlayerId, name: EeScreensShimText, upgrades: &[u32]) -> NetMessage {
     let kind = ee_sim::message_ids::EEMessageID::kMessageCivUpgradesRequested as u8;
     civ_upgrades_message(kind, player, 0, upgrades, name.bytes())
 }
 
 /// Asks the server for a civilization's upgrades for `player`.
-pub(crate) fn civ_request_send(player: u8, name: EeScreensShimText, upgrades: &[u32]) {
+pub(crate) fn civ_request_send(player: PlayerId, name: EeScreensShimText, upgrades: &[u32]) {
     crate::editor::es_direct::send_to_server(civ_request(player, name, upgrades));
 }
 
 /// Without a server the request is answered here.
 pub(crate) fn civ_request_run(
-    player: u8,
+    player: PlayerId,
     name: EeScreensShimText,
     upgrades: &[u32],
     sim_world: &mut ee_sim::World,

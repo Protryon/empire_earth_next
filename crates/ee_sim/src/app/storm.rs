@@ -13,6 +13,7 @@ mod schedule;
 pub use creation::PendingStorm;
 pub use creation::{Precipitation, StormFootprint, StormRoute};
 
+use crate::astar::kinds::TileKind;
 pub use schedule::StormSchedule;
 use std::ffi::CStr;
 
@@ -127,21 +128,6 @@ pub fn shrink(s: &mut EeAppStormFields) {
     s.intensity = v;
 }
 
-/// The AI's tile kinds (ee/EEAIKindIDs.h) the planners price.
-const LAND: i32 = 1;
-const WATER: i32 = 2;
-const CLIFF: i32 = 3;
-const FOREST: i32 = 4;
-const MAP_EDGE: i32 = 6;
-const SHALLOWS: i32 = 7;
-const SHALLOWS_SHORE: i32 = 8;
-const SHALLOWS_NEAR_SHORE: i32 = 9;
-const SHORE: i32 = 10;
-const NEAR_SHORE: i32 = 11;
-const WALL: i32 = 0xd;
-const GATE: i32 = 0xe;
-const SPACE: i32 = 0xf;
-
 /// A route step's base: 1 within a sector, else 10 straight or 14 diagonal between sector centres.
 fn base_cost(other_sector: bool, straight: bool) -> i32 {
     if other_sector {
@@ -157,20 +143,20 @@ fn base_cost(other_sector: bool, straight: bool) -> i32 {
 
 /// `EEAIGPGModifierStormRoutePlannerSnow::GetCost`: cheap over cliffs and hills, dear over forest, shallows and the
 /// map edge (`hill`: the step's tile is on a hill; asked only for land, walls and gates).
-pub fn snow_cost(other_sector: bool, straight: bool, kind: i32, hill: &mut impl FnMut() -> bool) -> i32 {
+pub fn snow_cost(other_sector: bool, straight: bool, kind: Option<TileKind>, hill: &mut impl FnMut() -> bool) -> i32 {
     let cost = base_cost(other_sector, straight);
     match kind {
-        LAND => {
+        Some(TileKind::Land) => {
             if hill() {
                 1
             } else {
                 cost + 2
             }
         }
-        CLIFF => 1,
-        FOREST | SHALLOWS => cost + 20,
-        MAP_EDGE => cost + 500,
-        WALL | GATE => {
+        Some(TileKind::Cliff) => 1,
+        Some(TileKind::Forest | TileKind::Shallows) => cost + 20,
+        Some(TileKind::MapEdge) => cost + 500,
+        Some(TileKind::Wall | TileKind::Gate) => {
             if hill() {
                 1
             } else {
@@ -182,12 +168,12 @@ pub fn snow_cost(other_sector: bool, straight: bool, kind: i32, hill: &mut impl 
 }
 
 /// `EEAIGPGModifierStormRoutePlannerRain::GetCost`: cheap along shores, dear over water, cliffs and the map edge.
-pub fn rain_cost(other_sector: bool, straight: bool, kind: i32) -> i32 {
+pub fn rain_cost(other_sector: bool, straight: bool, kind: Option<TileKind>) -> i32 {
     let cost = base_cost(other_sector, straight);
     match kind {
-        WATER | SHALLOWS | CLIFF => cost + 20,
-        MAP_EDGE | SPACE => cost + 500,
-        SHALLOWS_SHORE | SHALLOWS_NEAR_SHORE | SHORE | NEAR_SHORE => 1,
+        Some(TileKind::Water | TileKind::Shallows | TileKind::Cliff) => cost + 20,
+        Some(TileKind::MapEdge | TileKind::Space) => cost + 500,
+        Some(TileKind::ShallowsShore | TileKind::ShallowsNearShore | TileKind::Shore | TileKind::NearShore) => 1,
         _ => cost + 100,
     }
 }

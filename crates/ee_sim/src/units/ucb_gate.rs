@@ -4,8 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::TechnologyId;
-use crate::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, TechnologyId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
 use ee_base::math::um::floor;

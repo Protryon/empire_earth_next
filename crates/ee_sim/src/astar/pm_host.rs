@@ -286,7 +286,7 @@ pub(super) fn sector(world: &crate::World, obj: Obj) -> SubSector {
     let c = areas.sector(s.sector).map(|r| r.center).unwrap_or_default();
     SubSector {
         id: s.id as i32,
-        kind: s.kind as i64,
+        kind: s.kind,
         neighbors: s.lists.neighbors.len() as u32,
         center: (c.x, c.y),
         links: s.lists.links.len(),

@@ -8,7 +8,7 @@
 //! returns after its tile and key reads, kept as it was.
 
 use ee_data::known;
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{ClassId, PlayerId};
 use ee_sim::unit_ids::EEUnitCategory;
 
 /// The form's two list boxes the hack reads.
@@ -43,9 +43,9 @@ pub trait UnitHackHost {
     fn player_skipped(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> bool;
     fn local_player(&mut self) -> Option<PlayerId>;
     /// `EEMHackANewUnit(unit_type, tile, player)` sent as local input.
-    fn send_place(&mut self, unit_type: i32, player: PlayerId, tile: [f32; 2]);
+    fn send_place(&mut self, unit_type: ClassId, player: PlayerId, tile: [f32; 2]);
     /// `EEMLoadUnitData(class, true)` sent as local input.
-    fn send_load(&mut self, class: i32);
+    fn send_load(&mut self, class: ClassId);
     /// Whether the view rectangle contains the point.
     fn in_view(&mut self, point: [f32; 2]) -> bool;
     fn left_just_pressed(&mut self) -> bool;
@@ -58,7 +58,7 @@ pub trait UnitHackHost {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UnitHack {
     pub names: Vec<Vec<u8>>,
-    pub class_ids: Vec<i32>,
+    pub class_ids: Vec<ClassId>,
     pub mode: u32,
     pub l28: i32,
 }
@@ -98,7 +98,7 @@ impl UnitHack {
             let name = class.name_bytes().to_vec();
             let at = hack.names.iter().position(|n| name < *n).unwrap_or(hack.names.len());
             hack.names.insert(at, name);
-            hack.class_ids.insert(at, id.index() as i32);
+            hack.class_ids.insert(at, id);
         }
         hack
     }

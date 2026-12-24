@@ -30,11 +30,10 @@ fn scoped(
     edit: impl FnOnce(&mut ee_sim::World),
     sim_world: &mut ee_sim::World,
 ) {
-    let outer = crate::app::map_capture::capture_map_enter();
-    edit(sim_world);
+    let outer = sim_world.map_edit_scope(edit);
     super::global_objects::with_map(
         m,
-        |map| crate::app::map_capture::capture_map_leave(outer, Some(map), kind, args, rect),
+        |map| crate::app::map_capture::capture_map_edit(outer, map, kind, args, rect),
         sim_world,
     );
 }

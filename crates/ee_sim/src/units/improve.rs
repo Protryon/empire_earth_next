@@ -10,14 +10,26 @@
 //! Determinism (RUST_PLAN 2.1): the original's `f32` sums one step at a time, its truncating casts (`(long)` of the
 //! step and of the gain's rounded values, in range), the step factor 0.1 when the table leaves it 0.
 
+use crate::game_ids::EEImprovementKind::{self, *};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 
-pub const EE_UNITS_IMPROVEMENT_REPAIR: i32 = 12;
-
-/// The armour index (`armor[k]`) of the armour kinds 2..7: arrow, gun, laser, missile, pierce, shock.
+/// The armour index (`armor[k]`) of the armour kinds: arrow, gun, laser, missile, pierce, shock.
 const ARMOR_INDEX: [usize; 6] = [1, 3, 4, 5, 2, 0];
+
+/// An armour kind's place in [`ARMOR_INDEX`]; `None` for the other kinds.
+const fn armor_place(improvement: EEImprovementKind) -> Option<usize> {
+    Some(match improvement {
+        kImprovementArrowArmor => 0,
+        kImprovementGunArmor => 1,
+        kImprovementLaserArmor => 2,
+        kImprovementMissileArmor => 3,
+        kImprovementPierceArmor => 4,
+        kImprovementShockArmor => 5,
+        _ => return None,
+    })
+}
 
 /// `kRoundUp` (0x449ad0): added before the gain's float values are truncated
 const ROUND_UP: f32 = 0.5001;
@@ -37,7 +49,7 @@ pub struct EeUnitsImproveClass {
     pub max_velocity: f32,
     pub carry_amount: i32,
     pub transport_capacity: i32,
-    /// the class's `upgrades_area_effect`, `upgrades_arrow_armor` .. `upgrades_shock_armor` (by improvement 2..7),
+    /// the class's `upgrades_area_effect`, `upgrades_arrow_armor` .. `upgrades_shock_armor` (in [`ARMOR_INDEX`]'s order),
     /// `upgrades_repair`
     pub upgrades_area_effect: bool,
     pub upgrades_armor: [bool; 6],
@@ -67,42 +79,46 @@ pub struct EeUnitsImproveStats {
 }
 
 /// `CanUpgrade`: an improvement applies (its upgrade flag, or a base stat above 0, range above 1).
-pub fn can_upgrade(c: &EeUnitsImproveClass, improvement: i32) -> bool {
+pub fn can_upgrade(c: &EeUnitsImproveClass, improvement: EEImprovementKind) -> bool {
+    if let Some(armor) = armor_place(improvement) {
+        return c.upgrades_armor[armor];
+    }
     match improvement {
-        0 => c.upgrades_area_effect,
-        1 => c.attack > 0,
-        2..=7 => c.upgrades_armor[(improvement - 2) as usize],
-        8 => c.flight_time > 0 || c.power > 0,
-        9 => c.hit_points > 0,
-        10 => c.leadership > 0,
-        11 => c.range > 1.0,
-        12 => c.upgrades_repair,
-        14 => c.max_velocity > 0.0,
-        15 => c.transport_capacity > 0,
+        kImprovementAreaEffect => c.upgrades_area_effect,
+        kImprovementAttack => c.attack > 0,
+        kImprovementFlightTimeOrPower => c.flight_time > 0 || c.power > 0,
+        kImprovementHitPoints => c.hit_points > 0,
+        kImprovementLeadership => c.leadership > 0,
+        kImprovementRange => c.range > 1.0,
+        kImprovementRepair => c.upgrades_repair,
+        kImprovementSpeed => c.max_velocity > 0.0,
+        kImprovementTransport => c.transport_capacity > 0,
         _ => false,
     }
 }
 
-/// `GetBaseValue`: the class's base stat (flight time when it has one, else power; 0 for unknown kinds).
-pub fn base_value(c: &EeUnitsImproveClass, improvement: i32) -> f32 {
+/// `GetBaseValue`: the class's base stat (flight time when it has one, else power).
+pub fn base_value(c: &EeUnitsImproveClass, improvement: EEImprovementKind) -> f32 {
+    if let Some(armor) = armor_place(improvement) {
+        return c.armor[ARMOR_INDEX[armor]] as f32;
+    }
     match improvement {
-        0 => c.area_effect,
-        1 => c.attack as f32,
-        2..=7 => c.armor[ARMOR_INDEX[(improvement - 2) as usize]] as f32,
-        8 => (if c.flight_time > 0 { c.flight_time } else { c.power }) as f32,
-        9 => c.hit_points as f32,
-        10 => c.leadership as f32,
-        11 => c.range,
-        12 => c.repair_rate as f32,
-        14 => c.max_velocity,
-        15 => c.carry_amount as f32,
+        kImprovementAreaEffect => c.area_effect,
+        kImprovementAttack => c.attack as f32,
+        kImprovementFlightTimeOrPower => (if c.flight_time > 0 { c.flight_time } else { c.power }) as f32,
+        kImprovementHitPoints => c.hit_points as f32,
+        kImprovementLeadership => c.leadership as f32,
+        kImprovementRange => c.range,
+        kImprovementRepair => c.repair_rate as f32,
+        kImprovementSpeed => c.max_velocity,
+        kImprovementTransport => c.carry_amount as f32,
         _ => 0.0,
     }
 }
 
 /// `GetCost`: one level's points (1 for the armours, else 2).
-pub fn cost(improvement: i32) -> i32 {
-    if (2..=7).contains(&(improvement as u32 as i64)) {
+pub fn cost(improvement: EEImprovementKind) -> i32 {
+    if armor_place(improvement).is_some() {
         1
     } else {
         2
@@ -110,10 +126,10 @@ pub fn cost(improvement: i32) -> i32 {
 }
 
 /// `GetStep`: the table's factor (0.1 when 0; 0 for repair) times the base value.
-pub fn step(c: &EeUnitsImproveClass, improvement: i32) -> f32 {
+pub fn step(c: &EeUnitsImproveClass, improvement: EEImprovementKind) -> f32 {
     let mut factor = 0.0f32;
-    if improvement != EE_UNITS_IMPROVEMENT_REPAIR {
-        factor = c.step_factors[(improvement & 15) as usize];
+    if improvement != kImprovementRepair {
+        factor = c.step_factors[improvement as usize];
         if factor == 0.0 {
             factor = 0.1;
         }
@@ -124,7 +140,7 @@ pub fn step(c: &EeUnitsImproveClass, improvement: i32) -> f32 {
 /// `AddIntSteps`: an integer stat moved `count` steps (the step truncated, at least `minimum`).
 pub fn add_int_steps(
     c: &EeUnitsImproveClass,
-    improvement: i32,
+    improvement: EEImprovementKind,
     value: i32,
     minimum: i32,
     count: i32,
@@ -145,7 +161,7 @@ pub fn add_int_steps(
 /// `AddFloatSteps`: a float stat moved `count` steps, one addition at a time (the step at least `minimum`).
 pub fn add_float_steps(
     c: &EeUnitsImproveClass,
-    improvement: i32,
+    improvement: EEImprovementKind,
     value: f32,
     minimum: f32,
     count: i32,
@@ -166,14 +182,16 @@ pub fn add_float_steps(
 }
 
 /// The float improvements' stat, minimum step and display scale (area effect in tenths, speed in twentieths).
-fn float_stat(s: &EeUnitsImproveStats, improvement: i32) -> Option<(f32, f32, f32)> {
+fn float_stat(s: &EeUnitsImproveStats, improvement: EEImprovementKind) -> Option<(f32, f32, f32)> {
+    if let Some(armor) = armor_place(improvement) {
+        return Some((s.armor[ARMOR_INDEX[armor]], 1.0, 1.0));
+    }
     Some(match improvement {
-        0 => (s.area_effect, 0.1, 10.0),
-        1 => (s.attack, 1.0, 1.0),
-        2..=7 => (s.armor[ARMOR_INDEX[(improvement - 2) as usize]], 1.0, 1.0),
-        10 => (s.leadership, 1.0, 1.0),
-        11 => (s.range, 1.0, 1.0),
-        14 => (s.max_velocity, 0.05, 20.0),
+        kImprovementAreaEffect => (s.area_effect, 0.1, 10.0),
+        kImprovementAttack => (s.attack, 1.0, 1.0),
+        kImprovementLeadership => (s.leadership, 1.0, 1.0),
+        kImprovementRange => (s.range, 1.0, 1.0),
+        kImprovementSpeed => (s.max_velocity, 0.05, 20.0),
         _ => return None,
     })
 }
@@ -185,26 +203,29 @@ pub fn change_level(
     s: &mut EeUnitsImproveStats,
     levels: &mut [i32; 16],
     total_cost: &mut i32,
-    improvement: i32,
+    improvement: EEImprovementKind,
     delta: i32,
 ) -> bool {
     let points = cost(improvement);
     if !c.has_table {
         return false;
     }
-    let k = (improvement & 15) as usize;
+    let k = improvement as usize;
     levels[k] = levels[k].wrapping_add(delta);
     *total_cost = total_cost.wrapping_add(points.wrapping_mul(delta));
     let negative = delta < 0;
     let count = delta.wrapping_abs();
     if let Some((value, minimum, _)) = float_stat(s, improvement) {
         let v = add_float_steps(c, improvement, value, minimum, count, negative);
+        if let Some(armor) = armor_place(improvement) {
+            s.armor[ARMOR_INDEX[armor]] = v;
+            return true;
+        }
         match improvement {
-            0 => s.area_effect = v,
-            1 => s.attack = v,
-            2..=7 => s.armor[ARMOR_INDEX[(improvement - 2) as usize]] = v,
-            10 => s.leadership = v,
-            11 => {
+            kImprovementAreaEffect => s.area_effect = v,
+            kImprovementAttack => s.attack = v,
+            kImprovementLeadership => s.leadership = v,
+            kImprovementRange => {
                 s.range = v;
                 s.line_of_sight = add_float_steps(c, improvement, s.line_of_sight, 1.0, count, negative);
             }
@@ -213,16 +234,18 @@ pub fn change_level(
         return true;
     }
     match improvement {
-        8 => {
+        kImprovementFlightTimeOrPower => {
             if s.upgrade_has_flight_time {
                 s.flight_time = add_int_steps(c, improvement, s.flight_time, 1, count, negative);
             } else {
                 s.power = add_int_steps(c, improvement, s.power, 1, count, negative);
             }
         }
-        9 => s.max_hit_points = add_int_steps(c, improvement, s.max_hit_points, 1, count, negative).max(1),
-        12 => s.repair_rate = add_int_steps(c, improvement, s.repair_rate, 1, count, negative),
-        15 => s.carry_amount = add_int_steps(c, improvement, s.carry_amount, 1, count, negative),
+        kImprovementHitPoints => {
+            s.max_hit_points = add_int_steps(c, improvement, s.max_hit_points, 1, count, negative).max(1)
+        }
+        kImprovementRepair => s.repair_rate = add_int_steps(c, improvement, s.repair_rate, 1, count, negative),
+        kImprovementTransport => s.carry_amount = add_int_steps(c, improvement, s.carry_amount, 1, count, negative),
         _ => return false,
     }
     true
@@ -230,8 +253,14 @@ pub fn change_level(
 
 /// `GetGainText`'s number: the stat gain of the improvement's step to level `level + 1` (flight time in seconds,
 /// area effect in tenths, speed in twentieths; 0 without the class's table).
-pub fn gain(c: &EeUnitsImproveClass, s: &EeUnitsImproveStats, levels: &[i32; 16], level: i32, improvement: i32) -> i32 {
-    let mut count = level.wrapping_sub(levels[(improvement & 15) as usize]).wrapping_add(1);
+pub fn gain(
+    c: &EeUnitsImproveClass,
+    s: &EeUnitsImproveStats,
+    levels: &[i32; 16],
+    level: i32,
+    improvement: EEImprovementKind,
+) -> i32 {
+    let mut count = level.wrapping_sub(levels[improvement as usize]).wrapping_add(1);
     let negative = count < 0;
     if negative {
         count = count.wrapping_neg();
@@ -245,16 +274,16 @@ pub fn gain(c: &EeUnitsImproveClass, s: &EeUnitsImproveStats, levels: &[i32; 16]
     }
     let int = |v: i32, n: i32| add_int_steps(c, improvement, v, 1, n, negative);
     match improvement {
-        8 => {
+        kImprovementFlightTimeOrPower => {
             if c.flight_time > 0 {
                 int(s.flight_time, count) / 1000 + int(s.flight_time, count - 1) / -1000
             } else {
                 int(s.power, count).wrapping_sub(int(s.power, count - 1))
             }
         }
-        9 => int(s.max_hit_points, count).wrapping_sub(int(s.max_hit_points, count - 1)),
-        12 => int(s.repair_rate, count).wrapping_sub(int(s.repair_rate, count - 1)),
-        15 => int(s.carry_amount, count).wrapping_sub(int(s.carry_amount, count - 1)),
+        kImprovementHitPoints => int(s.max_hit_points, count).wrapping_sub(int(s.max_hit_points, count - 1)),
+        kImprovementRepair => int(s.repair_rate, count).wrapping_sub(int(s.repair_rate, count - 1)),
+        kImprovementTransport => int(s.carry_amount, count).wrapping_sub(int(s.carry_amount, count - 1)),
         _ => 0,
     }
 }
@@ -287,7 +316,7 @@ pub fn improve_class(c: &EeUnitsUnitClassFields, step_factors: Option<&[f32; 16]
         carry_amount: c.carry_amount as i32,
         transport_capacity: c.transport_capacity as i32,
         upgrades_area_effect: flag(&c.upgrades_area_effect),
-        // by improvement 2..7: arrow, gun, laser, missile, pierce, shock
+        // arrow, gun, laser, missile, pierce, shock
         upgrades_armor: [
             flag(&c.upgrades_arrow_armor),
             flag(&c.upgrades_gun_armor),
@@ -357,7 +386,7 @@ pub fn change_level_records(
     projectile: Option<&EeUnitsUnitClassFields>,
     levels: &mut [i32; 16],
     total_cost: &mut i32,
-    improvement: i32,
+    improvement: EEImprovementKind,
     delta: i32,
 ) {
     let c = improve_class(class, step_factors);
@@ -366,31 +395,35 @@ pub fn change_level_records(
         return;
     }
     match improvement {
-        0 => u.area_effect = s.area_effect,
-        1 => u.attack = s.attack,
-        2..=7 => u.armor = s.armor,
-        8 => {
+        kImprovementAreaEffect => u.area_effect = s.area_effect,
+        kImprovementAttack => u.attack = s.attack,
+        kImprovementArrowArmor
+        | kImprovementGunArmor
+        | kImprovementLaserArmor
+        | kImprovementMissileArmor
+        | kImprovementPierceArmor
+        | kImprovementShockArmor => u.armor = s.armor,
+        kImprovementFlightTimeOrPower => {
             if s.upgrade_has_flight_time {
                 u.flight_time = s.flight_time;
             } else {
                 u.power = s.power;
             }
         }
-        9 => u.max_hit_points = s.max_hit_points,
-        10 => u.leadership = s.leadership,
-        11 => {
+        kImprovementHitPoints => u.max_hit_points = s.max_hit_points,
+        kImprovementLeadership => u.leadership = s.leadership,
+        kImprovementRange => {
             set_range(u, own, projectile, s.range);
             u.line_of_sight = s.line_of_sight;
         }
-        12 => u.repair_rate = s.repair_rate,
-        14 => crate::units::stats::set_max_velocity(u, own, s.max_velocity),
-        15 => u.carry_amount = s.carry_amount,
-        _ => {}
+        kImprovementRepair => u.repair_rate = s.repair_rate,
+        kImprovementSpeed => crate::units::stats::set_max_velocity(u, own, s.max_velocity),
+        kImprovementTransport => u.carry_amount = s.carry_amount,
     }
 }
 
 /// `CanUpgrade` over the class's record.
-pub fn improve_can_upgrade_class(class: &EeUnitsUnitClassFields, improvement: i32) -> bool {
+pub fn improve_can_upgrade_class(class: &EeUnitsUnitClassFields, improvement: EEImprovementKind) -> bool {
     can_upgrade(&improve_class(class, None), improvement)
 }
 
@@ -405,42 +438,29 @@ pub fn upgrade_set_range(
 }
 
 /// `EEUnitClassImprovement::GetName(class, improvement, name)` (units round 22: was EEUnitClass.cpp's): the
-/// improvement's NUL-terminated language string bytes (flight time or power by the class's flight time; an empty
-/// NUL-terminated buffer for unknown kinds; `None` if the resource string is missing).
-pub fn class_improvement_name(class: &EeUnitsUnitClassFields, improvement: i32) -> Option<Vec<u8>> {
+/// improvement's NUL-terminated language string bytes (flight time or power by the class's flight time;
+/// `None` if the resource string is missing).
+pub fn class_improvement_name(class: &EeUnitsUnitClassFields, improvement: EEImprovementKind) -> Option<Vec<u8>> {
     use ee_base::string_ids::*;
-    const NAMES: [u32; 16] = [
-        IDS_AREA_EFFECT,
-        IDS_IMPROVEMENT_ATTACK,
-        IDS_ARROW,
-        IDS_GUN,
-        IDS_LASER,
-        IDS_MISSILE,
-        IDS_PIERCE,
-        IDS_SHOCK,
-        0,
-        IDS_IMPROVEMENT_HIT_POINTS,
-        IDS_LEADERSHIP,
-        IDS_IMPROVEMENT_RANGE,
-        IDS_IMPROVEMENT_REPAIR,
-        0,
-        IDS_IMPROVEMENT_SPEED,
-        IDS_TRANSPORT,
-    ];
-    let id = if improvement == 8 {
-        if class.flight_time > 0 {
-            IDS_IMPROVEMENT_FLIGHT_TIME
-        } else {
-            IDS_IMPROVEMENT_POWER
-        }
-    } else {
-        NAMES.get(improvement as u32 as usize).copied().unwrap_or(0)
+    let id = match improvement {
+        kImprovementAreaEffect => IDS_AREA_EFFECT,
+        kImprovementAttack => IDS_IMPROVEMENT_ATTACK,
+        kImprovementArrowArmor => IDS_ARROW,
+        kImprovementGunArmor => IDS_GUN,
+        kImprovementLaserArmor => IDS_LASER,
+        kImprovementMissileArmor => IDS_MISSILE,
+        kImprovementPierceArmor => IDS_PIERCE,
+        kImprovementShockArmor => IDS_SHOCK,
+        kImprovementFlightTimeOrPower if class.flight_time > 0 => IDS_IMPROVEMENT_FLIGHT_TIME,
+        kImprovementFlightTimeOrPower => IDS_IMPROVEMENT_POWER,
+        kImprovementHitPoints => IDS_IMPROVEMENT_HIT_POINTS,
+        kImprovementLeadership => IDS_LEADERSHIP,
+        kImprovementRange => IDS_IMPROVEMENT_RANGE,
+        kImprovementRepair => IDS_IMPROVEMENT_REPAIR,
+        kImprovementSpeed => IDS_IMPROVEMENT_SPEED,
+        kImprovementTransport => IDS_TRANSPORT,
     };
-    if id == 0 {
-        Some(vec![0])
-    } else {
-        ee_base::util::strings::resource_string_for_get(id as u16)
-    }
+    ee_base::util::strings::resource_string_for_get(id as u16)
 }
 
 /// `ChangeLevel` over the records ([`change_level_records`]); `table` the class's improvement table (`None`: none; its
@@ -454,7 +474,7 @@ pub fn improve_change_level_records(
     projectile: Option<&EeUnitsUnitClassFields>,
     levels: &mut [i32; 16],
     total_cost: &mut i32,
-    improvement: i32,
+    improvement: EEImprovementKind,
     delta: i32,
 ) {
     let factors = table.map(|t| t.factors.map(|f| f.offset));
@@ -468,7 +488,7 @@ pub fn improve_gain_records(
     upgrade: &EeUnitsUnitClassUpgradeFields,
     levels: &[i32; 16],
     level: i32,
-    improvement: i32,
+    improvement: EEImprovementKind,
 ) -> i32 {
     let factors = table.map(|t| t.factors.map(|f| f.offset));
     let c = improve_class(class, factors.as_ref());
@@ -505,15 +525,30 @@ mod tests {
     #[test]
     fn applicability_base_values_costs_and_steps() {
         let c = class();
-        assert!(can_upgrade(&c, 1) && can_upgrade(&c, 2) && !can_upgrade(&c, 3));
-        assert!(can_upgrade(&c, 8) && can_upgrade(&c, 11) && !can_upgrade(&c, 10) && !can_upgrade(&c, 13));
+        assert!(
+            can_upgrade(&c, kImprovementAttack)
+                && can_upgrade(&c, kImprovementArrowArmor)
+                && !can_upgrade(&c, kImprovementGunArmor)
+        );
+        assert!(
+            can_upgrade(&c, kImprovementFlightTimeOrPower)
+                && can_upgrade(&c, kImprovementRange)
+                && !can_upgrade(&c, kImprovementLeadership)
+        );
         // the armours: arrow 1, gun 3, laser 4, missile 5, pierce 2, shock 0
-        assert_eq!((base_value(&c, 2), base_value(&c, 6), base_value(&c, 7)), (4.0, 5.0, 3.0));
-        assert_eq!(base_value(&c, 8), 40.0);
-        assert_eq!((cost(2), cost(7), cost(1), cost(-1)), (1, 1, 2, 2));
-        assert_eq!(step(&c, 1), 3.0);
-        assert_eq!(step(&c, 9), 100.0 * 0.1);
-        assert_eq!(step(&c, 12), 0.0);
+        assert_eq!(
+            (
+                base_value(&c, kImprovementArrowArmor),
+                base_value(&c, kImprovementPierceArmor),
+                base_value(&c, kImprovementShockArmor)
+            ),
+            (4.0, 5.0, 3.0)
+        );
+        assert_eq!(base_value(&c, kImprovementFlightTimeOrPower), 40.0);
+        assert_eq!((cost(kImprovementArrowArmor), cost(kImprovementShockArmor), cost(kImprovementAttack)), (1, 1, 2));
+        assert_eq!(step(&c, kImprovementAttack), 3.0);
+        assert_eq!(step(&c, kImprovementHitPoints), 100.0 * 0.1);
+        assert_eq!(step(&c, kImprovementRepair), 0.0);
     }
 
     #[test]
@@ -531,27 +566,27 @@ mod tests {
         };
         let mut levels = [1i32; 16];
         let mut total = 0;
-        assert!(change_level(&c, &mut s, &mut levels, &mut total, 1, 2));
+        assert!(change_level(&c, &mut s, &mut levels, &mut total, kImprovementAttack, 2));
         assert_eq!((s.attack, levels[1], total), (18.0, 3, 4));
         // range: at least 1 a step, line of sight with it
-        change_level(&c, &mut s, &mut levels, &mut total, 11, 1);
+        change_level(&c, &mut s, &mut levels, &mut total, kImprovementRange, 1);
         assert_eq!((s.range, s.line_of_sight), (7.0, 9.0));
         // repair's step is 0: at least 1
-        change_level(&c, &mut s, &mut levels, &mut total, 12, 1);
+        change_level(&c, &mut s, &mut levels, &mut total, kImprovementRepair, 1);
         assert_eq!(s.repair_rate, 6);
         // hit points down stay at least 1
-        change_level(&c, &mut s, &mut levels, &mut total, 9, -20);
+        change_level(&c, &mut s, &mut levels, &mut total, kImprovementHitPoints, -20);
         assert_eq!(s.max_hit_points, 1);
-        change_level(&c, &mut s, &mut levels, &mut total, 8, 1);
+        change_level(&c, &mut s, &mut levels, &mut total, kImprovementFlightTimeOrPower, 1);
         assert_eq!(s.power, 44);
         // speed: 1.25 * 0.1 = 0.125 a step, one f32 addition at a time
-        change_level(&c, &mut s, &mut levels, &mut total, 14, 3);
+        change_level(&c, &mut s, &mut levels, &mut total, kImprovementSpeed, 3);
         assert_eq!(s.max_velocity, 1.25f32 + 0.125 + 0.125 + 0.125);
         // no table: nothing moves
         let mut none = c;
         none.has_table = false;
         let before = s;
-        assert!(!change_level(&none, &mut s, &mut levels, &mut total, 1, 1));
+        assert!(!change_level(&none, &mut s, &mut levels, &mut total, kImprovementAttack, 1));
         assert_eq!(s, before);
     }
 
@@ -561,15 +596,15 @@ mod tests {
         let s =
             EeUnitsImproveStats { attack: 12.0, area_effect: 0.5, max_velocity: 1.25, power: 40, ..Default::default() };
         let levels = [1i32; 16];
-        assert_eq!(gain(&c, &s, &levels, 1, 1), 3);
+        assert_eq!(gain(&c, &s, &levels, 1, kImprovementAttack), 3);
         // area effect in tenths: a step of 0.1 at least (0.05 computed)
-        assert_eq!(gain(&c, &s, &levels, 1, 0), 1);
+        assert_eq!(gain(&c, &s, &levels, 1, kImprovementAreaEffect), 1);
         // speed in twentieths: 0.125 a step: (1.25 + 0.125) * 20 = 27.5 -> 28, 1.25 * 20 = 25 -> 25
-        assert_eq!(gain(&c, &s, &levels, 1, 14), 3);
-        assert_eq!(gain(&c, &s, &levels, 1, 8), 4);
+        assert_eq!(gain(&c, &s, &levels, 1, kImprovementSpeed), 3);
+        assert_eq!(gain(&c, &s, &levels, 1, kImprovementFlightTimeOrPower), 4);
         let mut none = c;
         none.has_table = false;
-        assert_eq!(gain(&none, &s, &levels, 1, 1), 0);
+        assert_eq!(gain(&none, &s, &levels, 1, kImprovementAttack), 0);
     }
 
     fn class_record() -> Box<EeUnitsUnitClassFields> {
@@ -593,7 +628,11 @@ mod tests {
         let r = improve_class(&c, None);
         assert_eq!((r.attack, r.hit_points, r.range, r.has_table), (12, 100, 6.0, false));
         assert_eq!(r.upgrades_armor, [false, true, false, false, false, false]);
-        assert!(can_upgrade(&r, 3) && !can_upgrade(&r, 2) && can_upgrade(&r, 11));
+        assert!(
+            can_upgrade(&r, kImprovementGunArmor)
+                && !can_upgrade(&r, kImprovementArrowArmor)
+                && can_upgrade(&r, kImprovementRange)
+        );
         let factors = [0.25f32; 16];
         assert!(improve_class(&c, Some(&factors)).has_table);
         let mut u = EeUnitsUnitClassUpgradeFields::default();
@@ -633,20 +672,20 @@ mod tests {
         let mut levels = [1i32; 16];
         let mut total = 0;
         // no table: nothing moves, not even the level
-        change_level_records(&c, None, &mut u, &c, None, &mut levels, &mut total, 9, 1);
+        change_level_records(&c, None, &mut u, &c, None, &mut levels, &mut total, kImprovementHitPoints, 1);
         assert_eq!((levels[9], u.max_hit_points), (1, 100));
-        change_level_records(&c, Some(&factors), &mut u, &c, None, &mut levels, &mut total, 9, 2);
+        change_level_records(&c, Some(&factors), &mut u, &c, None, &mut levels, &mut total, kImprovementHitPoints, 2);
         assert_eq!((levels[9], total, u.max_hit_points), (3, 4, 200));
         // speed through SetMaxVelocity: the acceleration scaled too
-        change_level_records(&c, Some(&factors), &mut u, &c, None, &mut levels, &mut total, 14, 1);
+        change_level_records(&c, Some(&factors), &mut u, &c, None, &mut levels, &mut total, kImprovementSpeed, 1);
         assert_eq!((u.max_velocity, u.acceleration), (3.0, 4.0 * 1.5));
         // range through SetRange, with line of sight (Init's SetRange is the C++'s)
         set_range(&mut u, &c, None, c.range);
         let los = u.line_of_sight;
-        change_level_records(&c, Some(&factors), &mut u, &c, None, &mut levels, &mut total, 11, 1);
+        change_level_records(&c, Some(&factors), &mut u, &c, None, &mut levels, &mut total, kImprovementRange, 1);
         assert_eq!((u.range, u.line_of_sight, u.launch_speed), (9.0, los + 3.0, 0.0));
         // an armour: the six written back, one moved
-        change_level_records(&c, Some(&factors), &mut u, &c, None, &mut levels, &mut total, 3, 1);
+        change_level_records(&c, Some(&factors), &mut u, &c, None, &mut levels, &mut total, kImprovementGunArmor, 1);
         assert_eq!(u.armor[3], 6.0 + 3.0);
         assert_eq!(u.armor[0], 3.0);
     }

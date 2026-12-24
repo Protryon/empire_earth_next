@@ -16,6 +16,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use ee_audio::sound::managerobj::SampleId;
+use ee_sim::ids::PlayerId;
 use ee_sim::tech::civ_file::Civilization;
 
 use crate::civilization::civ_builder::{BuilderButton, CivBuilderHost, NoFile, OpenButtons};
@@ -126,7 +127,7 @@ pub trait CivGame: CivCatalog {
     fn is_unchanged(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> bool;
     fn civilization_name(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<u8>;
     /// `EEMCivUpgradesRequested`: to the server in a multiplayer session, else executed at once.
-    fn request_upgrades(&mut self, player: u8, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World);
+    fn request_upgrades(&mut self, player: PlayerId, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World);
 
     fn is_multiplayer(&mut self) -> bool;
     /// The current player's `game_result`.
@@ -137,7 +138,7 @@ pub trait CivGame: CivCatalog {
     /// The current player's civilization, `None` without a current player.
     fn player_civilization(&mut self, sim_world: &ee_sim::World) -> Option<CivSource>;
     /// `gWorld.current_player`.
-    fn player_id(&mut self, sim_world: &ee_sim::World) -> u8;
+    fn player_id(&mut self, sim_world: &ee_sim::World) -> PlayerId;
     /// The current player's `civilization_chosen` and `civilization_locked`.
     fn civilization_chosen(&mut self, sim_world: &ee_sim::World) -> bool;
     fn civilization_locked(&mut self, sim_world: &ee_sim::World) -> bool;
@@ -706,7 +707,7 @@ pub(crate) fn create_civilization<H: CbHost>(
     if let Err(r) = pause_for_builder(h) {
         return r;
     }
-    let edit = Editable::new(h, Some(civ), 0, Some(camera.free()), sim_world);
+    let edit = Editable::new(h, Some(civ), PlayerId::GAIA, Some(camera.free()), sim_world);
     h.set_edited(Some(Arc::new(edit)));
     open_form(h, camera, sim_world)
 }

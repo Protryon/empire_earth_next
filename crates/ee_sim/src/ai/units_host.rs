@@ -12,14 +12,8 @@ use crate::units::rust_goal::GoalAction;
 
 use super::more::EeAiUnitsTuning;
 use super::*;
+use crate::astar::kinds::{ContinentCategory, TileKind};
 use crate::world::UnitView;
-
-mod k {
-    pub(super) const CATEGORY_WATER: i32 = 2;
-    /// `kAITileCliff`, `kAITileForest`
-    pub(super) const TILE_CLIFF: usize = 3;
-    pub(super) const TILE_FOREST: usize = 4;
-}
 
 pub(super) fn land_building(class: &ClassView<'_>) -> bool {
     crate::units::cls_dispatch::is_land_building(class.category())
@@ -133,8 +127,8 @@ pub(super) fn facts(
             if let Some(class) = moving_class {
                 f.moves = true;
                 let crosses = crate::units::gather_spot::class_terrain_flags_in(w, Some(class), Some(u.key()));
-                f.crosses_forest = crosses[k::TILE_FOREST];
-                f.crosses_cliff = crosses[k::TILE_CLIFF];
+                f.crosses_forest = crosses[TileKind::Forest as usize];
+                f.crosses_cliff = crosses[TileKind::Cliff as usize];
             }
             seat.visible_attacker_in(w, own_id.and_then(|_| u.last_attacker_id())?, gaia)
         },
@@ -170,7 +164,7 @@ pub(super) fn tuning(
         t.water_tiles = r.num_water_tiles;
         t.land_tiles = r.num_land_tiles;
         t.space_tiles = r.num_space_tiles;
-        t.largest_sea = r.largest_continent_in(w, k::CATEGORY_WATER);
+        t.largest_sea = r.largest_continent_in(w, Some(ContinentCategory::Water));
     }
     let row = |i| w.data.cp_behavior(i);
     t.epoch_advance_time_scale = row(94).float_value;
