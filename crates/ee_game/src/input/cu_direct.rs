@@ -6,7 +6,7 @@
 use crate::input::command_units_ops;
 use crate::ui_host::obj_direct;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
-use ee_render::camera::{FrameViewport, GameCamera};
+use ee_render::camera::GameCamera;
 use ee_render::gfx::raster::EeGfxModel;
 use ee_render::renderer::model_store::ModelDrawState;
 use ee_render::renderer::posed_models::PosedModel;
@@ -16,13 +16,9 @@ use ee_render::renderer::textures::{AnimatedTextureId, MaterialTexture};
 
 // ---- the ground point under the mouse
 
-/// `gOrthographicView`.
-fn cu_ortho() -> bool {
-    crate::gamecpp::records::with_settings(|s| s.b5d6)
-}
 /// The unit or tile (water too) under the screen point: its map point, `None` on a miss.
-pub(crate) fn point_at(at: Ge2DPoint, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
-    let pick = crate::gamecpp::utilities::point_unit_or_tile(at, true, sim_world);
+pub(crate) fn point_at(camera: &GameCamera, at: Ge2DPoint, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
+    let pick = crate::gamecpp::utilities::point_unit_or_tile(camera, at, true, sim_world);
     pick.hit.then_some(pick.position)
 }
 
@@ -91,7 +87,7 @@ impl Arrow {
     }
 
     pub fn project(&self, at: Ge2DPoint, height: f32) -> Option<Ge3DPoint> {
-        ground(&self.camera.frame, at, height)
+        ground(&self.camera, at, height)
     }
 
     /// The arrow drawn facing `angle` at `at`, over the world.
@@ -119,6 +115,6 @@ impl Drop for Arrow {
 }
 
 /// The point under `at` on the plane at `height`; `None` when the ray runs parallel to it.
-pub(crate) fn ground(frame: &FrameViewport, at: Ge2DPoint, height: f32) -> Option<Ge3DPoint> {
-    command_units_ops::ground(&frame.snapshot(), at, height, cu_ortho())
+pub(crate) fn ground(camera: &GameCamera, at: Ge2DPoint, height: f32) -> Option<Ge3DPoint> {
+    command_units_ops::ground(&camera.frame.snapshot(), at, height, camera.orthographic())
 }

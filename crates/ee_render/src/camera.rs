@@ -218,8 +218,23 @@ impl GameCamera {
         self.projection.get()
     }
 
-    pub fn set_projection(&self, viewport: GeViewport, orthographic: bool) {
-        self.projection.edit(|current| *current = (viewport, orthographic));
+    /// A copy of the game's viewport: the main view's camera, clipping, projections and rectangles.
+    pub fn viewport(&self) -> GeViewport {
+        self.projection().0
+    }
+
+    /// Change the game's viewport. `change` must not read the camera. The viewport as it is then.
+    pub fn edit_viewport(&self, change: impl FnOnce(&mut GeViewport)) -> GeViewport {
+        self.projection.edit(|(viewport, _)| change(viewport)).0
+    }
+
+    /// Whether the view is flat, as in a picture of the whole map.
+    pub fn orthographic(&self) -> bool {
+        self.projection().1
+    }
+
+    pub fn set_orthographic(&self, on: bool) {
+        self.projection.edit(|(_, orthographic)| *orthographic = on);
     }
 
     /// Bring the simulation's copy up to date.
@@ -254,11 +269,13 @@ mod tests {
         let b = GameCamera::default();
         let mut view = GeViewport::default();
         view.set_rear_clipping_distance(300.);
-        a.set_projection(view, true);
+        a.edit_viewport(|viewport| *viewport = view);
+        a.set_orthographic(true);
         assert_eq!(a.projection(), (view, true));
         assert_eq!(b.projection(), (GeViewport::default(), false));
         let snapshot = a.projection();
-        a.set_projection(GeViewport::default(), false);
+        a.edit_viewport(|viewport| *viewport = GeViewport::default());
+        a.set_orthographic(false);
         assert_eq!(snapshot, (view, true));
     }
 
@@ -269,12 +286,13 @@ mod tests {
         camera.refresh(&mut copy);
         assert_eq!(copy.numbers, [0, 0]);
         let game = GeViewport { y_clipping_plane: 70.0, ..Default::default() };
-        camera.set_projection(game, true);
+        camera.edit_viewport(|viewport| *viewport = game);
+        camera.set_orthographic(true);
         camera.set_zoom(1.5);
         camera.refresh(&mut copy);
         assert_eq!((copy.game, copy.zoom, copy.frame), ((game, true), 1.5, GeViewport::default()));
         camera.frame.publish(game);
         camera.refresh(&mut copy);
-        assert_eq!((copy.frame.y_clipping_plane, copy.numbers), (70.0, [1, 1]));
+        assert_eq!((copy.frame.y_clipping_plane, copy.numbers), (70.0, [1, 2]));
     }
 }

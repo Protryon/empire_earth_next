@@ -1,15 +1,12 @@
-//! What the effects ask of the game besides its World: the sounds, the player's settings, the view, and the terrain's
+//! What the effects ask of the game besides its World: the sounds, the player's settings, and the terrain's
 //! picture and colours. The game gives one [`EffectGame`] when it makes its graphics. What an effect reads of the
 //! simulation it reads from the World itself (`effect_world.rs`, `goal_reads.rs`).
-
-use std::sync::Arc;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::ids::GraphicObjectHandle;
 
 use crate::gfx::effect_obj::SoundNode;
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::manager_obj::EeGfxEffectManager;
 
 /// The player's settings on what effects show.
 #[derive(Clone, Copy, Debug)]
@@ -49,8 +46,6 @@ pub trait EffectGame: Send + Sync {
     fn stop_sound(&self, sound: SoundNode);
 
     fn visibility(&self) -> EffectVisibility;
-    /// Whether the player's view shows any of a sphere.
-    fn in_view(&self, center: &Ge3DPoint, radius: f32) -> bool;
     /// The player's screen size (`gScreenIndex`): which of a graphic object's textures an icon wears.
     fn screen(&self) -> usize;
 
@@ -63,7 +58,4 @@ pub trait EffectGame: Send + Sync {
     fn terrain_color(&self, texture_set: u32) -> EeGfxColor;
     /// The terrain palette's colour `index` (white past the palette).
     fn terrain_light(&self, index: u32) -> EeGfxColor;
-
-    /// The effect manager of the game that is played (none between games).
-    fn manager(&self, world: &ee_sim::World) -> Option<Arc<EeGfxEffectManager>>;
 }

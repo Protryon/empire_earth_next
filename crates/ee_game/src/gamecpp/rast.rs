@@ -23,29 +23,9 @@ pub(crate) fn transform_to_camera(
 
 // ---- the viewports (GEViewport's inline members over its Rust record)
 
-/// The game's viewport (`gViewport`): the main view's camera, clipping, projections and rectangles.
-static GAME_VIEWPORT: std::sync::LazyLock<parking_lot::RwLock<GeViewport>> =
-    std::sync::LazyLock::new(|| parking_lot::RwLock::new(GeViewport::default()));
-
-/// A copy of the game's viewport.
-pub(crate) fn game_viewport() -> GeViewport {
-    *GAME_VIEWPORT.read()
-}
-
-/// The game's viewport changed by `change` (which must not read it again: the viewport is locked for the call).
-pub(crate) fn update_game_viewport<R>(change: impl FnOnce(&mut GeViewport) -> R) -> R {
-    change(&mut GAME_VIEWPORT.write())
-}
-
 /// Copy the frame's settings without holding its lock across draw calls.
 pub(crate) fn frame_viewport(g: &mut ee_render::renderer::system::System) -> GeViewport {
     g.renderer().media().camera.frame.snapshot()
-}
-
-/// Publish the game viewport immediately after each change. The frame
-/// viewport is separate and can have a different projection while drawing.
-pub(crate) fn publish_projection(camera: &ee_render::camera::GameCamera, viewport: &GeViewport) {
-    camera.set_projection(*viewport, super::orthographic());
 }
 
 /// The active and staged maps can coexist. Their drawing resources belong

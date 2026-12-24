@@ -86,7 +86,7 @@ pub fn reset(owner: &crate::sim_world::WorldCell) {
     k.count = 0;
     k.models = Weak::new();
     k.viewport = owner.camera.frame.snapshot();
-    k.orthographic = super::orthographic();
+    k.orthographic = owner.camera.orthographic();
     k.show_hidden = super::global_objects::with_settings(|p| p.l5bc);
 }
 
@@ -365,7 +365,7 @@ pub fn pick_ids(
     let Some(models) = picker.models.upgrade() else { return Vec::new() };
     let (mut host, entries) = picker.walk(models.clone());
     if !entries.is_empty() {
-        let planes = host.viewport.frustum_world_planes(rectangle, super::orthographic());
+        let planes = host.viewport.frustum_world_planes(rectangle, owner.camera.orthographic());
         let sides = &[planes[2], planes[3], planes[4], planes[5]];
         let unit_type = class.map(|class| u32::from(class.raw()));
         match scope {

@@ -714,6 +714,13 @@ impl DrawList<'_> {
         });
         self.poses = poses;
     }
+    /// The pose that the node `model`'s root has in the list so far.
+    #[cfg(test)]
+    pub fn pose_of(&mut self, model: EeGfxModel) -> ModelDrawState {
+        let mut pose = None;
+        self.part(model, |p| pose = Some(p.pose.clone()));
+        pose.expect("a model")
+    }
     pub fn model_opacity(&mut self, model: EeGfxModel, opacity: f32) {
         self.part(model, |p| p.pose.set_opacity(p.path, opacity));
         self.note(|| format!("opacity {opacity}"));

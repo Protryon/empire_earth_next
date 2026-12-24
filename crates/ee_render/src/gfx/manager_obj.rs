@@ -288,7 +288,7 @@ fn step(
 
 /// The game's manager (none between games).
 pub(crate) fn current(token: EffectScope<'_>, world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
-    token.effects().game().manager(world)
+    token.effects().current_manager(world)
 }
 
 /// `f` on the effect under `handle` on the game's manager.

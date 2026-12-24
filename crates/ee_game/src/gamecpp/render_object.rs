@@ -31,7 +31,6 @@ use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::renderer::textures::TextureStage;
 
 use super::map::terrain_in;
-use super::rast::game_viewport;
 use super::records::{dop, read_unit_in, UnitKey};
 use super::ro_lists::{FrameLists, Layer};
 use super::{set_position, P};
@@ -167,11 +166,6 @@ fn now() -> u32 {
     ee_base::time::current_time() as u32
 }
 
-/// `gOrthographicView`.
-pub(crate) fn orthographic() -> bool {
-    super::orthographic()
-}
-
 fn color(c: [f32; 3]) -> EeGfxColor {
     EeGfxColor { red: c[0], green: c[1], blue: c[2] }
 }
@@ -202,9 +196,8 @@ fn camera_direction(sim_world: &ee_sim::World) -> GeVector {
 
 /// `GEPhysicalModel::Intersects(gViewport, gOrthographicView)` (false without a model).
 fn placed_visible(owner: &crate::sim_world::WorldCell, placed: &ee_render::model_cache::PlacedModel) -> bool {
-    placed
-        .visible(owner.shared().graphics.active().models(), &super::rast::game_viewport(), orthographic())
-        .unwrap_or(false)
+    let (viewport, orthographic) = owner.camera.projection();
+    placed.visible(owner.shared().graphics.active().models(), &viewport, orthographic).unwrap_or(false)
 }
 
 /// `GEPhysicalModel(model, location, scale).Intersects(gViewport, gOrthographicView)`.
@@ -351,11 +344,7 @@ pub fn frame_clocks_and_camera(
     }
     g.renderer().game_scene_mut().clocks.letterbox_zoom = step.zoom;
     let transformation = sim_world.rts_record.transformation;
-    let game = super::rast::update_game_viewport(|game| {
-        game.set_camera(&transformation);
-        *game
-    });
-    super::rast::publish_projection(camera, &game);
+    let game = camera.edit_viewport(|game| game.set_camera(&transformation));
     g.set_scene_viewport(&game);
     camera.frame.publish(game);
     let direction = camera_direction(sim_world);
@@ -411,7 +400,7 @@ pub fn terrain_setup(
     sim_world: &mut ee_sim::World,
 ) {
     let last = *g.renderer().game_scene_mut().clocks.terrain_last.get_or_insert_with(now);
-    let viewport = game_viewport();
+    let (viewport, orthographic) = camera.projection();
     let now = now();
     let elapsed = now.wrapping_sub(last);
     if !camera.following() {
@@ -426,7 +415,7 @@ pub fn terrain_setup(
         if let Some(cliffs) = cliffs {
             render.set_space_cliff_textures(cliffs);
         }
-        render.update_visible_terrain(terrain_in(sim_world), &viewport, orthographic());
+        render.update_visible_terrain(terrain_in(sim_world), &viewport, orthographic);
         drop(render);
         let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().len();
         let lights = g.renderer().gather_terrain_lights(rows);
@@ -1136,13 +1125,13 @@ impl DrawnHost for DrawnAsk<'_> {
         let (placed, volumes) = self.physical.as_ref().expect("complex unit");
         match volumes {
             Some(volumes) => {
-                let viewport = super::rast::game_viewport();
+                let (viewport, orthographic) = self.owner.camera.projection();
                 ee_sim::geom::visibility::volumes_visible(
                     &placed.location,
                     placed.scale,
                     volumes,
                     &viewport,
-                    orthographic(),
+                    orthographic,
                 )
             }
             None => placed_visible(self.owner, placed),

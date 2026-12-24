@@ -15,15 +15,16 @@ pub fn begin(g: &mut System) {
     if released {
         r.clear_dynamic_meshes();
     }
-    r.set_scene_settings(scene_settings());
+    let orthographic = r.media().camera.orthographic();
+    r.set_scene_settings(scene_settings(orthographic));
     let size = r.last_size();
     r.begin_frame(size);
 }
 
 /// What the player's settings ask of the 3D scene now.
-fn scene_settings() -> SceneSettings {
+fn scene_settings(orthographic: bool) -> SceneSettings {
     crate::gamecpp::global_objects::with_settings(|p| SceneSettings {
-        view: DrawView::for_settings(p.b5d6, p.trilinear_filter, p.texture_filtering as u32),
+        view: DrawView::for_settings(orthographic, p.trilinear_filter, p.texture_filtering as u32),
         unit_lighting: p.unit_lighting,
         zoom_lock: p.zoom_lock,
         fog_start: crate::mods::active().camera.fog_start,

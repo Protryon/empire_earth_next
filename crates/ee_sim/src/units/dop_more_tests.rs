@@ -283,8 +283,8 @@ fn failed_model_disposes_before_the_next_registration_is_bound() {
     session.update(|world| {
         assert!(world.doppelganger(dop).is_none());
         world.restorables.unregister(Restorable::Environment(crate::ids::EnvironmentHandle::fixture(3)));
-        world.restorables.push(Restorable::Effects(5));
-        assert!(matches!(repairs.advance(world), Some(Restorable::Effects(5))));
+        world.restorables.push(Restorable::Effects(crate::ids::EffectManagerHandle::fixture(5)));
+        assert!(matches!(repairs.advance(world), Some(Restorable::Effects(m)) if m == crate::ids::EffectManagerHandle::fixture(5)));
         assert!(repairs.advance(world).is_none());
     });
 }

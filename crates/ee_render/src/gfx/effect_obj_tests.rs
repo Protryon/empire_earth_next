@@ -10,10 +10,11 @@ use std::sync::{Mutex, MutexGuard};
 use super::*;
 use crate::gfx::effect_game::{EffectVisibility, NoMedia};
 use crate::gfx::effect_reads::tests::push_loaded;
-use crate::gfx::effect_record::own_mut;
+use crate::gfx::effect_record::{own_mut, EffectState};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::geffect_table::TestEffect;
 use crate::gfx::gobj_media::LoadedGraphic;
+use crate::renderer::model_store::ModelDrawState;
 
 static LOCK: Mutex<()> = Mutex::new(());
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -165,9 +166,6 @@ impl EffectGame for LoggedGame {
     fn visibility(&self) -> EffectVisibility {
         EffectVisibility { blood: true, battlefield: true }
     }
-    fn in_view(&self, _: &Ge3DPoint, radius: f32) -> bool {
-        radius < 100.0
-    }
     fn screen(&self) -> usize {
         0
     }
@@ -179,9 +177,6 @@ impl EffectGame for LoggedGame {
     }
     fn terrain_light(&self, _: u32) -> EeGfxColor {
         never()
-    }
-    fn manager(&self, _: &ee_sim::World) -> Option<Arc<crate::gfx::manager_obj::EeGfxEffectManager>> {
-        None
     }
 }
 
@@ -1115,8 +1110,8 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
     e.release(sim_world);
 }
 
-/// What a drawing of a queued effect of kind `k`, turned to `angle`, does to its graphic's one orbiting part.
-fn draw_of_orbiting_part(k: EffectKind, pass: EeGfxEffect3DOp, angle: f32) -> Vec<crate::gfx::draw_list::ModelOp> {
+/// The pose that a drawing of a queued effect of kind `k`, turned to `angle`, gives its graphic's one orbiting part.
+fn draw_of_orbiting_part(k: EffectKind, pass: EeGfxEffect3DOp, angle: f32) -> ModelDrawState {
     use crate::gfx::draw_list::DrawItem;
     use crate::gfx::effect_orbit::{EeGfxOrbital, EeGfxOrbitals};
     let graphics = &stage();
@@ -1143,15 +1138,21 @@ fn draw_of_orbiting_part(k: EffectKind, pass: EeGfxEffect3DOp, angle: f32) -> Ve
     e.begin(k);
     let snapshot = fx(e, |o| {
         o.head.graphic_object = object;
-        o.record.orbit.count = 1;
+        let orbit = match &mut o.record.own {
+            EffectState::Icon(own) => &mut own.orbit,
+            EffectState::Orbit(own) => &mut own.orbit,
+            EffectState::Hurricane(own) => &mut own.orbit,
+            EffectState::Vortex(own) => &mut own.orbit,
+            _ => unreachable!("{k} has no orbiting parts"),
+        };
         let list = vec![EeGfxOrbital { speed: 1.0, angle }];
-        o.record.orbit.orbitals = Some(Box::new(EeGfxOrbitals { list, angles: vec![angle] }));
+        (orbit.count, orbit.orbitals) = (1, Some(Box::new(EeGfxOrbitals { list, angles: vec![angle] })));
         let snapshot = QueuedEffect::snapshot(token, e, o, Default::default(), sim_world);
         o.head.graphic_object = None;
         snapshot
     });
-    let (mut record, world) = (snapshot.record.clone(), game());
-    let mut host = DrawQueuedHost { queued: &snapshot, world: &world, ground_cursor: 0 };
+    let mut record = snapshot.record.clone();
+    let mut host = DrawQueuedHost { queued: &snapshot, game: &LoggedGame, ground_cursor: 0 };
     let mut list = crate::gfx::raster::LogRaster::default().list(true);
     let drawn = if snapshot.is_2d {
         effect_2d::effect2d(pass, &mut record, &snapshot.facts, &mut host, &mut list)
@@ -1159,41 +1160,35 @@ fn draw_of_orbiting_part(k: EffectKind, pass: EeGfxEffect3DOp, angle: f32) -> Ve
         effect_rising::effect3d(pass, &mut record, &snapshot.facts, &mut host, &mut list)
     };
     assert_eq!(drawn, Ok(()));
-    let of = |model| {
-        let op = move |item: &DrawItem| match item {
-            DrawItem::Model(m, op) if *m == model => Some(*op),
-            _ => None,
-        };
-        list.items().iter().filter_map(op).collect::<Vec<_>>()
-    };
-    assert!(of(body).iter().any(|op| matches!(op, crate::gfx::draw_list::ModelOp::Draw { .. })), "{k} draws its model");
-    let ops = of(part);
+    let draws_body = |item: &DrawItem| matches!(item, DrawItem::Posed(draw) if draw.model == body);
+    assert!(list.items().iter().any(draws_body), "{k} draws its model");
+    let pose = list.pose_of(part);
     e.release(&mut ee_sim::World::new());
-    ops
+    pose
 }
 
-fn turned(angle: f32) -> GeTransformation {
+fn turned(angle: f32) -> ModelDrawState {
     let mut t = GeTransformation::IDENTITY;
     t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, angle, 0.0, 0.0);
-    t
+    let mut pose = ModelDrawState::default();
+    pose.set_pre(&[], t.m);
+    pose
 }
 
 /// The ring that turns on the ground under a rally flag is a part of the flag's model with its own material: drawn
 /// without the texture it is an opaque square that hides the ground.
 #[test]
 fn a_drawn_icon_textures_and_turns_its_orbiting_part() {
-    use crate::gfx::draw_list::ModelOp;
     let texture = EeGfxTexture::loaded(AnimatedTextureId::from_raw(0x7100));
-    assert_eq!(
-        draw_of_orbiting_part(kind::ICON, EeGfxEffect3DOp::DrawPass6, 0.75),
-        [ModelOp::Texture(texture), ModelOp::PreTransform(turned(0.75))]
-    );
+    let mut expected = turned(0.75);
+    expected.set_material_texture(&[], 0, texture.material());
+    let icon = crate::gfx::effect_icon::EE_GFX_EFFECT_KIND_ICON;
+    assert_eq!(draw_of_orbiting_part(icon, EeGfxEffect3DOp::DrawPass6, 0.75), expected);
 }
 
 /// The other kinds with orbiting parts turn them the same way; the texture they set covers the whole model.
 #[test]
 fn a_drawn_projectile_sickness_storm_or_vortex_turns_its_orbiting_part() {
-    use crate::gfx::draw_list::ModelOp;
     use crate::gfx::effect_orbit as orbit;
     let (pass5, pass6) = (EeGfxEffect3DOp::DrawPass5, EeGfxEffect3DOp::DrawPass6);
     for (k, pass) in [
@@ -1203,7 +1198,7 @@ fn a_drawn_projectile_sickness_storm_or_vortex_turns_its_orbiting_part() {
         (EffectKind(0x24), pass6),
         (kind::VORTEX, pass5),
     ] {
-        assert_eq!(draw_of_orbiting_part(k, pass, 0.75), [ModelOp::PreTransform(turned(0.75))], "{k}");
+        assert_eq!(draw_of_orbiting_part(k, pass, 0.75), turned(0.75), "{k}");
     }
 }
 

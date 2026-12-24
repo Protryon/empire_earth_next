@@ -82,13 +82,19 @@ impl GhostHost for Preview<'_> {
         ee_sim::units::cu_fwd_view::release_unit_ref_in(self.owner, Some(unit), sim_world);
     }
     fn in_view(&self) -> bool {
-        let r = super::rast::game_viewport().view_rectangle;
+        let r = self.owner.camera.viewport().view_rectangle;
         let pt = self.screen;
         pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom
     }
 
     fn ground(&mut self, sim_world: &ee_sim::World) -> (bool, [f32; 3]) {
-        let pick = super::utilities::point_unit_or_tile_on(sim_world.rts_record.map, self.screen, true, sim_world);
+        let pick = super::utilities::point_unit_or_tile_on(
+            &self.owner.camera,
+            sim_world.rts_record.map,
+            self.screen,
+            true,
+            sim_world,
+        );
         let point = pick.position;
         (pick.hit, [point.x, point.y, point.z])
     }
@@ -98,7 +104,8 @@ impl GhostHost for Preview<'_> {
     }
 
     fn cursor_tile(&self, sim_world: &ee_sim::World) -> [i32; 2] {
-        super::utilities::point_tile_xy_on(sim_world.rts_record.map, self.screen, true, sim_world).position
+        super::utilities::point_tile_xy_on(&self.owner.camera, sim_world.rts_record.map, self.screen, true, sim_world)
+            .position
     }
 
     #[cfg(not(test))]

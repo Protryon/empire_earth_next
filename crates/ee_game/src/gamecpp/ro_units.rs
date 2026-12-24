@@ -55,9 +55,8 @@ pub(super) fn unit_opacity(
     show_hidden: i32,
     sim_world: &ee_sim::World,
 ) -> ee_render::gfx::fill::UnitOpacity {
-    let viewport = super::rast::game_viewport();
+    let (viewport, orthographic) = camera.projection();
     let cinematic = sim_world.world_record.in_cinematic;
-    let orthographic = super::global_objects::with_settings(|p| p.b5d6);
     let facts = super::records::read_unit_in(
         super::records::UnitKey::Id(unit),
         |world, unit| Some(ee_render::gfx::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale)),
@@ -107,7 +106,7 @@ pub fn render_units_draw(
     };
     let scene = EeGfxUnitsScene {
         viewport: &camera.frame,
-        orthographic: super::orthographic(),
+        orthographic: camera.orthographic(),
         cinematic: frame.in_cinematic,
         collision_spheres: frame.collision_spheres,
         interpolate_frames: super::global_objects::with_settings(|p| p.animation_smoothing),
