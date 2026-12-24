@@ -24,14 +24,14 @@ impl SplashHost for Form {
             ui.mLocalPlayer.store(row.cast_signed(), Ordering::Release);
         }
     }
-    fn show(&mut self, control: u32, _: &mut ee_sim::World) {
-        self.on_top(|m| m.set_display_mode(control, 1));
+    fn show(&mut self, control: Control, _: &mut ee_sim::World) {
+        self.on_top(|m| m.set_display_mode(control.number(), 1));
     }
-    fn init_bar(&mut self, bar: u32, player_slot: Option<u32>, sim_world: &mut ee_sim::World) {
+    fn init_bar(&mut self, bar: Control, player_slot: Option<u32>, sim_world: &mut ee_sim::World) {
         let colour = player_slot.map_or([1.0; 3], |slot| game_view::slot_colour(&mut Ffi, slot, sim_world));
         crate::iced_ui::with_nav_model(crate::iced_ui::ScreenId::Splash, |model| {
-            model.set_bar_colour(bar, colour);
-            model.set_bar_value(bar, 0);
+            model.set_bar_colour(bar.number(), colour);
+            model.set_bar_value(bar.number(), 0);
         });
     }
     fn text(&mut self, source: SplashText, world: &mut ee_sim::World) -> Vec<u8> {
@@ -42,7 +42,7 @@ impl SplashHost for Form {
             SplashText::SlotName(index) => game_view::slot_name(&mut Ffi, index, world),
         }
     }
-    fn label(&mut self, control: u32, text: &[u8], _: &mut ee_sim::World) {
-        self.set_label(control, text);
+    fn label(&mut self, control: Control, text: &[u8], _: &mut ee_sim::World) {
+        self.set_label(control.number(), text);
     }
 }

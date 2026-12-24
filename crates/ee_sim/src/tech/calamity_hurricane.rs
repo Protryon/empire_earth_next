@@ -148,8 +148,8 @@ mod tests {
         let mut storm = Box::new(Unit::new(true));
         storm.complex.mIsDeletable = true;
         storm.physical_model.location.m[0][3] = 5.5;
-        let (key, _) = world.units_mut().insert_unit(storm, false);
-        let (part, target) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        let (key, _) = world.units_mut().insert(storm, false);
+        let (part, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
         let class = ClassSnapshot { damage: 4, storm_tick_time: 30, ..Default::default() };
         let owner = TestOwner::default();
         let mut step = DisasterStep::fixture(&owner, &class, CalamityHead::empty().links);
@@ -163,7 +163,7 @@ mod tests {
         assert_eq!(sample(&mut world, &mut step, 25.), Some(Strike { damage: 4, remainder: 5 }));
         assert_eq!(step.fields.mIntPlaceHolder1, 35);
         world.units_mut().remove(key);
-        world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        world.units_mut().insert(Box::new(Unit::new(true)), false);
         assert_eq!(sample(&mut world, &mut step, 30.), None);
         assert_eq!(step.fields.mIntPlaceHolder1, 35);
     }

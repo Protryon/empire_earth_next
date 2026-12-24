@@ -64,6 +64,26 @@ independent map to the analysis.
 
 ## Inference and shipping
 
+Show the average gain with equal weight per map, the median
+of map averages, the median across matched pairs and the median
+when a command changed before the common cutoff. Keep all
+pairs in the primary estimate. The conditional median describes
+the cases where a policy acted. Test what happens when each
+pair and each map is omitted in turn. Keep both good and bad
+outliers in the record. The [influence audit](CLASSIC_ROLL_INFLUENCE.md)
+uses [this tool](../../tools/classic_ai/pilots/recovery/copper_influence.py)
+for both single-seat and mirrored tables with multiple draws.
+
+The [confirmation tool](../../tools/classic_ai/pilots/recovery/copper_confirm.py)
+writes `influence.csv` alongside `spread.csv` when joining
+verified mirrored games. Both use the same matched cutoffs,
+seats and verified extensions. For the conditional median,
+use the first changed command before the common cutoff even
+when reporting the eventual winner. For metals, add gold
+and iron in each game before taking differences or choosing
+the lowest roll. For a loss count the highest roll is the
+worst one.
+
 Pair by map, seat and offset. Compute candidate minus baseline, then
 average the offsets within a map. If a map uses both seats, average the
 seats too. Give maps equal weight. Resample whole maps with replacement
@@ -155,3 +175,39 @@ the largest civilian regressions and distinguish types of
 buildings lost. A change to walls alone does not establish
 better home defense. Keep 1273–1288 separate for the scout
 handoff, with the same seats, offsets and clocks.
+
+## Frozen mining check
+
+The [mining pilot](CLASSIC_MINING_BUDGET.md) gave a
+consistent gain in deliveries on eight development
+maps while the military exchange fell. If the broader
+development test replicates the mining gains, confirm
+the named version on 16 fresh maps, 1617–1632. Use the [checked
+implementation](CLASSIC_MINING_REPLAY.md) unchanged.
+Use `7284b8dc55` for the engine, scripts and data.
+Both sides use the guard and fishing fixes. Compare
+ordinary Classic against the mining rule in each seat,
+with the opposing player always on ordinary Classic.
+Keep 0, 1, 5 and 10 draws, 150 minutes and the normal
+timeout procedure. Verify both orientations of the
+zero-draw controls against one another. Do not alter
+the policy after looking at a confirmation match.
+
+The primary direct measure is gold plus iron delivered
+through the common cutoff. Take the sum before choosing
+the weakest roll. Support both totals with paid orders,
+pre-bonus receipts, workers assigned and full-load trip
+times from the same buildings. Check the two metals
+individually, later ages and both seats. Keep the High
+playtest map and other development openings out of the
+estimate.
+
+The strategy comparison is still the delivery lead after
+unit losses. Use map means, within-seat minima, all
+ordinary draws alone, whole-map intervals and one-map
+omissions. Check home losses, collapses, citizen deaths,
+military trade, completed buildings lost by both sides,
+soldiers left, and wins and losses including verified
+extensions. Diagnose large swings before deciding. Keep
+a direct economic improvement distinct from losses
+incurred using the larger economy.

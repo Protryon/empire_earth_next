@@ -89,6 +89,17 @@ class WindowFocus(unittest.TestCase):
         x.XSetInputFocus.assert_not_called()
 
 
+    def test_an_order_gives_the_window_the_focus_before_its_click(self):
+        g = Mock(**{'verdict.return_value': 'order-done', 'raw.return_value': ''})
+        order = dict(seq=g.command.return_value, phase=3, ok=1, bad=0)
+        calls = Mock()
+        g.command.side_effect = lambda text: calls.command(text) and g.command.return_value
+        with patch.object(fixture_driver, 'focus_game', calls.focus), \
+                patch.object(fixture_driver, 'order_state', return_value=dict(order=order, units=[])):
+            fixture_driver.order_step(g, fg.GAME, 'gather')
+        self.assertEqual([c[0] for c in calls.mock_calls], ['focus', 'command'])
+
+
 class FixtureRoutes(unittest.TestCase):
     def test_scenario_cancel_waits_out_delayed_pause_and_checks_server_progress(self):
         def hud(ct, paused, server_pt):

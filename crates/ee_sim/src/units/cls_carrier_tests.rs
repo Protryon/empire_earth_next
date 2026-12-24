@@ -421,6 +421,6 @@ fn holding_route_replaces_the_path_using_dispatch_altitude_and_live_airport_tile
     let (_, handle) = world.units_mut().insert(plane, true);
     let mut step = UnitStep::for_tick(&mut world, handle);
     step.append_waypoint([9., 8., 7.], true);
-    assert!(step.holding_route(Some(class), Ge3DPoint::new(2.5, 3.5, 0.), UnitHandle::from_u64(home)));
+    assert!(step.holding_route(Some(class), Ge3DPoint::new(2.5, 3.5, 0.), Some(home)));
     assert_eq!(step.route_height_point(RouteHeight::Flight), Some([2.5, 3.5, 4.5]));
 }

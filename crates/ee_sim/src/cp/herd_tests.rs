@@ -517,7 +517,7 @@ fn save_and_load_keep_the_record() {
     f.mAnimal = 1;
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mUnitID = 11;
-    let (key, member) = world.units_mut().insert_unit(unit, false);
+    let (key, member) = world.units_mut().insert(unit, false);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(11, member)], false);
     let (_, herd) = world.areas_mut().alloc_herd(9);
     *world.areas_mut().herd_fields_mut(herd).unwrap() = f.clone();

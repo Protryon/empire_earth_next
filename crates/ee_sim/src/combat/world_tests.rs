@@ -231,12 +231,12 @@ fn installed_target_reach_uses_the_directed_continent_link_after_a_failed_path()
     let destination = place(2);
     let outside = place(-1);
     let reach = |w: &crate::World, a, b| linked_reach_in(w, w.units().get_by_handle(a).unwrap(), b);
-    assert!(!reach(&w, source, UnitHandle::from_u64(destination)), "no published manager in a staged session");
+    assert!(!reach(&w, source, Some(destination)), "no published manager in a staged session");
     w.set_standalone_rate(2, 1.);
-    assert!(reach(&w, source, UnitHandle::from_u64(destination)));
-    assert!(!reach(&w, destination, UnitHandle::from_u64(source)));
-    assert!(!reach(&w, source, UnitHandle::from_u64(outside)));
-    assert!(reach(&w, source, UnitHandle::from_u64(source)));
+    assert!(reach(&w, source, Some(destination)));
+    assert!(!reach(&w, destination, Some(source)));
+    assert!(!reach(&w, source, Some(outside)));
+    assert!(reach(&w, source, Some(source)));
 }
 
 #[test]
@@ -326,25 +326,16 @@ fn attack_destination_defers_only_an_on_map_flight() {
     other.rts.mTileY = 14;
     other.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (key, target) = world.units_mut().insert(other, false);
-    assert!(matches!(
-        Destination::read(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target)),
-        Destination::Unavailable
-    ));
+    assert!(matches!(Destination::read(&world, Some(unit), Some(target)), Destination::Unavailable));
     world.units_mut().get_mut(key).unwrap().rts.mTileX = 9;
-    assert!(matches!(
-        Destination::read(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(target)),
-        Destination::Flight((9, 14))
-    ));
-    assert!(!high_shot(&world, UnitHandle::from_u64(unit)));
+    assert!(matches!(Destination::read(&world, Some(unit), Some(target)), Destination::Flight((9, 14))));
+    assert!(!high_shot(&world, Some(unit)));
     let mut grounded = crate::world::UnitClass::new();
     grounded.fields.mMaxVelocity = 0.;
     let second = crate::ids::ClassId::new(2);
     world.unit_classes_mut().insert(second, grounded);
     world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(second);
-    assert!(matches!(
-        Destination::read(&world, UnitHandle::from_u64(target), UnitHandle::from_u64(unit)),
-        Destination::Ready(Approach::InRange)
-    ));
+    assert!(matches!(Destination::read(&world, Some(target), Some(unit)), Destination::Ready(Approach::InRange)));
 }
 
 #[test]
@@ -371,14 +362,9 @@ fn attack_approach_uses_the_live_special_range_and_nearest_footprint() {
     unit.complex.mIsSpecialAttack = true;
     let (key, source) = world.units_mut().insert(unit, false);
     let (_, target) = world.units_mut().insert(make(10, 0.), false);
-    assert!(matches!(
-        Approach::read(&world, UnitHandle::from_u64(source), UnitHandle::from_u64(target)),
-        Approach::InRange
-    ));
+    assert!(matches!(Approach::read(&world, Some(source), Some(target)), Approach::InRange));
     world.units_mut().get_mut(key).unwrap().complex.mIsSpecialAttack = false;
-    let Approach::Search(path, range) =
-        Approach::read(&world, UnitHandle::from_u64(source), UnitHandle::from_u64(target))
-    else {
+    let Approach::Search(path, range) = Approach::read(&world, Some(source), Some(target)) else {
         panic!("expected a path search")
     };
     assert_eq!(range, 2.);
@@ -734,11 +720,8 @@ fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
     });
     let session = Arc::new(TestOwner(Mutex::new(world)));
     let owner: &dyn GameWorld = session.as_ref();
-    let shot = || {
-        owner.update(|sim_world| {
-            ShotTrigger::Direct { class: Some(class) }.timing(owner, UnitHandle::from_u64(unit), sim_world)
-        })
-    };
+    let shot =
+        || owner.update(|sim_world| ShotTrigger::Direct { class: Some(class) }.timing(owner, Some(unit), sim_world));
     assert_eq!(shot(), (0, Some(ShotLaunch { class: Some(class), tags: Some(0) })));
     let seed = || owner.inspect(|w| w.gameplay_seed());
     assert_eq!(seed(), 1_210_316_419);
@@ -799,13 +782,13 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
     unit.complex.mAnimation = 1;
     let (id, unit) = world.units_mut().insert(unit, false);
     assert_eq!(world.graphics().part(handle, 1, crate::geom::graphic::Tags::Count).tag_count, Some(2));
-    let (tags, index) = weapon_tags(&world, UnitHandle::from_u64(unit));
+    let (tags, index) = weapon_tags(&world, Some(unit));
     assert_eq!((tags, index), (2, 0));
     let end = ShotEnd { tags, uses_ammunition: false };
     end.commit(&mut world, id);
-    assert_eq!(weapon_tags(&world, UnitHandle::from_u64(unit)), (2, 1));
+    assert_eq!(weapon_tags(&world, Some(unit)), (2, 1));
     world.units_mut().get_mut(id).unwrap().complex.mAnimation = 3;
-    assert_eq!(weapon_tags(&world, UnitHandle::from_u64(unit)), (0, 1));
+    assert_eq!(weapon_tags(&world, Some(unit)), (0, 1));
     assert_eq!(world.graphics().weapon_count(handle, 3), None);
 }
 
@@ -1096,21 +1079,13 @@ fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
     let mut stored = Stored::with_world(&mut fallback, &world);
     assert_eq!(stored.map_size(), 4);
     assert_eq!(
-        crate::combat::reads::impact_region(&world, UnitHandle::from_u64(handle)),
+        crate::combat::reads::impact_region(&world, Some(handle)),
         Some([12, 13].map(UnitHandle::from_raw).to_vec())
     );
     assert_eq!(crate::combat::damage::tile_occupants(&world, 3, 1), [13, 12].map(UnitHandle::fixture));
     assert!(crate::combat::damage::tile_occupants(&world, -1, 1).is_empty());
     // Disabled capture must not attempt to resolve fixture handles as live victims.
-    stored.capture_area(
-        UnitHandle::from_u64(handle),
-        None,
-        &[12, 13].map(UnitHandle::fixture),
-        [3, 1],
-        1.,
-        false,
-        sim_world,
-    );
+    stored.capture_area(Some(handle), None, &[12, 13].map(UnitHandle::fixture), [3, 1], 1., false, sim_world);
 }
 
 #[test]

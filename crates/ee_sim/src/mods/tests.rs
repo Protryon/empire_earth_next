@@ -254,7 +254,7 @@ fn a_conversion_is_told_when_the_new_unit_has_its_id() {
     let mut add = |id| {
         let mut unit = Unit::new(true);
         unit.rts.mUnitID = id;
-        crate::ids::UnitHandle::from_u64(world.units_mut().insert(Box::new(unit), false).1).unwrap()
+        world.units_mut().insert(Box::new(unit), false).1
     };
     let (old, new) = (add(12), add(u32::MAX));
     world.mods.set_property(0, 12, Whole(5));

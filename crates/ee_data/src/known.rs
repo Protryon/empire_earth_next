@@ -210,6 +210,7 @@ known! {
 known! {
     /// The technologies, by their `mID`. The epochs are not here: their numbers move.
     tech:
+    ZZZVOLCANO = 1017, "zzzvolcano";
     ZZZHURRICANE = 1022, "zzzhurricane";
     B_TOWN_CENTER = 1025, "b_town_center";
     B_SETTLEMENT = 1028, "b_settlement";

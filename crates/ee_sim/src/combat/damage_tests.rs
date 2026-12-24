@@ -609,8 +609,7 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     owner.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     owner.complex.mCloaked = 4;
     w.units_mut().get_by_handle_mut(source).unwrap().complex.mOwner = Some(owner_id);
-    let sample =
-        DamageSample::read(&w, Some(class), [UnitHandle::from_u64(source), UnitHandle::from_u64(target)], &direct(10.));
+    let sample = DamageSample::read(&w, Some(class), [Some(source), Some(target)], &direct(10.));
     let i = sample.input;
     assert_eq!((sample.before, sample.player, i.same_player, i.allied, i.fanatic), (12, 1, 0, 0, 1));
     assert_eq!((i.attack_factor, i.weapon_factor, i.armor), (1., 0.5, 2.5));
@@ -626,13 +625,12 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     for record in &records {
         assert_eq!(replay(record), Some(Ok(true)));
     }
-    let empty =
-        DamageSample::read(&w, Some(class), [UnitHandle::from_u64(source), UnitHandle::from_u64(target)], &direct(0.));
+    let empty = DamageSample::read(&w, Some(class), [Some(source), Some(target)], &direct(0.));
     assert!(empty.factor.is_none() && empty.elevation.is_none());
     let trample = DamageSample::read(
         &w,
         Some(class),
-        [UnitHandle::from_u64(source), UnitHandle::from_u64(target)],
+        [Some(source), Some(target)],
         &EeCombatDamageCall { form: EEDamageForm::kDamageTrample, ..direct(10.) },
     );
     assert!(trample.factor.is_some() && trample.elevation.is_none());
@@ -641,18 +639,11 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     mover.fields.mWeapon = 1;
     let mover = w.unit_classes_mut().insert(ClassId::new(2), mover);
     assert_eq!(
-        trample_in(
-            &w,
-            UnitHandle::from_u64(source),
-            UnitHandle::from_u64(target),
-            w.unit_classes().by_handle(mover),
-            10.
-        ),
+        trample_in(&w, Some(source), Some(target), w.unit_classes().by_handle(mover), 10.),
         (trample.out.hit != 0).then_some(trample.out.amount)
     );
     w.units_mut().remove(owner_id);
-    let renewed =
-        DamageSample::read(&w, Some(class), [UnitHandle::from_u64(source), UnitHandle::from_u64(target)], &direct(10.));
+    let renewed = DamageSample::read(&w, Some(class), [Some(source), Some(target)], &direct(10.));
     assert_eq!(renewed.input.fanatic, 0);
 }
 
@@ -672,15 +663,9 @@ fn settlement_reads_post_reaction_health_and_rounds_food_by_hit_kind() {
     animal.unit.mUnitClass = Some(id);
     animal.unit.mResourceAmount = 149;
     let (key, target) = world.units_mut().insert(animal, false);
-    let hit = Hit {
-        source: UnitHandle::from_u64(source),
-        target: UnitHandle::from_u64(target),
-        player: 1,
-        before: 7,
-        amount: 8,
-    };
+    let hit = Hit { source: Some(source), target: Some(target), player: 1, before: 7, amount: 8 };
     assert_eq!(hit.player, 1);
-    let hunt = Hunt { victim: UnitHandle::from_u64(target), category: 0, share: 0.25, splash: false };
+    let hunt = Hunt { victim: Some(target), category: 0, share: 0.25, splash: false };
     hit.settle_in(&mut world, Some(source_key), Some(hunt));
     assert_eq!(world.units().get(key).unwrap().unit.mResourceAmount, 149);
     assert_eq!(world.units().get_by_handle(source).unwrap().complex.mExperience, 0);
@@ -709,7 +694,7 @@ fn splash_reads_a_parts_current_parent_and_ground_distance() {
         u.physical_model.location.m[0][3] = x;
         u.physical_model.location.m[1][3] = y;
         let (id, handle) = world.units_mut().insert(u, false);
-        (id, UnitHandle::from_u64(handle).unwrap())
+        (id, handle)
     };
     let (_, unit) = add(3., 4.);
     let (key, other) = add(6., 8.);
@@ -740,13 +725,7 @@ fn direct_damage_defers_settlement_until_after_the_recoil_observer() {
     victim.unit.mUnitClass = Some(class);
     let (key, target) = world.units_mut().insert(victim, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-    let hit = Hit {
-        source: UnitHandle::from_u64(source),
-        target: UnitHandle::from_u64(target),
-        player: 1,
-        before: 6,
-        amount: 1,
-    };
+    let hit = Hit { source: Some(source), target: Some(target), player: 1, before: 6, amount: 1 };
     let strike = Strike { hit, react: true, hunt: None };
     world.restore_gameplay_seed(1);
     world.observe_draws(|_, world| world.ignore_draws());

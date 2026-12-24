@@ -177,7 +177,7 @@ impl PendingStore {
     fn commit(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: crate::ids::UnitHandle,
         class_handle: Option<UnitClassHandle>,
         note: (i32, i64, i64),
     ) {
@@ -451,7 +451,7 @@ mod tests {
             unit.unit.mHitPoints = hp;
             let (id, handle) = world.units_mut().insert(unit, true);
             world.units_mut().register_saved_id(SavedUnitId::new(77), id);
-            world.unit_ids.register(77, crate::ids::UnitHandle::from_u64(handle));
+            world.unit_ids.register(77, Some(handle));
             world.shared.recording.attach(std::io::sink(), &[]).unwrap();
             (Owner(std::sync::Mutex::new(world)), id, handle, class_handle)
         };

@@ -185,7 +185,7 @@ mod tests {
     fn group_cues_preserve_remote_and_missing_upgrade_turns() {
         use crate::world::{Group, Unit, UnitClassUpgrade};
         let mut world = crate::World::new();
-        let (id, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         let group = world.groups_mut().alloc(Group { units: vec![unit], ..Default::default() });
         assert_eq!(GroupCue::ScenarioOrder(group).resolve(&mut world), None);
         let upgrade = world.register_upgrade(UnitClassUpgrade::new(None));

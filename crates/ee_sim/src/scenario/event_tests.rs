@@ -101,7 +101,6 @@ impl EventEffects for Fake {
     fn refresh_group(&mut self, group: usize, _: &mut crate::World) {
         self.groups.push(group)
     }
-    fn background(&mut self, _: &mut crate::World) {}
     fn swap_graphic(
         &mut self,
         _progress: AnimationProgress,
@@ -555,10 +554,7 @@ fn tree_events_resolve_staged_players_and_reject_stale_units() {
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
     let pending = PendingEvent::prepare(&mut world, tree, 12, 17, Some(id));
     assert_eq!((pending.key.event, pending.key.id), (12, 17));
-    assert_eq!(
-        (pending.actor.player_index, pending.actor.player, pending.actor.unit),
-        (2, Some(player), UnitHandle::from_u64(handle))
-    );
+    assert_eq!((pending.actor.player_index, pending.actor.player, pending.actor.unit), (2, Some(player), Some(handle)));
     assert_eq!(pending.first.0, 0);
     assert!(pending.first.1.is_none());
     let session = Arc::downgrade(&world.shared);
@@ -646,7 +642,7 @@ fn only_kind_three_research_resolves_the_original_unit_type() {
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     unit.unit.mUnitClass = Some(class_id);
     let (_, unit) = world.units_mut().insert(unit, false);
-    let source = || ConversionSource { technology: 0, unit: UnitHandle::from_u64(unit), set: 0 };
+    let source = || ConversionSource { technology: 0, unit: Some(unit), set: 0 };
     world.tech_mut().data_mut(data).unwrap().fields.mKind = 2;
     assert_eq!(source().read(&world, PlayerHandle::from_u64(handle)), None);
     world.tech_mut().data_mut(data).unwrap().fields.mKind = 3;
@@ -718,11 +714,7 @@ fn event_targets_sample_current_units_between_capture_steps() {
         world.units_mut().insert(u, false)
     });
     let sample = || {
-        owner.update(|sim_world| {
-            owner
-                .scene()
-                .records(|r| r.event_targets().state(UnitHandle::from_u64(handle).unwrap()).view.hit_points, sim_world)
-        })
+        owner.update(|sim_world| owner.scene().records(|r| r.event_targets().state(handle).view.hit_points, sim_world))
     };
     assert_eq!(sample(), 18);
     owner.update(|world| world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 9);
@@ -745,15 +737,13 @@ fn model_progress_comes_from_the_same_class_and_a_live_upgrade() {
     u.complex.mAnimation = 4;
     u.physical_model.frame = 35;
     let (key, unit) = world.units_mut().insert(u, true);
-    assert!(world
-        .model_progress(UnitHandle::from_u64(unit).unwrap(), UnitClassHandle::fixture(0x7777), upgrade)
-        .is_none());
-    let first = world.model_progress(UnitHandle::from_u64(unit).unwrap(), class, upgrade).unwrap();
+    assert!(world.model_progress(unit, UnitClassHandle::fixture(0x7777), upgrade).is_none());
+    let first = world.model_progress(unit, class, upgrade).unwrap();
     world.units_mut().get_mut(key).unwrap().physical_model.frame = 36;
-    assert_eq!((first.unit, first.state, first.frame), (crate::ids::UnitHandle::from_u64(unit), 4, 35));
-    assert_eq!(world.model_progress(UnitHandle::from_u64(unit).unwrap(), class, upgrade).unwrap().frame, 36);
+    assert_eq!((first.unit, first.state, first.frame), (Some(unit), 4, 35));
+    assert_eq!(world.model_progress(unit, class, upgrade).unwrap().frame, 36);
     world.remove_upgrade(upgrade.raw_u64());
-    assert!(world.model_progress(UnitHandle::from_u64(unit).unwrap(), class, upgrade).is_none());
+    assert!(world.model_progress(unit, class, upgrade).is_none());
 }
 
 #[test]
@@ -1240,7 +1230,7 @@ impl ee_data::db_tables::Button for NoButton {
 }
 
 #[test]
-fn loading_refuses_a_tree_media_edit_before_the_background_refresh() {
+fn loading_refuses_a_tree_media_edit() {
     let mut world = crate::World::new();
     let tree = world.tech_mut().new_tree();
     world.tech_mut().tree_fields_mut(tree).mMediaID = 2;
@@ -1254,7 +1244,7 @@ fn loading_refuses_a_tree_media_edit_before_the_background_refresh() {
         |world: &mut crate::World, loading| step.prepare(world, EventContext { player: handle, loading }, 0).action;
     assert!(matches!(run(&mut world, true), EventAction::Return(9)));
     assert_eq!(world.tech().tree_fields(tree).mMediaID, 2);
-    assert!(matches!(run(&mut world, false), EventAction::RefreshBackground));
+    assert!(matches!(run(&mut world, false), EventAction::Return(0)));
     assert_eq!(world.tech().tree_fields(tree).mMediaID, 19);
 }
 

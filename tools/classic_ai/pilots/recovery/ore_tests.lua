@@ -1,7 +1,12 @@
 -- Exercise the actual research manager with a low gold balance and a hard epoch reserve.
+package.path = "data/ai/?.lua;" .. package.path
 local paid, allowed, data = {}, true, {}
+local named = arg[2] == "named"
+local jobs = true
+local names = {[4091]="metal_working_tech", [4092]="hardened_chisel_tech",
+               [6050]="amalgamation_tech", [6093]="shaft_mining_tech"}
 local function tech(id, age)
-    data[id] = {id=id, kind=0, epoch=age, producers={"town"}, plain_producer=true,
+    data[id] = {id=id, name=names[id], kind=0, epoch=age, producers={"town"}, plain_producer=true,
                 available=true, producible=true, cost={food=150, wood=100}}
 end
 tech(4091,3)
@@ -9,6 +14,7 @@ tech(4092,3)
 tech(6050,5)
 tech(6093,5)
 package.loaded["classic_lua.units"] = {
+    hire_for_jobs=function() return jobs end,
     tree=function() return {byId=data} end,
     count=function() return 1 end,
     can_afford=function() return allowed end
@@ -36,7 +42,35 @@ local function fixture(gold, iron, age)
     local rs = M.state(m)
     rs.enabled,rs.started,rs.epoch,rs.next_time=false,true,age,9000000
     rs.candidates = age == 5 and {6050,6093} or {4091,4092}
-    return {time=100000,epoch=age,stock={gold=0,iron=0,stone=0,food=300,wood=200}},m,rs
+    return {time=100000,epoch=age,era=age,stock={gold=0,iron=0,stone=0,food=300,wood=200}},m,rs
+end
+
+if arg[2] == "axe" then
+    names[3061] = "hand_axe_tech_from_town_center"
+    tech(3061,2)
+    data[3061].cost.food = 100
+    for _, args in ipairs({{15,2,250,true}, {16,3,250,true}, {16,2,249,true}, {16,2,250,false}, {16,2,250,true}}) do
+        local cutters, age, food, regular = table.unpack(args)
+        local view, m, rs = fixture(0,0,age)
+        jobs = regular
+        m.rm.lists.wood = {}
+        for i=1,cutters do m.rm.lists.wood[i]=i end
+        view.stock.food, rs.candidates = food, {3061}
+        M.update(view,m)
+        if cutters == 16 and age == 2 and food == 250 and regular then
+            assert(rs.ids[3][1] == 3061 and rs.axe_request == 3061 and #paid == 0)
+            view.time, view.stock.wood = 101000,199
+            M.update(view,m)
+            assert(#paid == 0 and rs.axe_request == 3061)
+            view.time, view.stock.wood = 102000,200
+            M.update(view,m)
+            assert(#paid == 1 and paid[1] == 3061 and not rs.axe_request)
+        else
+            assert(not rs.axe_request and #paid == 0)
+        end
+    end
+    print("Hand Axe checks passed")
+    return
 end
 
 -- Nothing before Bronze, without eight miners or against the budget.
@@ -66,4 +100,27 @@ assert(#paid==2 and paid[2]==4092 and not rs.mining_request[4092])
 local later,state,queue=fixture(8,7,5)
 M.update(later,state)
 assert(queue.ids[6][1]==6050)
+if named then
+    -- Other modes and custom techs reusing one of the original IDs keep ordinary research.
+    local a,b,c=fixture(12,0,3)
+    jobs=false
+    M.update(a,b)
+    assert(#c.ids[4]==0)
+    jobs=true
+    a,b,c=fixture(12,0,3)
+    data[4091].name="alternative_gold"
+    M.update(a,b)
+    assert(#c.ids[4]==0)
+    -- An added epoch has shifted the numeric IDs and the Bronze transition.
+    a,b,c=fixture(12,0,4)
+    a.era=2
+    tech(5091,4)
+    data[5091].name="metal_working_tech"
+    c.candidates={5091}
+    M.update(a,b)
+    assert(#c.ids[5]==0)
+    a.era=3
+    M.update(a,b)
+    assert(c.ids[5][1]==5091)
+end
 print("Mining selection and payment checks passed")

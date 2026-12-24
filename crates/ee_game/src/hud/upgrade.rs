@@ -4,10 +4,10 @@
 #[cfg(not(test))]
 pub(crate) use crate::hud::upgrade_ffi::{dispatch_hud, hud_available, hud_help};
 
+use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::UnitHandle;
 
 const HELP_ONLY: i32 = 0x10;
-const REPAIR: i32 = 12;
 pub(super) const NO_TECHNOLOGY_NODE: &str = "No Technology Node Associated With This Object";
 
 #[derive(Clone, Copy)]
@@ -73,7 +73,10 @@ pub(super) fn disabled(h: &mut impl UpgradeHost) -> bool {
     let Some(unit) = h.selection() else {
         return true;
     };
-    !(h.allowed() && !h.maxed(unit) && h.attribute() != REPAIR && h.step(unit) > 0.0)
+    !(h.allowed()
+        && !h.maxed(unit)
+        && h.attribute() != EEImprovementKind::kImprovementRepair as i32
+        && h.step(unit) > 0.0)
 }
 
 pub(super) fn help(h: &mut impl UpgradeHost) -> bool {
@@ -99,7 +102,7 @@ pub(super) fn help(h: &mut impl UpgradeHost) -> bool {
     } else {
         let Some(unit) = h.help_unit() else { return false };
         h.name(unit);
-        if attribute != REPAIR && h.step(unit) > 0.0 && !h.maxed(unit) {
+        if attribute != EEImprovementKind::kImprovementRepair as i32 && h.step(unit) > 0.0 && !h.maxed(unit) {
             let level = h.level(unit);
             h.gain(unit, level);
             h.cost(unit, level);

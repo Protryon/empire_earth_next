@@ -518,7 +518,7 @@ mod tests {
     fn removing_a_replaced_unit_keeps_its_replacement() {
         let mut w = crate::World::new();
         let old = stage(&mut w, complex(7));
-        let (unit, object) = w.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (unit, object) = w.units_mut().insert(Box::new(Unit::new(true)), false);
         w.units_mut().get_mut(unit).unwrap().rts.mUnitID = 7;
         w.insert_listing(7, Listing { unit, object, owner: 2, player: Some(PlayerHandle::fixture(22)) });
         w.remove_stored_unit(UnitHandle::from_u64(old).unwrap());

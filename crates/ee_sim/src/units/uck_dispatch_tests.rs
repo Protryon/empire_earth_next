@@ -157,17 +157,11 @@ fn cargo_adjustment_uses_current_fortress_owner_and_passenger_class() {
     let mut cargo = Box::new(Unit::new(true));
     cargo.unit.mUnitClass = Some(ClassId::new(2));
     let (_, cargo) = world.units_mut().insert(cargo, true);
-    assert_eq!(
-        adjust_population(&mut world, UnitHandle::from_u64(carrier), UnitHandle::from_u64(cargo), false),
-        Some(())
-    );
+    assert_eq!(adjust_population(&mut world, Some(carrier), Some(cargo), false), Some(()));
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 9);
-    assert_eq!(
-        adjust_population(&mut world, UnitHandle::from_u64(carrier), UnitHandle::from_u64(cargo), true),
-        Some(())
-    );
+    assert_eq!(adjust_population(&mut world, Some(carrier), Some(cargo), true), Some(()));
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(ClassId::new(2));
-    assert_eq!(adjust_population(&mut world, UnitHandle::from_u64(carrier), UnitHandle::from_u64(cargo), true), None);
+    assert_eq!(adjust_population(&mut world, Some(carrier), Some(cargo), true), None);
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
 }
 
@@ -194,14 +188,14 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
     u.rts.mTileX = 0;
     u.rts.mTileY = 0;
     let (id, unit) = world.units_mut().insert(u, true);
-    let actor = UnitQueries { unit: UnitHandle::from_u64(unit), class: Some(class) };
+    let actor = UnitQueries { unit: Some(unit), class: Some(class) };
     add_to_tiles(&mut world, actor);
     assert_eq!(world.units().holders(id), Some(5));
     assert_eq!(world.units_mut().release_holder(id), Some(4));
     let TileWork::Release { last, mut remaining, .. } = begin_tiles(&mut world, actor, false, &mut None) else {
         panic!("expected teardown")
     };
-    assert_eq!(last.unit, UnitHandle::from_u64(unit));
+    assert_eq!(last.unit, Some(unit));
     assert_eq!(world.units().holders(id), Some(1));
     assert_eq!(remaining.next(), Some([1, 2]));
     for x in 0..2 {
@@ -215,7 +209,7 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), resource);
     world.units_mut().get_mut(id).unwrap().rts.mIsQueuedForDelete = true;
     assert!(matches!(
-        begin_tiles(&mut world, UnitQueries { unit: UnitHandle::from_u64(unit), class: Some(class) }, true, &mut None),
+        begin_tiles(&mut world, UnitQueries { unit: Some(unit), class: Some(class) }, true, &mut None),
         TileWork::Done
     ));
     assert_eq!(world.units().holders(id), Some(1));
@@ -243,7 +237,7 @@ fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release(
     u.rts.mTileY = 0;
     u.unit.mUnitClass = Some(id);
     let (key, unit) = world.units_mut().insert(u, true);
-    let actor = UnitQueries { unit: UnitHandle::from_u64(unit), class: Some(class) };
+    let actor = UnitQueries { unit: Some(unit), class: Some(class) };
     let mut capture = None;
     assert!(matches!(begin_tiles(&mut world, actor, true, &mut capture), TileWork::Done));
     let note = capture.take().unwrap();
@@ -293,7 +287,7 @@ fn a_destroyed_airport_frees_its_ground_unless_the_published_map_is_no_longer_ac
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.unit.mUnitClass = Some(id);
         let (key, unit) = world.units_mut().insert(u, true);
-        let actor = UnitQueries { unit: UnitHandle::from_u64(unit), class: Some(class) };
+        let actor = UnitQueries { unit: Some(unit), class: Some(class) };
         add_to_tiles(world, actor);
         assert_eq!((occupied(world.map().unwrap(), actor.unit), world.units().holders(key)), (9, Some(10)));
         (key, actor)
@@ -323,15 +317,15 @@ fn a_destroyed_airport_frees_its_ground_unless_the_published_map_is_no_longer_ac
 fn region_removal_follows_the_live_placement_after_tile_release() {
     let mut world = crate::World::new();
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    assert_eq!(remaining_region(&world, UnitHandle::from_u64(unit)), None);
+    assert_eq!(remaining_region(&world, Some(unit)), None);
     world.units_mut().get_mut(key).unwrap().rts.mTileNode = Some(key);
-    assert_eq!(remaining_region(&world, UnitHandle::from_u64(unit)), Some(None));
+    assert_eq!(remaining_region(&world, Some(unit)), Some(None));
     let class = crate::ids::ClassId::new(1);
     let handle = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(class);
-    assert_eq!(remaining_region(&world, UnitHandle::from_u64(unit)), Some(Some(handle)));
+    assert_eq!(remaining_region(&world, Some(unit)), Some(Some(handle)));
     world.units_mut().remove(key);
-    assert_eq!(remaining_region(&world, UnitHandle::from_u64(unit)), None);
+    assert_eq!(remaining_region(&world, Some(unit)), None);
 }
 
 #[test]
@@ -350,9 +344,9 @@ fn an_open_gate_excludes_the_head_but_keeps_the_side_targetable() {
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mComplexUnit = Some(tail);
     unit.complex.mPreviousPart = Some(head);
-    assert!(part_left_out_in(&world, Some(class), UnitHandle::from_u64(first)));
-    assert!(!part_left_out_in(&world, Some(class), UnitHandle::from_u64(last)));
-    assert!(!part_left_out_in(&world, None, UnitHandle::from_u64(first)));
+    assert!(part_left_out_in(&world, Some(class), Some(first)));
+    assert!(!part_left_out_in(&world, Some(class), Some(last)));
+    assert!(!part_left_out_in(&world, None, Some(first)));
 }
 
 #[test]
@@ -375,7 +369,7 @@ fn unit_sound_snapshots_tile_or_model_and_defers_priest_visibility() {
     part.rts.mTileX = 4;
     part.rts.mTileY = 5;
     let (id, unit) = w.units_mut().insert(part, false);
-    let simple = SpatialSound::read(&w, UnitHandle::from_u64(unit), DispatchClass::Own);
+    let simple = SpatialSound::read(&w, Some(unit), DispatchClass::Own);
     assert_eq!(simple.point, [4., 5., 0.]);
     assert!(simple.motion.is_none());
     assert!(simple.visibility.is_none());
@@ -387,17 +381,14 @@ fn unit_sound_snapshots_tile_or_model_and_defers_priest_visibility() {
     model.complex.mVelocity = 3.;
     let (linked, handle) = w.units_mut().insert(model, true);
     w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(linked);
-    assert!(SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::HelicopterPriest).visibility.is_none());
-    assert_eq!(
-        SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::LandPriest).visibility,
-        Some(UnitHandle::from_u64(handle))
-    );
+    assert!(SpatialSound::for_kind(&w, Some(unit), SoundKind::HelicopterPriest).visibility.is_none());
+    assert_eq!(SpatialSound::for_kind(&w, Some(unit), SoundKind::LandPriest).visibility, Some(Some(handle)));
     w.units_mut().get_mut(id).unwrap().rts.mTileNode = Some(crate::ids::UnitId::from_parts(1, u32::MAX));
-    let priest = SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::HelicopterPriest);
-    let air = SpatialSound::for_kind(&w, UnitHandle::from_u64(unit), SoundKind::Air);
+    let priest = SpatialSound::for_kind(&w, Some(unit), SoundKind::HelicopterPriest);
+    let air = SpatialSound::for_kind(&w, Some(unit), SoundKind::Air);
     w.units_mut().remove(linked);
     assert_eq!(priest.point, [4.25, 5.75, 8.]);
-    assert_eq!(priest.visibility, Some(UnitHandle::from_u64(handle)));
+    assert_eq!(priest.visibility, Some(Some(handle)));
     // No listener is published. Noted moving samples skip Doppler, while
     // air uses the origin without emitting a utility record.
     assert!(priest.motion.is_none());

@@ -68,7 +68,7 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     unit.complex.mAIState = 290008;
     unit.complex.mIsAnimationPaused = true;
     unit.complex.mCurrentResearch = 100000;
-    let (key, handle) = source.units_mut().insert_unit(unit, false);
+    let (key, handle) = source.units_mut().insert(unit, false);
     source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     source.units_mut().register_saved_id(id, key);
     let owner = source.player_mut(slot).unwrap();
@@ -263,7 +263,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, u64) {
     unit.complex.mIsBuilt = true;
     unit.complex.mIsCommandable = true;
     unit.complex.mCurrentResearch = 100000;
-    let (key, handle) = source.units_mut().insert_unit(unit, false);
+    let (key, handle) = source.units_mut().insert(unit, false);
     source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     source.set_standalone_rate(10, 1.);
     let store = Rc::new(WorldStore::new(source));

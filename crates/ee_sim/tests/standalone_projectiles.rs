@@ -12,7 +12,7 @@ use ee_sim::{
         model_info::ModelInfo,
         model_store::{CemFrame, CemModel, Counts},
     },
-    ids::{ClassId, SavedUnitId, UnitId},
+    ids::{ClassId, SavedUnitId, UnitHandle, UnitId},
     units::tick_driver::offline::{Server, Turn},
     world::{
         effects::{EffectPlace, EffectRequest},
@@ -29,7 +29,7 @@ fn queue_two_ticks(world: &mut World) {
     world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 2, ..world.saved_physics() });
 }
 
-fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
+fn fixture(recycle: bool) -> (World, [(UnitId, UnitHandle); 2]) {
     let mut world = World::new();
     world.set_standalone_rate(1, 1.);
     world.publish_clock();
@@ -112,15 +112,10 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
     (world, units)
 }
 
-fn icon(world: &World, index: u32, unit: u64) -> EffectRequest<'static> {
+fn icon(world: &World, index: u32, unit: UnitHandle) -> EffectRequest<'static> {
     EffectRequest {
         graphic_effect: world.shared.graphic_effects.id(index),
-        place: EffectPlace::Unit {
-            unit: ee_sim::ids::UnitHandle::from_u64(unit),
-            keeps_unit: false,
-            tag_point: 0,
-            goal_index: 0,
-        },
+        place: EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
     }
 }
 
@@ -213,10 +208,7 @@ fn direct_idle_turn_installs_queued_projectiles_exactly_once_before_drawing() {
     let (mut world, [(a, from), (b, to)]) = fixture(false);
     let request = EffectRequest {
         graphic_effect: world.shared.graphic_effects.id(1),
-        place: EffectPlace::BetweenUnits {
-            from: ee_sim::ids::UnitHandle::from_u64(from),
-            to: ee_sim::ids::UnitHandle::from_u64(to),
-        },
+        place: EffectPlace::BetweenUnits { from: Some(from), to: Some(to) },
     };
     let shot = world.create_effect(request).handle;
     let store = Rc::new(WorldStore::new(world));
@@ -240,10 +232,7 @@ fn idle_cancellation_and_impact_retain_the_right_endpoints_without_rendering() {
     draws.set_seed(123);
     let request = |i| EffectRequest {
         graphic_effect: graphics.id(i),
-        place: EffectPlace::BetweenUnits {
-            from: ee_sim::ids::UnitHandle::from_u64(from),
-            to: ee_sim::ids::UnitHandle::from_u64(to),
-        },
+        place: EffectPlace::BetweenUnits { from: Some(from), to: Some(to) },
     };
     let shot = world.create_effect(request(1)).handle;
     let store = Rc::new(WorldStore::new(world));
@@ -305,10 +294,7 @@ fn restored_flight_rebinds_generations_and_preserves_remaining_ticks_and_fifo() 
     let launch = |w: &mut World, index| {
         w.create_effect(EffectRequest {
             graphic_effect: w.shared.graphic_effects.id(index),
-            place: EffectPlace::BetweenUnits {
-                from: ee_sim::ids::UnitHandle::from_u64(from),
-                to: ee_sim::ids::UnitHandle::from_u64(to),
-            },
+            place: EffectPlace::BetweenUnits { from: Some(from), to: Some(to) },
         })
         .handle
     };
@@ -377,10 +363,7 @@ fn missing_ambiguous_or_exhausted_unit_cannot_partially_restore() {
     src.start_offline_projectiles();
     src.create_effect(EffectRequest {
         graphic_effect: src.shared.graphic_effects.id(2),
-        place: EffectPlace::BetweenUnits {
-            from: ee_sim::ids::UnitHandle::from_u64(from),
-            to: ee_sim::ids::UnitHandle::from_u64(to),
-        },
+        place: EffectPlace::BetweenUnits { from: Some(from), to: Some(to) },
     });
     drop(src.take_outputs());
     let bytes = src.checkpoint_projectiles().unwrap();
@@ -421,11 +404,7 @@ fn a_beam_does_not_repeat_an_impact_that_preceded_the_checkpoint() {
     install(&src, 1500);
     src.create_effect(EffectRequest {
         graphic_effect: src.shared.graphic_effects.id(1),
-        place: EffectPlace::UnitToPoint {
-            unit: ee_sim::ids::UnitHandle::from_u64(unit),
-            at: Ge3DPoint::new(4., 5., 6.),
-            goal_index: 0,
-        },
+        place: EffectPlace::UnitToPoint { unit: Some(unit), at: Ge3DPoint::new(4., 5., 6.), goal_index: 0 },
     });
     queue_two_ticks(&mut src);
     let store = Rc::new(WorldStore::new(src));
@@ -460,10 +439,7 @@ fn startup_replays_completed_swaps_in_launch_order() {
         let table = world.shared.graphic_effects.clone();
         let launch = |index| EffectRequest {
             graphic_effect: table.id(index),
-            place: EffectPlace::BetweenUnits {
-                from: ee_sim::ids::UnitHandle::from_u64(from),
-                to: ee_sim::ids::UnitHandle::from_u64(to),
-            },
+            place: EffectPlace::BetweenUnits { from: Some(from), to: Some(to) },
         };
         world.create_effect(launch(1));
         world.create_effect(launch(2));
@@ -507,10 +483,7 @@ fn a_reused_address_cannot_redirect_a_queued_launch_or_swap() {
         }
         world.create_effect(EffectRequest {
             graphic_effect: world.shared.graphic_effects.id(2),
-            place: EffectPlace::BetweenUnits {
-                from: ee_sim::ids::UnitHandle::from_u64(from),
-                to: ee_sim::ids::UnitHandle::from_u64(to),
-            },
+            place: EffectPlace::BetweenUnits { from: Some(from), to: Some(to) },
         });
         let removed = world.units_mut().remove(victim).unwrap();
         let (other, handle) = world.units_mut().insert(removed.unit, false);
@@ -571,15 +544,15 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
         u.rts.mPlayer = Some(player);
         world.units_mut().register_saved_id(id, key);
         let bucket = &mut world.player_mut(player).unwrap().buckets[id.sequence() as usize];
-        bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
+        bucket.first = Some(handle);
         bucket.count = 1;
     }
     world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
     world.units_mut().get_mut(b).unwrap().rts.mPrevious = Some(a);
     let seat = world.player_mut(player).unwrap();
     seat.rts.mUnitCount = 2;
-    seat.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(from);
-    seat.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(to);
+    seat.objects.mFirstUnit = Some(from);
+    seat.objects.mLastUnit = Some(to);
 
     world.start_offline_projectiles();
     let active_icon = world.create_effect(icon(&world, 5, from)).handle;
@@ -587,10 +560,7 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     for index in [1, 2] {
         world.create_effect(EffectRequest {
             graphic_effect: world.shared.graphic_effects.id(index),
-            place: EffectPlace::BetweenUnits {
-                from: ee_sim::ids::UnitHandle::from_u64(from),
-                to: ee_sim::ids::UnitHandle::from_u64(to),
-            },
+            place: EffectPlace::BetweenUnits { from: Some(from), to: Some(to) },
         });
     }
     queue_two_ticks(&mut world);
@@ -682,10 +652,7 @@ fn canceling_self_targeted_beams_releases_both_holds_without_recoil() {
     store.update(|world| {
         let request = EffectRequest {
             graphic_effect: world.shared.graphic_effects.id(2),
-            place: EffectPlace::BetweenUnits {
-                from: ee_sim::ids::UnitHandle::from_u64(source),
-                to: ee_sim::ids::UnitHandle::from_u64(source),
-            },
+            place: EffectPlace::BetweenUnits { from: Some(source), to: Some(source) },
         };
         for _ in 0..3 {
             let handle = world.create_effect(request).handle;
@@ -714,10 +681,7 @@ fn canceled_beam_releases_its_source_but_skips_a_recycled_target_address() {
         let handle = world
             .create_effect(EffectRequest {
                 graphic_effect: world.shared.graphic_effects.id(2),
-                place: EffectPlace::BetweenUnits {
-                    from: ee_sim::ids::UnitHandle::from_u64(source),
-                    to: ee_sim::ids::UnitHandle::from_u64(target),
-                },
+                place: EffectPlace::BetweenUnits { from: Some(source), to: Some(target) },
             })
             .handle;
         assert!(!handle.is_none());

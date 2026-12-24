@@ -3,7 +3,6 @@
 mod climate;
 
 use climate::{Climate, MANAGER};
-use ee_sim::ids::UnitHandle;
 use ee_sim::{
     app::storm::{StormRoute, StormSchedule, STORM_RAIN, STORM_SNOW},
     ids::PlayerId,
@@ -171,16 +170,16 @@ fn place_unit(world: &mut World, size: u32) -> ee_sim::ids::UnitId {
     let u = world.units_mut().get_mut(key).unwrap();
     u.rts.mTileNode = Some(key);
     u.tile_node = Some(Default::default());
-    link_in(world, UnitHandle::from_u64(handle).unwrap(), ee_sim::world::unit::Before::Head);
+    link_in(world, handle, ee_sim::world::unit::Before::Head);
     world.units_mut().add_holder(key);
     let seat = world.player_mut(slot).unwrap();
-    seat.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+    seat.objects.mFirstUnit = Some(handle);
     seat.objects.mLastUnit = seat.objects.mFirstUnit;
     seat.rts.mUnitCount = 1;
-    seat.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
+    seat.buckets[1].first = Some(handle);
     seat.buckets[1].count = 1;
     let map = world.map_mut().unwrap();
-    map.tile_mut(11, 2).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
+    map.tile_mut(11, 2).unwrap().add_unit_raw(handle);
     if size != 0 {
         map.init_unit_regions(12u32.div_ceil(size), size as i32);
         // Ordinary units contribute the no-complex-unit sentinel.

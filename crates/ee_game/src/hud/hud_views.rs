@@ -19,6 +19,7 @@ use crate::hud::resource::Resource;
 use ee_sim::ids::{GroupId, PlayerId, UnitHandle};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
+use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::units::group_obj::PlayerGroups;
 use ee_sim::world::{GroupView, PlayerView, UnitView, WorldRead};
 
@@ -32,10 +33,6 @@ use crate::hud::main_group::{PanelUnit, UnitTraits};
 use crate::input::hot_keys::*;
 use crate::menu::diplomacy::EeScreensDiplomacyPlayer;
 
-/// `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryGate` (ee/EEUnitClassIDs.h).
-const CATEGORY_LAND_CITIZEN: u64 = 6;
-const CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
-pub(crate) const CATEGORY_GATE: u64 = 0x19;
 /// `kUnitTypeAirport`, `kUnitTypeMarketCP`.
 const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
 const TYPE_MARKET_CP: u64 = ee_data::known::unit::B_MARKET_CP as u64;
@@ -268,7 +265,8 @@ impl PanelUnit {
                 Some(UnitTraits {
                     complex: world.units().key_of_opt(u.unit.mComplexUnit).is_some(),
                     local: owner == local,
-                    land_citizen: class.is_some_and(|c| c.fields.mCategory as u64 == CATEGORY_LAND_CITIZEN),
+                    land_citizen: class
+                        .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryLandCitizen as u32),
                     market: class.is_some_and(|c| c.fields.mUnitType as u64 == TYPE_MARKET_CP),
                 })
             },
@@ -295,8 +293,10 @@ impl PanelUnit {
     }
 
     pub(crate) fn is_worker(self, world: &ee_sim::World) -> bool {
-        self.complex_view(world)
-            .is_some_and(|unit| matches!(category(&unit), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN))
+        self.complex_view(world).map(|unit| category(&unit)).is_some_and(|c| {
+            c == EEUnitCategory::kUnitCategoryLandCitizen as u64
+                || c == EEUnitCategory::kUnitCategoryNavalCitizen as u64
+        })
     }
 
     pub(crate) fn class_command(self, index: usize, world: &ee_sim::World) -> u32 {
@@ -381,8 +381,10 @@ pub(crate) fn portrait_production(handle: UnitHandle, world: &ee_sim::World) -> 
     UnitView::from_world_handle(world, handle.raw_u64()).map_or(0, |u| u.complex_fields().mProductionTime as i32)
 }
 
-pub(crate) fn portrait_research(handle: UnitHandle, world: &ee_sim::World) -> i32 {
-    UnitView::from_world_handle(world, handle.raw_u64()).map_or(0, |u| u.current_research() as i32)
+/// The technology the unit researches.
+pub(crate) fn portrait_research(handle: UnitHandle, world: &ee_sim::World) -> Option<i32> {
+    let technology = UnitView::from_world_handle(world, handle.raw_u64())?.current_research() as i32;
+    (technology != ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32).then_some(technology)
 }
 
 /// The selected group's size; `None` without a group.
@@ -608,7 +610,7 @@ pub(crate) fn diplomacy_player(
             game_result: saved.mGameResult,
             observer: p.observer(),
             human,
-            slot: p.slot(),
+            has_slot: p.slot() != u8::MAX,
             resources: Resource::ALL.map(|r| caps[r as usize]),
             enemies,
             send_chat: saved.mSendChatMessage,

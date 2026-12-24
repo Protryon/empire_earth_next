@@ -10,7 +10,6 @@ pub enum UiPost {
     RefreshGroup,
     /// A hot-key group changed (one-based, 0 or less for none).
     SavedGroup(i64),
-    BackgroundMedia,
     /// The current main group forgets its panel.
     ResetPanel,
 }

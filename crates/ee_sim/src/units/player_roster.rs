@@ -675,7 +675,7 @@ mod tests {
         pl.lists = Some(Box::default());
         let player = w.register_unplaced_player(pl);
         let [(a, first), (b, second)] = [0, 1].map(|_| {
-            let (id, unit) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+            let (id, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
             w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
             (id, unit)
         });
@@ -723,7 +723,7 @@ mod tests {
         let mut item = Box::new(crate::world::Unit::new(false));
         item.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         item.unit.mUnitClass = Some(class);
-        let (key, unit) = world.units_mut().insert_unit(item, false);
+        let (key, unit) = world.units_mut().insert(item, false);
         let mut pl = Box::new(crate::world::Player::new());
         pl.objects.mTechnologies = Some(tree);
         pl.rts.mPlayerID = 2;
@@ -752,7 +752,7 @@ mod tests {
         let mut w = World::new();
         let mut pl = Box::new(crate::world::Player::new());
         let [(a, first), (b, last)] =
-            [0, 1].map(|_| w.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false));
+            [0, 1].map(|_| w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false));
         pl.lists = Some(Box::default());
         pl.lists.as_mut().unwrap().pending.push(first);
         let player = w.register_unplaced_player(pl);
@@ -776,7 +776,7 @@ mod tests {
         let mut pl = Box::new(crate::world::Player::new());
         pl.lists = Some(Box::default());
         pl.group_lists = Some(Default::default());
-        let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         pl.lists.as_mut().unwrap().pending.push(unit);
         let player = world.register_unplaced_player(pl);
         assert!(!RosterWalk::single(player, Next(0)).advance(&mut world));
@@ -797,7 +797,7 @@ mod tests {
         pl.lists = Some(Box::default());
         let player = w.register_unplaced_player(pl);
         let [(i, a), (j, b)] = [0, 1].map(|_| {
-            let pair = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+            let pair = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             let u = w.units_mut().get_mut(pair.0).unwrap();
             u.unit.mComplexUnit = Some(pair.0);
             u.complex.mCollisionState = 2;
@@ -834,7 +834,7 @@ mod tests {
         let [a, b, c] = [1, 2, 129].map(|id| {
             let mut u = Box::new(crate::world::Unit::new(false));
             u.rts.mUnitID = id;
-            let unit = w.units_mut().insert_unit(u, false).1;
+            let unit = w.units_mut().insert(u, false).1;
             insert(&mut w, player, unit, SavedUnitId::new(id));
             unit
         });
@@ -862,7 +862,7 @@ mod tests {
         let mut record = Box::new(crate::world::Unit::new(true));
         record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         record.push_owned_goal_queue(Box::default());
-        let (key, unit) = w.units_mut().insert_unit(record, true);
+        let (key, unit) = w.units_mut().insert(record, true);
         let mut action = Action::after_removal(&mut w, p, (unit, 4), 0);
         assert_eq!(action, ClearQueue { unit, index: 4, queue: 0 });
         let row = w.units_mut().get_mut(key).unwrap();
@@ -888,7 +888,7 @@ mod tests {
         pl.lists = Some(Box::default());
         let p = w.register_unplaced_player(pl);
         let [a, b, c] =
-            [0, 1, 2].map(|_| w.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(false)), false).1);
+            [0, 1, 2].map(|_| w.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false).1);
         w.units_mut().get_by_handle_mut(c).unwrap().rts.mUnitID = 0x0200_00ff;
         let class = crate::ids::ClassId::new(5);
         let mut cls = crate::world::unit_class::UnitClass::new();
@@ -953,7 +953,7 @@ mod tests {
         owner.rts.mPlayerID = 2;
         owner.rts.mNextUniqueID = 7;
         let player = w.register_unplaced_player(owner);
-        let (id, unit) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (id, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let u = w.units_mut().get_mut(id).unwrap();
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.unit.mComplexUnit = Some(id);
@@ -979,7 +979,7 @@ mod tests {
     #[test]
     fn invalidation_queues_deactivation_only_once_across_a_warning() {
         let mut world = World::new();
-        let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let class = crate::ids::ClassId::new(1);
         world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
         let u = world.units_mut().get_mut(id).unwrap();
@@ -1001,7 +1001,7 @@ mod tests {
     #[test]
     fn invalidate_detaches_the_tile_chain_in_place() {
         let mut w = World::new();
-        let (id, unit) = w.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(false)), false);
+        let (id, unit) = w.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
         let rts = &mut w.units_mut().get_mut(id).unwrap().rts;
         rts.mIsValid = true;
         rts.mTileNode = Some(id);

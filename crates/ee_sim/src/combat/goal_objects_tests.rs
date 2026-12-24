@@ -82,7 +82,7 @@ fn destination_capture_uses_group_membership_after_reachability_returns() {
     ((h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| ground_create(h.session(), GOAL, [4., 5., 0.], sim_world)));
     let (out, capture) = (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| ground_destination(&mut h, GOAL, UnitHandle::from_u64(unit), sim_world));
+        .update(|sim_world| ground_destination(&mut h, GOAL, Some(unit), sim_world));
     assert!(matches!(capture.sample, GoalCapture::Destination { point, grouped: true, .. } if point == out));
 }
 
@@ -155,8 +155,8 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
         part.rts.mTileY = 7;
         part.unit.mComplexUnit = Some(key);
         let (_, part) = w.units_mut().insert(part, false);
-        w.unit_ids.register(91, crate::ids::UnitHandle::from_u64(part));
-        assert!(w.unit_ids.unregister(91, crate::ids::UnitHandle::from_u64(part)));
+        w.unit_ids.register(91, Some(part));
+        assert!(w.unit_ids.unregister(91, Some(part)));
         (key, parent, part)
     });
     let before = host.session().inspect(|w| w.units().holders(key).unwrap());
@@ -170,21 +170,15 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
             .update(|sim_world| repair(&mut host, goal, sim_world))),
         0
     );
-    assert_eq!(
-        host.session().update(|sim_world| heal_of_for(host.session(), goal, sim_world)).target,
-        UnitHandle::from_u64(parent)
-    );
+    assert_eq!(host.session().update(|sim_world| heal_of_for(host.session(), goal, sim_world)).target, Some(parent));
     assert_eq!(host.session().inspect(|w| w.units().holders(key)), Some(before + 1));
-    assert_eq!(
-        host.session().inspect(|w| rec::complex_of(w, UnitHandle::from_u64(part))),
-        UnitHandle::from_u64(parent)
-    );
-    assert_eq!(host.session().inspect(|w| super::super::goal_attack::tile(w, UnitHandle::from_u64(part))), [-2, 7]);
+    assert_eq!(host.session().inspect(|w| rec::complex_of(w, Some(part))), Some(parent));
+    assert_eq!(host.session().inspect(|w| super::super::goal_attack::tile(w, Some(part))), [-2, 7]);
     host.session().update(|w| {
         w.units_mut().remove(key).unwrap();
         w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     });
-    assert_eq!(host.session().inspect(|w| rec::complex_of(w, UnitHandle::from_u64(part))), None);
+    assert_eq!(host.session().inspect(|w| rec::complex_of(w, Some(part))), None);
     host.session().update(|sim_world| set_goal_kind_for(host.session(), goal, saved, sim_world));
     assert_eq!(
         ((host.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)

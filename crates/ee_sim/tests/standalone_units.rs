@@ -65,7 +65,7 @@ fn roster(reverse: bool, complex: bool) -> (World, [UnitId; 2]) {
         if idle {
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         }
-        player.buckets[seq as usize].first = ee_sim::ids::UnitHandle::from_u64(h);
+        player.buckets[seq as usize].first = Some(h);
         player.buckets[seq as usize].count = 1;
         if seq == 2 {
             world.units_mut().register_saved_id(id, key);
@@ -511,7 +511,7 @@ fn roster_registration_is_republished_with_the_destination_handle() {
     u.rts.mPlayer = Some(seat());
     u.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
     u.rts.mUnitID = id.raw();
-    let (key, handle) = source.units_mut().insert_unit(u, false);
+    let (key, handle) = source.units_mut().insert(u, false);
     let owner = source.player_handle(seat());
     let store = WorldStore::new(source);
     with_ref(&refs_of(&store, PlayerHandle::from_u64(owner)).unwrap(), |p| {
@@ -861,7 +861,7 @@ fn complex_roster(reverse: bool) -> (World, [UnitId; 3]) {
         let (key, h) = world.units_mut().insert(u, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         world.units_mut().register_saved_id(id, key);
-        player.buckets[seq as usize].first = ee_sim::ids::UnitHandle::from_u64(h);
+        player.buckets[seq as usize].first = Some(h);
         player.buckets[seq as usize].count = 1;
         key
     });

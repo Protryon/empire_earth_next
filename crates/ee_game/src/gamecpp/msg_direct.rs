@@ -100,12 +100,6 @@ pub(super) fn fast_selection_lock() -> super::session_objs::SectionGuard {
 
 // ---- the threads (the physics', the graphics', the data preloading's)
 
-pub(crate) fn physics_post(owner: &crate::sim_world::WorldCell, message: u32) {
-    if let Some(thread) = owner.physics().worker().rts.mThread.get() {
-        thread.post(message, 0, 0, true);
-    }
-}
-
 /// Update the scenario with the received chat text.
 pub(crate) fn scenario_set_last_chat(text: &[u8], sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]

@@ -146,7 +146,8 @@ pub(crate) mod shortcuts {
 
     #[cfg(not(test))]
     pub(crate) fn load(file: &mut ee_base::fs::GameFile) {
-        hotkeyobj::create_all(file, &Bindings);
+        // (a record that cannot be read keeps the one before it, as the original)
+        let _ = hotkeyobj::create_all(file, &Bindings);
     }
 
     #[test]

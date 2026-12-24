@@ -10,7 +10,7 @@
 //! - No LAN discovery: `set_broadcast` fails (`SocketError::Unsupported`), so the plug-in's game search and the
 //!   duplicate check before a publish find nothing.
 //! - A client's datagrams are held until the host is on the relay (the relay drops what a client sends before).
-//! - The host holds its clients' frames until its game socket is made, and, once the game asks for it ([`install`]:
+//! - The host holds its clients' frames until its game socket is made, and, once the game asks for it ([`open`]:
 //!   until [`HeldPeers::admit`]), until its own connection request is in: the game's server forgets every client's seat when
 //!   the host's own request arrives, so a client accepted before it would be dropped at the start.
 //! - When a peer leaves, its datagrams stop, as with UDP, and the lockstep's own timeouts notice. Sends fail once the
@@ -23,7 +23,7 @@
 //! is set when it becomes readable and again after a read that leaves data behind. No read here waits: the plug-in waits
 //! on events.
 //!
-//! The game picks this host for a session with [`install`] (before the network session starts); see
+//! The game picks this host for a session with [`OpenRelay::install`] (before the network session starts); see
 //! [`Protocol::select_next_host`].
 
 use std::collections::{HashMap, VecDeque};
@@ -242,22 +242,32 @@ impl Drop for RelayHost {
     }
 }
 
-/// Opens the relay of `launch` and makes it the socket layer of the next network session (the game's lockstep
-/// server or client, created after this). The LAN's `TokioHost` is back for the session after. Without
-/// `options.tls`, the relay trusts `config.yaml`'s `lobby.ca_file` besides the webpki roots, as the lobby's REST
-/// client does ([`RelayOptions::for_settings`]).
+/// The open relay of a launch, not yet any session's: dropped, it closes.
+pub struct OpenRelay(RelayHost);
+
+/// Opens the relay of `launch` (blocks, as [`RelayHost::open`]). Without `options.tls`, the relay trusts
+/// `config.yaml`'s `lobby.ca_file` besides the webpki roots, as the lobby's REST client does
+/// ([`RelayOptions::for_settings`]).
 ///
 /// The host's side holds its clients' frames until [`HeldPeers::admit`]: call it once the game's server has taken the
 /// host's own connection request.
-pub fn install(protocol: &Protocol, launch: &Launch, mut options: RelayOptions) -> Result<HeldPeers, RelayError> {
+pub fn open(runtime: &NetHandle, launch: &Launch, mut options: RelayOptions) -> Result<OpenRelay, RelayError> {
     if options.tls.is_none() {
         options.tls = RelayOptions::for_settings(&crate::lobby::settings::read())?.tls;
     }
-    let host = RelayHost::open(protocol.runtime(), launch, options)?;
+    let host = RelayHost::open(runtime, launch, options)?;
     host.hold_peers();
-    let held = HeldPeers(Arc::downgrade(&host.shared));
-    protocol.select_next_host(Box::new(host));
-    Ok(held)
+    Ok(OpenRelay(host))
+}
+
+impl OpenRelay {
+    /// Makes the relay the socket layer of the next network session (the game's lockstep server or client, created
+    /// after this). The LAN's `TokioHost` is back for the session after.
+    pub fn install(self, protocol: &Protocol) -> HeldPeers {
+        let held = HeldPeers(Arc::downgrade(&self.0.shared));
+        protocol.select_next_host(Box::new(self.0));
+        held
+    }
 }
 
 /// The clients an installed relay host holds back, for the launch to pass on to the session it makes. It does not keep
@@ -266,7 +276,7 @@ pub fn install(protocol: &Protocol, launch: &Launch, mut options: RelayOptions) 
 pub struct HeldPeers(Weak<Shared>);
 
 impl HeldPeers {
-    /// [`RelayHost::admit_peers`] on the relay host [`install`] made (nothing when it is gone).
+    /// [`RelayHost::admit_peers`] on the relay host [`open`] made (nothing when it is gone).
     pub fn admit(self) {
         if let Some(shared) = self.0.upgrade() {
             shared.admit();

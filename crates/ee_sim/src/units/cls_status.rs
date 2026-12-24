@@ -808,11 +808,11 @@ mod tests {
             concealed: true,
             hidden_from_viewer: false,
         };
-        assert_eq!(source.detector(&world, UnitHandle::from_u64(other)), None);
+        assert_eq!(source.detector(&world, Some(other)), None);
         source.player = None;
-        assert_eq!(source.detector(&world, UnitHandle::from_u64(other)), Some(2));
+        assert_eq!(source.detector(&world, Some(other)), Some(2));
         world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
-        assert_eq!(source.detector(&world, UnitHandle::from_u64(other)), None);
+        assert_eq!(source.detector(&world, Some(other)), None);
     }
 
     #[test]
@@ -980,7 +980,7 @@ mod tests {
                             let handle = world.units().key_of(victim);
                             let unit = world.units_mut().remove(victim).unwrap().unit;
                             let (replacement, address) = world.units_mut().insert(unit, false);
-                            assert_eq!(UnitHandle::from_u64(address), handle);
+                            assert_eq!(Some(address), handle);
                             assert_ne!(replacement, victim);
                             replacement
                         });
@@ -1102,7 +1102,7 @@ mod tests {
             let unit = world.units_mut().remove(complex).unwrap().unit;
             let (new_key, new_handle) = world.units_mut().insert(unit, false);
             assert_ne!(new_key, complex);
-            assert_eq!(UnitHandle::from_u64(new_handle), handle);
+            assert_eq!(Some(new_handle), handle);
         });
         let owner = Arc::new(TestOwner(Mutex::new(world)));
         let owner: &dyn GameWorld = owner.as_ref();

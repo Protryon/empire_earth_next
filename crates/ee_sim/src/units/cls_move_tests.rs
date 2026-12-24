@@ -980,7 +980,7 @@ fn escape_samples_direction_after_the_animal_distance_observer() {
     });
     let session = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
     let escape = (session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|world| Escape::plan(session.as_ref(), UnitHandle::from_u64(unit), UnitHandle::from_u64(enemy), world))
+        .update(|world| Escape::plan(session.as_ref(), Some(unit), Some(enemy), world))
         .unwrap();
     let mut expected = ee_base::random::RandomStream::default();
     expected.set_seed(42);
@@ -1130,7 +1130,7 @@ fn repeated_detour_waits_for_blocker_release_before_stopping() {
     cx.mVelocity = 4.;
     assert!(matches!(UnitStep::for_tick(&mut world, unit).failed_detour(None, None), Ok(None)));
     let (drain, last) = UnitStep::for_tick(&mut world, unit).failed_detour(None, None).unwrap_err();
-    assert_eq!(last.unit, UnitHandle::from_u64(handle));
+    assert_eq!(last.unit, Some(handle));
     let cx = &mut world.units_mut().get_mut(source).unwrap().complex;
     assert_eq!(cx.mBlockingUnit, Some(blocker));
     assert_eq!(cx.mVelocity, 4.);
@@ -1220,17 +1220,17 @@ fn routing_retry_does_not_reinstall_a_blocked_last_step_or_override_combat() {
     let (id, handle) = world.units_mut().insert(unit, false);
     let original = vec![Ge3DPoint::new(5.5, 4.5, 0.), Ge3DPoint::new(6.8, 4.5, 0.)];
     let mut path = original.clone();
-    assert!(retry_final_leg(&world, UnitHandle::from_u64(handle), &mut path));
+    assert!(retry_final_leg(&world, Some(handle), &mut path));
     assert_eq!(path.len(), 4);
     assert_eq!(path[3].x, 6.8);
     for y in [3, 5] {
         world.map_mut().unwrap().tile_mut(6, y).unwrap().set_terrain_type(1);
     }
     path = original;
-    assert!(!retry_final_leg(&world, UnitHandle::from_u64(handle), &mut path));
+    assert!(!retry_final_leg(&world, Some(handle), &mut path));
     let attack = world.goals_mut().alloc(MV_GOAL_ATTACK_UNIT as u8, false, 0);
     world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(attack);
-    assert!(retry_final_leg(&world, UnitHandle::from_u64(handle), &mut path));
+    assert!(retry_final_leg(&world, Some(handle), &mut path));
     assert_eq!(path.len(), 2);
 }
 

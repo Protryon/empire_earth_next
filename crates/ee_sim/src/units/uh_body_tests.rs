@@ -189,7 +189,7 @@ fn farm_sort_resolves_every_id_before_reordering_and_preserves_duplicates() {
         farm.rts.mTileX = x;
         farm.rts.mTileY = y;
         let (_, handle) = world.units_mut().insert(farm, false);
-        world.unit_ids.register(id, UnitHandle::from_u64(handle));
+        world.unit_ids.register(id, Some(handle));
     }
     let mut farms = [1, 2, 1, 7];
     sort_farms(&world, &mut farms, 3, 4, true);
@@ -357,7 +357,7 @@ fn ghost_requires_a_live_image_of_this_unit_on_its_current_tile() {
     let id = w.register_doppelganger(Default::default());
     map.tile_mut(0, 0).unwrap().add_doppelganger(id);
     w.install_map(map);
-    let (key, unit) = w.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(false)), false);
+    let (key, unit) = w.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
     let handle = Some(unit);
     assert!(!unit_ghost_seen(&w, handle));
     w.units_mut().get_mut(key).unwrap().rts.mTile = Some(crate::ids::TilePos::new(0, 0));
@@ -494,7 +494,7 @@ fn farm_lookup_uses_the_complex_owners_id_and_rejects_reused_slots() {
     part.unit.mComplexUnit = Some(id);
     let class = crate::ids::ClassId::new(12);
     part.unit.mUnitClass = Some(class);
-    let (_, part) = world.units_mut().insert_unit(part, false);
+    let (_, part) = world.units_mut().insert(part, false);
     let handle = Some(part);
     assert_eq!(farm_id(&world, handle), NONE);
     world.unit_classes_mut().insert(class, UnitClass::new());
@@ -511,8 +511,8 @@ fn farm_lookup_uses_the_complex_owners_id_and_rejects_reused_slots() {
 #[test]
 fn resource_delivery_checks_the_load_only_for_non_farm_orders() {
     let mut w = crate::World::new();
-    let (carrier_id, carrier) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
-    let (site_id, site) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    let (carrier_id, carrier) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (site_id, site) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     w.units_mut().get_mut(carrier_id).unwrap().unit.mResourceType = 7;
     w.units_mut().get_mut(site_id).unwrap().unit.mResourceType = 7;
     assert!(accepts_delivery(&w, Some(carrier), Some(site), None));
@@ -542,7 +542,7 @@ fn a_visible_rally_target_uses_the_saved_class_even_while_ids_are_shadowed() {
     let mut w = crate::World::new();
     let class = ClassId::new(4);
     w.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-    let (_, old) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    let (_, old) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let mut fresh = Box::new(crate::world::Unit::new(true));
     fresh.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     fresh.unit.mUnitClass = Some(class);
@@ -606,7 +606,7 @@ fn live_actor_stops_at_the_first_blocking_footprint() {
     actor.rts.mTileX = 7;
     actor.rts.mTileY = 6;
     let (_, actor) = world.units_mut().insert(actor, false);
-    world.unit_ids.register(3, UnitHandle::from_u64(actor));
+    world.unit_ids.register(3, Some(actor));
     let mut building = Box::new(crate::world::Unit::new(true));
     building.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     building.rts.mTileX = 4;
@@ -614,7 +614,7 @@ fn live_actor_stops_at_the_first_blocking_footprint() {
     building.unit.mUnitClass = Some(class_id);
     building.unit.mHitPoints = 100;
     let (id, building) = world.units_mut().insert(building, false);
-    map.tile_mut(4, 5).unwrap().add_unit_raw(UnitHandle::from_u64(building).unwrap());
+    map.tile_mut(4, 5).unwrap().add_unit_raw(building);
     map.tile_mut(4, 5).unwrap().set_height(-1.);
     world.install_map(map);
     assert_eq!(UnitQueries::order(3).resolve(&world).path_to_point(4.2, 5.9), (6.5, 6.5, 2.));
@@ -642,7 +642,7 @@ fn boarding_uses_live_class_stats_and_the_requested_goal_generation() {
     unit.complex.mGoalState = Some(queued);
     unit.complex.mActiveGoal = Some(active);
     let (_, handle) = world.units_mut().insert(unit, false);
-    world.unit_ids.register(3, UnitHandle::from_u64(handle));
+    world.unit_ids.register(3, Some(handle));
     let order = UnitQueries::order(3).resolve(&world);
     assert_eq!(order.load_traits(), LoadTraits { can_garrison: true, transport: true, moves: true });
     assert_eq!(order.load_goal(GOAL_LOAD_GARRISON), Some(queued));
@@ -667,7 +667,7 @@ fn attack_order_uses_the_live_targets_family_and_flare_flag() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(class_id);
     let (_, handle) = world.units_mut().insert(unit, false);
-    world.unit_ids.register(3, UnitHandle::from_u64(handle));
+    world.unit_ids.register(3, Some(handle));
     assert!(UnitQueries::order(3).resolve(&world).attackable(1));
     assert!(!UnitQueries::order(3).resolve(&world).attackable(0));
     world.unit_classes_mut().get_mut(class_id).unwrap().fields.mIsFlare = true;
@@ -680,9 +680,9 @@ fn transport_registry_preserves_order_duplicates_and_missing_units() {
     let mut passenger = Box::new(crate::world::Unit::new(true));
     passenger.rts.mUnitID = 17;
     let (_, handle) = world.units_mut().insert(passenger, false);
-    world.unit_ids.register(17, UnitHandle::from_u64(handle));
+    world.unit_ids.register(17, Some(handle));
     let units = units_in(&world, &[17, 8, 17]);
-    assert_eq!(units, [handle, 0, handle].map(UnitHandle::from_u64));
+    assert_eq!(units, [Some(handle), None, Some(handle)]);
     assert_eq!(ids_of(&world, &units), [17, 0, 17]);
 }
 
@@ -691,7 +691,7 @@ fn order_targets_follow_live_registry_replacements_but_explicit_queries_keep_the
     let mut world = crate::World::new();
     let mut first = Box::new(crate::world::Unit::new(true));
     first.rts.mUnitID = 23;
-    let (_, original) = world.units_mut().insert_unit(first, true);
+    let (_, original) = world.units_mut().insert(first, true);
     world.unit_ids.register(23, original);
     let direct = UnitQueries { unit: original, class: None };
     let order = UnitQueries::order(23);
@@ -702,8 +702,8 @@ fn order_targets_follow_live_registry_replacements_but_explicit_queries_keep_the
     let mut second = Box::new(crate::world::Unit::new(true));
     second.rts.mUnitID = 23;
     let (_, replacement) = world.units_mut().insert(second, true);
-    world.unit_ids.register(23, UnitHandle::from_u64(replacement));
-    assert_eq!(order.resolve(&world).unit().unwrap().as_handle(), replacement);
+    world.unit_ids.register(23, Some(replacement));
+    assert_eq!(order.resolve(&world).unit().unwrap().key(), Some(replacement));
     assert_eq!(direct.resolve(&world).unit().unwrap().as_handle(), original.raw_u64());
-    assert_eq!(ids_of(&world, &[Some(original), UnitHandle::from_u64(replacement), Some(original)]), [23, 23, 23]);
+    assert_eq!(ids_of(&world, &[Some(original), Some(replacement), Some(original)]), [23, 23, 23]);
 }

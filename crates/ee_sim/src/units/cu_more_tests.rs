@@ -236,7 +236,7 @@ fn worker_and_target() -> (crate::World, [(crate::ids::UnitId, Option<UnitHandle
         let mut unit = Box::new(crate::world::Unit::new(true));
         [unit.rts.mTileX, unit.rts.mTileY] = [x, y];
         let (id, handle) = world.units_mut().insert(unit, true);
-        (id, UnitHandle::from_u64(handle))
+        (id, Some(handle))
     });
     let m = &mut world.units_mut().get_mut(ids[0].0).unwrap().physical_model.location.m;
     [m[0][3], m[1][3], m[2][3]] = [5.25, 7.75, 1.5];
@@ -366,7 +366,7 @@ fn pending_effect_height_releases_the_session_before_model_lookup() {
     record.complex.mIsBuilt = true;
     record.physical_model.frame = 17;
     let (key, unit) = world.units_mut().insert(record, true);
-    let height = EffectHeight::read(&world, UnitHandle::from_u64(unit), world.units().get(key));
+    let height = EffectHeight::read(&world, Some(unit), world.units().get(key));
     assert!(std::sync::Arc::ptr_eq(&height.graphics, world.graphics()));
     drop(world);
     assert!(session.upgrade().is_none());

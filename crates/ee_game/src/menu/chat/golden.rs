@@ -316,6 +316,29 @@ fn golden_chat() {
     assert_eq!(kinds.len(), 15);
 }
 
+/// A pasted text was one message that no tick could carry, and it held up every order after it.
+#[test]
+fn a_long_line_is_cut_to_what_a_message_carries() {
+    use crate::lle::nemsg;
+    let long = ["a".repeat(3000), "\u{e4}".repeat(1500), format!("a{}", "\u{20ac}".repeat(1000))];
+    for text in &long {
+        let line = sent_part(text.as_bytes());
+        assert!(text.starts_with(std::str::from_utf8(line).expect("whole characters")));
+        assert!((398..=400).contains(&line.len()), "{}", line.len());
+        let message = crate::gamecpp::mrecord::new_record(
+            ee_sim::message_ids::EEMessageID::kMessageInGameChat as u8,
+            &[crate::gamecpp::mrecord::EeGamecppMrValue::string(line)],
+        );
+        let tick = nemsg::make_fixed(0x26, &[0; 5]);
+        let size = nemsg::export_size(message);
+        assert!(size + nemsg::export_size(tick) + 0x1c < 0x240 && size <= 0x200, "{size} bytes");
+        nemsg::release(message);
+        nemsg::release(tick);
+    }
+    assert_eq!(sent_part(b"hello"), b"hello");
+    assert_eq!(sent_part(b""), b"");
+}
+
 #[test]
 fn playtest_note_is_flushed_locally_and_never_sent_as_chat_or_cheat() {
     use ee_sim::units::physics_save::EeUnitsPhysicsSaved;

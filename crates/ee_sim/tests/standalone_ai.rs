@@ -1024,7 +1024,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
             unit.unit.mHitPoints = 10;
             let (_, head) = world.units_mut().insert(unit, false);
             let p = world.player_mut(slot).unwrap();
-            p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(head);
+            p.objects.mFirstUnit = Some(head);
             p.objects.mTechnologies = Some(tree);
             p.saved.mResourceCaps[5] = 10_000;
             p.saved.mResourceCaps[3] = 0;
@@ -1113,7 +1113,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     assert_eq!(restored.inspect(schedule::snapshot), SavedSchedule::default());
 }
 
-fn resource_on_map(world: &mut World) -> u64 {
+fn resource_on_map(world: &mut World) -> UnitHandle {
     use ee_sim::{
         ids::{ClassId, TilePos},
         units::kinds::EE_OBJECT_UNIT,
@@ -1145,12 +1145,12 @@ fn resource_on_map(world: &mut World) -> u64 {
     handle
 }
 
-fn install_resource(world: &mut World) -> u64 {
+fn install_resource(world: &mut World) -> UnitHandle {
     let handle = resource_on_map(world);
     let neutral = world.player_mut(PlayerId::new(0).unwrap()).unwrap();
-    neutral.buckets[7].first = ee_sim::ids::UnitHandle::from_u64(handle);
+    neutral.buckets[7].first = Some(handle);
     neutral.buckets[7].count = 1;
-    neutral.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+    neutral.objects.mFirstUnit = Some(handle);
     neutral.objects.mLastUnit = neutral.objects.mFirstUnit;
     handle
 }
@@ -1410,7 +1410,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             let stats = Some(world.register_upgrade(stats));
             unit.unit.mStats = stats;
             unit.unit.mHitPoints = 25;
-            let (key, handle) = world.units_mut().insert_unit(unit, false);
+            let (key, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             let bucket = &mut world.player_mut(other).unwrap().buckets[7];
             bucket.first = Some(handle);
@@ -1430,7 +1430,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             let (soldier, own) = world.units_mut().insert(attacker, false);
             world.units_mut().get_mut(soldier).unwrap().unit.mComplexUnit = Some(soldier);
             let bucket = &mut world.player_mut(me).unwrap().buckets[1];
-            bucket.first = ee_sim::ids::UnitHandle::from_u64(own);
+            bucket.first = Some(own);
             bucket.count = 1;
             let mut map = Box::new(Map::new(1.));
             map.rts.mSize = 9;
@@ -1451,7 +1451,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             carcass.unit.mStats = stats;
             carcass.unit.mHitPoints = 0;
             carcass.complex.mTargetSearchTimer = 0;
-            let (_, dead) = world.units_mut().insert_unit(carcass, false);
+            let (_, dead) = world.units_mut().insert(carcass, false);
             map.unit_regions_mut().unwrap().add(0, 0, Some(dead));
             world.install_map(map);
             key
@@ -1626,7 +1626,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
             plane.physical_model.location.m[0][3] = x as f32 + 0.5;
             plane.complex.mCurrentPhysicsOrder = 99;
         });
-        store.update(|sim_world| ee_units_cr_circle_side(&store, UnitHandle::from_u64(handle), sim_world));
+        store.update(|sim_world| ee_units_cr_circle_side(&store, Some(handle), sim_world));
         let order = store.inspect(|world| world.units().get(key).unwrap().complex.mCurrentPhysicsOrder);
         if let Some(chosen) = side {
             assert_eq!(order, chosen);
@@ -1873,10 +1873,10 @@ fn citizen_fixture(
         unit.complex.mIsBuilt = true;
         let queued = world.units_mut().name(&mut unit);
         unit.push_owned_goal_queue(Box::new(ee_sim::units::goals::EeUnitsGoalQueue {
-            unit: UnitHandle::from_u64(queued),
+            unit: Some(queued),
             ..Default::default()
         }));
-        let (key, worker) = world.units_mut().insert_unit(unit, false);
+        let (key, worker) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         worker
     });
@@ -1924,9 +1924,7 @@ fn installed_gather_orders_require_explored_registered_resources() {
         });
         if registered {
             with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(neutral)).unwrap(), |p| {
-                store.update(|sim_world| {
-                    p.add_unit(store.as_ref(), ee_sim::ids::UnitHandle::from_u64(resource).unwrap(), true, sim_world)
-                })
+                store.update(|sim_world| p.add_unit(store.as_ref(), resource, true, sim_world))
             });
             if matches!(patch, Patch::Classless) {
                 store.update(|world| world.units_mut().get_by_handle_mut(resource).unwrap().unit.mUnitClass = None);
@@ -1953,7 +1951,7 @@ fn installed_gather_orders_require_explored_registered_resources() {
                     [worker].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap())
                 );
                 let goal = group_obj::goal_of(world, group);
-                assert_eq!(gather::gather_units_in(world, goal), (ee_sim::ids::UnitHandle::from_u64(resource), None));
+                assert_eq!(gather::gather_units_in(world, goal), (Some(resource), None));
             }
             assert_eq!(groups.next(), None);
         });
@@ -1988,7 +1986,7 @@ fn add_granary(store: &WorldStore, player: PlayerHandle, built: bool) -> u64 {
         unit.unit.mHitPoints = 50;
         unit.unit.mUnitClass = Some(class);
         unit.complex.mIsBuilt = built;
-        let (key, granary) = world.units_mut().insert_unit(unit, false);
+        let (key, granary) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         granary
     });
@@ -2686,7 +2684,7 @@ fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2]
         unit.unit.mStats = Some(world.register_upgrade(upgrade));
         unit.unit.mUnitClass = Some(class);
         unit.complex.mIsBuilt = built;
-        let (key, farm) = world.units_mut().insert_unit(unit, false);
+        let (key, farm) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         farm
     });
@@ -2816,13 +2814,9 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
         (world.player_handle(PlayerId::new(0).unwrap()), resource)
     });
     with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(neutral)).unwrap(), |p| {
-        store.update(|sim_world| {
-            p.add_unit(store.as_ref(), ee_sim::ids::UnitHandle::from_u64(resource).unwrap(), true, sim_world)
-        })
+        store.update(|sim_world| p.add_unit(store.as_ref(), resource, true, sim_world))
     });
-    let goal = store.update(|sim_world| {
-        goal_calls::gather_in(store.as_ref(), false, ee_sim::ids::UnitHandle::from_u64(resource), None, sim_world)
-    });
+    let goal = store.update(|sim_world| goal_calls::gather_in(store.as_ref(), false, Some(resource), None, sim_world));
     store.update(|world| {
         // the town centre takes any resource; the citizen carries wood from the resource
         world.units_mut().get_by_handle_mut(granary).unwrap().unit.mResourceType = 1;
@@ -2841,7 +2835,7 @@ fn installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource() {
         assert_eq!(current, goal, "the carrier's own gather goal");
         assert_eq!(
             gather::gather_units_in(world, current),
-            (ee_sim::ids::UnitHandle::from_u64(resource), ee_sim::ids::UnitHandle::from_u64(granary))
+            (Some(resource), ee_sim::ids::UnitHandle::from_u64(granary))
         );
     });
     retire(&store, player);
@@ -2857,7 +2851,7 @@ fn installed_harvest_scan_counts_living_workers_and_only_uses_granaries_for_food
         goal_calls::gather_in(
             store.as_ref(),
             false,
-            ee_sim::ids::UnitHandle::from_u64(resource),
+            Some(resource),
             ee_sim::ids::UnitHandle::from_u64(granary),
             sim_world,
         )
@@ -3411,9 +3405,9 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             let p = world.player_mut(slot).unwrap();
             p.rts.mSlot = 8;
-            p.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
+            p.buckets[1].first = Some(handle);
             p.buckets[1].count = 1;
-            p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+            p.objects.mFirstUnit = Some(handle);
             p.objects.mLastUnit = p.objects.mFirstUnit;
             p.objects.mTechnologies = Some(tree);
             p.objects.upgrades = vec![None, Some(upgrade)];
@@ -3551,7 +3545,7 @@ fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() 
                 let (key, handle) = world.units_mut().insert(unit, false);
                 world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
                 let bucket = &mut world.player_mut(slot).unwrap().buckets[index as usize];
-                bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
+                bucket.first = Some(handle);
                 bucket.count = 1;
                 (key, handle)
             });
@@ -3560,8 +3554,8 @@ fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() 
             world.units_mut().get_mut(last).unwrap().rts.mPrevious = Some(first);
             let p = world.player_mut(slot).unwrap();
             p.rts.mSlot = 8;
-            p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(head);
-            p.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(tail);
+            p.objects.mFirstUnit = Some(head);
+            p.objects.mLastUnit = Some(tail);
             [first, last]
         });
         (store, units)
@@ -3721,8 +3715,8 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             // An offline round ends the match when no active human remains.
             owner.kind.mKind = ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human;
             owner.lists = Some(Box::default());
-            owner.lists.as_deref_mut().unwrap().wonders.push(ee_sim::ids::UnitHandle::from_u64(handle).unwrap());
-            owner.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+            owner.lists.as_deref_mut().unwrap().wonders.push(handle);
+            owner.objects.mFirstUnit = Some(handle);
             owner.objects.mLastUnit = owner.objects.mFirstUnit;
             owner.objects.mTechnologies = Some(tree);
             if published {
@@ -3822,7 +3816,7 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
             let mut enemy = Box::new(Player::new());
             enemy.rts.mPlayerID = 5;
             enemy.lists = Some(Box::default());
-            enemy.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+            enemy.objects.mFirstUnit = Some(handle);
             enemy.objects.mLastUnit = enemy.objects.mFirstUnit;
             world.set_player(slot, enemy);
             world.initialize_player_groups(slot);
@@ -4551,10 +4545,10 @@ fn installed_gather_spot_needs_routes_and_uses_the_neighbor_tile_height() {
         world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.mTileSize = 1;
         world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields.mInnerCollisionSphere = 0.5;
         let tile = world.map_mut().unwrap().tile_mut(6, 6).unwrap();
-        tile.add_unit_raw(UnitHandle::from_u64(resource).unwrap());
+        tile.add_unit_raw(resource);
         tile.set_height(8.);
         place_actor(world, worker, [5, 6]);
-        ee_sim::ids::UnitHandle::from_u64(resource)
+        Some(resource)
     });
     let worker = ee_sim::ids::UnitHandle::from_u64(worker).unwrap();
     assert_eq!(
@@ -4694,7 +4688,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     site.rts.mTileY = 1;
     site.unit.mUnitClass = Some(class);
     site.unit.mHitPoints = 100;
-    let (key, handle) = world.units_mut().insert_unit(site, false);
+    let (key, handle) = world.units_mut().insert(site, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let source = Rc::new(WorldStore::new(world));
     // The first admitted script turn fixes the reply catalog. Leave

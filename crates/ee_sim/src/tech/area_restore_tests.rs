@@ -18,7 +18,7 @@ fn fixture() -> (World, UnitId, UnitHandle) {
     let mut u = Box::new(Unit::new(true));
     u.rts.mUnitID = ID;
     u.rts.mPlayer = Some(player);
-    let (key, handle) = world.units_mut().insert_unit(u, false);
+    let (key, handle) = world.units_mut().insert(u, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let mut p = Box::new(Player::new());
     p.buckets[7].first = Some(handle);

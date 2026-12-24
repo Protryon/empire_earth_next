@@ -117,7 +117,7 @@ fn moving_pair(xs: [i32; 2]) -> (std::cell::RefCell<crate::World>, [UnitHandle; 
     world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let mut after = crate::world::unit::Before::Head;
     let handles = xs.map(|x| {
-        let (id, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+        let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let u = world.units_mut().get_mut(id).unwrap();
         u.unit.mUnitClass = Some(class);
         u.unit.mComplexUnit = Some(id);
@@ -233,7 +233,7 @@ fn returning_to_the_map_activates_and_sorts_in_one_edit_after_entry() {
 #[test]
 fn unchanged_initial_and_normal_moves_have_distinct_collision_and_visibility_work() {
     let mut world = crate::World::new();
-    let (key, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.rts.mTileX = 3;
     unit.rts.mTileY = 4;
@@ -264,7 +264,7 @@ fn moving_no_unit_moves_nothing() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
     (unit.rts.mTileX, unit.rts.mTileY) = (3, 4);
-    let (key, _) = world.units_mut().insert_unit(unit, false);
+    let (key, _) = world.units_mut().insert(unit, false);
     for update in [false, true] {
         for to in [(0, 0), (8, 9), (OFF_MAP, 6)] {
             assert!(begin_move(&mut world, None::<UnitHandle>, to, update).is_none());
@@ -279,7 +279,7 @@ fn moving_no_unit_moves_nothing() {
 fn camera_releases_keep_the_last_target_visible_until_teardown() {
     use crate::units::{cu_records::Release, step::UnitStep};
     let mut world = crate::World::new();
-    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     world.unit_ids.register(23, unit);
     world.units_mut().add_holder(id);
     let session = std::sync::Arc::downgrade(&world.shared);
@@ -312,7 +312,7 @@ fn simple_on_map_death_marks_once_in_the_admitting_step() {
     let mut u = Box::new(crate::world::Unit::new(false));
     u.unit.mHitPoints = 5;
     u.rts.mTileX = 10;
-    let (id, unit) = world.units_mut().insert_unit(u, false);
+    let (id, unit) = world.units_mut().insert(u, false);
     let mut step = UnitStep::for_tick(&mut world, unit);
     let death = Departure::Death { killed: true };
     assert!(matches!(
@@ -335,7 +335,7 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     u.unit.mHitPoints = 5;
     u.unit.mResourceAmount = 42;
     u.rts.mTileX = OFF_MAP as i32;
-    let (id, unit) = world.units_mut().insert_unit(u, false);
+    let (id, unit) = world.units_mut().insert(u, false);
     let start = UnitStep::for_tick(&mut world, unit).start_death(true);
     assert!(matches!(start, Some(DepartureStart::OffMap { tile: None, player: None })));
     assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 5);
@@ -419,7 +419,7 @@ fn gathering_uses_the_current_target_and_player_records() {
     resource.unit.mResourceType = 2;
     resource.unit.mUnitClass = Some(class);
     resource.rts.mPlayer = Some(mine);
-    let (id, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+    let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     resource.unit.mComplexUnit = Some(id);
     let land = |w: &crate::World, r: &Unit| can_gather(w, &citizen, CATEGORY_LAND_CITIZEN, r, (4, 5), (true, false));
     resource.unit.mHitPoints = 10;
@@ -479,8 +479,8 @@ fn gathering_uses_the_current_target_and_player_records() {
     world.unit_classes_mut().insert(worker, worker_class);
     citizen.unit.mUnitClass = Some(worker);
     resource.rts.mPlayer = Some(theirs);
-    let (_, actor) = world.units_mut().insert_unit(Box::new(citizen), true);
-    let (_, target) = world.units_mut().insert_unit(Box::new(resource), true);
+    let (_, actor) = world.units_mut().insert(Box::new(citizen), true);
+    let (_, target) = world.units_mut().insert(Box::new(resource), true);
     assert_eq!(
         gather_class_in(&world, (Some(actor), Some(target)), (0, 0), (true, true)),
         Some(Some(world.class(worker).unwrap().as_handle()))
@@ -513,7 +513,7 @@ fn hit_points_set_and_an_exhausted_resource_leaves() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { hp: 5, category: CATEGORY_RESOURCE, amount: 12, ..Default::default() };
     let mut world = crate::World::new();
-    let (id, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     set_points_key(&mut world, id, 5);
     set_points_in(&mut world, Some(handle), 5);
     assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 5);
@@ -530,7 +530,7 @@ fn hit_points_set_and_an_exhausted_resource_leaves() {
 #[test]
 fn movement_reads_links_before_marking_and_only_changes_coordinates() {
     let mut world = crate::World::new();
-    let (id, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let u = world.units_mut().get_mut(id).unwrap();
     u.rts.mTileX = 12;
     u.rts.mTileY = -17;
@@ -572,7 +572,7 @@ fn a_stationary_obstacle_checks_visibility_before_linking_even_without_a_map() {
     unit.rts.mTile = Some(old);
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mUnitClass = Some(class);
-    let (key, handle) = world.units_mut().insert_unit(unit, true);
+    let (key, handle) = world.units_mut().insert(unit, true);
     use crate::units::hidden::EE_UNITS_HIDDEN_HIDDEN;
     use std::sync::atomic::Ordering;
     world.units().get(key).unwrap().hidden_flags.store(EE_UNITS_HIDDEN_HIDDEN, Ordering::Relaxed);
@@ -596,12 +596,12 @@ fn the_passenger_search_uses_its_original_tile_and_the_carriers_class() {
     carrier.rts.mTileX = 1;
     carrier.rts.mTileY = 1;
     carrier.unit.mUnitClass = Some(class);
-    let (carrier, _) = world.units_mut().insert_unit(carrier, true);
+    let (carrier, _) = world.units_mut().insert(carrier, true);
     let mut passenger = Box::new(crate::world::Unit::new(true));
     passenger.complex.mContainer = Some(carrier);
     passenger.rts.mTileX = 5;
     passenger.rts.mTileY = 5;
-    let (_, handle) = world.units_mut().insert_unit(passenger, true);
+    let (_, handle) = world.units_mut().insert(passenger, true);
     let mut cm = EeAStarCmRecord::new();
     cm.width = 8;
     cm.height = 8;
@@ -653,7 +653,7 @@ fn death_effect_keeps_resources_until_the_sound_decision() {
     u.unit.mUnitClass = Some(cls);
     u.unit.mResourceAmount = 8;
     u.rts.mTileX = OFF_MAP as i32;
-    let (id, unit) = world.units_mut().insert_unit(u, false);
+    let (id, unit) = world.units_mut().insert(u, false);
     let mut step = crate::units::step::UnitStep::for_tick(&mut world, unit);
     assert!(matches!(step.mark_dead(true), DeathPhase::Effect(effect) if effect.handle() == 41));
     assert_eq!(step.world.units().get(id).unwrap().unit.mResourceAmount, 8);
@@ -723,7 +723,7 @@ fn dying_marks_the_generation_but_only_defers_the_complex_death() {
         u.unit.mHitPoints = 8;
         u.rts.mTileX = 3;
         u.rts.mTileY = 4;
-        let (key, unit) = world.units_mut().insert_unit(u, complex);
+        let (key, unit) = world.units_mut().insert(u, complex);
         let death = Departure::Dying { killed: false };
         let start = death.begin(&mut UnitStep::for_tick(&mut world, unit));
         assert_eq!(world.units().life(key), Some(Life::Dying));

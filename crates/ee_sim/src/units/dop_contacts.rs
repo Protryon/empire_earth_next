@@ -32,7 +32,7 @@ impl UnitStep<'_> {
 fn contact_restore_begins_with_the_first_present_list_and_preserves_loaded_ids() {
     use crate::world::game_hooks::LoadQueue;
     let mut world = crate::World::new();
-    let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(key).unwrap().rts.mUnitID = 73;
     UnitStep::for_tick(&mut world, unit).stage_live_state(Default::default());
     assert!(world.dop_contacts_loaded.is_empty());

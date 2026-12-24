@@ -11,6 +11,7 @@
 
 use crate::rts::mouse::PointerShape;
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::World;
 
 /// The kinds a unit's class belongs to, or a selection's units together (`kUnitKind*`).
@@ -55,7 +56,6 @@ const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
 const TYPE_MISSILE_BASE: i32 = ee_data::known::unit::X_MISSILE_BASE;
 const TYPE_CP_MISSILE_BASE: i32 = ee_data::known::unit::CP_MISSILE_BASE;
 const TYPE_TELEPORTER: i32 = ee_data::known::unit::B_TELEPORTER;
-const CATEGORY_FORTRESS: i32 = 0x1d;
 
 /// The selection's first unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -282,7 +282,9 @@ fn command_on_unit(
             if repairable && (allow_dead || hp > 0 && hp < h.target_max_hit_points(world)) {
                 result = PointerShape::Build;
             } else if can_enter_unit(flags, command) && h.target_enterable(world) {
-                if h.target_category(world) == CATEGORY_FORTRESS && hp != h.target_max_hit_points(world) {
+                if h.target_category(world) == EEUnitCategory::kUnitCategoryFortress as i32
+                    && hp != h.target_max_hit_points(world)
+                {
                     result = PointerShape::Build;
                 } else {
                     result = PointerShape::Board;

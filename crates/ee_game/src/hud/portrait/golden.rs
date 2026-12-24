@@ -10,6 +10,9 @@
 //! `op a b answer|floats in|floats out|text` (units and nodes as stable handles).
 
 use super::{replay::*, *};
+use ee_sim::tech_tree_ids::EETechTreeTechID;
+
+const NO_TECHNOLOGY: i64 = EETechTreeTechID::kTechNone as i64;
 
 const GOLDEN: &str = include_str!("../golden_portrait.txt");
 
@@ -53,6 +56,15 @@ impl Replay for Trace<'_> {
         for (x, &w) in f.iter_mut().zip(&want.after) {
             *x = f32::from_bits(w);
         }
+        // The original looked "no technology" up in the tree like any other. The game never finds a node for it.
+        if op == EE_SCREENS_PT_OP_RESEARCH && want.ret == NO_TECHNOLOGY {
+            if let Some(lookup) =
+                self.ops.as_slice().first().filter(|next| (next.op, next.a) == (EE_SCREENS_PT_OP_NODE, NO_TECHNOLOGY))
+            {
+                assert_eq!(lookup.ret, 0, "{}: a node of no technology", self.case);
+                self.ops.next();
+            }
+        }
         want.ret
     }
 }
@@ -80,7 +92,7 @@ fn replays_the_golden() {
     let mut case = String::new();
     let mut kind = ' ';
     let mut ops: Vec<Op> = Vec::new();
-    let (mut cases, mut calls) = (0, 0);
+    let (mut cases, mut calls, mut impossible) = (0, 0, 0);
     let mut kinds = [0u32; 5];
     let mut arg = 0i64;
     for line in GOLDEN.lines() {
@@ -92,6 +104,12 @@ fn replays_the_golden() {
             arg = k.get(2..).map_or(0, |a| a.parse().unwrap());
             ops.clear();
         } else if let Some(r) = line.strip_prefix("= ") {
+            // The driver answered some lookups of "no technology" with a node. No tree has one: the ids are
+            // the table's, which end at 15038. These calls are left out.
+            if ops.iter().any(|o| (o.op, o.a) == (EE_SCREENS_PT_OP_NODE, NO_TECHNOLOGY) && o.ret != 0) {
+                impossible += 1;
+                continue;
+            }
             let want: i64 = r.parse().unwrap();
             let mut h = Trace { ops: ops.iter(), case: format!("{case} {kind}") };
             let got = match kind {
@@ -122,6 +140,7 @@ fn replays_the_golden() {
     assert!(cases >= 1000, "{cases}");
     assert!(kinds.iter().all(|&k| k > 300), "{kinds:?}");
     assert!(calls > 2500, "{calls}");
+    assert_eq!((impossible, calls), (142, 3171));
 }
 
 #[test]

@@ -3,7 +3,7 @@
 //! ticket or the host's address) and the staging room it launched. Both routes make the same session
 //! (`lobby::launch`); only the sockets under it differ.
 //!
-//! 1. The sockets: an Internet launch's relay opens off the UI thread (`relay_host::install` blocks on the runtime)
+//! 1. The sockets: an Internet launch's relay opens off the UI thread (`relay_host::open` blocks on the runtime)
 //!    and becomes the socket layer of the next network session (`Protocol::begin_session`, when the session's
 //!    server or client is made). A LAN or Direct Connect launch ([`Route::Direct`]) keeps `tokio_host`'s own LAN
 //!    sockets: the host's server listens on the game port (33334 plus the harness offset), a client
@@ -21,8 +21,6 @@
 //!    host's leaving dissolves the game and shuts its pocket lobby down) and a new game can be hosted or joined; a
 //!    relay's socket layer gives way to the LAN's.
 
-use std::cell::Cell;
-use std::net::IpAddr;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -30,9 +28,9 @@ use std::time::{Duration, Instant};
 use ee_lobby_api::{Id, Launch, Staging};
 use ee_lobby_client::relay::{RelayOptions, HOST_PEER};
 use ee_net::lobby::FileData;
-use ee_net::net::relay_host::HeldPeers;
 
 use super::lan_launch::DirectLaunch;
+use super::launch_state::{LaunchState, Making, Origin, Phase, Sockets};
 use crate::lobby::launch::{self as internet, session, Plan};
 
 /// How long the host waits for its players, and a client for its connection.
@@ -44,91 +42,12 @@ const DIRECT_JOIN_DELAY: Duration = Duration::from_secs(1);
 
 /// How many times a LAN client connects before it gives up. The host's server forgets the seats it gave when the
 /// host's own connection request arrives, and a client that connected before it is refused or dropped: it connects
-/// again (the relay holds its clients instead, [`HeldPeers`]).
+/// again (the relay holds its clients instead, `relay_host::HeldPeers`).
 const DIRECT_JOIN_TRIES: u8 = 10;
 
-/// The lobby a game was launched from (where the player leaves it after the game).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Origin {
-    /// The Internet page's lobby service (the relay).
-    Internet,
-    /// The LAN page's (a pocket lobby: LAN or Direct Connect).
-    Lan,
-}
-
-/// What the session is made over.
-#[derive(Debug)]
-enum Sockets {
-    /// The relay `relay_host::install` chose for the next session, whose clients wait for the host's.
-    Relay(HeldPeers),
-    /// `tokio_host`'s LAN sockets: a client connects to the host at this address.
-    Direct(IpAddr),
-}
-
-impl Sockets {
-    /// The address a client's connect names (any name reaches the host over the relay).
-    fn address(&self) -> String {
-        match self {
-            Self::Relay(_) => "relay-host".to_owned(),
-            Self::Direct(host) => host.to_string(),
-        }
-    }
-
-    /// How often a client asks for its seat on one connection: after 10 s without an answer, then every 5 s. A LAN
-    /// client makes a new connection instead ([`DIRECT_JOIN_TRIES`]); over the relay this one is all it has.
-    fn requests(&self) -> u32 {
-        match self {
-            Self::Relay(_) => 3,
-            Self::Direct(_) => 1,
-        }
-    }
-}
-
-/// A launch being made.
-#[derive(Clone)]
-struct Making {
-    game: Id,
-    host: bool,
-    plan: Plan,
-    origin: Origin,
-    /// The connects made so far (a LAN client's, [`DIRECT_JOIN_TRIES`]).
-    tries: u8,
-}
-
-/// Where the launch is.
-#[derive(Default)]
-enum Phase {
-    #[default]
-    Idle,
-    /// The relay is being opened, on a thread that sends how it went.
-    Opening {
-        making: Making,
-        opened: mpsc::Receiver<Result<HeldPeers, String>>,
-    },
-    /// The sockets are ready: the session is made once `at` has passed.
-    Ready {
-        making: Making,
-        sockets: Sockets,
-        at: Instant,
-    },
-    Failed(String),
-    /// The session is made; waiting for the connections.
-    Connecting {
-        game: Id,
-        host: bool,
-        origin: Origin,
-        until: Instant,
-        /// A LAN client's launch and its host, to connect again if the host refuses or drops it.
-        again: Option<(Making, IpAddr)>,
-    },
-}
-
-// The launch belongs to the UI thread. Each step takes the phase out, works without holding anything (it makes and
-// deletes network sessions) and puts the next phase back.
+// The launch belongs to the UI thread.
 thread_local! {
-    static PHASE: Cell<Phase> = const { Cell::new(Phase::Idle) };
-    /// The lobby game being played (launched into the game), until the player is back in the lobby.
-    static PLAYING: Cell<Option<(Id, Origin)>> = const { Cell::new(None) };
+    static LAUNCH: LaunchState = const { LaunchState::new() };
 }
 
 /// A client's connection: 0 waiting, 1 accepted, 2 refused or lost.
@@ -141,13 +60,24 @@ pub fn connect_status(connected: bool) {
 
 /// A launch is being made or its game is being played (the LAN page must not leave its game meanwhile).
 pub(super) fn busy() -> bool {
-    let phase = PHASE.take();
-    let making = !matches!(phase, Phase::Idle);
-    PHASE.set(phase);
-    let playing = PLAYING.take();
-    let busy = making || playing.is_some();
-    PLAYING.set(playing);
-    busy
+    LAUNCH.with(LaunchState::busy)
+}
+
+fn set_phase(phase: Phase) {
+    LAUNCH.with(|launch| launch.phase.set(phase));
+}
+
+/// The player left the lobby, or the game room of the launch: a launch still being made is given up, with its session
+/// and its relay. (It would go on, at the next visit too, and a relay not yet used would carry the next game, a single
+/// player's too.)
+pub fn give_up() {
+    if LAUNCH.with(LaunchState::give_up) {
+        eprintln!("lobby: left while a game was launched: the launch is given up");
+        session::abandon();
+        if let Some(protocol) = ee_net::net::protocol::current() {
+            protocol.end_chosen_host();
+        }
+    }
 }
 
 /// The plan of `launch` for this player, with the room's file written where the game loads it; `None` (said on
@@ -168,7 +98,7 @@ fn prepare(
             .ok_or_else(|| "the file is not here".to_owned())
             .and_then(|(_, data)| write_game_file(plan.options.load_type, name, data.bytes()));
         if let Err(error) = written {
-            PHASE.set(Phase::Failed(format!("the game's file {name}: {error}")));
+            set_phase(Phase::Failed(format!("the game's file {name}: {error}")));
             return None;
         }
     }
@@ -188,11 +118,11 @@ pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>, 
     let making = Making { game: launch.game_id.clone(), host, plan, origin: Origin::Internet, tries: 0 };
     let (sender, opened) = mpsc::channel();
     let spawned = std::thread::Builder::new().name("lobby-launch".to_owned()).spawn(move || {
-        let result = ee_net::net::relay_host::install(&protocol, &launch, RelayOptions::default());
-        // nobody listens once another launch took this one's place
+        let result = ee_net::net::relay_host::open(protocol.runtime(), &launch, RelayOptions::default());
+        // nobody listens once another launch took this one's place or the lobby was left: the relay closes
         let _ = sender.send(result.map_err(|error| error.to_string()));
     });
-    PHASE.set(match spawned {
+    set_phase(match spawned {
         Ok(_) => Phase::Opening { making, opened },
         Err(error) => Phase::Failed(error.to_string()),
     });
@@ -212,7 +142,7 @@ pub(super) fn begin_direct(launch: DirectLaunch) {
     let role = if host { "hosting it" } else { "joining the host" };
     eprintln!("lan: the game {} launched; {role} at {address} (game port {port})", launch.game_id);
     let making = Making { game: launch.game_id.clone(), host, plan, origin: Origin::Lan, tries: 0 };
-    PHASE.set(Phase::Ready { making, sockets: Sockets::Direct(address), at });
+    set_phase(Phase::Ready { making, sockets: Sockets::Direct(address), at });
 }
 
 /// Writes a scenario's or saved game's bytes where the game loads it by name (`Data\Scenarios\`,
@@ -229,9 +159,15 @@ fn write_game_file(load_type: u32, name: &str, bytes: &[u8]) -> Result<(), Strin
 
 /// Once a pump (the UI thread): the next step of the launch.
 pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) {
-    let next = match PHASE.take() {
+    let next = match LAUNCH.with(|launch| launch.phase.take()) {
         Phase::Opening { making, opened } => match opened.try_recv() {
-            Ok(Ok(held)) => Phase::Ready { making, sockets: Sockets::Relay(held), at: Instant::now() },
+            Ok(Ok(relay)) => match ee_net::net::protocol::current() {
+                Some(protocol) => {
+                    let sockets = Sockets::Relay(relay.install(&protocol));
+                    Phase::Ready { making, sockets, at: Instant::now() }
+                }
+                None => Phase::Failed("no network".to_owned()),
+            },
             Ok(Err(error)) => Phase::Failed(error),
             Err(mpsc::TryRecvError::Empty) => Phase::Opening { making, opened },
             Err(mpsc::TryRecvError::Disconnected) => Phase::Failed("the relay's thread stopped".to_owned()),
@@ -274,7 +210,7 @@ pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_wo
             if connected {
                 eprintln!("lobby: everyone is connected; the game starts");
                 if crate::lobby::shell::launch_external(host) {
-                    PLAYING.set(Some((game, origin)));
+                    LAUNCH.with(|launch| launch.playing.set(Some((game, origin))));
                     Phase::Idle
                 } else {
                     session::abandon();
@@ -306,14 +242,14 @@ pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_wo
         }
         Phase::Idle => Phase::Idle,
     };
-    PHASE.set(next);
+    set_phase(next);
 }
 
 /// Back in the lobby after a game (`EELobbyReturnFromGame`): after a lobby game the game's network objects are
 /// deleted, the sessions after it are LAN ones again (a relay closes), and the player leaves the game on its lobby
 /// service (the host's leaving ends it for everyone; a player the server removed has no staging room left).
 pub fn returned() {
-    let Some((game, origin)) = PLAYING.take() else { return };
+    let Some((game, origin)) = LAUNCH.with(|launch| launch.playing.take()) else { return };
     eprintln!("lobby: back from the game {game}: leaving it");
     session::abandon();
     if let Some(protocol) = ee_net::net::protocol::current() {

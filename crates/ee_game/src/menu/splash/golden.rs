@@ -39,15 +39,17 @@ impl SplashHost for World {
     }
     fn slot(&mut self, index: u32, _: &mut ee_sim::World) -> SplashSlot {
         let (kind, _, local, _) = &self.slots[index as usize];
-        SplashSlot { kind: PlayerKind::from_number(*kind as u32), local: *local }
+        SplashSlot { kind: PlayerKind::from_number(*kind), local: *local }
     }
     fn set_local_row(&mut self, row: u32, _: &mut ee_sim::World) {
         self.local = row as i64;
     }
-    fn show(&mut self, control: u32, _: &mut ee_sim::World) {
+    fn show(&mut self, control: Control, _: &mut ee_sim::World) {
+        let control = control.number();
         self.out.push(format!("  mode {control} 1"));
     }
-    fn init_bar(&mut self, bar: u32, player_slot: Option<u32>, _: &mut ee_sim::World) {
+    fn init_bar(&mut self, bar: Control, player_slot: Option<u32>, _: &mut ee_sim::World) {
+        let bar = bar.number();
         self.out.push(format!("  opacity {bar} {:08x}", 1.0f32.to_bits()));
         if let Some(slot) = player_slot {
             let colour = self.slots[slot as usize].1;
@@ -60,9 +62,11 @@ impl SplashHost for World {
         }
         self.out.push(format!("  value {bar} 0"));
     }
-    fn layout_rows(&mut self, last_label: Option<u32>) {
+    fn layout_rows(&mut self, rows: Option<u32>) {
         self.out.push("  background 84".into());
-        if let Some(label) = last_label {
+        if let Some(rows) = rows {
+            // the number of the last row's name
+            let label = rows + 3;
             let bottom = 10.25f32 * label as f32 + 7.75 + 3.0;
             self.out.push(format!(
                 "  bgrect {:08x} {:08x} {:08x} {:08x}",
@@ -72,7 +76,7 @@ impl SplashHost for World {
                 bottom.to_bits()
             ));
         }
-        self.out.push(format!("  bgvisible {}", u8::from(last_label.is_some())));
+        self.out.push(format!("  bgvisible {}", u8::from(rows.is_some())));
     }
     fn text(&mut self, which: SplashText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         let decrypt = |out: &mut Vec<String>, text: &str| {
@@ -86,7 +90,8 @@ impl SplashHost for World {
             SplashText::SlotName(arg) => self.slots[arg as usize].3.clone().into_bytes(),
         }
     }
-    fn label(&mut self, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
+    fn label(&mut self, control: Control, text: &[u8], _sim_world: &mut ee_sim::World) {
+        let arg = control.number();
         self.out.push(format!("  text {arg} '{}' 1", String::from_utf8(text.to_vec()).unwrap()));
     }
 }
