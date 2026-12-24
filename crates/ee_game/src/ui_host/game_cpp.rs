@@ -1262,7 +1262,6 @@ shims! {
     @sim_world: &mut ee_sim::World; fn mf_ghost_of_calamity(rec: &FormCallHead) = ui15a_direct::mf_ghost_of_calamity;
     fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) = uit_direct::mf_gate_set_technology;
     @sim_world: &ee_sim::World; fn mf_gate_wall_type_from_node(rec: &FormCallHead) = ui14a_direct::mf_gate_wall_type_from_node;
-    @sim_world: &ee_sim::World; fn mf_gate_class_from_node(rec: &FormCallHead) = uit_direct::mf_gate_class_from_node;
     @sim_world: &mut ee_sim::World; fn mf_gate_initialize(rec: &FormCallHead) = uit_direct::mf_gate_initialize;
     fn mf_wall_set_technology(rec: &FormCallHead, technology: i32) = uit_direct::mf_wall_set_technology;
     @sim_world: &mut ee_sim::World; fn mf_wall_initialize(rec: &FormCallHead) = uit_direct::mf_wall_initialize;
@@ -1671,13 +1670,13 @@ shims! {
     @sim_world: &mut ee_sim::World; fn mf_preview_placement_mouse(rec:&FormCallHead) = ui15a_direct::mf_preview_placement_mouse;
     @sim_world: &ee_sim::World; fn mf_population() -> i64 = ui14a_direct::mf_population;
     @sim_world: &mut ee_sim::World; fn mf_population_limit(rec:&FormCallHead) -> i64 = ui15a_direct::mf_population_limit;
-    @sim_world: &ee_sim::World; fn mf_label_player_color(rec: &FormCallHead, control: i64, player: i64) = ui15a_direct::mf_label_player_color;
-    @sim_world: &ee_sim::World; fn mf_wonder_print(rec: &mut FormCallHead, player: i64, time: i64) = ui15a_direct::mf_wonder_print;
+    @sim_world: &ee_sim::World; fn mf_label_player_color(rec: &FormCallHead, control: u32, player: PlayerHandle) = ui15a_direct::mf_label_player_color;
+    @sim_world: &ee_sim::World; fn mf_wonder_print(rec: &mut FormCallHead, player: PlayerHandle, seconds: u32) = ui15a_direct::mf_wonder_print;
     fn mf_text_time(rec: &mut FormCallHead) = ui15a_direct::mf_text_time;
     fn mf_comms_paused() -> bool = ui14a_direct::mf_comms_paused;
     @sim_world: &mut ee_sim::World; fn mf_pause_text(rec: &FormCallHead, value: i64) = ui14a_direct::mf_pause_text;
     @sim_world: &ee_sim::World; fn mf_lag_status() -> i64 = uit_world::mf_lag_status;
-    @sim_world: &ee_sim::World; fn mf_lag_color(rec: &FormCallHead, control: i64, player: i64) = ui15a_direct::mf_lag_color;
+    @sim_world: &ee_sim::World; fn mf_lag_color(rec: &FormCallHead, control: u32, player: PlayerId) = ui15a_direct::mf_lag_color;
     @sim_world: &ee_sim::World; fn mf_has_instructions() -> bool = ui15a_direct::mf_has_instructions;
     @sim_world: &mut ee_sim::World; fn mf_update_cursor(rec: &FormCallHead) = ui14a_direct::mf_update_cursor;
     fn mf_info_duration(rec: &FormCallHead) -> i64 = uit_direct::mf_info_duration;
@@ -1689,6 +1688,7 @@ shims! {
     @sim_world: &mut ee_sim::World; fn mf_gate_terminate(rec: &FormCallHead) = uit_direct::mf_gate_terminate;
     @sim_world: &ee_sim::World; fn mf_node_load(rec: &mut FormCallHead, technology: i64) = ui14a_direct::mf_node_load;
     fn mf_has_node(rec: &FormCallHead) -> bool = uit_direct::mf_has_node;
+    @sim_world: &ee_sim::World; fn mf_gate_class_from_node(rec: &FormCallHead) = uit_direct::mf_gate_class_from_node;
     @sim_world: &ee_sim::World; fn mf_node_class_exists(rec: &FormCallHead) -> bool = uit_direct::mf_node_class_exists;
     @sim_world: &mut ee_sim::World; fn mf_can_produce(rec: &mut FormCallHead, technology: i64) -> i64 = ui14a_direct::mf_can_produce;
     fn mf_play_sound(sound: ee_sim::game_ids::EESoundID) = uit_sound::mf_play_sound;

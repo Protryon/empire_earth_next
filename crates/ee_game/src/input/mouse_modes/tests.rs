@@ -53,7 +53,7 @@ fn gate_from(t: &[&str]) -> EeScreensBuildGateFields {
 
 fn gate_of(g: [i32; 6]) -> EeScreensBuildGateFields {
     EeScreensBuildGateFields {
-        unit_class: 0,
+        unit_class: None,
         tile_x: g[0],
         tile_y: g[1],
         technology: technology(g[2]),

@@ -18,6 +18,7 @@ use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::{self, FormKey};
 use ee_audio::sound::managerobj::{current as sound_manager, PlayTime, SampleId};
 use ee_base::lle_enums::KeyCode;
+use ee_sim::ids::{PlayerHandle, PlayerId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -68,7 +69,7 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
 }
 
 impl<C: Cpp> StatusHost for Host<'_, '_, C> {
-    fn wonder_countdowns(&mut self, world: &mut World) -> Vec<(i64, u32)> {
+    fn wonder_countdowns(&mut self, world: &mut World) -> Vec<(PlayerHandle, u32)> {
         self.rec.owner.map(|_| crate::civilization::wonder_countdowns(world)).unwrap_or_default()
     }
 }
@@ -88,8 +89,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn hold_game_time(&mut self) {
         self.c.mf_text_time(self.rec);
     }
-    fn hold_wonder_countdown(&mut self, winner: i64, seconds: u32, world: &mut World) {
-        self.c.mf_wonder_print(self.rec, winner, seconds.into(), world);
+    fn hold_wonder_countdown(&mut self, winner: PlayerHandle, seconds: u32, world: &mut World) {
+        self.c.mf_wonder_print(self.rec, winner, seconds, world);
     }
     fn hold_epoch_title(&mut self, world: &mut World) {
         self.c.mf_text_epoch_title(self.rec, world);
@@ -109,11 +110,11 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn show_title(&mut self) {
         hud_model::record_label(CTL_TITLE, self.rec.text.bytes());
     }
-    fn color_label(&mut self, label: HudControl, player: i64, world: &mut World) {
-        self.c.mf_label_player_color(self.rec, label.id().into(), player, world);
+    fn color_label(&mut self, label: HudControl, player: PlayerHandle, world: &mut World) {
+        self.c.mf_label_player_color(self.rec, label.id(), player, world);
     }
-    fn color_lag_icon(&mut self, icon: HudControl, index: i64, world: &mut World) {
-        self.c.mf_lag_color(self.rec, icon.id().into(), index, world);
+    fn color_lag_icon(&mut self, icon: HudControl, player: PlayerId, world: &mut World) {
+        self.c.mf_lag_color(self.rec, icon.id(), player, world);
     }
     fn set_shown(&mut self, control: HudControl, shown: bool) {
         hud_model::record_visible(control.id(), shown);

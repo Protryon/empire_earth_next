@@ -595,3 +595,8 @@ moved to the lobby protocol (aa68617710): the tabs were drawn, and a click did n
 - Logging out from the lobby behind a game gives up a launch still being made, as leaving the game does.
 - A second game cannot be hosted or joined from another tab.
 - A game that ends while another tab is open leaves that tab open, as in the original.
+
+## The players and the gate of the main form
+
+The winner of a wonder countdown and the colour of its label are a `PlayerHandle`, the lagging player is a `PlayerId`, and
+the gate placement holds its class as `Option<UnitClassHandle>`. All were numbers, with 0 for none.
