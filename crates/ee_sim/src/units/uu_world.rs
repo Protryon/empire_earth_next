@@ -51,8 +51,7 @@ pub enum WallPlacement<'a> {
 }
 
 /// The values the bodies test (the C++ enums').
-pub mod k2 {
-}
+pub mod k2 {}
 use k2::*;
 
 /// The sound falloff factors (`gF564520`, `gF56451C`, `gF564518`: the unit's dynamic initializers, unfolded).

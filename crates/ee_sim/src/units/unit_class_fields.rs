@@ -10,8 +10,8 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{ClassId, FamilyId};
 use crate::ids::TechnologyId;
+use crate::ids::{ClassId, FamilyId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory, UnitKinds};
 use ee_data::generated::specs_gen::records::EEUnitClassRecord;

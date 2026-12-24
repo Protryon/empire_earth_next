@@ -69,7 +69,7 @@ impl PlayerQuery for Progress {
 
 pub(crate) struct Offer {
     pub class: UnitClassHandle,
-    pub tech: Option<TechnologyId>,
+    pub tech: TechnologyId,
     pub improvement: Improvement,
     pub level: i32,
     pub points: i32,
@@ -94,7 +94,7 @@ impl Offer {
 
     pub fn can_buy(
         &self,
-        affordable: impl FnOnce(Option<TechnologyId>, f32) -> bool,
+        affordable: impl FnOnce(TechnologyId, f32) -> bool,
     ) -> Result<Option<UnitClassHandle>, Rejection> {
         let i = self.improvement;
         if !(i.step > 0. && i.can_upgrade) {
@@ -116,7 +116,7 @@ impl PlayerQuery for Order {
     type Output = Option<Offer>;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let class = ClassAt(self.unit_type).read(world, player)?;
-        let tech = class.tech;
+        let tech = class.tech?;
         let (table, quote) = Quote(self).read(world, player)?;
         let row = table.and_then(|table| table.fields(&world.data));
         let limit = ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
@@ -166,7 +166,7 @@ impl PlayerQuery for CheckBuy {
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let Some(offer) = self.0.read(world, player) else { return Ok(None) };
         offer.can_buy(|tech, scale| {
-            let Some(id) = tech.and_then(|id| PlayerNode(id).read(world, player)) else { return false };
+            let Some(id) = PlayerNode(tech).read(world, player) else { return false };
             let price = Price { node: Some(id), unit_class: 0 };
             payment::PriceCheck { price, check: Afford::Scaled(scale), count: 1 }.read(world, player)
         })

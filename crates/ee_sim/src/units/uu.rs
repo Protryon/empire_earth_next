@@ -20,7 +20,9 @@
 use crate::astar::cm_query::PathRegion;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, ClassId, FamilyId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{
+    AreaHandle, ClassId, FamilyId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle,
+};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -37,8 +39,7 @@ use ee_data::known;
 use ee_data::unit_roles::Role;
 
 /// The unit types, categories, families, movement bits and terrains the bodies test (the C++ enums' values).
-pub mod k {
-}
+pub mod k {}
 use k::*;
 
 /// The plain `EEComplexUnit` fields read by [`UuView`].

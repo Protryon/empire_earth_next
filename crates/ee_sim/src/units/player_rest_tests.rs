@@ -389,7 +389,11 @@ fn a_dead_unit_counts_by_its_class() {
         0,
         "a building does not move"
     );
-    assert_eq!(dead_unit_statistic(EEUnitCategory::kUnitCategoryMissile, FamilyId::new(2), ClassId::new(5), 9.0), 0, "a missile");
+    assert_eq!(
+        dead_unit_statistic(EEUnitCategory::kUnitCategoryMissile, FamilyId::new(2), ClassId::new(5), 9.0),
+        0,
+        "a missile"
+    );
     assert_eq!(
         dead_unit_statistic(EEUnitCategory::kUnitCategoryAirplane, FamilyId::new(2), ClassId::new(0xdf), 9.0),
         0,

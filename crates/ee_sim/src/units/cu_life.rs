@@ -1227,7 +1227,6 @@ pub(super) struct CollisionFlags {
 
 impl CollisionFlags {
     pub(super) fn read(k: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
-
         let air = k.domains.has(Domains::AIR);
         let collidable = k.is_collidable
             && (!air || crate::units::cls_dispatch::flies_over(k.category, k.domains))

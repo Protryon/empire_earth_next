@@ -41,14 +41,6 @@ impl AiKind {
     }
 }
 
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-}
-
 /// Where a unit class moves (`domains`), set by its category: none for most buildings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Domains(u8);

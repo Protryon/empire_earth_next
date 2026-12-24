@@ -177,6 +177,24 @@ fn improvement_reads_the_upgrades_linked_class_and_copies_its_values() {
     assert_eq!(UpgradeLevel(order).read(&w, Some(p)), None);
 }
 
+/// The cheat that researches everything and the HUD ask for the offer: a class that no technology makes has none.
+#[test]
+fn a_class_without_a_technology_offers_no_improvement() {
+    let mut w = crate::World::new();
+    let id = ClassId::new(2);
+    let mut class = UnitClass::new();
+    class.fields.attack = 7;
+    class.fields.technology = Some(TechnologyId::new(1025));
+    w.unit_classes_mut().insert(id, class);
+    let up = w.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
+    let p = w.register_unplaced_player(player(Some(up)));
+    let order = ImprovementOrder { unit_type: id, kind: EEImprovementKind::kImprovementAttack };
+    let offer = order.read(&w, Some(p)).expect("an offer for a class with a technology");
+    assert_eq!(offer.tech, TechnologyId::new(1025));
+    w.unit_classes_mut().get_mut(id).unwrap().fields.technology = None;
+    assert!(order.read(&w, Some(p)).is_none());
+}
+
 #[test]
 fn production_and_node_queries_copy_inputs_before_reentry() {
     let mut world = crate::World::new();

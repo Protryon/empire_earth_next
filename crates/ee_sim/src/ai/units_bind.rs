@@ -3514,7 +3514,6 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------
 // The searches over the player's units, the map and the classic's information cheat
 
-
 fn tile_size(c: &ClassView<'_>) -> i32 {
     c.tile_size() as i32
 }

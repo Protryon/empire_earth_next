@@ -19,7 +19,6 @@ use crate::units::host::{EeGoalSpec, GoalHandle, GroupRef, Host, EE_UNIT_ID_NONE
 use crate::units::store::EeUnitRecord;
 use ee_data::known;
 
-
 /// the airport commands' and rally points' timed queues: 60 s
 const QUEUE_TIME_MS: i64 = 60000;
 

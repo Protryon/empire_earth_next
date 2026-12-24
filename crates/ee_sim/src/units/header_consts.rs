@@ -10,11 +10,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     /// the Rust prefixes of copied constants and the headers' (longest first)
-    const PREFIXES: &[(&str, &str)] = &[
-        ("EE_ACTION_", "kAction"),
-        ("EE_TECH_", "kTech"),
-        ("ACTION_", "kAction"),
-    ];
+    const PREFIXES: &[(&str, &str)] = &[("EE_ACTION_", "kAction"), ("EE_TECH_", "kTech"), ("ACTION_", "kAction")];
 
     fn camel(rest: &str) -> String {
         rest.split('_')
