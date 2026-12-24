@@ -968,32 +968,23 @@ mod tests {
         sessions().live.get_mut(&id).unwrap().net.server = Some(server.clone());
         with_server_tail(id, |tail| tail.mLoadState = 2);
         let queue = server.downgrade().upgrade().unwrap();
-        let mut left = Vec::new();
-        let (start, end) = (Barrier::new(3), Barrier::new(3));
-        std::thread::scope(|scope| {
-            for _ in 0..2 {
-                scope.spawn(|| {
-                    let boots = GameServer(id, owner, closing(id));
-                    for _ in 0..ROUNDS {
+        for round in 1..=ROUNDS {
+            with_seats(id, |seats| seats.insert(3, 5));
+            // (the two wait only for each other: whatever panics ends the test, nobody is left at the barrier)
+            let start = Barrier::new(2);
+            std::thread::scope(|scope| {
+                for _ in 0..2 {
+                    scope.spawn(|| {
                         start.wait();
-                        boots.boot_player(5, true, false);
-                        end.wait();
-                    }
-                });
-            }
-            for round in 1..=ROUNDS {
-                with_seats(id, |seats| seats.insert(3, 5));
-                start.wait();
-                end.wait();
-                let answer = ee_sim::message_ids::EEMessageID::kMessageLoadMainScreenResponse as u8;
-                let sent = queue.pending_local_inputs(answer).len();
-                let dropped = with_server_tail(id, |tail| tail.mNumDroppedLoaders);
-                // (gathered, not asserted: a panic here would leave the two threads at the barrier)
-                left.push((round, sent, dropped));
-            }
-        });
-        let once = |&(round, sent, dropped): &(usize, usize, u8)| sent == round && dropped == round as u8;
-        assert_eq!(left.iter().find(|&round| !once(round)), None);
+                        GameServer(id, owner, closing(id)).boot_player(5, true, false);
+                    });
+                }
+            });
+            let answer = ee_sim::message_ids::EEMessageID::kMessageLoadMainScreenResponse as u8;
+            let sent = queue.pending_local_inputs(answer).len();
+            let dropped = with_server_tail(id, |tail| tail.mNumDroppedLoaders);
+            assert_eq!((sent, dropped), (round, round as u8), "round {round}");
+        }
         assert_eq!(send_to_slot(id, 3), 0xff);
         sessions().live.remove(&id);
         drop(queue);
