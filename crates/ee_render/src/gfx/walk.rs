@@ -8,10 +8,9 @@
 //! Drawn only (the renderer's thread). The C++'s `long` is 32 bits on Windows.
 
 use crate::gfx::effects::EeGfxColor;
+use ee_data::known;
 use ee_sim::unit_ids::EEUnitCategory;
 
-/// `kUnitTypePathPoint`.
-const UNIT_TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
 /// The render pools' sizes (units, map objects).
 const UNIT_POOL: u32 = 0x200;
 const OBJECT_POOL: u32 = 0x600;
@@ -78,7 +77,7 @@ pub fn unit_drawn<H: DrawnHost>(f: &EeGfxUnitFacts, h: &mut H, sim_world: &ee_si
     if !((f.seen || owned || f.free_camera) && f.scale != 0.0) {
         return false;
     }
-    if !f.is_tree && f.unit_type != UNIT_TYPE_PATH_POINT {
+    if !f.is_tree && f.unit_type != known::unit::PATHPOINT {
         if !(f.unit_count < UNIT_POOL && !f.dead) {
             return false;
         }
@@ -271,7 +270,7 @@ mod tests {
         f.object_count = OBJECT_POOL;
         assert!(!unit_drawn(&f, &mut h, sim_world));
         let mut p = unit();
-        p.unit_type = UNIT_TYPE_PATH_POINT;
+        p.unit_type = known::unit::PATHPOINT;
         assert!(!unit_drawn(&p, &mut h, sim_world));
         // a path marker of another player
         let mut m = unit();

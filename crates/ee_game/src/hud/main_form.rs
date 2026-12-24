@@ -22,6 +22,7 @@ use ee_base::lle_enums::KeyCode;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 use ee_base::string_ids;
+use ee_data::known;
 use ee_sim::game_ids::EESoundID;
 use ee_sim::ids::{PlayerHandle, PlayerId};
 use ee_sim::tech::calamity_class::TargetKind;
@@ -819,26 +820,6 @@ pub(crate) fn show_information(h: &mut impl FormHost, world: &mut World) {
 // ---- the form's construction and modes: the panel group's select, the tests, the hot keys
 
 // the unit types of the selection hot keys (EEUnitClassIDs.h)
-const T_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
-const T_BARRACKS: i32 = ee_data::known::unit::B_BARRACKS;
-const T_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
-const T_TEMPLE: i32 = ee_data::known::unit::B_TEMPLE;
-const T_SETTLEMENT: i32 = ee_data::known::unit::B_SETTLEMENT;
-const T_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
-const T_ARCHERY_RANGE: i32 = ee_data::known::unit::B_ARCHERY_RANGE;
-const T_UNIVERSITY: i32 = ee_data::known::unit::B_UNIVERSITY;
-const T_HOSPITAL: i32 = ee_data::known::unit::B_HOSPITAL;
-const T_SIEGE_FACTORY: i32 = ee_data::known::unit::B_SIEGE_FACTORY;
-const T_STABLE: i32 = ee_data::known::unit::B_STABLE;
-const T_NAVY_YARD: i32 = ee_data::known::unit::B_NAVY_YARD;
-const T_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
-const T_MISSILE_BASE: i32 = ee_data::known::unit::X_MISSILE_BASE;
-const T_TANK_FACTORY: i32 = ee_data::known::unit::B_TANK_FACTORY;
-const T_CYBER_FACTORY: i32 = ee_data::known::unit::B_CYBER_FACTORY;
-const T_CYBER_LABORATORY: i32 = ee_data::known::unit::B_CYBER_LABORATORY;
-const T_CP_MISSILE_BASE: i32 = ee_data::known::unit::CP_MISSILE_BASE;
-const T_PRIEST_TOWER: i32 = ee_data::known::unit::B_PRIEST_TOWER;
-const T_MARKET_CP: i32 = ee_data::known::unit::B_MARKET_CP;
 
 /// One hot key of the form: the key, its modifiers, its four events (just pressed, pressed, just unpressed,
 /// double pressed) and whether it always fires (group 0).
@@ -930,21 +911,21 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
     ));
     out.push(press(KeyCode::Period, None, game(MainGameEvent::Follow)));
     let building = |k: KeyCode, t: i32| press(k, Some(KeyCode::Control), select(t, false, false, false));
-    out.push(building(KeyCode::A, T_ARCHERY_RANGE));
-    out.push(building(KeyCode::B, T_BARRACKS));
-    out.push(building(KeyCode::C, T_SIEGE_FACTORY));
+    out.push(building(KeyCode::A, known::unit::B_ARCHERY_RANGE));
+    out.push(building(KeyCode::B, known::unit::B_BARRACKS));
+    out.push(building(KeyCode::C, known::unit::B_SIEGE_FACTORY));
     out.push(press(KeyCode::F, Some(KeyCode::Alt), game(MainGameEvent::Flare)));
-    out.push(building(KeyCode::F, T_TANK_FACTORY));
-    out.push(building(KeyCode::G, T_GRANARY));
-    out.push(press(KeyCode::H, None, select(T_TOWN_CENTER, false, false, false)));
-    out.push(building(KeyCode::I, T_MISSILE_BASE));
-    out.push(building(KeyCode::N, T_SETTLEMENT));
-    out.push(building(KeyCode::Q, T_AIRPORT));
-    out.push(building(KeyCode::R, T_CYBER_FACTORY));
-    out.push(building(KeyCode::S, T_STABLE));
-    out.push(building(KeyCode::V, T_NAVY_YARD));
-    out.push(building(KeyCode::X, T_CYBER_LABORATORY));
-    out.push(building(KeyCode::Y, T_TEMPLE));
+    out.push(building(KeyCode::F, known::unit::B_TANK_FACTORY));
+    out.push(building(KeyCode::G, known::unit::B_GRANARY));
+    out.push(press(KeyCode::H, None, select(known::unit::B_TOWN_CENTER, false, false, false)));
+    out.push(building(KeyCode::I, known::unit::X_MISSILE_BASE));
+    out.push(building(KeyCode::N, known::unit::B_SETTLEMENT));
+    out.push(building(KeyCode::Q, known::unit::B_AIRPORT));
+    out.push(building(KeyCode::R, known::unit::B_CYBER_FACTORY));
+    out.push(building(KeyCode::S, known::unit::B_STABLE));
+    out.push(building(KeyCode::V, known::unit::B_NAVY_YARD));
+    out.push(building(KeyCode::X, known::unit::B_CYBER_LABORATORY));
+    out.push(building(KeyCode::Y, known::unit::B_TEMPLE));
     out.push(key(
         KeyCode::Z,
         Some(KeyCode::Control),
@@ -959,18 +940,18 @@ pub(crate) fn hot_keys() -> Vec<FormHotKey> {
         [Some(game(MainGameEvent::Attack { allies: true })), None, None, None],
         false,
     ));
-    out.push(press(KeyCode::Tab, None, select(T_CITIZEN, true, false, false)));
-    out.push(press(KeyCode::Tab, Some(KeyCode::Shift), select(T_CITIZEN, true, false, false)));
-    out.push(press(KeyCode::Tab, Some(KeyCode::Control), select(T_CITIZEN, true, false, true)));
+    out.push(press(KeyCode::Tab, None, select(known::unit::CITIZEN, true, false, false)));
+    out.push(press(KeyCode::Tab, Some(KeyCode::Shift), select(known::unit::CITIZEN, true, false, false)));
+    out.push(press(KeyCode::Tab, Some(KeyCode::Control), select(known::unit::CITIZEN, true, false, true)));
     out.push(press(KeyCode::Space, None, ScreenEvent::Shortcut(Shortcut::PlayerEvent)));
     out.push(press(KeyCode::F1, None, game(MainGameEvent::EnterEditor)));
     out.push(press(KeyCode::F2, None, game(MainGameEvent::Perspective)));
     out.push(press(KeyCode::F3, None, game(MainGameEvent::Pause)));
-    out.push(building(KeyCode::Backslash, T_CP_MISSILE_BASE));
-    out.push(building(KeyCode::Slash, T_PRIEST_TOWER));
-    out.push(building(KeyCode::M, T_MARKET_CP));
-    out.push(building(KeyCode::U, T_UNIVERSITY));
-    out.push(building(KeyCode::Z, T_HOSPITAL));
+    out.push(building(KeyCode::Backslash, known::unit::CP_MISSILE_BASE));
+    out.push(building(KeyCode::Slash, known::unit::B_PRIEST_TOWER));
+    out.push(building(KeyCode::M, known::unit::B_MARKET_CP));
+    out.push(building(KeyCode::U, known::unit::B_UNIVERSITY));
+    out.push(building(KeyCode::Z, known::unit::B_HOSPITAL));
     out.push(press(KeyCode::F4, None, game(MainGameEvent::QuickSave)));
     out.push(press(KeyCode::F4, Some(KeyCode::Shift), game(MainGameEvent::QuickLoad(QuickSave::Last))));
     out.push(press(KeyCode::F4, Some(KeyCode::Control), game(MainGameEvent::QuickLoad(QuickSave::Auto))));
