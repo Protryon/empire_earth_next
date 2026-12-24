@@ -178,7 +178,7 @@ pub(super) fn export<T: Text + ?Sized>(t: &mut T) -> i32 {
     }
     for p in (1..t.players() as usize).filter_map(PlayerId::from_index) {
         if let Some(name) = t.player_name(p) {
-            if !t.write(&[b"{", &num(p)[..], b"_Player Name:", &name, b"}\n"].concat()) {
+            if !t.write(&[b"{", &num(p.raw().into())[..], b"_Player Name:", &name, b"}\n"].concat()) {
                 result = 9;
             }
         }

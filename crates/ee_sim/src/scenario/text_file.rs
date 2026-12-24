@@ -305,8 +305,8 @@ mod tests {
         let header = Some(world.publish_in(&mut sim));
         let mut doc = Document { world: &mut sim, header, file: &mut file.0, manager, eof: false };
         assert_eq!(doc.players(), 4);
-        doc.set_player_name(1, b"missing");
-        assert_eq!(doc.player_name(1), None);
+        doc.set_player_name(PlayerId::new(1).unwrap(), b"missing");
+        assert_eq!(doc.player_name(PlayerId::new(1).unwrap()), None);
         doc.header = None;
         assert_eq!(doc.players(), 0);
         sim.scenario_mut().remove_manager(manager);
