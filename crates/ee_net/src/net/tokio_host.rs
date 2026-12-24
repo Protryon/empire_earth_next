@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use std::future::poll_fn;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
-use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
@@ -103,28 +102,29 @@ enum SocketEntry {
     UdpBound(UdpEntry),
 }
 
+/// The open sockets by their number; no number comes twice.
+#[derive(Default)]
+struct Sockets {
+    last: Sock,
+    open: HashMap<Sock, SocketEntry>,
+}
+
 /// Async `ee_net_tcp::host::Host` backed by `tokio::net` tasks on a [`NetHandle`].
 pub struct TokioHost {
     handle: NetHandle,
-    next_sock: AtomicIsize,
-    sockets: Mutex<HashMap<Sock, SocketEntry>>,
+    sockets: Mutex<Sockets>,
     port_offset_override: Option<i32>,
 }
 
 impl TokioHost {
     /// Creates a new `TokioHost` running all socket tasks on `handle`.
     pub fn new(handle: NetHandle) -> Self {
-        Self { handle, next_sock: AtomicIsize::new(1), sockets: Mutex::new(HashMap::new()), port_offset_override: None }
+        Self { handle, sockets: Mutex::default(), port_offset_override: None }
     }
 
     /// Creates a `TokioHost` with a fixed port offset (for isolated loopback tests without touching global state).
     pub fn with_port_offset(handle: NetHandle, port_offset: i32) -> Self {
-        Self {
-            handle,
-            next_sock: AtomicIsize::new(1),
-            sockets: Mutex::new(HashMap::new()),
-            port_offset_override: Some(port_offset),
-        }
+        Self { handle, sockets: Mutex::default(), port_offset_override: Some(port_offset) }
     }
 
     /// A datagram socket bound to `address`.
@@ -138,7 +138,7 @@ impl TokioHost {
     fn ensure_udp_bound(&self, socket: Sock) -> Result<BoundUdp, SocketError> {
         let non_blocking = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-            match table.get(&socket) {
+            match table.open.get(&socket) {
                 Some(SocketEntry::UdpBound(u)) => {
                     return Ok((Arc::clone(&u.socket), u.non_blocking, u.rearm.clone()));
                 }
@@ -151,7 +151,7 @@ impl TokioHost {
         let arc = Arc::new(self.new_udp(bind_addr)?);
 
         let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-        match table.get_mut(&socket) {
+        match table.open.get_mut(&socket) {
             Some(entry @ SocketEntry::UdpUnbound { .. }) => {
                 *entry = SocketEntry::UdpBound(UdpEntry {
                     socket: Arc::clone(&arc),
@@ -177,16 +177,17 @@ impl Host for TokioHost {
     }
 
     fn open(&self) -> SocketResult<Sock> {
-        let id = self.next_sock.fetch_add(1, Ordering::Relaxed);
-        let entry = SocketEntry::UdpUnbound { non_blocking: false };
-        self.sockets.lock().unwrap_or_else(|e| e.into_inner()).insert(id, entry);
-        Ok(id)
+        let mut sockets = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
+        sockets.last += 1;
+        let socket = sockets.last;
+        sockets.open.insert(socket, SocketEntry::UdpUnbound { non_blocking: false });
+        Ok(socket)
     }
 
     fn close(&self, socket: Sock) -> SocketResult {
         let removed = {
             let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-            table.remove(&socket)
+            table.open.remove(&socket)
         };
         removed.map(drop).ok_or(SocketError::NotASocket)
     }
@@ -196,7 +197,7 @@ impl Host for TokioHost {
 
         let non_blocking = {
             let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-            match table.get_mut(&socket) {
+            match table.open.get_mut(&socket) {
                 Some(SocketEntry::UdpUnbound { non_blocking }) => *non_blocking,
                 Some(_) => return Err(SocketError::InvalidArgument),
                 None => return Err(SocketError::NotASocket),
@@ -206,7 +207,7 @@ impl Host for TokioHost {
         let udp = self.new_udp(target)?;
 
         let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-        match table.get_mut(&socket) {
+        match table.open.get_mut(&socket) {
             Some(entry @ SocketEntry::UdpUnbound { .. }) => {
                 *entry =
                     SocketEntry::UdpBound(UdpEntry { socket: Arc::new(udp), non_blocking, watcher: None, rearm: None });
@@ -225,7 +226,7 @@ impl Host for TokioHost {
     fn local_address(&self, socket: Sock) -> SocketResult<SocketAddrV4> {
         let local = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-            match table.get(&socket) {
+            match table.open.get(&socket) {
                 Some(SocketEntry::UdpBound(u)) => u.socket.local_addr(),
                 Some(_) => return Err(SocketError::InvalidArgument),
                 None => return Err(SocketError::NotASocket),
@@ -236,7 +237,7 @@ impl Host for TokioHost {
 
     fn set_non_blocking(&self, socket: Sock, non_blocking: bool) -> SocketResult {
         let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-        match table.get_mut(&socket) {
+        match table.open.get_mut(&socket) {
             Some(SocketEntry::UdpUnbound { non_blocking: nb, .. }) => *nb = non_blocking,
             Some(SocketEntry::UdpBound(u)) => u.non_blocking = non_blocking,
             None => return Err(SocketError::NotASocket),
@@ -254,7 +255,7 @@ impl Host for TokioHost {
     fn recv_from(&self, socket: Sock, data: &mut [u8]) -> SocketResult<(usize, SocketAddrV4)> {
         let (udp, non_blocking, rearm) = {
             let table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-            match table.get(&socket) {
+            match table.open.get(&socket) {
                 Some(SocketEntry::UdpBound(u)) => (Arc::clone(&u.socket), u.non_blocking, u.rearm.clone()),
                 Some(_) => return Err(SocketError::InvalidArgument),
                 None => return Err(SocketError::NotASocket),
@@ -274,7 +275,7 @@ impl Host for TokioHost {
 
     fn select_event(&self, socket: Sock, event: &Event) -> SocketResult {
         let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-        match table.get_mut(&socket) {
+        match table.open.get_mut(&socket) {
             Some(SocketEntry::UdpBound(u)) => {
                 let rearm = Arc::new(Notify::new());
                 let watcher =
