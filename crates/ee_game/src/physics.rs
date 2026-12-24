@@ -1512,15 +1512,16 @@ fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell
 
 impl Physics {
     /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left. Each
-    /// tick takes the World for itself.
+    /// tick holds the gate from its start to its end, as the physics thread's own do: that thread still runs, and one
+    /// of its ticks in the middle of one of these would leave a World that no other machine has.
     pub(crate) fn run_owed_ticks(&self, _: &mut crate::sim_world::ReleasedWorld<'_>) {
         let p = self.worker();
         if !p.works() {
             return;
         }
-        let scope = WorldScope::session(p.owner);
-        let frame = PhysicsFrame::for_scope(&scope);
-        while Arc::ptr_eq(&p.shared, &frame.owner.shared()) {
+        while Arc::ptr_eq(&p.shared, &p.owner.shared()) {
+            let scope = WorldScope::write_session(p.owner);
+            let frame = PhysicsFrame::for_scope(&scope);
             if p.ticks_to_process() == 0 {
                 frame.owner.update(std::panic::Location::caller(), |sim_world| drain_input(p, frame, sim_world));
                 if p.ticks_to_process() == 0 {
@@ -1727,6 +1728,27 @@ mod tests {
         assert!(!first.changed([7, 8]));
         assert!(first.changed([7, 9]));
         assert!(!second.changed([7, 8]));
+    }
+
+    /// The UI thread plays the owed ticks before it changes the host, while the physics thread still runs.
+    #[test]
+    fn the_owed_ticks_wait_for_the_physics_threads_own_tick() {
+        use crate::sim_world::{ready_on_this_thread, ReleasedWorld, WorldCell};
+        let _ready = ready_on_this_thread();
+        let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
+        let worker = Arc::new(EePhysicsObject { owner, shared: owner.shared(), ..Default::default() });
+        with_requests(&worker, |requests| requests.taking = true);
+        let tick = WorldScope::write_session(owner);
+        let (said, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ready = ready_on_this_thread();
+            Physics::from_worker(worker).run_owed_ticks(&mut ReleasedWorld::new(owner));
+            said.send(()).unwrap();
+        });
+        let early = heard.recv_timeout(std::time::Duration::from_millis(200));
+        assert!(early.is_err(), "the owed ticks ran in the middle of a tick");
+        drop(tick);
+        heard.recv_timeout(std::time::Duration::from_secs(20)).expect("the owed ticks still wait");
     }
 
     #[test]
