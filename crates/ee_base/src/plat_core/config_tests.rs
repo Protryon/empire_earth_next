@@ -1,5 +1,4 @@
 use super::*;
-use crate::plat_core::c_text::terminated;
 use crate::plat_core::{test_dir, test_globals, test_set_env};
 
 fn parsed(text: &[u8]) -> Node {
