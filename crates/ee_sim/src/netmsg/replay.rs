@@ -532,7 +532,7 @@ fn apply_player(
                 return Ok(None);
             };
             let order = crate::netmsg::execute::tribute_order(&amounts, false);
-            PlayerOrder::Tribute { message: 0, from: Some(sender), to, amounts, order }
+            PlayerOrder::Tribute { from: Some(sender), to, amounts, order }
         }
         t::SELECT_CUSTOM_PLAYER_FOR_CHAT => PlayerOrder::ChatTarget { sender },
         t::SELECT_PLAYER_CHAT_TYPE => PlayerOrder::ChatType { sender },

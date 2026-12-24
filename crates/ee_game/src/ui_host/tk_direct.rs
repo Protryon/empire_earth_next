@@ -69,27 +69,21 @@ pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32, sim_world: &mut ee_sim:
 
 // ---- the HUD controls' host cases (`ee_screenscpp_hud_ctl`, EEUIRustControl::HostOp)
 
-/// Give each lookup its own file. A nested preview must not overwrite the
-/// outer preview's file or release its archive member.
-/// The caller frees the file.
-fn map_file(name: &[u8]) -> Option<ee_base::fs::FileHandle> {
+/// The picture's file: on the data path, else below the startup folder.
+fn map_file(name: &[u8]) -> Option<ee_base::fs::spec::TempSpec> {
     use ee_base::fs::path_obj::FsPath;
 
-    if let Ok(resource) = crate::ui_host::ui15a_direct::find_save_game_file(name, b"") {
-        return Some(resource);
+    if let Ok(found) = crate::ui_host::data_file::DataFile::find(name) {
+        return Some(found.0);
     }
-
     let path = FsPath::startup_directory_path(b"");
-    let found = path.find_owned(name).ok()?;
-    Some(found.into_handle())
+    path.find_owned(name).ok().map(|found| found.into_spec())
 }
 
 /// Decode the map once for the iced model, preferring the saved game resource.
 pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackdrop> {
     let file = map_file(name)?;
-    let read = file.with(|f| ee_base::fs::spec::read_spec_bytes(f.spec()));
-    file.free();
-    let (_, bytes) = read?;
+    let (_, bytes) = ee_base::fs::spec::read_spec_bytes(&file.0)?;
     crate::iced_ui::scenario_intro::decode_backdrop_bytes(&bytes)
 }
 
@@ -106,6 +100,12 @@ pub(crate) fn ui_minimize() {
 }
 pub(crate) fn ui_mute(muted: bool) {
     ee_audio::sound::engine::set_output_muted(muted);
+}
+/// The game's pointer to the system's place, in the window's client pixels: false for one outside the window.
+pub(crate) fn ui_place_mouse(x: i32, y: i32) -> bool {
+    let client = ee_base::plat_winit::GameWindow::current().map_or((0, 0), |window| window.client_size()).into();
+    let frame = [false, true].map(|height| crate::ui_host::obj_direct::window_size(height) as i32);
+    crate::rts::mouse::with(|m| crate::rts::mouse::place(m, [x, y], client, frame)).unwrap_or(false)
 }
 /// `gMouse->SetPosition(the game window's centre)`.
 pub(crate) fn ui_center_mouse() {

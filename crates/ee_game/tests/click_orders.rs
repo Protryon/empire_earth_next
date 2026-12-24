@@ -6,7 +6,8 @@ use ee_game::sim_world::WorldCell;
 use ee_game::test_fixture::{right_click, OrderAt};
 use ee_sim::ids::{ClassId, PlayerId, UnitHandle, UnitId};
 use ee_sim::netmsg::bodies::Order;
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
+use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
+use ee_sim::units::obj_fields::{DoppelgangerObj, ImageLink};
 use ee_sim::world::unit::Unit;
 use ee_sim::world::unit_class::UnitClass;
 use ee_sim::world::unit_class_upgrade::UnitClassUpgrade;
@@ -102,12 +103,21 @@ fn see(w: &mut World, sight: u32) {
     }
 }
 
+/// What the player saw last where the units are.
+fn remember(w: &mut World, player: u8, unit: UnitHandle) {
+    let mut image = DoppelgangerObj::default();
+    image.base.mPlayer = ImageLink::to(w.player_key(id(player)));
+    image.base.mUnit = ImageLink::Live(unit);
+    let image = w.register_doppelganger(image);
+    w.map_mut().unwrap().tile_mut(5, 5).unwrap().add_doppelganger(image);
+}
+
 /// The unit under the pointer, and its id.
 fn put(w: &mut World, thing: &Thing) -> (UnitHandle, u32) {
     let number = 1 + w.units().iter().count() as u16;
     let class = ClassId::new(number);
     let mut record = UnitClass::new();
-    record.fields.mCategory = thing.category as u32;
+    record.fields.mCategory = thing.category;
     record.fields.mResourceType = thing.stores;
     w.unit_classes_mut().insert(class, record);
     let mut stats = UnitClassUpgrade::new(Some(class));
@@ -134,10 +144,10 @@ fn put(w: &mut World, thing: &Thing) -> (UnitHandle, u32) {
 }
 
 /// Four of them in the local player's hand.
-fn select(w: &mut World, thing: &Thing, kind: EEUnitKindFlag) {
+fn select(w: &mut World, thing: &Thing, kind: UnitKinds) {
     let units: Vec<UnitHandle> = (0..4).map(|_| put(w, thing).0).collect();
     let group = ee_sim::units::group_obj::detached(w, &units);
-    w.groups_mut().get_mut(group).unwrap().kind_flags = kind as i32;
+    w.groups_mut().get_mut(group).unwrap().kind_flags = kind;
     w.player_mut(id(ME)).unwrap().objects.mSelectedGroup = Some(group);
 }
 
@@ -155,7 +165,7 @@ fn a_right_click_gives_the_order_for_what_it_points_at() {
     owner.command(|w| {
         start(w);
 
-        select(w, &CITIZEN, EEUnitKindFlag::kUnitKindCitizen);
+        select(w, &CITIZEN, UnitKinds::CITIZEN);
         let (tree, tree_id) = put(w, &TREE);
         let (damaged, damaged_id) = put(w, &Thing { hit_points: 20, ..BARRACKS });
         let (building, building_id) = put(w, &TOWN_CENTER);
@@ -176,20 +186,24 @@ fn a_right_click_gives_the_order_for_what_it_points_at() {
         let mini_map = right_click(owner, OrderAt::MiniMap, POINT, 0, w).unwrap();
         walks_to(mini_map, (5.5, 5.5));
 
-        // a tree the player only knows is gathered; one in the dark is not there for them
+        // out of sight only what the player remembers is there; in the dark not even that
         see(w, EXPLORED);
+        remember(w, ENEMY, tree);
+        walks_to(click(owner, w, Some(tree), 0), (POINT.x, POINT.y));
+        remember(w, ME, tree);
+        remember(w, ENEMY, building);
         assert_eq!(click(owner, w, Some(tree), 0), Order::Gather { target: tree_id, queued: false });
         see(w, DARK);
         walks_to(click(owner, w, Some(tree), 0), (POINT.x, POINT.y));
         see(w, SEEN);
 
-        select(w, &SOLDIER, EEUnitKindFlag::kUnitKindMilitary);
+        select(w, &SOLDIER, UnitKinds::MILITARY);
         let attack = Order::AttackUnit { target: enemy_id, queued: false, convert: false };
         assert_eq!(click(owner, w, Some(enemy), 0), attack);
         walks_to(click(owner, w, Some(tree), 0), (POINT.x, POINT.y));
 
         // a building in hand gets a rally point
-        select(w, &BARRACKS, EEUnitKindFlag::kUnitKindBuilding);
+        select(w, &BARRACKS, UnitKinds::BUILDING);
         let rally = click(owner, w, None, 0);
         assert!(matches!(rally, Order::SetRallyGoal { x: 5.5, y: 5.25, target: -1, .. }), "{rally:?}");
     });

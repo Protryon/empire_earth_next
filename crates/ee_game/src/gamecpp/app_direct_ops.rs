@@ -12,12 +12,8 @@ pub(crate) use stubs::*;
 mod stubs {
 
     use super::super::P;
-    use ee_base::fs::FileHandle;
     use ee_sim::ids::{PlayerHandle, PlayerKey};
 
-    pub(crate) fn data_path_find_file(_: P, _: &mut FileHandle, _sim_world: &mut ee_sim::World) -> i32 {
-        0
-    }
     pub(crate) fn st_player_is_local_name(_: Option<PlayerHandle>, _sim_world: &mut ee_sim::World) -> bool {
         false
     }
@@ -47,8 +43,8 @@ mod stubs {
     pub(crate) fn st_delete_effects(_: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_set_effect_manager(_: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_create_minimap(_: &crate::rts::minimap::Published, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn create_game_window(_: f32, _: f32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> i64 {
-        0
+    pub(crate) fn create_game_window(_: f32, _: f32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> bool {
+        true
     }
     pub(crate) fn delete_game_window(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn st_delete_map(
@@ -67,7 +63,6 @@ mod stubs {
 #[cfg(not(test))]
 mod imp {
 
-    use ee_base::fs::FileHandle;
     use ee_base::ustring::startup_path;
 
     use super::super::global_objects as gobj;
@@ -88,11 +83,9 @@ mod imp {
     }
 
     enum AppCmd<'a> {
-        DataPathFindFile(P, &'a mut FileHandle),
         StPlayerIsLocalName(Option<PlayerHandle>),
         MessageShowError(P, P),
         WindowResize(u32, u32),
-        DataAddArchive(crate::menu::file_archive::ArchiveKey),
         DataArchivePresent,
 
         MouseSetWindowBounds,
@@ -107,17 +100,6 @@ mod imp {
 
     fn exec(cmd: AppCmd<'_>, sim_world: &mut ee_sim::World) -> i64 {
         match cmd {
-            AppCmd::DataPathFindFile(name_h, out) => {
-                let name = wstr::bytes(name_h);
-                let found = crate::gamecpp::startup::with_data_path(|path| path.find_owned(&name))
-                    .unwrap_or(Err(ee_base::fs::Error::NotFound));
-                let (spec, r) = match found {
-                    Ok(found) => (found.into_handle(), 0),
-                    Err(error) => (FileHandle::NULL, error.code()),
-                };
-                *out = spec;
-                r as i64
-            }
             AppCmd::StPlayerIsLocalName(pl) => {
                 let owned = std::ffi::CString::new(crate::civilization::profile::Text::Name.read(pl, sim_world))
                     .unwrap_or_default();
@@ -135,12 +117,6 @@ mod imp {
             }
             AppCmd::WindowResize(w, h) => {
                 made_game_window().get().resize(w, h);
-                0
-            }
-            AppCmd::DataAddArchive(archive) => {
-                crate::gamecpp::startup::change_data_path(|data| {
-                    crate::menu::file_archive::with(archive, |a| data.add_archive(a, true))
-                });
                 0
             }
             AppCmd::DataArchivePresent => {
@@ -208,9 +184,6 @@ mod imp {
         }
     }
 
-    pub(crate) fn data_path_find_file(name: P, out: &mut FileHandle, sim_world: &mut ee_sim::World) -> i32 {
-        exec(AppCmd::DataPathFindFile(name, out), sim_world) as i32
-    }
     pub(crate) fn st_player_is_local_name(pl: Option<PlayerHandle>, sim_world: &mut ee_sim::World) -> bool {
         exec(AppCmd::StPlayerIsLocalName(pl), sim_world) != 0
     }
@@ -219,9 +192,6 @@ mod imp {
     }
     pub(crate) fn window_resize(w: u32, h: u32, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WindowResize(w, h), sim_world);
-    }
-    pub(crate) fn data_add_archive(archive: crate::menu::file_archive::ArchiveKey, sim_world: &mut ee_sim::World) {
-        exec(AppCmd::DataAddArchive(archive), sim_world);
     }
     pub(crate) fn data_archive_present(sim_world: &mut ee_sim::World) -> bool {
         exec(AppCmd::DataArchivePresent, sim_world) != 0
@@ -267,8 +237,15 @@ mod imp {
     pub(crate) fn w_create_minimap(minimap: &crate::rts::minimap::Published, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WCreateMiniMap(minimap), sim_world);
     }
-    pub(crate) fn create_game_window(x: f32, y: f32, w: u32, h: u32, flags: u32, sim_world: &mut ee_sim::World) -> i64 {
-        exec(AppCmd::CreateGameWindow(x, y, w, h, flags), sim_world)
+    pub(crate) fn create_game_window(
+        x: f32,
+        y: f32,
+        w: u32,
+        h: u32,
+        flags: u32,
+        sim_world: &mut ee_sim::World,
+    ) -> bool {
+        exec(AppCmd::CreateGameWindow(x, y, w, h, flags), sim_world) == 0
     }
     pub(crate) fn delete_game_window(sim_world: &mut ee_sim::World) {
         exec(AppCmd::DeleteGameWindow, sim_world);

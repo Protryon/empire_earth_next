@@ -99,7 +99,7 @@ fn class_and_upgrade_queries_distinguish_missing_slots_from_empty_upgrades() {
     class.fields.mTechnology = 1025;
     class.fields.mWeight = 2;
     class.fields.mUnitType = 0x313;
-    class.fields.mAIKind = 0x1b;
+    class.fields.mAIKind = crate::unit_ids::AiKind::HERO;
     let handle = w.unit_classes_mut().insert(id, class);
     let up = w.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
     let p = w.register_unplaced_player(player(Some(up)));

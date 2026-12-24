@@ -288,7 +288,7 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   is also `u32::MAX`). The server's out-of-sync sample (`server_direct.rs`) is left for the
   net owner. `uit_globals::conductor()` still answers the `gConductor` mixer as a `usize`.
 - Done: the [network](../crates/ee_net/src/net/ffi.rs) hosts are typed, one method per
-  operation. The messages' counts and sizes are asked of `QueueServices`. The
+  operation. A message is any type its host names (`QHost::Msg`), held by cloning it. The
   client's host is [`ClientServices`](../crates/ee_net/src/net/ffi_client.rs), the server's
   and its message manager's [`ServerServices`](../crates/ee_net/src/net/ffi_server.rs). The
   server answers the manager's calls on its own fields itself (`Back` implements
@@ -302,11 +302,10 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   passes a status on. The game's `Net` holds them as `Option`s and calls their methods
   instead of checking `!= 0`; its getters state the 0 they answer without a session, and
   operations whose object is gone are discarded with `.ok()` where nothing is left to act
-  on. A connect, or a walk over the detected games, through a missing client fails instead
-  of answering OK. The engine statuses the handles returned are `Result`s too: connect,
-  search, broadcast and input calls fail with `NetError::Engine(code)` (the engine's or
-  plug-in's own code), `disconnect` with `NotConnected`, `xfer_file_to_client` answers the
-  transfer's id or `XferRefused`, and `detected_game` the game or the plug-in's code.
+  on. A connect through a missing client fails instead of answering OK. The engine statuses the
+  handles returned are `Result`s too: connect, broadcast and input calls fail with
+  `NetError::Engine(code)` (the engine's or plug-in's own code), `disconnect` with `NotConnected`, `xfer_file_to_client` answers the
+  transfer's id or `XferRefused`.
   `status_code` gives the code back to the op dispatch that passes it on, and the game's
   `input_status` keeps the OK an input without a session has always answered there. Tests
   cover never-made and freed handles and the codes.

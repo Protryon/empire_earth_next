@@ -8,6 +8,7 @@
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::sparse::{PointList, SparseArray};
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rust_goal::{GoalAction, GoalArgs, GoalUpdate};
 
 use crate::units::goal_obj::{detach_for, GoalOrder};
@@ -53,7 +54,7 @@ pub(super) fn can_scout_fish(world: &crate::World, worker: UnitHandle, goal: Goa
         && u.valid()
         && u.resource_amount() == 0
         && u.container_id().is_none()
-        && u.class_in(world).is_some_and(|c| c.category() == super::world::CATEGORY_NAVAL_CITIZEN as u64)
+        && u.class_in(world).is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryNavalCitizen)
         && u.player_in(world).is_some_and(|p| p.player().is_human() && !p.sees_all())
         && super::goals::with_queue_in(world, worker, 0, |q| q.len() == 1 && q.goal(0) == Some(Some(goal)))
             == Some(true)
@@ -241,7 +242,7 @@ pub(super) fn screened(world: &crate::World, unit: UnitHandle, (x, y): (i32, i32
     }
     let u = crate::world::UnitView::from_world_handle(world, unit);
     let class = u.as_ref().and_then(|u| u.class_in(world));
-    let airborne = class.as_ref().is_some_and(|c| c.domains() & 1 != 0)
+    let airborne = class.as_ref().is_some_and(|c| c.domains().has(Domains::AIR))
         && (!super::rec::MapSource::Order.select(world).is_some_and(|m| m.terrain.is_space_map())
             || u.as_ref().zip(class.as_ref()).is_some_and(|(u, c)| {
                 crate::units::cls_answers::can_move_on_terrain(
@@ -969,7 +970,7 @@ mod tests {
         world.set_player(id, player);
         let class = crate::ids::ClassId::new(1);
         let mut boat = crate::world::UnitClass::new();
-        boat.fields.mCategory = super::super::world::CATEGORY_NAVAL_CITIZEN as u32;
+        boat.fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen;
         world.unit_classes_mut().insert(class, boat);
         let goal = super::super::goal_obj::GoalSeed::ScoutFish.insert_in(&mut world, false).unwrap();
         let mut unit = Box::new(crate::world::Unit::new(true));

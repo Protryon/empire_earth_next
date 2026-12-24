@@ -6,7 +6,7 @@ use crate::rts::render_objects as ro;
 
 /// Whether the graphics object lives.
 pub fn has_graphics() -> bool {
-    crate::rts::graphics::GraphicsId::current().is_some()
+    crate::rts::graphics::exists()
 }
 
 /// `gGraphics->PostClearRenderObjects()`.
@@ -36,12 +36,12 @@ pub fn post_pause() {
 
 /// `gGraphics->PostPause() == kErrorOK`.
 pub fn uim_post_pause() -> bool {
-    crate::rts::graphics::request_pause(true).is_ok()
+    crate::rts::graphics::request_pause(true)
 }
 
 /// `gGraphics->PostResume()`.
 pub fn post_resume() {
-    let _ = crate::rts::graphics::request_pause(false);
+    crate::rts::graphics::request_pause(false);
 }
 
 /// The UI holds the world writer. Finish teardown here after drawing stops

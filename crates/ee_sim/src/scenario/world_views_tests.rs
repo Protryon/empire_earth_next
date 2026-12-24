@@ -26,15 +26,15 @@ fn favorite_units_require_movement_and_air_and_sea_require_attack() {
     use crate::scenario::effect_types::Favorite::*;
     let mut fields = crate::world::unit_class_fields::EeUnitsUnitClassFields {
         mMaxVelocity: 1.,
-        mCategory: 6,
+        mCategory: EEUnitCategory::kUnitCategoryLandCitizen,
         ..Default::default()
     };
     assert!(favorite_eligible(Land, &fields));
-    fields.mDomains = kMovementAir as u8;
+    fields.mDomains = Domains::AIR;
     assert!(!favorite_eligible(Air, &fields));
     fields.mAttack = 1;
     assert!(favorite_eligible(Air, &fields));
-    fields.mDomains = kMovementSea as u8;
+    fields.mDomains = Domains::SEA;
     fields.mIsLandBuildingClass = true;
     assert!(favorite_eligible(Sea, &fields));
     fields.mIsProjectile = true;
@@ -44,7 +44,7 @@ fn favorite_units_require_movement_and_air_and_sea_require_attack() {
     assert!(!favorite_eligible(Sea, &fields));
     let mut world = crate::World::new();
     let mut class = crate::world::UnitClass::new();
-    class.fields.mCategory = 6;
+    class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
     class.fields.mMaxVelocity = 1.;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
     let edit = ScenarioEdit::new(&mut world, None);
@@ -61,7 +61,7 @@ fn effect_target(f: &Fixture, handle: usize) -> EffectUnit {
 fn a_transport_is_identified_by_its_class() {
     let sim_world = &mut crate::World::new();
     let f = crate::world::view_tests::fixture_with_category(
-        crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32,
+        crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport,
         sim_world,
     );
     assert!(effect_target(&f, f.soldier_addr).transport);
@@ -105,7 +105,7 @@ fn a_unit_s_values_by_id() {
     assert_eq!(u.hit_points, 90);
     assert_eq!(u.tile, (1, 1));
     assert_eq!((u.player, u.player_index), (1, 1));
-    assert_eq!((u.unit_type, u.category), (0x2e7, 6));
+    assert_eq!((u.unit_type, u.category), (0x2e7, Some(EEUnitCategory::kUnitCategoryLandCitizen)));
     assert_eq!(u.command, 5000);
     assert!(u.wall && u.has_goal);
     assert_eq!(u.id, SOLDIER as u32);
@@ -127,7 +127,7 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
         let unit = UnitView::from_world_handle(world, f.soldier_addr as u64).unwrap();
         let complex = unit.complex_unit_in(world).unwrap();
         assert!(complex.container_id().is_some());
-        assert_eq!(unit.class_in(world).unwrap().category(), 6);
+        assert_eq!(unit.class_in(world).unwrap().category(), EEUnitCategory::kUnitCategoryLandCitizen);
         assert_eq!(complex.goal_in(world).unwrap().0, 11);
     });
     fixture_scene(None).owner().update(|sim_world| {
@@ -324,10 +324,12 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::CategoryInSet(9, 2)), Some(1));
     assert_eq!(rd(ScenarioRead::CategoryInSet(8, 2)), Some(0));
     write_world(|w| {
-        w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr))
-            .unwrap()
-            .stats_store
-            .raise(5, 19, 1, 0)
+        w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap().stats_store.raise(
+            5,
+            19,
+            1,
+            crate::units::player_stats::Recording::On,
+        )
     });
     write_world(|w| {
         w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap().saved.mPopulationCount = 13

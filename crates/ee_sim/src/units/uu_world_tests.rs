@@ -4,6 +4,7 @@
 #![allow(clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaHandle, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -672,7 +673,7 @@ fn a_footprint_for_no_unit_changes_no_tile() {
 
 #[test]
 fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() {
-    use crate::units::kinds::{EE_CLASS_KIND_AMBIENT, EE_UNIT_CLASS_KINDS};
+    use crate::units::kinds::{class_kinds_of, ClassKinds};
     assert_eq!(footprint_order([6, 6], 2).collect::<Vec<_>>(), [[6, 6], [6, 7], [7, 6], [7, 7]]);
     assert_eq!(footprint_order([6, 6], 0).collect::<Vec<_>>(), [[6, 6]]);
     let mut world = crate::World::new();
@@ -681,7 +682,8 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     world.install_map(map);
     let class = crate::ids::ClassId::new(4);
     let mut tree = crate::world::UnitClass::new();
-    tree.fields.mCategory = EE_UNIT_CLASS_KINDS.iter().position(|k| k & EE_CLASS_KIND_AMBIENT != 0).unwrap() as u32;
+    tree.fields.mCategory =
+        (0..).map_while(EEUnitCategory::from_id).find(|&c| class_kinds_of(c).is(ClassKinds::AMBIENT)).unwrap();
     tree.fields.mIsDeletable = true;
     tree.fields.mUnitType = 0;
     world.unit_classes_mut().insert(class, tree);
@@ -698,7 +700,7 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     let building = crate::ids::ClassId::new(5);
     let mut c = crate::world::UnitClass::new();
     c.fields.mTileSize = 2;
-    c.fields.mCategory = 2;
+    c.fields.mCategory = EEUnitCategory::kUnitCategoryBuilding;
     world.unit_classes_mut().insert(building, c);
     let (id, fort) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units_mut().get_mut(id).unwrap();

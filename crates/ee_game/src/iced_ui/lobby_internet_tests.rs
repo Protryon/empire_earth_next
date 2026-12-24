@@ -222,7 +222,7 @@ fn sample_chat() -> Vec<LobbyChatEntry> {
 fn sample_login_snapshot() -> LobbyInternetSnapshot {
     LobbyInternetSnapshot {
         account_rules: AccountRules::Won,
-        staging_tab: None,
+        in_staging: false,
         texts: english(),
         active_tab: RootTab::Internet,
         sub_view: LobbySubView::Login,
@@ -1825,24 +1825,21 @@ fn double_click_joins_only_the_same_visible_game_in_both_layouts() {
 #[test]
 fn internet_staging_browser_opens_the_lobby_and_returns_without_rejoining() {
     theme::load_test_fonts();
-    for tab in [InternetTab::QuickPlay, InternetTab::Lobby, InternetTab::Options, InternetTab::Help, InternetTab::News]
-    {
-        let mut snap = sample_lobby_snapshot();
-        snap.staging_tab = Some(tab);
-        let mut s = LobbyRootScreen::new(Assets::synthetic(), snap.clone());
-        s.update(Message::SelectRootTab(RootTab::Internet));
-        s.refresh_snapshot(snap);
-        assert_eq!(s.sub_view(), LobbySubView::InternetLobby);
-        assert!(s.update(Message::JoinSelectedGame).is_empty());
-        assert!(s.update(Message::HostGame).is_empty());
-        for size in [SIZE_800, SIZE_1024] {
-            assert_eq!(click_key(&s, size, "lobby_tab_game"), [Message::ReturnToGame]);
-        }
-        assert_eq!(s.update(Message::ReturnToGame), [Action::ReturnToGame]);
-        s.refresh_snapshot(sample_lobby_snapshot());
-        assert!(s.update(Message::ReturnToGame).is_empty());
-        assert!(click_key(&s, SIZE_1024, "lobby_tab_game").is_empty());
+    let mut snap = sample_lobby_snapshot();
+    snap.in_staging = true;
+    let mut s = LobbyRootScreen::new(Assets::synthetic(), snap.clone());
+    s.update(Message::SelectRootTab(RootTab::Internet));
+    s.refresh_snapshot(snap);
+    assert_eq!(s.sub_view(), LobbySubView::InternetLobby);
+    assert!(s.update(Message::JoinSelectedGame).is_empty());
+    assert!(s.update(Message::HostGame).is_empty());
+    for size in [SIZE_800, SIZE_1024] {
+        assert_eq!(click_key(&s, size, "lobby_tab_game"), [Message::ReturnToGame]);
     }
+    assert_eq!(s.update(Message::ReturnToGame), [Action::ReturnToGame]);
+    s.refresh_snapshot(sample_lobby_snapshot());
+    assert!(s.update(Message::ReturnToGame).is_empty());
+    assert!(click_key(&s, SIZE_1024, "lobby_tab_game").is_empty());
 }
 
 #[test]

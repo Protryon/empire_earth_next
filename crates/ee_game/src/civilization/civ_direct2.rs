@@ -2,45 +2,14 @@
 
 use std::ffi::CString;
 
-use ee_base::fs::{self, FileHandle};
+use ee_base::fs;
 use ee_base::ustring::startup_path;
 
 use crate::civilization::civ_whole::CivQuestion;
 use crate::civilization::CivSource;
-use crate::ui_host::game_cpp::{Cpp as _, EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText, Ffi};
-use ee_base::fs::ResultCode as _;
+use crate::lle::nemsg::NetMessage;
+use crate::ui_host::game_cpp::{Cpp as _, EeScreensShimOut, EeScreensShimText, Ffi};
 use ee_sim::ids::PlayerId;
-
-// ---- the civilization manager's db file (civ_manager_obj.rs)
-
-/// How much of the db file is read at once.
-const CHUNK: usize = 0x1000;
-
-/// `file->Open(kFileAccessRead)`.
-pub(crate) fn civm_file_open(file: FileHandle) -> fs::Result<()> {
-    file.open(1)
-}
-
-/// `file->Read(chunk, 0x1000, read)`: a read that succeeds adds the chunk's 0x1000 bytes to `out` (the count is not
-/// used: they are taken whole).
-pub(crate) fn civm_read_chunk(file: FileHandle, out: EeScreensShimOut) -> fs::Result<()> {
-    let mut chunk = [0; CHUNK];
-    file.with(|f| f.as_file_mut().read(&mut chunk))?;
-    shim_out(out, &chunk);
-    Ok(())
-}
-
-/// `file->Read(byte)`: the byte added to `out`.
-pub(crate) fn civm_read_byte(file: FileHandle, out: EeScreensShimOut) -> fs::Result<()> {
-    let byte = ee_base::fs::FsFile::read_u8(&mut { file })?;
-    shim_out(out, &[byte]);
-    Ok(())
-}
-
-/// `file->Close()`.
-pub(crate) fn civm_file_close(file: FileHandle) {
-    let _ = file.close();
-}
 
 /// A shim's text as a C string, stopping at the first NUL.
 fn c_text(t: EeScreensShimText) -> CString {
@@ -51,34 +20,26 @@ fn shim_out(o: EeScreensShimOut, bytes: &[u8]) {
     o.0.extend_from_slice(bytes);
 }
 
-// ---- EELoadCivilization's file (civ_load.rs): the data path's, or one on the startup volume
+// ---- EELoadCivilization's file (civ_load.rs)
 
-/// `gDataPath->FindFile(path, *out)` (EEScreens.cpp's data_find_file).
-pub(crate) fn civl_find(t: EeScreensShimText, out: EeScreensShimFileOut) -> fs::Result<()> {
-    Ffi.data_find_file(t, out)
-}
-
-/// The file on the startup volume, for one the data path does not have.
-pub(crate) fn civl_spec_of(directory: EeScreensShimText, file: EeScreensShimText) -> FileHandle {
-    FileHandle::own(crate::civilization::saved_file::spec(raw_bytes(&directory), raw_bytes(&file)))
-}
-
-pub(crate) fn civl_open(s: FileHandle) -> i32 {
-    s.open(1).code()
-}
-
-/// `spec->GetLength(*out)`.
-pub(crate) fn civl_length(s: FileHandle) -> fs::Result<u32> {
-    s.length()
-}
-
-/// `spec->Read(buffer, size, read)`: the file's `size` bytes added to `out` (an empty file is not read).
-pub(crate) fn civl_read(s: FileHandle, size: u32, out: EeScreensShimOut) -> fs::Result<()> {
-    let mut bytes = vec![0; size as usize];
-    if size != 0 {
-        s.with(|f| f.as_file_mut().read(&mut bytes)).map(drop)?;
+/// The civilization file `name` of `directory`, found on the data path, else on the startup volume. An error is the
+/// open's; what cannot be read then adds nothing to `out`.
+pub(crate) fn civl_file(
+    directory: EeScreensShimText,
+    name: EeScreensShimText,
+    out: EeScreensShimOut,
+) -> fs::Result<()> {
+    let path = [directory.bytes(), name.bytes()].concat();
+    let found = crate::gamecpp::startup::with_data_path(|data| data.find_owned(&path));
+    let mut file = found
+        .and_then(Result::ok)
+        .map(|found| found.into_spec())
+        .unwrap_or_else(|| crate::civilization::saved_file::spec(raw_bytes(&directory), raw_bytes(&name)));
+    file.0.as_file_mut().open(ee_base::lle_enums::FileAccess::Read)?;
+    let mut bytes = vec![0; file.0.as_file().length().unwrap_or(0) as usize];
+    if !bytes.is_empty() && file.0.as_file_mut().read(&mut bytes).is_ok() {
+        shim_out(out, &bytes);
     }
-    shim_out(out, &bytes);
     Ok(())
 }
 
@@ -86,15 +47,6 @@ pub(crate) fn civl_read(s: FileHandle, size: u32, out: EeScreensShimOut) -> fs::
 pub(crate) fn civl_message(t: EeScreensShimText) {
     let s = c_text(t);
     ee_base::plat_core::message::show_message(c"Empire Earth: civilization", &s, 0x10);
-}
-
-pub(crate) fn civl_close(s: FileHandle) {
-    let _ = s.close();
-}
-
-/// `delete spec` (EEScreens.cpp's spec_delete).
-pub(crate) fn civl_delete(s: FileHandle) {
-    Ffi.spec_delete(s);
 }
 
 // ---- the builder's file list's search path (civ_host.rs): a C++ path and spec of the builder's
@@ -174,13 +126,13 @@ fn raw_bytes<'a>(t: &EeScreensShimText<'a>) -> &'a [u8] {
 
 /// `new EEMRecord(kind, {player, points, upgrades, name})`: a civilization's upgrades
 /// requested or purchased.
-pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: i32, upgrades: &[u32], name: &[u8]) -> usize {
+pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: i32, upgrades: &[u32], name: &[u8]) -> NetMessage {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(upgrades));
     new_record(kind, &[V::integer(i64::from(player)), V::integer(points as i64), list, V::string(name)])
 }
 
-fn civ_request(player: u8, name: EeScreensShimText, upgrades: &[u32]) -> usize {
+fn civ_request(player: u8, name: EeScreensShimText, upgrades: &[u32]) -> NetMessage {
     let kind = ee_sim::message_ids::EEMessageID::kMessageCivUpgradesRequested as u8;
     civ_upgrades_message(kind, player, 0, upgrades, name.bytes())
 }
@@ -199,8 +151,7 @@ pub(crate) fn civ_request_run(
     owner: &crate::sim_world::WorldCell,
 ) {
     let request = civ_request(player, name, upgrades);
-    crate::gamecpp::message::civ_upgrades_requested(owner, request, sim_world);
-    crate::lle::nemsg::release(request);
+    crate::gamecpp::message::civ_upgrades_requested(owner, &request, sim_world);
 }
 
 // ---- the list's line rectangle (`EEScratch<GERectangle>(kScratchCBRect)`: the record is Rust's) and the campaign's

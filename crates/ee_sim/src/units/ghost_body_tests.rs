@@ -1,6 +1,6 @@
 use super::*;
 use crate::ids::{GhostId, PlayerHandle, UnitClassHandle, UnitHandle};
-use std::{cell::Cell, collections::BTreeMap, rc::Rc};
+use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(crate) struct Mock {
@@ -11,7 +11,6 @@ pub(crate) struct Mock {
     pub corners: Vec<i32>,
     pub changed: bool,
     pub nested: Option<Box<Mock>>,
-    pub locked: Rc<Cell<bool>>,
     pub blocked: Vec<[i32; 2]>,
     pub terrain: BTreeMap<[i64; 2], i32>,
     pub units: Vec<u64>,
@@ -35,13 +34,6 @@ fn slot(g: GhostId) -> usize {
     g.to_raw() as u32 as usize - 1
 }
 
-pub(crate) struct Guard(Rc<Cell<bool>>);
-impl Drop for Guard {
-    fn drop(&mut self) {
-        assert!(self.0.replace(false));
-    }
-}
-
 impl GhostHost for Mock {
     type Records = Self;
     fn read_ghosts<R>(&self, read: impl FnOnce(&Self) -> R, _sim_world: &crate::World) -> R {
@@ -51,17 +43,10 @@ impl GhostHost for Mock {
         self.edits += 1;
         edit(self)
     }
-    type Guard = Guard;
-    fn lock(&self) -> Guard {
-        assert!(!self.locked.replace(true));
-        Guard(self.locked.clone())
-    }
     fn changed(&mut self, on: bool) {
-        assert!(self.locked.get());
         self.changed = on;
     }
     fn clear(&mut self, _sim_world: &mut crate::World) {
-        assert!(self.locked.get());
         self.ghosts.clear();
     }
     fn create(&mut self, class: Class, _: Option<PlayerHandle>, sim_world: &mut crate::World) -> Option<GhostId> {
@@ -302,7 +287,7 @@ fn a_space_dock_turns_to_its_yaw() {
 fn a_mining_building_needs_its_overlap_unit() {
     let sim_world = &mut crate::World::new();
     let mut h = building(0, 3, sim_world);
-    h.records[0].0.category = CATEGORY_MINING_BUILDING;
+    h.records[0].0.category = EEUnitCategory::kUnitCategoryMiningBuilding;
     h.units = vec![40, 41];
     fill_square(&mut h, nth(1), sim_world);
     assert!(h.placement(nth(1)).placeable);
@@ -315,7 +300,6 @@ fn the_preview_moves_each_ghost_and_refills_it() {
     let sim_world = &mut crate::World::new();
     let mut h = building(0, 1, sim_world);
     preview_placement(&mut h, sim_world);
-    assert!(!h.locked.get());
     assert!(h.changed);
     assert_eq!(h.located, [[10.5, 10.5, 3.]]);
     assert!(h.placement(nth(1)).placeable);
@@ -327,7 +311,6 @@ fn the_preview_moves_each_ghost_and_refills_it() {
     preview_placement(&mut h, sim_world);
     assert!(!h.changed);
     assert_eq!(h.located.len(), 2);
-    assert!(!h.locked.get());
 }
 
 #[test]

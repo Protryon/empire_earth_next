@@ -1,8 +1,6 @@
 //! Optional live movement trace and explicit single-player order fixture.
-use ee_sim::units::{
-    group::{EE_MOVEMENT_LAND, EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE},
-    location::{get_in, GOAL_LOCATION},
-};
+use ee_sim::unit_ids::Domains;
+use ee_sim::units::location::{get_in, GOAL_LOCATION};
 use ee_sim::world::PlayerView;
 use std::{
     collections::BTreeSet,
@@ -93,9 +91,9 @@ impl Trace {
                 if let Some(handle) = goal.filter(|_| alive) {
                     let Some(class) = u.class_in(world) else { continue };
                     let domain = match class.domains() {
-                        EE_MOVEMENT_LAND => "land",
-                        EE_MOVEMENT_SEA => "sea",
-                        EE_MOVEMENT_SPACE => "space",
+                        Domains::LAND => "land",
+                        Domains::SEA => "sea",
+                        Domains::SPACE => "space",
                         _ => continue,
                     };
                     let order = get_in(world, handle);
@@ -119,7 +117,7 @@ impl Trace {
                         } else {
                             -1
                         };
-                        let path = world.units().get_by_handle(u.handle()).and_then(|v| v.waypoints.as_deref());
+                        let path = world.units().get_by_handle(u.key()).and_then(|v| v.waypoints.as_deref());
                         let [wx, wy, _] = path.and_then(|p| p.path_start()).map_or([0.; 3], |p| p.0);
                         writeln!(
                             self.file,

@@ -2,10 +2,9 @@
 //! [`crate::campaign::EeCampaignCpp`] operation involving a file or a game service.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use ee_base::fs::FileHandle;
 use ee_base::ustring::startup_path;
 
-use crate::campaign::{path_find_file, EeCampaignCpp as O};
+use crate::campaign::EeCampaignCpp as O;
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::startup::{startup_strtoul, with_data_path};
 
@@ -51,18 +50,6 @@ pub(crate) fn answer(op: O<'_>, output: &mut Vec<u8>, sim_world: &mut ee_sim::Wo
             let text = value.to_bytes();
             let pl = crate::gamecpp::map::local(sim_world);
             crate::civilization::civ_whole_ffi::apply_civilization_file(owner, text, pl, sim_world) as i64
-        }
-        O::DataPathFindFile(name, out) => {
-            match with_data_path(|path| path_find_file(path, name)).unwrap_or(Err(ee_base::fs::Error::NotFound)) {
-                Ok(found) => {
-                    *out = found;
-                    0
-                }
-                Err(e) => {
-                    *out = FileHandle::NULL;
-                    i64::from(e.code())
-                }
-            }
         }
         O::DataPathExists(value) => {
             i64::from(with_data_path(|path| path.has_file_bytes(value.to_bytes())) == Some(true))

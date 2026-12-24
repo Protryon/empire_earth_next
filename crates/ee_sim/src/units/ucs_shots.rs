@@ -61,11 +61,11 @@ impl Launch {
     ) -> Option<Self> {
         use super::kinds::*;
         let kinds = super::uck_dispatch::class_kinds(world, class);
-        if kinds & EE_CLASS_KIND_BOMB != 0 {
+        if kinds.is(ClassKinds::BOMB) {
             Some(Self::Bomb(LaunchSnapshot::read(world, unit)))
-        } else if kinds & EE_CLASS_KIND_MISSILE != 0 {
+        } else if kinds.is(ClassKinds::MISSILE) {
             Some(Self::Missile(LaunchSnapshot::read(world, unit)))
-        } else if kinds & EE_CLASS_KIND_PROJECTILE != 0 {
+        } else if kinds.is(ClassKinds::PROJECTILE) {
             let (transform, input) = projectile_input(world, unit, to);
             let arc = input.map(|i| (i, super::uu_line::CombatCapture::new(&world.shared.recording)));
             Some(Self::Projectile { transform, arc })

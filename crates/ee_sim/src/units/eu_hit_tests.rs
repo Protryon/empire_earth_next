@@ -114,7 +114,7 @@ impl Mock {
         if damage.explodes(if self.icbm { CP_ICBM } else { 0 }) {
             self.events.push(Explosion);
         }
-        if self.local && self.loss.category != RESOURCE {
+        if self.local && self.loss.category != Some(EEUnitCategory::kUnitCategoryResource) {
             self.events.push(Ping);
         }
         if complex && self.local {
@@ -188,7 +188,13 @@ fn a_killing_hit_kills_and_counts_the_loss() {
     let mut h = alive();
     h.icbm = true;
     h.local = true;
-    h.loss = super::Loss { category: 3, complex_category: GATE, owner: 3, first: 0, ..Default::default() };
+    h.loss = super::Loss {
+        category: Some(EEUnitCategory::kUnitCategoryAirplane),
+        complex_category: Some(EEUnitCategory::kUnitCategoryGate),
+        owner: 3,
+        first: 0,
+        ..Default::default()
+    };
     take_hit(&mut h, Hit { attacker: None, damage: 200, player: 2, mode: 2 }, sim_world);
     assert_eq!(
         h.events,
@@ -211,7 +217,7 @@ fn a_killing_hit_kills_and_counts_the_loss() {
 fn a_dead_resource_just_drops_to_zero() {
     let sim_world = &mut crate::World::new();
     let mut h = alive();
-    h.loss.category = RESOURCE;
+    h.loss.category = Some(EEUnitCategory::kUnitCategoryResource);
     take_hit(&mut h, Hit { attacker: None, damage: 200, player: 2, mode: 2 }, sim_world);
     assert_eq!(h.events, [BadlyHurt, Taken(2, 200), Dealt(2, 200), From(10, 11), Points(0)]);
 }
@@ -234,7 +240,7 @@ fn targetability_and_attacker_identity_follow_the_projectile_owner() {
     let projectile = ClassId::new(2);
     world.unit_classes_mut().insert(ordinary, UnitClass::new());
     let mut shot_class = UnitClass::new();
-    shot_class.fields.mCategory = 9;
+    shot_class.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
     world.unit_classes_mut().insert(projectile, shot_class);
     let mut add = |player, class| {
         let mut unit = Box::new(Unit::new(true));
@@ -271,14 +277,14 @@ fn depleted_resources_and_surviving_parts_do_not_trigger_kill_effects() {
 #[test]
 fn resource_and_friendly_losses_never_credit_an_attacker() {
     let mut loss = super::Loss {
-        category: super::RESOURCE,
+        category: Some(EEUnitCategory::kUnitCategoryResource),
         owner: 1,
         credited_player: PlayerHandle::from_raw(10),
         ..Default::default()
     };
     assert_eq!(loss.credit(2, true), None);
-    loss.category = 2;
-    loss.complex_category = super::GATE;
+    loss.category = Some(EEUnitCategory::kUnitCategoryBuilding);
+    loss.complex_category = Some(EEUnitCategory::kUnitCategoryGate);
     assert_eq!(loss.credit(1, true), None);
     assert_eq!(loss.credit(2, false), None);
     assert_eq!(loss.credit(2, true), Some((Some(PlayerHandle::fixture(10)), 2)));

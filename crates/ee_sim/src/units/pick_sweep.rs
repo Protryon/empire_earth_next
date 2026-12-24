@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn live_selection_rows_match_the_records_in_both_sweeps() {
-        use crate::units::store::{EeUnitRecord, EE_UNIT_COMPLEX_SELF};
+        use crate::units::store::EeUnitRecord;
         let mut world = crate::World::new();
         let mut expected = Vec::new();
         let list = || vec![Some(List { player: Some(PlayerHandle::fixture(11)), index: 0, ids: vec![1, 2, 99] })];
@@ -185,12 +185,14 @@ mod tests {
             let row = EeUnitRecord {
                 id,
                 player,
-                built: 1,
-                valid: 1,
+                built: true,
+                valid: true,
                 hit_points: 10,
                 object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-                complex: EE_UNIT_COMPLEX_SELF,
+                complex: true,
                 goal_kind: -1,
+                // of the class that a staged unit gets
+                category: Some(crate::unit_ids::EEUnitCategory::kUnitCategoryAmbient),
                 ..Default::default()
             };
             crate::units::store::stage(&mut world, row);
@@ -205,7 +207,7 @@ mod tests {
 
     #[test]
     fn sweeps_preserve_empty_slots_wraparound_and_case_boundaries() {
-        use crate::units::store::{EeUnitRecord, EE_UNIT_COMPLEX_SELF};
+        use crate::units::store::EeUnitRecord;
         let mut store = std::collections::BTreeMap::new();
         for (id, player) in [(1, 11), (2, 22)].map(|(id, player)| (id, Some(PlayerHandle::fixture(player)))) {
             store.insert(
@@ -213,11 +215,11 @@ mod tests {
                 EeUnitRecord {
                     id,
                     player,
-                    built: 1,
-                    valid: 1,
+                    built: true,
+                    valid: true,
                     hit_points: 10,
                     object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-                    complex: EE_UNIT_COMPLEX_SELF,
+                    complex: true,
                     ..Default::default()
                 },
             );

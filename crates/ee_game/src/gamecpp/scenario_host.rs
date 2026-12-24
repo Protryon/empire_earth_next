@@ -116,12 +116,6 @@ pub(crate) fn present_camera(
     }
 }
 
-pub(crate) fn graphics_post(msg: u32, value: usize) {
-    if let Some(gfx) = crate::rts::graphics::GraphicsId::current() {
-        let _ = crate::rts::graphics::post_direct(gfx, msg, (value, 0));
-    }
-}
-
 fn window_size(height: bool) -> u32 {
     let (w, h) = super::published_window_size().expect("the game window");
     if height {
@@ -158,7 +152,9 @@ pub(crate) fn present_cinematic(cue: CinematicCue) {
             crate::ui_runtime::ui_objects::UiSignal::HideMessages.post();
         }
         CinematicCue::Letterbox { enabled, duration_ms } => {
-            graphics_post(if enabled { 0x508 } else { 0x509 }, duration_ms as usize)
+            use crate::rts::graphics::{post, Request};
+            use ee_render::gfx::game_scene::SceneChange;
+            post(Request::Scene(SceneChange::Letterbox { out: !enabled, frames: duration_ms as u32 }))
         }
         CinematicCue::CloseMainForm => {
             crate::ui_runtime::ui_objects::UiSignal::CloseForm(crate::ui_runtime::ui_objects::main_game_form()).post();

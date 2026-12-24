@@ -3,6 +3,7 @@
 
 #![allow(clippy::excessive_precision)]
 
+use crate::unit_ids::EEUnitCategory;
 use ee_data::pixel::PixelFormatId::A4R4G4B4;
 
 /// "Not on the map" (`MoveUnit`'s -10000).
@@ -31,8 +32,6 @@ pub struct EeAppMiniMapItem {
 // the constants (static_assert'd in EEMiniMap.cpp)
 /// A class without a mini map colour.
 const MM_NO_COLOR: i32 = 0x44;
-/// `kUnitCategoryResource`, `kUnitTypeResForageBush`, `kUnitTypeAirport`.
-const MM_CATEGORY_RESOURCE: u32 = 1;
 const MM_TYPE_FORAGE_BUSH: u32 = ee_data::known::unit::RES_FORAGE_BUSH as u32;
 const MM_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 /// `kResourceStone`, `kResourceGold`, `kResourceIron`.
@@ -45,8 +44,8 @@ pub fn pack_a4r4g4b4(c: ee_base::math::types::GeColor) -> u16 {
 }
 
 /// A resource whose dot hides the units' dots after it: a forage bush, iron, gold or stone.
-fn hides_units([category, unit_type]: [u32; 2], resource: i32) -> bool {
-    category == MM_CATEGORY_RESOURCE
+fn hides_units(category: EEUnitCategory, unit_type: u32, resource: i32) -> bool {
+    category == EEUnitCategory::kUnitCategoryResource
         && (unit_type == MM_TYPE_FORAGE_BUSH
             || resource == MM_RESOURCE_IRON
             || resource == MM_RESOURCE_GOLD
@@ -106,7 +105,7 @@ impl EeAppMiniMapItem {
             // A loading map can refer to a staged owner before its slot is installed.
             let player = world.player(id).or_else(|| world.player_by_handle(world.player_key(id)))?;
             item.player = player.rts.mPlayerID as u16;
-            item.flag = i32::from(hides_units([class.mCategory, class.mUnitType], resource));
+            item.flag = i32::from(hides_units(class.mCategory, class.mUnitType, resource));
             item.color = if item.player == 0 {
                 let [r, g, b] = world.data.minimap_color(class.mMiniMapColor as u32 as usize, item.unit);
                 ee_data::pixel::pack_float(A4R4G4B4, r, g, b, 1.0) as u16
@@ -148,11 +147,11 @@ mod resource_tests {
 
     #[test]
     fn the_resources_that_hide_the_units() {
-        assert!(hides_units([1, 0x37], 0));
-        assert!(hides_units([1, 0], 6));
-        assert!(hides_units([1, 0], 4));
-        assert!(!hides_units([1, 0], 2));
-        assert!(!hides_units([2, 0x37], 6));
+        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0x37, 0));
+        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0, 6));
+        assert!(hides_units(EEUnitCategory::kUnitCategoryResource, 0, 4));
+        assert!(!hides_units(EEUnitCategory::kUnitCategoryResource, 0, 2));
+        assert!(!hides_units(EEUnitCategory::kUnitCategoryBuilding, 0x37, 6));
     }
 }
 

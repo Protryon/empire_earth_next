@@ -262,7 +262,6 @@ fn can_train(world: &World, p: PlayerView<'_>) -> bool {
 fn can_recover(world: &World, p: PlayerView<'_>) -> bool {
     const TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
     const CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
-    const NAVAL_CITIZEN: u64 = 0x16;
     // A recording has the price before the roster walk, even when a soldier survives. Else only a town centre asks.
     let mut train = world.shared.recording.active().then(|| can_train(world, p));
     p.units_in(world).filter_map(|u| u.complex_unit_in(world)).any(|u| {
@@ -270,7 +269,7 @@ fn can_recover(world: &World, p: PlayerView<'_>) -> bool {
             return false;
         }
         let Some(class) = u.class_in(world) else { return false };
-        if !class.vital() || class.category() == NAVAL_CITIZEN {
+        if !class.vital() || class.category() == crate::unit_ids::EEUnitCategory::kUnitCategoryNavalCitizen {
             return false;
         }
         !super::player_views::land_building(&class)

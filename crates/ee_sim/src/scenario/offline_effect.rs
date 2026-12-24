@@ -15,6 +15,8 @@ use crate::scenario::lists::ScenarioElementKind::Effects;
 use crate::scenario::player::{Plan, SetAttribute};
 use crate::scenario::player_effects::change_trigger_in;
 use crate::scenario::{round::PopulationRules, trigger_members::OfflineTrigger, world_views::ScenarioEdit};
+#[cfg(not(test))]
+use crate::unit_ids::Domains;
 use crate::units::game_over::OfflineVictory;
 use crate::world::game_hooks::GameWorld;
 
@@ -371,7 +373,7 @@ fn check_object(
                     let class = unit.unit.mUnitClass.and_then(|key| world.class(key)).ok_or(unsupported)?;
                     if task == TaskAction::Load && target.transport && target.complex() {
                         let carrier = world.units().get_by_handle(target.complex_handle).ok_or(unsupported)?;
-                        if target.category == crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32 {
+                        if target.category == Some(crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport) {
                             let speed = class.fields.mMaxVelocity;
                             if !speed.is_finite() || speed < 0. {
                                 return Err(unsupported);
@@ -477,13 +479,13 @@ fn check_object(
                 && task == TaskAction::Unload
                 && unit.cargo > 0
                 && (!crate::units::rec::standalone_orders(world)
-                    || class.fields.mCategory != crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32
+                    || class.fields.mCategory != crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport
                     || crate::astar::world_view::search_terrain(world).is_none())
             {
                 return Err(unsupported);
             }
             if world.upgrade(root.unit.mStats).is_none()
-                || class.fields.mDomains & crate::unit_ids::EEUnitMovementFlag::kMovementAir as u8 != 0
+                || class.fields.mDomains.has(Domains::AIR)
                 || class.fields.has_role(ee_data::unit_roles::Role::Airplane)
                 || unit.air
                 || unit.flies()

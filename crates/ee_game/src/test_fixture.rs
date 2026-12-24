@@ -62,10 +62,9 @@ pub fn right_click(
         }
     }
     assert!(given.messages.len() <= 1, "one click, one order");
-    let message = given.messages.pop()?.get();
-    let kind = crate::lle::nemsg::message_type(message);
-    let mut fields = gc::mrecord::fixed_fields(message);
-    crate::lle::nemsg::release(message);
+    let message = given.messages.pop()?;
+    let kind = crate::lle::nemsg::message_type(&message);
+    let mut fields = gc::mrecord::fixed_fields(&message);
     let order = decode_order(&Record::new(kind, &mut fields), kind);
     Some(order.expect("a right click gives an order to units"))
 }
@@ -94,25 +93,6 @@ pub fn fixture_direct(
                     i[0] as i32,
                     i[1] as i32,
                 ))
-            }
-        }
-        Op::FxMessageType => {
-            if c.h == 0 {
-                return Some(0);
-            }
-            i64::from(crate::lle::nemsg::message_type(c.h as usize))
-        }
-        Op::FxMessageLocal => {
-            if c.h == 0 {
-                return Some(0);
-            }
-            let cur = crate::gamecpp::map::local(sim_world);
-            if cur.is_some() {
-                let slot = crate::lle::nemsg::originating_slot(c.h as usize);
-                let by_slot = gc::world::player_by_slot(slot, sim_world);
-                i64::from(by_slot == cur)
-            } else {
-                0
             }
         }
         Op::FxMouseX => {
@@ -495,8 +475,6 @@ mod tests {
         let mk = |op| EeFixtureCall { op, h: 0, h2: 0, i: [0; 6], f: [0.0; 6] };
         for op in [
             EeFixtureOp::CanGetTo,
-            EeFixtureOp::FxMessageType,
-            EeFixtureOp::FxMessageLocal,
             EeFixtureOp::FxMouseX,
             EeFixtureOp::FxMouseY,
             EeFixtureOp::FxTileSeenByLocal,

@@ -3,6 +3,7 @@
 use super::{DRAG_FRACTION, FACING_CATEGORIES};
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::{lrintf, um_arctan2};
+use ee_sim::unit_ids::EEUnitCategory;
 
 use crate::hud::hud_ctl::{
     EeScreensPoint, EeScreensPoint3, EeScreensRect, HudHost, HudOps, Rec, EE_SCREENS_HC_CAPTURE_KEYBOARD,
@@ -183,7 +184,8 @@ fn start_command(rec: &R, h: &mut impl HudHost, x: f32, y: f32) {
     let mut can_face = false;
     let mut i = 0;
     while i < count && !can_face {
-        can_face = FACING_CATEGORIES.contains(&h.call(EE_SCREENS_CU_CATEGORY, i as i64, 0));
+        let category = EEUnitCategory::from_id(h.call(EE_SCREENS_CU_CATEGORY, i as i64, 0) as u32);
+        can_face = category.is_some_and(|c| FACING_CATEGORIES.contains(&c));
         i += 1;
     }
     let down = EeScreensPoint { x: lrintf(x) as f32, y: lrintf(y) as f32 };

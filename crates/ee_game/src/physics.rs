@@ -15,13 +15,14 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::rts::physics::{Plain, Slot};
+use crate::rts::physics::{Plain, TickBatch};
 
 use ee_sim::netmsg::bodies::DaylightCommand;
 use ee_sim::units::game_over::{VictoryCheck, VictoryEvent};
 use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick};
 use ee_sim::units::tick_driver::{CivilizationInputs, PathStep, TickDriver, TickLog, WeatherManager, WeatherStep};
 
+use ee_base::fs::spec::FileSpec;
 #[cfg(test)]
 use ee_base::math::transform::RotationOrder;
 #[cfg(test)]
@@ -31,25 +32,29 @@ use ee_sim::units::group_obj::PlayerGroups;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 
 use crate::gamecpp as gc;
+use crate::lle::nemsg::{self, NetMessage};
 use crate::sim_world::WorldScope;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 use ee_sim::world::view::{Header, WorldView};
-use gc::net::PendingMessage;
+
+/// The saves asked for, run between ticks. A worker takes them from when it is ready until it is retired.
+#[derive(Default)]
+struct SaveRequests {
+    taking: bool,
+    waiting: VecDeque<NetMessage>,
+}
 
 /// `EEPhysics`' own members after its two records (game core round 27: the class is a Rust allocation,
 /// [`EePhysicsObject`]; EEPhysics.cpp is gone). The session owns its random stream.
 #[allow(non_snake_case)]
 #[derive(Default)]
 pub struct EePhysicsMembers {
-    /// Save and load callbacks may enqueue further requests while a batch is draining.
-    mSaveGameLock: Slot<parking_lot::ReentrantMutex<()>>,
     /// the user-input messages executed (Init clears it; part of the out-of-synch checksum)
     pub mInputMessagesProcessed: Plain<i32>,
     /// GetOutOfSynchChecksum's last result (written, never read)
     pub mLastOutOfSynchChecksum: Plain<u32>,
-    /// The save lock serializes batches. The queue mutex protects individual operations.
-    requests: std::sync::Mutex<VecDeque<PendingMessage>>,
+    requests: std::sync::Mutex<SaveRequests>,
     /// Wall-time reporting belongs to the worker issuing local input.
     report: std::sync::Mutex<Option<Report>>,
     restart: TimerRestart,
@@ -102,19 +107,24 @@ impl Default for EePhysicsObject {
 
 /// A request may run game code that enqueues another request. Keep the
 /// queue borrow limited to a single operation, including during teardown.
-fn with_requests<R>(p: &EePhysicsObject, f: impl FnOnce(&mut VecDeque<PendingMessage>) -> R) -> R {
+fn with_requests<R>(p: &EePhysicsObject, f: impl FnOnce(&mut SaveRequests) -> R) -> R {
     f(&mut p.members.requests.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-fn drain_requests<R>(p: &EePhysicsObject, mut run: impl FnMut(&PendingMessage) -> R) -> Option<R> {
+fn drain_requests<R>(p: &EePhysicsObject, mut run: impl FnMut(&NetMessage) -> R) -> Option<R> {
     let mut last = None;
-    while let Some(request) = with_requests(p, VecDeque::pop_front) {
+    while let Some(request) = with_requests(p, |requests| requests.waiting.pop_front()) {
         last = Some(run(&request));
     }
     last
 }
 
 impl EePhysicsObject {
+    /// Whether this worker is ready and not yet retired.
+    fn works(&self) -> bool {
+        with_requests(self, |requests| requests.taking)
+    }
+
     /// A save and a tick both serialize the input take with the snapshot.
     /// A load already owns the destination and calls timing_snapshot_in.
     fn timing_snapshot(&self, sim_world: &mut ee_sim::World) -> Result<EeUnitsPhysicsSaved, i32> {
@@ -163,7 +173,7 @@ impl EePhysicsObject {
     }
 
     /// The scheduler has signaled completion and the session detached this worker.
-    /// Reject future requests and release pending references before retiring the thread.
+    /// Reject future requests and drop the pending ones before retiring the thread.
     pub(crate) fn destroy(self: Arc<Self>, sim_world: &mut ee_sim::World) {
         // A replacement installed on the same cell may share the clock.
         let replacement = self.owner.try_physics().is_some_and(|live| {
@@ -178,10 +188,7 @@ impl EePhysicsObject {
                 self.shared.clock.retire_detached();
             }
         }
-        if let Some(lock) = self.members.mSaveGameLock.take() {
-            let _save = lock.lock();
-            let _ = drain_requests(&self, |_| ());
-        }
+        drop(with_requests(&self, std::mem::take));
         #[cfg(not(test))]
         crate::rts::physics::physics_destruct(&self);
     }
@@ -190,7 +197,6 @@ impl EePhysicsObject {
 /// The scheduler waits for startup to publish the worker before entering the loop.
 pub(crate) fn new_physics(
     owner: &'static crate::sim_world::WorldCell,
-    graphics: usize,
     timer: Option<std::sync::Arc<ee_base::time::Timer>>,
     sim_world: &mut ee_sim::World,
 ) -> Arc<EePhysicsObject> {
@@ -200,7 +206,6 @@ pub(crate) fn new_physics(
     crate::rts::physics::physics_construct(
         &worker,
         crate::rts::physics::PhysicsConfig {
-            graphics,
             timer,
             default_ticks_per_second: 1,
             priority: ee_base::ts::ThreadPriority::TimeCritical,
@@ -208,8 +213,8 @@ pub(crate) fn new_physics(
         sim_world,
     );
     #[cfg(test)]
-    let _ = (graphics, timer);
-    worker.members.mSaveGameLock.set(Some(Arc::new(parking_lot::ReentrantMutex::new(()))));
+    let _ = timer;
+    with_requests(&worker, |requests| requests.taking = true);
     Physics::from_worker(Arc::clone(&worker)).init(sim_world);
     worker
 }
@@ -247,10 +252,10 @@ mod sys {
     pub fn physics_handle_message(_: &super::EePhysicsObject, _: u32) {
         panic!("no engine in the tests")
     }
-    pub fn physics_load(_: &super::EePhysicsObject, _: usize, _: &mut ee_sim::World) -> i32 {
+    pub fn physics_load(_: &super::EePhysicsObject, _: &mut ee_base::fs::GameFile, _: &mut ee_sim::World) -> i32 {
         panic!("no engine in the tests")
     }
-    pub fn physics_save(_: &super::EePhysicsObject, _: usize, _seed: u32) -> i32 {
+    pub fn physics_save(_: &super::EePhysicsObject, _: &mut ee_base::fs::GameFile, _seed: u32) -> i32 {
         panic!("no engine in the tests")
     }
     pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>, _sim_world: &mut ee_sim::World) {
@@ -310,7 +315,7 @@ fn rts_handle_message(p: &EePhysicsObject, message: u32) {
 }
 
 /// `new EEMRecord(kind, {values})` (a Rust record: gamecpp mrecord.rs), its members integers.
-fn int_record(kind: ee_sim::message_ids::EEMessageID, values: &[i64]) -> usize {
+fn int_record(kind: ee_sim::message_ids::EEMessageID, values: &[i64]) -> NetMessage {
     let values: Vec<_> = values.iter().map(|&v| crate::gamecpp::mrecord::EeGamecppMrValue::integer(v)).collect();
     crate::gamecpp::mrecord::new_record(kind as u8, &values)
 }
@@ -384,7 +389,7 @@ fn settings() -> crate::app::settings::EeAppSettingsFields {
 
 /// `static_cast<NEMRecord*>(m)->Get<T>(index)` of a `size`-byte member, zero-extended (netrecord.rs, the size
 /// verified)
-fn ne_get(m: usize, index: u32, size: usize) -> u64 {
+fn ne_get(m: &NetMessage, index: u32, size: usize) -> u64 {
     crate::lle::netrecord::integer(m, index, size)
 }
 
@@ -475,7 +480,7 @@ impl EePhysicsObject {
 struct SaveFile<'w> {
     world: &'w mut ee_sim::World,
     physics: &'w EePhysicsObject,
-    file: ee_sim::units::player_save::SaveCtx,
+    file: &'w mut ee_base::fs::GameFile,
 }
 
 impl ee_sim::units::save_prim::SaveIo for SaveFile<'_> {
@@ -485,18 +490,18 @@ impl ee_sim::units::save_prim::SaveIo for SaveFile<'_> {
 }
 impl ee_sim::units::physics_save::PhysicsSave for SaveFile<'_> {
     fn load_rts(&mut self) -> i32 {
-        sys::physics_load(self.physics, self.file.0.raw(), self.world)
+        sys::physics_load(self.physics, self.file, self.world)
     }
     fn save_rts(&mut self) -> i32 {
-        sys::physics_save(self.physics, self.file.0.raw(), self.world.gameplay_seed())
+        sys::physics_save(self.physics, self.file, self.world.gameplay_seed())
     }
 }
 
 /// Fixture instrumentation runs synchronously before and after executing each input.
-static MESSAGE_HOOK: std::sync::OnceLock<fn(&crate::sim_world::WorldCell, usize, i32, &mut ee_sim::World)> =
+static MESSAGE_HOOK: std::sync::OnceLock<fn(&crate::sim_world::WorldCell, &NetMessage, i32, &mut ee_sim::World)> =
     std::sync::OnceLock::new();
 
-pub(crate) fn install_message_hook(hook: fn(&crate::sim_world::WorldCell, usize, i32, &mut ee_sim::World)) {
+pub(crate) fn install_message_hook(hook: fn(&crate::sim_world::WorldCell, &NetMessage, i32, &mut ee_sim::World)) {
     let _ = MESSAGE_HOOK.set(hook);
 }
 
@@ -521,7 +526,7 @@ fn network_counters(file: &mut impl ee_sim::units::save_prim::SaveIo) -> Result<
 
 pub(crate) fn load_multiplayer(
     p: &EePhysicsObject,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::GameFile,
     version: (u32, u32),
     destination: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
@@ -532,7 +537,7 @@ pub(crate) fn load_multiplayer(
     }
     // Copy the physics fields before reading the RTS block into this world.
     let mut saved = begin_load(p, sim_world)?;
-    let mut c = SaveFile { world: sim_world, physics: p, file: ee_sim::units::player_save::SaveCtx::of(file) };
+    let mut c = SaveFile { world: sim_world, physics: p, file };
     // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
     // (it loads RTSPhysics' record, never these members)
     let result = ee_sim::units::physics_save::load(&mut c, &mut saved, version.0, version.1);
@@ -547,8 +552,8 @@ pub(crate) fn load_multiplayer(
 }
 
 /// `EEPhysics::Save`: the physics record preceding the network counters.
-pub fn physics_save(p: &EePhysicsObject, file: ee_base::fs::FileHandle, sim_world: &mut ee_sim::World) -> i32 {
-    let mut c = SaveFile { world: sim_world, physics: p, file: ee_sim::units::player_save::SaveCtx::of(file) };
+pub fn physics_save(p: &EePhysicsObject, file: &mut ee_base::fs::GameFile, sim_world: &mut ee_sim::World) -> i32 {
+    let mut c = SaveFile { world: sim_world, physics: p, file };
     let saved = match p.timing_snapshot(c.world) {
         Ok(saved) => saved,
         Err(status) => return status,
@@ -560,34 +565,23 @@ impl Physics {
     /// `Init`: the clocks, tick counters and game flags reset; the queued server messages and load/save requests dropped.
     pub(crate) fn init(&self, sim_world: &mut ee_sim::World) {
         let p = self.worker();
-        // Keep Init's existing frame guard until the rate is committed. As
-        // in the tick driver, take queue locks inside the frame, never inside
-        // the simulation edit. Both locks are released before the timer runs.
+        // Keep Init's existing frame guard until the rate is committed.
         let _guard = gc::WorldReadGuard::acquire();
         let start = time() as i32;
         let previous = time() as i32;
-        let Some(lock) = p.members.mSaveGameLock.get() else { return };
-        if !p.reset_clock(sim_world, start, previous) {
+        if !p.works() || !p.reset_clock(sim_world, start, previous) {
             return;
         }
 
         self.clear_server_messages();
-        let save = lock.lock();
-        let _ = drain_requests(p, |_| ());
-        drop(save);
+        drop(with_requests(p, |requests| std::mem::take(&mut requests.waiting)));
         p.members.mInputMessagesProcessed.set(0);
         set_frame_rate(p, p.owner, &p.shared, p.shared.clock.timer_seconds(), sim_world);
     }
 
-    /// `ClearServerMessages`: every queued server message dropped (under the queue's lock).
+    /// `ClearServerMessages`: every queued server message dropped.
     pub(crate) fn clear_server_messages(&self) {
-        let p = self.worker();
-        let queue = p.rts.mServerMessageQueueLock.get();
-        let Some(queue) = queue else { return };
-        let _queue = queue.lock();
-        while let Some(message) = crate::rts::physics::server_queue_pop(p) {
-            crate::lle::nemsg::release(message);
-        }
+        crate::rts::physics::server_queue_clear(self.worker());
     }
 }
 
@@ -661,8 +655,8 @@ fn show_local_result(frame: PhysicsFrame<'_>, sim_world: &mut ee_sim::World) {
 }
 
 /// One line of the out-of-synch dump.
-fn put(file: ee_base::fs::FileHandle, line: &str, sim_world: &mut ee_sim::World) {
-    gc::write_dump_text(file, line, sim_world);
+fn put(file: &mut FileSpec, line: &str) {
+    file.write_stream(ee_base::ustring::until_nul(line.as_bytes()));
 }
 
 /// `GetOutOfSynchChecksum`'s dump to "OOS <date>.log".
@@ -686,8 +680,7 @@ fn dump_out_of_synch(p: &EePhysicsObject, flags: u32, frame: PhysicsFrame<'_>, s
     if !opened {
         return;
     }
-    // the dump's lines go to its FOpen stream (`fwrite_bytes` of the spec)
-    ee_base::fs::FileHandle::lend_spec(&mut dump.0, |file| write_out_of_synch(p, flags, frame, file, sim_world));
+    write_out_of_synch(p, flags, frame, &mut dump.0, sim_world);
 }
 
 /// The out-of-synch dump's lines, to `file`'s stream.
@@ -695,72 +688,57 @@ fn write_out_of_synch(
     p: &EePhysicsObject,
     flags: u32,
     frame: PhysicsFrame<'_>,
-    file: ee_base::fs::FileHandle,
+    file: &mut FileSpec,
     sim_world: &mut ee_sim::World,
 ) {
     for i in 0..frame.view(sim_world).num_players() as usize {
         let pl = frame.view(sim_world).in_arena(sim_world).player(i).expect("installed player");
         let (player, id) = (pl.key(), pl.id());
-        put(file, "\n", sim_world);
-        put(
-            file,
-            &format!("OUT OF SYNCH DUMP:  **************  Player Number: {}  *************\n", id as i32),
-            sim_world,
-        );
+        put(file, "\n");
+        put(file, &format!("OUT OF SYNCH DUMP:  **************  Player Number: {}  *************\n", id as i32));
         let (dump, traffic) = {
             let world = &*sim_world;
             let groups = PlayerGroups::in_world(world, player).expect("live player in synchronization dump").dump();
             (groups, ee_sim::units::atc::dump_player(world, player))
         };
         if let Some(ids) = dump.selected {
-            put(file, "\n", sim_world);
+            put(file, "\n");
             let count = ids.len();
             put(
                 file,
                 &format!("OUT OF SYNCH DUMP:  **************  Selected Group Count: {}  *************\n", count as i32),
-                sim_world,
             );
             for (j, id) in ids.into_iter().enumerate() {
-                put(
-                    file,
-                    &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", j as i32, id as i32, id),
-                    sim_world,
-                );
+                put(file, &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", j as i32, id as i32, id));
             }
         }
-        put(file, "\n", sim_world);
+        put(file, "\n");
         let running = dump.running.len() as u32;
         put(
             file,
             &format!("OUT OF SYNCH DUMP:  **************  Active Group Count: {}  *************\n", running as i32),
-            sim_world,
         );
         for (j, ids) in dump.running.into_iter().enumerate() {
-            put(file, "\n", sim_world);
+            put(file, "\n");
             let count = ids.len();
             put(
                 file,
                 &format!("OUT OF SYNCH DUMP:  Active Group #{} has a unit count of {}\n", j as i32, count as i32),
-                sim_world,
             );
             for (m, id) in ids.into_iter().enumerate() {
-                put(
-                    file,
-                    &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", m as i32, id as i32, id),
-                    sim_world,
-                );
+                put(file, &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", m as i32, id as i32, id));
             }
         }
         for line in traffic {
-            put(file, &line, sim_world);
+            put(file, &line);
         }
     }
     for line in sim_world.mods.dump() {
-        put(file, &format!("{line}\n"), sim_world);
+        put(file, &format!("{line}\n"));
     }
     let pm_dump = ee_sim::astar::pm::dump_out_of_synch(sim_world).into_text();
     if !pm_dump.is_empty() {
-        put(file, &pm_dump, sim_world);
+        put(file, &pm_dump);
     }
     if flags & 4 != 0 {
         crate::gamecpp::map::map_dump(p.owner, sim_world.rts_record.mMap.expect("installed map"), file, sim_world);
@@ -770,8 +748,8 @@ fn write_out_of_synch(
             let world = &*sim_world;
             (crate::gamecpp::calamity_objects::calamity_dump_all(world), world.contagions.archive(world.units()))
         };
-        put(file, &casts, sim_world);
-        contagions.dump(&mut crate::gamecpp::calamity_io::GameContagion, file, sim_world);
+        put(file, &casts);
+        put(file, &contagions.dump(&mut crate::gamecpp::calamity_io::GameContagion, sim_world));
     }
     use crate::gamecpp::records::{read_unit_in, UnitKey};
     use ee_sim::units::cu_dump::UnitDump;
@@ -784,28 +762,23 @@ fn write_out_of_synch(
             |goal, world| crate::gamecpp::unit_ai_host::goal_dump(goal, world, owner),
             sim_world,
         );
-        put(file, &text, sim_world);
+        put(file, &text);
         next = read_unit_in(UnitKey::Id(id), UnitDump::following, sim_world);
     }
     let (timing, continents) = {
         let world = &*sim_world;
         (world.saved_physics(), ee_sim::astar::world_view::continent_checksum(world))
     };
-    put(file, &format!("OUT OF SYNCH DUMP: ******* Dumped on PT {} *******\n", timing.mNumTicksDone as i32), sim_world);
-    put(file, &format!("OUT OF SYNCH DUMP: ******* Current PT {} *******\n", timing.mCurrentTick as i32), sim_world);
-    put(
-        file,
-        &format!("OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n", continents as i32),
-        sim_world,
-    );
-    put(file, &format!("OUT OF SYNCH DUMP: ******* Overall Checksum: {} *******\n", 0), sim_world);
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Dumped on PT {} *******\n", timing.mNumTicksDone as i32));
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Current PT {} *******\n", timing.mCurrentTick as i32));
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n", continents as i32));
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Overall Checksum: {} *******\n", 0));
     put(
         file,
         &format!(
             "OUT OF SYNCH DUMP: ******* this->mRandomNumberGenerator.GetSeed(): {} *******\n",
             sim_world.gameplay_seed() as i32
         ),
-        sim_world,
     );
     put(
         file,
@@ -813,7 +786,6 @@ fn write_out_of_synch(
             "OUT OF SYNCH DUMP: ******* Number of user-input messages processed: {} *******\n",
             p.members.mInputMessagesProcessed.get()
         ),
-        sim_world,
     );
     put(
         file,
@@ -821,7 +793,6 @@ fn write_out_of_synch(
             "OUT OF SYNCH DUMP: ******* Number of Messages in Server Queue: {} *******\n",
             crate::rts::physics::server_queue_len(p)
         ),
-        sim_world,
     );
     put(
         file,
@@ -829,7 +800,6 @@ fn write_out_of_synch(
             "OUT OF SYNCH DUMP: ******* Number of CT Physics Ticks To Process: {} *******\n",
             timing.mTicksToProcess as i32
         ),
-        sim_world,
     );
 }
 
@@ -882,14 +852,13 @@ pub(crate) enum PhysicsTimer {
 }
 
 /// The scheduler transports an integer and two words. Game physics only
-/// consumes the first word, and only for dialog and load/save requests.
+/// consumes the first word, and only for a dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WorkerMessage {
     Timer(PhysicsTimer),
     Daylight(DaylightCommand),
     Dialog(usize),
     AutoSave,
-    LoadSave(usize),
     Rts(u32),
 }
 
@@ -902,7 +871,6 @@ impl WorkerMessage {
             0x503 => Self::Daylight(DaylightCommand::Snap),
             0x508 => Self::Dialog(payload),
             0x50a => Self::AutoSave,
-            0x50b => Self::LoadSave(payload),
             other => Self::Rts(other),
         }
     }
@@ -915,7 +883,6 @@ impl WorkerMessage {
             Self::Daylight(DaylightCommand::Snap) => (0x503, 0),
             Self::Dialog(key) => (0x508, key),
             Self::AutoSave => (0x50a, 0),
-            Self::LoadSave(request) => (0x50b, request),
             Self::Rts(id) => (id, 0),
         }
     }
@@ -923,8 +890,8 @@ impl WorkerMessage {
 
 #[test]
 fn worker_messages_keep_only_their_own_payloads() {
-    for id in [0x401, 0x402, 0x404, 0x502, 0x503, 0x508, 0x509, 0x50a, 0x50b, u32::MAX] {
-        let expected = if matches!(id, 0x508 | 0x50b) { usize::MAX } else { 0 };
+    for id in [0x401, 0x402, 0x404, 0x502, 0x503, 0x508, 0x509, 0x50a, u32::MAX] {
+        let expected = if id == 0x508 { usize::MAX } else { 0 };
         assert_eq!(WorkerMessage::decode(id, usize::MAX).encode(), (id, expected));
     }
 }
@@ -956,8 +923,8 @@ fn apply_daylight(p: &EePhysicsObject, command: DaylightCommand) {
 }
 
 impl Physics {
-    /// `HandleMessage`: start (the tick clock restarts), the time of day's toggle and reset, the scenario dialog,
-    /// autosave and a load/save request (queued with no lock). Other messages go to the base.
+    /// `HandleMessage`: start (the tick clock restarts), the time of day's toggle and reset, the scenario dialog
+    /// and autosave. Other messages go to the base.
     pub(crate) fn handle_message(&self, message: u32, parameter1: usize) {
         let p = self.worker();
         match WorkerMessage::decode(message, parameter1) {
@@ -982,9 +949,6 @@ impl Physics {
                 })
             }),
             WorkerMessage::AutoSave => auto_save(),
-            WorkerMessage::LoadSave(request) => {
-                with_requests(p, |queue| queue.push_back(PendingMessage::owned(request)));
-            }
             WorkerMessage::Rts(id) => {
                 rts_handle_message(p, id);
             }
@@ -1265,7 +1229,7 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
 fn physics_log(
     log: &ee_sim::world::game_log::GameLog,
     frame: PhysicsFrame<'_>,
-    message: usize,
+    message: &NetMessage,
     time: i32,
     select: u8,
     sim_world: &mut ee_sim::World,
@@ -1273,14 +1237,14 @@ fn physics_log(
     if !log.is_open() {
         return;
     }
-    let slot = crate::lle::nemsg::originating_slot(message);
+    let slot = nemsg::originating_slot(message);
     let Some(player) = (1..frame.view(sim_world).num_players() as usize)
         .find_map(|i| frame.view(sim_world).in_arena(sim_world).player(i).filter(|p| p.slot() == slot))
     else {
         return;
     };
-    let kind = crate::lle::nemsg::message_type(message);
-    let record = crate::lle::nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
+    let kind = nemsg::message_type(message);
+    let record = nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
     let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
     let entry = ee_sim::units::order_log::ee_units_order_log(sim_world, player, kind, bytes, time as u32, select);
     if let Some(line) = entry.and_then(|entry| entry.finish(sim_world)) {
@@ -1289,53 +1253,43 @@ fn physics_log(
 }
 
 /// `DrainInput`: runs the queued physics tick messages (one while the timer runs): the world checksummed or dumped
-/// when asked, the owed ticks and the speed taken, the tick's player inputs executed; a stray message at the head is
-/// dropped.
+/// when asked, the owed ticks and the speed taken, the tick's player inputs executed.
 fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_sim::World) {
     use ee_sim::netmsg::batch::{Framing, Removal, Step, TickAdvance, TickHeader};
     let shared = frame.owner.shared();
     if !std::ptr::eq(p.owner, frame.owner) || !Arc::ptr_eq(&p.shared, &shared) {
         return;
     }
-    let Some(queue_lock) = p.rts.mServerMessageQueueLock.get() else { return };
-    let _queue = queue_lock.lock();
     loop {
         if p.saved(sim_world).mTicksToProcess != 0 && p.rts.timer_running() {
             break;
         }
-        let Some(message) = crate::rts::physics::server_queue_pop(p) else { break };
-        if crate::lle::nemsg::message_type(message) != TickHeader::MESSAGE_TYPE {
-            crate::lle::nemsg::release(message);
-            continue;
-        }
-        if ne_get(message, 2, 1) != 0
+        let Some(TickBatch { tick: message, inputs: queued }) = crate::rts::physics::server_queue_pop(p) else { break };
+        if ne_get(&message, 2, 1) != 0
             && (crate::gamecpp::net::global().is_server() || (gc::net::global().is_client() && !client_has_left()))
         {
-            let dump = ne_get(message, 3, 1) != 0;
+            let dump = ne_get(&message, 3, 1) != 0;
             let checksum = out_of_synch_checksum(p, dump, 1, frame, sim_world);
             if !dump {
                 let tick =
                     i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
-                // new NEMRecord(kNetMessageWorldDatabaseChecksumResponse, {tick, checksum})
-                let values = [tick as u32, checksum as u32];
-                let response = crate::lle::nemsg::make_fixed(
-                    ee_net::msgid::NEMessageID::kNetMessageWorldDatabaseChecksumResponse as u8,
-                    &values,
-                );
-                crate::lle::nemsg::set_originating_slot(response, frame.current_slot(sim_world));
+                let slot = frame.current_slot(sim_world);
                 if gc::net::global().is_client() {
+                    // new NEMRecord(kNetMessageWorldDatabaseChecksumResponse, {tick, checksum})
+                    let mut response = nemsg::make_fixed(
+                        ee_net::msgid::NEMessageID::kNetMessageWorldDatabaseChecksumResponse as u8,
+                        &[tick as u32, checksum as u32],
+                    );
+                    nemsg::set_originating_slot(&mut response, slot);
                     gc::net::global().local_input(response, SLOT_NONE).ok();
-                } else {
+                } else if let Some(s) = gc::net::global().server {
                     // SERVER->LogChecksumResponse(response): its tick, its checksum, its slot
-                    if let Some(s) = gc::net::global().server {
-                        s.log_checksum_response(tick as u32, checksum as u32, frame.current_slot(sim_world)).ok();
-                    }
-                    crate::lle::nemsg::release(response);
+                    s.log_checksum_response(tick as u32, checksum as u32, slot).ok();
                 }
             }
         }
         gc::net::global().increment_cts();
-        let ticks = ne_get(message, 1, 1) as u8;
+        let ticks = ne_get(&message, 1, 1) as u8;
         let advance = {
             let world = &mut *sim_world;
             world.admit_live_batch(ticks)
@@ -1343,9 +1297,9 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
         let net = gc::net::global();
         net.set(EeNetCommsField::AveragePhysicsUpdateTime, advance.average_update_ms);
         net.set(EeNetCommsField::AverageTimeBetweenPhysicsTicks, advance.average_gap_ms);
-        let divisor = ne_get(message, 4, 1) as u8;
+        let divisor = ne_get(&message, 4, 1) as u8;
         set_frame_rate(p, frame.owner, &shared, TickAdvance::speed(divisor), sim_world);
-        let inputs = ne_get(message, 0, 4) as u32;
+        let inputs = ne_get(&message, 0, 4) as u32;
         let batch = advance.batch(divisor, inputs);
         let mut capture = crate::sim_driver::input_tape::current().map(|tape| {
             tape.begin(
@@ -1355,30 +1309,28 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
                 frame.view(sim_world),
             )
         });
-        crate::lle::nemsg::release(message);
-        for position in batch {
-            let input = crate::rts::physics::server_queue_pop(p).expect("complete tick batch");
-            let destination = crate::lle::nemsg::for_specific_slot(input);
+        for (position, input) in batch.zip(queued) {
+            let destination = nemsg::for_specific_slot(&input);
             let mut processed = p.members.mInputMessagesProcessed.get();
             position.record(destination, &mut processed);
             p.members.mInputMessagesProcessed.set(processed);
             // TEST ONLY: the simulation capture's NMEX record; the unit store before the message; the UI fixture
-            crate::gamecpp::msg_capture::ee_gamecpp_msgcap_executed(&shared.recording, input);
+            crate::gamecpp::msg_capture::ee_gamecpp_msgcap_executed(&shared.recording, &input);
             if shared.recording.active() {
-                sys::check_store(frame.owner, u64::from(crate::lle::nemsg::message_type(input)), None, sim_world);
+                sys::check_store(frame.owner, u64::from(nemsg::message_type(&input)), None, sim_world);
             }
             if let Some(hook) = MESSAGE_HOOK.get() {
-                hook(frame.owner, input, 0, sim_world);
+                hook(frame.owner, &input, 0, sim_world);
             }
-            let kind = crate::lle::nemsg::message_type(input);
+            let kind = nemsg::message_type(&input);
             if let Some(capture) = &mut capture {
-                capture.push(input, destination, kind, sim_world);
+                capture.push(&input, destination, kind, sim_world);
             }
             let game_time = p.saved(sim_world).mGameTime;
             for step in position.steps(kind) {
                 match step {
                     Step::RemovePlayer => {
-                        let removal = Removal::from(std::array::from_fn(|i| ne_get(input, i as u32, 1) as u8));
+                        let removal = Removal::from(std::array::from_fn(|i| ne_get(&input, i as u32, 1) as u8));
                         crate::gamecpp::session_objs::remove_player(
                             removal.player,
                             removal.booted,
@@ -1391,24 +1343,23 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
                         physics_log(
                             &shared.log,
                             frame,
-                            input,
+                            &input,
                             game_time,
                             u8::from(framing == Framing::Selection),
                             sim_world,
                         );
                     }
-                    Step::Execute(Framing::Command) if !crate::lle::nemsg::is_game(input) => {
-                        crate::lle::nemsg::execute(frame.owner, input, &shared, sim_world);
+                    Step::Execute(Framing::Command) if !nemsg::is_game(&input) => {
+                        nemsg::execute(frame.owner, &input, &shared, sim_world);
                     }
                     Step::Execute(framing) => {
-                        crate::gamecpp::mrecord::execute(frame.owner, input, framing, &shared, sim_world);
+                        crate::gamecpp::mrecord::execute(frame.owner, &input, framing, &shared, sim_world);
                     }
                 }
             }
             if let Some(hook) = MESSAGE_HOOK.get() {
-                hook(frame.owner, input, 1, sim_world);
+                hook(frame.owner, &input, 1, sim_world);
             }
-            crate::lle::nemsg::release(input);
         }
         if let Some(capture) = capture {
             capture.finish();
@@ -1468,17 +1419,13 @@ fn report_statistics(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &e
 }
 
 impl Physics {
-    /// `QueueMessage`: a load/save request queued under the save-game lock, referenced.
-    pub(crate) fn queue_message(&self, message: usize) {
-        let p = self.worker();
-        let Some(lock) = p.members.mSaveGameLock.get() else { return };
-        let save = lock.lock();
-        if !p.members.mSaveGameLock.is_some() {
-            return;
-        }
-        let request = PendingMessage::retained(message);
-        with_requests(p, |queue| queue.push_back(request));
-        drop(save);
+    /// `QueueMessage`: a save request queued. A retired worker takes none.
+    pub(crate) fn queue_message(&self, message: NetMessage) {
+        with_requests(self.worker(), |requests| {
+            if requests.taking {
+                requests.waiting.push_back(message);
+            }
+        });
     }
 }
 
@@ -1521,18 +1468,14 @@ fn deliver_civ_timer(timer: CivTimer, sim_world: &mut ee_sim::World) {
     if let Some(notice) = timer.notice {
         let warning = i64::from(notice == CivNotice::Warning);
         let message = int_record(ee_sim::message_ids::EEMessageID::kMessageCivTimerExpired, &[warning]);
-        if message != 0 {
-            gc::net::global().local_input(message, SLOT_NONE).ok();
-        }
+        gc::net::global().local_input(message, SLOT_NONE).ok();
     }
 }
 
-/// `ServeLoadSaveRequests`: between ticks every queued load/save request runs (under the save-game lock) and one
+/// `ServeLoadSaveRequests`: between ticks every queued load/save request runs and one
 /// response carries the last result (logged on a server); with ticks owed it waits.
 fn serve_load_save_requests(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_sim::World) {
-    let Some(lock) = p.members.mSaveGameLock.get() else { return };
-    let _save = lock.lock();
-    if with_requests(p, |queue| queue.is_empty()) {
+    if with_requests(p, |requests| requests.waiting.is_empty()) {
         return;
     }
     if p.saved(sim_world).mTicksToProcess != 0 {
@@ -1543,12 +1486,11 @@ fn serve_load_save_requests(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_wo
     else {
         return;
     };
-    let response = int_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGameResponse, &[i64::from(tick)]);
-    crate::lle::nemsg::set_originating_slot(response, frame.current_slot(sim_world));
+    let mut response = int_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGameResponse, &[i64::from(tick)]);
+    nemsg::set_originating_slot(&mut response, frame.current_slot(sim_world));
     let net = gc::net::global();
     if let Some(server) = net.server {
-        server.log_response(response).ok();
-        crate::lle::nemsg::release(response);
+        server.log_response(&response).ok();
     } else {
         net.local_input(response, SLOT_SERVER).ok();
     }
@@ -1600,7 +1542,7 @@ impl Physics {
     /// tick takes the World for itself.
     pub(crate) fn run_owed_ticks(&self, _: &mut crate::sim_world::ReleasedWorld<'_>) {
         let p = self.worker();
-        if !p.members.mSaveGameLock.is_some() {
+        if !p.works() {
             return;
         }
         let scope = WorldScope::session(p.owner);
@@ -1618,7 +1560,7 @@ impl Physics {
 
     pub(crate) fn end_game(&self, victory: bool, sim_world: &mut ee_sim::World) {
         let p = self.worker();
-        if !Arc::ptr_eq(&p.shared, &sim_world.shared) || !p.members.mSaveGameLock.is_some() {
+        if !Arc::ptr_eq(&p.shared, &sim_world.shared) || !p.works() {
             return;
         }
         let mut scope = WorldScope::outputs(sim_world);
@@ -1656,64 +1598,60 @@ fn a_worker_can_return_after_the_shutdown_callback() {
 }
 
 #[cfg(test)]
-fn test_save_request() -> PendingMessage {
+fn test_save_request() -> NetMessage {
     let kind = ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8;
-    PendingMessage::owned(gc::mrecord::new_record(kind, &[]))
+    gc::mrecord::new_record(kind, &[])
 }
 
 #[test]
 fn delayed_save_callback_cannot_reopen_a_retired_queue() {
     let worker = Arc::<EePhysicsObject>::default();
-    worker.members.mSaveGameLock.set(Some(Arc::default()));
+    with_requests(&worker, |requests| requests.taking = true);
     let old = Physics::from_worker(worker.clone());
     let other = Arc::<EePhysicsObject>::default();
-    other.members.mSaveGameLock.set(Some(Arc::default()));
+    with_requests(&other, |requests| requests.taking = true);
     let current = Physics::from_worker(other);
     let input = test_save_request();
-    let references = || gc::mrecord::with_header(input.handle(), |header| header.reference_count);
-    old.queue_message(input.handle());
-    assert_eq!(references(), 2);
+    old.queue_message(input.clone());
+    assert_eq!(input.holders(), 2);
     worker.destroy(&mut ee_sim::World::new());
-    assert_eq!(references(), 1);
-    old.queue_message(input.handle());
-    assert_eq!(references(), 1);
-    assert!(with_requests(old.worker(), |requests| requests.is_empty()));
-    assert!(with_requests(current.worker(), |requests| requests.is_empty()));
-    current.queue_message(input.handle());
-    assert_eq!(drain_requests(current.worker(), PendingMessage::handle), Some(input.handle()));
-    assert_eq!(references(), 1);
+    assert_eq!(input.holders(), 1);
+    old.queue_message(input.clone());
+    assert_eq!(input.holders(), 1);
+    assert!(with_requests(old.worker(), |requests| requests.waiting.is_empty()));
+    assert!(with_requests(current.worker(), |requests| requests.waiting.is_empty()));
+    current.queue_message(input.clone());
+    assert_eq!(drain_requests(current.worker(), |request| request.is_same(&input)), Some(true));
+    assert_eq!(input.holders(), 1);
 }
 
 #[test]
-fn save_batch_includes_reentrant_requests_and_releases_each_reference() {
+fn save_batch_includes_reentrant_requests_and_drops_each() {
     let worker = Arc::<EePhysicsObject>::default();
-    let lock = Arc::new(parking_lot::ReentrantMutex::new(()));
-    worker.members.mSaveGameLock.set(Some(Arc::clone(&lock)));
+    with_requests(&worker, |requests| requests.taking = true);
     let record = worker.as_ref();
     let physics = Physics::from_worker(worker.clone());
     let requests = [test_save_request(), test_save_request(), test_save_request()];
-    let ids = requests.each_ref().map(PendingMessage::handle);
-    let refs = |id| gc::mrecord::with_header(id, |header| header.reference_count);
-    physics.queue_message(ids[0]);
-    physics.queue_message(ids[1]);
-    assert_eq!(ids.map(refs), [2, 2, 1]);
+    let holders = || requests.each_ref().map(NetMessage::holders);
+    physics.queue_message(requests[0].clone());
+    physics.queue_message(requests[1].clone());
+    assert_eq!(holders(), [2, 2, 1]);
 
-    let _guard = lock.lock();
     let mut seen = Vec::new();
     let result = drain_requests(record, |request| {
-        let id = request.handle();
-        if id == ids[0] {
-            physics.queue_message(ids[2]);
+        let which = requests.iter().position(|known| known.is_same(request)).unwrap();
+        if which == 0 {
+            physics.queue_message(requests[2].clone());
         }
-        if id == ids[1] {
-            assert_eq!(ids.map(refs), [1, 2, 2]);
+        if which == 1 {
+            assert_eq!(holders(), [1, 2, 2]);
         }
-        seen.push(id);
+        seen.push(which);
         seen.len()
     });
-    assert_eq!(seen, ids);
+    assert_eq!(seen, [0, 1, 2]);
     assert_eq!(result, Some(3));
-    assert_eq!(ids.map(refs), [1, 1, 1]);
+    assert_eq!(holders(), [1, 1, 1]);
     assert_eq!(drain_requests(record, |_| ()), None);
 }
 
@@ -1741,16 +1679,15 @@ fn physics_is_borrowed_shared_nested_and_from_two_threads() {
             s.spawn(|| {
                 for _ in 0..500 {
                     handle.rts.mTicksOwed.fetch_add(1, Ordering::Relaxed);
-                    let request = PendingMessage::retained(input.handle());
-                    with_requests(handle, |queue| queue.push_back(request));
+                    with_requests(handle, |requests| requests.waiting.push_back(input.clone()));
                 }
             });
         }
     });
     assert_eq!(physics.rts.mTicksOwed.load(Ordering::Relaxed), 1000);
-    assert_eq!(physics.members.requests.lock().unwrap().len(), 1000);
+    assert_eq!(physics.members.requests.lock().unwrap().waiting.len(), 1000);
     physics.destroy(sim_world);
-    assert_eq!(gc::mrecord::with_header(input.handle(), |header| header.reference_count), 1);
+    assert_eq!(input.holders(), 1);
 }
 
 #[test]
@@ -1758,8 +1695,8 @@ fn physics_owns_independent_queues_and_a_world_has_the_original_random_seed() {
     let sim_world = &mut ee_sim::World::new();
     let a = Arc::<EePhysicsObject>::default();
     let b = Arc::<EePhysicsObject>::default();
-    a.members.requests.lock().unwrap().push_back(test_save_request());
-    assert!(b.members.requests.lock().unwrap().is_empty());
+    a.members.requests.lock().unwrap().waiting.push_back(test_save_request());
+    assert!(b.members.requests.lock().unwrap().waiting.is_empty());
     let mut expected =
         ee_base::random::LcgRandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
     assert_eq!(sim_world.gameplay_seed(), expected.seed);

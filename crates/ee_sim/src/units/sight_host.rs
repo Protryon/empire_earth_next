@@ -68,17 +68,13 @@ impl PreparedSight {
                 save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
                 hit_points,
                 is_built: u8::from(view.is_built()),
-                land_building: u8::from({
-                    let cat = class.category();
-                    crate::units::cls_dispatch::is_land_building(cat as usize)
-                }),
+                land_building: u8::from(crate::units::cls_dispatch::is_land_building(class.category())),
                 tile_size: class.tile_size() as i32,
                 wonder_bonus,
                 node_kind: player
                     .and_then(|p| p.tech_tree_in(world))
                     .and_then(|tree| tree.node(class.technology()))
-                    .and_then(|node| node.data().map(|d| d.mKind))
-                    .unwrap_or(-1),
+                    .and_then(|node| node.data()?.kind()),
             },
             publication,
         }

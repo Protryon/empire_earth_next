@@ -318,35 +318,35 @@ impl<S: PlayerRecordIo> RosterSave<'_, S> {
 }
 
 #[cfg(not(test))]
-struct PlayerRecord(SaveFile);
+struct PlayerRecord<'f>(SaveFile<'f>);
 
 #[cfg(not(test))]
-impl PlayerRecord {
-    fn stream(&self) -> ee_base::fs::FileHandle {
+impl PlayerRecord<'_> {
+    fn stream(&mut self) -> &mut ee_base::fs::GameFile {
         self.0.file
     }
 }
 
 #[cfg(not(test))]
-impl PlayerRecordIo for PlayerRecord {
+impl PlayerRecordIo for PlayerRecord<'_> {
     fn read_bool(&mut self) -> ee_base::fs::Result<bool> {
-        ee_base::fs::FsFile::read_bool(&mut self.stream())
+        ee_base::fs::FsFile::read_bool(self.stream())
     }
     fn read_ulong(&mut self) -> ee_base::fs::Result<u32> {
-        ee_base::fs::FsFile::read_u32(&mut self.stream())
+        ee_base::fs::FsFile::read_u32(self.stream())
     }
     fn write_bool(&mut self, value: bool) -> ee_base::fs::Result<()> {
-        ee_base::fs::FsWrite::write_bool(&mut self.stream(), value)
+        ee_base::fs::FsWrite::write_bool(self.stream(), value)
     }
     fn write_ulong(&mut self, value: u32) -> ee_base::fs::Result<()> {
-        ee_base::fs::FsWrite::write_u32(&mut self.stream(), value)
+        ee_base::fs::FsWrite::write_u32(self.stream(), value)
     }
     fn load_color(&mut self, player: &mut Player) -> ee_base::fs::Result<()> {
-        player.objects.mColor = ee_data::value_codecs::color_load(&mut self.stream())?;
+        player.objects.mColor = ee_data::value_codecs::color_load(self.stream())?;
         Ok(())
     }
     fn save_color(&mut self, player: &Player) -> ee_base::fs::Result<()> {
-        ee_data::value_codecs::color_save(&player.objects.mColor, &mut self.stream())
+        ee_data::value_codecs::color_save(&player.objects.mColor, self.stream())
     }
     fn shade(&mut self, player: &mut Player) {
         let c = player.objects.mColor;
@@ -355,14 +355,14 @@ impl PlayerRecordIo for PlayerRecord {
         player.objects.mShadeColor.blue = c.blue * 0.6;
     }
     fn load_name(&mut self, player: &mut Player) -> ee_base::fs::Result<()> {
-        player.names.mName.load(&mut self.stream())
+        player.names.mName.load(self.stream())
     }
     fn save_name(&mut self, player: &Player) -> ee_base::fs::Result<()> {
-        player.names.mName.save(&mut self.stream())
+        player.names.mName.save(self.stream())
     }
     fn unit_header(&mut self) -> ee_base::fs::Result<Option<(u32, bool)>> {
-        let file = self.0;
-        unit_header(self, file.major, file.minor)
+        let (major, minor) = (self.0.major, self.0.minor);
+        unit_header(self, major, minor)
     }
     fn load_unit(
         &mut self,
@@ -390,7 +390,7 @@ impl PlayerRecordIo for PlayerRecord {
             UnitPlan::ComplexStandIn => super::u12a_small::game::create_unit(owner, sim_world),
             UnitPlan::SimpleStandIn(unit) => unit,
         };
-        (unit, super::unit_file::load_unit(owner, unit, self.0, sim_world))
+        (unit, super::unit_file::load_unit(owner, unit, self.0.reborrow(), sim_world))
     }
     fn repair_stand_in(
         &mut self,
@@ -414,10 +414,10 @@ impl PlayerRecordIo for PlayerRecord {
         unit: &SavedUnit,
         resume: Option<Self::Resume>,
     ) -> Result<Option<Self::Pause>, i32> {
-        if resume.is_none() && !super::player_save::write_unit_header(player, self.0, unit)? {
+        if resume.is_none() && !super::player_save::write_unit_header(player, self.0.reborrow(), unit)? {
             return Ok(None);
         }
-        super::unit_file::write_section(world, self.0, unit, resume)
+        super::unit_file::write_section(world, self.0.reborrow(), unit, resume)
     }
     fn deliver(
         &mut self,
@@ -427,7 +427,7 @@ impl PlayerRecordIo for PlayerRecord {
         pause: Self::Pause,
         sim_world: &mut crate::World,
     ) -> Self::Resume {
-        pause.run(owner, unit.handle, self.0, sim_world)
+        pause.run(owner, unit.handle, self.0.reborrow(), sim_world)
     }
     fn add_pending(&mut self, owner: &dyn GameWorld, player: PlayerHandle, sim_world: &mut crate::World) {
         crate::units::player_units::add_pending_units(owner, player, true, false, sim_world);
@@ -438,10 +438,11 @@ impl PlayerRecordIo for PlayerRecord {
 pub(super) fn ee_units_rts_player_load(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
-    file: SaveFile,
+    file: SaveFile<'_>,
     sim_world: &mut crate::World,
 ) -> i32 {
-    load_player(owner, player, &mut PlayerRecord(file), (file.major, file.minor), sim_world)
+    let version = (file.major, file.minor);
+    load_player(owner, player, &mut PlayerRecord(file), version, sim_world)
 }
 
 fn load_player(
@@ -480,7 +481,7 @@ fn load_player(
 pub(super) fn ee_units_rts_player_save(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
-    file: SaveFile,
+    file: SaveFile<'_>,
     sim_world: &mut crate::World,
 ) -> i32 {
     save_player(owner, player, &mut PlayerRecord(file), sim_world)

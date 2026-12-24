@@ -138,6 +138,31 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 - `Units::insert` gives the `UnitHandle`; the form that gave a `u64` is gone.
 - Units named by a bare integer, `git grep -hP '\b(\w+_)?(unit|target|handle)s?\d?: *(u64|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}`: 3,037 before, 2,618 after, 556 with the slice below, `rust-paths1`'s files and the typed `world/`; 147 with the typed player lists, `rust-paths1` and `rust-handles2`.
 
+### Units still named by a number
+
+Outside `ee_sim`'s tests no lookup of a unit takes a number any more. About fifty places had the handle, made a number of it, and the lookup made a handle again; the `u64` forms of the lookups hid that.
+
+Four of those forms are left, for tests only: `UnitHandleKey for u64` (`ids.rs`), `UnitAddress for u64` (`units/unit_queries.rs`), `From<u64>` for `UnitKey` and for `UnitRef` (`world/unit.rs`). To see who uses them, take them out and run `cargo check --workspace --all-targets --keep-going`.
+
+`UnitHandle::from_u64` and `from_raw` stood 1,798 times before that slice:
+
+| Where the number comes from | Count | What becomes of it |
+| --- | --- | --- |
+| The live tests' driver (`fixture/`): its calls carry numbers | 5, now 9 | Stays. It becomes a handle where the driver reads it |
+| Saves, messages, Lua | 0 | |
+| Tests: a plain number or a constant | 1,151 | `UnitHandle::fixture(n)`; in `ee_sim/src` only, `fixture` is private to its tests |
+| Tests: six helpers that return a `u64` (`unit` in `group_obj_tests.rs`, `add` in three `cls_*` files, `training_session`, `carrier_world`, `land_transport`, `soldier`) | 195 | Change what the helper returns |
+| Tests: `from_u64(x.as_handle())` | 64 | `x.key()` |
+| Tests, mocks and replays: the rest | 374 | With the file, when somebody is in it |
+
+The order: first the tests that use the four forms (about 275 places in `ee_sim`), and the forms go. Then the plain numbers, then the helpers. Rules for such a script:
+
+- Change the text first and let the compiler name the rest: it stops at a crate's first broken layer, and names one element of an array per run.
+- A 0 for "no unit" is `None`. `fixture(0)` panics.
+- Change where a name is made (its `let`, its constant, the helper), not each use of it.
+- A golden, a log or a recorder that compares numbers keeps them: the handle becomes a number at the comparison.
+- Afterwards compare the number literals, the asserts and the `#[test]` lines of every hunk with the version before. Only a 0 that became `None` may differ.
+
 ### Patrols, the player's bookkeeping, hits, images and models
 
 - A route's points are `Vec<UnitHandle>`. A route that is still loading keeps its saved ids apart from its points.

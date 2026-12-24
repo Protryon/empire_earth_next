@@ -8,6 +8,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um;
 use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
+use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::{ClassView, MapView, PlayerView, StatsView, TileView, UnitView};
 use ee_sim::World;
 
@@ -19,7 +20,6 @@ use crate::renderer::textures::AnimatedTextureId;
 
 const EE_GFX_FILL_RESOURCE_FOOD: u64 = 2;
 const EE_GFX_FILL_TECH_NONE: i32 = 100000;
-const EE_GFX_FILL_CATEGORY_GATE: u64 = 0x19;
 const EE_GFX_FILL_GOAL_ATTACK_UNIT: u8 = 2;
 const EE_GFX_FILL_GOAL_ATTACK_GROUND: u8 = 3;
 const EE_GFX_FILL_GOAL_CAST_CALAMITY: u8 = 11;
@@ -73,7 +73,7 @@ pub struct EeGfxFillUnit {
     pub fraction: f32,
     pub sub_model_offset_scale: f32,
     pub fog_scale: f32,
-    pub category: i32,
+    pub category: EEUnitCategory,
     pub unit_class_index: u32,
     pub l118: i32,
     pub command_type: i32,
@@ -300,11 +300,11 @@ pub fn fill_unit_fields<H: FillHost>(
     let (tile_x, tile_y) = unit.tile_xy();
     let category = class.category();
     let food = unit.resource_type() == EE_GFX_FILL_RESOURCE_FOOD && unit.resource_amount() > 0;
-    let fogged = owned_food(food, complex.is_some(), category as u32 as i32, owner.id() as i32);
+    let fogged = owned_food(food, complex.is_some(), category, owner.id() as i32);
     out.head.info = Some(class.handle());
     out.head.grid_size = tile_size(class);
     out.head.player_color = owner.color();
-    out.head.category = category as i32;
+    out.head.category = category;
     out.head.unit_class_index = class.unit_type() as u32;
     out.head.l118 = class.family() as i32;
     let alive = unit.hit_points() > 0;
@@ -338,7 +338,7 @@ pub fn fill_unit_fields<H: FillHost>(
             out.head.tint_color = [tint.red, tint.green, tint.blue];
             out.head.fog_scale = 0.6;
         }
-        if c_class.category() == EE_GFX_FILL_CATEGORY_GATE && c.hit_points() > 0 && host.side_part(ch) {
+        if c_class.category() == EEUnitCategory::kUnitCategoryGate && c.hit_points() > 0 && host.side_part(ch) {
             out.head.sub_model_offset_scale = cf.mOpenFraction;
             out.head.has_sub_model_offset = true;
         }
@@ -513,7 +513,7 @@ pub fn unit_drawn_facts(
     let mut f = EeGfxUnitFacts {
         food: unit.resource_type() == EE_GFX_FILL_RESOURCE_FOOD && unit.resource_amount() > 0,
         has_complex: complex.is_some(),
-        category: class.category() as u32 as i32,
+        category: class.category(),
         owner_id: owner.id() as i32,
         seen: tile.visibility(current.id() as usize) > 1 || current.sees_all(),
         free_camera,
@@ -535,7 +535,7 @@ pub fn unit_drawn_facts(
     if let Some(c) = complex {
         let c_class = c.class_in(world).expect("a unit's class");
         f.dead = c.command_key().is_some() && c.command_type() == EE_GFX_FILL_ACTION_DEAD;
-        f.complex_gate = c_class.category() == EE_GFX_FILL_CATEGORY_GATE;
+        f.complex_gate = c_class.category() == EEUnitCategory::kUnitCategoryGate;
         f.complex_path_point = c_class.unit_type() == EE_GFX_FILL_TYPE_PATH_POINT;
         f.complex_flare = c_class.unit_class().fields.mIsFlare;
         f.foundation = c.complex_fields().mIsFoundation;
@@ -552,7 +552,6 @@ pub trait OpacityHost {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
 }
 
-const EE_GFX_FILL_HIDDEN_MOVED: u8 = 0x10;
 const EE_GFX_FILL_SEE_THROUGH: f32 = 0.35;
 
 /// Snapshot of the unit fields read by [`unit_opacity_from_facts`] under `&World` so the `World` borrow ends before
@@ -570,11 +569,10 @@ impl EeGfxUnitOpacityFacts {
     pub fn of(world: &World, unit: &ee_sim::world::Unit, show_hidden: i32, stats_scale: f32) -> Self {
         let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).expect("a unit's class");
         let obstacle = class.fields.mIsObstacle;
-        let unit_handle = unit.as_handle();
+        let unit_handle = unit.key();
         let translucent = match show_hidden {
             1 => {
-                let flags = unit.hidden_flags.load(std::sync::atomic::Ordering::Relaxed);
-                (obstacle || flags & EE_GFX_FILL_HIDDEN_MOVED == EE_GFX_FILL_HIDDEN_MOVED)
+                (obstacle || unit.hidden_flags.get().moved())
                     && unit.key().is_some_and(|unit| ee_sim::units::hidden::update_hidden_in(world, unit))
             }
             2 => obstacle,
@@ -586,7 +584,7 @@ impl EeGfxUnitOpacityFacts {
         });
         Self {
             unit: world.unit_id_of_handle(unit_handle).expect("a live unit"),
-            land_building: ee_sim::units::cls_dispatch::is_land_building(class.fields.mCategory as usize),
+            land_building: ee_sim::units::cls_dispatch::is_land_building(class.fields.mCategory),
             translucent,
             complex,
             tile_xy: (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY)),

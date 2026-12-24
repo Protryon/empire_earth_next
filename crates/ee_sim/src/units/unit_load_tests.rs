@@ -512,10 +512,10 @@ pub(crate) fn loaded_built_flag(true_byte: u8, sim_world: &mut crate::World) -> 
 fn path_marker_partial_reads_and_early_failure() {
     let mut f = File::default();
     f.data.push_back((0, 0, 1));
-    assert_eq!(pending_path(&mut f, || (0, [1, 2])), (0, None));
+    assert_eq!(pending_path(&mut f, |_| (0, [1, 2])), (0, None));
     f.data.push_back((0, 0, 0));
-    assert_eq!(pending_path(&mut f, || (4, [7, 0])), (4, Some([7, 0])));
-    assert_eq!(pending_path(&mut f, || panic!("tile after short read")), (1, Some([0, 0])));
+    assert_eq!(pending_path(&mut f, |_| (4, [7, 0])), (4, Some([7, 0])));
+    assert_eq!(pending_path(&mut f, |_| panic!("tile after short read")), (1, Some([0, 0])));
 }
 #[test]
 fn queue_load_stops_before_overflow_after_failure() {

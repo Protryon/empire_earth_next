@@ -138,24 +138,24 @@ fn set_visibility(tile: &mut crate::world::Tile, id: usize, value: u32) {
 }
 
 fn first_sighting(world: &mut World, player: Option<PlayerHandle>) {
-    use crate::units::player_stats::{EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN};
+    use crate::units::player_stats::Recording;
     if player.is_none() {
         return;
     }
     let editor = world.editor.active;
     let state = crate::world::WorldView::from_world(world);
-    let flags = if world.shared.shutting_down() {
-        EE_UNITS_STATS_SHUTDOWN
+    let recording = if world.shared.shutting_down() {
+        Recording::ShuttingDown
     } else if state.as_ref().map_or(world.native_restore, |v| v.loading_saved_game()) {
-        EE_UNITS_STATS_LOADING
+        Recording::Loading
     } else if editor && !state.as_ref().is_some_and(|v| v.game_screen_active()) {
-        EE_UNITS_STATS_EDITOR
+        Recording::Editor
     } else {
-        0
+        Recording::On
     };
     let time = world.game_time_ms();
     if let Some(pl) = world.player_by_handle_mut(player) {
-        pl.stats_store.raise(0x18, 1, time, flags);
+        pl.stats_store.raise(0x18, 1, time, recording);
     }
 }
 

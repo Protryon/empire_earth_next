@@ -2,12 +2,12 @@
 //! placement, effects and death may re-enter simulation, so each sees fresh state.
 #[cfg(not(test))]
 use super::Replacement;
-use super::MOVEMENT_SEA;
 #[cfg(not(test))]
 use super::{DeleteRefund, UnitCommand};
 #[cfg(not(test))]
 use crate::ids::PlayerHandle;
 use crate::ids::UnitHandle;
+use crate::unit_ids::Domains;
 #[cfg(not(test))]
 use crate::units::{cu_body::game::Game, cu_cargo, cu_life, cu_small, cu_world, goals, unit_calls};
 #[cfg(not(test))]
@@ -125,7 +125,7 @@ pub(super) fn change_sphere(world: &mut crate::World, unit: UnitHandle, mode: i3
     // The radius always follows the inner sphere, including outer edits.
     let radius = class.fields.mInnerCollisionSphere;
     let kind = class.fields.mUnitType;
-    let sea = class.fields.mDomains & MOVEMENT_SEA != 0;
+    let sea = class.fields.mDomains.has(Domains::SEA);
     world.units_mut().get_by_handle_mut(unit).unwrap().complex.mCollisionRadius = radius;
     if !sea {
         return;
@@ -181,7 +181,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut insert = |id, kind| {
             let mut class = crate::world::UnitClass::new();
-            class.fields.mDomains = MOVEMENT_SEA;
+            class.fields.mDomains = Domains::SEA;
             class.fields.mInnerCollisionSphere = 1.0;
             class.fields.mUnitType = kind;
             world.unit_classes_mut().insert(id, class);
@@ -215,7 +215,7 @@ mod tests {
         let mut class = crate::world::unit_class::UnitClass::new();
         class.fields.mInnerCollisionSphere = 1.0;
         class.fields.mOuterCollisionSphere = 2.0;
-        class.fields.mDomains = 0;
+        class.fields.mDomains = Domains::NONE;
         class.fields.mUnitType = 71;
         world.unit_classes_mut().insert(id, class);
         let mut insert = || {

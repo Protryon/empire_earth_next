@@ -120,7 +120,7 @@ pub struct EeCpTownObj {
 pub struct EeTownUnit {
     /// the class's `GetInfluence()`
     pub influence: i32,
-    /// the unit's tech node is a wonder (`mData->mKind == 4`)
+    /// the unit's technology is a wonder
     pub wonder: bool,
     pub wall: bool,
     pub unit_type: i32,

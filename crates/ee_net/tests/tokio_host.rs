@@ -2,7 +2,6 @@
 //!
 //! Covers:
 //! - UDP datagram send_to / recv_from with async readability event re-arming
-//! - UDP LAN query (`collect_datagrams`) with a real-time `tokio::time` window (no busy poll)
 //! - Full `ee_net_tcp::plugin::Tcp<TokioHost>` publish and game datagrams over the loopback
 
 #![forbid(unsafe_code)]
@@ -16,7 +15,7 @@ use ee_net::net::qhost::Wait;
 use ee_net::net::tokio_host::TokioHost;
 use ee_net::runtime::{NetRuntime, WORKER_THREADS};
 use ee_net_tcp::host::{Host, SocketError};
-use ee_net_tcp::plugin::{ProtocolError, Publication, Status, Tcp};
+use ee_net_tcp::plugin::{ProtocolError, Status, Tcp};
 
 const OK: Status = Ok(());
 
@@ -95,51 +94,12 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
 }
 
 #[test]
-fn udp_lan_query_collect_datagrams_real_time_window() {
-    let rt = NetRuntime::new().expect("NetRuntime::new");
-    let handle = rt.net_handle();
-    let host = TokioHost::new(handle.clone());
-
-    let rx = host.open().expect("a socket");
-    assert_eq!(host.bind(rx, loopback_addr(0)), Ok(()));
-
-    let rx_addr = host.local_address(rx).expect("bound");
-    let rx_port = rx_addr.port();
-
-    // The responder's two datagrams are sent (and waited for) before the window opens: sent during the 120 ms window
-    // from a tokio task, a loaded machine could schedule the task too late for them to land in it (the test failed
-    // about one run in five that way). The window still has to wait its whole length and hand over both.
-    let responder = handle.spawn(async move {
-        let sock = tokio::net::UdpSocket::bind("127.0.0.1:0").await.expect("bind responder");
-        let target = format!("127.0.0.1:{rx_port}");
-        sock.send_to(b"announce-1", &target).await.expect("send 1");
-        sock.send_to(b"announce-2", &target).await.expect("send 2");
-    });
-    handle.block_on(responder).expect("responder task");
-
-    let start = Instant::now();
-    let mut collected = Vec::new();
-    host.collect_datagrams(rx, 120, &mut |pkt, from| {
-        assert_eq!(*from.ip(), Ipv4Addr::LOCALHOST);
-        collected.push(pkt.to_vec());
-    });
-    let elapsed = start.elapsed();
-
-    assert_eq!(collected, vec![b"announce-1".to_vec(), b"announce-2".to_vec()]);
-    assert!(
-        elapsed >= Duration::from_millis(100) && elapsed < Duration::from_millis(1_500),
-        "collect_datagrams(120 ms) real-time window took {elapsed:?}"
-    );
-    assert_eq!(host.close(rx), Ok(()));
-}
-
-#[test]
 fn a_game_plays_over_the_loopback() {
     let rt = NetRuntime::new().expect("NetRuntime::new");
     let data_ev = native::event_new();
     let client_ev = native::event_new();
 
-    // 1. Publish the server (allow_duplicates=true skips the LAN broadcast). Both peers need the same offset. Spread the
+    // 1. Publish the server. Both peers need the same offset. Spread the
     // attempts below Windows' ephemeral range and let publish bind the port directly, so another process cannot claim it
     // between a probe and the real bind.
     // AccessDenied: Windows can reserve an entire port range.
@@ -148,14 +108,7 @@ fn a_game_plays_over_the_loopback() {
         let offset = 1 + ((std::process::id() % 14000 + attempt * 509) % 14000) as i32;
         let tcp = Arc::new(Tcp::new(TokioHost::with_port_offset(rt.net_handle(), offset)));
         assert_eq!(tcp.activate(), OK);
-        let published = tcp.publish(&Publication {
-            name: b"EEService",
-            address: b"TestHost",
-            data_event: &data_ev,
-            allow_duplicates: true,
-            announce: false,
-            adapter: 0,
-        });
+        let published = tcp.publish(&data_ev, 0);
         if matches!(published, Err(ProtocolError::Socket(SocketError::AddressInUse | SocketError::AccessDenied)))
             && attempt < 15
         {
@@ -170,7 +123,7 @@ fn a_game_plays_over_the_loopback() {
     assert_eq!(client_tcp.activate(), OK);
 
     // 2. Client connects to 127.0.0.1
-    let client_conn = client_tcp.connect(b"127.0.0.1", b"", b"", &client_ev, 0).expect("client connection");
+    let client_conn = client_tcp.connect(b"127.0.0.1", &client_ev, 0).expect("client connection");
 
     // 3. Client sends initial handshake packet (byte[1] == 0x22 registers the client slot on the server)
     let mut hello = vec![0u8, 0x22, 0x01, 0x02, 0x03, 0x04];

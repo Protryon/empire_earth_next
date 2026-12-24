@@ -5,6 +5,7 @@ use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader};
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, Record};
 use ee_sim::netmsg::records::{record_member, EE_NETMSG_RECORD_BYTES};
+use ee_sim::unit_ids::Domains;
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::{Player, Unit, UnitClass};
@@ -766,7 +767,7 @@ fn register_citizen(store: &WorldStore) -> u64 {
         world.tech_mut().index_database_node(epoch, 0, citizen);
         let class = ClassId::new(17);
         let mut row = UnitClass::new();
-        row.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandCitizen as u32;
+        row.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryLandCitizen;
         row.fields.mUnitType = 17;
         world.unit_classes_mut().insert(class, row);
         let mut unit = Box::new(Unit::new(true));
@@ -885,7 +886,7 @@ fn land_session_after(serial: u32) -> (Session, u64) {
         let class = walker.unit.mUnitClass.unwrap();
         let row = world.unit_classes_mut().get_mut(class).unwrap();
         row.fields.mTerrainTypes[0] = true;
-        row.fields.mDomains = 2;
+        row.fields.mDomains = Domains::LAND;
     });
     (session, unit)
 }
@@ -1018,7 +1019,6 @@ fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
 #[test]
 fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
     use ee_sim::astar::pm::{call, land, PathCall, PathReply};
-    use ee_sim::units::group::EE_MOVEMENT_SEA;
     let ship = |serial| {
         let (session, handle) = land_session_after(serial);
         session.store.update(|world| {
@@ -1031,8 +1031,8 @@ fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
             }
             let class = world.units().get_by_handle(handle).unwrap().unit.mUnitClass.unwrap();
             let fields = &mut world.unit_classes_mut().get_mut(class).unwrap().fields;
-            fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryNaval as u32;
-            fields.mDomains = EE_MOVEMENT_SEA;
+            fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryNaval;
+            fields.mDomains = Domains::SEA;
             fields.mTerrainTypes[0] = false;
             fields.mTerrainTypes[1] = true;
         });

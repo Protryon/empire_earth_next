@@ -11,6 +11,7 @@ use crate::astar::cm_query::PathRegion;
 use crate::ids::{GoalId, PlayerHandle, TownHandle, UnitHandle};
 use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
 use crate::tech::area_records::AreaLinks;
+use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_body::*;
 use crate::units::cu_life::*;
 use crate::units::cu_records::{Change, ClassField, Field, FinalRelease, FloatField, Link, LinkedUnit, Query};
@@ -18,10 +19,6 @@ use crate::units::rec::UnitRef;
 use crate::world::graphic_effects::GraphicEffectId;
 use std::ops::ControlFlow;
 
-/// `kUnitCategoryGate`, `kUnitCategoryProjectile`, `kUnitCategoryBomb`
-const CATEGORY_GATE: i64 = 0x19;
-const CATEGORY_PROJECTILE: i64 = 9;
-const CATEGORY_BOMB: i64 = 0xb;
 /// `kActionClosed`
 const ACTION_CLOSED: i64 = 15001;
 /// `kUnitTypeX04TrojanHorse`, the space types that keep their planet, `kUnitTypeSp15SpaceFighter`
@@ -30,9 +27,6 @@ const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
 const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
 const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = ee_data::known::unit::SP15_SPACE_FIGHTER as i64;
-/// `kMovementAir`, `kMovementSpace`
-const MOVEMENT_AIR: i64 = 1;
-const MOVEMENT_SPACE: i64 = 8;
 /// the sight's off-map tile
 const OFF_MAP: i64 = -10000;
 /// the walk and swim animations
@@ -341,14 +335,14 @@ pub(super) fn is_passable_by(
     if unit.unit.mHitPoints <= 0 {
         return true;
     }
-    if i64::from(class.fields.mCategory) != CATEGORY_GATE {
+    if class.fields.mCategory != EEUnitCategory::kUnitCategoryGate {
         return !class.fields.mBlocksTile || unit.complex.mIsFoundation;
     }
     let mut carrier = unit;
     while let Some(previous) = carrier.complex.mPreviousPart.and_then(|id| world.units().get(id)) {
         carrier = previous;
     }
-    if carrier.complex.mIsDisabled && !matches!(carrier.complex.mDisabledReason, 0x1a | 0x1c) {
+    if carrier.complex.mIsDisabled && !carrier.complex.is_in_a_spell() {
         return false;
     }
     let handle = unit.key();
@@ -377,11 +371,11 @@ pub(crate) enum Continent {
 }
 impl Continent {
     fn read(world: &crate::World, unit: Option<UnitHandle>, tile: (i64, i64)) -> Self {
-        let domains = Query::Class(ClassField::Domains).get(world, unit);
-        if domains & MOVEMENT_AIR != 0 {
+        let domains = Domains::from_bits(Query::Class(ClassField::Domains).get(world, unit) as u8);
+        if domains.has(Domains::AIR) {
             return Self::Flight(tile);
         }
-        if domains & MOVEMENT_SPACE != 0
+        if domains.has(Domains::SPACE)
             || Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_SPACE_TURRET
             || !super::rec::MapSource::Order.select(world).is_some_and(|map| map.terrain.is_space_map())
         {
@@ -437,11 +431,13 @@ pub fn is_on_other_continent<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) -> bool {
     let s = &mut S { h, unit };
-    if s.h.read_record(s.unit, Query::Class(ClassField::Domains), sim_world) & MOVEMENT_AIR != 0 {
+    if Domains::from_bits(s.h.read_record(s.unit, Query::Class(ClassField::Domains), sim_world) as u8).has(Domains::AIR)
+    {
         return !s.h.can_get_to(s.unit, (x, y), sim_world);
     }
     s.h.is_space_map(s.unit, sim_world)
-        && s.h.read_record(s.unit, Query::Class(ClassField::Domains), sim_world) & MOVEMENT_SPACE == 0
+        && !Domains::from_bits(s.h.read_record(s.unit, Query::Class(ClassField::Domains), sim_world) as u8)
+            .has(Domains::SPACE)
         && s.h.read_record(s.unit, Query::Class(ClassField::UnitType), sim_world) != UNIT_TYPE_SPACE_TURRET
         && s.h.other_planet(s.unit, PlanetDestination::Tile([x, y]), sim_world)
 }
@@ -492,8 +488,11 @@ fn ballistic(mut read: impl FnMut(Query) -> i64) -> bool {
     let projectile = read(Query::ProjectileClass) as u64;
     projectile != 0
         && matches!(
-            read(Query::SelectedClass(crate::ids::UnitClassHandle::from_u64(projectile), ClassField::Category)),
-            CATEGORY_PROJECTILE | CATEGORY_BOMB
+            EEUnitCategory::from_id(read(Query::SelectedClass(
+                crate::ids::UnitClassHandle::from_u64(projectile),
+                ClassField::Category
+            )) as u32),
+            Some(EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb)
         )
 }
 
@@ -521,7 +520,9 @@ impl TileReach {
         }
         let (x, y) = (x as i32, y as i32);
         let projectile = class.and_then(|c| world.class(c.links.mProjectileClass?));
-        if projectile.is_some_and(|c| matches!(i64::from(c.fields.mCategory), CATEGORY_PROJECTILE | CATEGORY_BOMB)) {
+        if projectile.is_some_and(|c| {
+            matches!(c.fields.mCategory, EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb)
+        }) {
             let point = world
                 .map()
                 .and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)))
@@ -761,7 +762,8 @@ impl super::cu_records::RecordQuery for NearestTown {
 
 /// A changed tile only affects waypoint height for fliers and the SP15.
 pub(super) fn follows_height(mut field: impl FnMut(ClassField) -> i64) -> bool {
-    field(ClassField::Domains) & MOVEMENT_AIR != 0 || field(ClassField::UnitType) == UNIT_TYPE_SP15_SPACE_FIGHTER
+    Domains::from_bits(field(ClassField::Domains) as u8).has(Domains::AIR)
+        || field(ClassField::UnitType) == UNIT_TYPE_SP15_SPACE_FIGHTER
 }
 
 /// The old tile and collision decision precede even the fast position write

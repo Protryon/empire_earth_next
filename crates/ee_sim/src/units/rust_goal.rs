@@ -6,6 +6,7 @@
 
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_body::UnitEdit;
 use crate::units::{
     goal_obj::{self, GoalFile},
@@ -291,11 +292,33 @@ pub struct EeUnitsGoalIo {
     pub goal: Option<GoalId>,
 }
 
-/// Load/save file, debug string and per-command out-of-sync dump buffer.
-/// The callback borrows this context only for the duration of the command.
+/// What a goal's operation reads or writes beside the world. The goal borrows it only for the operation.
+pub trait GoalContext {
+    /// Adds to the out-of-sync dump.
+    fn append(&self, text: &str);
+    /// The saved game's file. Only a goal's load and save have one.
+    fn file(&self) -> std::cell::RefMut<'_, ee_base::fs::GameFile>;
+}
+
+/// A goal's load or save: its file.
+pub(crate) struct GoalArchive<'f>(std::cell::RefCell<&'f mut ee_base::fs::GameFile>);
+
+impl<'f> GoalArchive<'f> {
+    pub(crate) fn new(file: &'f mut ee_base::fs::GameFile) -> Self {
+        Self(std::cell::RefCell::new(file))
+    }
+}
+
+impl GoalContext for GoalArchive<'_> {
+    fn append(&self, _: &str) {}
+    fn file(&self) -> std::cell::RefMut<'_, ee_base::fs::GameFile> {
+        std::cell::RefMut::map(self.0.borrow_mut(), |file| &mut **file)
+    }
+}
+
+/// The per-command out-of-sync dump buffer.
 #[derive(Debug, Default)]
 pub struct EeUnitsGoalContext {
-    pub file: ee_base::fs::FileHandle,
     pub dump: std::cell::RefCell<String>,
 }
 
@@ -305,9 +328,12 @@ pub struct EeUnitsGoalHost {
     pub context: EeUnitsGoalContext,
 }
 
-impl EeUnitsGoalHost {
-    pub(crate) fn append(&self, text: &str) {
+impl GoalContext for EeUnitsGoalHost {
+    fn append(&self, text: &str) {
         self.context.dump.borrow_mut().push_str(text);
+    }
+    fn file(&self) -> std::cell::RefMut<'_, ee_base::fs::GameFile> {
+        unreachable!("only a goal's load and save have a file")
     }
 }
 
@@ -564,7 +590,7 @@ pub struct EeUnitsBuildUnit {
     pub unit_type: i32,
     pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub tile_size: i32,
-    pub category: i32,
+    pub category: EEUnitCategory,
     pub table_technology: i32,
     /// `mHitPoints`, `mStats->mMaxHitPoints`, `mNumBuilders`, the tile, the command's type (0: none)
     pub hit_points: i32,
@@ -635,10 +661,9 @@ fn same_player_in(world: &crate::World, u: &crate::world::UnitView, other: Optio
 
 /// The unit's class's kinds: 1 a transport, 2 an airplane (`EEUnitClassOfKind`, by its category)
 fn transport_kind(class: Option<&crate::world::view::ClassView>) -> i64 {
-    use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_AIRPLANE, EE_CLASS_KIND_TRANSPORT};
-    let category = class.map_or(u64::MAX, |c| c.category());
-    let kinds = u32::try_from(category).map_or(0, class_kinds_of);
-    i64::from(kinds & EE_CLASS_KIND_TRANSPORT != 0) | i64::from(kinds & EE_CLASS_KIND_AIRPLANE != 0) << 1
+    use crate::units::kinds::{class_kinds_of, ClassKinds};
+    let kinds = class.map_or(ClassKinds::NONE, |c| class_kinds_of(c.category()));
+    i64::from(kinds.is(ClassKinds::TRANSPORT)) | i64::from(kinds.is(ClassKinds::AIRPLANE)) << 1
 }
 
 /// `inUnit->mPlayer->IsHuman()` (a virtual: the unit utilities' host)
@@ -661,8 +686,6 @@ fn inner_sphere(world: &crate::World, u: &crate::world::UnitView) -> f32 {
 const TECH_NONE: i32 = 100_000;
 const UNIT_TYPE_MECH_ZEUS_PROTOTYPE: u64 = ee_data::known::unit::X_MECH_ZEUS_PROTOTYPE as u64;
 const UNIT_TYPE_FARM: u64 = ee_data::known::unit::B_FARM as u64;
-/// `kUnitCategoryNavalCitizen`
-const CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
 const UNIT_TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
 const UNIT_TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 
@@ -734,7 +757,7 @@ pub(super) fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, ba
         f.unit_type = c.unit_type() as i32;
         f.set_roles = c.unit_class().fields.mSetRoles;
         f.tile_size = c.tile_size() as i32;
-        f.category = c.category() as i32;
+        f.category = c.category();
         f.table_technology = building_technology_in(world, f.player, c.unit_class());
     }
     let (x, y) = u.tile_xy();
@@ -804,13 +827,13 @@ use crate::units::patrol_group as pg;
 
 /// A goal operation borrows its context and the arena that prepared it.
 pub struct OpHost<'a> {
-    host: &'a EeUnitsGoalHost,
+    host: &'a dyn GoalContext,
     owner: &'a dyn crate::world::game_hooks::GameWorld,
 }
 
 impl<'a> OpHost<'a> {
     pub(crate) const fn with_owner(
-        table: &'a EeUnitsGoalHost,
+        table: &'a dyn GoalContext,
         owner: &'a dyn crate::world::game_hooks::GameWorld,
     ) -> Self {
         Self { host: table, owner }
@@ -837,8 +860,8 @@ impl OpHost<'_> {
         #[cfg(test)]
         let _ = (unit, action);
     }
-    fn file(&self) -> ee_base::fs::FileHandle {
-        self.host.context.file
+    fn file(&self) -> std::cell::RefMut<'_, ee_base::fs::GameFile> {
+        self.host.file()
     }
 }
 
@@ -893,7 +916,7 @@ impl GoalHost for OpHost<'_> {
         goal_obj::goal_new_for(self.owner, kind, arg, sim_world)
     }
     fn file_open(&mut self) -> bool {
-        self.file().is_open()
+        GoalFile::is_open(&mut self.file())
     }
     fn write_u32(&mut self, value: u32) -> i32 {
         self.file().write_u32(value)
@@ -1432,9 +1455,9 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
                 let r = crate::world::UnitView::from_world_handle(world, resource);
                 let class = r.as_ref().and_then(|r| r.class_in(world));
                 Harvest {
-                    worker_category: u.as_ref().and_then(|v| v.class_in(world)).map_or(0, |c| c.category() as i32),
+                    worker_category: u.as_ref().and_then(|v| v.class_in(world)).map(|c| c.category()),
                     animation: u.filter(|v| v.is_complex()).map_or(0, |v| v.complex_fields().mAnimation as i32),
-                    category: class.as_ref().map_or(0, |c| c.category() as i32),
+                    category: class.as_ref().map(|c| c.category()),
                     hit_points: r.as_ref().map_or(0, |v| v.hit_points() as i32),
                     resource_type: r.as_ref().map_or(0, |v| v.resource_type() as i32),
                     unit_type: class.map_or(0, |c| c.unit_type() as i32),
@@ -1606,7 +1629,7 @@ impl UnloadHost for OpHost<'_> {
                 }
                 Departure::loaded((!player_human_in(world, u)).then(|| {
                     let cargo = u.cargo_in(world, 0).expect("a transport's first cargo");
-                    cargo.class_in(world).expect("a unit's class").category() as i64
+                    cargo.class_in(world).expect("a unit's class").category()
                 }))
             },
             sim_world,
@@ -1827,13 +1850,13 @@ impl LoadHost for OpHost<'_> {
         }
         #[cfg(not(test))]
         {
-            use super::kinds::{class_kinds_of, EE_CLASS_KIND_TRANSPORT};
+            use super::kinds::{class_kinds_of, ClassKinds};
             let class = super::rec::with_unit_and_class_in(
                 self.owner,
                 container,
                 |_, _, class| {
                     class
-                        .filter(|c| class_kinds_of(c.fields.mCategory) & EE_CLASS_KIND_TRANSPORT != 0)
+                        .filter(|c| class_kinds_of(c.fields.mCategory).is(ClassKinds::TRANSPORT))
                         .map(|c| c.as_handle())
                 },
                 sim_world,
@@ -2312,7 +2335,7 @@ pub(super) fn resource_in_reach(
 }
 
 pub(super) fn is_naval_citizen(world: &crate::World, unit: &crate::world::UnitView<'_>) -> bool {
-    unit.class_in(world).is_some_and(|c| c.category() == CATEGORY_NAVAL_CITIZEN)
+    unit.class_in(world).is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryNavalCitizen)
 }
 
 impl GatherHost for OpHost<'_> {
@@ -2744,7 +2767,7 @@ pub(super) fn run_goal_in(
     goal: Option<GoalId>,
     args: GoalArgs,
     io: &mut EeUnitsGoalIo,
-    host: &EeUnitsGoalHost,
+    host: &dyn GoalContext,
     sim_world: &mut crate::World,
 ) -> i64 {
     let h = OpHost::with_owner(host, owner);
@@ -3420,12 +3443,12 @@ mod work_site_tests {
         let mut world = crate::World::new();
         let ship_id = ClassId::new(1);
         let mut ship = UnitClass::new();
-        ship.fields.mCategory = 0x12;
+        ship.fields.mCategory = EEUnitCategory::kUnitCategoryNavalTransport;
         ship.fields.mUnloadRange = 3.25;
         let ship_class = world.unit_classes_mut().insert(ship_id, ship);
         let citizen_id = ClassId::new(2);
         let mut citizen = UnitClass::new();
-        citizen.fields.mCategory = 6;
+        citizen.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
         world.unit_classes_mut().insert(citizen_id, citizen);
         let mut passenger = Box::new(Unit::new(true));
         passenger.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -3560,7 +3583,7 @@ mod archive_tests {
     #[test]
     fn a_heal_goal_is_the_same_order_after_a_save() {
         use crate::combat::goal_heal::EeCombatHealGoal;
-        use ee_base::fs::{spec::MemoryFile, FileHandle, MemoryBuffer};
+        use ee_base::fs::{spec::MemoryFile, GameFile, MemoryBuffer};
         for target in [true, false] {
             for (minor, whole) in [(296, false), (297, true)] {
                 let mut world = crate::World::new();
@@ -3591,16 +3614,17 @@ mod archive_tests {
                 let fresh = GoalBase::from(goal_obj::goal_base_in(&world, loaded).unwrap());
                 world.goals_mut().set_kind_state(loaded, GoalKind::Heal(EeCombatHealGoal::default()));
                 let mut file = MemoryFile::new(MemoryBuffer::new(256, true, 1));
-                FileHandle::lend_memory(&mut file, |file| {
+                {
+                    let file = GameFile::of_memory(&mut file);
                     for (goal, action) in [(saved, GoalAction::Save), (loaded, GoalAction::Load)] {
-                        file.set_position(0, 0, false).unwrap();
+                        file.as_file_mut().set_position(0, 0, false).unwrap();
                         let (kind, call) = goal_obj::GoalCall::queue_entry(TEST_GOAL_OWNER, goal, action, &world);
                         assert_eq!(kind, GOAL_HEAL_UNIT);
                         assert_eq!(call.archive_in(TEST_GOAL_OWNER, file, (0, minor), &mut world), 0);
                     }
-                    let end = file.length().unwrap();
+                    let end = file.as_file().length().unwrap();
                     assert_eq!(file.position().unwrap() as u32, end, "the load reads what the save wrote");
-                });
+                }
                 let goal = world.goals().get(loaded).unwrap();
                 let GoalKind::Heal(state) = goal.state else { panic!() };
                 assert_eq!(

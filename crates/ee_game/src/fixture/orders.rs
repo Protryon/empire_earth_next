@@ -43,11 +43,13 @@
 //! bad <n> skip <n> note <word>" (phase 1 choosing, 2 the input sent, 3 judged, 9 refused) and per unit
 //! "orderunit <seq> <id> <ok|bad|skip> <expected> <found>".
 
+use ee_sim::unit_ids::{Domains, EEUnitCategory};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use ee_sim::ids::{GoalId, UnitHandle};
+use ee_sim::unit_ids::EEUnitFamily;
 use ee_sim::world::{Header, PlayerView, UnitView, WorldRead, WorldView};
 
 use super::boxsel;
@@ -67,16 +69,10 @@ const EE_FIXTURE_TYPES: [u64; 6] = [0x51, 0x57, 0x57, 0x73, 0x9f, 0x4d];
 /// dbbuttons.csv row 18 "patrol" (EEUIFMGStatusButton::Command 0x12), row 6 "attack_ground"
 const EE_FIXTURE_BUTTON_PATROL: i64 = 18;
 const EE_FIXTURE_BUTTON_ATTACK_GROUND: i64 = 6;
-// ee/EEUnitClassIDs.h
-const EE_FIXTURE_CATEGORY_AIRPLANE: u64 = 3;
-const EE_FIXTURE_CATEGORY_LAND_CITIZEN: u64 = 6;
-const EE_FIXTURE_CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
-const EE_FIXTURE_CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
-const EE_FIXTURE_FAMILY_ANIMAL: u64 = 0x11;
 const EE_FIXTURE_TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
 const EE_FIXTURE_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 const EE_FIXTURE_TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
-const EE_FIXTURE_OFF_MAP: i64 = -10000;
+const EE_FIXTURE_OFF_MAP: i64 = ee_sim::app::minimap::OFF_MAP as i64;
 
 /// A unit's state before the message, as the rule reads it.
 #[derive(Clone, Debug, Default)]
@@ -171,8 +167,8 @@ fn own_complex(id: i64, world: &ee_sim::World) -> Option<UnitView<'_>> {
     unit_by_id(id, world).filter(|u| u.complex_key() == Some(u.key()))
 }
 
-fn category(u: &UnitView) -> u64 {
-    u.class().map_or(u64::MAX, |c| c.category())
+fn category(u: &UnitView) -> Option<EEUnitCategory> {
+    u.class().map(|c| c.category())
 }
 
 fn unit_type(u: &UnitView) -> u64 {
@@ -180,7 +176,7 @@ fn unit_type(u: &UnitView) -> u64 {
 }
 
 fn is_citizen(u: &UnitView) -> bool {
-    matches!(category(u), EE_FIXTURE_CATEGORY_LAND_CITIZEN | EE_FIXTURE_CATEGORY_NAVAL_CITIZEN)
+    matches!(category(u), Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen))
 }
 
 fn is_living(u: &UnitView) -> bool {
@@ -188,7 +184,7 @@ fn is_living(u: &UnitView) -> bool {
 }
 
 fn is_transport_in_container(u: &UnitView) -> bool {
-    matches!(category(u), EE_FIXTURE_CATEGORY_AIRPLANE | EE_FIXTURE_CATEGORY_PLANET_SPACESHIP)
+    matches!(category(u), Some(EEUnitCategory::kUnitCategoryAirplane | EEUnitCategory::kUnitCategoryPlanetSpaceship))
         && u.container_key().is_some()
 }
 
@@ -208,12 +204,12 @@ fn max_hit_points(u: &UnitView) -> i64 {
 /// EEActiveGroup::IsInFormationSlot for some slot 1..5
 fn in_some_slot(u: &UnitView) -> bool {
     u.class().is_some_and(|c| {
-        let domains: u8 = c.unit_class().fields.mDomains;
-        domains & 0xf != 0 || c.land_building()
+        let domains: Domains = c.unit_class().fields.mDomains;
+        domains.has(Domains::AIR | Domains::LAND | Domains::SEA | Domains::SPACE) || c.land_building()
     })
 }
 
-fn id_of(t: &WorldRead, handle: u64) -> i64 {
+fn id_of(t: &WorldRead, handle: Option<UnitHandle>) -> i64 {
     t.with_unit(handle, |u| i64::from(u.id())).unwrap_or(-1)
 }
 
@@ -226,7 +222,7 @@ struct Goal {
     kind: i64,
     class: i64,
     target_id: i64,
-    target: u64,
+    target: Option<UnitHandle>,
     group: u64,
     x: f32,
     y: f32,
@@ -243,7 +239,7 @@ fn goal(
         class: a.i(0),
         target_id: a.i(1),
         group: a.i(2) as u64,
-        target: a.call.h2,
+        target: UnitHandle::from_u64(a.call.h2),
         x: a.f(0),
         y: a.f(1),
     })
@@ -268,8 +264,13 @@ fn goal_text(
     }
 }
 
-fn build_queue(fixture_owner: &crate::sim_world::WorldCell, handle: u64, sim_world: &mut ee_sim::World) -> Vec<u64> {
-    Call::new(Op::BuildQueue).h(handle).run(fixture_owner, sim_world).sink.ids.iter().map(|&h| h as u64).collect()
+fn build_queue(
+    fixture_owner: &crate::sim_world::WorldCell,
+    handle: u64,
+    sim_world: &mut ee_sim::World,
+) -> Vec<Option<UnitHandle>> {
+    let queue = Call::new(Op::BuildQueue).h(handle).run(fixture_owner, sim_world);
+    queue.sink.ids.iter().map(|&h| UnitHandle::from_u64(h as u64)).collect()
 }
 
 fn queue_text(fixture_owner: &crate::sim_world::WorldCell, handle: u64, sim_world: &mut ee_sim::World) -> String {
@@ -311,7 +312,7 @@ fn judge_unchanged(
 }
 
 fn judge_gather(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState, sim_world: &mut ee_sim::World) {
-    let target = unit_by_id(s.target, sim_world).map(|u| (u.handle(), u.tile_xy()));
+    let target = unit_by_id(s.target, sim_world).map(|u| (u.key(), u.tile_xy()));
     let (no_resource, queued_order) = (s.note == "no-resource", s.queued != 0);
     let target_id = s.target;
     for row in &mut s.units {
@@ -340,7 +341,7 @@ fn judge_gather(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
         let got = goal_text(fixture_owner, ordered_goal, sim_world);
         let g = goal(fixture_owner, ordered_goal, sim_world);
         if Call::new(Op::CanGetTo).h(handle).i(&[x, y]).go(fixture_owner, sim_world) != 0 {
-            let ok = g.is_some_and(|g| g.class == 0 && g.target == target.0);
+            let ok = g.is_some_and(|g| g.class == 0 && g.target == Some(target.0));
             judge(row, ok, format!("gather:{target_id}"), got);
         } else {
             let ok = g.is_some_and(|g| g.class == 1 && g.x == x as f32 && g.y == y as f32);
@@ -350,7 +351,7 @@ fn judge_gather(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
 }
 
 fn judge_repair(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState, sim_world: &mut ee_sim::World) {
-    let target = unit_by_id(s.target, sim_world).map(|u| u.handle());
+    let target = unit_by_id(s.target, sim_world).map(|u| u.key());
     let (queued, target_id) = (s.queued != 0, s.target);
     for row in &mut s.units {
         let Some((handle, goal_handle, worker)) = own_complex(row.id, sim_world)
@@ -370,10 +371,10 @@ fn judge_repair(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
         }
         let queue = build_queue(fixture_owner, handle, sim_world);
         if queued {
-            let ok = queue.contains(&target);
+            let ok = queue.contains(&Some(target));
             judge(row, ok, format!("queue-has:{target_id}"), found);
         } else {
-            let ok = queue.first() == Some(&target);
+            let ok = queue.first() == Some(&Some(target));
             judge(row, ok, format!("queue-first:{target_id}"), found);
         }
     }
@@ -484,12 +485,13 @@ fn judge_move(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState, s
 /// `local`: the message came from the local player.
 pub fn message(
     fixture_owner: &crate::sim_world::WorldCell,
-    msg: u64,
-    kind_type: u64,
+    msg: &crate::lle::nemsg::NetMessage,
     local: bool,
     phase: i32,
     sim_world: &mut ee_sim::World,
 ) {
+    use crate::gamecpp::mrecord::field;
+    let kind_type = u64::from(crate::lle::nemsg::message_type(msg));
     let mut s = order();
     if !s.armed || !local {
         return;
@@ -500,29 +502,25 @@ pub fn message(
         }
         return;
     }
-    let value = |k: i64, as_type: i64, sim_world: &mut ee_sim::World| {
-        Call::new(Op::MessageValue).h(msg).i(&[k, as_type]).run(fixture_owner, sim_world)
-    };
+    let number = |index| i64::from(i32::from_le_bytes(field(msg, index)));
+    let float = |index| f32::from_le_bytes(field(msg, index));
     if phase == 0 {
         s.before = true;
         s.units.clear();
         match s.kind {
             EE_FIXTURE_GATHER | EE_FIXTURE_REPAIR | EE_FIXTURE_REPAIR_QUEUED => {
-                s.target = value(1, 0, sim_world).result; // the target, queued
-                s.queued = i32::from(value(2, 1, sim_world).result != 0);
+                s.target = number(1); // the target, queued
+                s.queued = i32::from(field::<1>(msg, 2)[0] != 0);
             }
-            EE_FIXTURE_PATROL => s.target = value(1, 0, sim_world).result,
+            EE_FIXTURE_PATROL => s.target = number(1),
             EE_FIXTURE_ATTACK_GROUND => {
-                s.x = value(1, 2, sim_world).f(0); // x, y
-                s.y = value(2, 2, sim_world).f(0);
+                s.x = float(1); // x, y
+                s.y = float(2);
             }
             _ => {}
         }
-        let target = if s.target >= 0 {
-            unit_by_id(s.target, sim_world).map(|u| (u.handle(), u.resource_amount()))
-        } else {
-            None
-        };
+        let target =
+            if s.target >= 0 { unit_by_id(s.target, sim_world).map(|u| (u.key(), u.resource_amount())) } else { None };
         if s.kind == EE_FIXTURE_GATHER && target.is_some_and(|u| u.1 <= 0) {
             s.note = "no-resource".into();
         }
@@ -532,18 +530,19 @@ pub fn message(
             else {
                 continue;
             };
-            let gathering = target
-                .is_some_and(|tu| goal(fixture_owner, g, sim_world).is_some_and(|g| g.class == 0 && g.target == tu.0));
+            let gathering = target.is_some_and(|tu| {
+                goal(fixture_owner, g, sim_world).is_some_and(|g| g.class == 0 && g.target == Some(tu.0))
+            });
             let row =
                 OrderUnit { id, goal: g, had_goal: g.is_some(), gathering_target: gathering, ..Default::default() };
             if !s.units.iter().any(|r| r.id == row.id) {
                 s.units.push(row);
             }
         }
-        let first = group.as_ref().and_then(|g| g.first().copied()).unwrap_or(0);
-        if s.kind == EE_FIXTURE_PATROL && first != 0 && s.target == -1 {
+        let first = group.as_ref().and_then(|g| g.first().copied());
+        if let Some(first) = first.filter(|_| s.kind == EE_FIXTURE_PATROL && s.target == -1) {
             // EEMPatrol(-1): the first unit's nearest town's route
-            let a = Call::new(Op::NearestRoute).h(first).run(fixture_owner, sim_world);
+            let a = Call::new(Op::NearestRoute).h(first.raw_u64()).run(fixture_owner, sim_world);
             if a.result >= 0 {
                 s.route_point = a.result;
                 s.route = a.call.h2;
@@ -680,7 +679,7 @@ fn selected(worker: &'static crate::sim_world::WorldCell, ids: &[i64]) -> bool {
             {
                 for i in 0..g.len() {
                     if let Some(unit) = g.unit_key(i) {
-                        group.push(id_of(&token, unit.raw_u64()));
+                        group.push(id_of(&token, Some(unit)));
                     }
                 }
             }
@@ -772,7 +771,7 @@ fn seen_by(scope: &crate::sim_world::WorldScope, unit: &UnitView, player: &Playe
     scope.owner.is_some_and(|owner| {
         ee_sim::combat::cg_query::is_seen_by_for(
             owner,
-            ee_sim::ids::UnitHandle::from_u64(unit.handle()),
+            Some(unit.key()),
             ee_sim::ids::PlayerHandle::from_u64(player.handle()),
             true,
             world,
@@ -801,7 +800,7 @@ fn scout_target(
         if !u.valid()
             || x == EE_FIXTURE_OFF_MAP
             || u.resource_amount() <= 0
-            || u.class().map_or(0, |c| c.family()) == EE_FIXTURE_FAMILY_ANIMAL
+            || u.class().map_or(0, |c| c.family()) == EEUnitFamily::kUnitFamilyAnimal as u64
             || !can_gather(worker.0, &u, (x, y), true, sim_world)
             || Call::new(Op::CanGetTo).h(worker.0.raw_u64()).i(&[x, y]).go(fixture_owner, sim_world) == 0
         {
@@ -886,7 +885,7 @@ fn choose(
             if owner.map(|p| p.handle()) == Some(player.handle())
                 || owner.map_or(0, |p| p.id()) != 0
                 || u.resource_amount() <= 0
-                || u.class().map_or(0, |c| c.family()) == EE_FIXTURE_FAMILY_ANIMAL
+                || u.class().map_or(0, |c| c.family()) == EEUnitFamily::kUnitFamilyAnimal as u64
                 || !seen_by(scope, &u, &player, sim_world)
                 || !{
                     let (x, y) = u.tile_xy();
@@ -1155,7 +1154,7 @@ pub fn mark() {
 /// One marker action posted and run by the UI thread -> false when it did not run within 5 s.
 fn ui_round_trip() -> bool {
     let before = MARKS.load(Ordering::SeqCst);
-    crate::sim_driver::sed_run::post_call(|_| mark(), 0);
+    crate::sim_driver::sed_run::post_call(mark);
     for _ in 0..100 {
         if MARKS.load(Ordering::SeqCst) != before {
             return true;

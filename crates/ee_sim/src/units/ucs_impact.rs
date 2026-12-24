@@ -3,6 +3,7 @@
 use crate::combat::captured::FormulaTrace;
 use crate::combat::impact::*;
 use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitCategory;
 use crate::units::rec;
 use crate::units::uc_body::PlacementHost;
 use ee_base::math::types::GeTransformation;
@@ -29,8 +30,8 @@ impl<'a> ImpactTarget<'a> {
     fn summary(&self) -> EeCombatImpactTarget {
         let origin = |handle| super::rec::unit_in(self.world, handle).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
         let class = super::rec::unit_and_class_in(self.world, self.target).and_then(|(_, class)| class);
-        let building = class
-            .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize) || c.fields.mIsWall);
+        let building =
+            class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory) || c.fields.mIsWall);
         EeCombatImpactTarget {
             building: i32::from(building),
             tile: origin(self.target),
@@ -146,13 +147,13 @@ impl ImpactRequest {
         let kinds = super::uck_dispatch::class_kinds(world, class);
         let actor = rec::unit_in(world, unit);
         let mut input = EeCombatImpactIn::default();
-        if kinds & EE_CLASS_KIND_TORPEDO != 0 {
+        if kinds.is(ClassKinds::TORPEDO) {
             if water {
                 return None;
             }
             input.kind = ImpactKind::TorpedoGround;
             input.position = super::unit_geom::position_of_in(world, unit);
-        } else if kinds & EE_CLASS_KIND_MISSILE != 0 {
+        } else if kinds.is(ClassKinds::MISSILE) {
             input.kind = if water { ImpactKind::MissileWater } else { ImpactKind::MissileGround };
             if let Some(u) = actor {
                 let m = &u.physical_model.location.m;
@@ -167,7 +168,7 @@ impl ImpactRequest {
                 input.launcher_cp_base = i32::from(launcher == 749);
                 input.launcher_missile_base = i32::from(launcher == 67);
             }
-        } else if kinds & EE_CLASS_KIND_PROJECTILE != 0 {
+        } else if kinds.is(ClassKinds::PROJECTILE) {
             if water {
                 input.kind = ImpactKind::ProjectileWater;
                 input.flight_time = actor.map_or(0, |u| u.complex.mFlightTime);
@@ -176,7 +177,12 @@ impl ImpactRequest {
                 input = ImpactSite::for_order(world, unit).expect("a live unit").projectile();
                 input.kind = ImpactKind::ProjectileGround;
             }
-            input.bomb = i32::from(world.unit_classes().by_handle(class).is_some_and(|c| c.fields.mCategory == 11));
+            input.bomb = i32::from(
+                world
+                    .unit_classes()
+                    .by_handle(class)
+                    .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryBomb),
+            );
         } else {
             return None;
         }

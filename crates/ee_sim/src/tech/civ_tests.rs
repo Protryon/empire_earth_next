@@ -4,6 +4,7 @@
 use crate::tech::civ::*;
 use crate::tech::civ_apply::*;
 use crate::tech::civ_file::*;
+use crate::unit_ids::EEUnitCategory;
 use ee_base::fs::Error;
 use ee_base::string_ids::{IDS_CIV_BONUS_BASE, IDS_CIV_POWER_BASE};
 use ee_data::rules::Rules;
@@ -404,7 +405,7 @@ impl World {
             class_gather_times: [100, 200, 300, 400, 500, 600, 700],
             class_repair_rate: 7,
             class_area_effect_scale: 4.0,
-            class_category: 5,
+            class_category: EEUnitCategory::kUnitCategoryLand,
         };
         World {
             stats: vec![s; 5],
@@ -614,7 +615,7 @@ fn share_rules_per_stat() {
     assert_eq!(w.stats[1].up_area_effect, 3.0);
     apply_upgrade_level(&mut w, 9, 1, 0.1, 1, sim_world); // gather slots 5 and 4, not the naval citizens
     assert_eq!(w.stats[1].up_gather_times, [100, 200, 300, 400, 450, 540, 700]);
-    w.stats[1].class_category = 22;
+    w.stats[1].class_category = EEUnitCategory::kUnitCategoryNavalCitizen;
     apply_upgrade_level(&mut w, 9, 1, 0.1, 1, sim_world);
     assert_eq!(w.stats[1].up_gather_times, [100, 200, 300, 400, 450, 540, 700]);
     apply_upgrade_level(&mut w, 17, 1, 0.1, 1, sim_world); // fishing: only the naval citizens

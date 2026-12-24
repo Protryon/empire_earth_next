@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 
 use ee_data::generated::rules_gen::{AIPersonalityRule, AIPersonalityRules};
 
-use super::switches;
+use super::switches::{self, AiCheats};
 
 #[derive(Debug, Default)]
 pub(super) struct TraceFlags {
@@ -280,20 +280,20 @@ impl<'a> Settings<'a> {
 
     /// `EECPCheats`: the game's difficulty's cheats (gameoptions.yaml ai_cheats) narrowed by EE_AI_CHEATS (player
     /// `id`'s set; 0: no player, player 1's).
-    pub fn cheats(&self, id: u64, difficulty: u32) -> i32 {
-        let mask = switches::pick(&self.switches.cheats, id).copied().unwrap_or(switches::CHEAT_ALL);
+    pub fn cheats(&self, id: u64, difficulty: u32) -> AiCheats {
+        let allowed = switches::pick(&self.switches.cheats, id).copied().unwrap_or(AiCheats::ALL);
         let list = &self.data.rules.game_options.difficulties;
-        list.get(difficulty as usize).map_or(0, |d| d.ai_cheats) & mask
+        list.get(difficulty as usize).map_or(AiCheats::NONE, |d| AiCheats::from_bits(d.ai_cheats)).within(allowed)
     }
 
     /// `EECPCheatOn`: whether that cheat stays on
-    pub fn cheat_on(&self, id: u64, difficulty: u32, cheat: i32) -> bool {
-        self.cheats(id, difficulty) & cheat != 0
+    pub fn cheat_on(&self, id: u64, difficulty: u32, cheat: AiCheats) -> bool {
+        self.cheats(id, difficulty).has(cheat)
     }
 
     /// `EECPCheatNames`: the cheats that are on ("cost,reveal,..." or "none")
     pub fn cheat_names(&self, id: u64, difficulty: u32) -> String {
-        switches::cheat_names(self.cheats(id, difficulty))
+        self.cheats(id, difficulty).names()
     }
 }
 
@@ -381,8 +381,7 @@ mod tests {
         assert_eq!(settings.stone_span(2), p.stone_span);
         assert_eq!(settings.early_trainers(2), p.early_trainers);
         assert!(!settings.experiment(2, "nomilitia"));
-        assert_eq!(settings.cheats(2, 1) & !switches::CHEAT_ALL, 0);
-        assert_eq!(settings.cheats(2, u32::MAX), 0);
+        assert_eq!(settings.cheats(2, u32::MAX), AiCheats::NONE);
         assert_eq!(settings.cheat_names(2, u32::MAX), "none");
     }
 
@@ -405,8 +404,8 @@ mod tests {
         let b = other.ai_session().switches_for(other.data().clone());
         assert_eq!(a.rule(1).id, b"first");
         assert_eq!(b.rule(1).id, b"other");
-        assert_eq!(a.cheats(1, 0), 1);
-        assert_eq!(b.cheats(1, 0), 4);
+        assert_eq!(a.cheats(1, 0), AiCheats::COST);
+        assert_eq!(b.cheats(1, 0), AiCheats::EPOCHS);
     }
 
     #[test]
@@ -424,7 +423,7 @@ mod tests {
         assert_eq!(local.stone_span(1), 22.0);
         assert_eq!(local.stone_span(2), 30.0);
         assert_eq!(local.experiment_names(4), c",nomilitia,stone30,");
-        assert_eq!(local.switches.cheats, [0, switches::CHEAT_ALL]);
+        assert_eq!(local.switches.cheats, [AiCheats::NONE, AiCheats::ALL]);
         let other = crate::ai::Session::default();
         assert_eq!(other.switches_for(Default::default()).switches, &switches::Switches::default());
     }
