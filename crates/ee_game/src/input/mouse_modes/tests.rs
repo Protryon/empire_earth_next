@@ -28,8 +28,8 @@ fn io(t: &[&str]) -> Io {
 }
 
 /// A recorded placement's technology: `kTechNone` until one is started.
-fn technology(number: i32) -> Option<i32> {
-    (number != ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32).then_some(number)
+fn technology(number: i32) -> Option<ee_sim::ids::TechnologyId> {
+    ee_sim::ids::TechnologyId::from_record(number)
 }
 
 fn wall_of(t: &[&str]) -> EeScreensBuildWallFields {
@@ -38,7 +38,7 @@ fn wall_of(t: &[&str]) -> EeScreensBuildWallFields {
         start: EeScreensPoint { x: hex(t[1]), y: hex(t[2]) },
         end: EeScreensPoint { x: hex(t[3]), y: hex(t[4]) },
         technology: technology(t[5].parse().unwrap()),
-        player: t[6].parse().unwrap(),
+        player: PlayerId::from_index(t[6].parse().unwrap()),
         editor: false,
     }
 }
@@ -59,7 +59,7 @@ fn gate_of(g: [i32; 6]) -> EeScreensBuildGateFields {
         technology: technology(g[2]),
         wall_type: g[3],
         direction: g[4],
-        player: g[5],
+        player: PlayerId::from_index(g[5] as usize),
         editor: false,
     }
 }

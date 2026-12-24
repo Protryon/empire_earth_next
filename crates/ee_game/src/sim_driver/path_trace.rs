@@ -227,7 +227,7 @@ impl Fixture {
         if !self.sent && ms >= 15000 && ids.len() == self.count {
             let send = |msg| {
                 crate::gamecpp::net::global()
-                    .local_input(msg, 255)
+                    .local_input(msg, None)
                     .map_err(|_| io::Error::other("local input rejected"))
             };
             ids.sort_unstable();

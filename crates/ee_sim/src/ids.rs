@@ -3,7 +3,9 @@
 //! Every simulation family has its own strongly typed id newtype:
 //! - [`ClassId`]: a unit type, the fixed unit-class table index (`u16`), no generation.
 //! - [`TechnologyId`]: a technology by its `id` in the data.
+//! - [`CalamityId`]: a calamity by its row in the data.
 //! - [`PlayerId`]: fixed player slot (`0..17`), no generation.
+//! - [`LobbySeat`]: a line of the lobby (`0..16`); [`NetSlot`]: a machine of a network game.
 //! - [`TilePos`]: map tile coordinates (`x: u16, y: u16`).
 //! - [`UnitId`], [`GoalId`], [`GroupId`], [`AreaId`], [`EffectId`]: generational `{ index: u32, gen: u32 }` arena keys
 //!   implementing [`ArenaKey`].
@@ -12,7 +14,8 @@
 //! Ids are `Copy`, `Clone`, `Eq`, `PartialEq`, `Ord`, `PartialOrd`, `Hash`, `Debug`, and never convert to or from raw
 //! pointers.
 
-pub use ee_data::ids::{ClassId, TechnologyId};
+pub use ee_base::net_slot::NetSlot;
+pub use ee_data::ids::{CalamityId, ClassId, TechnologyId};
 pub use ee_data::keys::{IssuedKey, KeyIssuer, KeyKind};
 
 use core::fmt;
@@ -65,6 +68,8 @@ pub struct PlayerId(u8);
 impl PlayerId {
     /// Total number of fixed player slots in a world (`EE_WORLD_PLAYER_SLOTS`).
     pub const MAX_SLOTS: usize = 17;
+    /// Nature, player 0.
+    pub const GAIA: Self = Self(0);
 
     /// Creates a `PlayerId` if `slot < MAX_SLOTS`, otherwise `None`.
     pub const fn new(slot: u8) -> Option<Self> {
@@ -92,6 +97,38 @@ impl PlayerId {
     /// Returns the raw `u8` slot index.
     pub const fn raw(self) -> u8 {
         self.0
+    }
+}
+
+/// A line of the lobby, `0..16`: a place to play from before the players exist. The host sits in the first. It is
+/// neither a [`PlayerId`] (Gaia is player 0) nor a [`NetSlot`] (a computer's seat has no machine).
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
+pub struct LobbySeat(u8);
+
+impl LobbySeat {
+    pub const COUNT: usize = 16;
+    /// The host's seat.
+    pub const HOST: Self = Self(0);
+
+    pub const fn from_index(index: usize) -> Option<Self> {
+        if index < Self::COUNT {
+            Some(Self(index as u8))
+        } else {
+            None
+        }
+    }
+
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+
+    pub const fn raw(self) -> u8 {
+        self.0
+    }
+
+    /// Every seat, the host's first.
+    pub fn all() -> impl Iterator<Item = Self> {
+        (0..Self::COUNT as u8).map(Self)
     }
 }
 

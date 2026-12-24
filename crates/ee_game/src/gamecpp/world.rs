@@ -26,7 +26,7 @@ use ee_base::math::{
     types::{GeTransformation, GeVector},
 };
 use ee_sim::app::options_fields::PlayerKind;
-use ee_sim::ids::{CalamityHelperHandle, PlayerHandle};
+use ee_sim::ids::{CalamityHelperHandle, NetSlot, PlayerHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
 
@@ -1174,12 +1174,12 @@ pub fn set_time_of_day(time_of_day: f32, sim_world: &mut ee_sim::World) {
     sim_world.world_record.moon_direction = moon;
 }
 
-/// EEWorld::MovePlayerToSlot: the player to a new lobby slot and name, its old slot and name to the slot's previous
-/// holder; the local view switched to it when it takes the local slot.
+/// EEWorld::MovePlayerToSlot: the player to a new machine and name, its old ones to the player that had `slot`; the
+/// local view switched to it when it takes the local machine.
 pub fn move_to_slot(
     owner: &crate::sim_world::WorldCell,
-    slot: u8,
-    new_slot: u8,
+    slot: Option<NetSlot>,
+    new_slot: Option<NetSlot>,
     player_index: u8,
     name: &[u8],
     sim_world: &mut ee_sim::World,
@@ -1195,7 +1195,7 @@ pub fn move_to_slot(
     let old_name = super::records::with_player_mut(
         pl,
         |player| {
-            player.rts.slot = new_slot;
+            player.rts.slot = NetSlot::to_wire(new_slot);
             if !human {
                 return Vec::new();
             }
@@ -1232,11 +1232,11 @@ pub fn move_to_slot(
     }
 }
 
-/// Find the player occupying a lobby slot, skipping Gaia.
-pub fn player_by_slot(slot: u8, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+/// The player on a machine, or the first one without a machine. Gaia is left out.
+pub fn player_by_slot(slot: Option<NetSlot>, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     (1..num_players(sim_world))
         .map(|i| player(i, sim_world))
-        .find(|&p| super::records::player_rts(p, sim_world).slot == slot)
+        .find(|&p| NetSlot::from_wire(super::records::player_rts(p, sim_world).slot) == slot)
         .flatten()
 }
 

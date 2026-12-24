@@ -12,7 +12,7 @@ use core::sync::atomic::Ordering;
 use ee_sim::app::options_fields::LobbyOption;
 
 use ee_base::ustring::until_nul;
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{LobbySeat, NetSlot, PlayerHandle};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records;
@@ -187,7 +187,6 @@ pub(crate) fn physics_timer(timer: crate::physics::PhysicsTimer, owner: &crate::
 
 use crate::gamecpp::net;
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 
 /// `gCommunications->IsServer()`.
 pub fn gv_is_server() -> bool {
@@ -229,12 +228,12 @@ pub fn gv_humans() -> u32 {
 
 /// `gCommunications->ProcessLocalUserInput(message, kSlotServer)`.
 pub fn send_to_server(message: NetMessage) {
-    net::global().local_input(message, SLOT_SERVER).ok();
+    net::global().local_input(message, Some(NetSlot::Host)).ok();
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(message, kSlotNone)`.
 pub(crate) fn guaranteed_local(message: NetMessage) {
-    net::global().guaranteed_local_input(message, SLOT_NONE).ok();
+    net::global().guaranteed_local_input(message, None).ok();
 }
 
 /// `ProcessGuaranteedLocalUserInput(new_full_player(&slot, &slot.name), kSlotNone)` of the lobby
@@ -785,7 +784,7 @@ use ee_sim::message_ids::EEMessageID as M;
 
 /// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`: the input's result.
 pub fn send_local(message: NetMessage) -> i64 {
-    i64::from(net::input_status(net::global().local_input(message, SLOT_NONE)))
+    i64::from(net::input_status(net::global().local_input(message, None)))
 }
 
 /// `ProcessLocalUserInput(new EEMRecord(kind, {values}), kSlotNone)`.
@@ -930,7 +929,7 @@ pub fn gv_client_playback() -> bool {
 /// `gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause), kSlotNone)`.
 pub fn rc_go_request_pause() {
     let message = crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageClientRequestPause as u8, &[]);
-    net::global().local_input(message, SLOT_NONE).ok();
+    net::global().local_input(message, None).ok();
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(kNetMessageClientDisconnectionNotification, {false}), kSlotNone)`.
@@ -1006,7 +1005,9 @@ pub fn server_refuse_boot(player: &crate::lobby::lobby_form::LobbyPlayer) {
     let boot =
         crate::gamecpp::OwnedPtr::new(crate::gamecpp::options_player_new(), crate::gamecpp::options_player_delete);
     crate::ui_host::scr_rec::write_player(boot.0, player);
-    crate::gamecpp::session_objs::refuse_slot(server, player.r.slot as u8);
+    if let Some(seat) = LobbySeat::from_index(player.r.slot as usize) {
+        crate::gamecpp::session_objs::refuse_slot(server, seat);
+    }
     crate::gamecpp::session_objs::send_full_player_information(server, boot.0);
 }
 

@@ -4,7 +4,7 @@
 //! [`Cpp`](crate::ui_host::game_cpp::Cpp) is unchanged.
 
 use crate::gamecpp::records;
-use ee_sim::ids::{PlayerHandle, UnitHandle};
+use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle};
 
 /// `gWorld.GetCurrentPlayer()`.
 pub(crate) fn mg_current_player(sim_world: &ee_sim::World) -> Option<PlayerHandle> {
@@ -30,8 +30,8 @@ pub(crate) fn mg_world_unit(id: u32, sim_world: &ee_sim::World) -> Option<UnitHa
     crate::gamecpp::map::unit_by_id(id, sim_world)
 }
 /// `gWorld.players[player] == NULL || gWorld.players[player] == gWorld.GetCurrentPlayer()`.
-pub(crate) fn uh_player_skipped(player: i32, sim_world: &ee_sim::World) -> bool {
-    let player = records::player_in(sim_world, player as usize);
+pub(crate) fn uh_player_skipped(player: PlayerId, sim_world: &ee_sim::World) -> bool {
+    let player = records::player_in(sim_world, player.index());
     player.is_none() || player == records::current_player_in(sim_world)
 }
 /// `gWorld.unit_improvements_allowed == true`.

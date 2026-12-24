@@ -600,6 +600,67 @@ The places themselves stay numbers: the selection, `ListEdit`, and the condition
 |---|---|---|
 | A row's button with no trigger selected | Wrote nothing, but could move the first shown row | Does nothing |
 
+### Machines, seats and players of a network game
+
+Three small numbers were easily taken for one another, all of them `u8` or `i64` and all called a slot:
+
+- `NetSlot` (in `ee_base`, for the network engine too) is a machine: the host, or a client's connection. "None" (`kSlotNone`, 0xff) is `None`: a player or a seat without a connection, and as a message's destination every machine. `NetSlot::from_wire` and `to_wire` stand at the records and at `ee_net`, which keeps its numbers.
+- `LobbySeat` is a line of the lobby, 0 to 15, from before the players exist. The host sits in the first.
+- `PlayerId` is a player of the world. Player 0 is Gaia.
+
+The session's logic (`ee_sim::netmsg::session`), its host in the game (`gamecpp/server.rs`, `session_objs.rs`, `server_direct.rs`), the messages' accessors (`lle/nemsg.rs`) and every sender of a message use them. A departure names a `Leaver`: the host or a player. The answer to a join request held the machine twice and the logic always gave the same one, so it holds it once.
+
+Lines that hold a slot as a number went from 104 to 28. What is left is the border to `ee_net`, the message header, the records and the lobby's and the post-game screens' own rows:
+
+```
+grep -rnE "(slot|send_to|origin)[a-z_]*: (u8|i64|i32)" crates/ee_game/src crates/ee_sim/src/netmsg/session.rs --include=*.rs
+```
+
+| Declared change | Before | Now |
+|---|---|---|
+| A ping's answer from no machine (the network always names one) | Its quality went to the first empty seat | Is left out |
+| A client whose network object is gone | Counted as machine 0 | Is no machine |
+
+### Players by number in the effects, the commands and the unit placer
+
+A player's number is a `PlayerId`, and "no player" is `None`. `PlayerView::player_id` and `WorldView::current_player_id` give it, and `PlayerId::GAIA` names player 0.
+
+- An effect's record says for whom it is drawn with one field, `local_to: Option<PlayerId>`. It was a number and a flag. The flags over units and the goals' markers are kept by `PlayerId`.
+- The queued actions, the mouse's wall and gate and the unit placer take a `PlayerId`.
+
+Lines that hold a player as a number went from 150 to 126 in `ee_game` and from 22 to 7 in `ee_render`:
+
+```
+grep -rnE '\b(player|owner|local_player|viewer|enemy|player_(id|index|number))s?: *&?(Option<)?(u8|i8|u16|i16|u32|i32|u64|i64|usize)\b' crates/ee_game/src --include=*.rs
+```
+
+| Declared change | Before | Now |
+|---|---|---|
+| A wall, a gate or a click's mark when the world has no current player | Sent or drawn for player 0 | Nothing is sent or drawn |
+| A line of the unit placer's player list past its end | The search never ended | No player, and nothing is placed |
+
+### Technologies, improvements and calamities in the HUD and the commands
+
+The command buttons, the queue, the portrait, the improvement buttons, the mouse's wall and gate and the queued actions name what they mean by type:
+
+- A technology is a `TechnologyId`, and "none" (`kTechNone` in the records) is `None`, read with `TechnologyId::from_record`.
+- An improvement is an `EEImprovementKind`. It was a number in the HUD and is one in `ee_sim`'s economy, where the call converts.
+- A calamity is a `CalamityId`, its row in dbcalamity. `CalamityId::of_technology` reads a technology's number, where 0 names none. This is not `EECalamityEnum`: that is the kind of a calamity, and several rows can share one.
+- An action and the form's call hold the calamity's class as a `CalamityClassHandle`. It was a `NonZeroUsize`.
+
+Lines that hold one of the three as a number, tests included, went from 101 to 8. What is left is the technology tree's own screen (`sh_tree_*`):
+
+```
+cd crates/ee_game/src
+grep -rnE '\b(\w+_)?(technology|tech|improvement|calamity)(_id|_type)?: *&?(Option<)?(i32|u32|i64|u64|usize|u16)\b' hud commands ui_host ui_runtime iced_ui input editor
+```
+
+| Declared change | Before | Now |
+|---|---|---|
+| A queued improvement whose number has no name (13, or past 15; none can be bought) | The portrait showed its bar | No bar |
+| A build, wall, gate or cast action without a technology (the game always sets one) | Asked whether the player can produce number 0 or 100000, or cast it | Does nothing |
+| An upgrade action without an improvement (the game always sets one) | Sent number 0, the area effect | Does nothing |
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.

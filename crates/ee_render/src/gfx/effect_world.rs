@@ -5,7 +5,7 @@
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 use ee_sim::game_ids::EETerrainType;
-use ee_sim::ids::{PlayerHandle, UnitHandle, UnitId};
+use ee_sim::ids::{PlayerHandle, PlayerId, UnitHandle, UnitId};
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use ee_sim::units::dm_body;
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -44,7 +44,7 @@ pub(crate) fn tick(scope: EffectScope<'_>, world: &ee_sim::World) -> EeGfxEffect
 pub fn shown(timing: EeGfxEffectTick, world: &ee_sim::World) -> EeGfxEffectTick {
     let wind = world.world_record.wind_direction;
     EeGfxEffectTick {
-        viewer: world.world_record.current_player,
+        viewer: usize::try_from(world.world_record.current_player).ok().and_then(PlayerId::from_index),
         world_speed: world.rts_record.game_speed,
         wind: Ge3DPoint { x: wind.x, y: wind.y, z: wind.z },
         ..timing

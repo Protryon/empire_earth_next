@@ -936,8 +936,7 @@ impl Ask<'_> {
                 ..Default::default()
             };
             if let Some(owner) = u.player_in(w) {
-                facts.has_player = true;
-                facts.player = owner.id();
+                facts.player = owner.player_id();
                 let c = u.complex_unit_in(w).expect("the unit's complex unit");
                 let m = c.transform();
                 facts.x = m[0][3];
