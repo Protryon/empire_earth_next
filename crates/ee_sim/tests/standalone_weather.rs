@@ -3,6 +3,7 @@ use ee_base::fs::MemoryBuffer;
 use ee_base::random::URandom;
 use ee_sim::app::storm::archive::{load_footprint, load_storms, save_footprint, save_storms, StormRecord};
 use ee_sim::app::storm::{new_fields, StormKind, StormRoute, StormSchedule, StormState, STORM_RAIN, STORM_SNOW};
+use ee_sim::astar::kinds::{ContinentCategory, TileKind};
 use ee_sim::ids::{EnvironmentHandle, PathRequestId};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
@@ -995,8 +996,8 @@ fn invalid_route_descriptors_leave_the_session_available_for_installation() {
     let session = Session::new();
     for (grid, neighbors) in [(&[1; 143][..], &[][..]), (&[1; 144][..], &[2][..]), (&[0; 144][..], &[][..])] {
         let setup = StormTerrain {
-            continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 6 }] }],
-            sectors: &[StormSector { center: [2, 6], location: [2, 6], kind: 1, neighbors }],
+            continents: &[StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 2, y: 6 }] }],
+            sectors: &[StormSector { center: [2, 6], location: [2, 6], kind: TileKind::Land, neighbors }],
             grid,
         };
         assert!(session.store.update(|world| setup.install(world)).is_err());

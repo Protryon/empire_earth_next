@@ -1,6 +1,7 @@
 //! Restored micro and strategy scripts against the same installed seats. The
 //! simulator receives all Lua and reply bytes from memory.
 use ee_data::known;
+use ee_sim::astar::kinds::{ContinentCategory, TileKind};
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
@@ -1524,8 +1525,11 @@ fn installed_placement_uses_the_worker_footprint_and_remembered_threats() {
             world.units_mut().get_by_handle_mut(worker).unwrap().rts.tile = Some(ee_sim::ids::TilePos::new(2, 2));
             if terrain {
                 StormTerrain {
-                    continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 2 }] }],
-                    sectors: &[StormSector { center: [2, 2], location: [2, 2], kind: 1, neighbors: &[] }],
+                    continents: &[StormContinent {
+                        category: ContinentCategory::Land,
+                        tiles: &[TilePoint { x: 2, y: 2 }],
+                    }],
+                    sectors: &[StormSector { center: [2, 2], location: [2, 2], kind: TileKind::Land, neighbors: &[] }],
                     grid: &[1; 14 * 14],
                 }
                 .install(world)
@@ -2330,8 +2334,8 @@ fn install_order_routes(world: &mut World) {
         astar::continent_grid::TilePoint,
     };
     StormTerrain {
-        continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 2 }] }],
-        sectors: &[StormSector { center: [2, 2], location: [2, 2], kind: 1, neighbors: &[] }],
+        continents: &[StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 2, y: 2 }] }],
+        sectors: &[StormSector { center: [2, 2], location: [2, 2], kind: TileKind::Land, neighbors: &[] }],
         grid: &[1; 144],
     }
     .install(world)
@@ -2910,8 +2914,8 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
     let enemy = PlayerId::new(5).unwrap();
     store.update(|world| {
         StormTerrain {
-            continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 2 }] }],
-            sectors: &[StormSector { center: [2, 2], location: [2, 2], kind: 1, neighbors: &[] }],
+            continents: &[StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 2, y: 2 }] }],
+            sectors: &[StormSector { center: [2, 2], location: [2, 2], kind: TileKind::Land, neighbors: &[] }],
             grid: &[1; 64],
         }
         .install(world)
@@ -3006,10 +3010,10 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
     let sectors: Vec<_> = corridor
         .iter()
         .zip(&links)
-        .map(|(&center, neighbors)| StormSector { center, location: center, kind: 1, neighbors })
+        .map(|(&center, neighbors)| StormSector { center, location: center, kind: TileKind::Land, neighbors })
         .collect();
     let graph = StormTerrain {
-        continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 2 }] }],
+        continents: &[StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 2, y: 2 }] }],
         sectors: &sectors,
         grid: &grid,
     };
@@ -4049,8 +4053,8 @@ fn installed_citizen_walks_after_a_scripted_move() {
     let (store, player, worker) = citizen_session(12, false);
     store.update(|world| {
         StormTerrain {
-            continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 5, y: 1 }] }],
-            sectors: &[StormSector { center: [5, 2], location: [5, 2], kind: 1, neighbors: &[] }],
+            continents: &[StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 5, y: 1 }] }],
+            sectors: &[StormSector { center: [5, 2], location: [5, 2], kind: TileKind::Land, neighbors: &[] }],
             grid: &[1; 144],
         }
         .install(world)

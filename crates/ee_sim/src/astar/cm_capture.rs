@@ -97,7 +97,7 @@ impl Query {
             crate::astar::objects::inspect_area_in(world, area, |a, _| (a.serial, a.area_type))
         {
             self.i(i64::from(serial));
-            self.i(i64::from(area_type));
+            self.i(area_type.map_or(0, |kind| kind as i64));
         }
     }
     pub fn shorts(&mut self, v: &[u16]) {

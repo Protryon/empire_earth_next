@@ -104,7 +104,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
         let mut world = World::new();
         let player = install(&mut world, 1);
         let mut herd = |next, active, state| {
-            let (_, handle) = world.areas_mut().alloc_herd(9);
+            let (_, handle) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
             let fields = world.areas_mut().herd_fields_mut(handle).unwrap();
             fields.next_update_time = next;
             fields.is_active = active;
@@ -425,7 +425,7 @@ fn growth_releases_parent_before_reading_the_next_young_member() {
     data.animals
         .push((ee_data::tables::EeDataAnimalFields { growth_step: 0.25, grow_interval: 50, ..Default::default() }, 0));
     world.install_data(std::sync::Arc::new(data));
-    let (_, handle) = world.areas_mut().alloc_herd(9);
+    let (_, handle) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
     let fields = world.areas_mut().herd_fields_mut(handle).unwrap();
     fields.is_active = true;
     fields.next_update_time = 0;
@@ -480,7 +480,7 @@ fn installed_herd_growth_waits_for_the_simulation_deadline() {
         0,
     ));
     world.install_data(std::sync::Arc::new(data));
-    let (_, handle) = world.areas_mut().alloc_herd(9);
+    let (_, handle) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
     let fields = world.areas_mut().herd_fields_mut(handle).unwrap();
     fields.is_active = true;
     fields.next_update_time = 0;

@@ -1850,7 +1850,7 @@ pub(super) fn lua_area(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let Some(a) = info else { return 0 };
     l.create_table(0, 3);
     set_int(l, c"id", a.id);
-    set_int(l, c"category", a.category);
+    set_int(l, c"category", a.category.map_or(0, |c| c as i32));
     set_int(l, c"tiles", a.tiles);
     1
 }

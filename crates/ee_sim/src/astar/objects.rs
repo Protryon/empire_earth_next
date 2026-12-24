@@ -6,6 +6,9 @@
 //! their handles. Allocation order is tracked by [`AreaId`] slot index, which the continent
 //! passes (`assign_kind_ids`, H2) follow.
 
+use crate::astar::kinds::AreaType;
+#[cfg(test)]
+use crate::astar::kinds::ContinentCategory;
 use crate::ids::{AreaHandle, AreaRef, HandleKey, HerdHandle, KeyIssuer, PlayerHandle, PlayerKey, TownHandle};
 
 use crate::arena::Arena;
@@ -427,9 +430,9 @@ impl AreaTable {
     }
 
     /// Allocates a new CP herd in this table, returning its [`AreaId`] and handle.
-    pub fn alloc_herd(&mut self, area_type: i32) -> (AreaId, HerdHandle) {
+    pub fn alloc_herd(&mut self, area_type: AreaType) -> (AreaId, HerdHandle) {
         let mut area = EeAStarAreaObj::default();
-        area.area.area_type = area_type;
+        area.area.area_type = Some(area_type);
         let herd = EeHerdFields::default();
         let obj = Box::new(EeCpHerdObj { area, herd });
         let handle = self.herd_keys.issue();
@@ -479,9 +482,9 @@ impl AreaTable {
     }
 
     #[cfg(test)]
-    pub(crate) fn insert_herd_for_test(&mut self, handle: HerdHandle, area_type: i32) -> AreaId {
+    pub(crate) fn insert_herd_for_test(&mut self, handle: HerdHandle, area_type: AreaType) -> AreaId {
         let mut area = EeAStarAreaObj::default();
-        area.area.area_type = area_type;
+        area.area.area_type = Some(area_type);
         let id = self.herds.insert(Box::new(EeCpHerdObj { area, herd: EeHerdFields::default() }));
         self.herd_by_handle.insert(handle, id);
         id
@@ -493,7 +496,7 @@ impl TownTable {
     pub(crate) fn insert_town_for_test(&mut self, handle: TownHandle, player: impl PlayerKey) -> AreaId {
         let town = EeTownFields { player: player.key(), ..EeTownFields::default() };
         let mut area = EeAStarAreaObj::default();
-        area.area.area_type = 5;
+        area.area.area_type = Some(AreaType::Town);
         let id = self.towns.insert(Box::new(EeCpTownObj { area, town }));
         self.town_by_handle.insert(handle, id);
         id
@@ -641,7 +644,7 @@ pub(crate) fn remove_tile_in(
     world: &mut crate::World,
     h: impl AreaKey,
     p: crate::astar::hull::EeHullPoint,
-) -> Option<i32> {
+) -> Option<Option<AreaType>> {
     let recording = world.shared.recording.clone();
     let base = AreaMut::resolve(world, h)?.base()?;
     super::area_ops::remove_tile_captured(&recording, &mut base.area, &mut base.tiles, p).then_some(base.area.area_type)
@@ -850,7 +853,7 @@ impl PlayerArea for EeTownFields {
     fn allocate(world: &mut crate::World, player: Option<PlayerHandle>) -> TownHandle {
         let towns = world.towns_mut();
         let (id, handle) = towns.alloc_town(player);
-        towns.towns.get_mut(id).unwrap().area.area.area_type = 5; // kAIAreaTown
+        towns.towns.get_mut(id).unwrap().area.area.area_type = Some(AreaType::Town);
         handle
     }
     fn lookup(world: &crate::World, handle: Option<TownHandle>) -> Option<(AreaId, &Self)> {
@@ -869,11 +872,11 @@ impl PlayerArea for EeTownFields {
 }
 
 impl PlayerArea for EeHerdFields {
-    type Init = i32;
+    type Init = AreaType;
     type Object = EeCpHerdObj;
     type Handle = HerdHandle;
 
-    fn allocate(world: &mut crate::World, area_type: i32) -> HerdHandle {
+    fn allocate(world: &mut crate::World, area_type: AreaType) -> HerdHandle {
         world.areas_mut().alloc_herd(area_type).1
     }
     fn lookup(world: &crate::World, handle: Option<HerdHandle>) -> Option<(AreaId, &Self)> {
@@ -1159,7 +1162,7 @@ impl<F: PlayerArea> AreaEdit<F> {
 #[cfg(test)]
 pub fn new_herd(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    area_type: i32,
+    area_type: AreaType,
     sim_world: &mut crate::World,
 ) -> HerdHandle {
     AreaEdit::<EeHerdFields>::Create(area_type).run_in(owner, |h, _, _, _sim_world| h, sim_world).expect("a new herd")
@@ -1295,7 +1298,7 @@ mod tests {
             if !matches!(t, EeAStarCmTable::PathSectors | EeAStarCmTable::PathSubSectors) {
                 let area_type =
                     owner.inspect(|world| inspect_area_in(world, h, |a, _| a.area_type)).expect("area record");
-                assert_eq!(area_type, 0);
+                assert_eq!(area_type, None);
             }
             if t == EeAStarCmTable::PathAreas {
                 assert_eq!(owner.inspect(|world| inspect_path_area_in(world, h, |r| r.unit_id)), Some(-1));
@@ -1322,7 +1325,7 @@ mod tests {
         let cell = Owner(std::sync::Mutex::new(crate::World::new()));
         let owner: &dyn crate::world::game_hooks::GameWorld = &cell;
         let h = owner.update(|world| {
-            let (_, h) = world.areas_mut().alloc_herd(9);
+            let (_, h) = world.areas_mut().alloc_herd(AreaType::Herd);
             let herd = world.areas_mut().herd_fields_mut(h).unwrap();
             herd.next_update_time = 15;
             herd.is_active = true;
@@ -1394,7 +1397,7 @@ mod tests {
                     fields.birth_timer = 999;
                     replacement = {
                         w.areas_mut().remove_herd(h).unwrap();
-                        let (_, next) = w.areas_mut().alloc_herd(9);
+                        let (_, next) = w.areas_mut().alloc_herd(AreaType::Herd);
                         w.areas_mut().herd_fields_mut(next).unwrap().birth_timer = 55;
                         Some(next)
                     }
@@ -1408,7 +1411,7 @@ mod tests {
     #[test]
     fn timed_herd_update_without_physics_keeps_reentrant_membership_changes() {
         let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
-        let h = owner.update(|sim_world| new_herd(owner, 9, sim_world));
+        let h = owner.update(|sim_world| new_herd(owner, AreaType::Herd, sim_world));
         owner.update(|sim_world| {
             AreaEdit::<EeHerdFields>::TimedUpdate(Some(h)).run_in(
                 owner,
@@ -1476,7 +1479,7 @@ mod tests {
     fn shared_area_access_rejects_cross_kind_and_released_handles() {
         let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
         let town = owner.update(|sim_world| new_town_storage(owner, None, sim_world));
-        let herd = owner.update(|sim_world| new_herd(owner, 9, sim_world));
+        let herd = owner.update(|sim_world| new_herd(owner, AreaType::Herd, sim_world));
         for (h, serial) in [(AreaRef::Town(town), 17), (AreaRef::Herd(herd), 23)] {
             owner.update(|w| with_area_in(w, h, |a, _| a.serial = serial)).expect("area base");
             assert!(owner
@@ -1540,7 +1543,7 @@ mod tests {
     fn area_table_tracks_herds_and_towns_without_affecting_cm_slot_order() {
         let mut world = crate::world::World::new();
         let (cm0, h_cm0) = world.areas_mut().alloc(EeAStarCmTable::PathAreas);
-        let (_, h_herd) = world.areas_mut().alloc_herd(9);
+        let (_, h_herd) = world.areas_mut().alloc_herd(AreaType::Herd);
         let (_, h_town) = world.towns_mut().alloc_town(PlayerHandle::fixture(0x1234));
         let (cm1, _) = world.areas_mut().alloc(EeAStarCmTable::PathAreas);
 
@@ -1586,7 +1589,7 @@ mod tests {
             owner.update(|w| {
                 let tid = w.towns_mut().insert_town_for_test(TOWN, None::<crate::ids::PlayerHandle>);
                 let cid = w.towns_mut().insert_town_for_test(COMPANION, None::<crate::ids::PlayerHandle>);
-                let hid = w.areas_mut().insert_herd_for_test(HERD, 9);
+                let hid = w.areas_mut().insert_herd_for_test(HERD, AreaType::Herd);
                 assert_eq!((tid.index(), cid.index(), hid.index()), (0, 1, 0));
                 let main = w.towns_mut().get_mut(TOWN).unwrap();
                 main.town.town_id = town_id;
@@ -1648,7 +1651,7 @@ mod tests {
                 |_, outer, _, sim_world| {
                     outer.birth_timer = 777;
                     AreaEdit::<EeHerdFields>::Delete(Some(HERD)).run_in(first, |_, _, _, _sim_world| (), sim_world);
-                    AreaEdit::<EeHerdFields>::Create(9).run_in(
+                    AreaEdit::<EeHerdFields>::Create(AreaType::Herd).run_in(
                         first,
                         |new_h, inner, _, _sim_world| {
                             inner.birth_timer = 333;
@@ -1673,13 +1676,13 @@ mod tests {
         const TOWN: TownHandle = TownHandle::issued(0x9102);
         const HERD: HerdHandle = HerdHandle::issued(0x9103);
 
-        let make_world = |cont_id: u16, cat: u8, sec_id: u16, serial_base: u32| {
+        let make_world = |cont_id: u16, cat: ContinentCategory, sec_id: u16, serial_base: u32| {
             let mut world = crate::World::new();
             let mut cont = Box::<EeAStarContinentObj>::default();
             cont.base.area.serial = serial_base;
-            cont.base.area.area_type = 1;
+            cont.base.area.area_type = Some(AreaType::Continent);
             cont.rec.id = cont_id;
-            cont.rec.category = cat;
+            cont.rec.category = Some(cat);
             world.areas_mut().insert_continent_for_test(CONT, cont);
 
             let mut sec = Box::<EeAStarSectorObj>::default();
@@ -1687,14 +1690,14 @@ mod tests {
             world.areas_mut().insert_payload_for_test(SEC, AreaPayload::Sector(sec));
 
             world.towns_mut().insert_town_for_test(TOWN, None::<crate::ids::PlayerHandle>);
-            world.areas_mut().insert_herd_for_test(HERD, 9);
+            world.areas_mut().insert_herd_for_test(HERD, AreaType::Herd);
             with_area_in(&mut world, TOWN, |a, _| a.serial = serial_base + 1).unwrap();
             with_area_in(&mut world, HERD, |a, _| a.serial = serial_base + 2).unwrap();
             world
         };
 
-        let mut first = make_world(3, 1, 10, 100);
-        let second = make_world(7, 2, 20, 200);
+        let mut first = make_world(3, ContinentCategory::Land, 10, 100);
+        let second = make_world(7, ContinentCategory::Water, 20, 200);
 
         // Mutate `first` through explicit `&mut World` helpers.
         with_area_in(&mut first, CONT, |a, tiles| {
@@ -1710,7 +1713,7 @@ mod tests {
         with_area_in(&mut first, HERD, |a, _| a.serial = 152).unwrap();
         with_continent_in(&mut first, CONT, |c| {
             c.id = 33;
-            c.category = 4;
+            c.category = Some(ContinentCategory::Space);
         })
         .unwrap();
         with_sector_in(&mut first, SEC, |s| s.id = 99).unwrap();
@@ -1719,14 +1722,20 @@ mod tests {
         assert_eq!(inspect_area_in(&first, CONT, |a, t| (a.serial, t.set.size())), Some((150, 1)));
         assert_eq!(inspect_area_in(&first, TOWN, |a, t| (a.serial, t.set.size())), Some((151, 1)));
         assert_eq!(inspect_area_in(&first, HERD, |a, t| (a.serial, t.set.size())), Some((152, 0)));
-        assert_eq!(inspect_continent_in(&first, CONT, |c| (c.id, c.category)), Some((33, 4)));
+        assert_eq!(
+            inspect_continent_in(&first, CONT, |c| (c.id, c.category)),
+            Some((33, Some(ContinentCategory::Space)))
+        );
         assert_eq!(inspect_sector_in(&first, SEC, |s| s.id), Some(99));
 
         // `second` holds identical handles and remains completely untouched.
         assert_eq!(inspect_area_in(&second, CONT, |a, t| (a.serial, t.set.size())), Some((200, 0)));
         assert_eq!(inspect_area_in(&second, TOWN, |a, t| (a.serial, t.set.size())), Some((201, 0)));
         assert_eq!(inspect_area_in(&second, HERD, |a, t| (a.serial, t.set.size())), Some((202, 0)));
-        assert_eq!(inspect_continent_in(&second, CONT, |c| (c.id, c.category)), Some((7, 2)));
+        assert_eq!(
+            inspect_continent_in(&second, CONT, |c| (c.id, c.category)),
+            Some((7, Some(ContinentCategory::Water)))
+        );
         assert_eq!(inspect_sector_in(&second, SEC, |s| s.id), Some(20));
 
         // Cross-kind and zero handles return None in both worlds.

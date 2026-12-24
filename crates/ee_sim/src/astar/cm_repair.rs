@@ -16,15 +16,11 @@ use crate::astar::cm_query::PathRegion;
 use crate::astar::continent::EeAStarContinentList;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
+use crate::astar::kinds::TileKind;
 use crate::astar::objects;
 use crate::astar::repair::{self, EeAreaTile, NEIGHBOURS};
 use crate::game_ids::TerrainType;
 use crate::ids::AreaHandle;
-
-const TILE_FOREST: i32 = 4;
-const TILE_WATER: i32 = 2;
-const TILE_MAP_EDGE: i32 = 6;
-const TILE_UNIT_OBSTACLE: i32 = 0xc;
 
 fn set_table(r: &mut EeAStarCmRecord, t: EeAStarCmTable, index: usize, h: Option<AreaHandle>) {
     if let Some(slot) = r.tables_mut().tables[t as usize].get_mut(index) {
@@ -81,7 +77,7 @@ fn area_tile_in(world: &crate::World, r: &EeAStarCmRecord, p: TilePoint) -> (EeA
         let p = &pa.rec;
         t.id = p.id;
         t.continent = p.continent_id;
-        t.kind = p.kind as i32;
+        t.kind = p.kind;
         t.unit_id = p.unit_id as i32;
         t.size = pa.base.tiles.set.size() as i32;
         t.land_mass = p.land_mass;
@@ -112,7 +108,7 @@ fn neighbours_in(
 fn adjacent_area_id_in(
     world: &crate::World,
     r: &EeAStarCmRecord,
-    region_and_area: (PathRegion, i32),
+    region_and_area: (PathRegion, Option<TileKind>),
     p: TilePoint,
 ) -> u16 {
     if crate::astar::cm_host::map_size_in(world) < 0 {
@@ -196,7 +192,7 @@ pub(super) fn repair_path_area(world: &mut crate::World, r: &mut EeAStarCmRecord
     let mut other: Vec<TilePoint> = Vec::new();
     let mut new_id: u16 = 0;
     if terrain.is_some() {
-        let wall = if kind == TILE_UNIT_OBSTACLE { crate::astar::cm_host::wall_id_in(world, pt) } else { -1 };
+        let wall = if kind == Some(TileKind::UnitObstacle) { crate::astar::cm_host::wall_id_in(world, pt) } else { -1 };
         let (around, areas) = neighbours_in(world, r, pt);
         let plan = repair::repair_plan(kind, area_continent_id, continent, wall, &around);
         if plan.action == repair::REPAIR_JOIN {
@@ -228,7 +224,7 @@ pub(super) fn repair_path_area(world: &mut crate::World, r: &mut EeAStarCmRecord
             let serial = r.last_serial;
             let (key, single) = world.areas_mut().alloc(EeAStarCmTable::PathAreas);
             world.areas_mut().path_area_mut(key).expect("allocated path area").base.area.serial = serial;
-            let wall = (kind == TILE_UNIT_OBSTACLE).then(|| crate::astar::cm_host::wall_id_in(world, pt));
+            let wall = (kind == Some(TileKind::UnitObstacle)).then(|| crate::astar::cm_host::wall_id_in(world, pt));
             let region = |r: &mut EeAStarCmRecord, which: PathRegion| -> u16 {
                 let found = adjacent_area_id_in(world, r, (which, kind), pt);
                 if found != 0 {
@@ -250,10 +246,12 @@ pub(super) fn repair_path_area(world: &mut crate::World, r: &mut EeAStarCmRecord
             let mut land_mass = None;
             if terrain == Some(TerrainType::DEEP_WATER) {
                 water_body = Some(region(r, PathRegion::WaterBody));
-            } else if kind != TILE_FOREST {
+            } else if kind != Some(TileKind::Forest) {
                 land_mass = Some(region(r, PathRegion::LandMass));
                 if (terrain == Some(TerrainType::DEEP_WATER) || terrain == Some(TerrainType::SHALLOW_WATER))
-                    && (kind == TILE_WATER || (kind > TILE_MAP_EDGE && kind <= TILE_UNIT_OBSTACLE))
+                    && kind.is_some_and(|k| {
+                        matches!(k, TileKind::Water | TileKind::UnitObstacle) || k.is_shallows_or_shore()
+                    })
                 {
                     water_body = Some(region(r, PathRegion::WaterBody));
                 }
@@ -352,7 +350,10 @@ mod tests {
         let mut world = crate::World::new();
         repair_path_area(&mut world, r, 3, 4);
         assert_eq!(r.last_serial, 0);
-        assert_eq!(adjacent_area_id_in(&world, r, (PathRegion::WaterBody, 2), TilePoint { x: 3, y: 4 }), 0);
+        assert_eq!(
+            adjacent_area_id_in(&world, r, (PathRegion::WaterBody, Some(TileKind::Water)), TilePoint { x: 3, y: 4 }),
+            0
+        );
     }
 
     #[test]
@@ -403,7 +404,7 @@ mod tests {
 
                 let mut cont = Box::<objects::EeAStarContinentObj>::default();
                 cont.rec.id = 1;
-                cont.rec.category = 1;
+                cont.rec.category = Some(crate::astar::kinds::ContinentCategory::Land);
                 cont.rec.lists_mut().add_id(EeAStarContinentList::PathAreas, 1);
                 cont.base.tiles.set.create(&[TilePoint { x: 0, y: 0 }, TilePoint { x: 1, y: 0 }]);
                 w.areas_mut().insert_payload_for_test(CONTINENT, objects::AreaPayload::Continent(cont));
@@ -411,7 +412,7 @@ mod tests {
                 let mut pa = Box::<objects::EeAStarPathAreaObj>::default();
                 pa.rec.id = 1;
                 pa.rec.continent_id = 1;
-                pa.rec.kind = 1; // land
+                pa.rec.kind = Some(TileKind::Land);
                 pa.rec.land_mass = 1;
                 pa.rec.surface_region = 1;
                 pa.base.area.serial = 10;

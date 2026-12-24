@@ -7,6 +7,7 @@ use crate::astar::continent_grid::TilePoint;
 use crate::astar::ffi::{graph_view, EeAStarNodeView};
 use crate::astar::goals::{self, EeAStarChokeFill, EeAStarContinentFill, EeAStarHillFill};
 use crate::astar::graph::{self, GraphHost, GraphKind, GraphList, GraphMachineState, GraphNodeView, GraphStorage, Obj};
+use crate::astar::kinds::ContinentCategory;
 use crate::astar::machine::{self, Host, MachineState};
 use crate::astar::path_search::capture_storage;
 use crate::astar::search_note::*;
@@ -62,10 +63,10 @@ impl EeAStarFloodState {
                 tile_bounds: AStarRect::default(),
                 sector_bounds: AStarRect::default(),
                 path_area_id: 0,
-                path_area_kind: 0,
+                path_area_kind: None,
                 continent_id: 0,
-                category: 0,
-                kind: 0,
+                category: None,
+                kind: None,
                 unit_id: -1,
                 player_id: 0,
                 wa0: 0,
@@ -326,7 +327,7 @@ impl EeAStarFlood {
     /// continent) and joins the collected tiles; returns their count.
     pub fn collect(&mut self, id: u32) -> usize {
         let extra = match self.kind {
-            EeAStarFloodKind::Continent => u16::from(self.state.continent.kind),
+            EeAStarFloodKind::Continent => self.state.continent.kind.map_or(0, |kind| kind as u16),
             EeAStarFloodKind::Hill => self.state.hill.continent_id,
             _ => 0,
         };
@@ -358,7 +359,7 @@ impl EeAStarFlood {
         match self.kind {
             EeAStarFloodKind::Continent => {
                 s.continent.tile_count = 0;
-                s.continent.kind = goals::CATEGORY_NONE;
+                s.continent.kind = None;
             }
             EeAStarFloodKind::Hill => {
                 s.hill.tile_count = 0;
@@ -371,11 +372,11 @@ impl EeAStarFlood {
             EeAStarFloodKind::PathArea => {
                 let a = &mut s.path_area;
                 a.tile_count = 0;
-                a.continent_kind = 0;
+                a.continent_kind = None;
                 a.owner_id = -1;
                 a.continent_id = 0;
                 a.forest_id = 0;
-                a.kind = 0;
+                a.kind = None;
                 a.resources = [0; 3];
             }
             EeAStarFloodKind::PathSector => {
@@ -383,12 +384,12 @@ impl EeAStarFlood {
                 c.tile_count = 0;
                 c.unit_id = -1;
                 c.continent_id = 0;
-                c.category = 0;
+                c.category = None;
                 c.path_area_id = 0;
-                c.path_area_kind = 0;
+                c.path_area_kind = None;
                 c.wa0 = 0;
                 c.player_id = 0;
-                c.kind = 0;
+                c.kind = None;
             }
         }
     }
@@ -447,7 +448,7 @@ pub trait ChainGraph {
     /// `GetContinents()[i]`'s handle
     fn continent(&self, i: i32) -> Obj;
     /// `GetCategory()`
-    fn category(&self, object: Obj) -> u8;
+    fn category(&self, object: Obj) -> Option<ContinentCategory>;
     /// `GetID()`
     fn id(&self, object: Obj) -> i32;
     /// `GetCount(chain_kind)`
@@ -466,7 +467,6 @@ pub trait ChainGraph {
 
 const CHAIN_MACHINE_TYPE: i32 = 7;
 const CHAIN_KINDS: u32 = 7;
-const CATEGORY_LAND: u8 = 1;
 // the chain kinds (`EEAIChainKind`)
 const CHAIN_LAND_CLIFF: u32 = 1;
 const CHAIN_LAND_WATER: u32 = 2;
@@ -526,7 +526,7 @@ impl<G: ChainGraph> GraphHost for ChainHost<'_, G> {
         let mut result = neighbor == from;
         if !result {
             let category = self.graph.category(neighbor);
-            result = self.goal.kinds[category as usize];
+            result = self.goal.kinds[category.map_or(0, |c| c as usize)];
         }
         if result {
             self.goal.count = self.goal.count.wrapping_add(1);
@@ -585,7 +585,7 @@ pub(crate) fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G, notes: &mut
     goal.kinds[1] = true;
     for i in (0..node_count).rev() {
         let continent = graph.continent(i);
-        if continent.is_none() || graph.category(continent) != CATEGORY_LAND {
+        if continent.is_none() || graph.category(continent) != Some(ContinentCategory::Land) {
             continue;
         }
         if slot.is_some_and(|slot| graph.chain_id(continent, slot) != 0) {
@@ -683,7 +683,9 @@ pub(crate) fn capture_graph_storage(cap: &mut CaptureRun, st: &GraphStorage) {
 mod tests {
     use super::*;
 
-    fn continents(view: &mut EeAStarWorldView) -> (EeAStarFlood, Vec<(u32, u8, Vec<TilePoint>)>) {
+    fn continents(
+        view: &mut EeAStarWorldView,
+    ) -> (EeAStarFlood, Vec<(u32, Option<ContinentCategory>, Vec<TilePoint>)>) {
         let world = crate::World::new();
         let n = view.terrain_rows.len() as i32;
         let mut f = EeAStarFlood::new(EeAStarFloodKind::Continent, 6, n);
@@ -719,9 +721,9 @@ mod tests {
         let (f, made) = continents(&mut view);
         // the last tile first: (3, 3) is land; diagonal steps join the two land squares and the two water ones
         assert_eq!(made.len(), 2);
-        assert_eq!(made[0].1, goals::CATEGORY_LAND);
+        assert_eq!(made[0].1, Some(ContinentCategory::Land));
         assert_eq!(made[0].2.len(), 8);
-        assert_eq!(made[1].1, goals::CATEGORY_WATER);
+        assert_eq!(made[1].1, Some(ContinentCategory::Water));
         assert_eq!(made[1].2.len(), 8);
         for x in 0..4 {
             for y in 0..4 {
@@ -729,7 +731,7 @@ mod tests {
                 assert_eq!(f.id_at(x, y), if land { 1 } else { 2 }, "tile ({x}, {y})");
                 assert_eq!(
                     f.extra_at(x, y),
-                    u16::from(if land { goals::CATEGORY_LAND } else { goals::CATEGORY_WATER })
+                    if land { ContinentCategory::Land as u16 } else { ContinentCategory::Water as u16 }
                 );
             }
         }
@@ -741,8 +743,8 @@ mod tests {
         let mut water = EeAStarWorldView::grid(vec![vec![1]]);
         let (_, first) = continents(&mut land);
         let (_, second) = continents(&mut water);
-        assert_eq!(first[0].1, goals::CATEGORY_LAND);
-        assert_eq!(second[0].1, goals::CATEGORY_WATER);
+        assert_eq!(first[0].1, Some(ContinentCategory::Land));
+        assert_eq!(second[0].1, Some(ContinentCategory::Water));
         let notes = land.notes.take();
         assert_eq!(notes.iter().filter(|n| n.0 == EV_SEARCH_DONE).count(), 1);
         assert_eq!(water.notes.take(), notes);
@@ -793,7 +795,7 @@ mod tests {
 
     struct Chains {
         // per continent: category, neighbours, chain id
-        cats: Vec<u8>,
+        cats: Vec<ContinentCategory>,
         neighbors: Vec<Vec<usize>>,
         ids: Vec<u16>,
         next: u16,
@@ -811,8 +813,8 @@ mod tests {
         fn continent(&self, i: i32) -> Obj {
             AreaHandle::from_raw(i as usize)
         }
-        fn category(&self, o: Obj) -> u8 {
-            self.cats[at(o)]
+        fn category(&self, o: Obj) -> Option<ContinentCategory> {
+            Some(self.cats[at(o)])
         }
         fn id(&self, o: Obj) -> i32 {
             at(o) as i32 + 1
@@ -842,7 +844,10 @@ mod tests {
     fn chains_cross_only_the_kinds_allowed() {
         // 1 land - 2 water - 3 land, 4 land alone (no neighbour)
         let mut chains = Chains {
-            cats: vec![1, 2, 1, 1],
+            cats: {
+                use ContinentCategory::*;
+                vec![Land, Water, Land, Land]
+            },
             neighbors: vec![vec![1], vec![0, 2], vec![1], vec![]],
             ids: vec![0; 4],
             next: 0,

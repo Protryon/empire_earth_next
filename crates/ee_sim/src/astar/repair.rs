@@ -8,10 +8,8 @@
 //! the C++ broke them (the sorted matches walked from the highest id down, the first largest kept), and its `theOK`
 //! carried from one neighbour to the next as the C++'s was.
 
-use crate::astar::area_goals::{
-    KIND_CLIFF, KIND_FOREST, KIND_GAIA_OBSTACLE, KIND_GATE, KIND_MAP_EDGE, KIND_UNIT_OBSTACLE, KIND_WALL, KIND_WATER,
-};
 use crate::astar::cm_query::PathRegion;
+use crate::astar::kinds::TileKind;
 use crate::game_ids::TerrainType;
 
 /// The neighbours' offsets in the C++'s push order (`x - 1`, then `x`, then `x + 1`; `y - 1` before `y + 1`).
@@ -25,7 +23,7 @@ pub struct EeAreaTile {
     pub area: bool,
     pub id: u16,
     pub continent: u16,
-    pub kind: i32,
+    pub kind: Option<TileKind>,
     pub unit_id: i32,
     /// `tiles.Size()` (a `long`)
     pub size: i32,
@@ -43,15 +41,21 @@ fn index_of(dx: i32, dy: i32) -> usize {
 /// 0x421a18 `GetAdjacentAreaID`: the `kind` region id of a fitting path area next to a tile (`centre`), 0 if none.
 /// The land mass skips water, cliff..forest and map-edge areas unless of kind `area_kind`; the others take the
 /// first neighbour of the region's terrain, from the last offset back.
-pub fn adjacent_area_id(kind: PathRegion, area_kind: i32, centre: &EeAreaTile, n: &[EeAreaTile; 8]) -> u16 {
+pub fn adjacent_area_id(
+    kind: PathRegion,
+    area_kind: Option<TileKind>,
+    centre: &EeAreaTile,
+    n: &[EeAreaTile; 8],
+) -> u16 {
     if kind == PathRegion::LandMass {
         for t in n.iter().rev() {
             if !t.tile {
                 continue;
             }
             if t.area
-                && t.kind != KIND_WATER
-                && (t.kind < KIND_CLIFF || (t.kind > KIND_FOREST && t.kind != KIND_MAP_EDGE) || area_kind == t.kind)
+                && t.kind != Some(TileKind::Water)
+                && (area_kind == t.kind
+                    || !matches!(t.kind, Some(TileKind::Cliff | TileKind::Forest | TileKind::MapEdge)))
             {
                 return t.land_mass;
             }
@@ -106,7 +110,7 @@ pub const REPAIR_NEW: i32 = 3;
 /// 0x42372b's choice for a map tile whose kind changed to `kind`: `area_continent` its old area's continent,
 /// `tile_continent` the tile's, `wall_id` its `EEAIGetTileWallID` (read only for an obstacle), `n` its neighbours.
 pub fn repair_plan(
-    kind: i32,
+    kind: Option<TileKind>,
     area_continent: u16,
     tile_continent: u16,
     wall_id: i32,
@@ -122,7 +126,7 @@ pub fn repair_plan(
             if t.kind != kind || t.continent != area_continent {
                 continue;
             }
-            if kind == KIND_UNIT_OBSTACLE {
+            if kind == Some(TileKind::UnitObstacle) {
                 ok = t.unit_id == wall_id;
             }
             if !ok {
@@ -131,9 +135,12 @@ pub fn repair_plan(
             let (dx, dy) = NEIGHBOURS[i];
             ok = if dx != 0 && dy != 0 {
                 match kind {
-                    KIND_CLIFF | KIND_GAIA_OBSTACLE | KIND_MAP_EDGE | KIND_UNIT_OBSTACLE | KIND_WALL | KIND_GATE => {
-                        true
-                    }
+                    Some(TileKind::Cliff)
+                    | Some(TileKind::GaiaObstacle)
+                    | Some(TileKind::MapEdge)
+                    | Some(TileKind::UnitObstacle)
+                    | Some(TileKind::Wall)
+                    | Some(TileKind::Gate) => true,
                     _ => {
                         // the two orthogonal steps beside the diagonal (EETurnDirection by one either way)
                         let a = &n[index_of(0, dy)];
@@ -187,9 +194,8 @@ pub fn repair_plan(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::astar::area_goals::KIND_LAND;
 
-    fn area(id: u16, kind: i32, size: i32) -> EeAreaTile {
+    fn area(id: u16, kind: Option<TileKind>, size: i32) -> EeAreaTile {
         EeAreaTile { tile: true, area: true, id, kind, continent: 1, size, unit_id: -1, ..Default::default() }
     }
 
@@ -207,12 +213,12 @@ mod tests {
     #[test]
     fn joins_the_largest_and_merges_the_rest() {
         let mut n = empty();
-        n[1] = area(5, KIND_LAND, 10);
-        n[3] = area(2, KIND_LAND, 30);
-        n[4] = area(9, KIND_LAND, 30);
-        n[6] = area(5, KIND_LAND, 10);
-        n[7] = area(4, KIND_WATER, 99);
-        let plan = repair_plan(KIND_LAND, 1, 1, -1, &n);
+        n[1] = area(5, Some(TileKind::Land), 10);
+        n[3] = area(2, Some(TileKind::Land), 30);
+        n[4] = area(9, Some(TileKind::Land), 30);
+        n[6] = area(5, Some(TileKind::Land), 10);
+        n[7] = area(4, Some(TileKind::Water), 99);
+        let plan = repair_plan(Some(TileKind::Land), 1, 1, -1, &n);
         assert_eq!(plan.action, REPAIR_JOIN);
         // ties: the highest id of the largest
         assert_eq!(n[plan.target as usize].id, 9);
@@ -223,12 +229,12 @@ mod tests {
     #[test]
     fn diagonals_need_both_steps() {
         let mut n = empty();
-        n[0] = area(3, KIND_LAND, 5);
-        n[7] = area(4, KIND_LAND, 5);
-        n[6] = area(6, KIND_LAND, 1);
-        n[4] = area(6, KIND_LAND, 1);
+        n[0] = area(3, Some(TileKind::Land), 5);
+        n[7] = area(4, Some(TileKind::Land), 5);
+        n[6] = area(6, Some(TileKind::Land), 1);
+        n[4] = area(6, Some(TileKind::Land), 1);
         // (1, 1) has both steps (1, 0) and (0, 1) of the kind; (-1, -1) has neither
-        let plan = repair_plan(KIND_LAND, 1, 1, -1, &n);
+        let plan = repair_plan(Some(TileKind::Land), 1, 1, -1, &n);
         let ids: Vec<u16> = std::iter::once(plan.target)
             .chain(plan.merged[..plan.merged_count as usize].iter().copied())
             .map(|i| n[i as usize].id)
@@ -237,9 +243,9 @@ mod tests {
         assert!(!ids.contains(&3));
         // obstacles join diagonally without the steps
         let mut n = empty();
-        n[0] = area(3, KIND_CLIFF, 5);
-        n[7] = area(4, KIND_CLIFF, 2);
-        let plan = repair_plan(KIND_CLIFF, 1, 1, -1, &n);
+        n[0] = area(3, Some(TileKind::Cliff), 5);
+        n[7] = area(4, Some(TileKind::Cliff), 2);
+        let plan = repair_plan(Some(TileKind::Cliff), 1, 1, -1, &n);
         assert_eq!((n[plan.target as usize].id, plan.merged_count), (3, 1));
     }
 
@@ -247,43 +253,43 @@ mod tests {
     fn a_failed_neighbour_stops_the_rest() {
         // walked from the last: (1, 1) fails its diagonal test, and theOK stays false for (-1, 0)
         let mut n = empty();
-        n[1] = area(3, KIND_LAND, 5);
-        n[7] = area(4, KIND_LAND, 5);
-        let plan = repair_plan(KIND_LAND, 1, 1, -1, &n);
+        n[1] = area(3, Some(TileKind::Land), 5);
+        n[7] = area(4, Some(TileKind::Land), 5);
+        let plan = repair_plan(Some(TileKind::Land), 1, 1, -1, &n);
         assert_eq!(plan.action, REPAIR_NEW);
         // the other way round the orthogonal one is found first
         let mut n = empty();
-        n[0] = area(3, KIND_LAND, 5);
-        n[6] = area(4, KIND_LAND, 5);
-        let plan = repair_plan(KIND_LAND, 1, 1, -1, &n);
+        n[0] = area(3, Some(TileKind::Land), 5);
+        n[6] = area(4, Some(TileKind::Land), 5);
+        let plan = repair_plan(Some(TileKind::Land), 1, 1, -1, &n);
         assert_eq!((plan.action, n[plan.target as usize].id, plan.merged_count), (REPAIR_JOIN, 4, 0));
     }
 
     #[test]
     fn obstacles_match_the_wall() {
         let mut n = empty();
-        n[1] = EeAreaTile { unit_id: 8, ..area(3, KIND_UNIT_OBSTACLE, 5) };
-        n[6] = EeAreaTile { unit_id: 7, ..area(4, KIND_UNIT_OBSTACLE, 9) };
+        n[1] = EeAreaTile { unit_id: 8, ..area(3, Some(TileKind::UnitObstacle), 5) };
+        n[6] = EeAreaTile { unit_id: 7, ..area(4, Some(TileKind::UnitObstacle), 9) };
         // an obstacle's test is made again at every neighbour: (1, 0) fails it, (-1, 0) passes
-        let plan = repair_plan(KIND_UNIT_OBSTACLE, 1, 1, 8, &n);
+        let plan = repair_plan(Some(TileKind::UnitObstacle), 1, 1, 8, &n);
         assert_eq!((plan.action, n[plan.target as usize].id, plan.merged_count), (REPAIR_JOIN, 3, 0));
-        let plan = repair_plan(KIND_UNIT_OBSTACLE, 1, 1, 7, &n);
+        let plan = repair_plan(Some(TileKind::UnitObstacle), 1, 1, 7, &n);
         assert_eq!((n[plan.target as usize].id, plan.merged_count), (4, 0));
     }
 
     #[test]
     fn single_neighbours() {
         let mut n = empty();
-        n[2] = area(3, KIND_LAND, 5);
+        n[2] = area(3, Some(TileKind::Land), 5);
         assert_eq!(
-            repair_plan(KIND_LAND, 1, 1, -1, &n),
+            repair_plan(Some(TileKind::Land), 1, 1, -1, &n),
             EeRepairPlan { action: REPAIR_SINGLE, target: 2, ..Default::default() }
         );
         // the single neighbour is checked against the tile's continent, not the old area's
-        assert_eq!(repair_plan(KIND_LAND, 1, 2, -1, &n).action, REPAIR_NEW);
-        assert_eq!(repair_plan(KIND_LAND, 2, 1, -1, &n).action, REPAIR_SINGLE);
-        assert_eq!(repair_plan(KIND_WATER, 1, 1, -1, &n).action, REPAIR_NEW);
-        assert_eq!(repair_plan(KIND_LAND, 1, 1, -1, &empty()).action, REPAIR_NEW);
+        assert_eq!(repair_plan(Some(TileKind::Land), 1, 2, -1, &n).action, REPAIR_NEW);
+        assert_eq!(repair_plan(Some(TileKind::Land), 2, 1, -1, &n).action, REPAIR_SINGLE);
+        assert_eq!(repair_plan(Some(TileKind::Water), 1, 1, -1, &n).action, REPAIR_NEW);
+        assert_eq!(repair_plan(Some(TileKind::Land), 1, 1, -1, &empty()).action, REPAIR_NEW);
     }
 
     #[test]
@@ -294,31 +300,31 @@ mod tests {
             terrain: TerrainType::SHALLOW_WATER,
             water_body: 4,
             surface_region: 6,
-            ..area(1, KIND_WATER, 1)
+            ..area(1, Some(TileKind::Water), 1)
         };
         n[5] = EeAreaTile {
             terrain: TerrainType::LAND,
             water_body: 5,
             surface_region: 7,
             land_mass: 8,
-            ..area(2, KIND_LAND, 1)
+            ..area(2, Some(TileKind::Land), 1)
         };
         n[7] = EeAreaTile { tile: false, ..n[5] };
-        assert_eq!(adjacent_area_id(PathRegion::WaterBody, KIND_WATER, &centre, &n), 4);
-        assert_eq!(adjacent_area_id(PathRegion::Surface, KIND_WATER, &centre, &n), 7);
-        assert_eq!(adjacent_area_id(PathRegion::Space, KIND_WATER, &centre, &n), 0);
-        assert_eq!(adjacent_area_id(PathRegion::LandMass, KIND_WATER, &centre, &n), 8);
+        assert_eq!(adjacent_area_id(PathRegion::WaterBody, Some(TileKind::Water), &centre, &n), 4);
+        assert_eq!(adjacent_area_id(PathRegion::Surface, Some(TileKind::Water), &centre, &n), 7);
+        assert_eq!(adjacent_area_id(PathRegion::Space, Some(TileKind::Water), &centre, &n), 0);
+        assert_eq!(adjacent_area_id(PathRegion::LandMass, Some(TileKind::Water), &centre, &n), 8);
         // land mass: cliff..forest and the map edge only of the asked kind; water never
-        n[5].kind = KIND_FOREST;
-        assert_eq!(adjacent_area_id(PathRegion::LandMass, KIND_WATER, &centre, &n), 0);
-        assert_eq!(adjacent_area_id(PathRegion::LandMass, KIND_FOREST, &centre, &n), 8);
-        n[5].kind = KIND_WATER;
-        assert_eq!(adjacent_area_id(PathRegion::LandMass, KIND_WATER, &centre, &n), 0);
-        n[5].kind = KIND_GATE;
-        assert_eq!(adjacent_area_id(PathRegion::LandMass, KIND_LAND, &centre, &n), 8);
+        n[5].kind = Some(TileKind::Forest);
+        assert_eq!(adjacent_area_id(PathRegion::LandMass, Some(TileKind::Water), &centre, &n), 0);
+        assert_eq!(adjacent_area_id(PathRegion::LandMass, Some(TileKind::Forest), &centre, &n), 8);
+        n[5].kind = Some(TileKind::Water);
+        assert_eq!(adjacent_area_id(PathRegion::LandMass, Some(TileKind::Water), &centre, &n), 0);
+        n[5].kind = Some(TileKind::Gate);
+        assert_eq!(adjacent_area_id(PathRegion::LandMass, Some(TileKind::Land), &centre, &n), 8);
         let off = EeAreaTile { tile: false, ..centre };
-        assert_eq!(adjacent_area_id(PathRegion::WaterBody, KIND_WATER, &off, &n), 0);
+        assert_eq!(adjacent_area_id(PathRegion::WaterBody, Some(TileKind::Water), &off, &n), 0);
         let space = EeAreaTile { terrain: TerrainType::SPACE, ..centre };
-        assert_eq!(adjacent_area_id(PathRegion::Surface, KIND_WATER, &space, &n), 0);
+        assert_eq!(adjacent_area_id(PathRegion::Surface, Some(TileKind::Water), &space, &n), 0);
     }
 }

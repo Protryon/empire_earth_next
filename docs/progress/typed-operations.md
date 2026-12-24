@@ -724,3 +724,19 @@ December 24, on `rust-sim-goals`.
 - The numbers stay in the saves, the checksums, the captures and their dumps. There -1 (no goal) and 0 (the goal is gone) also stay apart, and so does the count of idle citizens in the game log.
 - `a_stored_number_of_no_kind_fails_the_load_before_any_goal_is_made` walks all 256 numbers of the byte in a save. The failure is the same as before, but it now comes where the byte is read, so no code below it sees a number.
 - `units/header_consts.rs` compares copied constants with their enum by name. It no longer looks for `GOAL_*`: there are none.
+
+## Twenty-seventh round: the kinds of the path finder's map
+
+December 24, on `rust-sim-area-kinds`.
+
+| Was | Now |
+| --- | --- |
+| The kind of an area of the map (`area_type`) as an `i32`, with constants (`AREA_*`) in several files | `AreaType` (`astar/kinds.rs`) |
+| The kind of a path area, a sub-sector and a tile, as `i32`, `i64`, `u16` and `usize`, with three sets of constants (`KIND_*`, `TILE_*`) | `TileKind` |
+| The category of a continent, as `u8`, `i32` and `i64`, with four sets of constants (`CATEGORY_*`) | `ContinentCategory` |
+| The number 0 for "no kind yet" or "any category" | `None` |
+| The pass of the region fills as 1 to 4 (`PATH_*`), and a flag that each fill handed to the next | `PathRegion`. The flag is gone: each of the four passes sets it before it reads it |
+
+- The numbers stay in the saves, the captures and their dumps, and in the `category` that a Lua script reads. `a_number_is_its_kind_or_refused` pins them.
+- A save with a number that names no kind is refused where it is read. Before, the loader took any number: a few failed later, others ran with a kind that no rule knows. No program ever wrote such a number.
+- A path mask is indexed by the kind, with no kind in the first place (`mask_index`).

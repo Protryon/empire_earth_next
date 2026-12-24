@@ -123,7 +123,8 @@ pub(super) fn areas_line(w: &crate::World) -> Vec<u8> {
         areas.len(),
     );
     for a in areas.iter() {
-        let kind = crate::astar::objects::inspect_area_in(w, a.area, |r, _| r.area_type as i64).unwrap_or(-1);
+        let kind = crate::astar::objects::inspect_area_in(w, a.area, |r, _| r.area_type.map_or(0, |kind| kind as i64))
+            .unwrap_or(-1);
         l.push_str(&format!(" {}/{}", a.serial as u32, kind));
     }
     l.push('\n');

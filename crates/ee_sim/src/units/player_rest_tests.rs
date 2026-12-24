@@ -175,7 +175,7 @@ fn herds_of_type_skip_unmatched_and_stale_entries_in_reverse_order() {
     let mut world = crate::World::new();
     let mut player = crate::world::Player::new();
     let [first, other, last] = [3, 4, 3].map(|animal| {
-        let (_, herd) = world.areas_mut().alloc_herd(0);
+        let (_, herd) = world.areas_mut().alloc_herd(crate::astar::kinds::AreaType::Herd);
         world.areas_mut().herd_fields_mut(herd).unwrap().animal_id = animal;
         herd
     });
