@@ -2,7 +2,7 @@
 //! (`ee_sim::message_ids`).
 
 /// The type of an engine message. The byte is on the wire.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u8)]
 pub enum EngineMessageKind {
     AddPlayer = 0x20,

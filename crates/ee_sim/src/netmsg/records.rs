@@ -55,8 +55,8 @@ const fn rec(class: &'static MsgClass, sending: Sending, label: &'static str) ->
 /// The box selections. The rectangle picked and the unit type stay off the wire: the scenario editor's lasso reads both
 /// from its message.
 const fn select_units(label: &'static str) -> GameMessageType {
-    let locals = &[Field::new("mRectangle", schema::Kind::Raw(16)), Field::new("mL30", schema::Kind::I32)];
-    GameMessageType { locals, ..rec(classes::SELECT_UNITS, ALWAYS, label) }
+    const LOCALS: &[Field] = &[Field::new("mRectangle", schema::Kind::Raw(16)), Field::new("mL30", schema::Kind::I32)];
+    GameMessageType { locals: LOCALS, ..rec(classes::SELECT_UNITS, ALWAYS, label) }
 }
 
 /// The response answers this request's tick.

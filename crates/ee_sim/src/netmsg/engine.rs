@@ -40,17 +40,20 @@ const fn engine(name: &'static str, fields: &'static [Field], label: &'static st
     }
 }
 
+/// The members of a class, in wire order.
+macro_rules! members {
+    ($($name:literal: $kind:ident),*) => {
+        const { &[$(Field::new($name, $kind)),*] }
+    };
+}
+
 pub fn info(kind: Kind) -> &'static EngineMessageType {
     match kind {
         Kind::AddPlayer => {
             const {
                 &EngineMessageType {
                     throttled: true,
-                    ..engine(
-                        "NEMAddPlayer",
-                        &[Field::new("mPlayerIndex", U8), Field::new("mPlayerName", WStr)],
-                        "Add Player",
-                    )
+                    ..engine("NEMAddPlayer", members!["mPlayerIndex": U8, "mPlayerName": WStr], "Add Player")
                 }
             }
         }
@@ -61,11 +64,9 @@ pub fn info(kind: Kind) -> &'static EngineMessageType {
                     throttled: true,
                     ..engine(
                         "NEMClientConnectionRequest",
-                        &[
-                            Field::new("mIsBehindFirewall", Bool),
-                            Field::new("mVersion", WStr),
-                            Field::new("mPlayerName", WStr),
-                            Field::new("mBinaryChecksum", U32),
+                        members![
+                            "mIsBehindFirewall": Bool, "mVersion": WStr, "mPlayerName": WStr,
+                            "mBinaryChecksum": U32
                         ],
                         "Client Connection Request",
                     )
@@ -76,12 +77,8 @@ pub fn info(kind: Kind) -> &'static EngineMessageType {
             const {
                 &engine(
                     "NEMClientConnectionRequestResponse",
-                    &[
-                        Field::new("mError", I32),
-                        Field::new("mUISlotNumber", U8),
-                        Field::new("mSendToSlot", U8),
-                        Field::new("mCurrentCT", U32),
-                        Field::new("mVersion", WStr),
+                    members![
+                        "mError": I32, "mUISlotNumber": U8, "mSendToSlot": U8, "mCurrentCT": U32, "mVersion": WStr
                     ],
                     "Client Connection Request Response",
                 )
@@ -93,7 +90,7 @@ pub fn info(kind: Kind) -> &'static EngineMessageType {
                     throttled: true,
                     ..engine(
                         "NEMClientDisconnectionNotification",
-                        &[Field::new("mIsExiting", Bool)],
+                        members!["mIsExiting": Bool],
                         "Client Disconnection Notification",
                     )
                 }
@@ -103,7 +100,7 @@ pub fn info(kind: Kind) -> &'static EngineMessageType {
             const {
                 &engine(
                     "NEMClientDisconnectionNotificationResponse",
-                    &[Field::new("mError", I32)],
+                    members!["mError": I32],
                     "Client Disconnection Notification Response",
                 )
             }
@@ -115,13 +112,10 @@ pub fn info(kind: Kind) -> &'static EngineMessageType {
                     response: Some(Response { kind: Kind::CommunicationsTickResponse, mine: 0, theirs: 1 }),
                     ..engine(
                         "NEMCommunicationsTick",
-                        &[
-                            Field::new("mCurrentCommunicationsTick", U32),
-                            Field::new("mPhysicsTicksToPerform", U8),
-                            Field::new("mPhysicsTicksPerSecond", U8),
-                            Field::new("mGenerateChecksum", Bool),
-                            Field::new("mDumpTheWorld", Bool),
-                            Field::new("mPlayerInputs", Inputs),
+                        members![
+                            "mCurrentCommunicationsTick": U32, "mPhysicsTicksToPerform": U8,
+                            "mPhysicsTicksPerSecond": U8, "mGenerateChecksum": Bool, "mDumpTheWorld": Bool,
+                            "mPlayerInputs": Inputs
                         ],
                         "Communications Tick",
                     )
@@ -132,11 +126,9 @@ pub fn info(kind: Kind) -> &'static EngineMessageType {
             const {
                 &engine(
                     "NEMCommunicationsTickResponse",
-                    &[
-                        Field::new("mLastCommunicationsTickProcessed", U32),
-                        Field::new("mServersCommunicationTick", U32),
-                        Field::new("mAveragePhysicsTickTime", U16),
-                        Field::new("mPlayerInputs", Inputs),
+                    members![
+                        "mLastCommunicationsTickProcessed": U32, "mServersCommunicationTick": U32,
+                        "mAveragePhysicsTickTime": U16, "mPlayerInputs": Inputs
                     ],
                     "Communications Tick Response",
                 )
@@ -146,14 +138,12 @@ pub fn info(kind: Kind) -> &'static EngineMessageType {
         Kind::PhysicsTick => {
             const {
                 &EngineMessageType {
-                    locals: &[Field::new("mPhysicsTicksPerSecond", U8)],
+                    locals: members!["mPhysicsTicksPerSecond": U8],
                     ..engine(
                         "NEMPhysicsTick",
-                        &[
-                            Field::new("mNumberOfPlayerInputs", U32),
-                            Field::new("mPhysicsTicksToPerform", U8),
-                            Field::new("mGenerateChecksum", Bool),
-                            Field::new("mDumpTheWorld", Bool),
+                        members![
+                            "mNumberOfPlayerInputs": U32, "mPhysicsTicksToPerform": U8, "mGenerateChecksum": Bool,
+                            "mDumpTheWorld": Bool
                         ],
                         "Physics Tick",
                     )
@@ -161,13 +151,13 @@ pub fn info(kind: Kind) -> &'static EngineMessageType {
             }
         }
         Kind::PlayerConnectionCheck => {
-            const { &engine("NEMPlayerConnectionCheck", &[Field::new("mPingTimeStart", U32)], "Player Connection Check") }
+            const { &engine("NEMPlayerConnectionCheck", members!["mPingTimeStart": U32], "Player Connection Check") }
         }
         Kind::PlayerConnectionCheckResponse => {
             const {
                 &engine(
                     "NEMPlayerConnectionCheckResponse",
-                    &[Field::new("mPingTimeStart", U32)],
+                    members!["mPingTimeStart": U32],
                     "Player Connection Check Response",
                 )
             }
@@ -178,20 +168,15 @@ pub fn info(kind: Kind) -> &'static EngineMessageType {
                     while_paused: true,
                     ..engine(
                         "NEMRemovePlayer",
-                        &[
-                            Field::new("mPlayerIndex", U8),
-                            Field::new("mPlayerIsOOS", Bool),
-                            Field::new("mGameIsExiting", Bool),
-                            Field::new("mWasBooted", Bool),
-                        ],
+                        members!["mPlayerIndex": U8, "mPlayerIsOOS": Bool, "mGameIsExiting": Bool, "mWasBooted": Bool],
                         "Remove Player",
                     )
                 }
             }
         }
-        Kind::StartGame => const { &engine("NEMStartGame", &[Field::new("mOffsetStartTime", U32)], "Start Game") },
+        Kind::StartGame => const { &engine("NEMStartGame", members!["mOffsetStartTime": U32], "Start Game") },
         Kind::StartGameResponse => {
-            const { &engine("NEMStartGameResponse", &[Field::new("mApplicationTimeAtStart", U32)], "Start Game Response") }
+            const { &engine("NEMStartGameResponse", members!["mApplicationTimeAtStart": U32], "Start Game Response") }
         }
         Kind::StopGame => const { &EngineMessageType { throttled: true, ..engine("NEMStopGame", &[], "Stop Game") } },
         Kind::StopGameResponse => const { &engine("NEMStopGameResponse", &[], "Stop Game Response") },
@@ -199,7 +184,7 @@ pub fn info(kind: Kind) -> &'static EngineMessageType {
             const {
                 &engine(
                     "NEMWorldDatabaseChecksum",
-                    &[Field::new("mPhysicsTickTrigger", U32), Field::new("mDumpWorld", Bool)],
+                    members!["mPhysicsTickTrigger": U32, "mDumpWorld": Bool],
                     "World Database Checksum",
                 )
             }
@@ -210,7 +195,7 @@ pub fn info(kind: Kind) -> &'static EngineMessageType {
                     throttled: true,
                     ..engine(
                         "NEMWorldDatabaseChecksumResponse",
-                        &[Field::new("mCommunicationsTick", U32), Field::new("mWorldDatabaseChecksum", U32)],
+                        members!["mCommunicationsTick": U32, "mWorldDatabaseChecksum": U32],
                         "World Database Checksum Response",
                     )
                 }
@@ -226,14 +211,14 @@ pub fn info(kind: Kind) -> &'static EngineMessageType {
                     response: Some(Response { kind: Kind::PauseGameResponse, mine: 0, theirs: 0 }),
                     ..engine(
                         "NEMPauseGame",
-                        &[Field::new("mUniqueID", U32), Field::new("mSendToAllAndWaitMessageID", U32)],
+                        members!["mUniqueID": U32, "mSendToAllAndWaitMessageID": U32],
                         "Pause Game",
                     )
                 }
             }
         }
         Kind::PauseGameResponse => {
-            const { &engine("NEMPauseGameResponse", &[Field::new("mUniqueID", U32)], "Pause Game Response") }
+            const { &engine("NEMPauseGameResponse", members!["mUniqueID": U32], "Pause Game Response") }
         }
         Kind::UnpauseGame => {
             const {
@@ -243,20 +228,20 @@ pub fn info(kind: Kind) -> &'static EngineMessageType {
                     response: Some(Response { kind: Kind::UnpauseGameResponse, mine: 0, theirs: 0 }),
                     ..engine(
                         "NEMUnPauseGame",
-                        &[Field::new("mUniqueID", U32), Field::new("mSendToAllAndWaitMessageID", U32)],
+                        members!["mUniqueID": U32, "mSendToAllAndWaitMessageID": U32],
                         "Un-Pause Game",
                     )
                 }
             }
         }
         Kind::UnpauseGameResponse => {
-            const { &engine("NEMUnPauseGameResponse", &[Field::new("mUniqueID", U32)], "Un-Pause Game Response") }
+            const { &engine("NEMUnPauseGameResponse", members!["mUniqueID": U32], "Un-Pause Game Response") }
         }
         Kind::ClientReconnectionRequest => {
             const {
                 &engine(
                     "NEMClientReconnectionRequest",
-                    &[Field::new("mCurrentCT", U32), Field::new("mPlayerNumber", U32)],
+                    members!["mCurrentCT": U32, "mPlayerNumber": U32],
                     "Client Reconnection Request",
                 )
             }
@@ -265,7 +250,7 @@ pub fn info(kind: Kind) -> &'static EngineMessageType {
             const {
                 &engine(
                     "NEMClientReconnectionRequestResponse",
-                    &[Field::new("mError", I32), Field::new("mNewSendToSlot", U8), Field::new("mCurrentCT", U32)],
+                    members!["mError": I32, "mNewSendToSlot": U8, "mCurrentCT": U32],
                     "Client Reconnection Request Response",
                 )
             }

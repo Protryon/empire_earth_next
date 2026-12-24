@@ -4,6 +4,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::message_ids::MessageKind;
 use crate::unit_ids::EEUnitCategory;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
@@ -353,6 +354,9 @@ mod tests {
 
     #[test]
     fn a_game_has_one_line_for_each_refused_type() {
+        use crate::message_ids::{EngineMessageKind, GameMessageKind};
+        let load = GameMessageKind::LoadOrSaveGame.into();
+        let add = EngineMessageKind::AddPlayer.into();
         let log = GameLog::default();
         let records = log.connect().unwrap();
         log.refused(1, load);

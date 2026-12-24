@@ -1437,7 +1437,7 @@ mod tests {
 
     struct Script {
         events: Vec<Event>,
-        records: Vec<(u8, Vec<i64>)>,
+        records: Vec<(Kind, Vec<i64>)>,
         responses: Vec<ConnectionReply>,
         sent_players: Vec<(LobbyPlayer, Option<NetSlot>)>,
         registered: Option<NetSlot>,
@@ -1763,7 +1763,7 @@ mod tests {
             inputs: Vec::new(),
             origin: Some(net(0)),
             destination: Some(net(0)),
-            message_type: 0,
+            message_type: Engine(EngineMessageKind::AddPlayerResponse),
             is_game: false,
             player_number: 0,
             shown: Vec::new(),

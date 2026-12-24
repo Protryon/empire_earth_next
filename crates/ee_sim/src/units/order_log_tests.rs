@@ -97,7 +97,7 @@ fn improvement_orders_name_the_stat_and_preserve_the_wire_index() {
 
 #[test]
 fn other_messages_are_not_logged() {
-    assert!(order_line(0x01, &Fake(vec![]), &mut World::default(), 0, 1).is_none());
+    assert!(order_line(Kind::Chat, &Fake(vec![]), &mut World::default(), 0, 1).is_none());
 }
 
 #[test]

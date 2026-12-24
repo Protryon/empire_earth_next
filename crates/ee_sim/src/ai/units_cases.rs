@@ -101,7 +101,7 @@ pub(super) fn exec(
         return;
     }
     let mut fields = m.fields();
-    let record = Record::new(m.kind as u8, &mut fields);
+    let record = Record::new(m.kind, &mut fields);
     if m.mode == Execution::AsIs && matches!(m.kind, GameMessageKind::BuildGate) {
         record.gate_order().apply(owner, sim_world);
         return;

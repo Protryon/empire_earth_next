@@ -130,7 +130,6 @@ impl FastSelection {
         use Phase::{AwaitId, Done, Emit};
         use SelectionStep::*;
 
-        const SELECT: MessageKind = MessageKind::Game(GameMessageKind::SelectUnit);
         let step = match self.phase {
             Emit(step) => step,
             AwaitId => panic!("supply the requested selection ID before advancing"),
@@ -161,6 +160,8 @@ mod tests {
     use super::*;
     use crate::message_ids::GameMessageKind;
     use SelectionStep::*;
+
+    const SELECT: MessageKind = MessageKind::Game(GameMessageKind::SelectUnit);
 
     #[test]
     fn disabling_jit_only_notifies_for_the_original_sender_on_change() {
