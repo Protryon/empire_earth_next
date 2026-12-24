@@ -103,7 +103,7 @@ fn the_condition_target_is_kept_while_it_attacks_in_reach() {
         .answer(Trace::AttackGoalOf, 20, 0, 21)
         .answer(Trace::AttackTargetIsThis, 21, 0, 1)
         .answer(Trace::InReachOf, 20, 0, 1);
-    assert_eq!(condition_target(&mut h, Some(U), sim_world), UnitHandle::from_raw(20));
+    assert_eq!(condition_target(&mut h, Some(U), sim_world), Some(UnitHandle::fixture(20)));
     assert_eq!(h.count(Trace::LineFromBlocked), 1);
     // out of reach: forgotten
     let mut h = Mock::default()
@@ -124,7 +124,7 @@ fn a_ground_attack_covering_the_unit_keeps_its_attacker() {
         .answer(Trace::LocationX, 0, 0, bits(3.0))
         .answer(Trace::LocationY, 0, 0, bits(4.0))
         .answer(Trace::PeerFloat(FloatField::AreaEffect), 20, 0, bits(5.0));
-    assert_eq!(condition_target(&mut h, Some(U), sim_world), UnitHandle::from_raw(20));
+    assert_eq!(condition_target(&mut h, Some(U), sim_world), Some(UnitHandle::fixture(20)));
 }
 
 #[test]
@@ -195,9 +195,9 @@ fn replace_units_renames_the_build_targets_once_using_the_first_match() {
         &mut h,
         Some(U),
         &[
-            (UnitHandle::from_raw(60), UnitHandle::from_raw(70)),
-            (UnitHandle::from_raw(60), UnitHandle::from_raw(71)),
-            (UnitHandle::from_raw(70), UnitHandle::from_raw(72)),
+            (Some(UnitHandle::fixture(60)), Some(UnitHandle::fixture(70))),
+            (Some(UnitHandle::fixture(60)), Some(UnitHandle::fixture(71))),
+            (Some(UnitHandle::fixture(70)), Some(UnitHandle::fixture(72))),
         ],
         sim_world,
     );
@@ -526,7 +526,7 @@ fn the_build_queue_pops_past_invalid_units() {
         .sequence(Trace::Read(Query::TargetCount), 0, 0, &[2, 1])
         .sequence(Trace::Linked(LinkedUnit::BuildTarget(0)), 0, 0, &[60, 61])
         .answer(Trace::Peer(Query::Valid), 61, 0, 1);
-    assert_eq!(pop_build_target(&mut h, Some(U), sim_world), UnitHandle::from_raw(61));
+    assert_eq!(pop_build_target(&mut h, Some(U), sim_world), Some(UnitHandle::fixture(61)));
     assert_eq!(h.count(Trace::Dereference), 2);
 }
 
@@ -669,7 +669,7 @@ fn surviving_holder_transfer_is_committed_in_one_step() {
 fn links_move_their_references() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Linked(LinkedUnit::Blocking), 0, 0, 5);
-    set_link(&mut h, Some(U), UnitHandle::from_raw(6), LinkedUnit::Blocking, Link::BlockingUnit, sim_world);
+    set_link(&mut h, Some(U), Some(UnitHandle::fixture(6)), LinkedUnit::Blocking, Link::BlockingUnit, sim_world);
     assert_eq!(
         h.ops(),
         [
@@ -681,10 +681,10 @@ fn links_move_their_references() {
         ]
     );
     let mut h = Mock::default().answer(Trace::Linked(LinkedUnit::Holder), 0, 0, 6);
-    set_holder(&mut h, Some(U), UnitHandle::from_raw(6), sim_world);
+    set_holder(&mut h, Some(U), Some(UnitHandle::fixture(6)), sim_world);
     assert_eq!(h.log.len(), 1);
     let mut h = Mock::default().answer(Trace::Read(Query::FindHeld(None)), 7, 0, 2);
-    assert!(release_held(&mut h, Some(U), UnitHandle::from_raw(7), sim_world));
+    assert!(release_held(&mut h, Some(U), Some(UnitHandle::fixture(7)), sim_world));
     assert!(h.asked(Trace::SetRemoveHeld, 0, 2));
 }
 
@@ -825,7 +825,7 @@ fn clearing_contacts_survives_recursive_releases_on_both_sides() {
                         // The reciprocal release re-enters this unit and then clears a pending peer.
                         let sim_world = &mut crate::World::new();
                         clear_contacts(self, Some(U), sim_world);
-                        clear_contacts(self, UnitHandle::from_raw(3), sim_world);
+                        clear_contacts(self, Some(UnitHandle::fixture(3)), sim_world);
                         self.units.get_mut(&U.raw_u64()).unwrap().add_contact_head(UnitHandle::fixture(4));
                     }
                 }

@@ -277,7 +277,12 @@ mod tests {
         let fields = ee_data::tables::EeDataGraphicEffectFields { kind: 9, ..Default::default() };
         let attachment = EffectRequest {
             graphic_effect: Some(table.fixture(fields, None)),
-            place: EffectPlace::Unit { unit: UnitHandle::from_u64(42), keeps_unit: false, tag_point: 0, goal_index: 0 },
+            place: EffectPlace::Unit {
+                unit: Some(UnitHandle::fixture(42)),
+                keeps_unit: false,
+                tag_point: 0,
+                goal_index: 0,
+            },
         };
         assert_eq!(owner.update(|w| w.create_effect(attachment)), missing);
         let placed_request = placed(owner, 1);

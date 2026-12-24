@@ -196,7 +196,6 @@ impl EePhysicsObject {
 /// The scheduler waits for startup to publish the worker before entering the loop.
 pub(crate) fn new_physics(
     owner: &'static crate::sim_world::WorldCell,
-    timer: Option<std::sync::Arc<ee_base::time::Timer>>,
     sim_world: &mut ee_sim::World,
 ) -> Arc<EePhysicsObject> {
     let shared = Arc::clone(&sim_world.shared);
@@ -205,14 +204,11 @@ pub(crate) fn new_physics(
     crate::rts::physics::physics_construct(
         &worker,
         crate::rts::physics::PhysicsConfig {
-            timer,
             default_ticks_per_second: 1,
             priority: ee_base::ts::ThreadPriority::TimeCritical,
         },
         sim_world,
     );
-    #[cfg(test)]
-    let _ = timer;
     with_requests(&worker, |requests| requests.taking = true);
     Physics::from_worker(Arc::clone(&worker)).init(sim_world);
     worker

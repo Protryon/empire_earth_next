@@ -598,7 +598,6 @@ fn chat_line(string: u32, name: &[u8]) {
 
 /// The client connected to `address`. (No live client: not connected.)
 fn connect_to(address: &[u8]) -> bool {
-    let address = address.split(|&b| b == 0).next().unwrap_or_default();
     net::global().client.is_some_and(|client| client.connect(address).is_ok())
 }
 

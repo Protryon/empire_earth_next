@@ -23,9 +23,9 @@ enum Event {
     EndHit,
 }
 
-const UNIT: Option<UnitHandle> = UnitHandle::from_raw(0x100);
-const TARGET: Option<UnitHandle> = UnitHandle::from_raw(0x200);
-const OTHER: Option<UnitHandle> = UnitHandle::from_raw(0x300);
+const UNIT: Option<UnitHandle> = Some(UnitHandle::fixture(0x100));
+const TARGET: Option<UnitHandle> = Some(UnitHandle::fixture(0x200));
+const OTHER: Option<UnitHandle> = Some(UnitHandle::fixture(0x300));
 const PLAYER: Option<PlayerHandle> = PlayerHandle::from_raw(0x9000);
 const ENEMY: Option<PlayerHandle> = PlayerHandle::from_raw(0x9100);
 
@@ -501,7 +501,7 @@ fn the_splash_hits_each_unit_around_once_and_rounds_the_food_up() {
     w.set(Field::TileX, UNIT, 4);
     w.set(Field::TileY, UNIT, 4);
     // the target (counted as hit), another unit twice (two tiles), the attacker's own unit (no friendly factor)
-    const OWN: Option<UnitHandle> = UnitHandle::from_raw(0x400);
+    const OWN: Option<UnitHandle> = Some(UnitHandle::fixture(0x400));
     w.players.insert(OWN, PLAYER);
     w.tiles.insert((4, 4), [TARGET, OTHER, OWN].into_iter().flatten().collect());
     w.tiles.insert((5, 4), OTHER.into_iter().collect());
@@ -533,7 +533,7 @@ fn a_splash_with_a_friendly_factor_hits_the_own_units() {
     let mut w = World::new();
     w.set_class(10.0, 1.0);
     w.class.friendly_factor = 0.5;
-    const OWN: Option<UnitHandle> = UnitHandle::from_raw(0x400);
+    const OWN: Option<UnitHandle> = Some(UnitHandle::fixture(0x400));
     w.players.insert(OWN, PLAYER);
     w.tiles.insert((0, 0), OWN.into_iter().collect());
     apply_hit(&mut w, UNIT, None, HitKind::Direct, sim_world);

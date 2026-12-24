@@ -1,0 +1,72 @@
+--- a/classic_lua/explore.lua
++++ b/classic_lua/explore.lua
+@@ -119,6 +119,60 @@
+     return false
+ end
+
++-- Before free exploration, check a few reachable gaps near town.
++-- Leave as soon as both local metal crews have a second choice.
++local function home_survey(view, memory, ex, id, u)
++    if not memory.spears or u.type ~= "domestic_wolf" or ex.survey_done
++        or view.era ~= ERA.prehistoric or memory.t.deathmatch or memory.t.island or memory.t.planets then
++        return false
++    end
++    local tx, ty = R.town(view)
++    if not tx or view.time > 300000 or (ex.survey_count or 0) >= 4 then
++        ex.survey_done = true
++        return false
++    end
++    local here = u.x and ai.tile(u.x, u.y)
++    local home = ai.tile(tx, ty)
++    if not here or not home or home.continent <= 0 or here.continent ~= home.continent then return false end
++    local function enough(kind)
++        local n = 0
++        for _, mine in ipairs(ai.resources{kind = kind, near = {tx, ty, 24}}) do
++            local p = ai.unit(mine)
++            if p and ai.reach(tx, ty, p.x, p.y) and not R.enemy_near(p.x, p.y) then
++                n = n + 1
++                if n >= 2 then return true end
++            end
++        end
++        return false
++    end
++    if enough("gold") and enough("iron") then
++        ex.survey_done = true
++        return false
++    end
++    local skip = ex.last_goal and {ex.last_goal} or {}
++    local bx, by, dist
++    for i = 1, 5 do
++        local x, y = ai.unexplored(tx, ty, {land = home.continent, grid = 8, skip = skip})
++        if not x or R.d2(x, y, tx, ty) > 24^2 then break end
++        skip[#skip + 1] = {x, y}
++        local d = R.d2(u.x, u.y, x, y)
++        if (not dist or d < dist) and not R.danger_at(memory, x, y)
++            and #ai.memory{enemy = true, armed = true, near = {x, y, 15}, limit = 1} == 0
++            and ai.reach(u.x, u.y, x, y) then
++            bx, by, dist = x, y, d
++        end
++    end
++    if not bx or ai.move({id}, bx, by, {forced = true}) ~= "ok" then
++        ex.survey_done = true
++        return false
++    end
++    ex.last_goal = {bx, by}
++    ex.survey_count = (ex.survey_count or 0) + 1
++    print(string.format("classic_lua scout.survey id=%d class=%s from=%d,%d to=%d,%d",
++        id, u.type, u.x, u.y, bx, by))
++    return true
++end
++
+ function M.step(view, memory)
+     local cp = memory.cp
+     local ex = memory.ex
+@@ -197,7 +251,7 @@
+             if stance ~= nil then
+                 ai.stance({id}, stance)
+             end
+-            ai.explore({id})
++            if not home_survey(view, memory, ex, id, u) then ai.explore({id}) end
+         end
+     end
+ end

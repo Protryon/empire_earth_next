@@ -347,8 +347,8 @@ mod tests {
         assert_eq!(View(&w).forest_size(id), 1);
     }
 
-    const UNIT: u64 = 1;
-    const TREE: u64 = 2;
+    const UNIT: UnitHandle = UnitHandle::fixture(1);
+    const TREE: UnitHandle = UnitHandle::fixture(2);
     #[derive(Default)]
     struct Mock {
         map_reads: usize,
@@ -359,7 +359,7 @@ mod tests {
         is_animal: bool,
         free: bool,
         became_animal: bool,
-        gathered: Option<u64>,
+        gathered: Option<Option<UnitHandle>>,
         tiles: Vec<[i32; 2]>,
         forests: Vec<[i32; 2]>,
         tried: Vec<u64>,
@@ -390,9 +390,9 @@ mod tests {
             tree: Option<UnitHandle>,
             tile: [i32; 2],
         ) -> Option<Option<UnitClassHandle>> {
-            match (UnitHandle::opt_u64(unit), UnitHandle::opt_u64(tree), tile) {
-                (UNIT, 9, [7, 7]) => Some(Some(UnitClassHandle::fixture(42))),
-                (UNIT, 10, [7, 7]) if self.change_class && !self.checked.is_empty() => {
+            match (unit, tree.map(UnitHandle::raw), tile) {
+                (Some(UNIT), Some(9), [7, 7]) => Some(Some(UnitClassHandle::fixture(42))),
+                (Some(UNIT), Some(10), [7, 7]) if self.change_class && !self.checked.is_empty() => {
                     Some(Some(UnitClassHandle::fixture(43)))
                 }
                 _ => None,
@@ -405,10 +405,10 @@ mod tests {
             self.is_animal
         }
         fn tile(&mut self, unit: Option<UnitHandle>) -> [i32; 2] {
-            match UnitHandle::opt_u64(unit) {
-                UNIT => [5, 5],
-                TREE => self.target,
-                unit => [unit as i32, 0],
+            match unit {
+                Some(UNIT) => [5, 5],
+                Some(TREE) => self.target,
+                unit => [UnitHandle::opt_raw(unit) as i32, 0],
             }
         }
         fn sight(&mut self, _: Option<UnitHandle>) -> f32 {
@@ -419,7 +419,7 @@ mod tests {
             std::mem::take(&mut self.nearby)
         }
         fn player(&mut self, unit: Option<UnitHandle>) -> Option<PlayerHandle> {
-            if unit == UnitHandle::from_raw(6) {
+            if unit == Some(UnitHandle::fixture(6)) {
                 PlayerHandle::from_raw(77)
             } else {
                 None
@@ -427,7 +427,7 @@ mod tests {
         }
         fn accepts_wood(&mut self, unit: Option<UnitHandle>) -> bool {
             self.tried.push(UnitHandle::opt_u64(unit));
-            unit != UnitHandle::from_raw(5)
+            unit != Some(UnitHandle::fixture(5))
         }
         fn snapshot_units(&mut self, tile: [i32; 2]) -> Vec<UnitHandle> {
             self.tiles.push(tile);
@@ -464,7 +464,7 @@ mod tests {
                 }
             }
             if !self.animal(resource) {
-                self.gathered = Some(UnitHandle::opt_u64(resource));
+                self.gathered = Some(resource);
             }
             Load::Done
         }
@@ -479,10 +479,10 @@ mod tests {
             self.checked.push(probe);
             if self.change_class {
                 (unit, probe.tree, probe.class)
-                    == (UnitHandle::from_u64(UNIT), UnitHandle::from_raw(10), Some(UnitClassHandle::fixture(43)))
+                    == (Some(UNIT), Some(UnitHandle::fixture(10)), Some(UnitClassHandle::fixture(43)))
             } else {
                 (unit, probe.tree, probe.class)
-                    == (UnitHandle::from_u64(UNIT), UnitHandle::from_raw(9), Some(UnitClassHandle::fixture(42)))
+                    == (Some(UNIT), Some(UnitHandle::fixture(9)), Some(UnitClassHandle::fixture(42)))
             }
         }
     }
@@ -490,12 +490,12 @@ mod tests {
     fn another_resource_but_an_animal_is_gathered_directly() {
         let sim_world = &mut crate::World::new();
         let mut h = Mock { kind: 1, load: (8, RESOURCE_WOOD), ..Default::default() };
-        assert_eq!(gather_next_tree(&mut h, UnitHandle::from_u64(UNIT), UnitHandle::from_u64(TREE), sim_world), None);
+        assert_eq!(gather_next_tree(&mut h, Some(UNIT), Some(TREE), sim_world), None);
         assert_eq!(h.load.0, 0);
-        assert_eq!(h.gathered, Some(TREE));
+        assert_eq!(h.gathered, Some(Some(TREE)));
         h.is_animal = true;
         h.gathered = None;
-        gather_next_tree(&mut h, UnitHandle::from_u64(UNIT), UnitHandle::from_u64(TREE), sim_world);
+        gather_next_tree(&mut h, Some(UNIT), Some(TREE), sim_world);
         assert_eq!(h.gathered, None);
         assert_eq!(h.map_reads, 0);
     }
@@ -503,17 +503,17 @@ mod tests {
     fn a_tree_with_a_free_spot_is_kept() {
         let sim_world = &mut crate::World::new();
         let mut h = Mock { kind: RESOURCE_WOOD, free: true, load: (5, RESOURCE_WOOD), ..Default::default() };
-        assert_eq!(gather_next_tree(&mut h, UnitHandle::from_u64(UNIT), UnitHandle::from_u64(TREE), sim_world), None);
+        assert_eq!(gather_next_tree(&mut h, Some(UNIT), Some(TREE), sim_world), None);
         assert_eq!(h.load.0, 5);
         assert!(h.forests.is_empty());
         assert_eq!(h.map_reads, 0);
-        assert_eq!(h.gathered, Some(TREE));
+        assert_eq!(h.gathered, Some(Some(TREE)));
     }
     #[test]
     fn a_spot_search_can_change_the_target_and_the_load_before_assignment() {
         let sim_world = &mut crate::World::new();
         let mut h = Mock { kind: RESOURCE_WOOD, free: true, became_animal: true, ..Default::default() };
-        assert_eq!(gather_next_tree(&mut h, UnitHandle::from_u64(UNIT), UnitHandle::from_u64(TREE), sim_world), None);
+        assert_eq!(gather_next_tree(&mut h, Some(UNIT), Some(TREE), sim_world), None);
         assert_eq!(h.load, (8, 2));
         assert_eq!(h.gathered, None);
     }
@@ -522,13 +522,10 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut h =
             Mock { kind: RESOURCE_WOOD, target: [10, 10], forest_size: 3, tree_forest: 4, ..Default::default() };
-        assert_eq!(
-            gather_next_tree(&mut h, UnitHandle::from_u64(UNIT), UnitHandle::from_u64(TREE), sim_world),
-            UnitHandle::from_raw(9)
-        );
+        assert_eq!(gather_next_tree(&mut h, Some(UNIT), Some(TREE), sim_world), Some(UnitHandle::fixture(9)));
         assert_eq!(h.tiles, [[5, 5], [6, 6], [7, 7]]);
         h.tree_forest = 5;
-        assert_eq!(gather_next_tree(&mut h, UnitHandle::from_u64(UNIT), UnitHandle::from_u64(TREE), sim_world), None);
+        assert_eq!(gather_next_tree(&mut h, Some(UNIT), Some(TREE), sim_world), None);
     }
     #[test]
     fn choosing_the_target_tile_as_drop_site_ends_after_one_map_read() {
@@ -540,7 +537,7 @@ mod tests {
             forest_size: 2,
             ..Default::default()
         };
-        assert_eq!(gather_next_tree(&mut h, UnitHandle::from_u64(UNIT), UnitHandle::from_u64(TREE), sim_world), None);
+        assert_eq!(gather_next_tree(&mut h, Some(UNIT), Some(TREE), sim_world), None);
         assert_eq!(h.map_reads, 1);
         assert_eq!(h.tried, [5, 4]);
         assert!(h.tiles.is_empty());
@@ -556,7 +553,7 @@ mod tests {
             forest_size: 2,
             ..Default::default()
         };
-        assert_eq!(gather_next_tree(&mut h, UnitHandle::from_u64(UNIT), UnitHandle::from_u64(TREE), sim_world), None);
+        assert_eq!(gather_next_tree(&mut h, Some(UNIT), Some(TREE), sim_world), None);
         assert_eq!(h.queries, [([8., 12.], 7.5)]);
         assert_eq!(h.tried, [5, 4]);
         assert_eq!(h.tiles[0], [4, 0]);
@@ -573,10 +570,7 @@ mod tests {
             change_class: true,
             ..Default::default()
         };
-        assert_eq!(
-            gather_next_tree(&mut h, UnitHandle::from_u64(UNIT), UnitHandle::from_u64(TREE), sim_world),
-            UnitHandle::from_raw(10)
-        );
+        assert_eq!(gather_next_tree(&mut h, Some(UNIT), Some(TREE), sim_world), Some(UnitHandle::fixture(10)));
         assert_eq!(h.tiles, [[5, 5], [6, 6], [7, 7]]);
         assert_eq!(
             h.checked

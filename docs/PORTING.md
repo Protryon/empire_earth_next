@@ -317,8 +317,8 @@ The **full check** before a `main` merge runs all of them.
 | Lobby | `cargo test -p ee_lobby_api -p ee_lobby_client -p ee_lobby_pocket -p ee_lobby_rooms -p ee_lobby_server -p ee_lobby_bot` (the server's, client's and bot's with `EE_LOBBY_TEST_DATABASE_URL`) | all tests pass |
 | Network | `cargo test -p ee_net -p ee_net_tcp` | All tests pass. Check `RESULT PASS lan-game` in the live gate too. |
 | Data (when tables, rules or the text compiler changed) | `python -I tools/eedata/eedata.py check` and `cppgate` | PASS |
-| Live gates | `bash tools/gates.sh` | `GATES PASS` (tour, a 2-AI game, a LAN game) |
-| UI tours (when UI input, selection, orders or the editor UI changed) | `fixture_game.py --exercise editor` and `--exercise random-game --box-select --orders --seed 7`, through `tools/harness/slot.py run` | `RESULT PASS` |
+| Live gates | `bash tools/gates.sh` | `GATES PASS` (its head lists the runs: the tour, orders and building, the screens, both editors, a 2-AI game, a LAN game) |
+| UI tours alone (when UI input, selection, orders or the editor UI changed) | `fixture_game.py --exercise editor` and `--exercise random-game --box-select --orders --build --scroll-check --seed 7`, through `tools/harness/slot.py run` | `RESULT PASS`. The live gates have both. |
 | LAN pictures (when the lobby's screens changed) | `python -I tools/lan_capture_compare.py A B` with the baseline and candidate `lan_game.py --out` directories | Inspect any reported lobby differences. Only the blinking caret and the slot digit in the game name should vary. |
 
 The Rust gate starts with `python -I tools/rust_build.py sim-deps`. Run it separately to check the

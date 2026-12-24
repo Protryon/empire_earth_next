@@ -1,0 +1,15 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3205,7 +3205,11 @@
+     end
+     local u = R.unit(tw.id)
+     if not u or u.built then return false end
+-    return #ai.units{category = "citizen", near = {tw.cx, tw.cy, GUARD_RADIUS}, limit = 1} == 0
++    local retreats = memory.militia and memory.militia.retreat
++    for _, id in ipairs(ai.units{category = "citizen", near = {tw.cx, tw.cy, GUARD_RADIUS}}) do
++        if not (retreats and retreats[id]) then return false end
++    end
++    return true
+ end
+
+ -- CounterAttack: a defence group (kind 1, mission 3) for the package's town against its attacker
