@@ -194,7 +194,7 @@ mod imp {
     }
     pub(crate) fn user_interface_delete(sim_world: &mut ee_sim::World) {
         if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-            sys::ui_destroy(&ui, sim_world);
+            sys::ui_destroy(ui, sim_world);
         }
     }
     pub(crate) fn w_create_minimap(minimap: &crate::rts::minimap::Published, sim_world: &mut ee_sim::World) {

@@ -11,7 +11,7 @@ use crate::ui_host::ui_calls;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_game::{self, BuilderRequest, StartHost};
 use crate::ui_runtime::ui_game_calls::GameHost;
-use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, QueuedDialog, UI};
+use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, QueuedDialog};
 use crate::ui_runtime::ui_thread::{LobbyUpdate, MessageHost};
 use crate::ui_runtime::world_form::{self, FormKey};
 use crate::ui_runtime::world_stack;
@@ -234,14 +234,10 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         self.0.c.post_editor_quick_load();
     }
     fn quit(&mut self) {
-        if let Some(ui) = UI.matching(self.0.ui) {
-            ui.is_quitting.store(true, Ordering::Release);
-        }
+        self.0.ui.is_quitting.store(true, Ordering::Release);
     }
     fn queue_done(&mut self) {
-        if let Some(ui) = UI.matching(self.0.ui) {
-            ui.message_queue_done.set();
-        }
+        self.0.ui.message_queue_done.set();
     }
 
     fn post_load(&mut self) {

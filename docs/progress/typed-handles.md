@@ -835,7 +835,6 @@ The line left in `ee_sim` is `open` in `ai/lua_host.rs`. It holds the identities
 | --- | --- | --- |
 | UI event | `EventKey` | The event table in `ui_runtime/game_event.rs` |
 | Hot key | `HotKey` | The live hot key table in `input/hotkeyobj.rs` |
-| Game UI manager | `ManagerKey` | Its registry in `ui_runtime/ui_objects.rs` |
 | UI object | None. The one call that used its address gets that UI's queue. | |
 | Campaign record | `CampaignKey` | The campaign table in `campaign.rs` |
 | Temporary archive | `ArchiveKey` | `menu/file_archive.rs` |

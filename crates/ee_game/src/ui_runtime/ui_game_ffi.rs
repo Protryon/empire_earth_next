@@ -7,7 +7,7 @@ use crate::sim_world::{ReleasedWorld, WorldCell};
 use crate::ui_host::game_cpp::{Cpp, Ffi};
 use crate::ui_runtime::ui_game::{lag_status, publish_lag_status, run, LoopHost, StartHost};
 use crate::ui_runtime::ui_game_calls::GameHost;
-use crate::ui_runtime::ui_objects::{self, UiSignal, UI};
+use crate::ui_runtime::ui_objects::{self, UiSignal};
 use ee_sim::World;
 
 /// `gContinentManager.Clear(map)`.
@@ -71,10 +71,10 @@ impl LoopHost for GameHost<'_, Ffi> {
         ee_base::time::current_time() as u32
     }
     fn quitting(&mut self) -> bool {
-        UI.matching(self.ui).is_none_or(|ui| ui.is_quitting.load(Ordering::Acquire))
+        ui_objects::ui().is_none_or(|ui| ui.is_quitting.load(Ordering::Acquire))
     }
     fn updating(&mut self) -> bool {
-        UI.matching(self.ui).is_some_and(|ui| ui.is_updating())
+        ui_objects::ui().is_some_and(|ui| ui.is_updating())
     }
     fn pause_after_signal(&mut self) {
         if !crate::rts::ge_direct::sim_mode() {
@@ -125,7 +125,7 @@ impl LoopHost for GameHost<'_, Ffi> {
 /// `EEUserInterface::Run` on the live UI object: the UI thread's loop until it quits.
 pub fn ui_run() -> i64 {
     let Some(ui) = ui_objects::ui() else { return 0 };
-    run(&mut GameHost { c: &mut Ffi, ui: &ui }, ui.owner)
+    run(&mut GameHost { c: &mut Ffi, ui }, ui.owner)
 }
 
 /// Refresh the active game's waiting status.

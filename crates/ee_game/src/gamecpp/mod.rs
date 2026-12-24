@@ -543,7 +543,7 @@ pub(crate) fn delete_ui_manager(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
         if let Some(manager) = crate::ui_runtime::ui_objects::retire_manager() {
-            crate::ui_runtime::ui_make::ui_manager_delete(&manager, sim_world);
+            crate::ui_runtime::ui_make::ui_manager_delete(manager, sim_world);
         }
     }
 }

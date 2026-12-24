@@ -109,8 +109,7 @@ mod mod_tests;
 pub(crate) mod nav;
 mod runtime;
 
-pub(crate) use runtime::release_graphics_runtime;
-pub use runtime::{draw_frame, FrameLeftovers};
+pub use runtime::{draw_frame, FrameLeftovers, Screens};
 
 #[cfg(test)]
 use std::collections::BTreeSet;
@@ -798,7 +797,7 @@ pub(crate) fn request_modal(model: crate::menu::dialog::model::Model) {
     let Some(ui) = ui_objects::ui() else { return };
     mailbox(|m| {
         m.screen_requests.push_back(nav::ScreenRequest::Modal(Box::new(model)));
-        UiSignal::ScreenRequest.post_to(&ui);
+        UiSignal::ScreenRequest.post_to(ui);
     });
 }
 

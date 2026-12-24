@@ -283,6 +283,7 @@ pub struct GraphicsWorker {
     /// what the frame being drawn reads of the world, copied at its start
     pub(crate) frame: crate::gamecpp::ro_views::Snapshot,
     pub(crate) fill: FillState,
+    pub(crate) screens: crate::iced_ui::Screens,
 }
 
 /// The most render objects drawn; a further one is ignored.
@@ -305,6 +306,7 @@ impl GraphicsWorker {
             render_objects: Vec::new(),
             frame: Default::default(),
             fill: FillState::new(&[]),
+            screens: Default::default(),
         }
     }
 
@@ -357,7 +359,7 @@ ee_base::seam! {
     fn mouse_follow() = crate::rts::ge_direct::mouse_follow;
     fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
     fn begin_scene(system: &mut FrameSystem) -> bool = crate::rts::ge_direct::begin_scene;
-    fn draw_interface(system: &mut FrameSystem) -> Option<crate::iced_ui::FrameLeftovers> = rust::draw_interface;
+    fn draw_interface(system: &mut FrameSystem, worker: &mut GraphicsWorker) -> Option<crate::iced_ui::FrameLeftovers> = rust::draw_interface;
     fn show_frame(system: &mut FrameSystem) = crate::rts::ge_direct::show_frame;
 }
 
@@ -382,8 +384,11 @@ mod rust {
         super::render(&mut Ffi, worker, draw_mouse, show_scene, true);
     }
     /// An iced screen into the frame, under the pointer (docs/progress/iced-migration-plan.md).
-    pub fn draw_interface(system: &mut FrameSystem) -> Option<crate::iced_ui::FrameLeftovers> {
-        Some(crate::iced_ui::draw_frame(system))
+    pub fn draw_interface(
+        system: &mut FrameSystem,
+        worker: &mut GraphicsWorker,
+    ) -> Option<crate::iced_ui::FrameLeftovers> {
+        Some(crate::iced_ui::draw_frame(system, &mut worker.screens))
     }
     pub fn game_frame_starting(system: &mut FrameSystem, worker: &mut GraphicsWorker) {
         let owner = worker.session.as_ref().expect("graphics session").0;
@@ -457,7 +462,7 @@ fn next_frame(c: &mut impl GraphicsCpp, f: &GraphicsWorker, redraw: &Redraw) -> 
 /// requests, including a pause or an offscreen capture while minimized. Only normal game and lobby frames are paced by window redraws.
 fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: &mut GraphicsWorker) -> bool {
     if let Some(ended) = worker.quitting.take() {
-        crate::iced_ui::release_graphics_runtime();
+        worker.screens = Default::default();
         // Whoever waits for the end may count on the session and the sounds' samples being let go.
         worker.session = None;
         worker.fill = FillState::new(&[]);
@@ -486,8 +491,8 @@ fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: &mut
 
 /// Draw the lobby into the same frame as the game's screens, with the game pointer on top.
 #[cfg(not(test))]
-fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, worker: &GraphicsWorker) {
-    let owner = &worker.graphics;
+fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, worker: &mut GraphicsWorker) {
+    let GraphicsWorker { graphics: owner, screens, .. } = worker;
     let Some((width, height)) = owner.settings().with_screen(|screen| screen.frame).flatten() else { return };
     // the mouse and the pointer read before the graphics system is held (its lock is not taken under it)
     c.mouse_follow();
@@ -496,7 +501,7 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, worker: &GraphicsWorker) {
     let leftovers = owner.access(|g| {
         super::frame::begin(g);
         g.clear_color(&whole, [0.0; 3]);
-        let leftovers = crate::iced_ui::draw_frame(g);
+        let leftovers = crate::iced_ui::draw_frame(g, screens);
         super::frame::draw_pointer(g, pointer);
         g.show();
         super::frame::end(g);
@@ -581,7 +586,7 @@ pub fn render<C: GraphicsCpp>(
         let after_scene = std::time::Instant::now();
         if drawn {
             if interface {
-                _leftovers = c.draw_interface(system);
+                _leftovers = c.draw_interface(system, worker);
             }
             // the pointer as a sprite over the frame (renderer::pointer: R3.9)
             #[cfg(not(test))]
@@ -700,15 +705,17 @@ pub fn construct_direct(
     let state = Arc::new(GraphicsState::default());
     let (requests, queue) = channel();
     let graphics = owner.graphics();
-    let mut worker = GraphicsWorker::new(Arc::clone(&state), requests.clone(), Arc::clone(&graphics));
-    worker.session = Some((owner, shared));
-    worker.fill = FillState::new(&crate::gamecpp::database::ambient());
+    let made = GraphicsThread { requests: requests.clone(), state: state.clone(), graphics: Arc::downgrade(&graphics) };
+    let ambient = crate::gamecpp::database::ambient();
+    // (the worker stays on its thread: the screens it draws are no other thread's)
     let run = move || {
+        let mut worker = GraphicsWorker::new(state, requests, graphics);
+        worker.session = Some((owner, shared));
+        worker.fill = FillState::new(&ambient);
         graphics_main(Plat(queue), worker);
     };
     let thread = ee_base::ts::MessageThread::spawn("graphics", 0, run).expect("a started graphics thread");
     thread.set_priority(priority);
-    let made = GraphicsThread { requests, state, graphics: Arc::downgrade(&graphics) };
     assert!(THREAD.set(made).is_ok(), "the graphics thread is made once");
 }
 
@@ -756,9 +763,18 @@ mod tests {
 
     /// A worker's queue, and the worker as the other threads reach it.
     fn made() -> (GraphicsWorker, Queue, GraphicsThread) {
-        let (state, (requests, queue)) = (Arc::<GraphicsState>::default(), channel());
-        let worker = GraphicsWorker::new(Arc::clone(&state), requests.clone());
-        (worker, Queue(queue), GraphicsThread { requests, state, graphics: Weak::new() })
+        let (queue, thread) = started();
+        (worker_of(&thread), queue, thread)
+    }
+
+    /// The same without the worker, which another thread makes for itself with [`worker_of`].
+    fn started() -> (Queue, GraphicsThread) {
+        let (requests, queue) = channel();
+        (Queue(queue), GraphicsThread { requests, state: Arc::default(), graphics: Weak::new() })
+    }
+
+    fn worker_of(thread: &GraphicsThread) -> GraphicsWorker {
+        GraphicsWorker::new(Arc::clone(&thread.state), thread.requests.clone())
     }
 
     struct Queue(Receiver<Request>);
@@ -888,6 +904,7 @@ mod tests {
     #[test]
     fn a_wait_ends_with_the_graphics_thread() {
         let (mut worker, mut queue, thread) = made();
+        worker.screens = crate::iced_ui::Screens::begun();
         handle(&mut worker, Request::Resume);
         handle(&mut worker, Request::Quit(Answer::new().0));
         // asked for after the quit: nobody acknowledges it
@@ -900,13 +917,16 @@ mod tests {
             opposite.recv_timeout(LONG).expect("the thread has ended");
         });
         assert!(!thread.state.pause.paused());
+        assert!(worker.screens.are_gone(), "before the thread's own wgpu state");
     }
 
     #[test]
     fn a_headless_graphics_thread_waits_for_a_request_answers_and_ends() {
-        let (mut worker, Queue(queue), thread) = made();
+        let (Queue(queue), thread) = started();
+        let thread = &thread;
         std::thread::scope(|scope| {
             let graphics = scope.spawn(move || {
+                let mut worker = worker_of(thread);
                 while worker.quitting.is_none() {
                     handle(&mut worker, next_request(&queue, true).expect("a request"));
                 }

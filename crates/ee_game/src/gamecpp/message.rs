@@ -428,7 +428,7 @@ pub fn msg_start_loading(
 ) {
     // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
     let seed = sim_world.start_seed.unwrap_or(super::mrecord::word(m, 2));
-    if !apply_start_seed(owner, shared, crate::ui_runtime::ui_objects::ui().as_deref(), seed, sim_world) {
+    if !apply_start_seed(owner, shared, crate::ui_runtime::ui_objects::ui(), seed, sim_world) {
         return;
     }
     let comms = super::net::global();
