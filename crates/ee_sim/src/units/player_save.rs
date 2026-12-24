@@ -36,6 +36,7 @@ pub struct EeUnitsPlayerSaveIo {
 const OK: i32 = 0;
 use crate::units::patrol_group::PatrolSave;
 use crate::units::player_lists::{EeUnitsOffMapInfo, WonderReleases};
+use crate::units::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC;
 
 /// Slots, points and counter must all belong to the same player archive.
 /// An empty list slot is absent. A nonzero but missing handle still emits
@@ -411,6 +412,9 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
             if result == OK {
                 result = h.read_ulong(&mut count);
             }
+            if result == OK && count as usize > EE_UNITS_PLAYER_AIR_TRAFFIC {
+                result = 1;
+            }
             if result == OK {
                 i = 0;
                 while i < count && result == OK {
@@ -702,9 +706,9 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
                 h.write_ulong(saved.enemies[e]);
                 h.write_bool(saved.send_chat_message[e]);
             }
-            result = h.write_ulong(4);
+            result = h.write_ulong(EE_UNITS_PLAYER_AIR_TRAFFIC as u32);
             let mut i = 0;
-            while i < 4 && result == OK {
+            while i < EE_UNITS_PLAYER_AIR_TRAFFIC as u32 && result == OK {
                 result = h.save_air(i);
                 i += 1;
             }
