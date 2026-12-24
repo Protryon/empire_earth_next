@@ -17,7 +17,7 @@ use super::actions::{EditorAction, LobbyAction};
 #[cfg(not(test))]
 use super::mailbox::{mailbox, ScreenAction};
 #[cfg(not(test))]
-use super::{debug_out, lobby_screens, ScreenId};
+use super::{debug_out, lobby_screens, theme, ScreenId};
 
 /// An action that replaces the top screen ends the batch. Check the complete sender identity,
 /// including the world form when present, so that a new instance never receives queued actions.
@@ -30,15 +30,11 @@ pub(super) fn dispatch_actions<K: PartialEq + Copy>(
     let actions = mailbox(|m| std::mem::take(&mut m.outbox));
     let dropped = run_batch(actions, sender, top, |action| {
         if let ScreenAction::PlaySound(path) = action {
-            mailbox(|m| {
-                m.sound_cache.play_ui_sound(path);
-            });
+            theme::play_ui_sound(path);
             return;
         }
         if action.plays_click_sound() {
-            mailbox(|m| {
-                m.sound_cache.play_button_click_sound();
-            });
+            theme::play_button_click_sound();
         }
         // the lobby's actions may run its modal loops (a confirmation, the join's wait): not under the world's lock
         let action = match action {
@@ -76,9 +72,9 @@ pub(super) fn run_action(action: ScreenAction, sim_world: &mut ee_sim::World) {
         ScreenAction::Editor(EditorAction::CampaignEditor(act)) => {
             campaign_editor::dispatch_campaign_editor_action(act, sim_world)
         }
-        ScreenAction::PlaySound(path) => mailbox(|m| {
-            m.sound_cache.play_ui_sound(path);
-        }),
+        ScreenAction::PlaySound(path) => {
+            theme::play_ui_sound(path);
+        }
         // dispatched before the UI's lock (dispatch_actions): the lobby's actions may run its modal loops
         ScreenAction::Lobby(_) => unreachable!("the lobby's actions are dispatched without the world's lock"),
     }
