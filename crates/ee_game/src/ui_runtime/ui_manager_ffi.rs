@@ -9,15 +9,15 @@ pub(super) fn new_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
-) -> std::sync::Arc<EeScreensUiManagerFields> {
+) -> &'static EeScreensUiManagerFields {
     let rec = ui_objects::new_manager(owner, session, sim_world);
-    ui_manager::construct(&mut ManagerCall::new(&mut Ffi, rec.key(), owner), sim_world);
+    ui_manager::construct(&mut ManagerCall::new(&mut Ffi, owner), sim_world);
     rec
 }
 
-pub(crate) fn start_editor(manager: ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
-    if let Some(record) = ui_objects::manager_for(manager) {
-        ui_manager::start_scenario_editor(&mut ManagerCall::new(&mut Ffi, manager, record.owner), sim_world);
+pub(crate) fn start_editor(sim_world: &mut ee_sim::World) {
+    if let Some(manager) = ui_objects::manager() {
+        ui_manager::start_scenario_editor(&mut ManagerCall::new(&mut Ffi, manager.owner), sim_world);
     }
 }
 

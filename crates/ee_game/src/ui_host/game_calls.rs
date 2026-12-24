@@ -510,15 +510,11 @@ pub(crate) fn screen_count<C: Cpp + ?Sized>(c: &mut C, rasterizer: u32) -> u32 {
 }
 
 pub(crate) fn create_editor<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    if let Some(manager) = c.tp_ui_manager() {
-        c.rc_create_editor(manager, sim_world);
-    }
+    c.rc_create_editor(sim_world);
 }
 
 pub(crate) fn start_editor<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    if let Some(manager) = c.tp_ui_manager() {
-        c.rc_start_editor(manager, sim_world);
-    }
+    c.rc_start_editor(sim_world);
 }
 
 pub(crate) fn show_single_player<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {

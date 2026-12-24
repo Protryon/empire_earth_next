@@ -1364,7 +1364,7 @@ pub(crate) fn um_music() {
 }
 
 /// Install the gameplay form before loading the hotkeys it receives.
-pub(crate) fn um_load_database(manager: crate::ui_runtime::ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
+pub(crate) fn um_load_database(sim_world: &mut ee_sim::World) {
     use crate::gamecpp::db_text;
     use crate::ui_runtime::ui_manager_calls::{database, EE_SCREENS_UMC_FORM_MAIN_GAME};
     use ee_base::fs::GameFile;
@@ -1374,8 +1374,8 @@ pub(crate) fn um_load_database(manager: crate::ui_runtime::ui_objects::ManagerKe
             database::Table::Hud => {
                 match database::hud_layout(GameFile::of_memory(file), EE_SCREENS_UMC_FORM_MAIN_GAME) {
                     Ok(Some(layout)) => {
-                        let Some(owner) = crate::ui_runtime::ui_objects::manager_for(manager) else { return 0 };
-                        crate::ui_runtime::ui_make::new_hud(layout, owner.owner, owner.session.clone(), sim_world);
+                        let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return 0 };
+                        crate::ui_runtime::ui_make::new_hud(layout, manager.owner, manager.session.clone(), sim_world);
                         0
                     }
                     Ok(None) => 0,

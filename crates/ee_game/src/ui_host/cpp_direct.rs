@@ -11,8 +11,10 @@ pub fn sc_mg_show_dialog() -> u32 {
 
 /// `EEUIManager::CreateScenarioEditor` on the ready manager.
 pub fn ug_create_editor(sim_world: &mut ee_sim::World) {
-    let Some(manager) = crate::ui_runtime::ui_objects::ready_manager() else { return };
-    crate::ui_runtime::ui_manager_calls::create_editor(&mut crate::ui_host::game_cpp::Ffi, manager.key(), sim_world);
+    if crate::ui_runtime::ui_objects::ready_manager().is_none() {
+        return;
+    }
+    crate::ui_runtime::ui_manager_calls::create_editor(&mut crate::ui_host::game_cpp::Ffi, sim_world);
 }
 
 /// `set_data_paths()`.

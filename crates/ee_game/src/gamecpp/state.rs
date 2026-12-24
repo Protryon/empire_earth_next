@@ -519,7 +519,6 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
         let mut place = [0.0f32; 3];
         let seed = sim_world.staged_game.fields.random_seed;
         let catalog = interface.generators.clone();
-        drop(interface);
         super::rmap_host::create_random_map(
             owner,
             options.fields.epoch_start,

@@ -3,13 +3,9 @@
 use super::*;
 use crate::ui_host::game_cpp::Fake;
 
-fn manager(value: usize) -> ManagerKey {
-    ee_data::keys::IssuedKey::from_issued(core::num::NonZeroUsize::new(value).unwrap())
-}
-
 /// The shims' calls of one host method.
 fn calls(f: &mut Fake, act: impl FnOnce(&mut ManagerCall<Fake>, &mut World)) -> String {
-    act(&mut ManagerCall::new(f, manager(0x30), crate::sim_world::cell()), &mut World::new());
+    act(&mut ManagerCall::new(f, crate::sim_world::cell()), &mut World::new());
     f.calls()
 }
 
@@ -17,7 +13,7 @@ fn calls(f: &mut Fake, act: impl FnOnce(&mut ManagerCall<Fake>, &mut World)) -> 
 fn the_constructors_calls() {
     assert_eq!(
         calls(&mut Fake::default(), |call, world| construct(call, world)),
-        "um_load_database(ManagerKey(48))\num_attach_forms()\num_music()"
+        "um_load_database()\num_attach_forms()\num_music()"
     );
 }
 
@@ -46,7 +42,7 @@ fn the_editor_start() {
             call.set_player(player, world);
         }),
         format!(
-            "um_set_in_editor(ManagerKey(48))\n\
+            "um_set_in_editor()\n\
              um_clear_multiplayer()\nlobby_set_map_size(1)\nlobby_set_load_type(3)\nlobby_set_epoch_prehistoric()\n\
              lobby_set_variant(0)\num_player_name(30241, out)\nserver_stop_ping()\nserver_set_load_state(true)\n\
              comms_start_loading()\nsbt_world_long({})\nlobby_player_reset(3)\nlobby_player_set_type(3, Computer)\n\
@@ -61,11 +57,11 @@ fn the_editor_start() {
 fn manager_names_are_local_to_one_editor_start() {
     let mut f = Fake::default();
     f.text("um_player_name", b"Human").text("um_player_name", b"AI");
-    let mut call = ManagerCall::new(&mut f, manager(0x30), crate::sim_world::cell());
+    let mut call = ManagerCall::new(&mut f, crate::sim_world::cell());
     call.load_name(EditorName::Human);
     call.load_name(EditorName::Computer);
     assert_eq!(call.names, [b"Human".to_vec(), b"AI".to_vec()]);
-    let fresh = ManagerCall::new(&mut f, manager(0x30), crate::sim_world::cell());
+    let fresh = ManagerCall::new(&mut f, crate::sim_world::cell());
     assert!(fresh.names.iter().all(Vec::is_empty));
 }
 
@@ -74,13 +70,10 @@ fn the_editor_shell_is_created_on_demand_outside_the_database() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("um_editor_form", &[0, 8]);
-    create_editor(&mut f, manager(1), sim_world);
-    create_editor(&mut f, manager(1), sim_world);
-    delete_editor(&mut f, manager(1), sim_world);
-    assert_eq!(
-        f.calls(),
-        "um_editor_form(ManagerKey(1))\num_new_editor(ManagerKey(1))\num_editor_form(ManagerKey(1))\num_delete_editor(ManagerKey(1))\num_clear_editor(ManagerKey(1))"
-    );
+    create_editor(&mut f, sim_world);
+    create_editor(&mut f, sim_world);
+    delete_editor(&mut f, sim_world);
+    assert_eq!(f.calls(), "um_editor_form()\num_new_editor()\num_editor_form()\num_delete_editor()\num_clear_editor()");
 }
 
 // The former base-factory test used a synthetic extension form (900). No such form

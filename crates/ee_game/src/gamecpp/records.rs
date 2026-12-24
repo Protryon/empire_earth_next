@@ -453,7 +453,7 @@ pub fn terrain_record(t: super::db_media::TerrainIndex) -> ee_data::tables::EeDa
 }
 
 /// `gUserInterface`'s record (the UI object is live: the C++ read it through the global).
-pub fn user_interface() -> std::sync::Arc<crate::ui_runtime::ui_objects::EeScreensUserInterfaceFields> {
+pub fn user_interface() -> &'static crate::ui_runtime::ui_objects::EeScreensUserInterfaceFields {
     crate::ui_runtime::ui_objects::ui().expect("gUserInterface")
 }
 

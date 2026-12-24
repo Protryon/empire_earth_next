@@ -23,7 +23,6 @@ use crate::menu::post_game::StatsServer;
 use crate::physics::PhysicsTimer;
 use crate::ui_host::data_file::DataFile;
 use crate::ui_runtime::game_event::UiEvent;
-use crate::ui_runtime::ui_objects::ManagerKey;
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind, SlotField};
 use ee_sim::game_ids::EEImprovementKind;
 use ee_sim::ids::{
@@ -351,7 +350,6 @@ plain_args!(
     EeScreensShimText<'_>,
     SoundObjectHandle,
     SampleId,
-    ManagerKey,
     Option<FormKey>,
     PanelKey,
     UiEvent,
@@ -641,13 +639,6 @@ impl ShimRet for UiEvent {
 
 #[cfg(test)]
 impl ShimRet for Option<HotKey> {
-    fn from_fake(v: i64) -> Self {
-        core::num::NonZeroUsize::new(v as usize).map(ee_data::keys::IssuedKey::from_issued)
-    }
-}
-
-#[cfg(test)]
-impl ShimRet for Option<ManagerKey> {
     fn from_fake(v: i64) -> Self {
         core::num::NonZeroUsize::new(v as usize).map(ee_data::keys::IssuedKey::from_issued)
     }
@@ -1309,8 +1300,8 @@ shims! {
     // EEUIManager.cpp's (ui_manager_calls.rs)
     @sim_world: &mut ee_sim::World; fn um_attach_forms() = crate::ui_runtime::ui_objects_ffi::manager_forms;
     fn um_music() = ui15a_direct::um_music;
-    @sim_world: &mut ee_sim::World; fn um_load_database(manager: ManagerKey) = ui15a_direct::um_load_database;
-    @sim_world: &mut ee_sim::World; fn um_set_in_editor(manager: ManagerKey) = uit_direct::um_set_in_editor;
+    @sim_world: &mut ee_sim::World; fn um_load_database() = ui15a_direct::um_load_database;
+    @sim_world: &mut ee_sim::World; fn um_set_in_editor() = uit_direct::um_set_in_editor;
     @sim_world: &mut ee_sim::World; fn um_clear_multiplayer() = uit_direct::um_clear_multiplayer;
     fn comms_present() -> bool = uit_globals::comms_present;
     fn comms_delete() = ui15a_direct::delete_communications;
@@ -1331,10 +1322,10 @@ shims! {
     fn comms_start_loading() = es_direct::send_scenario_start_loading;
     @sim_world: &ee_sim::World; fn loading_saved_game() -> bool = uit_direct::loading_saved_game;
     @sim_world: &ee_sim::World; fn game_screen_active() -> bool = uit_direct::game_screen_active;
-    fn um_editor_form(manager: ManagerKey) -> Option<FormKey> = obj_direct::um_editor_form;
-    @sim_world: &mut ee_sim::World; fn um_new_editor(manager: ManagerKey) = ui_make::um_new_editor;
-    @sim_world: &mut ee_sim::World; fn um_delete_editor(manager: ManagerKey) = ui_make::um_delete_editor;
-    fn um_clear_editor(manager: ManagerKey) = uit_direct::um_clear_editor;
+    fn um_editor_form() -> Option<FormKey> = obj_direct::um_editor_form;
+    @sim_world: &mut ee_sim::World; fn um_new_editor() = ui_make::um_new_editor;
+    @sim_world: &mut ee_sim::World; fn um_delete_editor() = ui_make::um_delete_editor;
+    fn um_clear_editor() = uit_direct::um_clear_editor;
     // EEUIFMGStatusBox.cpp's (status_box_calls.rs)
     @sim_world: &ee_sim::World; fn sb_name_empty_fill(call: &BoxCallHead) -> bool = ui15a_direct::sb_name_empty_fill;
     @sim_world: &ee_sim::World; fn sb_name_empty(call: &BoxCallHead) -> bool = ui15a_direct::sb_name_empty;
@@ -1600,7 +1591,6 @@ shims! {
     fn tp_load_scenario_name(text: EeScreensShimText) = es_direct::tp_load_scenario_name;
     @sim_world: &mut ee_sim::World; fn tp_le_map_type(text: EeScreensShimText) = es_direct::tp_le_map_type;
     fn tp_le_send_map_type(value: u32, text: EeScreensShimText) = es_direct::tp_le_send_map_type;
-    fn tp_ui_manager() -> Option<ManagerKey> = es_direct::tp_ui_manager;
     @sim_world: &mut ee_sim::World; fn tp_pgs_campaign_load(campaign: EeScreensShimText) -> u32 = ui15a_direct::tp_pgs_campaign_load;
     fn tp_pgs_campaign_name(text: EeScreensShimText) = es_direct::tp_pgs_campaign_name;
     fn stats_server_of(report: EeScreensShimText) -> Option<StatsServer> = ui15a_direct::stats_server_of;
@@ -1626,9 +1616,9 @@ shims! {
     fn rc_display_rasterizers() -> u32 = es_direct::rc_display_rasterizers;
     fn rc_display_screens(rasterizer: u32) -> u32 = es_direct::rc_display_screens;
     fn rc_external_lobby() = crate::lobby::entry::start_external_lobby;
-    @sim_world: &mut ee_sim::World; fn rc_delete_editor(manager: ManagerKey) = crate::ui_runtime::ui_manager_calls::ffi::delete_scenario_editor;
-    @sim_world: &mut ee_sim::World; fn rc_create_editor(manager: ManagerKey) = crate::ui_runtime::ui_manager_calls::ffi::create_scenario_editor;
-    @sim_world: &mut ee_sim::World; fn rc_start_editor(manager: ManagerKey) = crate::ui_runtime::ui_manager_ffi::start_editor;
+    @sim_world: &mut ee_sim::World; fn rc_delete_editor() = crate::ui_runtime::ui_manager_calls::ffi::delete_scenario_editor;
+    @sim_world: &mut ee_sim::World; fn rc_create_editor() = crate::ui_runtime::ui_manager_calls::ffi::create_scenario_editor;
+    @sim_world: &mut ee_sim::World; fn rc_start_editor() = crate::ui_runtime::ui_manager_ffi::start_editor;
     fn rc_forget_main_form() = crate::menu::scenario_intro::live::forget_game_form;
     @sim_world: &mut ee_sim::World; fn rc_show_single_player() = cpp_direct::rc_show_single_player;
     fn rc_campaign_all_open(open: bool) = es_direct::rc_campaign_all_open;

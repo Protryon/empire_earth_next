@@ -132,8 +132,8 @@ pub(crate) fn uim_main_form() -> Option<FormKey> {
     main_form()
 }
 /// `UMG(manager)->GetScenarioEditorForm()`.
-pub(crate) fn um_editor_form(manager: crate::ui_runtime::ui_objects::ManagerKey) -> Option<FormKey> {
-    crate::ui_runtime::ui_objects::manager_for(manager)?.editor_form()
+pub(crate) fn um_editor_form() -> Option<FormKey> {
+    crate::ui_runtime::ui_objects::editor_form()
 }
 /// `gUIManager->GetMainGameForm()->mHotKeyMode`.
 pub(crate) fn gv_hot_key_mode() -> crate::hud::main_form::HotKeyMode {
