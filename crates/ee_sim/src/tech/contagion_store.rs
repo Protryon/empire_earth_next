@@ -833,11 +833,12 @@ impl<W: ContagionIo> ManagerLoad for ManagerStream<'_, '_, W> {
         self.manager.delete_helpers(self.world, sim_world);
         self.manager.calamity_indexes.clear();
     }
-    fn load_helper(&mut self, calamity_index: u32) {
+    fn load_helper(&mut self, calamity_index: u32) -> i32 {
         let mut helper = EeContagionHelper::default();
-        helper.load(self.world, self.file, self.major, self.minor);
+        let result = helper.load(self.world, self.file, self.major, self.minor);
         self.manager.helpers.push(helper);
         self.manager.calamity_indexes.push(calamity_index);
+        result
     }
 }
 
