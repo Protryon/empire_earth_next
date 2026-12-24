@@ -111,7 +111,7 @@ The lines and numbers of the lock's calls were taken out of the recordings from 
 | `COUNTS`, `GATED_EDITS`, `IN_RENDER_DRAW_PASS` | `sim_world.rs` | the World's gate | stay as long as the gate: what this thread holds |
 | `NESTED_WRITES` | `gamecpp/mod.rs` | `world_write_lock` | goes with the paired lock and unlock calls, which only the UI thread has left (`UiLock`, `ui_calls.rs`) |
 | `PENDING_INPUTS` | `gamecpp/net.rs` | `before_local_delivery` | stays: the inputs that this thread sends once its edit of the World is over |
-| `SIMULATING` | `mods/running.rs` | the mods' handlers: does the simulation ask, or the interface | goes when the question carries it as an argument |
+| `SIMULATING` | `mods/running.rs` | the mods' handlers: does the simulation ask, or the interface | stays until the question carries it as an argument, through every price and limit. A field of the World would be wrong: a tick releases the World between its parts, and the interface may ask then |
 | `TECHS` | `editor/editor_seplx.rs` | the editor's players form | goes: a copy of what the World knows. It waits for the split of `editor_players.rs` |
 | `KEPT`, `CLOCK` | `sim_driver/sed_steps.rs`, `sed_run.rs` | the editor's scripted steps | stay: a test driver's, between two steps on the UI thread |
 | the random numbers of the menus | `native_runtime.rs`, once for each platform | the UI thread | stay: the game's results never depend on them |
