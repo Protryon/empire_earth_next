@@ -1386,11 +1386,15 @@ pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(
         return result;
     }
     for _ in 0..num_ids.max(0) {
-        if h.read_long(&mut id, sim_world) != OK
-            || h.read_bool(&mut researched, sim_world) != OK
-            || h.read_bool(&mut obsolete, sim_world) != OK
-        {
-            continue;
+        result = h.read_long(&mut id, sim_world);
+        if result == OK {
+            result = h.read_bool(&mut researched, sim_world);
+        }
+        if result == OK {
+            result = h.read_bool(&mut obsolete, sim_world);
+        }
+        if result != OK {
+            return result;
         }
         if researched || obsolete {
             tree_saved(
@@ -1434,6 +1438,10 @@ pub fn tree_load<H: TreeRecords + TechFile + ?Sized>(
             result = h.read_long(&mut end, sim_world);
             h.update_tree(|f| f.end_epoch = end, sim_world);
         }
+    }
+    // Every epoch up to the current one is listed below.
+    if result == OK && current >= slots {
+        return ee_base::fs::Error::Failed.code();
     }
 
     // The counter section runs even after a failed range read. Its own
