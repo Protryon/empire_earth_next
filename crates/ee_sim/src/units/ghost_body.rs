@@ -60,8 +60,6 @@ pub trait GhostHost {
     type Records: GhostRecords;
     fn read_ghosts<R>(&self, read: impl FnOnce(&Self::Records) -> R, sim_world: &crate::World) -> R;
     fn edit_ghosts<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R, sim_world: &mut crate::World) -> R;
-    type Guard;
-    fn lock(&self) -> Self::Guard;
     fn changed(&mut self, on: bool);
     fn clear(&mut self, sim_world: &mut crate::World);
     fn create(&mut self, class: Class, player: Option<PlayerHandle>, sim_world: &mut crate::World) -> Option<GhostId>;
@@ -386,7 +384,6 @@ pub fn fill_square<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, sim_world: &mut
 /// The cursor position is shared by successive parts, including the last
 /// height when a snapped part falls outside the map.
 pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) {
-    let _lock = h.lock();
     if !h.in_view() || h.read_ghosts(|r| r.count(), sim_world) == 0 {
         h.changed(false);
         return;
@@ -527,7 +524,6 @@ fn judge_ghost<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, i: usize, sim_world
 /// Turn and place the three pieces in centre, left, right order. The centre
 /// tests the cursor's tile for water, the others test their own tiles.
 pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64, sim_world: &mut crate::World) {
-    let _lock = h.lock();
     if !h.in_view() {
         h.changed(false);
         return;

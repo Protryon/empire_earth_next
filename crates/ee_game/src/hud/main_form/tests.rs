@@ -1,4 +1,4 @@
-use super::golden::{mode_state, state_mode, Field, Io, Op, Trace};
+use super::golden::{mode_state, set_ghost_locks_aside, state_mode, Field, Io, Op, Trace};
 use super::*;
 use crate::iced_ui::hud::CTL_CHAT_LINE_FIRST;
 
@@ -33,6 +33,11 @@ fn parse(field: &str) -> Call {
     let v: Vec<i64> = nums.split(' ').map(|x| x.parse().unwrap()).collect();
     let io = if v.len() == 16 { Some((io_of(&v[4..10]), io_of(&v[10..16]))) } else { None };
     Call { head: [v[0], v[1], v[2], v[3]], io, payload }
+}
+
+fn without_ghost_locks(mut calls: Vec<Call>) -> Vec<Call> {
+    set_ghost_locks_aside(&mut calls, |call| (call.head[0], call.head[1]));
+    calls
 }
 
 /// The recorded calls of one golden line: each must come in order, answered with its result.
@@ -129,7 +134,7 @@ fn golden_main_form() {
     let mut kinds = std::collections::BTreeMap::new();
     for (k, line) in GOLDEN.lines().enumerate() {
         let (kind, rest) = line.split_at(1);
-        let calls = rest.split('|').skip(1).map(parse).collect();
+        let calls = without_ghost_locks(rest.split('|').skip(1).map(parse).collect());
         let mut h = Replay { calls, at: 0, line: k + 1 };
         match kind {
             "C" => {
@@ -252,7 +257,7 @@ fn golden_main_form_modes() {
         let mut fields = line.split('|');
         let head: Vec<&str> = fields.next().unwrap().split(' ').collect();
         let (kind, a, b) = (head[0], head[1].parse::<i64>().unwrap(), head[2].parse::<i64>().unwrap());
-        let calls = fields.map(parse).collect();
+        let calls = without_ghost_locks(fields.map(parse).collect());
         let mut h = Replay { calls, at: 0, line: k + 1 };
         match kind {
             "K" => construct(&mut h, world),
@@ -330,6 +335,7 @@ fn golden_main_form_members() {
             assert!(retired.into_iter().map(|op| op.head).eq(expected), "line {}", k + 1);
         }
         renamed += rename_unknown_groups(&mut calls);
+        let calls = without_ghost_locks(calls);
         let mut h = Replay { calls, at: 0, line: k + 1 };
         match kind {
             "a" => activate(&mut h, world),

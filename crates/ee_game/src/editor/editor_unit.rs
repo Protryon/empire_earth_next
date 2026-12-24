@@ -278,8 +278,6 @@ pub trait UnitHost {
     fn post_ghost(&mut self, line: usize, player: PlayerId, sim_world: &mut ee_sim::World);
     fn preview(&mut self, what: Placing, sim_world: &mut ee_sim::World);
     fn clear_ghosts(&mut self, sim_world: &mut ee_sim::World);
-    /// Hold or let go the section the ghosts are kept in.
-    fn lock_ghosts(&mut self, lock: bool);
 
     /// The game drawn right of the panel, or over the full view.
     fn set_game_view(&mut self, beside_panel: bool);
@@ -566,9 +564,7 @@ impl UnitTab {
             return;
         }
         self.cancel_builds(h, sim_world);
-        h.lock_ghosts(true);
         h.clear_ghosts(sim_world);
-        h.lock_ghosts(false);
         self.model.edit().player_selector.visible = !filters.world;
         let mut rows = Vec::new();
         let count = h.class_count(sim_world);
@@ -685,7 +681,6 @@ impl UnitTab {
         }
         let state = self.state();
         if !state.placing_wall && !state.placing_gate {
-            h.lock_ghosts(true);
             let unit = h.pick(point, sim_world);
             sim_world.editor.unit_under_mouse = unit.map(|unit| unit.id);
             if h.in_view(point) {
@@ -708,7 +703,6 @@ impl UnitTab {
                     h.cancel_move(sim_world);
                 }
             }
-            h.lock_ghosts(false);
         } else if state.placing_wall {
             h.move_build(BuildTool::Wall, point, sim_world);
         } else if state.placing_gate {
@@ -759,7 +753,6 @@ mod tests {
         PostGhost(usize, usize),
         Preview(Placing),
         ClearGhosts,
-        Lock(bool),
         GameView(bool),
         ClearSelection,
         DeleteSelection(bool),
@@ -846,9 +839,6 @@ mod tests {
         }
         fn clear_ghosts(&mut self, _: &mut ee_sim::World) {
             self.log.push(Event::ClearGhosts);
-        }
-        fn lock_ghosts(&mut self, lock: bool) {
-            self.log.push(Event::Lock(lock));
         }
         fn set_game_view(&mut self, beside_panel: bool) {
             self.log.push(Event::GameView(beside_panel));
@@ -1031,7 +1021,7 @@ mod tests {
         u.refresh_unit_list(&mut r, sim_world);
         assert_eq!(u.model.edit().unit_classes.ids.as_ref(), [100, 103].map(ClassId::new));
         assert_eq!(u.model.edit().unit_classes.selected, Some(0));
-        assert_eq!(r.log, [Event::Lock(true), Event::ClearGhosts, Event::Lock(false)]);
+        assert_eq!(r.log, [Event::ClearGhosts]);
         assert_eq!(u.state().listed, Some((UnitPalette::Land, UnitFilters::default())));
         r.log.clear();
         u.refresh_unit_list(&mut r, sim_world);
@@ -1204,7 +1194,7 @@ mod tests {
         r.log.clear();
         u.mouse_move(&mut r, 300.0, 200.0, sim_world);
         assert_eq!(sim_world.editor.unit_under_mouse, Some(SavedUnitId::new(77)));
-        assert_eq!(r.log, [Event::Lock(true), Event::PlaceUnit(3), Event::Lock(false)]);
+        assert_eq!(r.log, [Event::PlaceUnit(3)]);
         r.buttons = R_RELEASED;
         u.mouse_move(&mut r, 300.0, 200.0, sim_world);
         assert!(!u.state().placing);

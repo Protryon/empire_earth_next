@@ -261,6 +261,16 @@ in `render_object::FillState`). The threads send what they made through a channe
 start of the next frame. The thread of the layers ends with the graphics thread, not with the program, and the texture
 library is let go there too.
 
+## Locks inside the World's
+
+Only one thread at a time has the World, and it has it for a whole edit. So a lock that every place takes with the World in
+hand orders nothing: it can only be one more thing to wait for. How to tell: look at every place that takes it for a `&World`
+or `&mut World` parameter.
+
+- `WorldCell::ghost_section` (the original's `mGhostUnitsLock`), around the placement ghosts: gone, from the form, the mouse
+  modes, the editor and the renderer. The editor's `with_placement` went with it, and `GhostHost::lock`. The recorded traces
+  still have the original's lock calls: the replays check that they come in pairs and set them aside.
+
 ## The statics of this lane
 
 UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fixture's thread (tests), L = `lobby-launch`.

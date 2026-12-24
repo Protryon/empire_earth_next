@@ -1,8 +1,7 @@
 //! EEWorld's ghost units (game core lane, round 15; was the C++'s `EEWorld::mGhostUnits`, a
 //! `std::vector<EEGhostUnit*>` at +0x9c0 whose standard-library size moved every later member of the world): the
 //! placement ghosts of the build gate and the scenario editor, in the order they were added. The ghosts are the
-//! world's (`World::ghost`); the list holds their ids. The game holds its own section
-//! while it replaces the placement (`mGhostUnitsLock`, `WorldCell::ghost_section`).
+//! world's (`World::ghost`); the list holds their ids.
 
 use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;

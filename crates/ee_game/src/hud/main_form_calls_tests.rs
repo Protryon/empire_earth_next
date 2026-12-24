@@ -38,9 +38,7 @@ fn a_stale_form_leaves_another_sessions_targets_and_ghosts_alone() {
     h.preview_ghosts(world);
     h.ghost_of_node(world);
     h.ghost_of_calamity(world);
-    h.lock_ghosts();
     h.clear_ghosts(world);
-    h.unlock_ghosts();
     // the gate's direction stays the caller's
     assert_eq!(h.preview_gate(AT, 5, world), 5);
     assert_eq!(h.preview_gate_at_mouse(6, world), 6);
