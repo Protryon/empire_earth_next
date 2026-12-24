@@ -418,13 +418,17 @@ impl<'s> DrawList<'s> {
     /// A list made in the graphics system the caller holds (`reads`: a draw's answers, none for an operation that
     /// draws nothing): its builds and reads go to the system's renderer, and [`DrawList::replay_held`] replays it there.
     pub fn held(resources: Resources, reads: Option<SceneReads>, system: &'s mut System) -> DrawList<'s> {
-        DrawList { resources, reads, items: Vec::new(), held: Some(Held(std::cell::RefCell::new(system))) }
+        let items = std::mem::take(&mut system.renderer().draw_items);
+        DrawList { resources, reads, items, held: Some(Held(std::cell::RefCell::new(system))) }
     }
 
     /// Consume the same borrow used for the list's reads and builds.
     pub(crate) fn replay_held(mut self, table: &EeGfxRaster) {
         let Some(Held(system)) = self.held.take() else { unreachable!("held list") };
-        self.replay(table, system.into_inner());
+        let system = system.into_inner();
+        self.replay(table, system);
+        self.items.clear();
+        system.renderer().draw_items = self.items;
     }
 }
 
@@ -572,7 +576,7 @@ impl DrawList<'_> {
     /// The list's items handed in order to the renderer's recorders, in the graphics system the caller holds: the 3D
     /// scene's draw state, the models' and textures' (`raster_direct`), the effect batches' ([`BatchRecorder`]) and
     /// the raster table's. Nothing here locks the system.
-    pub fn replay(self, table: &EeGfxRaster, system: &mut System) {
+    fn replay(&self, table: &EeGfxRaster, system: &mut System) {
         let mut items = &self.items[..];
         while let Some(item) = items.first() {
             let done = if item.sets_model() {

@@ -43,6 +43,7 @@ use crate::ui_runtime::ui_objects::UiSignal;
 use ee_data::mod_events::ViewEvent;
 use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::tech_consts::EEAreaEffectKind;
+use rustc_hash::FxHashSet;
 
 /// `gMouse->mPosition`.
 #[cfg(not(test))]
@@ -697,10 +698,15 @@ impl FillHost for GameFill<'_> {
                 let index = models?.wheels.iter().position(|part| part.model == id)?;
                 parts.wheels.get(index).copied()
             };
-            ru.orbital_angles = cx.mOrbitals.iter().map(|o| o.angle).collect();
-            ru.orbital_models = cx.mOrbitals.iter().map(|o| orbital(o.model)).collect();
-            ru.wheel_angles = cx.mWheels.iter().map(|w| w.angle).collect();
-            ru.wheel_models = cx.mWheels.iter().map(|w| wheel(w.model)).collect();
+            // (the pool's lists keep their room from frame to frame)
+            fn fill<T>(list: &mut Vec<T>, values: impl Iterator<Item = T>) {
+                list.clear();
+                list.extend(values);
+            }
+            fill(&mut ru.orbital_angles, cx.mOrbitals.iter().map(|o| o.angle));
+            fill(&mut ru.orbital_models, cx.mOrbitals.iter().map(|o| orbital(o.model)));
+            fill(&mut ru.wheel_angles, cx.mWheels.iter().map(|w| w.angle));
+            fill(&mut ru.wheel_models, cx.mWheels.iter().map(|w| wheel(w.model)));
             ru.turret_angles.resize(parts.turrets.len(), 0.0);
             ru.turret_models.resize(parts.turrets.len(), None);
             for (i, part) in parts.turrets.iter().enumerate() {
@@ -1192,7 +1198,7 @@ struct DrawnAsk<'a> {
     unit: UnitHandle,
     scale: f32,
     camera_yaw: f32,
-    drawn: &'a mut BTreeSet<UnitHandle>,
+    drawn: &'a mut FxHashSet<UnitHandle>,
     physical: Option<(ee_render::model_cache::PlacedModel, Option<ee_sim::world::unit::ModelVolumes>)>,
 }
 
@@ -1276,7 +1282,7 @@ fn drawn_unit(
     owner: &crate::sim_world::WorldCell,
     part: Part,
     tile: Option<ee_sim::ids::TileHandle>,
-    drawn: &mut BTreeSet<UnitHandle>,
+    drawn: &mut FxHashSet<UnitHandle>,
     player: P,
     camera_yaw: f32,
     sim_world: &ee_sim::World,
@@ -1320,7 +1326,7 @@ pub(crate) fn fill_render_lists(
     session: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    let mut drawn: BTreeSet<UnitHandle> = BTreeSet::new();
+    let mut drawn: FxHashSet<UnitHandle> = FxHashSet::default();
     let mut doppelgangers: BTreeSet<ee_sim::ids::DoppelgangerId> = BTreeSet::new();
     let player = PlayerHandle::opt_raw(crate::gamecpp::map::local(sim_world));
     let mut count = 0.0f32;

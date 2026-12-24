@@ -150,6 +150,8 @@ pub struct Renderer {
     minimap: minimap::MinimapGpu,
     /// the pointer sprite pass (R3.9: drawn last, over the iced overlay)
     pointer: pointer::PointerPass,
+    /// the room of the last draw list, for the next one
+    pub(crate) draw_items: Vec<crate::gfx::draw_list::DrawItem>,
     /// which scene is currently recording draws for the new renderer (between its begin and flush)
     recording: RecordTarget,
     /// the frame's size in game pixels at the last pass (the next frame's until a pass says otherwise)
@@ -222,6 +224,7 @@ impl Renderer {
     /// static (glTF/CEM) models and their preloaded meshes intact across games in the same session.
     pub fn clear_dynamic_meshes(&mut self) {
         self.model_store.clear_dynamic();
+        self.draw_items = Vec::new();
         let keep = self.model_store.static_mesh_ids();
         self.meshes.retain_static(&keep);
         self.models.retain_meshes(&keep);
