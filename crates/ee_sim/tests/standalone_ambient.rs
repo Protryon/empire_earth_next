@@ -56,9 +56,9 @@ fn actor_after(serial: u32, name: &[u8], kind: u32, remaining: i32) -> World {
     world.units_mut().register_saved_id(ID, key);
     let player = world.player_mut(PlayerId::new(1).unwrap()).unwrap();
     player.rts.mUnitCount = 1;
-    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+    player.objects.mFirstUnit = Some(handle);
     player.objects.mLastUnit = player.objects.mFirstUnit;
-    player.buckets[101].first = ee_sim::ids::UnitHandle::from_u64(handle);
+    player.buckets[101].first = Some(handle);
     player.buckets[101].count = 1;
     world
 }

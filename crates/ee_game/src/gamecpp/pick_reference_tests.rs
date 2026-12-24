@@ -89,7 +89,7 @@ fn host(state: usize, female: bool) -> Host {
         if state == 5 {
             w.units_mut().mark_dying(id);
         }
-        (id, UnitHandle::from_u64(h).unwrap())
+        (id, h)
     });
     Host { owner, hit, id, preference: 0 }
 }

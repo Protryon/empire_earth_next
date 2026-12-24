@@ -296,11 +296,11 @@ mod tests {
         head.physical_model.location.m[0][3] = 8.;
         head.physical_model.location.m[1][3] = 3.;
         head.physical_model.location.m[2][3] = 4.;
-        let (id, complex) = world.units_mut().insert_unit(head, false);
+        let (id, complex) = world.units_mut().insert(head, false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(id);
-        let (_, target) = world.units_mut().insert_unit(part, false);
+        let (_, target) = world.units_mut().insert(part, false);
         let scene = Scene { id, store: WorldStore::new(world), outputs: Default::default() };
         let mut links = CalamityHead::empty().links;
         links.mTargetUnit = Some(target);

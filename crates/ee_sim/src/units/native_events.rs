@@ -220,7 +220,7 @@ mod tests {
         unit.rts.mPlayer = Some(seat);
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(saved, key);
-        player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
+        player.buckets[7].first = Some(handle);
         player.buckets[7].count = 1;
         world.set_player(seat, player);
         let record =
@@ -231,7 +231,7 @@ mod tests {
         assert_eq!(world.units().holders(key), Some(1));
         install(&mut world, seat, &[], &[a, record(u32::MAX, 0), b]).unwrap();
         let entries = &world.player(seat).unwrap().lists.as_ref().unwrap().off_map;
-        let resolved = ImageLink::to(crate::ids::UnitHandle::from_u64(handle));
+        let resolved = ImageLink::to(Some(handle));
         assert_eq!(entries, &[EeUnitsOffMapInfo { mUnit: resolved, ..a }, EeUnitsOffMapInfo { mUnit: resolved, ..b }]);
         assert_eq!(world.units().holders(key), Some(3));
     }

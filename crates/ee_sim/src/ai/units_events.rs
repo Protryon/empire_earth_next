@@ -311,7 +311,7 @@ mod tests {
             unit.rts.mObjectKind.mValue = 2;
             unit.rts.mUnitID = id;
             unit.rts.mPlayer = owner;
-            world.units_mut().insert_unit(unit, false).1
+            world.units_mut().insert(unit, false).1
         };
         let a = add(41, Some(me));
         let b = add(42, Some(me));
@@ -498,7 +498,7 @@ mod tests {
         unit.unit.mHitPoints = 1;
         unit.unit.mUnitClass = Some(ClassId::new(3));
         unit.complex.mLastAttacker = Some(attacker_id);
-        let (id, handle) = world.units_mut().insert_unit(unit, false);
+        let (id, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
 
         Event::Unit(handle, Notice::Status(EV_IDLE)).record(&mut world, cp, None, 10);

@@ -631,16 +631,13 @@ fn footprint_holders_follow_only_installed_tiles_and_yield_at_the_last_release()
     assert!(link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut tiles, true).is_none());
     assert_eq!(world.units().holders(id), Some(5));
     for [x, y] in footprint_order([0, 0], 2) {
-        assert_eq!(
-            world.map().unwrap().tile(x.into(), y.into()).unwrap().units(),
-            crate::ids::UnitHandle::list(vec![unit])
-        );
+        assert_eq!(world.map().unwrap().tile(x.into(), y.into()).unwrap().units(), vec![unit]);
     }
     // Remove the external reference and leave only the four tile holders.
     assert_eq!(world.units_mut().release_holder(id), Some(4));
     let mut tiles = footprint_order([0, 0], 3);
     let pending = link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut tiles, false).unwrap();
-    assert_eq!(pending.unit, UnitHandle::from_u64(unit));
+    assert_eq!(pending.unit, Some(unit));
     assert_eq!(world.units().holders(id), Some(1));
     assert_eq!(tiles.next(), Some([1, 2]));
     for [x, y] in footprint_order([0, 0], 2) {
@@ -659,7 +656,7 @@ fn a_footprint_for_no_unit_changes_no_tile() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let map = Some(world.install_map(footprint_map()));
-    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     assert!(link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut footprint_order([0, 0], 1), true).is_none());
     let holders = world.units().holders(id);
     for add in [true, false] {
@@ -694,7 +691,7 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
         u.unit.mUnitClass = Some(class);
         u.unit.mResourceAmount = 25;
         let (id, handle) = world.units_mut().insert(u, true);
-        world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
+        world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(handle);
         (id, handle)
     };
     let (first, tree) = plant(&mut world, 0, 0);
@@ -711,14 +708,14 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     unit.rts.mTileNode = Some(id);
     unit.unit.mUnitClass = Some(building);
     unit.unit.mComplexUnit = Some(id);
-    let fort_view = UuView(unit_record(&world, UnitHandle::from_u64(fort)));
+    let fort_view = UuView(unit_record(&world, Some(fort)));
     let mut scan = BuildingClearance::begin(&mut world, fort_view, true).unwrap();
-    assert_eq!(world.map().unwrap().unit_regions_ref().unwrap().region(1, 1).unwrap(), &[UnitHandle::from_u64(fort)]);
-    assert_eq!(scan.next_removal(&mut world), Some(UnitHandle::from_u64(tree)));
+    assert_eq!(world.map().unwrap().unit_regions_ref().unwrap().region(1, 1).unwrap(), &[Some(fort)]);
+    assert_eq!(scan.next_removal(&mut world), Some(Some(tree)));
     assert_eq!(world.units().get(first).unwrap().unit.mResourceAmount, 0);
     let (_, same_tile) = plant(&mut world, 0, 0);
     let (_, later_tile) = plant(&mut world, 1, 1);
-    assert_eq!(scan.next_removal(&mut world), Some(UnitHandle::from_u64(later_tile)));
+    assert_eq!(scan.next_removal(&mut world), Some(Some(later_tile)));
     assert_eq!(scan.next_removal(&mut world), None);
     assert_eq!(world.units().get_by_handle(same_tile).unwrap().unit.mResourceAmount, 25);
     assert!(BuildingClearance::begin(&mut world, fort_view, false).is_none());
@@ -750,13 +747,13 @@ fn clearance_uses_the_replacement_footprint_but_records_the_source_tile() {
 
     assert_eq!(
         ClearanceSite::Unpack {
-            source: UnitHandle::from_u64(source),
-            replacement: UnitHandle::from_u64(replacement),
+            source: Some(source),
+            replacement: Some(replacement),
             player: PlayerHandle::from_raw(73)
         }
         .resolve(&world),
         SiteInputs {
-            unit: UnitHandle::from_u64(replacement),
+            unit: Some(replacement),
             class: Some(class),
             player: PlayerHandle::from_raw(73),
             at: [2, 3],
@@ -764,17 +761,11 @@ fn clearance_uses_the_replacement_footprint_but_records_the_source_tile() {
         }
     );
     assert_eq!(
-        ClearanceSite::Current { unit: UnitHandle::from_u64(replacement) }.resolve(&world),
-        SiteInputs {
-            unit: UnitHandle::from_u64(replacement),
-            class: Some(class),
-            player: Some(handle),
-            at: [6, 9],
-            force: false
-        }
+        ClearanceSite::Current { unit: Some(replacement) }.resolve(&world),
+        SiteInputs { unit: Some(replacement), class: Some(class), player: Some(handle), at: [6, 9], force: false }
     );
     assert_eq!(
-        ClearanceSite::Volcano { caster: UnitHandle::from_u64(replacement), kind: 4, at: [8, 7] }.resolve(&world),
+        ClearanceSite::Volcano { caster: Some(replacement), kind: 4, at: [8, 7] }.resolve(&world),
         SiteInputs { unit: None, class: Some(class), player: Some(handle), at: [8, 7], force: true }
     );
 }
@@ -989,13 +980,10 @@ fn deposit_uses_the_current_owner_and_keeps_the_load_until_after_tracing() {
     // These records can change between planning and applying the credit.
     world.units_mut().get_by_handle_mut(container).unwrap().rts.mPlayer = Some(player);
     world.units_mut().get_by_handle_mut(carrier).unwrap().unit.mResourceType = 2;
-    assert_eq!(
-        credit.credit(&mut world, UnitHandle::from_u64(container), UnitHandle::from_u64(carrier)),
-        (Some(handle), 2)
-    );
+    assert_eq!(credit.credit(&mut world, Some(container), Some(carrier)), (Some(handle), 2));
     assert_eq!(world.player_by_handle(handle).unwrap().saved.mResourceCaps[2], 13);
     assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 9);
-    credit.finish(&mut world, UnitHandle::from_u64(container), UnitHandle::from_u64(carrier));
+    credit.finish(&mut world, Some(container), Some(carrier));
     assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 0);
 }
 
@@ -1126,8 +1114,8 @@ fn submarine_placement_resolves_the_part_while_motion_uses_the_supplied_unit() {
     let mut world = crate::World::new();
     let (key, parent) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let (part, complex) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    assert_eq!(Dive::Placement(UnitHandle::from_u64(parent)).unit(&world), None);
+    assert_eq!(Dive::Placement(Some(parent)).unit(&world), None);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(part);
-    assert_eq!(Dive::Placement(UnitHandle::from_u64(parent)).unit(&world), UnitHandle::from_u64(complex));
-    assert_eq!(Dive::Motion(UnitHandle::from_u64(complex)).unit(&world), UnitHandle::from_u64(complex));
+    assert_eq!(Dive::Placement(Some(parent)).unit(&world), Some(complex));
+    assert_eq!(Dive::Motion(Some(complex)).unit(&world), Some(complex));
 }

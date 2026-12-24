@@ -57,9 +57,9 @@ fn add_actor(world: &mut World) -> UnitId {
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let player = world.player_mut(owner()).unwrap();
     player.rts.mUnitCount = 1;
-    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(h);
+    player.objects.mFirstUnit = Some(h);
     player.objects.mLastUnit = player.objects.mFirstUnit;
-    player.buckets[3].first = ee_sim::ids::UnitHandle::from_u64(h);
+    player.buckets[3].first = Some(h);
     player.buckets[3].count = 1;
     key
 }
@@ -549,20 +549,16 @@ fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldSt
     enemy.unit.mComplexUnit = Some(victim);
     enemy.rts.mTileNode = Some(victim);
     enemy.tile_node = Some(Default::default());
-    link_in(&mut source, UnitHandle::from_u64(target).unwrap(), ee_sim::world::unit::Before::Head);
+    link_in(&mut source, target, ee_sim::world::unit::Before::Head);
     let seat = source.player_mut(victim_id().player().unwrap()).unwrap();
     seat.rts.mUnitCount = 1;
-    seat.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(target);
+    seat.objects.mFirstUnit = Some(target);
     seat.objects.mLastUnit = seat.objects.mFirstUnit;
-    seat.buckets[7].first = ee_sim::ids::UnitHandle::from_u64(target);
+    seat.buckets[7].first = Some(target);
     seat.buckets[7].count = 1;
     let store = WorldStore::new(source);
     store.update(|sim_world| {
-        UnitSweepHost(&store).order(
-            UnitHandle::from_u64(actor).unwrap(),
-            Order::Attack(UnitHandle::from_u64(target)),
-            sim_world,
-        )
+        UnitSweepHost(&store).order(UnitHandle::from_u64(actor).unwrap(), Order::Attack(Some(target)), sim_world)
     });
     store
 }
@@ -1380,9 +1376,9 @@ fn append_boarding_unit(w: &mut World, prev: UnitId, saved: SavedUnitId, class: 
     w.units_mut().get_mut(prev).unwrap().rts.mNext = Some(key);
     let seat = w.player_mut(owner()).unwrap();
     seat.rts.mUnitCount += 1;
-    seat.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(h);
+    seat.objects.mLastUnit = Some(h);
     let bucket = &mut seat.buckets[saved.sequence() as usize];
-    bucket.first = ee_sim::ids::UnitHandle::from_u64(h);
+    bucket.first = Some(h);
     bucket.count = 1;
     key
 }
@@ -1812,11 +1808,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
                 world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
                 (key, h)
             });
-            with_ref(&refs, |p| {
-                source.update(|sim_world| {
-                    p.add_unit(&source, ee_sim::ids::UnitHandle::from_u64(handle).unwrap(), true, sim_world)
-                })
-            });
+            with_ref(&refs, |p| source.update(|sim_world| p.add_unit(&source, handle, true, sim_world)));
             source.update(|w| {
                 w.units_mut().release_holder(key).unwrap();
             });
@@ -1825,17 +1817,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     source.update(|sim_world| ee_sim::app::active::update_active_units(&source, sim_world));
     let mut game = Game::for_owner(&source);
     for (a, b) in [(rider, other), (rider, passenger), (carrier, rider)] {
-        assert_eq!(
-            source.update(|sim_world| load_cargo(
-                &mut game,
-                ee_sim::ids::UnitHandle::from_u64(a),
-                ee_sim::ids::UnitHandle::from_u64(b),
-                false,
-                false,
-                sim_world
-            )),
-            0
-        );
+        assert_eq!(source.update(|sim_world| load_cargo(&mut game, Some(a), Some(b), false, false, sim_world)), 0);
     }
     source.update(|sim_world| ee_sim::app::active::update_active_units(&source, sim_world));
     let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
@@ -1848,7 +1830,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     let [outer, inner, first] = [outer_id, inner_id, saved()].map(|id| dest.units().id_by_saved(id).unwrap());
     let [a, b, c] = [outer, inner, first].map(|id| dest.units().key_of(id).unwrap());
-    assert_ne!(b.raw_u64(), rider);
+    assert_ne!(b, rider);
     assert_eq!(dest.units().holders(outer), Some(4));
     assert_eq!(dest.units().holders(inner), Some(5));
     let store = WorldStore::new(dest);

@@ -111,7 +111,7 @@ fn turrets_aim_at_a_simple_target_tile() {
     world.goals_mut().set_kind_state(
         id,
         crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-            target: UnitHandle::from_u64(target),
+            target: Some(target),
             ..Default::default()
         }),
     );
@@ -241,16 +241,16 @@ fn a_placed_unit_joins_the_region_of_its_tile() {
     u.unit.mUnitClass = Some(class);
     u.unit.mComplexUnit = Some(id);
     let members = |w: &crate::World| w.map().unwrap().unit_regions_ref().unwrap().region(2, 1).unwrap().clone();
-    region(&mut w, UnitHandle::from_u64(handle), true);
+    region(&mut w, Some(handle), true);
     assert!(members(&w).is_empty());
     w.units_mut().get_mut(id).unwrap().rts.mTileNode = Some(id);
-    region(&mut w, UnitHandle::from_u64(handle), true);
-    assert_eq!(members(&w), [UnitHandle::from_u64(handle)]);
-    region(&mut w, UnitHandle::from_u64(handle), false);
+    region(&mut w, Some(handle), true);
+    assert_eq!(members(&w), [Some(handle)]);
+    region(&mut w, Some(handle), false);
     assert!(members(&w).is_empty());
     for kind in [0x104, 0xdf] {
         w.class_mut(class).unwrap().fields.mUnitType = kind;
-        region(&mut w, UnitHandle::from_u64(handle), true);
+        region(&mut w, Some(handle), true);
         assert!(members(&w).is_empty());
     }
 }
@@ -403,16 +403,16 @@ fn garrison_scan_refreshes_passengers_after_a_heal_but_keeps_the_initial_count()
     carrier.unit.mStats = shared;
     carrier.complex.mCargo.extend([None, Some(a), Some(a)]);
     let (key, handle) = world.units_mut().insert(carrier, false);
-    let mut scan = GarrisonScan::new(UnitHandle::from_u64(handle));
-    let (target, read) = scan.next_in(&world, UnitHandle::from_u64(handle)).unwrap();
-    assert_eq!((target, read.hit_points, read.healing, read.max_hit_points), (UnitHandle::from_u64(first), 3, 4, 11));
+    let mut scan = GarrisonScan::new(Some(handle));
+    let (target, read) = scan.next_in(&world, Some(handle)).unwrap();
+    assert_eq!((target, read.hit_points, read.healing, read.max_hit_points), (Some(first), 3, 4, 11));
     let slots = &mut world.units_mut().get_mut(key).unwrap().complex.mCargo;
     slots[2] = Some(b);
     slots.push(Some(a));
-    let (target, read) = scan.next_in(&world, UnitHandle::from_u64(handle)).unwrap();
-    assert_eq!((target, read.hit_points), (UnitHandle::from_u64(second), 6));
+    let (target, read) = scan.next_in(&world, Some(handle)).unwrap();
+    assert_eq!((target, read.hit_points), (Some(second), 6));
     assert!(scan.finished());
-    assert!(scan.next_in(&world, UnitHandle::from_u64(handle)).is_none());
+    assert!(scan.next_in(&world, Some(handle)).is_none());
 }
 
 #[test]
@@ -582,13 +582,13 @@ fn healing_pass_releases_for_capture_and_samples_the_next_live_slot() {
     world.units_mut().get_mut(carrier).unwrap().complex.mRegenerationTimer = 0;
     world.units_mut().get_mut(carrier).unwrap().complex.mCargo.extend([Some(first), Some(first)]);
     let mut body = HealingPass::new(Healing::Body);
-    assert!(body.advance(&mut world, UnitHandle::from_u64(unit)).is_none());
+    assert!(body.advance(&mut world, Some(unit)).is_none());
     assert_eq!(world.units().get(carrier).unwrap().unit.mHitPoints, 5);
     world.units_mut().get_mut(carrier).unwrap().complex.mRegenerationTimer = -1;
     world.shared.recording.attach(std::io::sink(), &[]).unwrap();
     let mut pass = HealingPass::new(Healing::Garrison);
     let mut targets = Vec::new();
-    while let Some(pause) = pass.advance(&mut world, UnitHandle::from_u64(unit)) {
+    while let Some(pause) = pass.advance(&mut world, Some(unit)) {
         let formula = match pause {
             HealingPause::Record(formula) => formula,
             HealingPause::Refresh(panel) => {
@@ -597,16 +597,16 @@ fn healing_pass_releases_for_capture_and_samples_the_next_live_slot() {
         };
         if let HealingFormula::Passenger(target, _) = &formula {
             targets.push(*target);
-            if *target == UnitHandle::from_u64(a) {
+            if *target == Some(a) {
                 let slots = &mut world.units_mut().get_mut(carrier).unwrap().complex.mCargo;
                 slots[1] = Some(second);
                 slots.push(Some(first));
             }
         }
         assert_eq!(world.units().get(carrier).unwrap().complex.mRegenerationTimer, -1);
-        pass.calculate(UnitHandle::from_u64(unit), formula);
+        pass.calculate(Some(unit), formula);
     }
-    assert_eq!(targets, [a, b].map(UnitHandle::from_u64));
+    assert_eq!(targets, [a, b].map(Some));
     assert_eq!(world.units().get(first).unwrap().unit.mHitPoints, 7);
     assert_eq!(world.units().get(second).unwrap().unit.mHitPoints, 8);
     assert_eq!(

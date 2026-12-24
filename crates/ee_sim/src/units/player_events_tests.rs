@@ -458,7 +458,7 @@ fn alerts_resolve_owner_and_distinguish_a_projectile_from_a_converter() {
     let mut source = Box::new(Unit::new(true));
     source.rts.mTileX = -5;
     source.rts.mTileY = 6;
-    let (id, attacker) = w.units_mut().insert_unit(source, false);
+    let (id, attacker) = w.units_mut().insert(source, false);
     let text = UnitAlert::Text(19).prepare(&w, &victim).unwrap();
     assert_eq!((text.player, text.kind, text.text, text.from), (handle, 2, 19, (-10000, -10000)));
     let damage = UnitAlert::Attack(Some(attacker)).prepare(&w, &victim).unwrap();
@@ -467,8 +467,8 @@ fn alerts_resolve_owner_and_distinguish_a_projectile_from_a_converter() {
     let mut container = Box::new(Unit::new(true));
     container.rts.mTileX = 21;
     container.rts.mTileY = 22;
-    let carrier = w.units_mut().insert_unit(container, false).0;
-    let owner = w.units_mut().insert_unit(Box::new(Unit::new(true)), false).0;
+    let carrier = w.units_mut().insert(container, false).0;
+    let owner = w.units_mut().insert(Box::new(Unit::new(true)), false).0;
     w.units_mut().get_mut(owner).unwrap().complex.mContainer = Some(carrier);
     let u = w.units_mut().get_mut(id).unwrap();
     u.rts.mTileNode = Some(id);
@@ -495,7 +495,7 @@ fn unit_alert_reserves_the_correct_list_and_defers_nested_messages() {
     unit.rts.mPlayer = Some(slot);
     unit.rts.mTileX = 10;
     unit.rts.mTileY = 11;
-    let (_, u) = w.units_mut().insert_unit(unit, false);
+    let (_, u) = w.units_mut().insert(unit, false);
     let missing = crate::ids::UnitHandle::fixture(usize::MAX);
     assert!(UnitAlert::Conversion(missing).begin(&mut w, u).is_none());
     assert!(w.player(slot).unwrap().events.deferred.is_none());
@@ -685,7 +685,7 @@ fn deferred_build_messages_follow_the_site_but_stay_with_the_builder() {
     site.rts.mPlayer = crate::ids::PlayerId::new(2);
     site.rts.mTileX = 8;
     site.rts.mTileY = 11;
-    let (_, handle) = world.units_mut().insert_unit(site, false);
+    let (_, handle) = world.units_mut().insert(site, false);
     for (target, repair) in [(Some(handle), false), (None, true)] {
         let mut batch = EventBatch::site(&world, owner, target, repair);
         assert!(batch.advance(&mut world).is_none());
@@ -708,7 +708,7 @@ fn a_scenario_flare_and_a_unit_message_stay_in_their_original_order_during_reent
     u.rts.mPlayer = Some(slot);
     u.rts.mTileX = 8;
     u.rts.mTileY = 9;
-    let (_, unit) = world.units_mut().insert_unit(u, false);
+    let (_, unit) = world.units_mut().insert(u, false);
     assert!(EventBatch::scenario_flare(handle, (5, 7), Some(true)).advance(&mut world).is_none());
     assert!(EventBatch::unit(&mut world, unit, UnitAlert::Text(11)).advance(&mut world).is_none());
     let messages = world.player(slot).unwrap().events.deferred.as_ref().unwrap();
