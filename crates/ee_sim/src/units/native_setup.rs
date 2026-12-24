@@ -461,7 +461,7 @@ impl NativeResearch {
             return Err("native research catalog mismatch");
         }
         for &(index, sol) in &saved.sols {
-            let epoch = store.tree_fields(tree).epoch(i64::from(index)).ok_or("missing native epoch")?;
+            let epoch = store.tree_fields(tree).epoch(i64::from(index.raw())).ok_or("missing native epoch")?;
             let fields = store.fields_mut(epoch);
             fields.current_sol = sol;
             fields.is_counting_sol = false;

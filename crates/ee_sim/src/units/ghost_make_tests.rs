@@ -48,7 +48,15 @@ fn a_gate_has_three_turned_parts() {
 fn wall_ghosts_stand_on_the_ground_of_their_tiles() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    build_wall_ghosts(&mut h, &[[3, 4], [-1, 7]], &[2, 6], 12, Some(PlayerHandle::fixture(9)), 0., sim_world);
+    build_wall_ghosts(
+        &mut h,
+        &[[3, 4], [-1, 7]],
+        &[2, 6],
+        TechnologyId::new(12),
+        Some(PlayerHandle::fixture(9)),
+        0.,
+        sim_world,
+    );
     assert_eq!(h.corners, [2, 6]);
     assert!(h.changed);
     assert_eq!(h.placement(nth(1)).position(), [3.5, 4.5, 3.]);
@@ -61,7 +69,15 @@ fn wall_ghosts_stand_on_the_ground_of_their_tiles() {
 fn nested_preview_keeps_each_wall_plan_intact() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock { nested: Some(Box::default()), ..Default::default() };
-    build_wall_ghosts(&mut h, &[[1, 2], [3, 4]], &[0, 6], 12, Some(PlayerHandle::fixture(9)), 0., sim_world);
+    build_wall_ghosts(
+        &mut h,
+        &[[1, 2], [3, 4]],
+        &[0, 6],
+        TechnologyId::new(12),
+        Some(PlayerHandle::fixture(9)),
+        0.,
+        sim_world,
+    );
     let inner = h.nested.as_ref().unwrap();
     assert_eq!(inner.placement(nth(1)).tile, [77, 88]);
     assert_eq!(inner.corners, [5]);
@@ -80,7 +96,7 @@ fn a_preview_whose_class_is_missing_makes_no_ghost() {
     assert_eq!((h.count(), h.edits, h.changed), (0, 0, false));
     create_gate(&mut h, 0.25, None, player, sim_world);
     assert_eq!((h.count(), h.edits, h.turns.len()), (0, 0, 0));
-    build_wall_ghosts(&mut h, &[[4, 5], [5, 5]], &[1, 2], 0, player, 0., sim_world);
+    build_wall_ghosts(&mut h, &[[4, 5], [5, 5]], &[1, 2], TechnologyId::new(0), player, 0., sim_world);
     assert_eq!((h.count(), h.edits, h.corners.len()), (0, 0, 0));
     // The ghosts of the preview before are gone all the same.
     create(&mut h, 7, player, 0.5, false, sim_world);

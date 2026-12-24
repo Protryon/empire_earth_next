@@ -6,14 +6,22 @@
 //! and `check` compares the list with the data when the game loads it.
 
 use crate::content::Index;
+use crate::ids::TechnologyId;
+
+/// A row's number that has no type of its own yet.
+const fn number(number: i32) -> i32 {
+    number
+}
 
 macro_rules! known {
-    ($(#[$doc:meta])* $module:ident: $($name:ident = $number:literal, $id:literal;)*) => {
+    ($(#[$doc:meta])* $module:ident: $type:ty, $new:expr, $raw:expr; $($name:ident = $number:literal, $id:literal;)*) => {
         $(#[$doc])*
         pub mod $module {
-            $(pub const $name: i32 = $number;)*
+            #[allow(unused_imports)]
+            use super::*;
+            $(pub const $name: $type = $new($number);)*
             /// Every row above: its number and its id.
-            pub const ALL: &[(i32, &str)] = &[$(($name, $id)),*];
+            pub const ALL: &[(i32, &str)] = &[$(($raw($name), $id)),*];
             /// Their names here, in the same order.
             pub(super) const NAMES: &[&str] = &[$(stringify!($name)),*];
         }
@@ -22,7 +30,7 @@ macro_rules! known {
 
 known! {
     /// The units, by their unit type.
-    unit:
+    unit: i32, number, number;
     PRIEST = 1, "priest";
     ARCH03_SIMPLE_BOWMAN = 10, "arch03_simple_bowman";
     ARCH06_CAVALRY_ARCHER = 11, "arch06_cavalry_archer";
@@ -209,7 +217,7 @@ known! {
 
 known! {
     /// The technologies, by their `id`. The epochs are not here: their numbers move.
-    tech:
+    tech: TechnologyId, TechnologyId::new, TechnologyId::raw;
     ZZZVOLCANO = 1017, "zzzvolcano";
     ZZZHURRICANE = 1022, "zzzhurricane";
     B_TOWN_CENTER = 1025, "b_town_center";
@@ -227,6 +235,7 @@ known! {
     SIMPLE_BOWMAN_RESEARCH = 3060, "simple_bowman_research";
     SHORTSWORD_UPGRADE_CRUSADERS = 4080, "shortsword_upgrade_crusaders";
     SHORTSWORD_UPGRADE = 4081, "shortsword_upgrade";
+    CONSCRIPTION_UPGRADE = 5005, "conscription_upgrade";
     COMPOSITE_BOW_UPGRADE = 5080, "composite_bow_upgrade";
     COMPOSITE_BOW_FLAMING_UPGRADE = 5081, "composite_bow_flaming_upgrade";
     LONG_BOW_FLAMING_UPGRADE = 6078, "long_bow_flaming_upgrade";
@@ -252,7 +261,7 @@ known! {
 
 known! {
     /// The calamities and spells, by their row in dbcalamity (a disabled unit's reason, among others).
-    calamity:
+    calamity: i32, number, number;
     TIME_WARP = 15, "time_warp";
     TELEPORT = 16, "teleport";
     MIND_CONTROL = 26, "mind_control";
@@ -261,7 +270,7 @@ known! {
 
 known! {
     /// The area effects, by their row in dbareaeffect.
-    area_effect:
+    area_effect: i32, number, number;
     CLOAKING_FROM_CAPITOL = 46, "cloaking_from_capitol";
 }
 

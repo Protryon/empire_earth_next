@@ -900,7 +900,7 @@ fn a_players_changed_rules_return_after_the_loads_own_passes() {
     let tree = store.new_tree();
     let epoch = store.prepare_epoch(tree, 0);
     let node = store.prepare_node(epoch);
-    store.node_data_mut(node).unwrap().fields.id = 1000;
+    store.node_data_mut(node).unwrap().fields.id = TechnologyId::new(1000);
     store.index_database_node(epoch, 0, node);
     w.player_mut(PlayerId::from_index(3).unwrap()).unwrap().objects.technologies = Some(tree);
     let set = |w: &mut crate::World, states: [(bool, bool, u8); 2]| {

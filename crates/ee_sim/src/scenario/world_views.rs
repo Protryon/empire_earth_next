@@ -6,6 +6,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle, UnitHandleKey};
 use crate::scenario::host::ScenarioRead;
 use crate::unit_ids::EEUnitActionID;
@@ -1109,7 +1110,7 @@ impl<'a> ScenarioRecords<'a> {
         rules.is_some_and(|rules| super::condition::PlayerChoice::supports_population(self.world, choice, rules))
     }
 
-    pub(super) fn matches_technology(&self, players: &[i32], technology: i32, any: bool) -> bool {
+    pub(super) fn matches_technology(&self, players: &[i32], technology: TechnologyId, any: bool) -> bool {
         let available = players.iter().map(|&player| {
             let Some(published) = roster_player(self.world, self.view, player) else {
                 return false;
@@ -1514,7 +1515,13 @@ pub(super) fn fixed_player_condition(
         }
     }
     impl super::condition::ConditionHost for FixedPlayers<'_> {
-        fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool, world: &crate::World) -> bool {
+        fn matches_technology(
+            &mut self,
+            players: &[i32],
+            technology: TechnologyId,
+            any: bool,
+            world: &crate::World,
+        ) -> bool {
             self.0.records(|r| r.matches_technology(players, technology, any), world)
         }
     }

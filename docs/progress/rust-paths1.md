@@ -105,6 +105,10 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 25. What a unit gathers, carries or is made of is `ResourceType`, also a small type: a unit in an old save can hold any number, and the tests keep 0xffff_fff0 and `u32::MAX` alive. `STOCKED` lists the five that a player has a stock of; it replaces the loops over 2..7. `saved` and `from_saved` are the only way to the unsigned number in saves, checkpoints and captures. `game_ids::tests::values` pins the numbers.
 
+26. A technology is `TechnologyId` everywhere in the simulation: the nodes and their prerequisites, the lists of a tree, a class's technology, the orders in a production queue, the goals, the hosts of the captures. It was an `i32` with 100000 for "none" in most places and -1 or 0 in others. "None" is an `Option` now, and 100000 is only read and written by `from_record` and `to_record` (tables, saves, captures, Lua). The enum `EETechTreeTechID` (48 uses) and the nine constants that named the same rows again are gone; `known::tech` has the names, as `TechnologyId`. A number that a mod or an old save brings stays valid. The rows of the db tables and of the rules documents keep plain numbers, because `specgen.py` makes them.
+
+    Two defaults changed with it. A producer or a class that nothing filled in researched the first epoch (0) and researches nothing now; this only happens in tests, since every table row and every save writes the field. And a granted unit whose class has no technology is done at once, where the walk looked for a node 100000 that is never there.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.

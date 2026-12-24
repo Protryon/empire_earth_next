@@ -64,11 +64,11 @@ fn area_tile<'w>(
 pub(super) fn unit_in(w: &crate::World, handle: UnitHandle) -> Option<super::town::EeTownUnit> {
     let u = crate::world::UnitView::from_world_handle(w, handle)?;
     let class = u.class_in(w);
-    let technology = class.map_or(0, |c| c.technology() as i32);
+    let technology = class.and_then(|c| c.technology());
     let kind = u
         .player_in(w)
         .and_then(|p| p.player().objects.technologies)
-        .and_then(|tree| w.tech().tree_get(tree, technology))
+        .and_then(|tree| w.tech().tree_get(tree, technology?))
         .and_then(|node| w.tech().node_data(node))
         .and_then(|d| d.fields.kind());
     // Keep the hull lookup even for a unit whose class has gone away.

@@ -2,6 +2,7 @@
 //! known at the binding, so look them up by typed key, without another player lookup.
 use crate::game_ids::ResourceType;
 use crate::ids::TechNodeId;
+use crate::ids::TechnologyId;
 
 /// The listed price comes from the node's default table. The actual
 /// price may use a producer-specific table and emits capture records.
@@ -37,7 +38,7 @@ impl Price {
 pub(in crate::ai) fn player_node_in(
     world: &crate::World,
     player: &crate::world::PlayerView<'_>,
-    tech: i32,
+    tech: TechnologyId,
 ) -> Option<TechNodeId> {
     world.tech().tree_get(player.player().objects.technologies?, tech)
 }

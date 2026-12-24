@@ -21,6 +21,7 @@
 use crate::app::{active::StepList, active_ffi};
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{MapHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
@@ -295,7 +296,7 @@ impl ImprovedStats {
 /// paid for stays locked, and the technologies of an epoch wait until it begins.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TechnologyState {
-    pub id: i32,
+    pub id: TechnologyId,
     pub allowed: bool,
     pub available: bool,
     pub prerequisites: u8,
@@ -304,7 +305,7 @@ pub struct TechnologyState {
 impl TechnologyState {
     fn capture(world: &crate::World, tree: crate::ids::TechTreeId) -> Vec<Self> {
         let tech = world.tech();
-        let state = |id| {
+        let state = |id: TechnologyId| {
             let fields = tech.fields(tech.tree_get(tree, id)?);
             Some(Self {
                 id,
@@ -321,7 +322,12 @@ impl TechnologyState {
     }
 
     fn from_saved(id: i32, flags: u32) -> Self {
-        Self { id, allowed: flags & 1 != 0, available: flags & 2 != 0, prerequisites: (flags >> 2) as u8 }
+        Self {
+            id: TechnologyId::new(id),
+            allowed: flags & 1 != 0,
+            available: flags & 2 != 0,
+            prerequisites: (flags >> 2) as u8,
+        }
     }
 
     fn restore(self, world: &mut crate::World, tree: crate::ids::TechTreeId) {
@@ -373,7 +379,7 @@ impl PlayerRules {
             }
             for technology in &row.technologies {
                 if result == OK {
-                    result = file.write_long(technology.id);
+                    result = file.write_long(technology.id.raw());
                 }
                 if result == OK {
                     result = file.write_ulong(technology.flags());

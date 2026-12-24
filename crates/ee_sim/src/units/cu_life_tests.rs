@@ -943,7 +943,7 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.unit.unit_class = Some(key);
         unit.rts.player = Some(player);
-        unit.complex.current_research = i32::from(slot);
+        unit.complex.current_research = Some(TechnologyId::new(i32::from(slot)));
         unit.physical_model.location.m[0][3] = f32::from(slot);
         world.units_mut().insert(unit, true)
     };

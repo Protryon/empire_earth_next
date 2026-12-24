@@ -148,11 +148,13 @@ pub struct Balance {
     player: i32,
     caps: [i32; 5],
     population: i32,
+    /// the technology's number, -1 for a node without data
     technology: Option<i32>,
 }
 
+/// The number of the node's technology as the records have it: -1 without data.
 pub(super) fn technology_id(world: &crate::World, node: Option<TechNodeId>) -> i32 {
-    node.and_then(|id| world.tech().node_data(id)).map_or(-1, |data| data.fields.id)
+    node.and_then(|id| world.tech().node_data(id)).map_or(-1, |data| data.fields.id.raw())
 }
 
 /// Payments and refunds record the technology *after* settlement. Its ID
@@ -411,6 +413,7 @@ pub(super) fn advance_queue(world: &mut crate::World, player: Option<PlayerHandl
 pub mod game {
     use super::*;
     use crate::app::{capture, capture_record};
+    use crate::ids::TechnologyId;
     use crate::units::player::{with_ref, EeUnitsPlayerRefs};
 
     enum BalanceSource<'a> {
@@ -483,7 +486,7 @@ pub mod game {
     pub(crate) fn approved_production(
         world: &mut crate::World,
         player: Option<PlayerHandle>,
-        order: (i32, i32, i32),
+        order: (Option<TechnologyId>, i32, i32),
         check: bool,
         wonder: i32,
         text: Option<&mut ByteText>,
@@ -500,7 +503,7 @@ pub mod game {
         let (tech, class, count) = order;
         decision.explain(
             Trace::Produce,
-            &[tech, class, count, check as i32, wonder, text.is_some() as i32],
+            &[TechnologyId::to_record(tech), class, count, check as i32, wonder, text.is_some() as i32],
             approved.is_some(),
             text,
             why,

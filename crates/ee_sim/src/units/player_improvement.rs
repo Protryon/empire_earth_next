@@ -1,6 +1,7 @@
 //! Read the linked class, upgrade and queue from the same player. A payment
 //! can change all three, so the queue edit after payment resolves them again.
 use super::*;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::units::player_upgrades::{ClassAt, Quote, UpgradeLevel};
 
@@ -62,7 +63,7 @@ impl PlayerQuery for Progress {
 
 pub(crate) struct Offer {
     pub class: UnitClassHandle,
-    pub tech: i32,
+    pub tech: Option<TechnologyId>,
     pub improvement: Improvement,
     pub level: i32,
     pub points: i32,
@@ -85,7 +86,10 @@ impl Offer {
         matches!(self.can_buy(|_, _| true), Ok(Some(_)))
     }
 
-    pub fn can_buy(&self, affordable: impl FnOnce(i32, f32) -> bool) -> Result<Option<UnitClassHandle>, Rejection> {
+    pub fn can_buy(
+        &self,
+        affordable: impl FnOnce(Option<TechnologyId>, f32) -> bool,
+    ) -> Result<Option<UnitClassHandle>, Rejection> {
         let i = self.improvement;
         if !(i.step > 0. && i.can_upgrade) {
             return Ok(None);
@@ -106,9 +110,7 @@ impl PlayerQuery for Order {
     type Output = Option<Offer>;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let class = ClassAt(self.unit_type as usize).read(world, player)?;
-        if class.tech == crate::tech::tree::TECH_NONE {
-            return None;
-        }
+        let tech = class.tech;
         let (table, quote) = Quote(self.unit_type, self.index).read(world, player)?;
         let row = table.and_then(|table| table.fields(&world.data));
         let limit = ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
@@ -118,7 +120,7 @@ impl PlayerQuery for Order {
         let points = queue
             .iter()
             .fold(improvement.total, |total, &item| total.wrapping_add(crate::units::improve::cost(item as i32)));
-        Some(Offer { class: class.handle?, tech: class.tech, improvement, level, points })
+        Some(Offer { class: class.handle?, tech, improvement, level, points })
     }
 }
 
@@ -140,10 +142,10 @@ impl PlayerQuery for Charge {
     type Output = Option<(TechNodeId, f32)>;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let class = ClassAt(self.0.unit_type as usize).read(world, player)?;
-        if !class.improvements || class.tech == crate::tech::tree::TECH_NONE {
+        if !class.improvements {
             return None;
         }
-        let node = PlayerNode(class.tech).read(world, player)?;
+        let node = PlayerNode(class.tech?).read(world, player)?;
         // A missing upgrade has factor zero and level -1.
         let scale = self.0.read(world, player).map_or(-0.0, |o| o.improvement.factor * o.level as f32);
         Some((node, scale))
@@ -156,7 +158,7 @@ impl PlayerQuery for CheckBuy {
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let Some(offer) = self.0.read(world, player) else { return Ok(None) };
         offer.can_buy(|tech, scale| {
-            let Some(id) = PlayerNode(tech).read(world, player) else { return false };
+            let Some(id) = tech.and_then(|id| PlayerNode(id).read(world, player)) else { return false };
             let price = Price { node: Some(id), unit_class: 0 };
             payment::PriceCheck { price, check: Afford::Scaled(scale), count: 1 }.read(world, player)
         })

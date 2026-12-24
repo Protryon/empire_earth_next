@@ -3,6 +3,7 @@
 //! `ee_sim::world`'s views.
 
 use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_base::math::types::Ge2DPoint;
@@ -28,7 +29,7 @@ pub fn is_unit_movable(hit_points: i64, class: &EeUnitsUnitClassFields) -> bool 
 }
 
 /// `EEIsSameResearch`: the same technology, or the two citizens.
-pub fn is_same_research(first: i32, second: i32) -> bool {
+pub fn is_same_research(first: TechnologyId, second: TechnologyId) -> bool {
     use ee_data::known::tech::{CITIZEN, FEMALE_CITIZEN};
     first == second || matches!((first, second), (CITIZEN, FEMALE_CITIZEN) | (FEMALE_CITIZEN, CITIZEN))
 }
@@ -245,9 +246,10 @@ mod tests {
 
     #[test]
     fn research_twins_and_resource_columns() {
-        assert!(is_same_research(7, 7));
-        assert!(is_same_research(0x432, 0x5ab) && is_same_research(0x5ab, 0x432));
-        assert!(!is_same_research(0x432, 0x433));
+        let same = |first, second| is_same_research(TechnologyId::new(first), TechnologyId::new(second));
+        assert!(same(7, 7));
+        assert!(same(0x432, 0x5ab) && same(0x5ab, 0x432));
+        assert!(!same(0x432, 0x433));
         assert_eq!(resource_index(ResourceType::WOOD, true, false), 0);
         assert_eq!(resource_index(ResourceType::IRON, true, false), 3);
         assert_eq!(resource_index(ResourceType::FOOD, false, true), 5);

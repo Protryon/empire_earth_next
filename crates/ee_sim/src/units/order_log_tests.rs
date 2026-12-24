@@ -1,6 +1,7 @@
 //! order_log.rs: the lines from records and worlds made up here.
 
 use super::*;
+use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 
@@ -38,13 +39,13 @@ impl OrderWorld for World {
     fn class_name(&mut self, t: i64) -> String {
         format!("c{t}")
     }
-    fn tech_name(&mut self, tech: i64) -> String {
-        format!("t{tech}")
+    fn tech_name(&mut self, tech: TechnologyId) -> String {
+        format!("t{}", tech.raw())
     }
     fn target(&mut self, id: i64) -> Option<(i64, u64, i64, i64)> {
         (id == 7).then_some((12, 2, 30, 40))
     }
-    fn makes_unit(&mut self, _tech: i64) -> Option<i64> {
+    fn makes_unit(&mut self, _tech: TechnologyId) -> Option<i64> {
         self.makes
     }
     fn group_units(&mut self) -> Vec<Option<(i64, u64)>> {

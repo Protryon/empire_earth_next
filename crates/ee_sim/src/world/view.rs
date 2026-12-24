@@ -11,6 +11,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{
     GoalId, GroupId, HandleKey, HerdHandle, MapHandle, PatrolGroupId, PlayerHandle, StatsHandle, TileHandle,
     TownHandle, UnitClassHandle, UnitHandle,
@@ -842,16 +843,16 @@ impl<'t> UnitView<'t> {
         self.key_of(self.complex_fields().next_part)
     }
     /// `current_research`
-    pub fn current_research(&self) -> i64 {
-        self.complex_fields().current_research as i64
+    pub fn current_research(&self) -> Option<TechnologyId> {
+        self.complex_fields().current_research
     }
     /// `GetBuildQueueSize()`
     pub fn build_queue_len(&self) -> usize {
         self.complex_fields().build_queue.len()
     }
     /// `build_queue[i].technology` (None past the end)
-    pub fn build_queue_technology(&self, i: usize) -> Option<i64> {
-        self.complex_fields().build_queue.get(i).map(|e| e.technology as i64)
+    pub fn build_queue_technology(&self, i: usize) -> Option<TechnologyId> {
+        self.complex_fields().build_queue.get(i).map(|e| e.technology)
     }
     /// The complex unit's record (its containers: units round 18).
     pub fn complex_fields(&self) -> &'t EeUnitsComplexUnitFields {
@@ -985,7 +986,7 @@ impl<'t> UnitView<'t> {
     }
     /// `build_queue[i]`'s `technology` and `flag`, in order
     pub fn build_queue(&self) -> Vec<(i64, i64)> {
-        self.complex_fields().build_queue.iter().map(|e| (e.technology as i64, e.flag as i64)).collect()
+        self.complex_fields().build_queue.iter().map(|e| (e.technology.raw().into(), e.flag.into())).collect()
     }
 }
 
@@ -1043,8 +1044,8 @@ impl<'t> ClassView<'t> {
     pub fn range(&self) -> f32 {
         self.unit_class().fields.range
     }
-    pub fn technology(&self) -> i64 {
-        self.unit_class().fields.technology as i64
+    pub fn technology(&self) -> Option<TechnologyId> {
+        self.unit_class().fields.technology
     }
     pub fn ai_kind(&self) -> crate::unit_ids::AiKind {
         self.unit_class().fields.ai_kind

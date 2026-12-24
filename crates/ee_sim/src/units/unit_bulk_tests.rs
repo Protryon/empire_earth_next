@@ -47,7 +47,7 @@ fn reset_sets_the_originals_defaults_and_keeps_the_three_it_leaves() {
     assert_eq!(cx.next_trigger_time, u32::MAX);
     assert_eq!((cx.exiting_unit_id, cx.reload_timer, cx.power_regen_timer), (-1, 3000, 7));
     assert_eq!((cx.animation, cx.formation_slot, cx.garrison_count), (7, 1, 2));
-    assert_eq!((cx.current_research, cx.current_physics_action, cx.current_physics_order), (100_000, 6, 5));
+    assert_eq!((cx.current_research, cx.current_physics_action, cx.current_physics_order), (None, 6, 5));
     assert_eq!((cx.ai_state, cx.is_collidable, cx.growth), (300_000, 1, 1.0));
     assert!(cx.is_commandable && cx.is_path_done && cx.is_built && cx.is_deletable && cx.is_cloakable);
     assert!(!cx.is_paid_for && !cx.is_foundation && !cx.has_shift_queued_build);

@@ -3,6 +3,7 @@
 
 use super::effect_types::TaskTarget;
 use super::run_state::{EeScenarioRunLists, EeScenarioRunState};
+use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::tech::calamity_class::{target_kind, ClassSnapshot, TargetKind};
 use crate::tech::calamity_record::{CastAdmission, CastOrder, CastTarget};
@@ -83,8 +84,8 @@ fn accepts(target_type: TargetKind, target: TaskTarget) -> bool {
 
 fn collect_nodes(
     lists: &mut EeScenarioRunLists,
-    ids: impl IntoIterator<Item = i32>,
-    mut available: impl FnMut(i32) -> bool,
+    ids: impl IntoIterator<Item = TechnologyId>,
+    mut available: impl FnMut(TechnologyId) -> bool,
 ) {
     // Node IDs accumulate across player groups in one effect. Only the filtered
     // list is rebuilt for each group, retaining duplicates and encounter order.
@@ -215,7 +216,7 @@ pub(super) struct CalamityChoices<'a> {
 }
 
 struct CastGoal {
-    technology: i32,
+    technology: TechnologyId,
     unit: UnitHandle,
     destination: Option<UnitHandle>,
     tile: [i32; 2],
@@ -227,7 +228,7 @@ impl<'a> CalamityChoices<'a> {
         Self { world, player: published.or_else(|| Roster::Slot(slot as usize).resolve_key(world)) }
     }
 
-    fn node(&self, id: i32) -> crate::ids::TechNodeId {
+    fn node(&self, id: TechnologyId) -> crate::ids::TechNodeId {
         use crate::units::player::PlayerQuery;
         crate::tech::nodes::PlayerTechnology(id).read(self.world, self.player).expect("the tree's tech node")
     }
@@ -327,7 +328,7 @@ fn activate_cast(host: &mut impl super::unit_effects::UnitEffects, caster: u32, 
     host.unit_action(caster, EEUnitActionID::kActionPrepareToMove, sim_world);
 }
 
-fn first_compatible(nodes: &[i32], mut contains: impl FnMut(i32) -> bool) -> Option<i32> {
+fn first_compatible(nodes: &[TechnologyId], mut contains: impl FnMut(TechnologyId) -> bool) -> Option<TechnologyId> {
     nodes.iter().copied().find(|&id| contains(id))
 }
 
@@ -565,7 +566,7 @@ mod tests {
         let node = store.prepare_node(epoch);
         let data = store.fields(node).data.unwrap();
         let fields = &mut store.data_mut(data).unwrap().fields;
-        fields.id = 100;
+        fields.id = TechnologyId::new(100);
         fields.calamity = 7;
         store.fields_mut(node).is_available = true;
         store.index_database_node(epoch, 0, node);
@@ -575,32 +576,32 @@ mod tests {
         let published = world.player_key(slot);
         let mut state = EeScenarioRunState::default();
         CalamityChoices::new(&world, published, 0).collect(&mut state, CalamityIndex(7));
-        assert_eq!(state.lists().calamities, [100]);
+        assert_eq!(state.lists().calamities, [100].map(TechnologyId::new));
         world.tech_mut().fields_mut(node).is_available = false;
         let choices = CalamityChoices::new(&world, published, 0);
         choices.collect(&mut state, CalamityIndex(7));
-        assert_eq!(state.lists().node_ids, [100, 100]);
+        assert_eq!(state.lists().node_ids, [100, 100].map(TechnologyId::new));
         assert!(state.lists().calamities.is_empty());
         if let Some(CastGoal { technology, unit, destination, tile }) = choices.goal(&mut state, 0, TaskTarget::Unit(1))
         {
-            panic!("unexpected cast of {technology} from {unit:?} to {destination:?} at {tile:?}");
+            panic!("unexpected cast of {technology:?} from {unit:?} to {destination:?} at {tile:?}");
         }
     }
 
     #[test]
     fn repeated_groups_refilter_all_ids_in_order_and_stop_on_first_compatible_node() {
         let mut lists = EeScenarioRunLists::default();
-        collect_nodes(&mut lists, vec![5, 8], |id| id == 8);
-        assert_eq!(lists.calamities, [8]);
-        collect_nodes(&mut lists, vec![9, 5, 4], |id| id != 8);
-        assert_eq!(lists.calamities, [5, 9, 5, 4]);
+        collect_nodes(&mut lists, [5, 8].map(TechnologyId::new).to_vec(), |id| id == TechnologyId::new(8));
+        assert_eq!(lists.calamities, [8].map(TechnologyId::new));
+        collect_nodes(&mut lists, [9, 5, 4].map(TechnologyId::new).to_vec(), |id| id != TechnologyId::new(8));
+        assert_eq!(lists.calamities, [5, 9, 5, 4].map(TechnologyId::new));
         let mut seen = Vec::new();
         let node = first_compatible(&lists.calamities, |id| {
             seen.push(id);
-            id == 9 || id == 4
+            id == TechnologyId::new(9) || id == TechnologyId::new(4)
         });
-        assert_eq!(node, Some(9));
-        assert_eq!(seen, [5, 9]);
+        assert_eq!(node, Some(TechnologyId::new(9)));
+        assert_eq!(seen, [5, 9].map(TechnologyId::new));
         assert_eq!(first_compatible(&lists.calamities, |_| false), None);
     }
 

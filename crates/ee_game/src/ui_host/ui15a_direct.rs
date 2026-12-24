@@ -225,7 +225,7 @@ pub(crate) fn preview_wall_rust(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         &long_tiles,
         &corners,
-        i64::from(technology.raw()),
+        technology,
         world_player,
         0.0,
         sim_world,
@@ -1612,8 +1612,6 @@ pub(crate) fn tt_cs_completed(out: EeScreensShimOut, sim_world: &mut ee_sim::Wor
 
 /// The technologies the unit's class researches.
 pub(crate) fn mg_research(unit: UnitHandle, out: &mut Vec<TechnologyId>, sim_world: &ee_sim::World) {
-    let technologies = |class: &ee_sim::world::UnitClass| {
-        class.research_technologies().iter().copied().map(TechnologyId::new).collect()
-    };
+    let technologies = |class: &ee_sim::world::UnitClass| class.research_technologies().to_vec();
     *out = r::try_with_unit_class(unit, technologies, sim_world).unwrap_or_default();
 }

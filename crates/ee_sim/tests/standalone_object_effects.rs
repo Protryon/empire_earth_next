@@ -1,9 +1,11 @@
 //! Actual timed object actions with an installed player, no published header
 //! and no game-side handler for effect evaluation or unit mutations.
+use ee_data::known;
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::CalamityClassHandle;
+use ee_sim::ids::TechnologyId;
 use ee_sim::unit_ids::Domains;
 use ee_sim::unit_ids::EEUnitActionID;
 use ee_sim::unit_ids::EEUnitGoalKind;
@@ -630,8 +632,7 @@ fn prepare_patrol_points(s: &mut Session, effect: ScenarioElementId, slot: Playe
         let tree = world.tech_mut().new_tree();
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         let citizen = world.tech_mut().prepare_node(epoch);
-        world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
         world.tech_mut().index_database_node(epoch, 0, citizen);
         let player = world.player_mut(slot).unwrap();
         player.objects.technologies = Some(tree);
@@ -1203,7 +1204,7 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             c.blocks_tile = true;
             c.is_deletable = true;
             c.tile_size = 1;
-            c.technology = 100_000;
+            c.technology = None;
             c.hit_points = 1;
             c.resource_type = resource;
             c.resource_amount = amount;
@@ -1224,8 +1225,7 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             nature.objects.technologies = Some(tree);
             let epoch = world.tech_mut().prepare_epoch(tree, 0);
             let citizen = world.tech_mut().prepare_node(epoch);
-            world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-                ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+            world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
             world.tech_mut().index_database_node(epoch, 0, citizen);
             world.set_player(slot, nature);
             world.initialize_player_groups(slot);
@@ -1656,7 +1656,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             c.blocks_tile = true;
             c.is_collidable = true;
             c.is_vital = vital;
-            c.technology = tech;
+            c.technology = TechnologyId::from_record(tech);
             if id == 245 {
                 c.wonder_bonus = 6;
                 c.wonder_unit_set = 54;
@@ -1779,8 +1779,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         world.player_mut(slot).unwrap().objects.technologies = Some(tree);
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         let citizen = world.tech_mut().prepare_node(epoch);
-        world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
         world.tech_mut().index_database_node(epoch, 0, citizen);
         world.player_mut(slot).unwrap().rts.next_unique_id = 5;
     });
@@ -1803,7 +1802,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             let epoch = world.tech().tree_fields(tree).epochs()[0];
             let node = world.tech_mut().prepare_node(epoch);
             let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
-            fields.id = tech;
+            fields.id = TechnologyId::new(tech);
             fields.kind = if id == 245 { 4 } else { 1 };
             world.tech_mut().index_database_node(epoch, 0, node);
         });
@@ -2022,11 +2021,10 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         player.objects.technologies = Some(tree);
         let epoch = world.tech_mut().prepare_epoch(tree, 0);
         let citizen = world.tech_mut().prepare_node(epoch);
-        world.tech_mut().node_data_mut(citizen).unwrap().fields.id =
-            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().node_data_mut(citizen).unwrap().fields.id = known::tech::CITIZEN;
         world.tech_mut().index_database_node(epoch, 0, citizen);
         if building {
-            let tech = world.class(class).unwrap().fields.technology;
+            let tech = world.class(class).unwrap().fields.technology.unwrap();
             let node = world.tech_mut().prepare_node(epoch);
             let fields = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
             fields.id = tech;
