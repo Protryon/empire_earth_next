@@ -580,7 +580,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
             }
             if major == 0 && minor < 0xe9 {
                 s.free_unit_counter = 0;
-            } else {
+            } else if result == OK {
                 result = h.read_ulong(&mut s.free_unit_counter);
             }
             if result == OK {
