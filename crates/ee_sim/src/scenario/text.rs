@@ -15,6 +15,7 @@
 use super::fields::EeScenarioEffectFields;
 use super::kinds::{ConditionKind, EffectAction, EffectKind, MediaKind, ObjectAction};
 use super::lists::ScenarioElementKind;
+use crate::ids::PlayerId;
 use ee_base::plat_core::utf8;
 
 #[derive(Clone, Copy)]
@@ -72,8 +73,8 @@ pub(super) trait Text {
     fn text(&mut self, slot: TextSlot, element: Self::Key) -> Vec<u8>;
     fn set_text(&mut self, slot: TextSlot, element: Self::Key, text: &[u8]);
     fn players(&self) -> u32;
-    fn player_name(&mut self, player: u32) -> Option<Vec<u8>>;
-    fn set_player_name(&mut self, player: u32, name: &[u8]);
+    fn player_name(&mut self, player: PlayerId) -> Option<Vec<u8>>;
+    fn set_player_name(&mut self, player: PlayerId, name: &[u8]);
     /// false on a write error
     fn write(&mut self, text: &[u8]) -> bool;
     fn eof(&mut self) -> bool;
@@ -175,14 +176,12 @@ pub(super) fn export<T: Text + ?Sized>(t: &mut T) -> i32 {
             }
         }
     }
-    let mut p: u32 = 1;
-    while p < t.players() {
+    for p in (1..t.players() as usize).filter_map(PlayerId::from_index) {
         if let Some(name) = t.player_name(p) {
             if !t.write(&[b"{", &num(p)[..], b"_Player Name:", &name, b"}\n"].concat()) {
                 result = 9;
             }
         }
-        p += 1;
     }
     result
 }
@@ -413,10 +412,10 @@ fn apply<T: Text + ?Sized>(t: &mut T, lines: &[Vec<u8>], texts: &[Vec<u8>], kind
         let Some(p) = parse_player(line) else {
             return 9;
         };
-        let id = take(p, &mut name) as u32;
-        if id == 0 || id >= t.players() {
+        let id = PlayerId::from_index(take(p, &mut name) as u32 as usize);
+        let Some(id) = id.filter(|&id| id != PlayerId::GAIA && id.index() < t.players() as usize) else {
             continue;
-        }
+        };
         if t.player_name(id).is_some() {
             t.set_player_name(id, &name);
         } else {
@@ -520,11 +519,11 @@ mod tests {
         fn players(&self) -> u32 {
             self.players.len() as u32
         }
-        fn player_name(&mut self, p: u32) -> Option<Vec<u8>> {
-            self.players.get(p as usize).cloned().flatten()
+        fn player_name(&mut self, p: PlayerId) -> Option<Vec<u8>> {
+            self.players.get(p.index()).cloned().flatten()
         }
-        fn set_player_name(&mut self, p: u32, name: &[u8]) {
-            self.players[p as usize] = Some(name.to_vec());
+        fn set_player_name(&mut self, p: PlayerId, name: &[u8]) {
+            self.players[p.index()] = Some(name.to_vec());
         }
         fn write(&mut self, text: &[u8]) -> bool {
             self.writes += 1;
