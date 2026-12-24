@@ -89,8 +89,8 @@ pub(crate) enum UiSignal {
     RefreshGroup,
     SavedGroup(i64),
     IconBar,
-    /// Release the poster that waits until the queue was handled up to here.
-    QueueDone,
+    /// Answer the poster, which waits until the queue was handled up to here.
+    QueueDone(std::sync::mpsc::Sender<()>),
 }
 
 impl UiSignal {

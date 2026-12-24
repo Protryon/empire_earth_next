@@ -118,8 +118,6 @@ pub(crate) trait MessageHost {
     /// A quick load action posted.
     fn quick_load(&mut self, world: &mut World);
     fn quit(&mut self);
-    /// Release the poster that waits for the queue's end.
-    fn queue_done(&mut self);
 
     // ---- the game
 
@@ -303,17 +301,14 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
             }
         }
         UiSignal::Lobby(update) => h.update_lobby(update, world),
-        // The lag, the percentage and the queue's end: each did the next one's work too.
+        // The lag did the percentage's work too.
         UiSignal::LagStatus { lag, active } => {
             h.show_lag_status(u32::from(lag), active, world);
             splash_status(h, i32::from(lag), i32::from(active));
-            h.queue_done();
         }
-        UiSignal::PlayerLoadPercent { player, percent } => {
-            splash_status(h, player, percent as i32);
-            h.queue_done();
-        }
-        UiSignal::QueueDone => h.queue_done(),
+        UiSignal::PlayerLoadPercent { player, percent } => splash_status(h, player, percent as i32),
+        // (a poster that no longer waits is no error)
+        UiSignal::QueueDone(reached) => drop(reached.send(())),
         // the loop's own
         UiSignal::LoadSavedGame(_)
         | UiSignal::CloseEditor
