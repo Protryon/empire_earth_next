@@ -361,6 +361,16 @@ impl StandingMessage {
     }
 }
 
+/// The screens that pause a running game until a player has chosen. A new game's idle human has its civilization, but a
+/// loaded one's may have none yet (a map saved in the scenario editor): after five minutes the choice opens.
+pub fn screen_for_a_player(form: u32) -> Option<&'static str> {
+    match form {
+        crate::iced_ui::FORM_CIV_CHOICE => Some("the choice of a civilization"),
+        crate::iced_ui::FORM_CIV_BUILDER => Some("the civilization builder"),
+        _ => None,
+    }
+}
+
 impl Driver {
     fn opt(&self) -> MutexGuard<'_, Options> {
         lock(&self.options)

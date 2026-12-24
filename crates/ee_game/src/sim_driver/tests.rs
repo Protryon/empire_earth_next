@@ -2,8 +2,8 @@
 //! formats tools/sim.py and the harness read).
 
 use super::driver::{
-    count_unit, is_building_category, realtime_factor, way_back, SampleUnit, StandingMessage, FORM_CAMPAIGN_SELECT,
-    FORM_MAIN, FORM_PLAY_CAMPAIGN, FORM_SINGLE,
+    count_unit, is_building_category, realtime_factor, screen_for_a_player, way_back, SampleUnit, StandingMessage,
+    FORM_CAMPAIGN_SELECT, FORM_MAIN, FORM_PLAY_CAMPAIGN, FORM_SINGLE,
 };
 use super::lobby::{lobby_options, lower, resolve};
 use super::options::*;
@@ -47,6 +47,23 @@ fn a_wait_ends_at_a_message_that_stays() {
     assert_eq!(standing.seen(Some("other".into()), at(2600)), None);
     assert_eq!(standing.seen(text(), at(2700)), None);
     assert_eq!(standing.seen(text(), at(3700)), Some("The save game isn't valid."));
+}
+
+#[test]
+fn a_game_that_waits_for_a_civilization_is_ended() {
+    use crate::iced_ui::{FORM_CIV_BUILDER, FORM_CIV_CHOICE, FORM_MAIN_GAME};
+    let start = std::time::Instant::now();
+    let mut standing = StandingMessage::default();
+    let mut look = |form, seconds| {
+        let screen = screen_for_a_player(form).map(str::to_owned);
+        standing.seen(screen, start + std::time::Duration::from_secs(seconds)).map(str::to_owned)
+    };
+    assert_eq!(look(FORM_MAIN_GAME, 0), None);
+    assert_eq!(look(FORM_CIV_CHOICE, 1), None, "it may close again");
+    assert_eq!(look(FORM_CIV_CHOICE, 2).as_deref(), Some("the choice of a civilization"));
+    assert_eq!(look(FORM_MAIN_GAME, 3), None);
+    assert_eq!(look(FORM_CIV_BUILDER, 4), None);
+    assert_eq!(look(FORM_CIV_BUILDER, 5).as_deref(), Some("the civilization builder"));
 }
 
 #[test]
