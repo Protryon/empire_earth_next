@@ -236,9 +236,6 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn quit(&mut self) {
         self.0.ui.is_quitting.store(true, Ordering::Release);
     }
-    fn queue_done(&mut self) {
-        self.0.ui.message_queue_done.set();
-    }
 
     fn post_load(&mut self) {
         self.0.post_load(false, false);

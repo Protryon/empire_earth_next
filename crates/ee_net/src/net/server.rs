@@ -517,24 +517,39 @@ fn wait_ms(interval: u32) -> Option<Duration> {
 
 struct PlayerInputs<M> {
     queued: VecDeque<M>,
-    restored: Vec<M>,
+    /// A saved game's, until play starts.
+    restored: VecDeque<M>,
+    /// The restored one that a tick is taking in: a save made meanwhile keeps it.
+    resuming: Option<M>,
 }
 
 impl<M> Default for PlayerInputs<M> {
     fn default() -> Self {
-        Self { queued: VecDeque::new(), restored: Vec::new() }
+        Self { queued: VecDeque::new(), restored: VecDeque::new(), resuming: None }
     }
 }
 
-impl<M> PlayerInputs<M> {
-    fn resume(&mut self, ticks: u8) -> Vec<M> {
+impl<M: Clone> PlayerInputs<M> {
+    /// The next restored input for a tick of `ticks` physics ticks.
+    fn resume(&mut self, ticks: u8) -> Option<M> {
         // Startup uses 0xff and the save barrier and pause use zero.
         // Those packets run before the first playable tick.
         if ticks == 0 || ticks == 0xff {
-            Vec::new()
-        } else {
-            std::mem::take(&mut self.restored)
+            return None;
         }
+        self.resuming = self.restored.pop_front();
+        self.resuming.clone()
+    }
+
+    /// The restored input is queued, or refused.
+    #[must_use]
+    fn resumed(&mut self, admitted: Option<M>) -> Option<M> {
+        self.queued.extend(admitted);
+        self.resuming.take()
+    }
+
+    fn pending(&self) -> impl Iterator<Item = &M> {
+        self.queued.iter().chain(&self.resuming).chain(&self.restored)
     }
 }
 
@@ -545,7 +560,6 @@ pub struct Server<H: ServerHost> {
     mm: OnceLock<MsgMgr<Back<H>>>,
     tune: OnceLock<Tune<Back<H>>>,
     checks: Mutex<Checks>,
-    inputs_lock: ReentrantMutex<()>,
     inputs: Mutex<PlayerInputs<H::Msg>>,
     s2aw: Mutex<Vec<S2aw<H::Msg>>>,
     /// Set by a tick before it signals the main thread, which ends it: until then no other such message goes out.
@@ -591,7 +605,6 @@ impl<H: ServerHost> Server<H> {
             mm: OnceLock::new(),
             tune: OnceLock::new(),
             checks: Mutex::new(Checks::default()),
-            inputs_lock: ReentrantMutex::new(()),
             inputs: Mutex::default(),
             s2aw: Mutex::new(Vec::new()),
             awaited: Mutex::new(None),
@@ -663,13 +676,22 @@ impl<H: ServerHost> Server<H> {
     /// A message taken in: the server's own to ProcessLocalUserInput2, the clients' to ProcessPendingPlayerInputs2. A
     /// server whose Publish failed takes none.
     fn take_in(&self, m: H::Msg) {
+        if let Some(m) = self.admit(m) {
+            self.with_inputs(|q| q.queued.push_back(m));
+        }
+    }
+    /// The message, if it is an input for the next tick.
+    fn admit(&self, m: H::Msg) -> Option<H::Msg> {
         if !self.published {
-            return;
+            return None;
         }
         match self.msg_slot(&m) {
             Some(NetSlot::Host) => self.process_local_user_input2(m),
             Some(client) => self.process_pending_player_inputs2(m, client),
-            None => self.host.refuse_player_input(&m),
+            None => {
+                self.host.refuse_player_input(&m);
+                None
+            }
         }
     }
     fn with_inputs<R>(&self, f: impl FnOnce(&mut PlayerInputs<H::Msg>) -> R) -> R {
@@ -919,7 +941,13 @@ impl<H: ServerHost> Server<H> {
 
     /// ProcessLocalUserInput: the server's player's input, unless paused in a multiplayer game (or not to be sent),
     /// taken in
-    pub fn process_local_user_input(&self, mut m: H::Msg, receiver: Option<NetSlot>) {
+    pub fn process_local_user_input(&self, m: H::Msg, receiver: Option<NetSlot>) {
+        if let Some(m) = self.prepare_local_user_input(m, receiver) {
+            self.take_in(m);
+        }
+    }
+
+    fn prepare_local_user_input(&self, mut m: H::Msg, receiver: Option<NetSlot>) -> Option<H::Msg> {
         let send =
             (!self.multiplayer() || !self.comms.is_paused() || self.host.msg_flag(&m, MsgFlag::CanSendWhilePaused))
                 && self.host.msg_flag(&m, MsgFlag::IsAvailableToSend);
@@ -927,21 +955,22 @@ impl<H: ServerHost> Server<H> {
             self.host.msg_set_sender(&mut m, Some(NetSlot::Host));
             self.host.msg_set_receiver(&mut m, receiver);
             self.host.prepare_local_input(&mut m);
-            self.take_in(m);
         }
+        send.then_some(m)
     }
 
-    /// ProcessLocalUserInput2 (the server's own input): queued for the next tick, unless
+    /// ProcessLocalUserInput2 (the server's own input): for the next tick, unless
     /// migrating (but the two types a migration sends) or paused in a multiplayer game
-    fn process_local_user_input2(&self, mut m: H::Msg) {
+    fn process_local_user_input2(&self, mut m: H::Msg) -> Option<H::Msg> {
         let dropped = (self.host.is_migrating() && self.host.msg_type(&m) != 0x7c && self.host.msg_type(&m) != 0x91)
             || (self.game_state() == GameState::Paused
                 && self.multiplayer()
                 && !self.host.msg_flag(&m, MsgFlag::IsAvailableToSend));
-        if !dropped {
-            self.host.msg_set_sender(&mut m, Some(NetSlot::Host));
-            self.queue_input(m);
+        if dropped {
+            return None;
         }
+        self.host.msg_set_sender(&mut m, Some(NetSlot::Host));
+        self.host.filter_player_input(&m).then_some(m)
     }
 
     /// A single-player save can interrupt delivery between admission and
@@ -951,9 +980,8 @@ impl<H: ServerHost> Server<H> {
         if self.multiplayer() {
             return Vec::new();
         }
-        let _guard = self.inputs_lock.lock();
-        // Release the queue borrow before inspecting records through the host.
-        let mut inputs = self.with_inputs(|q| q.queued.iter().chain(&q.restored).cloned().collect::<Vec<_>>());
+        // Release the queue before inspecting records through the host.
+        let mut inputs = self.with_inputs(|q| q.pending().cloned().collect::<Vec<_>>());
         inputs.retain(|m| self.host.msg_type(m) == kind);
         inputs
     }
@@ -961,16 +989,8 @@ impl<H: ServerHost> Server<H> {
     /// Keep saved local orders away from the loading handshake. Replace any
     /// abandoned launch, whose messages go even if play never starts.
     pub fn restore_local_inputs(&self, messages: Vec<H::Msg>) {
-        let _guard = self.inputs_lock.lock();
-        let previous = self.with_inputs(|q| std::mem::replace(&mut q.restored, messages));
+        let previous = self.with_inputs(|q| std::mem::replace(&mut q.restored, messages.into()));
         drop(previous);
-    }
-
-    fn queue_input(&self, m: H::Msg) {
-        if self.host.filter_player_input(&m) {
-            let _l = self.inputs_lock.lock();
-            self.with_inputs(|q| q.queued.push_back(m));
-        }
     }
 
     /// ProcessPendingPlayerInputs: one client packet read, its message taken in with the client's slot
@@ -984,10 +1004,10 @@ impl<H: ServerHost> Server<H> {
         }
     }
 
-    /// ProcessPendingPlayerInputs2 (a client's message): connection and reconnection
-    /// requests, tick responses, checksums and pause answers handled; any other input queued. Only a request counts
-    /// from a connection that has no seat, or has lost it.
-    fn process_pending_player_inputs2(&self, m: H::Msg, client: NetSlot) {
+    /// ProcessPendingPlayerInputs2 (a client's message): connection and reconnection requests, tick responses,
+    /// checksums and pause answers handled; any other is an input for the next tick. Only a request counts from a
+    /// connection that has no seat, or has lost it.
+    fn process_pending_player_inputs2(&self, m: H::Msg, client: NetSlot) -> Option<H::Msg> {
         let message_type = self.host.msg_type(&m);
         let request = matches!(message_type, MSG_CLIENT_CONNECTION_REQUEST | MSG_CLIENT_RECONNECTION_REQUEST);
         #[cfg(not(test))]
@@ -996,7 +1016,7 @@ impl<H: ServerHost> Server<H> {
         let takes_from_all = self.takes_from_all.load(SeqCst);
         if !request && !takes_from_all && !self.mm().is_registered(client) {
             self.host.refuse_player_input(&m);
-            return;
+            return None;
         }
         match message_type {
             MSG_ADD_PLAYER_RESPONSE | MSG_START_GAME_RESPONSE | MSG_STOP_GAME_RESPONSE => {}
@@ -1040,7 +1060,7 @@ impl<H: ServerHost> Server<H> {
                     self.host.process_system_message(&m);
                     // the game took the seat away again: it was not the player's to have
                     if !self.mm().is_registered(client) {
-                        return;
+                        return None;
                     }
                     let Reconnects { came, expected } = {
                         let mut reconnects = self.reconnects();
@@ -1053,8 +1073,9 @@ impl<H: ServerHost> Server<H> {
                     }
                 }
             }
-            _ => self.queue_input(m),
+            _ => return self.host.filter_player_input(&m).then_some(m),
         }
+        None
     }
 
     fn msg_slot(&self, m: &H::Msg) -> Option<NetSlot> {
@@ -1164,12 +1185,12 @@ impl<H: ServerHost> Server<H> {
         let empty = self.host.msg_export_size(&tick);
         let mut size = empty;
         if !awaits {
-            let _i = self.inputs_lock.lock();
-            let restored = self.with_inputs(|q| q.resume(pts));
-            if !restored.is_empty() && !self.multiplayer() {
-                for message in restored {
-                    self.process_local_user_input(message, None);
-                }
+            while let Some(message) = self.with_inputs(|q| q.resume(pts)) {
+                // (the filter can wait for the World, so the queue is free meanwhile)
+                let send = !self.multiplayer();
+                let prepared = send.then(|| self.prepare_local_user_input(message, None)).flatten();
+                let admitted = prepared.and_then(|m| self.admit(m));
+                drop(self.with_inputs(|q| q.resumed(admitted)));
             }
             while let Some(input) = self.with_inputs(|q| q.queued.front().cloned()) {
                 let input_size = self.host.msg_export_size(&input);
@@ -1533,10 +1554,7 @@ impl<H: ServerHost> Server<H> {
 
     /// The queues' lengths (the tests): the incoming inputs, the send-to-all-and-waits
     pub fn queue_lengths(&self) -> (usize, usize) {
-        let i = {
-            let _l = self.inputs_lock.lock();
-            self.with_inputs(|q| q.queued.len())
-        };
+        let i = self.with_inputs(|q| q.queued.len());
         let s = self.with_s2aw(|q| q.len());
         (i, s)
     }
@@ -1551,9 +1569,25 @@ mod restored_input_tests {
         let mut q = PlayerInputs::default();
         q.restored.extend([7, 3, 7]);
         for ticks in [0xff, 0xff, 0] {
-            assert!(q.resume(ticks).is_empty());
+            assert_eq!(q.resume(ticks), None);
         }
-        assert_eq!(q.resume(14), [7, 3, 7]);
-        assert!(q.resume(14).is_empty());
+        for next in [7, 3, 7] {
+            assert_eq!(q.resume(14), Some(next));
+            assert_eq!(q.resumed(Some(next)), Some(next));
+        }
+        assert_eq!(q.queued, [7, 3, 7]);
+        assert_eq!(q.resume(14), None);
+    }
+
+    #[test]
+    fn a_save_finds_each_restored_input_once_while_a_tick_takes_them_in() {
+        let mut q = PlayerInputs::default();
+        q.restored.extend([1, 2, 3]);
+        for (admitted, left) in [(true, vec![1, 2, 3]), (false, vec![1, 3]), (true, vec![1, 3])] {
+            let next = q.resume(14).unwrap();
+            assert!(q.pending().any(|&m| m == next));
+            assert_eq!(q.resumed(admitted.then_some(next)), Some(next));
+            assert_eq!(q.pending().copied().collect::<Vec<_>>(), left);
+        }
     }
 }

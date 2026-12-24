@@ -18,7 +18,7 @@ pub fn ui_construct(
 }
 
 pub fn ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut ee_sim::World) {
-    crate::commands::runtime::clear(sim_world);
+    crate::commands::runtime::clear_queue(rec, sim_world);
     rec.owner.ui.unregister(&rec.posts);
     ui_objects::forget_ui(rec);
 }

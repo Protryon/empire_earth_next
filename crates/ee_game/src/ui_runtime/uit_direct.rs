@@ -89,7 +89,7 @@ pub(crate) fn mouse_shift_off(owner: &crate::sim_world::WorldCell) {
 }
 /// The simulation thread acknowledges stop requests through this flag.
 pub(crate) fn ug_timer_running(owner: &crate::sim_world::WorldCell) -> bool {
-    owner.try_physics().is_some_and(|physics| physics.worker().rts.timer_running())
+    owner.try_physics().is_some_and(|physics| physics.worker().rts.timer_on())
 }
 
 // Resolve technology IDs in the node store. Unit reads use the arena key directly.

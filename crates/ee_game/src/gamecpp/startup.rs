@@ -202,7 +202,7 @@ fn render_states(graphics: &ee_render::renderer::system::Graphics) {
 fn stop_physics_timer(owner: &crate::sim_world::WorldCell) {
     let physics = owner.physics();
     physics.post_timer(crate::physics::PhysicsTimer::Stop);
-    while physics.worker().rts.timer_running() {
+    while physics.worker().rts.timer_on() {
         ee_base::plat_core::time::sleep(1);
     }
 }

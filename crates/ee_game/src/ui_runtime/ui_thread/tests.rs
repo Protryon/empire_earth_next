@@ -54,7 +54,6 @@ pub(crate) enum Op {
     SavedGroup = 71,
     Lobby = 75,
     Lag = 76,
-    QueueDone = 77,
     ScreenRequest = 78,
     CurrentFormIs = 79,
     SwapId = 80,
@@ -227,9 +226,6 @@ impl<R: RecordHost> MessageHost for R {
     }
     fn quit(&mut self) {
         self.ask(Op::SetQuitting, &[]);
-    }
-    fn queue_done(&mut self) {
-        self.ask(Op::QueueDone, &[]);
     }
     fn post_load(&mut self) {
         self.ask(Op::PostLoadGame, &[]);
@@ -452,7 +448,7 @@ fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSig
         0x427 => UiSignal::PauseInformation(p1 as u32 != 0),
         0x429 => UiSignal::DisplayChanged,
         0x430 => UiSignal::LoadErrorDismissed,
-        0x431 => UiSignal::QueueDone,
+        0x431 => UiSignal::QueueDone(std::sync::mpsc::channel().0),
         0x432 => UiSignal::HideMessages,
         0x435 => UiSignal::SavedGroup(p1),
         0x436 => UiSignal::Lobby(LobbyUpdate::Player { seat: seat_of(p1), field: SlotField::from_number(p2) }),
@@ -483,6 +479,10 @@ const BOX_ANSWERED: i64 = 44;
 const BOX_DELETED: i64 = 46;
 /// The host that had gone (a 0x430 with a second word) was never told by any poster of the original either.
 const HOST_GONE: i64 = 62;
+
+/// The recorded op that woke whoever waited for the queue's end. The signal answers its poster itself now; a lag or a
+/// percentage, which woke it too, no longer does.
+const QUEUE_DONE: i64 = 77;
 
 /// Whether the recorded ops are of a message that is still posted.
 fn still_posted(message: u32, recorded: &[[i64; 5]]) -> bool {
@@ -568,6 +568,9 @@ fn golden_ui_thread() {
         if message == 0x442 {
             lag_as_posted(&mut recorded);
         }
+        if matches!(message, 0x431 | 0x442 | 0x443) {
+            assert_eq!(recorded.pop().map(|op| op[0]), Some(QUEUE_DONE), "line {}", k + 1);
+        }
         let mut h = Replay { ops: recorded, at: 0, line: k + 1 };
         handle_signal(&mut h, signal, sim_world);
         handled.insert(message);
@@ -600,15 +603,30 @@ impl RecordHost for Log {
 }
 
 #[test]
-fn lag_status_falls_through_to_the_splash_bar_and_the_queue() {
+fn lag_status_falls_through_to_the_splash_bar() {
     let sim_world = &mut ee_sim::World::new();
-    // LAG, VISIBLE_ID (1), STATUS_VALUE_ID, QUEUE_DONE (the loading screen by its id)
+    // LAG, VISIBLE_ID (1), STATUS_VALUE_ID (the loading screen by its id)
     let mut h = Log(Vec::new(), vec![0, 1]);
     handle_signal(&mut h, UiSignal::LagStatus { lag: 3, active: false }, sim_world);
     assert_eq!(h.0[0], (Op::Lag, 3, 0, 0));
     assert_eq!(h.0[1], (Op::VisibleId, 23, 0, 0));
     assert_eq!(h.0[2], (Op::StatusValueId, 23, 0x17, 0));
-    assert_eq!(h.0.last().unwrap().0, Op::QueueDone);
+    assert_eq!(h.0.len(), 3);
+}
+
+/// One signal answers one wait for the queue's end; the end of the interface, which drops the signal, answers it too.
+#[test]
+fn only_its_own_signal_answers_a_wait_for_the_queue() {
+    use std::sync::mpsc::{channel, TryRecvError};
+    let sim_world = &mut ee_sim::World::new();
+    let mut h = Log::default();
+    let ((first, one), (second, two)) = (channel(), channel());
+    handle_signal(&mut h, UiSignal::PlayerLoadPercent { player: 1, percent: 100 }, sim_world);
+    handle_signal(&mut h, UiSignal::QueueDone(first), sim_world);
+    assert_eq!(one.try_recv(), Ok(()));
+    assert_eq!(two.try_recv(), Err(TryRecvError::Empty));
+    drop(UiSignal::QueueDone(second));
+    assert_eq!(two.try_recv(), Err(TryRecvError::Disconnected));
 }
 
 #[test]

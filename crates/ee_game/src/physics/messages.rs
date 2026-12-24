@@ -47,8 +47,12 @@ impl WorkerMessage {
 }
 
 impl Physics {
-    /// The timer changes when the worker reads the message: `timer_running` tells.
+    /// The timer changes when the worker reads the message. `timer_on` is true from here on after a start, and false
+    /// once a stop is read.
     pub(crate) fn post_timer(&self, timer: PhysicsTimer) {
+        if timer == PhysicsTimer::Start {
+            self.worker().rts.announce_start();
+        }
         self.worker().post(WorkerMessage::Timer(timer));
     }
 

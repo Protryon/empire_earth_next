@@ -240,15 +240,11 @@ pub(crate) fn record_player_color(index: u32, rgb: [f32; 3]) {
 }
 
 pub(crate) fn has_control(index: u32) -> bool {
-    super::mailbox::mailbox(|m| {
-        #[cfg(not(test))]
-        let db = layout(m);
-        #[cfg(test)]
-        let Some(db) = m.hud_db.as_ref() else {
-            return false;
-        };
-        db.controls.iter().any(|c| c.index == index)
-    })
+    #[cfg(not(test))]
+    let db = Some(layout());
+    #[cfg(test)]
+    let db = super::mailbox::mailbox(|m| m.hud_db.clone());
+    db.is_some_and(|db| db.controls.iter().any(|c| c.index == index))
 }
 
 pub(crate) fn record_dialog_portrait(id: i64) {
@@ -439,17 +435,21 @@ pub(crate) fn dispatch_command(control: u32, right_button: bool, shift: bool, si
     }
 }
 
-/// Input may arrive before the first snapshot. Both paths share one immutable layout.
+/// Input may arrive before the first snapshot. Both paths share one immutable layout. The first call reads its files,
+/// without the mailbox: the graphics thread needs that in every frame.
 #[cfg(not(test))]
-pub(super) fn layout(m: &mut super::mailbox::Mailbox) -> &std::sync::Arc<super::hud::Form11Db> {
-    m.hud_db.get_or_insert_with(|| {
-        let mut db = super::hud::Form11Db::load_from_root(std::path::Path::new("."))
-            .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"));
-        if let Ok(tables) = super::ui_db::UiDb::load_game() {
-            db.resolve_fonts(&tables);
-        }
-        db.into()
-    })
+pub(super) fn layout() -> std::sync::Arc<super::hud::Form11Db> {
+    use super::mailbox::mailbox;
+    if let Some(db) = mailbox(|m| m.hud_db.clone()) {
+        return db;
+    }
+    let mut db = super::hud::Form11Db::load_from_root(std::path::Path::new("."))
+        .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"));
+    if let Ok(tables) = super::ui_db::UiDb::load_game() {
+        db.resolve_fonts(&tables);
+    }
+    // (another thread may have been first)
+    mailbox(|m| m.hud_db.get_or_insert_with(|| db.into()).clone())
 }
 
 /// Form 11 fills the window and uses inclusive right and bottom edges.
@@ -467,13 +467,12 @@ pub(crate) fn refresh_icons(sim_world: &ee_sim::World) -> bool {
     use super::mailbox::mailbox;
     use crate::hud::icon_bar::{Bar, IconBar};
     let size = form_size();
-    let Some([left, top, right, bottom]) = mailbox(|m| {
-        layout(m)
-            .controls
-            .iter()
-            .find(|c| c.index == super::hud::CTL_UNIT_ICON_BAR)
-            .map(|c| super::hud::layout_pixels(c.rect_frac, size))
-    }) else {
+    let Some([left, top, right, bottom]) = layout()
+        .controls
+        .iter()
+        .find(|c| c.index == super::hud::CTL_UNIT_ICON_BAR)
+        .map(|c| super::hud::layout_pixels(c.rect_frac, size))
+    else {
         return false;
     };
     let mut bar = IconBar::new(right - left, bottom - top);
@@ -492,10 +491,8 @@ pub(crate) fn refresh_icons(sim_world: &ee_sim::World) -> bool {
 #[cfg(not(test))]
 pub(crate) fn unit_info_contains(x: f32, y: f32) -> bool {
     let size = form_size();
-    super::mailbox::mailbox(|m| {
-        let db = layout(m).clone();
-        m.hud.unit_info_contains(&db, size, x, y)
-    })
+    let db = layout();
+    super::mailbox::mailbox(|m| m.hud.unit_info_contains(&db, size, x, y))
 }
 
 impl HudModel {
