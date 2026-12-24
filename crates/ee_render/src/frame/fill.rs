@@ -12,11 +12,11 @@ use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::{ClassView, MapView, PlayerView, StatsView, TileView, UnitView};
 use ee_sim::World;
 
-use crate::gfx::capture::{object_place, object_scale, sway_fraction};
+use crate::frame::capture::{object_place, object_scale, sway_fraction};
+use crate::frame::render_lists::{RenderObject, RenderUnit};
+use crate::frame::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
 use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::render_lists::{RenderObject, RenderUnit};
-use crate::gfx::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
 
 const EE_GFX_FILL_RESOURCE_FOOD: u64 = 2;
 const EE_GFX_FILL_GOAL_ATTACK_UNIT: u8 = 2;
@@ -479,7 +479,7 @@ pub struct EeGfxUnitOpacityFacts {
     unit: UnitId,
     land_building: bool,
     translucent: bool,
-    complex: Option<(ee_sim::units::uu_cloak::Appearance, u32, super::effect_reads::Physical)>,
+    complex: Option<(ee_sim::units::uu_cloak::Appearance, u32, crate::gfx::effect_reads::Physical)>,
     tile_xy: (i64, i64),
     stats_scale: f32,
 }
@@ -499,7 +499,7 @@ impl EeGfxUnitOpacityFacts {
         };
         let complex = unit.unit.complex_unit.and_then(|id| UnitView::from_world_id(world, id)).map(|cx| {
             let appearance = ee_sim::units::uu_cloak::Appearance::read(world, cx, translucent);
-            (appearance, cx.complex_fields().animation, super::effect_reads::physical(&cx))
+            (appearance, cx.complex_fields().animation, crate::gfx::effect_reads::physical(&cx))
         });
         Self {
             unit: world.unit_id_of_handle(unit_handle).expect("a live unit"),
@@ -548,7 +548,7 @@ pub fn unit_opacity_from_facts(
         };
         let point = location.apply_point(host.model_center(facts.unit, index, sim_world));
         let radius = host.model_radius(facts.unit, index, frame, sim_world);
-        (result, opacity) = crate::gfx::view::near_fade(viewport, point, radius, scale, result, opacity);
+        (result, opacity) = crate::view::visible::near_fade(viewport, point, radius, scale, result, opacity);
     }
     UnitOpacity { opacity, translucent: result }
 }

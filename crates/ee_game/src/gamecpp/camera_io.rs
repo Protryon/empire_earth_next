@@ -10,7 +10,7 @@
 use ee_render::camera::GameCamera;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-use ee_render::gfx::camera::EeGfxEdgePlanes;
+use ee_render::view::camera_math::EeGfxEdgePlanes;
 
 use crate::app::camera::{
     self, CameraHost, EeAppCameraFields, EeAppCameraKey, EeAppCameraMove, EE_APP_CAMERA_ALIVE, EE_APP_CAMERA_CINEMATIC,
@@ -523,7 +523,7 @@ impl CameraHost for CameraIoHost<'_> {
         crate::mods::presentation::pitch(sim_world, zoom, mode, pitch)
     }
     fn view_distance(&mut self) -> f32 {
-        crate::mods::active().camera.view_distance.unwrap_or(ee_render::gfx::camera::REAR_NORMAL)
+        crate::mods::active().camera.view_distance.unwrap_or(ee_render::view::camera_math::REAR_NORMAL)
     }
     fn unit(&mut self, slot: u32, sim_world: &ee_sim::World) -> u32 {
         let id = self.targets.unit(slot);

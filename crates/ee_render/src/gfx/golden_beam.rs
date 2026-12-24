@@ -16,8 +16,8 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use crate::gfx::beam::{stretch, stretch_y, EeGfxBeamVertex};
 use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::golden_farm::dump_mesh;
-use crate::gfx::golden_mouse::{check, Log, Rng};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
+use crate::view::golden_mouse::{check, Log, Rng};
 use ee_sim::world::effect_store::tracer::aim;
 
 const GOLDEN: &str = include_str!("golden_beam.txt");

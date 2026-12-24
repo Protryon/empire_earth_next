@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
-use crate::gfx::mouse;
+use crate::view::mouse;
 
 /// Position and its constraints change together. Keep this lock local to
 /// arithmetic, never across input callbacks, logging, or rendering.
@@ -109,5 +109,5 @@ impl MouseSignals {
 }
 
 #[cfg(test)]
-#[path = "input_views_tests.rs"]
+#[path = "cursor_tests.rs"]
 mod tests;

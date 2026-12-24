@@ -11,8 +11,8 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 use ee_sim::geom::viewport::GeViewport;
 
-use crate::gfx::golden_mouse::{check, Log, Rng};
-use crate::gfx::minimap::*;
+use crate::view::golden_mouse::{check, Log, Rng};
+use crate::view::minimap::*;
 
 const GOLDEN: &str = include_str!("golden_minimap.txt");
 

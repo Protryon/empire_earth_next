@@ -9,7 +9,7 @@
 use ee_sim::unit_ids::EEUnitCategory;
 
 use ee_base::math::types::GeRectangle;
-use ee_render::gfx::render_lists::{FrameLists, Layer};
+use ee_render::frame::render_lists::{FrameLists, Layer};
 use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia};
 use ee_render::gfx::shadows::{EeGfxShadow, EeGfxShadowGround, EeGfxUnitShadow};
 use ee_render::renderer::scene_pass::ScenePass;

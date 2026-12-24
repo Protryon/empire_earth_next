@@ -19,8 +19,8 @@ fn h(n: u32) -> Option<ee_sim::geom::model_handle::ModelHandle> {
 }
 use crate::gfx::effect_obj::EeGfxEffectHead;
 use crate::gfx::effect_state::EeGfxEffectRecord;
-use crate::gfx::golden_fill_replay::{FClass, FStats};
 use ee_sim::world::unit::Unit;
+use ee_sim::world::{UnitClass as FClass, UnitClassUpgrade as FStats};
 
 use crate::gfx::gobj_media::EeTurretPart;
 use ee_sim::geom::graphic_store::GraphicDefinition;

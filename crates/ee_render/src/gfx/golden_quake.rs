@@ -13,8 +13,8 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um::floor_unsigned;
 
-use crate::gfx::golden_mouse::{check, Log, Rng};
 use crate::gfx::quake::{build_rows, hold_time, queue_rows, segment_polygons, EeGfxQuakeRow, EE_GFX_QUAKE_ROW_U};
+use crate::view::golden_mouse::{check, Log, Rng};
 
 const GOLDEN: &str = include_str!("golden_quake.txt");
 

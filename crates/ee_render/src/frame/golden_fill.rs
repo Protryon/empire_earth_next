@@ -17,8 +17,8 @@
 use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
-use crate::gfx::capture::{object_place, object_scale, sway_fraction};
-use crate::gfx::walk::owned_food;
+use crate::frame::capture::{object_place, object_scale, sway_fraction};
+use crate::frame::walk::owned_food;
 
 const GOLDEN: &str = include_str!("golden_fill.txt");
 

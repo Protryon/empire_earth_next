@@ -16,16 +16,16 @@ use std::sync::atomic::Ordering;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um;
-use ee_render::gfx::capture;
+use ee_render::frame::capture;
+use ee_render::frame::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
+use ee_render::frame::game_scene::{GameScene, SceneEnvironment};
+use ee_render::frame::render_lists::{FrameLists, Layer, ListLine, RenderGhost, RenderObject, RenderUnit, UnitSlot};
+use ee_render::frame::scene::{self, EeGfxSceneClocks};
+use ee_render::frame::walk::DrawnHost;
+use ee_render::frame::walk::{MAX_OBJECTS, MAX_UNITS};
 use ee_render::gfx::effect_reads::Gobj;
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
-use ee_render::gfx::game_scene::{GameScene, SceneEnvironment};
 use ee_render::gfx::raster::EeGfxTextureLoad;
-use ee_render::gfx::render_lists::{FrameLists, Layer, ListLine, RenderGhost, RenderObject, RenderUnit, UnitSlot};
-use ee_render::gfx::scene::{self, EeGfxSceneClocks};
-use ee_render::gfx::walk::DrawnHost;
-use ee_render::gfx::walk::{MAX_OBJECTS, MAX_UNITS};
 use ee_render::renderer::models::AddressMode;
 use ee_render::renderer::texture_files::TextureRequest;
 use ee_render::renderer::textures::AnimatedTextureId;
@@ -219,7 +219,7 @@ pub fn initialise_scene(owner: &crate::sim_world::WorldCell, camera: &ee_render:
     }
     {
         use crate::rts::graphics::{post, Request};
-        post(Request::Scene(ee_render::gfx::game_scene::SceneChange::Reset));
+        post(Request::Scene(ee_render::frame::game_scene::SceneChange::Reset));
     }
     owner.graphics().media().effects.reset_queues();
     camera.set_scene_current(false);
@@ -679,7 +679,7 @@ fn unit_opacity(
     candidate: &DrawnUnit,
     show_hidden: i32,
     sim_world: &ee_sim::World,
-) -> ee_render::gfx::fill::UnitOpacity {
+) -> ee_render::frame::fill::UnitOpacity {
     let mut seen = super::ro_units::unit_opacity(owner, camera, candidate.id, candidate.scale, show_hidden, sim_world);
     if presentation::hears(ViewEvent::UnitOpacity) {
         let unit = sim_world.script_unit(candidate.unit);
@@ -1158,7 +1158,7 @@ fn drawn_unit(
             let u = part.resolve(w, anchor)?;
             let t = ee_sim::world::TileView::from_world_handle(w, tile).expect("a tile");
             let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
-            let facts = ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
+            let facts = ee_render::frame::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
             let complex = u.complex_key_in(w);
             let physical = u.unit_fields().complex_unit.and_then(|id| w.units().get(id)).map(|c| {
                 let pm = &c.physical_model;
@@ -1175,7 +1175,7 @@ fn drawn_unit(
         sim_world,
     )?;
     let mut ask = DrawnAsk { owner, unit, drawn, scale: facts.scale, camera_yaw, physical };
-    let visible = ee_render::gfx::walk::unit_drawn(&facts, &mut ask, sim_world)
+    let visible = ee_render::frame::walk::unit_drawn(&facts, &mut ask, sim_world)
         && !super::picker::contains(owner, facts.id as u32);
     Some(DrawnUnit { id, unit, scale: facts.scale, tree: facts.is_tree, complex, visible })
 }
@@ -1305,7 +1305,7 @@ pub(crate) fn fill_render_lists(
     if music_due {
         g.renderer().game_scene_mut().clocks.music_last = time;
         let current = owner.music.current_intensity();
-        owner.music.intensity(ee_render::gfx::walk::music_intensity(current, info.fighting, count));
+        owner.music.intensity(ee_render::frame::walk::music_intensity(current, info.fighting, count));
     }
     if let Some(counts) = &info.ambient {
         own.ambient.update(counts, sim_world);

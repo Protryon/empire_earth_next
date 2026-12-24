@@ -17,7 +17,7 @@ use ee_sim::ids::PlayerHandle;
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::world::unit::ModelVolumes;
 
-use crate::gfx::pick::{self, EeGfxPickHit, EeGfxPickQuestion, EeGfxPickUnit};
+use crate::view::pick::{self, EeGfxPickHit, EeGfxPickQuestion, EeGfxPickUnit};
 
 /// `EEUnitPickerEntry`: its `GEPhysicalModel` (`location`, `model`, `scale`, `frame`) and the
 /// unit's id.

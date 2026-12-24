@@ -14,10 +14,10 @@ use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitId};
 use ee_sim::world::unit::Unit;
 use ee_sim::world::UnitView;
 
+use crate::frame::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
+use crate::frame::render_lists::{RenderObject, RenderUnit};
 use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
-use crate::gfx::render_lists::{RenderObject, RenderUnit};
 
 const GOLDEN: &str = include_str!("golden_fill.txt");
 
@@ -878,8 +878,8 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
 #[allow(clippy::unnecessary_cast)]
 fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
     let _lock = REPLAY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    use crate::frame::fill::unit_drawn_facts;
     use crate::gfx::effect_views;
-    use crate::gfx::fill::unit_drawn_facts;
     use ee_sim::world::{PlayerView, TileView};
     let g = parse();
     let mut checked = 0;

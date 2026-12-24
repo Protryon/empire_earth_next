@@ -16,8 +16,8 @@ use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeRectangl
 use ee_data::unit_roles::Role;
 use ee_sim::geom::viewport::GeViewport;
 
-use crate::gfx::golden_mouse::{check, Log, Rng};
-use crate::gfx::pick::*;
+use crate::view::golden_mouse::{check, Log, Rng};
+use crate::view::pick::*;
 
 const GOLDEN: &str = include_str!("golden_picker.txt");
 

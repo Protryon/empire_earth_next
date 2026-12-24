@@ -10,7 +10,7 @@
 
 use crate::gamecpp::{render_object, ro_misc, ro_units, ro_views};
 use crate::rts::graphics::{post, Request};
-use ee_render::gfx::game_scene::SceneChange;
+use ee_render::frame::game_scene::SceneChange;
 use ee_render::renderer::system::System;
 
 /// A render object, by the byte the graphics object's list holds (in the order the game posts them).

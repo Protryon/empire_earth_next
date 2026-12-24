@@ -153,7 +153,7 @@ pub(crate) fn present_cinematic(cue: CinematicCue) {
         }
         CinematicCue::Letterbox { enabled, duration_ms } => {
             use crate::rts::graphics::{post, Request};
-            use ee_render::gfx::game_scene::SceneChange;
+            use ee_render::frame::game_scene::SceneChange;
             post(Request::Scene(SceneChange::Letterbox { out: !enabled, frames: duration_ms as u32 }))
         }
         CinematicCue::CloseMainForm => {

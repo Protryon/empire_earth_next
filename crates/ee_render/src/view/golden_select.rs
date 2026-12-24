@@ -11,8 +11,8 @@
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
-use crate::gfx::golden_mouse::{check, Log, Rng};
-use crate::gfx::select::*;
+use crate::view::golden_mouse::{check, Log, Rng};
+use crate::view::select::*;
 
 const GOLDEN: &str = include_str!("golden_select.txt");
 

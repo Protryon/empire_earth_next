@@ -8,8 +8,8 @@
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
-use crate::gfx::golden_mouse::{check, Log, Rng};
-use crate::gfx::minimap::center_point;
+use crate::view::golden_mouse::{check, Log, Rng};
+use crate::view::minimap::center_point;
 
 const GOLDEN: &str = include_str!("golden_center.txt");
 

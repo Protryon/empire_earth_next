@@ -298,7 +298,7 @@ that runs the tick, "UI" the UI thread, "loaders" the threads that load a sessio
 | `GameCamera`'s viewport and projection, `RwLock` with a number each; `zoom`, `AtomicU32` | graphics | sim, UI | The sim refreshes its copy only when the number has changed |
 | `GameWindow` and its size (`window.rs`), `Mutex` and `AtomicU64` | the main thread, UI | graphics, UI | winit's events and the frames are on two threads |
 | `DisplaySettings` (`renderer/settings.rs`), atomics and one `Mutex` for the screen mode | UI | graphics | Settings changed while frames are drawn |
-| `MouseSignals` (`gfx/input_views.rs`), atomics and one `Mutex` for the motion | the main thread, input | graphics, input | The pointer moves while a frame is drawn |
+| `MouseSignals` (`view/cursor.rs`), atomics and one `Mutex` for the motion | the main thread, input | graphics, input | The pointer moves while a frame is drawn |
 | `done` flags (`renderer/present.rs`, `renderer/display.rs`) | wgpu's callbacks | graphics | wgpu calls back on a thread of its choice |
 | `LEVEL`, `PACK`, `SEEN` (`renderer/texture_pack_log.rs`), statics | the texture loader, the interface's theme | the same | The texture pack's report, off by default. The theme and the fallback pictures report without an owner to ask; passing one to them only for a diagnostic is not worth it |
 
@@ -431,12 +431,13 @@ pictures, and each commit says what a mod could do or no longer do after it.
 9. Done. An effect is what all have (`EffectBase`) and its kind's own state (`EffectState`, one variant for each family
    of kinds). The save format is the same.
 10. Done. The fill makes a value for each unit and object of the frame (`RenderUnit`, `RenderObject`, `RenderGhost` in
-    `gfx/render_lists.rs`) and the drawing takes it as it is, without the World or the table of graphics. The pools,
+    `frame/render_lists.rs`) and the drawing takes it as it is, without the World or the table of graphics. The pools,
     whose entries kept what an earlier frame had left, are gone: a remembered building stood in the scaffolding of
     another player. The recorder of the fill (`EE_RENDER_CAPTURE`, RFIL, `tools/rfil.py`) went before: it compared the
     fill with the C++ one, which no longer exists.
-11. Left: what reckons without drawing (camera, scene, picking, minimap, the graphics' media) moves out of `gfx/`. Files
-    move, nothing else.
+11. Done. What reckons without drawing is out of `gfx/`: the camera's math, sight, picking, the selection box, the pointer
+    and the mini map in `view/`; the scene's clocks and environment, the walk over the tiles and the fill of the units
+    in `frame/`. Files moved, nothing else.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.

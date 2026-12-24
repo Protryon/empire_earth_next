@@ -6,8 +6,8 @@
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
 use ee_base::math::types::Ge3DPoint;
-use ee_render::gfx::fill::OpacityHost;
-use ee_render::gfx::render_lists::FrameLists;
+use ee_render::frame::fill::OpacityHost;
+use ee_render::frame::render_lists::FrameLists;
 use ee_render::gfx::ro_units::{self, EeGfxUnitsScene};
 use ee_render::renderer::system::System;
 use ee_render::renderer::RecordTarget;
@@ -55,16 +55,16 @@ pub(super) fn unit_opacity(
     stats_scale: f32,
     show_hidden: i32,
     sim_world: &ee_sim::World,
-) -> ee_render::gfx::fill::UnitOpacity {
+) -> ee_render::frame::fill::UnitOpacity {
     let (viewport, orthographic) = camera.projection();
     let cinematic = sim_world.world_record.in_cinematic;
     let facts = super::records::read_unit_in(
         super::records::UnitKey::Id(unit),
-        |world, unit| Some(ee_render::gfx::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale)),
+        |world, unit| Some(ee_render::frame::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale)),
         sim_world,
     )
     .expect("a unit");
-    ee_render::gfx::fill::unit_opacity_from_facts(
+    ee_render::frame::fill::unit_opacity_from_facts(
         &facts,
         || camera.free(),
         cinematic,
