@@ -1746,7 +1746,13 @@ pub mod game {
                 RepairCallback::AddBuilding(unit) => {
                     native::OwnedPlayerAreas { owner, player }.add_unit_to_town(unit, sim_world);
                 }
-                RepairCallback::Refresh(route) => route.apply(owner, sim_world),
+                RepairCallback::Refresh(route) => {
+                    // A loaded player past the slots is about to go: its number is nobody's, who could own the points.
+                    let number = sim_world.player_by_handle(player).and_then(|p| p.player_id());
+                    if number.and_then(|id| crate::units::rec::order_player(sim_world, id.index())).is_some() {
+                        route.apply(owner, sim_world);
+                    }
+                }
                 RepairCallback::Diagnostic(text) => return RepairProgress::Diagnostic(text),
                 RepairCallback::Blink => return RepairProgress::Blink,
                 RepairCallback::Groups => {
