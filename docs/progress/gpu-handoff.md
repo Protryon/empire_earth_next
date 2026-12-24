@@ -111,6 +111,65 @@ at its end about what went wrong on the way.
 7. One of 13 window captures without v-sync was mostly black here, a half-drawn frame. Probably the capture's moment, but
    unproven: watch for a flicker.
 
+## Results on Metal (2026-12-24)
+
+MacBook Pro Mac17,8 (M5 Pro, 20 GPU cores), macOS 26.6.2, built-in 3456x2234 display at 120 Hz, a window, no v-sync,
+`tools/frame_bench.py --gpu --hud`, zoom 200, simulation held, medians. Nothing measured made a commit worth dropping.
+
+**GPU time under a heavy load** (a 3456x2234 frame at `EE_GX_RENDER_SCALE=2.3`: 41 million pixels; repeated runs agree
+to 0.02 ms). One run each where no second is named; the two lines of commits were measured before their merge.
+
+| Build | `battle` | `crowd` |
+|---|---|---|
+| `35fd0813aa`, before | 8.25 ms | 9.51 ms |
+| `028c61b0dc`, rings in the models' passes | 6.49 ms | |
+| `9a040ad7a9`, one pass, two submits | 2.66 ms (2 runs) | 2.55 ms |
+| `b73fb4aa8e`, with the opaque pipelines and smaller shaders | 2.41 ms (4 runs) | 2.33 ms |
+| the same without `ab7c878ede` | 2.44 ms (2 runs) | |
+
+The opaque pipelines gain nothing before the passes are merged (`f46b27405d` alone: 8.21 ms) and 9% after.
+
+**The game's own window** (1382x892 frame, two runs): the processor is the limit here, not the GPU.
+
+| | `battle` before | now | `crowd` before | now |
+|---|---|---|---|---|
+| processor, a frame | 3.7 ms | 1.7 ms | 6.2 ms | 1.7 ms |
+| GPU, a frame | 2.9 ms | 0.9 ms | 4.2 ms | 1.0 ms |
+| render passes / submits | 56 / 56 | 3 / 2 | 97 / 97 | 3 / 2 |
+
+Most of the processor's gain is `028c61b0dc`: 6.2 to 2.0 ms in `crowd`.
+
+**Render resolution** (`88a8788c3e`, `battle`, 3456x2234 frame, one run each): 1.63 ms at 100%, 1.62 at 75%, 1.58 at 50%;
+before this branch 3.6 ms. That is a fifth of a frame at 120 Hz, so there is no reason here for a default under 100%. A
+smaller GPU may differ: not measured.
+
+**A game in a window is not drawn at Retina resolution**, with or without this branch: the frame has the window's size in
+points (1382x892 in a 2764x1786 window) and is enlarged. `render_scale` only applies where the frame has the mode's size.
+So in a window the render-resolution setting reduces a frame that already has a quarter of the pixels. Full screen at
+the default mode is drawn at the display's pixels.
+
+**The picture is not exactly the same on Metal; the owner has not decided on it yet.** `battle.ees` at tick 11700, the 735,000
+pixels below the shore (the water moves by the real clock and was not compared). Two runs of the base are identical.
+
+| Cause | Pixels changed | By more than 8 levels | Shown by |
+|---|---|---|---|
+| `@invariant` positions | about 10,000, nearly all by 1 | 4 | the base with only `@invariant` added |
+| models without blending and `discard` | about 280, on units and buildings | 32 | what is left of `f46b27405d` after that |
+| the passes merged into one | about 560, on trees | 42 | `1a4bd158d5` with its passes split again has none over 8 levels |
+
+The merged pass's trees look the same at six times their size. The last two are perhaps surfaces of nearly the same depth;
+that is a guess.
+
+**Checked:** no `GX: wgpu error` in the menus, random games, the tour, the scenario editor and an AI game to its end (only in
+test frames above 8192 texels a side). `RESULT PASS` for `fixture_game.py`'s tour, editor and AI game at `74cc57d036`'s
+drawing code. The window's mean brightness is the same with and without v-sync; before
+`4b25da4f48` it was half as bright again without. The 31 device tests of `ee_render` ran on Metal for the first time (they were
+skipped on macOS, and counted as passed) and pass. The 22 pipelines take 0.37 to 0.46 s while a match loads.
+
+**Not checked:** full screen, a minimized, resized or moved window, pacing and latency with v-sync, load time before and
+after, a battle of several hundred units, the menus' and a restarted match's pictures, texture memory, anything that
+needs Xcode's tools (load and store actions, overdraw, bandwidth).
+
 ## Not done; in the order I would try them
 
 - **Texture compression.** All textures are raw RGBA8; the 4x pack's memory and bandwidth would fall to a quarter with
@@ -158,5 +217,5 @@ to the base, and 12 differ by one level in the same 213 pixels of the interface.
   too: its script's fault, not the renderer's.
 - The test `every_waiter_on_the_queue_waits_for_its_own_request` (`ee_game`) hung once on a very busy machine and passed
   every other time. Its order of two threads probably depends on 50 ms being enough.
-- Nothing has run on Metal, on a real GPU or on a real display.
+- On Metal: see "Results on Metal". The Windows gates have not run on the commits made there.
 - The branch is not merged into `rust`.

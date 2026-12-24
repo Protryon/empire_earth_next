@@ -49170,3 +49170,16 @@ first, its stack walk can fault again before ASan can resolve the original acces
   27 runs of one scene each of the four appeared with the old build and with the new one. A likely cause is where iced's
   atlas puts the pictures; this is not proven. When two pictures differ, look where, and repeat the old build's run,
   before you look for the cause in the change.
+
+## Measuring the renderer on Apple's GPU (2026-12-24)
+
+- **A GPU with little to do lowers its clock,** so its time for a frame says little: 4 times the pixels took 1.6 times as long,
+  and two builds that differ by 9% looked the same. Load it until the medians of two runs agree (`EE_GX_RENDER_SCALE=2.3`
+  on a 3456x2234 frame), then compare.
+- **Check that a measurement can change** before you believe that nothing changed. The render scale did not apply to the
+  harness's window; the same GPU time at 1 x and at 4 x showed it.
+- **The render scale has a limit:** a texture may have 8192 texels a side (wgpu's default limit, which `gpu.rs` keeps). A
+  larger frame is blank, with the error only in the log.
+- **Merging render passes can change pixels on Metal,** a few hundred at the edges of trees, though the draws and their
+  order are the same. WARP showed none. `@invariant` moves positions by a rounding error, and with them the ground's colours by one level.
+- **"Skipped" is not "passed":** 31 device tests asked for a fallback adapter, which macOS has not, and had never run there.
