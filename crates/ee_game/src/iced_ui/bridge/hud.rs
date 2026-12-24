@@ -281,7 +281,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
             use ee_mods::ui::screens::Did;
             let button = crate::mods::active().screens.line_buttons.get(at);
             if let Some(button) = button.filter(|b| did == Did::Press && !b.sound.is_empty()) {
-                mailbox(|m| m.sound_cache.play_ui_sound(&button.sound));
+                super::super::theme::play_ui_sound(&button.sound);
             }
             crate::mods::presentation::did_to_button(sim_world, at, &did);
         }

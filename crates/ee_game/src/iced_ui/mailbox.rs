@@ -302,7 +302,7 @@ pub(super) struct Mailbox {
     pub(super) clipboard_in: Option<String>,
     /// from the top screen: text it copied, for the UI thread to put on the platform's clipboard
     pub(super) clipboard_out: Option<String>,
-    /// UI-thread sound sample cache (invalidated cleanly on manager lifecycle, never keyed by raw pointer).
+    /// The UI thread's loaded sounds: lent only for a look or a store (`theme::play_ui_sound`).
     #[cfg_attr(test, allow(dead_code))]
     pub(super) sound_cache: theme::SoundCache,
     /// Cached form 11 database loaded from `Data/db/{dbuiback.csv, dbuicontrols.csv}` on first HUD poll.
