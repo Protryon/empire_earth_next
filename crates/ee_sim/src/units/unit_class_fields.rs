@@ -396,7 +396,7 @@ pub fn fill_from_bytes(
 }
 
 /// The movement domains by category (towers and the missile bases are land buildings).
-fn domains(cat: EEUnitCategory, ty: u32, is_tower: bool) -> Domains {
+fn domains(cat: EEUnitCategory, ty: ClassId, is_tower: bool) -> Domains {
     let mut d = Domains::NONE;
     if matches!(
         cat,

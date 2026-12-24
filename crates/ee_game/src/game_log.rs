@@ -6,7 +6,7 @@
 //! file ([`write_records`]), so nothing in a tick waits for the disk.
 
 use ee_sim::game_ids::ResourceType;
-use ee_sim::ids::{PlayerHandle, PlayerId, TechnologyId, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::unit_ids::EEUnitCategory;
 use ee_sim::unit_ids::EEUnitGoalKind;
 pub use ee_sim::world::game_log::Kind;
@@ -376,7 +376,7 @@ pub fn count(
 pub fn unit_value(
     player: PlayerHandle,
     technology: Option<TechnologyId>,
-    unit_type: u32,
+    unit_type: ClassId,
     sim_world: &ee_sim::World,
 ) -> i32 {
     let tree = crate::tech_tree::objects::player_tree(player, sim_world);
@@ -385,7 +385,7 @@ pub fn unit_value(
     if let Some(node) = node.filter(|&n| crate::tech_tree::objects::has_data(n, sim_world)) {
         for r in ResourceType::STOCKED {
             value =
-                value.wrapping_add(crate::tech_tree::objects::tech_obj_cost(node, r, unit_type as i32, 1.0, sim_world));
+                value.wrapping_add(crate::tech_tree::objects::tech_obj_cost(node, r, unit_type.raw().into(), 1.0, sim_world));
         }
     }
     value
@@ -402,7 +402,7 @@ struct Fields {
 }
 
 impl Fields {
-    fn observe(&mut self, kind: u64, handle: u64, built: bool) {
+    fn observe(&mut self, kind: ClassId, handle: u64, built: bool) {
         if kind == known::unit::B_FARM || kind == known::unit::B_ROBOTIC_FARM {
             if built {
                 self.farms.push(handle);
@@ -439,7 +439,7 @@ fn sample(
         let mut c = Counts::default();
         let mut fields = Fields::default();
         let mut strength = 0i32;
-        let mut classes = std::collections::BTreeMap::<(Option<TechnologyId>, u32), i32>::new();
+        let mut classes = std::collections::BTreeMap::<(Option<TechnologyId>, ClassId), i32>::new();
         crate::gamecpp::records::visit_player_units(
             &p,
             |world, u| {
@@ -453,7 +453,7 @@ fn sample(
                 }
                 if kind.counted() {
                     if let Some(class) = u.class() {
-                        *classes.entry((class.technology(), class.unit_type().raw() as u32)).or_default() += 1;
+                        *classes.entry((class.technology(), class.unit_type())).or_default() += 1;
                     }
                     if !kind.citizen() && !kind.building() {
                         if let Some(stats) = u.stats() {

@@ -207,7 +207,7 @@ mod eu_world_tests {
         let proj_slot = ClassId::new(2);
         let mut cls_a = UnitClass::new();
         cls_a.fields.category = EEUnitCategory::kUnitCategoryAirplane; // airborne in SurvivedHit
-        cls_a.fields.unit_type = 101;
+        cls_a.fields.unit_type = ClassId::new(101);
         cls_a.fields.technology = Some(TechnologyId::new(11));
         cls_a.links.projectile_class = Some(proj_slot);
         let cls_handle_a = world_a.unit_classes_mut().insert(slot, cls_a);
@@ -215,7 +215,7 @@ mod eu_world_tests {
 
         let mut cls_b = UnitClass::new();
         cls_b.fields.category = EEUnitCategory::kUnitCategoryLandCitizen; // land citizen (non-airborne)
-        cls_b.fields.unit_type = 202;
+        cls_b.fields.unit_type = ClassId::new(202);
         cls_b.fields.technology = Some(TechnologyId::new(22));
         cls_b.links.projectile_class = Some(proj_slot);
         let cls_handle_b = world_b.unit_classes_mut().insert(slot, cls_b);

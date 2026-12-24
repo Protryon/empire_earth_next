@@ -687,13 +687,14 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
                 );
                 return;
             }
-            let mut targets: Vec<(Option<u32>, i32)> = Vec::new();
+            let mut targets: Vec<(ClassId, i32)> = Vec::new();
             if !selects(&f) {
                 let list = players(h, f.owner, sim_world);
                 for &p in &list {
-                    let Some(class) = h.pick_object_class(e.object, sim_world) else { continue };
-                    if !targets.contains(&(Some(class), p)) {
-                        targets.push((Some(class), p));
+                    let class = h.pick_object_class(e.object, sim_world).and_then(|class| ClassId::from_record(class as i32));
+                    let Some(class) = class else { continue };
+                    if !targets.contains(&(class, p)) {
+                        targets.push((class, p));
                     }
                 }
             } else {
@@ -704,14 +705,14 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
                     if u.hit_points <= 0 {
                         continue;
                     }
-                    let target = (Some(u.unit_type), u.player);
+                    let target = (u.unit_type, u.player);
                     if !targets.contains(&target) {
                         targets.push(target);
                     }
                 }
             }
             for &(class, p) in &targets {
-                modify_unit_attribute(h, p, class, change, sim_world);
+                modify_unit_attribute(h, p, Some(class), change, sim_world);
             }
         }
         _ => {

@@ -1,5 +1,6 @@
 //! Bind the player's saved patrols after its complete unit bucket chain is
 //! available. A point retains its route, while the route borrows the point.
+use ee_data::known;
 use crate::{
     ids::{ClassId, PlayerId, SavedUnitId},
     units::{patrol_group::PatrolSave, player_units::player_unit_in},

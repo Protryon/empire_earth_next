@@ -144,7 +144,7 @@ enum Callback {
 impl Walk {
     /// Keep the zero count visible throughout callbacks. Recheck enemies
     /// after sharing and finish health changes before removing the count.
-    fn next(&mut self, world: &mut crate::World, player: PlayerHandle, cleanup: &mut Option<i32>) -> Option<Callback> {
+    fn next(&mut self, world: &mut crate::World, player: PlayerHandle, cleanup: &mut Option<ClassId>) -> Option<Callback> {
         if let Self::Start(change) = *self {
             *self = Self::Power(change);
             if !change.loading {
@@ -207,7 +207,7 @@ pub(crate) struct Pending {
     player: PlayerHandle,
     add: bool,
     walk: Walk,
-    cleanup: Option<i32>,
+    cleanup: Option<ClassId>,
 }
 
 pub(crate) struct Pause {
@@ -465,16 +465,16 @@ mod tests {
     fn sight_walk_removes_only_the_finished_wonders_count() {
         let mut world = crate::World::new();
         let mut p = Box::new(Player::new());
-        p.fields.wonder_state.counts.insert(77, 0);
-        p.fields.wonder_state.counts.insert(78, 2);
+        p.fields.wonder_state.counts.insert(ClassId::new(77), 0);
+        p.fields.wonder_state.counts.insert(ClassId::new(78), 2);
         let player = world.register_unplaced_player(p);
         let mut walk = Walk::Sight(Enemies::default());
-        let mut cleanup = Some(77);
+        let mut cleanup = Some(ClassId::new(77));
         assert!(walk.next(&mut world, player, &mut cleanup).is_none());
         assert_eq!(cleanup, None);
         let counts = &world.player_by_handle(player).unwrap().fields.wonder_state.counts;
-        assert!(!counts.contains_key(&77));
-        assert_eq!(counts[&78], 2);
+        assert!(!counts.contains_key(&ClassId::new(77)));
+        assert_eq!(counts[&ClassId::new(78)], 2);
     }
 
     #[test]
@@ -484,7 +484,7 @@ mod tests {
         let mut p = Box::new(Player::new());
         p.lists = Some(Box::default());
         p.lists.as_mut().unwrap().wonders.push(unit);
-        p.fields.wonder_state.counts.insert(42, 1);
+        p.fields.wonder_state.counts.insert(ClassId::new(42), 1);
         let player = world.register_unplaced_player(p);
         let pause = Pending::removed(player, unit).advance(&mut world).expect("last holder");
         let Callback::FinalRelease(release) = pause.call else { panic!("expected teardown") };
@@ -492,15 +492,15 @@ mod tests {
         assert!(matches!(pause.active.walk, Walk::Power(Change { unit: pending, add: false, .. }) if pending == unit));
         let owner = world.player_by_handle(player).unwrap();
         assert!(owner.lists.as_ref().unwrap().wonders.is_empty());
-        assert_eq!(owner.fields.wonder_state.counts[&42], 1);
+        assert_eq!(owner.fields.wonder_state.counts[&ClassId::new(42)], 1);
     }
 
     #[test]
     fn loaded_wonder_preserves_timer_and_counted_statistics_until_removal() {
         let mut world = crate::World::new();
-        let id = crate::ids::3;
+        let id = ClassId::new(3);
         let mut class = crate::world::unit_class::UnitClass::new();
-        class.fields.unit_type = 77;
+        class.fields.unit_type = ClassId::new(77);
         class.fields.wonder_bonus = 1;
         world.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(Unit::new(true));
@@ -518,7 +518,7 @@ mod tests {
         assert_eq!(world.units().holders(id), Some(1), "loaded list already owns its reference");
         let pl = world.player_by_handle(player).unwrap();
         assert_eq!(pl.stats_store.last(0x10), 1);
-        assert_eq!(pl.fields.wonder_state.counts[&77], 1);
+        assert_eq!(pl.fields.wonder_state.counts[&ClassId::new(77)], 1);
         assert!(pl.fields.area_conversion);
         assert_eq!(world.units().get_by_handle(unit).unwrap().complex.cloaked, 123);
 
@@ -531,6 +531,6 @@ mod tests {
         assert_eq!(world.units().get_by_handle(unit).unwrap().complex.cloaked, 0);
 
         remove.apply(&mut world, player);
-        assert_eq!(world.player_by_handle(player).unwrap().fields.wonder_state.counts[&77], -1);
+        assert_eq!(world.player_by_handle(player).unwrap().fields.wonder_state.counts[&ClassId::new(77)], -1);
     }
 }

@@ -6,6 +6,7 @@
 //! selection (`active_group`, an `EESelectedGroup`) is the one these members change; `selected_group` is the network
 //! selection.
 
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
 use ee_data::known;
@@ -896,7 +897,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     let slot = PlayerId::new(1).unwrap();
     let class = ClassId::new(1);
     let mut base = crate::world::UnitClass::new();
-    base.fields.unit_type = 7;
+    base.fields.unit_type = ClassId::new(7);
     world.unit_classes_mut().insert(class, base);
     let mut stats = crate::world::UnitClassUpgrade::new(Some(class));
     stats.fields.area_effect_templates = [3, 0, 0, 0];

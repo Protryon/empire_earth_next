@@ -1,5 +1,6 @@
 //! Choose the four favourite classes in domain order, pausing only
 //! for the two random draws needed to choose a line and then a type.
+use crate::ids::ClassId;
 use super::events::FavoriteChoice;
 use super::player_ops::{self as ops, Domain};
 use super::Selection;

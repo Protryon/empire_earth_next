@@ -462,11 +462,11 @@ fn find_effect_site<H: PlaceHost + ?Sized>(
     get_center(h, c, &mut center);
     let continent = h.tile_continent(center);
     let (kind, kind2, other_class) = if class == known::unit::B_HOSPITAL {
-        (1, 0, 0)
+        (1, 0, ClassId::default())
     } else if class == known::unit::B_TEMPLE {
-        (3, 4, 0x3c)
+        (3, 4, known::unit::B_HOSPITAL)
     } else {
-        (4, 3, 0x27)
+        (4, 3, known::unit::B_TEMPLE)
     };
     let player = h.player_id();
     let mut building = Vec::new();

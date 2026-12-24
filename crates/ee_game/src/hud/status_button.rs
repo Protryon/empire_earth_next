@@ -119,7 +119,7 @@ pub trait ButtonHost {
     /// The class the node makes, if it makes one. The table may have none under it.
     fn node_class(&mut self, world: &World) -> Option<ClassId>;
     fn node_makes_unit(&mut self, world: &World) -> bool;
-    fn node_contains(&mut self, unit_type: i64, world: &World) -> bool;
+    fn node_contains(&mut self, unit_type: ClassId, world: &World) -> bool;
     fn node_name_id(&mut self, world: &World) -> i32;
     fn node_calamity(&mut self, world: &World) -> Option<CalamityId>;
     /// The power the node's calamity costs.
@@ -139,18 +139,18 @@ pub trait ButtonHost {
     /// `None` without a group.
     fn group_count(&mut self, world: &World) -> Option<u32>;
     fn has_unit(&mut self, index: u32, world: &World) -> bool;
-    fn unit_type(&mut self, index: u32, world: &World) -> i64;
+    fn unit_type(&mut self, index: u32, world: &World) -> ClassId;
     /// The power the unit holds, as the unload counts it.
     fn held_power(&mut self, index: u32, world: &World) -> i64;
     fn power(&mut self, index: u32, world: &World) -> i64;
     fn is_cloaked(&mut self, index: u32, world: &World) -> bool;
     fn is_priest(&mut self, index: u32, world: &World) -> bool;
     fn conversion_cost(&mut self, index: u32, world: &World) -> i32;
-    fn in_fanatic_set(&mut self, unit_type: i64, world: &World) -> bool;
+    fn in_fanatic_set(&mut self, unit_type: ClassId, world: &World) -> bool;
     /// Take the first selected unit as the transport; whether there is one.
     fn find_transport(&mut self, world: &mut World) -> bool;
     fn transport_category(&mut self, world: &World) -> EEUnitCategory;
-    fn transport_type(&mut self, world: &World) -> i64;
+    fn transport_type(&mut self, world: &World) -> ClassId;
 
     // the game
     fn unload_cost(&mut self) -> i64;
@@ -373,13 +373,13 @@ pub fn copy_data(h: &mut impl ButtonHost, world: &mut World) {
             for i in 0..count.unwrap_or(0) {
                 let mut unit = EeScreensButtonUnit { present: h.has_unit(i, world), ..Default::default() };
                 if unit.present {
-                    unit.unit_type = h.unit_type(i, world) as u32;
+                    unit.unit_type = h.unit_type(i, world);
                     unit.power = h.power(i, world) as i32;
                     if test == ButtonTest::Fanatic {
-                        unit.in_set = h.in_fanatic_set(unit.unit_type as i64, world);
+                        unit.in_set = h.in_fanatic_set(unit.unit_type, world);
                         unit.cloaked = h.is_cloaked(i, world);
                     } else if test == ButtonTest::Power {
-                        unit.in_node = h.node_contains(unit.unit_type as i64, world);
+                        unit.in_node = h.node_contains(unit.unit_type, world);
                     }
                 }
                 units.push(unit);
@@ -519,7 +519,7 @@ pub(crate) enum CommandTarget {
 pub(crate) struct Research {
     pub(crate) technology: TechnologyId,
     pub(crate) unit_id: u32,
-    pub(crate) unit_type: u32,
+    pub(crate) unit_type: ClassId,
 }
 
 #[cfg(not(test))]

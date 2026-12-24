@@ -183,7 +183,7 @@ fn idle_units_install_only_after_the_entire_roster_and_upgrade_table_validate() 
         Roster { seats: vec![seat], teams: Vec::new() }.install(world).unwrap();
         let mut class = UnitClass::new();
         class.fields.is_complex = 1;
-        class.fields.unit_type = 7;
+        class.fields.unit_type = ClassId::new(7);
         world.unit_classes_mut().insert(class_id, class);
     };
     let upgrade = |world: &mut World, hp| {

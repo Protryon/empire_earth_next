@@ -175,9 +175,8 @@ pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (
     unit_owner(
         crate::gamecpp::records::UnitKey::of(handle),
         |world, unit, owner| {
-            let key =
-                unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type.raw() as i32);
-            let (timer, items) = owner.player().fields.queued.map.get(&ClassId::from_record(key)?)?;
+            let key = unit.unit.unit_class.and_then(|id| world.class(id)).map(|c| c.fields.unit_type).unwrap_or_default();
+            let (timer, items) = owner.player().fields.queued.map.get(&key)?;
             Some((items.first().copied(), *timer))
         },
         sim_world,
@@ -202,8 +201,8 @@ fn category(u: &UnitView<'_>) -> Option<EEUnitCategory> {
 }
 
 /// The unit's class's `unit_type` (0 without a class).
-fn unit_type(u: &UnitView<'_>) -> u64 {
-    u.class().map_or(0, |c| c.unit_type())
+fn unit_type(u: &UnitView<'_>) -> ClassId {
+    u.class().map(|c| c.unit_type()).unwrap_or_default()
 }
 
 /// `gWorld.current_player` (0 without a world).
@@ -343,8 +342,8 @@ impl IconUnit {
         self.view(world)?.cargo_key(index).map(Self)
     }
 
-    pub(crate) fn unit_type(self, world: &ee_sim::World) -> u64 {
-        self.view(world).map_or(0, |unit| unit_type(&unit))
+    pub(crate) fn unit_type(self, world: &ee_sim::World) -> ClassId {
+        self.view(world).map(|unit| unit_type(&unit)).unwrap_or_default()
     }
 
     pub(crate) fn id(self, world: &ee_sim::World) -> ee_sim::ids::SavedUnitId {
@@ -388,9 +387,9 @@ pub(crate) fn group_count(world: &ee_sim::World) -> Option<u32> {
 }
 
 /// The type of the selected group's unit; `None` when it is gone.
-pub(crate) fn group_unit_type(index: u32, world: &ee_sim::World) -> Option<i64> {
+pub(crate) fn group_unit_type(index: u32, world: &ee_sim::World) -> Option<ClassId> {
     let unit = with_group(world, |group| group.unit_key(index as usize))??;
-    Some(unit_type(&UnitView::from_world_handle(world, unit)?) as i64)
+    Some(unit_type(&UnitView::from_world_handle(world, unit)?))
 }
 
 /// The mouse modes' plain reads of the picked unit and of the first selected unit, both held by `call`.
@@ -550,7 +549,7 @@ pub(crate) fn hot_key_units(
                     r.c_goal_kind = c.goal().map(|(kind, _)| kind);
                     r.c_family = cc.map_or(0, |k| k.family() as u32);
                     r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.ammo_type as u32);
-                    r.c_type = cc.map_or(0, |k| k.unit_type().raw() as i32);
+                    r.c_type = cc.map(|k| k.unit_type()).unwrap_or_default();
                     r.c_max_hit_points = c
                         .unit_fields()
                         .stats

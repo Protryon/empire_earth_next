@@ -1,5 +1,6 @@
 //! Technology and epoch costs. Snapshot the node, roster and producing class together
 //! and release the World before recording prices or following prerequisites.
+use crate::ids::ClassId;
 use crate::game_ids::ResourceType;
 use crate::ids::TechNodeId;
 use crate::ids::TechnologyId;

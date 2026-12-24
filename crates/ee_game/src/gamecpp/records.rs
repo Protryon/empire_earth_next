@@ -354,8 +354,7 @@ pub(crate) fn owner_and_type(
         UnitKey::of(u),
         |world, unit| {
             let owner = unit.rts.player.and_then(|id| world.player_key(id));
-            let unit_type = world.class(unit.unit.unit_class?)?.fields.unit_type;
-            Some((owner, ee_sim::ids::ClassId::from_record(unit_type as i32)?))
+            Some((owner, world.class(unit.unit.unit_class?)?.fields.unit_type))
         },
         sim_world,
     )

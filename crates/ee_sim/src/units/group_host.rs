@@ -771,7 +771,7 @@ mod tests {
         let (parent, unit, id) = owner.update(|world| {
             let class = ClassId::new(1);
             let mut cls = UnitClass::new();
-            cls.fields.unit_type = 10;
+            cls.fields.unit_type = ClassId::new(10);
             world.unit_classes_mut().insert(class, cls);
             let mut unit = Box::new(Unit::new(true));
             unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;

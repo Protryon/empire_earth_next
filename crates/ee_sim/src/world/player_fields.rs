@@ -189,7 +189,7 @@ impl Default for EeUnitsPlayerFields {
 /// they grant, in the order granted (`mWonderPowers`: a power once per wonder type that grants it).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeUnitsPlayerWonders {
-    pub counts: BTreeMap<i32, i32>,
+    pub counts: BTreeMap<ClassId, i32>,
     pub powers: Vec<i32>,
 }
 

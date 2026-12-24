@@ -1267,7 +1267,7 @@ mod tests {
 
             let class = ClassId::new(41);
             let mut row = UnitClass::new();
-            row.fields.unit_type = 41;
+            row.fields.unit_type = ClassId::new(41);
             row.fields.tile_size = 1;
             world.unit_classes_mut().insert(class, row);
             let upgrades = graphics.map(|graphic| {

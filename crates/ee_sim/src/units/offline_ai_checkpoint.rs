@@ -9,6 +9,7 @@
 //! Each ordered player record carries a manifest ID (distinct from the
 //! selected script), a strategy save and the per-unit knowledge layers.
 //! The destination supplies its own modules, client settings and reply tape.
+use crate::ids::ClassId;
 use super::{
     sections::{put_bytes, Reader},
     OfflineRound,
@@ -79,7 +80,7 @@ impl Defense {
         for sites in [self.placement.water_sites, self.placement.space_sites] {
             put_bytes(out, &sites.into_iter().flatten().flat_map(i32::to_le_bytes).collect::<Vec<_>>())?;
         }
-        put_bytes(out, &self.placement.types_seen.into_iter().flat_map(i32::to_le_bytes).collect::<Vec<_>>())?;
+        put_bytes(out, &self.placement.types_seen.into_iter().flat_map(|id| i32::from(id.raw()).to_le_bytes()).collect::<Vec<_>>())?;
         let mut zones = Vec::new();
         for z in self.zones {
             zones.extend(z.x.to_le_bytes());
@@ -123,7 +124,7 @@ impl Defense {
         };
         let mut types = Reader(input.bytes()?);
         while !types.0.is_empty() {
-            let id = i32::from_le_bytes(types.read()?);
+            let id = ClassId::from_record(i32::from_le_bytes(types.read()?)).ok_or("invalid AI unit type")?;
             if placement.types_seen.last().is_some_and(|&prior| prior >= id) {
                 return Err("unordered AI unit types");
             }

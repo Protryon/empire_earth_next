@@ -14,6 +14,7 @@
 
 #![allow(clippy::unnecessary_cast)] // `long` and `unsigned long` are 32-bit here, 64-bit on LP64
 
+use crate::ids::ClassId;
 use crate::game_ids::ResourceType;
 use ee_base::plat_core::utf8;
 
@@ -492,7 +493,7 @@ impl GameHost for PassHost<'_> {
     ) -> Option<ResourceType> {
         let u = create_unit(
             self.world,
-            PlacementClass::Slot(class),
+            PlacementClass::Slot(ClassId::from_record(class as i32)),
             self.world.player(owner),
             Site::Point(x, y),
             heading,
@@ -519,7 +520,7 @@ impl GameHost for PassHost<'_> {
     ) {
         create_unit(
             self.world,
-            PlacementClass::Slot(class),
+            PlacementClass::Slot(ClassId::from_record(class as i32)),
             self.world.player(owner),
             Site::Tile(x, y),
             heading,
@@ -548,7 +549,8 @@ impl GameHost for PassHost<'_> {
 
 /// A wall already selected its class alongside the occupancy query.
 enum PlacementClass {
-    Slot(ClassId),
+    /// `None` for a number of a map's data that names no class
+    Slot(Option<ClassId>),
     Wall(ClassProfile),
 }
 
@@ -589,7 +591,9 @@ fn create_unit(
     };
     let mut game = Game::for_owner(world.owner);
     let selected = match class {
-        PlacementClass::Slot(slot) => game.class_by_type(slot, sim_world),
+        PlacementClass::Slot(slot) => {
+            slot.map_or_else(Default::default, |class| game.class_by_type(class, sim_world))
+        }
         PlacementClass::Wall(kind) => (kind.handle, kind),
     };
     let (point, tile) = site.coordinates();
@@ -608,7 +612,7 @@ fn create_unit(
     _sim_world: &mut crate::World,
 ) -> views::Placement {
     let key = match class {
-        PlacementClass::Slot(slot) => slot.raw().into(),
+        PlacementClass::Slot(slot) => slot.map_or(u64::MAX, |class| class.raw().into()),
         PlacementClass::Wall(profile) => crate::ids::UnitClassHandle::opt_u64(profile.handle),
     };
     unreachable!("unit placement for class {key} requires the live simulation")

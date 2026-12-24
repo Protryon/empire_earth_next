@@ -282,7 +282,7 @@ fn camera_follow_resolves_the_target_again_at_dispatch() {
         (WORLD_UNIT, 0, 73) => 4,
         (UNIT, 4, U_TILE_NODE) => 1,
         (UNIT, 4, U_COMPLEX) => 5,
-        (CLASS, 5, C_TYPE) => known::unit::X_CAMERA_OBJECT,
+        (CLASS, 5, C_TYPE) => known::unit::X_CAMERA_OBJECT.raw().into(),
         other => panic!("unexpected camera lookup {other:?}"),
     });
     Ga::new(&mut fields, &mut h).run(world);

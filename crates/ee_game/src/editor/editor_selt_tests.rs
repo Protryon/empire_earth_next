@@ -71,7 +71,7 @@ impl LoadHost for Loader {
     fn terrain_mesh(&mut self, terrain: TerrainIndex, load: bool) {
         self.log.push(TerrainMesh(terrain, load));
     }
-    fn make_ghost(&mut self, player: PlayerHandle, unit_type: i32, turned: bool) {
+    fn make_ghost(&mut self, player: PlayerHandle, unit_type: ClassId, turned: bool) {
         self.log.push(Ghost(player, unit_type, turned));
     }
     fn reload_tech(&mut self, player: PlayerHandle, full: bool) {
@@ -201,7 +201,7 @@ fn a_terrain_loads_and_unloads_its_meshes() {
 
 #[test]
 fn a_ghost_is_made_while_its_name_is_shown() {
-    let mut class = PlacementClass { unit_type: 12, ..Default::default() };
+    let mut class = PlacementClass { unit_type: ClassId::new(12), ..Default::default() };
     let mut h = Loader { player: Some(handle(10)), classes: vec![(ClassId::new(4), class)], ..Default::default() };
     run_job(&mut h, LoadJob::Ghost { class: ClassId::new(4), player: player(1) });
     assert!(matches!(h.log.remove(3), Progress(text) if text.ends_with(b"(1)")));

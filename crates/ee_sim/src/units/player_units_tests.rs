@@ -550,7 +550,7 @@ fn wonders_count_per_type_and_grant_their_power_once() {
         p.add_wonder(owner, h(2), true, sim_world);
     });
     assert_eq!(r.fields.wonder_state.powers, [5]);
-    assert_eq!(r.fields.wonder_state.counts.get(&0x80), Some(&2));
+    assert_eq!(r.fields.wonder_state.counts.get(&ClassId::new(0x80)), Some(&2));
     assert_eq!(w.log, ["wonder 1 true", "request 102 true"], "the listing, then the one enemy shares its sight");
     w.log.clear();
     r.run(&mut w, |p| {
@@ -1287,7 +1287,7 @@ fn capacity_changes_touch_only_matching_complex_units_in_the_supplied_roster() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(7);
     let mut record = crate::world::UnitClass::new();
-    record.fields.unit_type = 7;
+    record.fields.unit_type = ClassId::new(7);
     world.unit_classes_mut().insert(class, record);
     let [a, b, c] = [true, false, true].map(|matches| {
         let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);

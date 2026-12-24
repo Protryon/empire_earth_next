@@ -50,13 +50,32 @@ fn check(pairs: &[(&str, i64)]) {
     }
 }
 
+/// The unit types that the renderer, the effects, the map and the sounds know by name.
+#[test]
+fn the_unit_types_keep_their_numbers() {
+    use ee_data::known;
+    for (unit_type, number) in [
+        (known::unit::B_ROBOTIC_FARM, 0x33a),
+        (known::unit::B_SPACE_TURRET, 0x302),
+        (known::unit::W_ORBITAL_SPACE_STATION, 0x31f),
+        (known::unit::B_WALL_SPACE, 0x2fe),
+        (known::unit::B_GATE_SPACE, 0x2ff),
+        (known::unit::B_TOWN_CENTER, 0x23),
+        (known::unit::B_CAPITOL, 0x29),
+        (known::unit::RES_GIRAFFE, 0x124),
+        (known::unit::RES_HORSE, 0x175),
+        (known::unit::RES_FORAGE_BUSH, 0x37),
+        (known::unit::B_AIRPORT, 0x42),
+        (known::unit::X_CAMERA_OBJECT, 0x167),
+    ] {
+        assert_eq!(unit_type.raw(), number);
+    }
+}
+
 /// Once EERenderObject.cpp's static_assert "render_object.rs constants".
 #[test]
 fn render_object_rs_constants() {
     check(&[
-        ("known::unit::B_ROBOTIC_FARM", 0x33a),
-        ("known::unit::B_SPACE_TURRET", 0x302),
-        ("known::unit::W_ORBITAL_SPACE_STATION", 0x31f),
         ("kAreaEffectMorale", 2),
         ("kAreaEffectMoraleFromBuildings", 5),
         ("kAreaEffectMoraleFromMilitaryHeroes", 6),
@@ -69,12 +88,6 @@ fn render_object_rs_constants() {
 fn effect_host_rs_constants() {
     check(&[
         ("kUnitCategoryGate", 0x19),
-        ("known::unit::B_WALL_SPACE", 0x2fe),
-        ("known::unit::B_GATE_SPACE", 0x2ff),
-        ("known::unit::B_TOWN_CENTER", 0x23),
-        ("known::unit::B_CAPITOL", 0x29),
-        ("known::unit::RES_GIRAFFE", 0x124),
-        ("known::unit::RES_HORSE", 0x175),
         ("kGoalLocation", 1),
         ("kGoalAttackUnit", 2),
         ("kGoalUnloadTransport", 8),
@@ -87,9 +100,6 @@ fn effect_host_rs_constants() {
 fn minimap_map_and_tile_rs_constants() {
     check(&[
         ("kUnitCategoryResource", 1),
-        ("known::unit::RES_FORAGE_BUSH", 0x37),
-        ("known::unit::B_AIRPORT", 0x42),
-        ("known::unit::X_CAMERA_OBJECT", 0x167),
     ]);
 }
 
@@ -166,7 +176,6 @@ fn calamity_startup_and_cp_behavior_invariants() {
         ("kActionSpecialLocation", 2032),
         ("kActionIdle", 5000),
         ("kActionOpen", 15000),
-        ("known::unit::B_CAPITOL", 0x29),
         ("kUnitCategoryGate", 0x19),
         ("kGoalCastCalamity", 11),
         ("kEffect2DLightning", 0x8),

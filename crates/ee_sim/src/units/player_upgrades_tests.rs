@@ -33,7 +33,7 @@ fn init_stats_are_the_given_players_while_a_reload_shares_the_id() {
     let loaded = player(NEW_UPGRADE);
     let (loaded_handle, unit) = with_world_mut(|w| {
         let mut c = UnitClass::new();
-        c.fields.unit_type = 2;
+        c.fields.unit_type = ClassId::new(2);
         w.unit_classes_mut().insert(class, c);
         w.set_player(id, player(OLD_UPGRADE));
         let loaded_handle = w.register_unplaced_player(loaded);
@@ -98,7 +98,7 @@ fn class_and_upgrade_queries_distinguish_missing_slots_from_empty_upgrades() {
     let mut class = UnitClass::new();
     class.fields.technology = Some(TechnologyId::new(1025));
     class.fields.weight = 2;
-    class.fields.unit_type = 0x313;
+    class.fields.unit_type = ClassId::new(0x313);
     class.fields.ai_kind = crate::unit_ids::AiKind::HERO;
     let handle = w.unit_classes_mut().insert(id, class);
     let up = w.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
@@ -226,7 +226,7 @@ fn table_bounds_and_class_presence_are_distinct_during_load() {
     let mut w = crate::World::new();
     let owner = {
         let mut class = UnitClass::new();
-        class.fields.unit_type = 42;
+        class.fields.unit_type = ClassId::new(42);
         class.fields.is_complex = 1;
         w.unit_classes_mut().insert(ClassId::new(3), class);
         let mut pl = player(OLD_UPGRADE);

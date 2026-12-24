@@ -28,12 +28,13 @@ pub(super) fn land_building(class: &ClassView<'_>) -> bool {
 pub(super) fn can_place(
     owner: &dyn crate::world::game_hooks::GameWorld,
     me: CpHandle,
-    ty: ClassId,
+    ty: i32,
     x: i32,
     y: i32,
     sim_world: &crate::World,
 ) -> bool {
-    crate::units::uu_ffi::can_build_at(owner, Some(me.0), ty, [x, y], true, sim_world)
+    ClassId::from_record(ty)
+        .is_some_and(|ty| crate::units::uu_ffi::can_build_at(owner, Some(me.0), ty, [x, y], true, sim_world))
 }
 
 /// Map dimensions come from the continent manager. Its previous dimensions
@@ -267,7 +268,7 @@ pub(super) fn gate_side(world: &crate::World, player: CpHandle, published: MapHa
             && u.hit_points() > 0
             && u.player_in(world)?.key() == player.0
             && u.complex_unit_in(world)?.is_built())
-        .then(|| (u.tile_xy(), class.unit_type().raw() as u32))
+        .then(|| (u.tile_xy(), class.unit_type()))
     });
     let n = crate::units::uu_note::Note::begin(world, 41);
     n.i(x as i64).i(y as i64);

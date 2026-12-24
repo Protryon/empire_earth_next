@@ -427,7 +427,7 @@ mod tests {
     fn load_resolves_the_class_and_only_reconstructs_old_foundations() {
         let mut world = World::new();
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 43;
+        class.fields.unit_type = ClassId::new(43);
         class.fields.category = EEUnitCategory::kUnitCategoryBuilding;
         class.fields.scale = 1.25;
         let id = crate::ids::ClassId::new(3);

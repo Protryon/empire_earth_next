@@ -529,7 +529,7 @@ fn parse(line: &str, flags: &str) -> (Case, bool, bool) {
     let class_garrison = l(gar[0]);
     let mut u = EeScreensHudUnit {
         category: EEUnitCategory::from_id(one("cat").parse().unwrap()).unwrap(),
-        unit_type: one("type").parse().unwrap(),
+        unit_type: ClassId::new(one("type").parse().unwrap()),
         class_hit_points: l(hp[0]),
         stats_class_hit_points: l(hp[1]),
         max_hit_points: l(hp[2]),

@@ -805,7 +805,7 @@ mod tests {
                 let cid = crate::ids::ClassId::new(0);
                 let mut cls = crate::world::UnitClass::new();
                 cls.fields.domains = Domains::AIR;
-                cls.fields.unit_type = 0x2f6;
+                cls.fields.unit_type = ClassId::new(0x2f6);
                 w.unit_classes_mut().insert(cid, cls);
                 let mut u = Box::new(crate::world::Unit::new(true));
                 u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

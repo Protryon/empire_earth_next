@@ -698,7 +698,7 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     tree.fields.category =
         (0..).map_while(EEUnitCategory::from_id).find(|&c| class_kinds_of(c).is(ClassKinds::AMBIENT)).unwrap();
     tree.fields.is_deletable = true;
-    tree.fields.unit_type = 0;
+    tree.fields.unit_type = ClassId::new(0);
     world.unit_classes_mut().insert(class, tree);
     let plant = |world: &mut crate::World, x: i64, y: i64| {
         let mut u = Box::new(crate::world::Unit::new(true));

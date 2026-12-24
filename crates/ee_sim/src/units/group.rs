@@ -790,7 +790,7 @@ mod tests {
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(2);
         let mut dock = crate::world::UnitClass::new();
-        dock.fields.unit_type = 0x24;
+        dock.fields.unit_type = ClassId::new(0x24);
         w.unit_classes_mut().insert(cid, dock);
         let mut building = Box::new(crate::world::Unit::new(true));
         building.rts.unit_id = 9;
@@ -823,7 +823,7 @@ mod tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(2);
         let mut fields = crate::world::UnitClass::new();
-        fields.fields.unit_type = 42;
+        fields.fields.unit_type = ClassId::new(42);
         fields.fields.can_attack_ground = true;
         world.unit_classes_mut().insert(class, fields);
         let mut unit = Box::new(crate::world::Unit::new(true));

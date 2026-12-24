@@ -31,7 +31,7 @@ fn coverage_walks_the_footprint_in_column_order_and_stops_at_the_first_match() {
 #[derive(Clone, Copy)]
 pub enum AreaSite {
     Unit(Option<UnitHandle>),
-    Footprint(i32, Tile),
+    Footprint(ClassId, Tile),
 }
 
 pub(super) fn effect_in_square([x, y]: Tile, size: i32, mut covered: impl FnMut(i32, i32) -> bool) -> bool {

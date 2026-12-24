@@ -4,6 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, PlayerId, TechnologyId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
@@ -120,7 +121,7 @@ fn walls_on_site(
     tile: [i32; 2],
     direction: i32,
     sim_world: &crate::World,
-) -> Vec<(Option<UnitHandle>, u32)> {
+) -> Vec<(Option<UnitHandle>, ClassId)> {
     let tiles = h.gate_tiles(tile, direction);
     let mut candidates = Vec::new();
     h.on_tiles(&tiles, None, &mut candidates, sim_world);
@@ -129,12 +130,12 @@ fn walls_on_site(
 
 pub struct GateSurvey {
     plan: GatePlan,
-    walls: Vec<(Option<UnitHandle>, u32)>,
+    walls: Vec<(Option<UnitHandle>, ClassId)>,
 }
 
 pub trait GateConstruction: GateHost {
     fn survey(&mut self, order: GateOrder, sim_world: &crate::World) -> Option<GateSurvey>;
-    fn player_walls(&mut self, kind: i32, player: Option<PlayerHandle>, sim_world: &crate::World) -> Vec<UnitHandle>;
+    fn player_walls(&mut self, kind: ClassId, player: Option<PlayerHandle>, sim_world: &crate::World) -> Vec<UnitHandle>;
     fn created(&mut self, building: UnitQueries, sim_world: &mut crate::World);
     fn close_head(&mut self, building: UnitQueries, sim_world: &mut crate::World);
     fn complete_space(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
@@ -145,7 +146,7 @@ pub trait GateConstruction: GateHost {
         &mut self,
         tile: [i32; 2],
         direction: i32,
-        kind: u32,
+        kind: ClassId,
         units: &mut Vec<UnitHandle>,
         sim_world: &crate::World,
     ) -> bool;
@@ -318,7 +319,7 @@ pub(super) fn wall_gate_fit<H: GateSite + ?Sized>(
     h: &mut H,
     tile: [i32; 2],
     direction: i32,
-    kind: i32,
+    kind: ClassId,
     out: &mut Vec<UnitHandle>,
     sim_world: &crate::World,
 ) -> bool {
@@ -641,7 +642,7 @@ pub mod game {
         }
         fn player_walls(
             &mut self,
-            kind: i32,
+            kind: ClassId,
             player: Option<PlayerHandle>,
             sim_world: &crate::World,
         ) -> Vec<UnitHandle> {
@@ -689,7 +690,7 @@ pub mod game {
             &mut self,
             [x, y]: [i32; 2],
             direction: i32,
-            kind: u32,
+            kind: ClassId,
             units: &mut Vec<UnitHandle>,
             sim_world: &crate::World,
         ) -> bool {

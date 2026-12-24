@@ -7,6 +7,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use crate::gfx::effect_reads::Gobj;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::model_handle::ModelHandle;
+use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::EEUnitCategory;
 
 /// A map object of the frame (`EERenderShadow`).

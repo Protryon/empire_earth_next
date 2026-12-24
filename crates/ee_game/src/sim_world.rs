@@ -1929,13 +1929,13 @@ mod tests {
         let slot = ClassId::new(3);
         let handle_a = owner_a.update(caller, |world| {
             let mut class = UnitClass::new();
-            class.fields.unit_type = 101;
+            class.fields.unit_type = ClassId::new(101);
             class.fields.name_string_id = 7001;
             world.unit_classes_mut().insert(slot, class)
         });
         let handle_b = owner_b.update(caller, |world| {
             let mut class = UnitClass::new();
-            class.fields.unit_type = 202;
+            class.fields.unit_type = ClassId::new(202);
             class.fields.name_string_id = 8002;
             world.unit_classes_mut().insert(slot, class)
         });

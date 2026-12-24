@@ -1000,7 +1000,7 @@ mod tests {
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let class = ClassId::new(1);
         let mut town = UnitClass::new();
-        town.fields.unit_type = 0x23;
+        town.fields.unit_type = ClassId::new(0x23);
         world.unit_classes_mut().insert(class, town);
         let mut unit = Box::new(Unit::new(true));
         unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

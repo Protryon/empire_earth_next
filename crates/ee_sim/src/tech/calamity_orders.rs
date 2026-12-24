@@ -1,6 +1,7 @@
 //! Orders issued by a calamity. Resolve the actors and price together before
 //! capture, then release the world for goal destruction, payment and effects.
 
+use crate::ids::ClassId;
 use super::calamity_class::{ClassSnapshot, Phase};
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{CastHandle, PlayerHandle, TechNodeId, UnitHandle};
@@ -253,7 +254,8 @@ struct Spell {
     target: UnitHandle,
     player: PlayerHandle,
     node: Option<TechNodeId>,
-    unit_type: ClassId,
+    /// the caster's, as a price names it
+    unit_type: i32,
 }
 
 impl Spell {
@@ -613,7 +615,7 @@ mod tests {
         world.set_player(seat, player);
         let class_id = ClassId::new(1);
         let mut class = UnitClass::new();
-        class.fields.unit_type = 91;
+        class.fields.unit_type = ClassId::new(91);
         world.unit_classes_mut().insert(class_id, class);
         let mut caster = Box::new(Unit::new(true));
         caster.rts.player = Some(seat);

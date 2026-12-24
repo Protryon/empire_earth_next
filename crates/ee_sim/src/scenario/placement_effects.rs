@@ -443,7 +443,7 @@ enum PlacementPhase {
 enum PlacementAction {
     JoinGroup,
     Depart(DepartureAction),
-    Find(AreaPlacement, u32, super::placement::Search),
+    Find(AreaPlacement, ClassId, super::placement::Search),
     Move(AreaPlacement, Destination),
     Start(AreaPlacement, Option<UnitHandle>, EEUnitActionID),
     Notify(AreaPlacement, crate::units::uck_kinds::ActionChange),
@@ -1008,7 +1008,7 @@ mod tests {
         let mut fields = UnitClass::new();
         fields.fields.air_traffic_type = 1;
         fields.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding;
-        fields.fields.unit_type = 17;
+        fields.fields.unit_type = ClassId::new(17);
         fields.fields.tile_size = 4;
         fields.fields.transport_capacity = 11;
         fields.fields.is_land_building_class = false;

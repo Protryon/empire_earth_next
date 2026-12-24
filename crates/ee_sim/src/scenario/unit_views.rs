@@ -1,6 +1,7 @@
 //! Resolve saved scenario units and attribute sources, including the original
 //! class when it differs from the current class.
 
+use crate::ids::ClassId;
 use crate::ids::UnitHandle;
 use crate::scenario::attribute::UnitParts;
 use crate::scenario::host::ScenarioRead;

@@ -806,7 +806,7 @@ fn health_world() -> (crate::World, crate::ids::StatsHandle) {
     let mut world = crate::World::new();
     let class = ClassId::new(4);
     let mut row = UnitClass::new();
-    row.fields.unit_type = 3;
+    row.fields.unit_type = ClassId::new(3);
     row.fields.hit_points = 100;
     world.unit_classes_mut().insert(class, row);
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
@@ -1369,7 +1369,7 @@ fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
     let destination = world.player_key(recipient);
     let mut class = UnitClass::new();
     class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
-    class.fields.unit_type = 42;
+    class.fields.unit_type = ClassId::new(42);
     let class_id = ClassId::new(2);
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(Unit::new(true));

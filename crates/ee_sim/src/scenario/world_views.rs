@@ -1331,7 +1331,7 @@ impl ScenarioEdit<'_, '_> {
     pub(super) fn change_class(
         self,
         slot: i32,
-        ty: Option<u32>,
+        ty: Option<ClassId>,
         change: super::effect_types::AttributeChange,
         phase: super::class_effects::Phase,
         record: Option<&mut super::class_effects::ClassRecord>,

@@ -217,7 +217,7 @@ mod tests {
         let seat = PlayerId::new(1).unwrap();
         let other = PlayerId::new(2).unwrap();
         let mut class = UnitClass::new();
-        class.fields.unit_type = 2;
+        class.fields.unit_type = ClassId::new(2);
         class.fields.kind_flags = UnitKinds::PRIEST;
         world.unit_classes_mut().insert(ClassId::new(2), class);
         for owner in [seat, other] {

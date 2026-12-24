@@ -1034,7 +1034,7 @@ mod tests {
             if n == 1 {
                 class.fields.category = EEUnitCategory::kUnitCategoryNavalCitizen;
             } else {
-                class.fields.unit_type = 0x33a;
+                class.fields.unit_type = ClassId::new(0x33a);
                 class.fields.is_tree = true;
                 class.fields.is_wall = true;
             }

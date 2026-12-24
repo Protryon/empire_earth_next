@@ -771,7 +771,7 @@ mod slot_tests {
         world.set_player(pid, player);
         let class_id = crate::ids::ClassId::new(2);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 11;
+        class.fields.unit_type = ClassId::new(11);
         class.fields.technology = Some(TechnologyId::new(18));
         world.unit_classes_mut().insert(class_id, class);
         let mut producer = Box::new(crate::world::Unit::new(true));

@@ -107,7 +107,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
     });
     let mut class = UnitClass::new();
     class.fields.category = category;
-    class.fields.unit_type = 0x2e7;
+    class.fields.unit_type = ClassId::new(0x2e7);
     class.fields.family = 9;
     class.fields.range = 4.5;
     class.fields.unload_range = 2.0;

@@ -119,8 +119,8 @@ pub(crate) fn sh_unit_has_complex(unit: impl UnitHandleKey, sim_world: &ee_sim::
 pub(crate) fn mg_unit_id(unit: UnitHandle, sim_world: &ee_sim::World) -> u32 {
     records::try_with_unit_in(unit, |u| u.rts.unit_id, sim_world).unwrap_or(0)
 }
-pub(crate) fn mg_unit_class_type(unit: UnitHandle, sim_world: &ee_sim::World) -> u32 {
-    records::try_with_unit_class_in(unit, |c| c.fields.unit_type.raw() as u32, sim_world).unwrap_or(0)
+pub(crate) fn mg_unit_class_type(unit: UnitHandle, sim_world: &ee_sim::World) -> ClassId {
+    records::try_with_unit_class_in(unit, |c| c.fields.unit_type, sim_world).unwrap_or_default()
 }
 /// `mUnitClass->mCommands[index]` (0 past the nine).
 pub(crate) fn mg_class_command(unit: UnitHandle, index: u32, sim_world: &ee_sim::World) -> u32 {
@@ -262,7 +262,6 @@ pub(crate) fn mg_player_observer(player: impl PlayerKey, sim_world: &ee_sim::Wor
 }
 fn can_rally(world: &ee_sim::World, unit: UnitHandle) -> bool {
     use ee_sim::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
-    use known::unit::CP_MISSILE_BASE;
     let Some(class) = world
         .units()
         .get_by_handle(unit)

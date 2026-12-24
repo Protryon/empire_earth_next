@@ -31,7 +31,7 @@ fn empty() -> World {
     Roster { seats: vec![Seat::human(slot())], teams: vec![] }.install(&mut w).unwrap();
     let mut class = UnitClass::new();
     class.fields.is_complex = 1;
-    class.fields.unit_type = 91;
+    class.fields.unit_type = ClassId::new(91);
     class.fields.is_inactive = false;
     w.unit_classes_mut().insert(CLASS, class);
     w
@@ -194,7 +194,7 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
         worker.links.physics_model = Some(pm::Kind::Land);
         let mut carrier = UnitClass::new();
         carrier.fields.is_complex = 1;
-        carrier.fields.unit_type = 0x2a0;
+        carrier.fields.unit_type = ClassId::new(0x2a0);
         carrier.fields.category = EEUnitCategory::kUnitCategoryFortress;
         carrier.fields.transport_capacity = 5;
         world.unit_classes_mut().insert(FORTRESS, carrier);

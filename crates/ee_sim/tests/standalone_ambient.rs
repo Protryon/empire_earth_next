@@ -237,7 +237,7 @@ fn impacted_projectile_rebinds_its_unit_rotting_countdown() {
     fn projectile(mut world: World) -> World {
         let shot = world.class_mut(CLASS).unwrap();
         shot.fields.category = EEUnitCategory::kUnitCategoryProjectile;
-        shot.fields.unit_type = 98;
+        shot.fields.unit_type = ClassId::new(98);
         shot.fields.is_complex = 1;
         shot.fields.is_projectile = true;
         shot.links.physics_model = Some(pm::Kind::Projectile);

@@ -164,7 +164,8 @@ pub trait WorldHost: SaveIo {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsWorldGhost {
     pub id: u32,
-    pub unit_type: ClassId,
+    /// `None` for a unit whose class is gone (`u32::MAX` in a save)
+    pub unit_type: Option<ClassId>,
     pub player: u32,
     pub hit_points: i32,
     pub tile_x: i32,
@@ -831,7 +832,7 @@ fn read_ghosts(
         if result == OK {
             let mut unit_type = 0;
             result = h.read_ulong(&mut unit_type);
-            g.unit_type = ClassId::from_record(unit_type as i32).unwrap_or_default();
+            g.unit_type = ClassId::from_record(unit_type as i32);
         }
         if result == OK {
             result = h.read_ulong(&mut g.player);
@@ -1193,7 +1194,7 @@ fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H, sim_world: &crate::World) {
         let is_complex = i < complex;
         let g = h.ghost_fields(unit, is_complex, sim_world);
         h.write_ulong(g.id);
-        h.write_ulong(g.unit_type.raw().into());
+        h.write_ulong(g.unit_type.map_or(u32::MAX, |unit_type| unit_type.raw().into()));
         h.write_ulong(g.player);
         h.write_long(g.hit_points);
         h.write_long(g.tile_x);
@@ -1706,7 +1707,7 @@ impl GhostInit {
     /// Resolve against the loading roster, including players pending installation.
     fn lookup(w: &crate::World, id: u32) -> Option<Self> {
         let ghost = w.world_save_ghosts.records.iter().find(|r| r.id == id)?;
-        let class = w.unit_classes().handle_at(ghost.unit_type.index())?;
+        let class = w.class(ghost.unit_type?)?.as_handle();
         let view = crate::world::WorldView::from_world(w)?;
         if u64::from(ghost.player) >= view.num_players() {
             return None;

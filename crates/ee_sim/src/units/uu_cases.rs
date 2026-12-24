@@ -5,6 +5,7 @@
 // an arm's constant that is not in scope would bind everything: refuse it
 #![deny(non_snake_case, unreachable_patterns)]
 
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::rec::{player_key_in, unit_in};
@@ -696,7 +697,7 @@ mod tests {
         c.fields.category =
             (0..).map_while(EEUnitCategory::from_id).find(|&c| class_kinds_of(c).is(ClassKinds::AMBIENT)).unwrap();
         c.fields.is_deletable = false;
-        c.fields.unit_type = 0;
+        c.fields.unit_type = ClassId::new(0);
         w.unit_classes_mut().insert(class, c);
         let (source, a) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         let (site, b) = w.units_mut().insert(Box::new(Unit::new(true)), true);

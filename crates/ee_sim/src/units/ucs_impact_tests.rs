@@ -88,7 +88,7 @@ fn only_a_missile_with_an_eligible_goal_yields_for_location() {
     assert_eq!(result.input.flight_time, 2000);
     assert_eq!(result.output.stage, 1);
     let mut base = crate::world::UnitClass::new();
-    base.fields.unit_type = 749;
+    base.fields.unit_type = ClassId::new(749);
     let launcher = crate::ids::ClassId::new(2);
     world.unit_classes_mut().insert(launcher, base);
     world.units_mut().get_mut(id).unwrap().complex.launcher_class = Some(launcher);

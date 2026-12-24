@@ -1,6 +1,7 @@
 //! Civilization upgrades in a single simulation session. Each effect re-resolves
 //! the player and releases the world before calling a unit or technology service.
 
+use crate::ids::ClassId;
 use super::capture_rec::{CivilizationFiles, UpgradeRecord};
 use super::civ::UpgradePlan;
 use super::civ_apply::{self, EeTechCivStats, LevelValue, PlayerChange, StatStep, UpgradeChange};
@@ -362,7 +363,7 @@ enum Resume {
 /// replace a player or upgrade. Keep only the scaled value and cursor.
 struct StatWalk<'a> {
     batch: civ_apply::StatBatch<'a>,
-    active: Option<(i64, f32, std::slice::Iter<'a, CivApply>)>,
+    active: Option<(ClassId, f32, std::slice::Iter<'a, CivApply>)>,
 }
 
 impl StatWalk<'_> {
@@ -377,11 +378,10 @@ impl StatWalk<'_> {
             } else {
                 let (&unit, rest) = self.batch.units.split_first()?;
                 self.batch.units = rest;
-                let unit = i64::from(unit);
                 let value = match self.batch.value {
                     LevelValue::Fixed(value) => value,
                     scaled @ LevelValue::HitPoints(_) => {
-                        let Some(factor) = EeTechCivStats::hit_point_factor(edit.world, edit.player.into(), unit_type)
+                        let Some(factor) = EeTechCivStats::hit_point_factor(edit.world, edit.player.into(), unit)
                         else {
                             continue;
                         };
@@ -1106,7 +1106,7 @@ mod tests {
         let expected = owner.update(|w| {
             let class_id = ClassId::new(1);
             let mut class = UnitClass::new();
-            class.fields.unit_type = 7;
+            class.fields.unit_type = ClassId::new(7);
             w.unit_classes_mut().insert(class_id, class);
             let mut matching = Box::new(Unit::new(false));
             matching.unit.unit_class = Some(class_id);

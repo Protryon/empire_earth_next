@@ -1031,7 +1031,7 @@ fn fill_ghost_records(
         }
         let texture = graphic.as_ref().and_then(|graphic| {
             let own = graphic.texture(g.animation as usize);
-            textures.drawn(sim_world, seat_of(g.player, sim_world), uc.unit_type as i32, graphic, own)
+            textures.drawn(sim_world, seat_of(g.player, sim_world), uc.unit_type.raw().into(), graphic, own)
         });
         let unit = RenderUnit {
             transformation: t,

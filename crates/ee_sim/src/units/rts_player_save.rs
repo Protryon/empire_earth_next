@@ -564,7 +564,7 @@ mod tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(5);
         let mut cls = crate::world::unit_class::UnitClass::new();
-        cls.fields.unit_type = 5;
+        cls.fields.unit_type = ClassId::new(5);
         cls.fields.is_complex = 0;
         world.unit_classes_mut().insert(class, cls);
         let mut pl = Box::new(Player::new());

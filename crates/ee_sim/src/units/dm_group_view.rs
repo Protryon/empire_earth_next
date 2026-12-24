@@ -57,7 +57,7 @@ impl Records for crate::World {
             tile: d.base.tile.and_then(|i| self.map()?.tile_by_array_index(i as usize)?.key()),
             at: (d.complex.tile_x as i64, d.complex.tile_y as i64),
             size: class.map_or(0, |c| c.fields.tile_size as i64),
-            kind: class.map_or(0, |c| c.fields.unit_type.raw() as i64),
+            kind: class.map(|c| c.fields.unit_type).unwrap_or_default(),
             owner: u.and_then(|u| self.player_key(u.rts.player?)),
             facing: u.and_then(|u| self.units().get(u.unit.complex_unit?)).map_or(0, |c| c.complex.facing as i64),
         }
@@ -85,7 +85,7 @@ impl Records for crate::World {
         if let Some(c) = u.class_in(self) {
             let k = &c.unit_class().fields;
             info.size = c.tile_size();
-            info.kind = c.unit_type().raw() as i64;
+            info.kind = c.unit_type();
             info.category = c.category();
             info.family = c.family() as i64;
             info.transient = k.is_flare || k.is_booby_trap;

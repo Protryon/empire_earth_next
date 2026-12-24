@@ -333,7 +333,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     store.fields_mut(node).is_obsolete = true;
     let class = ClassId::new(1);
     let mut row = UnitClass::new();
-    row.fields.unit_type = 0x8b;
+    row.fields.unit_type = ClassId::new(0x8b);
     row.fields.technology = Some(TechnologyId::new(120));
     world.unit_classes_mut().insert(class, row);
     let mut unit = Box::new(Unit::new(true));

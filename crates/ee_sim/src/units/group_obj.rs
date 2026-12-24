@@ -3776,7 +3776,7 @@ impl ActiveSave {
         let counts = self.counts;
         file.write_ulong(counts.len() as u32);
         for (k, v) in counts {
-            file.write_long(k as i32);
+            file.write_long(k.raw().into());
             file.write_long(v as i32);
         }
         let f = self.fields;
@@ -3862,7 +3862,8 @@ pub fn load_active<F: SaveIo + SavedPaths + ?Sized>(file: &mut F, g: &mut SavedG
         if result == OK {
             result = file.read_long(&mut v);
         }
-        g.type_counts.push((k, v));
+        // a count of a number that names no type counts nothing
+        g.type_counts.extend(ClassId::from_record(k).map(|k| (k, v)));
         i += 1;
     }
     if result == OK {

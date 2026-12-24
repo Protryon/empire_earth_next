@@ -434,12 +434,12 @@ mod tests {
         let id = ClassId::new(4);
 
         let mut a = UnitClass::new();
-        a.fields.unit_type = 17;
+        a.fields.unit_type = ClassId::new(17);
         a.set_name_bytes(b"Alpha\0");
         let handle_a = first.unit_classes_mut().insert(id, a);
 
         let mut b = UnitClass::new();
-        b.fields.unit_type = 42;
+        b.fields.unit_type = ClassId::new(42);
         b.set_name_bytes(b"Bravo\0");
         let handle_b = second.unit_classes_mut().insert(id, b);
 

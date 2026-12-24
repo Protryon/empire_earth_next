@@ -83,7 +83,7 @@ fn live_pool_slot_and_overflow_rebind_by_saved_identity_across_seats() {
         let mut world = World::new();
         Roster { seats: seats.map(Seat::human).into(), teams: vec![] }.install(&mut world).unwrap();
         let mut data = UnitClass::new();
-        data.fields.unit_type = 12;
+        data.fields.unit_type = ClassId::new(12);
         data.fields.is_complex = 1;
         world.unit_classes_mut().insert(class, data);
         world

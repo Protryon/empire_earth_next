@@ -5,6 +5,7 @@
 //! place on a tile) are the same entry points as the other callers', so every UUTL note is as before; the class's
 //! resource search (its UCBD note) and the goal calls stay host operations.
 
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
@@ -651,7 +652,7 @@ mod tests {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(3);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 17;
+        class.fields.unit_type = ClassId::new(17);
         class.fields.animal_id = crate::world::unit_class_fields::NO_ANIMAL;
         world.unit_classes_mut().insert(id, class);
         let pid = crate::ids::PlayerId::new(1).unwrap();

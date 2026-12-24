@@ -809,7 +809,7 @@ mod tests {
         let mut world = World::new();
         for id in [SIMPLE, TURNS, PATH_POINT] {
             let mut class = ee_sim::world::UnitClass::new();
-            class.fields.unit_type = id.raw().into();
+            class.fields.unit_type = id;
             class.fields.angular_acceleration = if id == TURNS { 0.5 } else { 0.0 };
             world.unit_classes_mut().insert(id, class);
         }

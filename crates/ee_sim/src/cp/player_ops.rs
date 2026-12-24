@@ -9,6 +9,7 @@
 // the constants the game glue (player_game.rs, absent from a test binary) reads
 #![cfg_attr(test, allow(dead_code))]
 
+use ee_data::known;
 use super::place_capture;
 use crate::app::capture::Recording;
 use crate::game_ids::ResourceType;
@@ -959,7 +960,7 @@ mod tests {
         let mut w = crate::World::new();
         let class = crate::ids::ClassId::new(3);
         let mut passenger = crate::world::UnitClass::new();
-        passenger.fields.unit_type = 0x20;
+        passenger.fields.unit_type = ClassId::new(0x20);
         w.unit_classes_mut().insert(class, passenger);
         let insert = |world: &mut crate::World| {
             let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);

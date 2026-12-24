@@ -7,7 +7,7 @@ use ee_iced::UnitIconClick;
 #[cfg(not(test))]
 pub(crate) use crate::hud::icon_bar_ffi::Bar::{self, HudInput};
 
-use ee_sim::ids::{SavedUnitId, UnitHandle};
+use ee_sim::ids::{ClassId, SavedUnitId, UnitHandle};
 
 #[cfg(test)]
 mod replay;
@@ -68,7 +68,7 @@ pub(crate) trait IconBarHost {
     fn cargo(&mut self, unit: IconUnit, index: usize, world: &ee_sim::World) -> Option<IconUnit>;
     fn icon(&mut self, unit: IconUnit, world: &ee_sim::World) -> (i64, f32);
     fn id(&mut self, unit: IconUnit, world: &ee_sim::World) -> SavedUnitId;
-    fn unit_type(&mut self, unit: IconUnit, world: &ee_sim::World) -> u64;
+    fn unit_type(&mut self, unit: IconUnit, world: &ee_sim::World) -> ClassId;
     fn class(&mut self, unit: IconUnit, world: &ee_sim::World) -> UnitClass;
     fn queued_goal(&mut self, unit: IconUnit, queue: u8, world: &ee_sim::World) -> bool;
     fn no_goals(&mut self, unit: IconUnit, world: &ee_sim::World) -> bool;

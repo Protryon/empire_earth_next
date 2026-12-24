@@ -1,6 +1,7 @@
 //! EEUnit::TakeHit. Record borrows end before actions, AI notifications or
 //! effects can re-enter combat. Each hit owns its captured formula result.
 
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;

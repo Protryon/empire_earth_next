@@ -266,7 +266,8 @@ impl Shot<'_> {
         let target = attack_target(w, cx.goal_id());
         let target_type = UnitView::from_world_handle(w, target)
             .and_then(|t| t.class_in(w))
-            .map_or(0, |class| class.unit_type().raw() as u32);
+            .map(|class| class.unit_type())
+            .unwrap_or_default();
         crate::app::unit_sets::contains_in(w, set, target_type)
     }
     fn try_fire(step: &mut UnitStep<'_>, roll: IgnitionRoll) -> Option<crate::tech::calamity_record::CastAdmission> {
@@ -607,7 +608,7 @@ mod tests {
             w.unit_classes_mut().set_slot(remains_id, Some(remains_handle));
             {
                 let mut cls = UnitClass::new();
-                cls.fields.unit_type = 0x2d5;
+                cls.fields.unit_type = ClassId::new(0x2d5);
                 cls.fields.is_projectile = true;
                 cls.fields.rotting_time = 40 + seed_offset;
                 cls.fields.weight = 3 + seed_offset;

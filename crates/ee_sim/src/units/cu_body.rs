@@ -1917,7 +1917,7 @@ impl RecordQuery for FemaleCitizen {
     type Value = Option<TechnologyId>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         use super::player::PlayerQuery;
-        let class = world.class(crate::ids::known::unit::FEMALE_CITIZEN)?;
+        let class = world.class(known::unit::FEMALE_CITIZEN)?;
         let technology = class.fields.technology?;
         let node = crate::tech::nodes::PlayerTechnology(technology)
             .query_in(world, super::player_units::Roster::OwnerOf(unit))?;

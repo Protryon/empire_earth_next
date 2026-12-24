@@ -59,7 +59,7 @@ const MIN_ALPHA_REF: f32 = 0.03;
 const Z_WRITE_OPACITY: f32 = 0.6;
 /// The map objects face the camera turned by this (pi / 4).
 const OBJECT_TURN: f32 = 0.7853982;
-/// `kUnitTypeWaypoint`.
+/// `known::unit::WAYPOINT`.
 /// `kMipFilterNone`; `kAddressingWrap`.
 /// A line batch's size (`sLines`, `new GELine[0x40]`) and the most edges a placement has.
 const LINE_BATCH: usize = 0x40;

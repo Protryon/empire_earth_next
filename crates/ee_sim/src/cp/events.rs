@@ -29,6 +29,9 @@ use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS};
 use super::player_ops::Domain;
 
 pub(crate) mod names {
+    use crate::ids::ClassId;
+    use ee_data::known;
+
     /// gCPBehaviors' population cap weights (`kCPBehaviorPopulationCapOtherWeight`, `..OwnWeight`)
     #[cfg(not(test))]
     pub(crate) const CP_BEHAVIOR_POP_OTHER: i32 = 92;

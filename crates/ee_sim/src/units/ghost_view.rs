@@ -1,4 +1,5 @@
 //! Copy only owned placement data before invoking game services.
+use crate::ids::ClassId;
 use crate::ids::{GhostId, UnitClassHandle};
 #[cfg(not(test))]
 use crate::ids::{PlayerHandle, UnitHandle};
@@ -247,7 +248,7 @@ mod tests {
         let mut world = World::new();
         let id = crate::ids::ClassId::new(3);
         let mut cls = UnitClass::new();
-        cls.fields.unit_type = 1;
+        cls.fields.unit_type = ClassId::new(1);
         let class = world.unit_classes_mut().insert(id, cls);
         let mut upgrade = UnitClassUpgrade::new(Some(id));
         upgrade.links.model = Some(GraphicObjectHandle::fixture(47));

@@ -1133,7 +1133,7 @@ fn resource_on_map(world: &mut World) -> UnitHandle {
     let gaia = PlayerId::new(0).unwrap();
     let class = ClassId::new(3);
     let mut row = UnitClass::new();
-    row.fields.unit_type = 3;
+    row.fields.unit_type = ClassId::new(3);
     world.unit_classes_mut().insert(class, row);
     let mut resource = Box::new(Unit::new(false));
     resource.rts.object_kind.value = EE_OBJECT_UNIT;
@@ -1398,7 +1398,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             world.initialize_player_groups(other);
             let class = ClassId::new(3);
             let mut row = UnitClass::new();
-            row.fields.unit_type = 3;
+            row.fields.unit_type = ClassId::new(3);
             row.fields.category = EEUnitCategory::kUnitCategoryLand;
             row.fields.max_velocity = 1.;
             row.fields.terrain_types[9] = true;
@@ -1987,7 +1987,7 @@ fn add_granary(store: &WorldStore, player: PlayerHandle, built: bool) -> UnitHan
     let granary = store.update(|world| {
         let class = ClassId::new(52);
         let mut row = UnitClass::new();
-        row.fields.unit_type = 52;
+        row.fields.unit_type = ClassId::new(52);
         row.fields.tile_size = 2;
         row.fields.is_complex = 1;
         world.unit_classes_mut().insert(class, row);
@@ -2665,7 +2665,7 @@ fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2]
         let class = ClassId::new(42);
         if world.class(class).is_none() {
             let mut row = UnitClass::new();
-            row.fields.unit_type = 42;
+            row.fields.unit_type = ClassId::new(42);
             row.fields.tile_size = 2;
             row.fields.is_complex = 1;
             world.unit_classes_mut().insert(class, row);
@@ -3364,7 +3364,7 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
 
             let class = ClassId::new(1);
             let mut kind = UnitClass::new();
-            kind.fields.unit_type = 1;
+            kind.fields.unit_type = ClassId::new(1);
             kind.fields.category = EEUnitCategory::kUnitCategoryLand;
             kind.fields.technology = Some(TechnologyId::new(120));
             kind.fields.hit_points = 50;
@@ -3678,7 +3678,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             tech.finish_database(tree, 1);
             let class = ClassId::new(2);
             let mut kind = UnitClass::new();
-            kind.fields.unit_type = 2;
+            kind.fields.unit_type = ClassId::new(2);
             kind.fields.category = EEUnitCategory::kUnitCategoryBuilding;
             kind.fields.technology = Some(TechnologyId::new(120));
             world.unit_classes_mut().insert(class, kind);
@@ -3779,7 +3779,7 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
             world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.enemies[5] = 1;
             let class = ClassId::new(1);
             let mut kind = UnitClass::new();
-            kind.fields.unit_type = 1;
+            kind.fields.unit_type = ClassId::new(1);
             kind.fields.category = EEUnitCategory::kUnitCategoryLand;
             kind.fields.attack = 4;
             kind.fields.influence = 11;
@@ -4702,7 +4702,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
         world.start_offline_projectiles();
         let mut definition = UnitClass::new();
         definition.fields.is_complex = 1;
-        definition.fields.unit_type = 91;
+        definition.fields.unit_type = ClassId::new(91);
         definition.fields.is_inactive = false;
         world.unit_classes_mut().insert(class, definition);
         world

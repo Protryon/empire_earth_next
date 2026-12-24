@@ -183,7 +183,7 @@ fn reach_inputs_use_the_part_and_its_owner_in_the_supplied_world() {
     let mut owner_class = UnitClass::new();
     owner_class.fields.domains = Domains::SEA;
     owner_class.fields.category = EEUnitCategory::kUnitCategoryHelicopter;
-    owner_class.fields.unit_type = 43;
+    owner_class.fields.unit_type = ClassId::new(43);
     w.unit_classes_mut().insert(ClassId::new(0), part_class);
     w.unit_classes_mut().insert(ClassId::new(1), owner_class);
     let mut owner = Box::new(Unit::new(true));

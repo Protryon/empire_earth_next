@@ -597,8 +597,8 @@ impl<H: OrderHost> Ga<'_, H> {
         )
     }
 
-    fn is_type(&mut self, unit: UnitHandle, unit_type: EEUnitTypeID, world: &World) -> bool {
-        self.h.unit_type(unit, world) == unit_type as i64
+    fn is_type(&mut self, unit: UnitHandle, unit_type: ClassId, world: &World) -> bool {
+        self.h.unit_type(unit, world) == unit_type
     }
     fn is_category(&mut self, unit: UnitHandle, category: EEUnitCategory, world: &World) -> bool {
         self.h.category(unit, world) == Some(category)
@@ -773,14 +773,13 @@ impl<H: OrderHost> Ga<'_, H> {
         screen: [f32; 2],
         world: &mut World,
     ) -> Option<UnitHandle> {
-        const TOWN_HALLS: [EEUnitTypeID; 3] =
+        const TOWN_HALLS: [ClassId; 3] =
             [known::unit::B_SETTLEMENT, known::unit::B_CAPITOL, known::unit::B_TOWN_CENTER];
         let mut town_halls = true;
         let mut k = 0;
         while k < self.h.group_size(world) && town_halls {
             let unit = self.h.group_unit(k, world);
-            let unit_type = unit.map_or(0, |unit| self.h.unit_type(unit, world));
-            town_halls = TOWN_HALLS.iter().any(|&hall| hall as i64 == unit_type);
+            town_halls = unit.is_some_and(|unit| TOWN_HALLS.contains(&self.h.unit_type(unit, world)));
             k += 1;
         }
         let citizens = group.has(UnitKinds::CITIZEN);

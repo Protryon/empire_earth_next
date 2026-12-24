@@ -671,7 +671,7 @@ impl<'a> Ffi<'a> {
         let owner = self.owner;
         crate::units::uck_dispatch::game::create_from_slot(
             owner,
-            crate::ids::known::unit::PATHPOINT,
+            known::unit::PATHPOINT,
             tile,
             player as i32,
             sim_world,

@@ -343,7 +343,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     let cid = ClassId::new(1);
     let mut cls = UnitClass::new();
     cls.fields.category = EEUnitCategory::kUnitCategoryHelicopter;
-    cls.fields.unit_type = 0x2e6; // crusader
+    cls.fields.unit_type = ClassId::new(0x2e6); // crusader
     cls.fields.domains = Domains::AIR | Domains::LAND;
     cls.fields.is_land_building_class = true;
     cls.fields.family = 11;

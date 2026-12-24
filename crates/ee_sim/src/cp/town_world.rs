@@ -438,7 +438,7 @@ mod tests {
         hull.push(crate::astar::hull::EeHullPoint::new(0, 0));
         let class_id = ClassId::new(1);
         let mut class = UnitClass::new();
-        class.fields.unit_type = 0xdf;
+        class.fields.unit_type = ClassId::new(0xdf);
         w.unit_classes_mut().insert(class_id, class);
         let mut map = Box::new(Map::new(1.0));
         map.rts.size = 1;

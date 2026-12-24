@@ -22,7 +22,7 @@ use ee_data::known;
 #[derive(Clone, Copy)]
 pub(super) struct Source {
     pub player: i32,
-    pub class: i32,
+    pub class: ClassId,
     pub alive: bool,
 }
 
@@ -30,7 +30,7 @@ pub(super) struct Source {
 pub(super) struct CopyUnit {
     pub index: u32,
     pub player: i32,
-    pub class: i32,
+    pub class: ClassId,
 }
 
 /// A placement may change the object or its units. Keep the original
@@ -840,9 +840,9 @@ mod tests {
         let mut copies = Copies { next: 0, count: h.list.len() };
         while let Some(unit) = copies.next(h.list.iter().map(|&id| {
             let (alive, class, player) = h.units[id as usize];
-            Some(Source { player: player as i32, class: class as i32, alive: alive? })
+            Some(Source { player: player as i32, class: ClassId::new(class as u16), alive: alive? })
         })) {
-            h.log.push(format!("unit {} {} 0 {}", unit.player, unit.class, unit.index));
+            h.log.push(format!("unit {} {} 0 {}", unit.player, unit.class.raw(), unit.index));
         }
         false
     }
@@ -850,10 +850,10 @@ mod tests {
     #[test]
     fn copies_refresh_the_owner_and_ignore_new_members() {
         let mut scan = Copies { next: 0, count: 3 };
-        let dead = Some(Source { player: 2, class: 11, alive: false });
-        let live = Some(Source { player: 3, class: 12, alive: true });
-        assert_eq!(scan.next([dead, live, live].into_iter()), Some(CopyUnit { index: 1, player: 2, class: 12 }));
-        assert_eq!(scan.next([None, live, live].into_iter()), Some(CopyUnit { index: 2, player: 3, class: 12 }));
+        let dead = Some(Source { player: 2, class: ClassId::new(11), alive: false });
+        let live = Some(Source { player: 3, class: ClassId::new(12), alive: true });
+        assert_eq!(scan.next([dead, live, live].into_iter()), Some(CopyUnit { index: 1, player: 2, class: ClassId::new(12) }));
+        assert_eq!(scan.next([None, live, live].into_iter()), Some(CopyUnit { index: 2, player: 3, class: ClassId::new(12) }));
         assert_eq!(scan.next([None, live, live, live].into_iter()), None);
     }
 

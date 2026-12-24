@@ -542,7 +542,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             continue;
         };
         let did = d.id.raw();
-        let price_type = class.as_ref().map_or(known::unit::CITIZEN, |name| name.id).raw().into();
+        let price_type = class.as_ref().map_or(known::unit::CITIZEN.raw().into(), |name| name.id);
         let class = class.map(|name| name.resolve(l, s));
         let kept = into && push_kept(l, n + 1, did, class.as_ref());
         all_kept &= kept;

@@ -1072,7 +1072,7 @@ impl PlacementMap {
                 && crate::units::uu_adapt::can_place_at(
                     world,
                     free_camera,
-                    (player, class.fields.unit_type.raw() as i32),
+                    (player, class.fields.unit_type),
                     [at[0] as f32, at[1] as f32, 0.0],
                     tile.map(|coord| coord as i32),
                     false,
@@ -3104,7 +3104,7 @@ mod tests {
         let buyer = world.player_key(slot);
         let class_id = crate::ids::ClassId::new(3);
         let mut class = crate::world::unit_class::UnitClass::new();
-        class.fields.unit_type = 55;
+        class.fields.unit_type = ClassId::new(55);
         world.unit_classes_mut().insert(class_id, class);
         let mut unit = Box::new(Unit::new(true));
         unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

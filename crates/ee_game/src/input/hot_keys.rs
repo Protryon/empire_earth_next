@@ -2,6 +2,7 @@
 //! HUD idle buttons preserve Shift from the click.
 
 use ee_data::known;
+use ee_sim::ids::ClassId;
 use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitFamily, EEUnitGoalKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,7 +21,7 @@ pub enum Selection {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct UnitSelection {
-    unit_type: i32,
+    unit_type: Option<ClassId>,
     idle_workers: bool,
     idle_military: bool,
     select_all: bool,
@@ -51,7 +52,7 @@ impl Aircraft {
 }
 
 impl Shortcut {
-    pub(crate) fn units(unit_type: i32, idle_workers: bool, idle_military: bool, select_all: bool) -> Self {
+    pub(crate) fn units(unit_type: Option<ClassId>, idle_workers: bool, idle_military: bool, select_all: bool) -> Self {
         Self::Units(UnitSelection { unit_type, idle_workers, idle_military, select_all })
     }
 
@@ -75,7 +76,7 @@ impl Shortcut {
                     | (units.idle_workers as u32) << 16
                     | (units.idle_military as u32) << 17
                     | (units.select_all as u32) << 18
-                    | (units.unit_type as u32 & 0xffff)
+                    | units.unit_type.map_or(0, |unit_type| unit_type.raw().into())
             }
         }
     }
@@ -114,7 +115,7 @@ pub struct EeScreensHotKeyUnit {
     pub on_tile: bool,
     /// The selected group contains the complex unit.
     pub selected: bool,
-    pub unit_type: i32,
+    pub unit_type: ClassId,
     pub category: EEUnitCategory,
     pub command: EEUnitActionID,
     pub max_velocity: f32,
@@ -131,7 +132,7 @@ pub struct EeScreensHotKeyUnit {
     pub c_goal_kind: Option<Option<EEUnitGoalKind>>,
     pub c_family: u32,
     pub c_ammo: u32,
-    pub c_type: i32,
+    pub c_type: ClassId,
     pub c_max_hit_points: i32,
     pub distance: f32,
 }
@@ -163,7 +164,7 @@ pub enum IdleUnit {
 impl IdleUnit {
     fn selection(self) -> UnitSelection {
         UnitSelection {
-            unit_type: if self == Self::Citizen { known::unit::CITIZEN } else { 0 },
+            unit_type: (self == Self::Citizen).then_some(known::unit::CITIZEN),
             idle_workers: self == Self::Citizen,
             idle_military: self == Self::Military,
             select_all: false,
@@ -192,7 +193,7 @@ fn select_units<H: HotKeyHost + ?Sized>(
 ) {
     let UnitSelection { unit_type, idle_workers, idle_military, select_all } = selection;
     h.update_selection(sim_world);
-    let special = unit_type == known::unit::B_TOWN_CENTER;
+    let special = unit_type == Some(known::unit::B_TOWN_CENTER);
     // the candidates: (record index, complex unit's id, selected), once per matching rule as the original
     let mut units: Vec<(usize, u32, bool)> = Vec::new();
     let all = h.units(false, sim_world);
@@ -210,10 +211,10 @@ fn select_units<H: HotKeyHost + ?Sized>(
         if special && (u.unit_type == known::unit::B_CAPITOL || u.unit_type == known::unit::B_TOWN_CENTER) {
             units.push(entry);
         }
-        if unit_type == known::unit::B_GRANARY && u.unit_type == known::unit::B_GRANARY_IMPROVED {
+        if unit_type == Some(known::unit::B_GRANARY) && u.unit_type == known::unit::B_GRANARY_IMPROVED {
             units.push(entry);
         }
-        if !idle_workers && !idle_military && !special && unit_type == u.unit_type {
+        if !idle_workers && !idle_military && !special && unit_type == Some(u.unit_type) {
             units.push(entry);
         }
     }

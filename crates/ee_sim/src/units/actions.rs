@@ -1630,7 +1630,7 @@ mod tests {
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 77;
+        class.fields.unit_type = ClassId::new(77);
         class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
         class.fields.domains = Domains::LAND;
         class.fields.resource_amount = 0;

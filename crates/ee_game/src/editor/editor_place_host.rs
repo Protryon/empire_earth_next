@@ -140,7 +140,7 @@ impl PlacementHost for Host<'_> {
         let class = with_class_at_in(world, id.index(), |class| class.handle());
         // none once the transport is gone
         let container = container.and_then(|id| handle(id, world));
-        let unit = if id.raw() == known::unit::X_CAMERA_OBJECT {
+        let unit = if id == known::unit::X_CAMERA_OBJECT {
             Some(create_camera(owner, class, player, &t, world))
         } else {
             if container.is_some() {

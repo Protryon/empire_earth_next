@@ -21,7 +21,7 @@ fn editor_override_still_checks_neighbors_and_does_not_leak_into_normal_placemen
     world.install_map(map);
     // This type may ignore terrain in the editor, but never a missing neighbor.
     let mut class = UnitClass::new();
-    class.fields.unit_type = 0x167;
+    class.fields.unit_type = ClassId::new(0x167);
     class.fields.tile_size = 1;
     class.fields.terrain_types.fill(false);
     let class = world.unit_classes_mut().insert(ClassId::new(0x167), class);

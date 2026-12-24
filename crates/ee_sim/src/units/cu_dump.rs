@@ -472,7 +472,7 @@ mod tests {
         w.groups_mut().get_mut(group).unwrap().fields.action = EEUnitActionID::kActionCircle;
         let class = crate::ids::ClassId::new(2);
         let mut item = crate::world::UnitClass::new();
-        item.fields.unit_type = 42;
+        item.fields.unit_type = ClassId::new(42);
         w.unit_classes_mut().insert(class, item);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.max_hit_points = 75;

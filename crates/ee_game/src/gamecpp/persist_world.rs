@@ -537,7 +537,7 @@ impl WorldHost for PwCtx<'_> {
         let f = crate::gamecpp::records::with_unit(unit, |rec| rec.unit, sim_world);
         let mut ghost = EeUnitsWorldGhost {
             id: r.unit_id as u32,
-            unit_type: unit_type.map_or(u32::MAX, |unit_type| unit_type as u32),
+            unit_type,
             player: pl.map_or(u32::MAX, |pl| super::records::player_rts(pl, sim_world).player_id as u32),
             hit_points: f.hit_points as i32,
             tile_x: r.tile_x as i32,

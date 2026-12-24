@@ -688,7 +688,7 @@ impl WalkRecord {
                 [2 + i32::from(flight) * 2 + i32::from(pending), effect, unit_type.raw().into(), old as i32, new]
             }
             Self::Area { effect, unit_type } => [6, effect, unit_type.raw().into(), 0, 0],
-            Self::Conversion { effect, from, flags, to } => [7, effect, from as i32, flags, to as i32],
+            Self::Conversion { effect, from, flags, to } => [7, effect, from.raw().into(), flags, to.raw().into()],
         }
     }
 }

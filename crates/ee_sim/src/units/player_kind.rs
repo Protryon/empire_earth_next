@@ -95,7 +95,7 @@ pub fn pay(
     super::player::PlayerEdit::run(
         owner,
         player,
-        |edit| cp::pay_in(edit.world, player, tech, unit_type, fraction),
+        |edit| cp::pay_in(edit.world, player, tech, unit_type.raw().into(), fraction),
         sim_world,
     );
 }

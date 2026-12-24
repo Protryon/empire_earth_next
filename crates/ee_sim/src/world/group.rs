@@ -3,6 +3,7 @@
 //! Replaces the heap-allocated `EeUnitsGroup` + `GroupData` (`Alloc`) boxes with a single
 //! `Arena<GroupId, Group>` addressed by generational [`GroupId`] keys.
 
+use crate::ids::ClassId;
 use std::collections::BTreeMap;
 
 use crate::arena::Arena;

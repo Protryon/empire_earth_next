@@ -41,7 +41,7 @@ impl<'a> HudPortrait<'a> {
                 let stats = world.upgrade(unit.unit.stats?)?;
                 let base = world.class(stats.class_id()?)?;
                 let kind = world.class(unit.unit.unit_class?)?.fields.unit_type;
-                let improvement = owner.player().fields.queued.first_improvement(ClassId::from_record(kind as i32)?)?;
+                let improvement = owner.player().fields.queued.first_improvement(kind)?;
                 ee_sim::units::improve::class_improvement_name(&base.fields, improvement)
             },
             self.world,

@@ -626,7 +626,7 @@ mod tests {
         let class = crate::ids::ClassId::new(3);
         let mut record = crate::world::UnitClass::new();
         record.fields.acceleration = 2.5;
-        record.fields.unit_type = 0x325;
+        record.fields.unit_type = ClassId::new(0x325);
         world.unit_classes_mut().insert(class, record);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.max_velocity = 12.;

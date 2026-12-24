@@ -859,7 +859,7 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
     let group = store.update(|world| {
         let class = ClassId::new(1);
         let mut granary = UnitClass::new();
-        granary.fields.unit_type = 0x34;
+        granary.fields.unit_type = ClassId::new(0x34);
         world.unit_classes_mut().insert(class, granary);
         let mut record = Box::new(Unit::new(true));
         record.rts.player = Some(slot);

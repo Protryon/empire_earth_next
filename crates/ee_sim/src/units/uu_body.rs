@@ -121,7 +121,7 @@ impl crate::units::player::PlayerQuery for ConversionSource {
 struct Producers(Option<UnitClassHandle>);
 impl crate::units::player::PlayerQuery for Producers {
     /// The class's technology and the classes that research it; `None` when nothing makes the class.
-    type Output = Option<(TechnologyId, Vec<u32>)>;
+    type Output = Option<(TechnologyId, Vec<ClassId>)>;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         // Without a class, the first epoch's.
         let technology = match world.unit_classes().by_handle(self.0) {
@@ -131,7 +131,7 @@ impl crate::units::player::PlayerQuery for Producers {
         let classes = crate::tech::nodes::PlayerTechnology(technology)
             .read(world, player)
             .and_then(|node| world.tech().node_data(node))
-            .map(|d| d.unit_classes().to_vec())
+            .map(|d| d.unit_classes().iter().filter_map(|&class| ClassId::from_record(class as i32)).collect())
             .unwrap_or_default();
         Some((technology, classes))
     }
@@ -542,7 +542,8 @@ impl UtilityInput {
 /// Values captured together from a newly converted or replaced unit.
 pub struct UtilityResult {
     id: i64,
-    kind: ClassId,
+    /// the unit type's number, -2 without a class
+    kind: i64,
     hp: i32,
 }
 
@@ -780,7 +781,7 @@ pub trait UbHost {
         player: Option<PlayerHandle>,
         class: Option<UnitClassHandle>,
         sim_world: &crate::World,
-    ) -> Option<(TechnologyId, Vec<u32>)>;
+    ) -> Option<(TechnologyId, Vec<ClassId>)>;
     fn append_units(
         &mut self,
         player: Option<PlayerHandle>,
@@ -1643,7 +1644,7 @@ pub(super) struct WonderHealth {
 }
 
 impl super::player::PlayerQuery for &mut WonderHealth {
-    type Output = Option<(Option<crate::ids::StatsHandle>, i64, f32)>;
+    type Output = Option<(Option<crate::ids::StatsHandle>, ClassId, f32)>;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         use super::player::WonderFactors;
         use super::player_upgrades::{UpgradeAt, UpgradeLink};
@@ -1654,7 +1655,7 @@ impl super::player::PlayerQuery for &mut WonderHealth {
             if let Some(ty) = kind.filter(|&ty| InSet(self.set, ty).read(world, player)) {
                 let (factor, bonus) = WonderFactors(ty).read(world, player);
                 let (up, kind) = UpgradeLink(slot).read(world, player);
-                return Some((up, kind.map_or(0, |id| i64::from(id.raw())), (factor + 1.) * bonus));
+                return Some((up, kind.unwrap_or_default(), (factor + 1.) * bonus));
             }
         }
         None
@@ -1856,7 +1857,7 @@ pub fn foundation_graphic(
 ) -> Option<GraphicObjectHandle> {
     let kind = class.map(|c| c.fields.unit_type).unwrap_or_default();
     if kind == known::unit::B_ROBOTIC_FARM {
-        return world.class(crate::ids::known::unit::SPACE_FALLOW_FARM)?.links.model;
+        return world.class(known::unit::SPACE_FALLOW_FARM)?.links.model;
     }
     let upgrade = if kind == known::unit::B_AIRPORT {
         known::unit::FOUNDATION_AIRPORT
@@ -2151,7 +2152,7 @@ pub mod game {
                         id: record.map_or(-2, |u| i64::from(u.rts.unit_id)),
                         kind: record
                             .and_then(|u| w.class(u.unit.unit_class?))
-                            .map_or(-2, |c| c.fields.unit_type.raw().into()),
+                            .map_or(-2, |c| i64::from(c.fields.unit_type.raw())),
                         hp: record.map_or(0, |u| u.unit.hit_points),
                     }
                 },
@@ -2383,7 +2384,7 @@ pub mod game {
             player: Option<PlayerHandle>,
             class: Option<UnitClassHandle>,
             sim_world: &crate::World,
-        ) -> Option<(TechnologyId, Vec<u32>)> {
+        ) -> Option<(TechnologyId, Vec<ClassId>)> {
             use crate::units::player::PlayerQuery;
             self.read_site(|w| Producers(class).query_in(w, player), sim_world)
         }

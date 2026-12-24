@@ -7,12 +7,11 @@
 #![allow(clippy::too_many_lines)]
 
 use ee_sim::game_ids::ResourceType;
-use ee_sim::ids::TechnologyId;
 use ee_sim::unit_ids::EEUnitCategory;
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
-use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitId};
+use ee_sim::ids::{ClassId, PlayerHandle, TechnologyId, UnitClassHandle, UnitId};
 use ee_sim::world::unit::Unit;
 use ee_sim::world::UnitView;
 
@@ -56,7 +55,7 @@ struct KClass {
     category: EEUnitCategory,
     tile: i32,
     family: u32,
-    kind: u32,
+    kind: ClassId,
     selection: f32,
     scale: f32,
     shadow: f32,
@@ -201,7 +200,7 @@ fn parse() -> Golden {
                 category: EEUnitCategory::from_id(t[1].parse().unwrap()).unwrap(),
                 tile: t[2].parse().unwrap(),
                 family: t[3].parse().unwrap(),
-                kind: t[4].parse().unwrap(),
+                kind: ClassId::new(t[4].parse().unwrap()),
                 selection: hex(t[5]),
                 scale: hex(t[6]),
                 shadow: hex(t[7]),
@@ -401,7 +400,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         c.fields.is_obstacle = k.obstacle;
         c.fields.faces_camera = k.faces;
         c.fields.is_land_building_class = k.land;
-        let h = w.sim_world.unit_classes_mut().insert(ee_sim::ids::ClassId::new(i as u16), c);
+        let h = w.sim_world.unit_classes_mut().insert(ClassId::new(i as u16), c);
         w.classes.push(h.raw_u64());
     }
     for k in &g.stats {
@@ -454,7 +453,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             .and_then(|m| m.tile(k.tile.0 as i64, k.tile.1 as i64))
             .map(|_| ee_sim::ids::TilePos::new(k.tile.0 as u16, k.tile.1 as u16));
         u.rts.player = ee_sim::ids::PlayerId::new(k.player as u8);
-        u.unit.unit_class = Some(ee_sim::ids::ClassId::new(k.class as u16));
+        u.unit.unit_class = Some(ClassId::new(k.class as u16));
         u.unit.stats = ee_sim::ids::StatsHandle::from_raw(w.stats[k.stats] as usize);
         if let Some(c) = &k.complex {
             u.rts.object_kind.value = 2;
@@ -933,7 +932,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                         (farm.tile_x, farm.tile_y, farm.tile_size, farm.built),
                         (k.tile.0 as i32, k.tile.1 as i32, class.tile as i32, c.built)
                     );
-                    assert_eq!(effect_views::market_unbuilt(sw, u), class.kind == 0x321 && !c.built && !c.foundation);
+                    assert_eq!(effect_views::market_unbuilt(sw, u), class.kind == ClassId::new(0x321) && !c.built && !c.foundation);
                 }
                 // the drawn facts of a unit on its tile
                 let raw_tile = sw.units().get(w.unit_ids[i]).unwrap().rts.tile;
@@ -956,7 +955,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                         k.complex.is_some(),
                         class.category,
                         k.player as i32,
-                        class.kind as i32,
+                        class.kind,
                         class.tile as i32
                     )
                 );
@@ -964,7 +963,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                     (facts.mine, facts.id, facts.unit_count, facts.object_count),
                     (k.player == f.current, k.id as i32, 7, 9)
                 );
-                assert_eq!(facts.path_marker, class.kind == 0x104 || class.kind == 0xdf);
+                assert_eq!(facts.path_marker, class.kind == ClassId::new(0x104) || class.kind == ClassId::new(0xdf));
             }
             checked += 1;
         }

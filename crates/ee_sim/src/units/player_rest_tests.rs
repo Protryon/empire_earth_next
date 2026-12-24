@@ -671,7 +671,7 @@ fn finish_load_rebuilds_the_foundations_of_old_saves_only() {
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(3);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = 43;
+    class.fields.unit_type = ClassId::new(43);
     class.fields.category = EEUnitCategory::kUnitCategoryBuilding;
     world.unit_classes_mut().insert(class_id, class);
     let mut foundation = || {
@@ -767,7 +767,7 @@ fn death_series_reads_the_live_class_and_ignores_missing_units() {
     let mut class = crate::world::unit_class::UnitClass::new();
     class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
     class.fields.family = 0;
-    class.fields.unit_type = 5;
+    class.fields.unit_type = ClassId::new(5);
     world.unit_classes_mut().insert(id, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

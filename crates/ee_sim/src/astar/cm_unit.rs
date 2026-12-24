@@ -13,13 +13,13 @@ pub struct Reach {
     pub domains: Domains,
     pub can_space: bool,
     /// the complex unit's class: category, domains, type (None: no complex unit)
-    pub complex: Option<(EEUnitCategory, Domains, u64)>,
+    pub complex: Option<(EEUnitCategory, Domains, ClassId)>,
 }
 
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::game_ids::TerrainType;
-use crate::ids::{AreaHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::rec::order_terrain;
 use ee_data::known;

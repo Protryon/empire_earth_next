@@ -70,7 +70,7 @@ pub(super) struct Research {
     technology: TechnologyId,
     five: bool,
     start: Option<(Selection, SavedUnitId)>,
-    building: i64,
+    building: Option<ClassId>,
     ids: std::vec::IntoIter<u32>,
     single: bool,
     power: bool,
@@ -106,7 +106,7 @@ impl Research {
             technology,
             five,
             start: Some((selection, building)),
-            building: 0,
+            building: None,
             ids: Vec::new().into_iter(),
             single: false,
             power: false,
@@ -119,7 +119,7 @@ impl Research {
     /// every examined candidate, including rejections, in selection order.
     pub(super) fn next(&mut self, view: &mut impl ResearchRead, mut examined: impl FnMut(u32, u32)) -> Option<Queue> {
         if let Some((selection, id)) = self.start.take() {
-            self.building = view.building(id.raw())?;
+            self.building = Some(view.building(id.raw())?);
             let node = view.research_node(self.player, self.technology)?;
             self.single = matches!(node.kind, 0 | 2 | 7 | 8) || (node.hero && !node.scenario);
             self.power = !node.hero && node.kind == 3 && node.bundeswehr;

@@ -303,7 +303,7 @@ impl UnitArchive {
                 return Err("production ledger mismatch");
             }
             for saved in jobs.jobs() {
-                let (node, live) = Job::resolve(world, owner, kind as i32, saved.technology)?;
+                let (node, live) = Job::resolve(world, owner, kind.raw().into(), saved.technology)?;
                 if &live != saved {
                     return Err("production definition mismatch");
                 }

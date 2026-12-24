@@ -3,6 +3,7 @@
 //! `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`. Group and selection operations share their original
 //! sequencing with the other player actions exposed by [`PlayerBodyHost`].
 
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -1176,11 +1177,11 @@ impl MapRestrictions {
     pub fn new(player: PlayerHandle) -> Self {
         Self { player, step: DockStep::Clear }
     }
-    pub fn advance(&mut self, world: &mut crate::World) -> std::ops::ControlFlow<Option<i32>> {
+    pub fn advance(&mut self, world: &mut crate::World) -> std::ops::ControlFlow<Option<ClassId>> {
         self.apply(world)
     }
 
-    pub(super) fn apply(&mut self, rules: &mut impl MapRules) -> std::ops::ControlFlow<Option<i32>> {
+    pub(super) fn apply(&mut self, rules: &mut impl MapRules) -> std::ops::ControlFlow<Option<ClassId>> {
         use std::ops::ControlFlow::{Break, Continue};
         loop {
             let dock = match self.step {

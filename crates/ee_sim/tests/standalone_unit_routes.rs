@@ -39,7 +39,7 @@ fn prepared_after(serial: u32) -> World {
     world.set_player(owner(), player);
     let mut class = UnitClass::new();
     class.fields.is_complex = 1;
-    class.fields.unit_type = 18;
+    class.fields.unit_type = ClassId::new(18);
     world.unit_classes_mut().insert(ClassId::new(18), class);
     world
 }
@@ -619,7 +619,7 @@ fn projectile_attack_counts_on_player_only_and_rejects_a_different_actor_classif
     fn configure(world: &mut World) {
         let mut shot = UnitClass::new();
         shot.fields.is_complex = 1;
-        shot.fields.unit_type = 289;
+        shot.fields.unit_type = ClassId::new(289);
         shot.fields.is_projectile = true;
         world.unit_classes_mut().insert(ClassId::new(289), shot);
     }
@@ -1076,7 +1076,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                 w.tech_mut().tree_mut(tree).unwrap().current_epoch = epoch;
                 w.player_mut(owner()).unwrap().objects.technologies = Some(tree);
                 let mut ore = UnitClass::new();
-                ore.fields.unit_type = 20;
+                ore.fields.unit_type = ClassId::new(20);
                 w.unit_classes_mut().insert(ORE, ore);
                 let resource = w.units().id_by_saved(victim_id()).unwrap();
                 let resource = w.units_mut().get_mut(resource).unwrap();
@@ -1153,7 +1153,7 @@ fn building_content(w: &mut World, time: i32) {
     worker_content(w, true);
     let mut site = UnitClass::new();
     site.fields.is_complex = 1;
-    site.fields.unit_type = 19;
+    site.fields.unit_type = ClassId::new(19);
     site.fields.technology = Some(TechnologyId::new(42));
     site.fields.tile_size = 2;
     w.unit_classes_mut().insert(ClassId::new(19), site);

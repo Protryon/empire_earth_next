@@ -5,6 +5,7 @@
 //! Determinism (RUST_PLAN 2.1): the amounts are the original's `f32` expressions, `UMCeil` and `UMFloatToLong` over
 //! `lrintf`; the visible-site test is `GE3DPoint::DistanceToSquared` (ee_ge's).
 
+use crate::ids::ClassId;
 use crate::game_ids::ResourceType;
 use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
@@ -134,7 +135,7 @@ fn get(goal: GoalId, sim_world: &crate::World) -> Build {
 pub fn target_type_and_class_in(
     world: &crate::World,
     goal: impl Into<Option<GoalId>>,
-) -> (i32, Option<UnitClassHandle>) {
+) -> (ClassId, Option<UnitClassHandle>) {
     let s = state_in(world, goal);
     (s.target_type, s.class)
 }
@@ -2382,7 +2383,7 @@ pub(crate) mod tests {
         world.goals_mut().enable_fixture_orders();
         let class = crate::ids::ClassId::new(2);
         let mut building = crate::world::UnitClass::new();
-        building.fields.unit_type = 2;
+        building.fields.unit_type = ClassId::new(2);
         building.fields.technology = Some(TechnologyId::new(71));
         building.fields.tile_size = 4;
         world.unit_classes_mut().insert(class, building);
@@ -2728,7 +2729,7 @@ pub(crate) mod tests {
         let key = crate::ids::ClassId::new(10);
         let mut mine = crate::world::UnitClass::new();
         mine.fields.category = EEUnitCategory::kUnitCategoryMiningBuilding;
-        mine.fields.unit_type = 10;
+        mine.fields.unit_type = ClassId::new(10);
         world.unit_classes_mut().insert(key, mine);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.max_hit_points = 250;

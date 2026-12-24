@@ -52,9 +52,9 @@ fn restore(world: &mut World, id: SavedUnitId, complex: bool) -> Result<GhostHan
     let owner = PlayerId::from_index(record.player as usize)
         .and_then(|slot| world.player(slot))
         .ok_or("missing native ghost owner")?;
-    let class = world.unit_classes().at(record.unit_type.index()).ok_or("missing native ghost class")?;
-    if class.fields.unit_type != record.unit_type
-        || !player_save::class_fits(Some((record.unit_type, class.fields.is_complex)), record.is_complex)
+    let class = record.unit_type.and_then(|id| world.class(id)).ok_or("missing native ghost class")?;
+    if Some(class.fields.unit_type) != record.unit_type
+        || !player_save::class_fits(Some((class.fields.unit_type, class.fields.is_complex)), record.is_complex)
     {
         return Err("incompatible native ghost class");
     }
@@ -103,7 +103,7 @@ mod tests {
         placement[1][3] = 2.75;
         let dead = EeUnitsWorldGhost {
             id: attacker.raw(),
-            unit_type: 3,
+            unit_type: Some(ClassId::new(3)),
             player: 1,
             is_complex: true,
             is_built: true,
@@ -114,7 +114,7 @@ mod tests {
         };
         let tree = EeUnitsWorldGhost {
             id: resource.raw(),
-            unit_type: 4,
+            unit_type: Some(ClassId::new(4)),
             player: 1,
             tile_x: 2,
             tile_y: 1,
@@ -193,7 +193,7 @@ mod tests {
     fn live_matches_win_and_invalid_ghost_bindings_never_allocate() {
         let (mut world, attacker, resource) = fixture();
         world.world_save_ghosts.records[0].player = 77;
-        world.world_save_ghosts.records[1].unit_type = 3;
+        world.world_save_ghosts.records[1].unit_type = Some(ClassId::new(3));
         assert!(native_target(&mut world, attacker, true).is_err());
         assert!(native_target(&mut world, resource, false).is_err());
         assert!(native_target(&mut world, SavedUnitId::new(u32::MAX), false).is_err());

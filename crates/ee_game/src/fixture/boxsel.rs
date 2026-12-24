@@ -137,7 +137,7 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
             // what each selected unit is: its class's unit type, a building or not, its training queue's length
             let Some(u) = UnitView::from_world_handle(sim_world, h) else { continue };
             let class = u.class();
-            let unit_type = class.as_ref().map_or(0, |c| c.unit_type());
+            let unit_type = class.as_ref().map_or(0, |c| c.unit_type().raw());
             let building = class.as_ref().is_some_and(|c| c.land_building());
             let queue = if u.is_complex() { u.build_queue_len() } else { 0 };
             let id = i64::from(u.id());
@@ -179,7 +179,7 @@ pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_
                         id,
                         |u| {
                             u.is_built()
-                                && u.class().map_or(0, |c| c.unit_type()) != known::unit::PATHPOINT
+                                && u.class().is_none_or(|c| c.unit_type() != known::unit::PATHPOINT)
                                 && u.valid()
                         },
                         sim_world,

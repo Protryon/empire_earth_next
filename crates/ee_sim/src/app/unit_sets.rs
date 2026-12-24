@@ -478,7 +478,7 @@ mod tests {
         load_db_record_in(&mut world, &record(2, &[], &[], 0, 0));
         let id = crate::ids::ClassId::new(12);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 12;
+        class.fields.unit_type = ClassId::new(12);
         world.unit_classes_mut().insert(id, class);
         let (uid, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         world.units_mut().get_mut(uid).unwrap().unit.unit_class = Some(id);

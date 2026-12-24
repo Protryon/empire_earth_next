@@ -137,7 +137,7 @@ fn sas_bomb_blinks_only_a_complex_attack_target_after_the_half_second() {
     world.units_mut().get_mut(key).unwrap().rts.object_kind.value = EE_OBJECT_UNIT;
     assert!(!update(&mut world, 2700));
     world.units_mut().get_mut(key).unwrap().rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
-    world.class_mut(id).unwrap().fields.unit_type = 0;
+    world.class_mut(id).unwrap().fields.unit_type = ClassId::new(0);
     assert!(!update(&mut world, 2700));
     world.class_mut(id).unwrap().fields.unit_type = known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
     world.goals_mut().get_mut(goal).unwrap().kind = EEUnitGoalKind::kGoalLocation;

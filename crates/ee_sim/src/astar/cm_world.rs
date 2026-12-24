@@ -204,7 +204,7 @@ mod tests {
         let mut world = World::new();
         let class = crate::ids::ClassId::new(1);
         let mut rock = UnitClass::new();
-        rock.fields.unit_type = 0x2fb;
+        rock.fields.unit_type = ClassId::new(0x2fb);
         world.unit_classes_mut().insert(class, rock);
         let mut mine = Box::new(Unit::new(false));
         mine.unit.unit_class = Some(class);

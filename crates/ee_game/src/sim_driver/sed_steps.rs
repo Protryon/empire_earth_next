@@ -683,7 +683,7 @@ fn with_command(
                     out.push(format!(
                         "  unit {} type={} player={i} tile={},{}",
                         gc::unit_id(u, sim_world) as u32,
-                        super::dump::unit_type_raw(u, sim_world) as i32,
+                        super::dump::unit_type(u, sim_world).raw().into(),
                         (crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_x, sim_world) as i64) as i32,
                         (crate::gamecpp::records::with_unit(u, |rec| rec.rts.tile_y, sim_world) as i64) as i32
                     ));

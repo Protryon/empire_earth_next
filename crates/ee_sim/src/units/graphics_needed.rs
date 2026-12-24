@@ -229,7 +229,7 @@ impl<'w> GraphicsNeeded<'w> {
 }
 
 fn upgrade<'w>(world: &'w World, player: &Player, unit_type: ClassId) -> Option<&'w crate::world::UnitClassUpgrade> {
-    world.upgrade(*player.objects.upgrades.get(usize::try_from(unit_type).ok()?)?)
+    world.upgrade(*player.objects.upgrades.get(unit_type.index())?)
 }
 
 #[cfg(test)]

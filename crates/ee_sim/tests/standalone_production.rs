@@ -22,7 +22,7 @@ fn definitions(roster: &Roster) -> (World, [TechNodeId; 3]) {
     roster.install(&mut world).unwrap();
     let class = ClassId::new(52);
     let mut data = UnitClass::new();
-    data.fields.unit_type = 52;
+    data.fields.unit_type = ClassId::new(52);
     // Registering the completed producer must not research epoch zero
     // before the first paid order starts.
     data.fields.technology = None;

@@ -996,7 +996,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     let (effect, object, id, upgrade) = owner.update(|world| {
         let class = crate::ids::ClassId::new(0);
         let mut kind = crate::world::UnitClass::new();
-        kind.fields.unit_type = 0;
+        kind.fields.unit_type = ClassId::new(0);
         kind.fields.is_scenario_selectable = true;
         world.unit_classes_mut().insert(class, kind);
         let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(class)));

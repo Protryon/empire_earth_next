@@ -12,6 +12,7 @@ use crate::iced_ui::hud::{CTL_ACTION_FIRST, CTL_RESEARCH_FIRST};
 use crate::input::mouse_modes::MouseMode;
 use crate::rts::mouse::PointerShape;
 use ee_data::known;
+use ee_sim::ids::ClassId;
 
 /// What a command button does. The database gives a unit's commands as button numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,7 +170,7 @@ pub fn tech_test(calamity: bool, cost: i32) -> ButtonTest {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensButtonUnit {
     pub present: bool,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub power: i32,
     /// The fanatic test: in unit set 0x2f, cloaked.
     pub in_set: bool,
@@ -516,12 +517,12 @@ mod tests {
         assert!(available(
             ButtonTest::Unload,
             &facts,
-            &[teleporter, EeScreensButtonUnit { present: true, ..teleporter }.with_type(1)]
+            &[teleporter, EeScreensButtonUnit { present: true, ..teleporter }.with_type(ClassId::new(1))]
         ));
         assert!(!available(
             ButtonTest::Unload,
             &EeScreensButtonFacts { has_group: false, ..facts },
-            &[teleporter.with_type(1)]
+            &[teleporter.with_type(ClassId::new(1))]
         ));
         let jit = EeScreensButtonFacts { game_resources: 4, clock: 59_999.0, jit_delay: 60, ..facts };
         assert!(!available(ButtonTest::JustInTime, &jit, &[]));
@@ -531,7 +532,7 @@ mod tests {
     }
 
     impl EeScreensButtonUnit {
-        fn with_type(self, unit_type: u32) -> Self {
+        fn with_type(self, unit_type: ClassId) -> Self {
             EeScreensButtonUnit { unit_type, ..self }
         }
     }

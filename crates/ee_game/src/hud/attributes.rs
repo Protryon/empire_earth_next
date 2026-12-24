@@ -42,7 +42,7 @@ pub fn armor_attribute(stat: f32, class_base: i32, stats_class_base: i32) -> (f3
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensHudUnit {
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     /// Hit points: the class's, the unit's, the stats' maximum, the stats' class's.
     pub class_hit_points: i32,
     pub hit_points: i32,
@@ -422,9 +422,9 @@ mod tests {
             EeScreensHudUnit { complex: true, stats_power: 50, power: 20, two_bars: true, ..Default::default() };
         let power = |bar| Some(ComplexBar::Power(bar));
         assert_eq!(fill_bars(&unit).complex, power(BoxBar::Middle));
-        unit.unit_type = 0x2d9;
+        unit.unit_type = ClassId::new(0x2d9);
         assert_eq!(fill_bars(&unit).complex, power(BoxBar::Fourth));
-        unit.unit_type = 1;
+        unit.unit_type = ClassId::new(1);
         unit.class_garrison = 5;
         assert_eq!(fill_bars(&unit).complex, power(BoxBar::Middle), "Fill asks for a friendly owner");
         assert_eq!(refresh(&unit).complex, power(BoxBar::Third), "Refresh does not");

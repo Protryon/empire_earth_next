@@ -546,7 +546,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
 
     let class = crate::ids::ClassId::new(1);
     let mut fields = crate::world::UnitClass::new();
-    fields.fields.unit_type = 3;
+    fields.fields.unit_type = ClassId::new(3);
     fields.fields.has_special_attack = true;
     world.unit_classes_mut().insert(class, fields);
     let mut caster = Box::new(crate::world::Unit::new(true));

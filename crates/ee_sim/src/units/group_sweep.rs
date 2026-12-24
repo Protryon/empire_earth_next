@@ -129,7 +129,7 @@ pub struct PlayerFacts {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WorldFacts {
     /// the first unit of any list with resources left, and its class's type (None: no class)
-    pub resource: Option<(u32, Option<u64>)>,
+    pub resource: Option<(u32, Option<ClassId>)>,
     /// the map's size (tiles per side)
     pub map_size: i64,
 }
@@ -475,7 +475,7 @@ pub fn player_cases(
             }
         }
         if let Some((_, Some(t))) = w.resource {
-            classes.push(t as i32);
+            classes.push(t.raw().into());
         }
         classes.push(NO_CLASS);
         let edge = w.map_size as f32 - 0.5;

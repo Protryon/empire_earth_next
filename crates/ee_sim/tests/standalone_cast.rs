@@ -80,7 +80,7 @@ impl Session {
 
         let class_id = ClassId::new(1);
         let mut class = UnitClass::new();
-        class.fields.unit_type = 91;
+        class.fields.unit_type = ClassId::new(91);
         class.fields.is_deletable = matches!(kind, FIRE | PLAGUE);
         world.unit_classes_mut().insert(class_id, class);
         let ids = [CASTER, TARGET, PART].map(|id| {

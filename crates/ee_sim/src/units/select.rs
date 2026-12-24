@@ -28,7 +28,7 @@ pub fn select_pick(view: &mut impl UnitView, player: Option<PlayerHandle>, ids: 
         if unit.player != player || unit.object_kind != EE_OBJECT_COMPLEX_UNIT || !unit.complex {
             continue;
         }
-        if !added.contains(&id) && unit.built && unit.unit_type != known::unit::PATHPOINT {
+        if !added.contains(&id) && unit.built && unit.unit_type != Some(known::unit::PATHPOINT) {
             out.push(id);
             if unit.valid {
                 added.push(id);

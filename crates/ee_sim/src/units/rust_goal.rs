@@ -4,6 +4,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::ClassId;
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::game_ids::ResourceType;
 use crate::ids::TechnologyId;
@@ -214,7 +215,7 @@ impl GoalPhase {
                             #[cfg(not(test))]
                             let handle = {
                                 use crate::units::uck_dispatch::game::{create_from_slot, create_unit};
-                                create_from_slot(owner, crate::ids::known::unit::RES_EAGLE, tree.tile, 0, sim_world)
+                                create_from_slot(owner, known::unit::RES_EAGLE, tree.tile, 0, sim_world)
                                     .unwrap_or_else(|| create_unit(owner, None, None, tree.tile, 0, false, sim_world))
                             };
                             #[cfg(test)]
@@ -739,7 +740,7 @@ pub(super) fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, ba
     f.unit_class = class.map(|c| c.handle());
     f.player = player.map(|p| p.key());
     if let Some(c) = class {
-        f.unit_type = c.unit_type().raw() as i32;
+        f.unit_type = c.unit_type();
         f.set_roles = c.unit_class().fields.set_roles;
         f.tile_size = c.tile_size() as i32;
         f.category = c.category();
@@ -1407,7 +1408,7 @@ impl goal_obj::GoalMutation for StartNavalSearch {
         let Self { unit, goal } = self;
         let Some(resource) = super::gather::resource_of_in(world, goal) else { return Break(NavalAction::Idle) };
         let target = crate::world::UnitView::from_world_handle(world, resource).expect("a unit handle");
-        let kind = target.class_in(world).map_or(0, |class| class.unit_type().raw() as i32);
+        let kind = target.class_in(world).map(|class| class.unit_type()).unwrap_or_default();
         let worker = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
         let computer = worker.player_in(world).is_some_and(|p| p.has_computer_player());
         if let Some(action) = NavalAction::immediate(resource, kind, computer, || {
@@ -3147,7 +3148,7 @@ mod work_site_tests {
         farm.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let class = ClassId::new(42);
         let mut row = UnitClass::new();
-        row.fields.unit_type = 42;
+        row.fields.unit_type = ClassId::new(42);
         world.unit_classes_mut().insert(class, row);
         farm.unit.unit_class = Some(class);
         let (_, farm) = world.units_mut().insert(farm, false);
@@ -3345,7 +3346,7 @@ mod work_site_tests {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(42);
         let mut row = crate::world::UnitClass::new();
-        row.fields.unit_type = 0x13b;
+        row.fields.unit_type = ClassId::new(0x13b);
         world.unit_classes_mut().insert(class, row);
         let mut target = Box::new(crate::world::Unit::new(false));
         target.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
@@ -3538,7 +3539,7 @@ mod work_site_tests {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(4);
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 77;
+        class.fields.unit_type = ClassId::new(77);
         world.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

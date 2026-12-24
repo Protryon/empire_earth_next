@@ -645,7 +645,7 @@ fn only_kind_three_research_resolves_the_original_unit_type() {
     world.set_player(slot, player);
     let handle = world.player_key(slot);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = 42;
+    class.fields.unit_type = ClassId::new(42);
     let class_id = crate::ids::ClassId::new(2);
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(crate::world::unit::Unit::new(false));
@@ -1146,7 +1146,7 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(0);
     let mut class = UnitClass::new();
-    class.fields.unit_type = 2;
+    class.fields.unit_type = ClassId::new(2);
     let class_handle = world.unit_classes_mut().insert(id, class);
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     let slot = crate::ids::PlayerId::new(1).unwrap();
@@ -1190,7 +1190,7 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(0);
     let mut class = UnitClass::new();
-    class.fields.unit_type = 0;
+    class.fields.unit_type = ClassId::new(0);
     let handle = world.unit_classes_mut().insert(id, class);
     let stats = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     world.upgrade_mut(stats).unwrap().fields.attack = 12.;
@@ -1220,7 +1220,7 @@ fn an_event_button_changes_the_node_and_finds_the_players_present_upgrade() {
         ..Default::default()
     }));
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = 1;
+    class.fields.unit_type = ClassId::new(1);
     let id = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(id, class);
     let [_, present] = [0, 1].map(|_| world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id))));

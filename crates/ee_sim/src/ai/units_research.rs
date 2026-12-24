@@ -1,5 +1,6 @@
 //! Research filters for classic Lua unit queries.
 
+use crate::ids::ClassId;
 use ee_data::known;
 
 /// A gathering improvement for land or naval citizens. The original host

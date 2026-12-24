@@ -53,7 +53,7 @@ fn animal(a: EeDataAnimalFields) -> [u32; 23] {
         a.l2c as u32,
         a.newborn_growth.to_bits(),
         a.growth_step.to_bits(),
-        a.unit_type.raw().into(),
+        a.unit_type as u32,
         a.animal_id as u32,
         a.min_herd_size as u32,
         a.max_herd_size as u32,

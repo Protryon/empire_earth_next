@@ -11,7 +11,7 @@ pub trait ClassEffects {
     fn change_class(
         &mut self,
         slot: i32,
-        ty: Option<u32>,
+        ty: Option<ClassId>,
         change: AttributeChange,
         seed: Option<u32>,
         sim_world: &mut crate::World,
@@ -23,7 +23,7 @@ impl<T: super::host::Host> ClassEffects for T {
     fn change_class(
         &mut self,
         slot: i32,
-        ty: Option<u32>,
+        ty: Option<ClassId>,
         c: AttributeChange,
         seed: Option<u32>,
         _sim_world: &mut crate::World,
@@ -32,7 +32,7 @@ impl<T: super::host::Host> ClassEffects for T {
         let ty = ty.filter(|&ty| {
             let args = [
                 i64::from(slot),
-                i64::from(ty),
+                i64::from(ty.raw()),
                 i64::from(c.attribute),
                 i64::from(c.percent),
                 i64::from(c.amount),
@@ -49,7 +49,7 @@ impl<T: super::host::Host> ClassEffects for T {
                 Trace::CaCapture,
                 &[
                     i64::from(slot),
-                    ty.map_or(-1, i64::from),
+                    ty.map_or(-1, |ty| i64::from(ty.raw())),
                     i64::from(c.attribute) | (i64::from(c.percent) << 32),
                     i64::from(c.amount),
                     i64::from(c.mode),
@@ -230,9 +230,9 @@ struct ClassTarget {
 }
 
 impl ClassTarget {
-    fn resolve(world: &crate::World, player: Option<(PlayerHandle, i32)>, ty: Option<u32>) -> Self {
+    fn resolve(world: &crate::World, player: Option<(PlayerHandle, i32)>, ty: Option<ClassId>) -> Self {
         let Some((player, id)) = player else { return Self::default() };
-        let upgrade = ty.and_then(|ty| *world.player_by_handle(player)?.objects.upgrades.get(ty as i32 as usize)?);
+        let upgrade = ty.and_then(|ty| *world.player_by_handle(player)?.objects.upgrades.get(ty.index())?);
         Self { player: Some(player), id, upgrade }
     }
 
@@ -310,7 +310,7 @@ impl Phase {
         world: &mut crate::World,
         player: Option<(PlayerHandle, i32)>,
         manager: Option<crate::ids::ScenarioManagerId>,
-        ty: Option<u32>,
+        ty: Option<ClassId>,
         change: AttributeChange,
         record: Option<&mut ClassRecord>,
     ) -> Option<SightAction> {
@@ -350,7 +350,7 @@ impl ClassEffects for crate::scenario::host::EeScenarioHost<'_> {
     fn change_class(
         &mut self,
         slot: i32,
-        ty: Option<u32>,
+        ty: Option<ClassId>,
         change: AttributeChange,
         seed: Option<u32>,
         sim_world: &mut crate::World,
@@ -454,7 +454,7 @@ mod tests {
                 world,
                 Some((player, 1)),
                 Some(manager),
-                Some(0),
+                Some(ClassId::new(0)),
                 change(ClassAttribute::LineOfSight, false, 9),
                 Some(&mut record),
             )
@@ -492,7 +492,7 @@ mod tests {
         let (player, manager) = owner.update(|world| {
             let id = crate::ids::ClassId::new(0);
             let mut class = crate::world::UnitClass::new();
-            class.fields.unit_type = 21;
+            class.fields.unit_type = ClassId::new(21);
             world.unit_classes_mut().insert(id, class);
             let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
             let mut p = Box::new(crate::world::Player::new());
@@ -507,13 +507,13 @@ mod tests {
                 world,
                 Some((player, 1)),
                 Some(manager),
-                Some(0),
+                Some(ClassId::new(0)),
                 change(ClassAttribute::Power, false, 17),
                 Some(&mut record),
             );
             assert!(action.is_none());
         });
-        assert_eq!((record.id, record.unit_type, record.fields.unwrap().power), (1, Some(21), 17));
+        assert_eq!((record.id, record.unit_type, record.fields.unwrap().power), (1, Some(ClassId::new(21)), 17));
         owner.update(|world| {
             let list = world.scenario().manager(manager).unwrap().lists.list(Pending);
             assert_eq!(list.len(), 1);
@@ -551,7 +551,7 @@ mod tests {
         assert_eq!((e.attribute_unit, e.kind, e.object_action), (u32::MAX, 1, 8));
         assert_eq!((e.attribute_unit_type, e.attribute_player, e.object), (0x2e7, 3, 0));
         assert_eq!((e.attribute, e.uses_percent, e.attribute_amount as i32, e.attribute_mode), (27, true, -15, 2));
-        assert_eq!(capture_args(change, 3, Some(0x2e7)), [27, 1, 3, 0x2e7, -15, 2, 0]);
+        assert_eq!(capture_args(change, 3, Some(ClassId::new(0x2e7))), [27, 1, 3, 0x2e7, -15, 2, 0]);
         assert_eq!(capture_args(change, -1, None), [27, 1, -1, -1, -15, 2, 0]);
         store.manager_mut(manager).unwrap().fields.b234 = true;
         queue_change(&mut store, manager, 3, 7, change);

@@ -82,14 +82,14 @@ pub fn gate_class(era: Option<Era>) -> ClassId {
     use Era::*;
     match era {
         Some(Prehistoric | Stone) => ClassId::new(0x2e), // no row of the data: nothing is built
-        Some(Copper) => unit::B_GATE_COPPER,
-        Some(Bronze | Dark) => unit::B_GATE_BRONZE,
-        Some(Middle | Renaissance) => unit::B_GATE_MIDDLE,
-        Some(Imperial | Industrial) => unit::B_GATE_IMPERIAL,
-        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => unit::B_GATE_WW1,
-        Some(Digital | Nano) => unit::B_GATE_DIGITAL,
-        Some(Space) => unit::B_GATE_SPACE,
-        None => 0,
+        Some(Copper) => known::unit::B_GATE_COPPER,
+        Some(Bronze | Dark) => known::unit::B_GATE_BRONZE,
+        Some(Middle | Renaissance) => known::unit::B_GATE_MIDDLE,
+        Some(Imperial | Industrial) => known::unit::B_GATE_IMPERIAL,
+        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => known::unit::B_GATE_WW1,
+        Some(Digital | Nano) => known::unit::B_GATE_DIGITAL,
+        Some(Space) => known::unit::B_GATE_SPACE,
+        None => ClassId::default(),
     }
 }
 
@@ -97,15 +97,15 @@ pub fn gate_class(era: Option<Era>) -> ClassId {
 pub fn tower_class(era: Option<Era>) -> ClassId {
     use Era::*;
     match era {
-        Some(Prehistoric | Stone) => unit::B_GUARD_TOWER_PALEO,
-        Some(Copper) => unit::B_GUARD_TOWER_COPPER,
-        Some(Bronze | Dark) => unit::B_GUARD_TOWER_BRONZE,
-        Some(Middle | Renaissance) => unit::B_GUARD_TOWER_MIDDLE,
-        Some(Imperial | Industrial) => unit::B_GUARD_TOWER_IMPERIAL,
-        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => unit::B_GUARD_TOWER_WW1,
-        Some(Digital | Nano) => unit::B_GUARD_TOWER_DIGITAL,
-        Some(Space) => unit::B_GUARD_TOWER_SPACE,
-        None => 0,
+        Some(Prehistoric | Stone) => known::unit::B_GUARD_TOWER_PALEO,
+        Some(Copper) => known::unit::B_GUARD_TOWER_COPPER,
+        Some(Bronze | Dark) => known::unit::B_GUARD_TOWER_BRONZE,
+        Some(Middle | Renaissance) => known::unit::B_GUARD_TOWER_MIDDLE,
+        Some(Imperial | Industrial) => known::unit::B_GUARD_TOWER_IMPERIAL,
+        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => known::unit::B_GUARD_TOWER_WW1,
+        Some(Digital | Nano) => known::unit::B_GUARD_TOWER_DIGITAL,
+        Some(Space) => known::unit::B_GUARD_TOWER_SPACE,
+        None => ClassId::default(),
     }
 }
 
@@ -114,13 +114,13 @@ pub fn wall_class(era: Option<Era>) -> ClassId {
     use Era::*;
     match era {
         Some(Prehistoric | Stone) | None => ClassId::new(0),
-        Some(Copper) => unit::B_WALL_COPPER,
-        Some(Bronze | Dark) => unit::B_WALL_BRONZE,
-        Some(Middle | Renaissance) => unit::B_WALL_MIDDLE,
-        Some(Imperial | Industrial) => unit::B_WALL_IMPERIAL,
-        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => unit::B_WALL_WW1,
-        Some(Digital | Nano) => unit::B_WALL_DIGITAL,
-        Some(Space) => unit::B_WALL_SPACE,
+        Some(Copper) => known::unit::B_WALL_COPPER,
+        Some(Bronze | Dark) => known::unit::B_WALL_BRONZE,
+        Some(Middle | Renaissance) => known::unit::B_WALL_MIDDLE,
+        Some(Imperial | Industrial) => known::unit::B_WALL_IMPERIAL,
+        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => known::unit::B_WALL_WW1,
+        Some(Digital | Nano) => known::unit::B_WALL_DIGITAL,
+        Some(Space) => known::unit::B_WALL_SPACE,
     }
 }
 

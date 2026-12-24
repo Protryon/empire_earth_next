@@ -436,7 +436,7 @@ fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state(
     host.fields.max_velocity = 8.;
     let dispatch = w.unit_classes_mut().insert(ClassId::new(7), host);
     let mut farm = UnitClass::new();
-    farm.fields.unit_type = 0x33a;
+    farm.fields.unit_type = ClassId::new(0x33a);
     w.unit_classes_mut().insert(ClassId::new(6), farm);
     let mut fallow = UnitClass::new();
     fallow.links.model = Some(GraphicObjectHandle::fixture(81));
@@ -469,7 +469,7 @@ fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
     let mut world = crate::World::new();
     let class = ClassId::new(42);
     let mut base = UnitClass::new();
-    base.fields.unit_type = 0x2dc;
+    base.fields.unit_type = ClassId::new(0x2dc);
     world.unit_classes_mut().insert(class, base);
     let mut stats = UnitClassUpgrade::new(Some(class));
     stats.fields.scale = 1.5;

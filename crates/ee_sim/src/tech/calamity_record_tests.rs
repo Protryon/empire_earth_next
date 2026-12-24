@@ -1961,7 +1961,7 @@ fn a_loaded_cast_keeps_its_dead_caster_from_the_saves_ghosts() {
     let mut player = Box::new(Player::new());
     player.rts.player_id = 1;
     let mut unit_class = UnitClass::new();
-    unit_class.fields.unit_type = 3;
+    unit_class.fields.unit_type = ClassId::new(3);
     unit_class.fields.is_complex = 1;
     world.unit_classes_mut().insert(ClassId::new(3), unit_class);
     player.objects.upgrades.resize(4, None);
@@ -1988,7 +1988,7 @@ fn a_loaded_cast_keeps_its_dead_caster_from_the_saves_ghosts() {
     assert!(RepairedCasts::repair(&owner, saved(), &mut world).0[0].is_none());
     let dead = EeUnitsWorldGhost {
         id: 0x0100_0008,
-        unit_type: 3,
+        unit_type: Some(ClassId::new(3)),
         player: 1,
         is_complex: true,
         is_built: true,

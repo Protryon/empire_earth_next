@@ -12,6 +12,7 @@
 //! truncating casts (`(long)` as [`to_long`]: the x86-64 conversion, the "indefinite" value out of range), wrapping
 //! integer adds in the C++ `long`'s width.
 
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::tech::civ::{self, LevelEffect, PowerGrant};
 use crate::unit_ids::EEUnitCategory;

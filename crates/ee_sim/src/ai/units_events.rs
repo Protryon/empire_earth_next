@@ -479,7 +479,7 @@ mod tests {
         world.install_map(map);
         let mut class = UnitClass::new();
         class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
-        class.fields.unit_type = 55;
+        class.fields.unit_type = ClassId::new(55);
         world.unit_classes_mut().insert(ClassId::new(3), class);
         let mut attacker = Box::new(Unit::new(true));
         attacker.rts.unit_id = 43;

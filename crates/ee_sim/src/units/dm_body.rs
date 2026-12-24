@@ -6,6 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::ClassId;
 use crate::ids::{DoppelgangerId, PlayerHandle, TileHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
@@ -737,7 +738,7 @@ mod multi_world_tests {
         let mut cls = UnitClass::new();
         // Category 2 is a land building with 1x1 footprint and non-zero scale.
         cls.fields.category = EEUnitCategory::kUnitCategoryBuilding;
-        cls.fields.unit_type = 43;
+        cls.fields.unit_type = ClassId::new(43);
         cls.fields.tile_size = 1;
         cls.fields.scale = 1.0;
         world.unit_classes_mut().insert(class_id, cls);

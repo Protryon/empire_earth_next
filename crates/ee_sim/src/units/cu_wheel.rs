@@ -58,7 +58,7 @@ pub fn wheel_angle(w: &EeUnitsWheelIn) -> f32 {
     angle
 }
 
-/// `kUnitTypeX04RomanLegionnaire`, `kUnitTypeSp15CapitalShip`, `kUnitTypeCapitalShipYamato`
+/// The Roman legionnaire and the two capital ships.
 const SPECIAL_ATTACK_TYPES: [ClassId; 3] =
     [known::unit::X04_ROMAN_LEGIONNAIRE, known::unit::SP15_CAPITAL_SHIP, known::unit::X_CAPITAL_SHIP_YAMATO];
 

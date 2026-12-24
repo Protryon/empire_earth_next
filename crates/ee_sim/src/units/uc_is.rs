@@ -1,5 +1,6 @@
 //! Resource, movement and role predicates on a unit's class record.
 
+use ee_data::known;
 use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
 #[cfg(test)]

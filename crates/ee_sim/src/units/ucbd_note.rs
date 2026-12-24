@@ -124,7 +124,7 @@ impl Note {
         if self.call.is_none() {
             return self;
         }
-        let v = if class.is_none() { -2 } else { i64::from(n.class_type(class)) };
+        let v = if class.is_none() { -2 } else { i64::from(n.class_type(class).raw()) };
         self.i(v)
     }
     /// `Ts`: a tile vector's length and tiles

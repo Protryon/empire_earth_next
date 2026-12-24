@@ -4,6 +4,7 @@
 //! world's (`World::ghost`); the list holds their ids. The original's
 //! `mGhostUnitsLock` is gone: whoever walks or replaces the placement borrows the world for all of it.
 
+use crate::ids::ClassId;
 use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
 use crate::units::obj_fields::{GhostKey, GhostSnapshot};
@@ -273,7 +274,7 @@ mod tests {
         let mut world = crate::World::new();
         let class = ClassId::new(1);
         let mut fields = crate::world::UnitClass::new();
-        fields.fields.unit_type = 1;
+        fields.fields.unit_type = ClassId::new(1);
         world.unit_classes_mut().insert(class, fields);
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.unit.unit_class = Some(class);

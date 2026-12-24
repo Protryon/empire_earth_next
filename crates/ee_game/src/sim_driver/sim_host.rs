@@ -462,7 +462,7 @@ pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
         let p = crate::tech_tree::objects::published_player(i, sim_world);
         let mut next = crate::gamecpp::records::first_unit(p, sim_world);
         while let Some(u) = next {
-            if i64::from(super::dump::unit_type_raw(u, sim_world) as i32) == boulder {
+            if super::dump::unit_type(u, sim_world) == boulder {
                 out.push(gc::unit_id(u, sim_world) as u32);
             }
             next = crate::gamecpp::records::next_unit(u, sim_world);

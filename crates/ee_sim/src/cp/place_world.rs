@@ -5,6 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
+use crate::ids::ClassId;
 use super::place_host::{distance_squared, Layout, Rect, SiteShore, Tile};
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query::PathRegion;
@@ -130,7 +131,7 @@ pub(super) fn open_choke_tiles_in(
     let b = objects::inspect_area_in(world, choke, |a, _| a.hull_bounds).unwrap_or_default();
     let mut area = Rect { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
     let range =
-        player.objects.upgrades.get(class as usize).and_then(|&id| world.upgrade(id)).map_or(0.0, |u| u.fields.range);
+        player.objects.upgrades.get(class.index()).and_then(|&id| world.upgrade(id)).map_or(0.0, |u| u.fields.range);
     area.grow(ee_base::random::float_to_long(range * 2.0), true);
     if let Some(regions) = crate::units::rec::MapSource::Order.select(world).and_then(|map| map.unit_regions_ref()) {
         let bounds = (area.left, area.top, area.right, area.bottom);
@@ -526,7 +527,7 @@ mod tests {
         assert_eq!(open_choke_tiles_in(&w, &player, last, 4, &mut units), [[4, 6]]);
         let class = crate::ids::ClassId::new(4);
         let mut tower = crate::world::UnitClass::new();
-        tower.fields.unit_type = 4;
+        tower.fields.unit_type = ClassId::new(4);
         w.unit_classes_mut().insert(class, tower);
         let mut building = Box::new(crate::world::Unit::new(true));
         building.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -545,7 +546,7 @@ mod tests {
         let player = Player::new_computer();
         let class = crate::ids::ClassId::new(4);
         let mut tower = UnitClass::new();
-        tower.fields.unit_type = 4;
+        tower.fields.unit_type = ClassId::new(4);
         w.unit_classes_mut().insert(class, tower);
         let mut unit = Box::new(Unit::new(true));
         unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -608,7 +609,7 @@ mod tests {
         let player = w.player_key(owner).unwrap();
         let class_id = ClassId::new(1);
         let mut class = UnitClass::new();
-        class.fields.unit_type = 0x25;
+        class.fields.unit_type = ClassId::new(0x25);
         class.fields.tile_size = 2;
         w.unit_classes_mut().insert(class_id, class);
         let mut map = Box::new(Map::new(1.0));
@@ -677,7 +678,7 @@ mod tests {
     fn owner_scan_preserves_order_and_ignores_a_replaced_complex_link() {
         let mut world = crate::World::new();
         let mut class = crate::world::UnitClass::new();
-        class.fields.unit_type = 77;
+        class.fields.unit_type = ClassId::new(77);
         class.fields.is_land_building_class = true;
         class.fields.is_wall = true;
         let class_id = crate::ids::ClassId::new(1);

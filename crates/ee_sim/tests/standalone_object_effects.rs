@@ -173,7 +173,7 @@ fn install_upgrades(session: &Session) -> ee_sim::ids::StatsHandle {
         let slot = PlayerId::new(1).unwrap();
         let class = ClassId::new(3);
         let mut kind = UnitClass::new();
-        kind.fields.unit_type = 3;
+        kind.fields.unit_type = ClassId::new(3);
         kind.fields.hit_points = 100;
         kind.fields.attack = 12;
         kind.fields.is_scenario_selectable = true;
@@ -304,7 +304,7 @@ fn dynamic_classes_validate_the_whole_roster_before_shuffle_and_rebuild_each_tim
     let class = ClassId::new(4);
     let second = s.owner.update(|world| {
         let mut kind = UnitClass::new();
-        kind.fields.unit_type = 4;
+        kind.fields.unit_type = ClassId::new(4);
         kind.fields.is_scenario_selectable = true;
         world.unit_classes_mut().insert(class, kind);
         let mut unit = Box::new(Unit::new(true));
@@ -786,7 +786,7 @@ fn load_object_validates_carrier_before_issuing_both_goals() {
         world.unit_classes_mut().get_mut(class).unwrap().fields.can_enter_land_transports = true;
         let id = ClassId::new(4);
         let mut transport = UnitClass::new();
-        transport.fields.unit_type = 4;
+        transport.fields.unit_type = ClassId::new(4);
         transport.fields.category = EEUnitCategory::kUnitCategoryLandTransport;
         transport.fields.max_velocity = 1.;
         transport.fields.transport_capacity = 8;
@@ -2634,7 +2634,7 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
             install_task_map(world);
             let class = ClassId::new(1);
             let mut fields = UnitClass::new();
-            fields.fields.unit_type = 1;
+            fields.fields.unit_type = ClassId::new(1);
             fields.fields.tile_size = 1;
             fields.fields.is_deletable = true;
             world.unit_classes_mut().insert(class, fields);

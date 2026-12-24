@@ -49,7 +49,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
-use ee_sim::ids::{GoalId, UnitHandle};
+use ee_sim::ids::{ClassId, GoalId, UnitHandle};
 use ee_sim::unit_ids::EEUnitFamily;
 use ee_sim::world::{Header, PlayerView, UnitView, WorldRead, WorldView};
 
@@ -169,8 +169,8 @@ fn category(u: &UnitView) -> Option<EEUnitCategory> {
     u.class().map(|c| c.category())
 }
 
-fn unit_type(u: &UnitView) -> u64 {
-    u.class().map_or(u64::MAX, |c| c.unit_type())
+fn unit_type(u: &UnitView) -> Option<ClassId> {
+    u.class().map(|c| c.unit_type())
 }
 
 fn is_citizen(u: &UnitView) -> bool {
@@ -188,7 +188,7 @@ fn is_transport_in_container(u: &UnitView) -> bool {
 
 fn is_mobile(u: &UnitView) -> bool {
     let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.max_velocity);
-    velocity != 0.0 || unit_type(u) == known::unit::B_AIRPORT
+    velocity != 0.0 || unit_type(u) == Some(known::unit::B_AIRPORT)
 }
 
 fn can_attack_ground(u: &UnitView) -> bool {
@@ -388,7 +388,7 @@ fn judge_patrol(fixture_owner: &crate::sim_world::WorldCell, s: &mut OrderState,
                 (
                     u.handle(),
                     u.goal_id(),
-                    unit_type(&u) == known::unit::PATHPOINT,
+                    unit_type(&u) == Some(known::unit::PATHPOINT),
                     is_living(&u) && in_some_slot(&u),
                     u.commandable() && is_mobile(&u),
                     is_transport_in_container(&u),
@@ -748,8 +748,8 @@ fn home_building(player: &PlayerView, plan: &mut OrderPlan, sim_world: &ee_sim::
             continue;
         }
         let unit_rank = match unit_type(&u) {
-            known::unit::B_TOWN_CENTER => 0,
-            known::unit::B_CAPITOL => 1,
+            Some(known::unit::B_TOWN_CENTER) => 0,
+            Some(known::unit::B_CAPITOL) => 1,
             _ => 2,
         };
         if unit_rank >= rank {
@@ -828,7 +828,7 @@ fn choose(
         if !is_living(&u)
             || !u.is_built()
             || !u.commandable()
-            || unit_type(&u) == known::unit::PATHPOINT
+            || unit_type(&u) == Some(known::unit::PATHPOINT)
             || u.tile_xy().0 == EE_FIXTURE_OFF_MAP
         {
             continue;

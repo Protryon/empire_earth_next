@@ -160,7 +160,7 @@ fn launcher_class_uses_the_same_world_for_load_and_save() {
     let (id, _) = insert_unit(&mut world, 8, 2);
     let class = crate::ids::ClassId::new(3);
     let mut record = UnitClass::new();
-    record.fields.unit_type = 37;
+    record.fields.unit_type = ClassId::new(37);
     world.unit_classes_mut().insert(class, record);
     for (index, expected) in [(3, 37), (0, 0), (3, 37), (u32::MAX, 0), (7, 0)] {
         crate::units::unit_load::restore_launcher_class(&mut world, id, index);

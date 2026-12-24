@@ -249,7 +249,7 @@ mod tests {
         let class = crate::ids::ClassId::new(7);
         let mut definition = UnitClass::new();
         definition.fields.technology = Some(TechnologyId::new(0));
-        definition.fields.unit_type = 77;
+        definition.fields.unit_type = ClassId::new(77);
         definition.fields.wonder_bonus = 1;
         world.unit_classes_mut().insert(class, definition);
         let [(original, _), (replacement, handle)] = [(); 2].map(|_| {
@@ -295,7 +295,7 @@ mod tests {
             let player = world.player(seat).unwrap();
             assert_eq!(player.lists.as_ref().unwrap().wonders, [handle]);
             assert!(player.fields.area_conversion);
-            assert_eq!(player.fields.wonder_state.counts[&77], 1);
+            assert_eq!(player.fields.wonder_state.counts[&ClassId::new(77)], 1);
         }
         (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| disable(&owner, target.raw_u64(), sim_world));

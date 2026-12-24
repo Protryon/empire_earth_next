@@ -214,7 +214,7 @@ mod tests {
         class.fields.inner_collision_sphere = 1.0;
         class.fields.outer_collision_sphere = 2.0;
         class.fields.domains = Domains::NONE;
-        class.fields.unit_type = 71;
+        class.fields.unit_type = ClassId::new(71);
         world.unit_classes_mut().insert(id, class);
         let mut insert = || {
             let mut unit = Box::new(crate::world::Unit::new(true));

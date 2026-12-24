@@ -129,7 +129,7 @@ impl Trace {
                             self.file,
                             "{id},{x},{y},{handle},{tx},{ty},{domain},{},{},{},{},{},{},{terrain},{passable},{wx},{wy},{},{},{},{}",
                             player.id(),
-                            class.unit_type(),
+                            class.unit_type().raw(),
                             u.active_group_id().map_or(0, |id| id.to_raw()),
                             cx.collision_state,
                             cx.num_path_requests,
