@@ -49230,3 +49230,18 @@ A single run says little about a race. Thirty rounds of the same few steps in on
   compares can both be of the panel shown before `tab 0`; the new panel had no widget 26.
 - **Fix:** a rejected click has done nothing, so `click_widget` reads the listing again and tries up to three times. A
   widget that stays rejected fails the run as before.
+
+## Units stood still in the editor's test, and painted ground was gone (2026-12-24)
+
+- **Symptom:** in a scenario's test no unit placed since the last load moved, whatever its order. It had a goal and a
+  finished path. The terrain painted since then was the old one again.
+- **Cause:** from save version 0.253 (3b09d73293, 9 November) a load leaves work for the game's first tick: the units'
+  order and step lists, later also terrain, technologies, rules, clock and seed. The editor never ticks. After a file
+  opened there, a quick load or a return from a test, that work waited for the first tick of the next test and took
+  effect on whatever the author had made by then, a new blank map too.
+- **Fix:** a load into the editor ends at once (`physics::finish_editor_load`). A load also starts the living, placed
+  units that a save has in no list: saves made in such a test are like that. Of 80 state dumps with 7,562 units, the 74
+  of healthy games have no such unit and the 6 of such tests have only such units.
+- **How it was found:** the live editor run, once it looked at whether a unit moves and not only at its goal. The same
+  scenario made by the editor's script and played as a game had been right, because nothing was loaded before it.
+- **Where else:** whatever waits for "the first tick" must say what happens when none comes.

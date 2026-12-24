@@ -18,6 +18,25 @@ pub(super) fn effect_manager(
     crate::gamecpp::fx_world::current(owner, sim_world)
 }
 
+/// The end of a load that waits for the game's first tick: what the start of the game has set anew gets its saved value
+/// again (the units' order and which of them move, the terrain, the technologies, the clock and the seed).
+fn finish_load(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    let mut restore = ee_sim::world::game_hooks::LoadQueue::restore_pass(owner);
+    while let Some(ee_sim::world::game_hooks::RestoreRecord::Dump(path)) = restore(sim_world) {
+        crate::sim_driver::dump::dump_state(owner, &path, sim_world);
+    }
+}
+
+/// The scenario editor has no ticks, so a scenario opened in it is whole at once. The first tick would be the one of
+/// the scenario's test: it would undo what the author has changed since, on another map too, and no unit placed since
+/// would move.
+pub(crate) fn finish_editor_load(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    if crate::mods::running::is_edited(sim_world) {
+        let _simulating = crate::mods::running::Simulating::begin();
+        finish_load(owner, sim_world);
+    }
+}
+
 /// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
 /// effects, the units, the effects, the calamities, the AI, the scenario and the game over), then the timing averages
 /// and, on a server, the autosave clock.
@@ -34,10 +53,7 @@ pub(super) fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
             let ticks = sim_world.saved_physics().num_ticks_done as u32;
             sys::check_store(frame.owner, 0, Some(ticks), sim_world);
         }
-        let mut restore = ee_sim::world::game_hooks::LoadQueue::restore_pass(frame.owner);
-        while let Some(ee_sim::world::game_hooks::RestoreRecord::Dump(path)) = restore(sim_world) {
-            crate::sim_driver::dump::dump_state(frame.owner, &path, sim_world);
-        }
+        finish_load(frame.owner, sim_world);
         report_statistics(p, frame, sim_world);
         let Ok(mut saved) = p.timing_snapshot(sim_world) else {
             return None;
@@ -329,4 +345,27 @@ fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell
         });
     }
     paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_load_ends_once_and_a_game_ends_its_own_at_the_first_tick() {
+        let _ready = crate::sim_world::ready_on_this_thread();
+        let owner: &'static crate::sim_world::WorldCell = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+        owner.command(|world| {
+            world.fixups.restore_tick(41, 7);
+            finish_editor_load(owner, world);
+            assert!(!world.fixups.is_empty(), "no editor is open: the first tick ends this load");
+            finish_load(owner, world);
+            assert!(world.fixups.is_empty());
+            assert_eq!((world.saved_physics().current_tick, world.gameplay_seed()), (41, 7));
+            // What the author changes after the load is not undone by the first tick of the test.
+            world.restore_gameplay_seed(9);
+            finish_load(owner, world);
+            assert_eq!(world.gameplay_seed(), 9);
+        });
+    }
 }

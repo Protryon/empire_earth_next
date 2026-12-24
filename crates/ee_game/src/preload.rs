@@ -126,7 +126,10 @@ fn load_game(
         owner.command(|sim_world| sim_world.world_record.loading_saved_game = false);
     }
     if launched {
-        owner.command(|sim_world| crate::mods::running::announce_beginning(resumed, sim_world));
+        owner.command(|sim_world| {
+            crate::mods::running::announce_beginning(resumed, sim_world);
+            crate::physics::finish_editor_load(owner, sim_world);
+        });
     }
     drop(scope);
     if let Some(error) = error {

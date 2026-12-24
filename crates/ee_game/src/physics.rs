@@ -55,6 +55,7 @@ pub use saving::physics_save;
 use saving::{auto_save, serve_load_save_requests};
 #[cfg(test)]
 use saving::{begin_load, network_counters};
+pub(crate) use ticks::finish_editor_load;
 #[cfg(not(test))]
 use ticks::scenario_id;
 use ticks::{effect_manager, physics_log, tick};
