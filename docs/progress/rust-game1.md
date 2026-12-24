@@ -91,6 +91,7 @@ graphics thread's requests".)
 | frame, then the World | the renderer. It only tries for both (`try_lock_frame`), so the UI may take them the other way round (every `FrameGuard` inside a command) |
 | gate, then server queue or save queue | `physics.rs` `drain_input`, `init`, `serve_load_save_requests`. `filter_input` and `client_message` take the queue inside the World too |
 | tick lock, then the World | the server's connect and disconnect paths. Nothing takes them the other way since hang 3 was fixed |
+| the World, then the mods' handlers (`mods/presentation.rs`, `mods/running.rs`), then the small locks (the panels, the audio counts, `WAITING`) | the UI and the graphics thread, while a script runs. `shown_forms` asks the handlers without the World and takes nothing else. The simulation leaves its events in a list and never waits for these handlers |
 | record locks (`global_objects.rs`), last | a second use on one thread panics instead of hanging |
 
 ## What is left, and the way out of each
