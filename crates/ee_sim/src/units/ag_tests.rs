@@ -949,7 +949,7 @@ fn calamity_split_rechecks_health_before_creating_the_attack_group() {
         group,
         CastOrder {
             class: Some(crate::ids::CalamityClassHandle::fixture(1)),
-            technology: crate::ids::TechnologyId::new(2),
+            technology: TechnologyId::new(2),
             target: 0,
             player: None,
         },
@@ -979,7 +979,7 @@ fn split_calamity_casters_holds_a_reference_across_the_removal() {
         g,
         CastOrder {
             class: Some(crate::ids::CalamityClassHandle::fixture(1)),
-            technology: crate::ids::TechnologyId::new(2),
+            technology: TechnologyId::new(2),
             target: target.raw() as u32,
             player: None,
         },

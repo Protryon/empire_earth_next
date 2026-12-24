@@ -17,6 +17,7 @@ use crate::cp::Selection;
 use crate::game_ids::ResourceType;
 #[cfg(not(test))]
 use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitActionID;
@@ -43,7 +44,7 @@ use super::player_world as pw;
 use std::sync::Arc;
 
 fn is_node_epoch(world: &crate::World, node: Option<TechNodeId>) -> bool {
-    node.and_then(|n| world.tech().node_data(n)).is_some_and(|d| (0..world.tech().epoch_count()).contains(&d.fields.id))
+    node.and_then(|n| world.tech().node_data(n)).is_some_and(|d| world.tech().is_epoch_id(d.fields.id))
 }
 
 /// Only the current call's context crosses a reentry point. A placement
@@ -544,10 +545,10 @@ pub(crate) fn record_pending_epoch(
     world: &crate::World,
     session: &crate::ai::Session,
     me: crate::ai::CpHandle,
-    pending: i32,
+    pending: Option<TechnologyId>,
 ) {
     if let Some(mut scope) = pc::event_in(world, &session.recording, me.0, cpev::PENDING_EPOCH) {
-        scope.word(pending as u32);
+        scope.word(TechnologyId::to_record(pending) as u32);
         scope.finish_event(world);
     }
 }
@@ -588,7 +589,7 @@ pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, no
 pub(crate) fn can_produce_in(
     world: &mut crate::World,
     player: PlayerHandle,
-    (tech, class, count): (i32, i32, i32),
+    (tech, class, count): (Option<TechnologyId>, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::ByteText>,
@@ -596,11 +597,11 @@ pub(crate) fn can_produce_in(
     let buyer = world.player_by_handle(player).expect("computer player");
     let mut scope = pc::event_in(world, &buyer.ai_session().recording, player, cpev::CAN_PRODUCE);
     if let Some(s) = &mut scope {
-        for argument in [tech, class, count, i32::from(check_cost), wonder_mode] {
+        for argument in [TechnologyId::to_record(tech), class, count, i32::from(check_cost), wonder_mode] {
             s.word(argument as u32);
         }
     }
-    let allowed = (0..15).contains(&tech)
+    let allowed = tech.is_some_and(|id| (0..15).contains(&id.raw()))
         || crate::units::player_econ::game::approved_production(
             world,
             Some(player),
@@ -1372,15 +1373,15 @@ struct EpochWalk {
 }
 
 impl EpochReached {
-    pub(crate) fn begin(world: &mut crate::World, player: PlayerHandle, epoch: i32) -> Option<Self> {
+    pub(crate) fn begin(world: &mut crate::World, player: PlayerHandle, id: TechnologyId) -> Option<Self> {
         let selected = world.player_by_handle(player).filter(|p| p.is_computer())?;
         let tree = selected.objects.technologies;
         let ctx = controller(world, selected).expect("registered computer player");
         let mut scope = pc::event_in(world, &ctx.session.recording, player, cpev::EPOCH_REACHED);
         if let Some(s) = &mut scope {
-            s.word(epoch as u32);
+            s.word(id.raw() as u32);
         }
-        if !world.tech().is_epoch_id(epoch) {
+        if !world.tech().is_epoch_id(id) {
             if let Some(s) = scope {
                 s.finish_event(world);
             }
@@ -1392,17 +1393,17 @@ impl EpochReached {
             let tech = world.tech_mut();
             if !loading {
                 let current = tech.tree_fields(tree).current_epoch;
-                if let Some(node) = tech.tree_get(tree, current) {
+                if let Some(node) = tech.tree_get(tree, TechnologyId::of_epoch(current)) {
                     tech.fields_mut(node).current_sol = 0;
                 }
             }
-            let id = tech.tree_get(tree, epoch)?;
-            if !tech.node(id)?.is_epoch() {
+            let node = tech.tree_get(tree, id)?;
+            if !tech.node(node)?.is_epoch() {
                 return None;
             }
-            Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(world, id)?, node: id })
+            Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(world, node)?, node })
         })();
-        Some(Self { ctx, epoch, node, scope })
+        Some(Self { ctx, epoch: id.raw(), node, scope })
     }
 
     pub(crate) fn enter(
@@ -2056,11 +2057,11 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
                 .and_then(|id| w.class(crate::ids::ClassId::new(id)))
                 .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO)
     };
-    let makes_hero = |tech: i64| {
+    let makes_hero = |tech: TechnologyId| {
         owner
             .objects
             .technologies
-            .and_then(|tree| w.tech().tree_get(tree, tech as i32))
+            .and_then(|tree| w.tech().tree_get(tree, tech))
             .and_then(|id| w.tech().node_data(id))
             .is_some_and(|d| hero(i64::from(d.fields.unit_class)))
     };
@@ -2087,8 +2088,7 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
         if !builder.class_in(w).is_some_and(|k| k.land_building()) {
             continue;
         }
-        let current = builder.current_research();
-        if current != ops::TECH_NONE as i64 && makes_hero(current) {
+        if builder.current_research().is_some_and(makes_hero) {
             count = count.wrapping_add(1);
         }
         for i in (0..builder.build_queue_len()).rev() {

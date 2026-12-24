@@ -617,6 +617,7 @@ pub(super) fn invalidate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::TechnologyId;
     use Action::*;
 
     #[test]
@@ -712,13 +713,13 @@ mod tests {
         let epoch = store.tree_fields(tree).epochs()[0];
         let node = store.new_node(false);
         let data = store.new_data();
-        store.data_mut(data).unwrap().fields.id = 1025;
+        store.data_mut(data).unwrap().fields.id = TechnologyId::new(1025);
         store.fields_mut(node).data = Some(data);
         store.fields_mut(node).is_available = false;
         store.index_database_node(epoch, 0, node);
         let class = crate::ids::ClassId::new(2);
         let mut definition = crate::world::UnitClass::new();
-        definition.fields.technology = 1025;
+        definition.fields.technology = Some(TechnologyId::new(1025));
         world.unit_classes_mut().insert(class, definition);
         let mut item = Box::new(crate::world::Unit::new(false));
         item.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
@@ -733,13 +734,13 @@ mod tests {
         let mut walk =
             RosterWalk::single(player, Pending(PendingCursor::new(PendingPass::Add { release: true }, false)));
         assert!(walk.advance(&mut world));
-        assert!(matches!(walk.grant.take(), Some((_, GrantAction::Enable(1025)))));
+        assert!(matches!(walk.grant.take(), Some((_, GrantAction::Enable(id))) if id.raw() == 1025));
         assert_eq!(world.units().holders(key), Some(2));
         // Changing the class during enable must not redirect the restore.
         world.units_mut().get_mut(key).unwrap().unit.unit_class = None;
         world.tech_mut().fields_mut(node).is_available = true;
         assert!(walk.advance(&mut world));
-        assert!(matches!(walk.grant.take(), Some((_, GrantAction::Disable(1025)))));
+        assert!(matches!(walk.grant.take(), Some((_, GrantAction::Disable(id))) if id.raw() == 1025));
         assert!(walk.advance(&mut world));
         assert!(matches!(walk.current, Some((_, PendingAdded{unit:added,..})) if added==unit));
         assert_eq!(world.player_by_handle(player).unwrap().rts.unit_count, 1);

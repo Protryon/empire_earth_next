@@ -57,7 +57,8 @@ impl ResearchProperties {
                 .at(class as usize)
                 .is_some_and(|c| c.fields.ai_kind == crate::unit_ids::AiKind::HERO);
         let power = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
-        let bundeswehr = world.tech().civ.power(power).is_some_and(|p| data.fields.prerequisite1 == p.technology);
+        let bundeswehr =
+            world.tech().civ.power(power).is_some_and(|p| data.fields.prerequisites[0].raw() == p.technology);
         Self { kind: data.fields.kind, hero, bundeswehr, makes_unit: data.fields.makes_unit, epoch: false }
     }
 }

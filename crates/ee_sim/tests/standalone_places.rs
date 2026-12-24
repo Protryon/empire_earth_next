@@ -1,5 +1,6 @@
 //! Orders with a place outside the map. The map is a diamond in a square grid, so much of the grid is outside too.
 use ee_sim::game_ids::TerrainType;
+use ee_sim::ids::TechnologyId;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
 use ee_sim::message_ids::EEMessageID as M;
 use ee_sim::netmsg::batch::TickHeader;
@@ -61,7 +62,8 @@ fn world() -> Rc<WorldStore> {
         for (class, _) in CLASSES {
             let node = world.tech_mut().prepare_node(epoch);
             let data = &mut world.tech_mut().node_data_mut(node).unwrap().fields;
-            (data.id, data.makes_unit, data.unit_class) = (i32::from(class) + 100, true, class.into());
+            (data.id, data.makes_unit, data.unit_class) =
+                (TechnologyId::new(i32::from(class) + 100), true, class.into());
             world.tech_mut().index_database_node(epoch, 0, node);
         }
         world.set_player(id, player);

@@ -555,7 +555,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         ]);
         match *spec {
             Location { facing, group_movement, .. } => self.log(&[bits(facing), u32::from(group_movement)]),
-            Cast { tile: [x, y], technology, .. } => self.log(&[x as u32, y as u32, technology as u32]),
+            Cast { tile: [x, y], technology, .. } => self.log(&[x as u32, y as u32, technology.raw() as u32]),
             _ => {}
         }
         self.log_route(trace.route);

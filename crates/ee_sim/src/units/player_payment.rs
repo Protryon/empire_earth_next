@@ -18,7 +18,7 @@ impl Price {
     /// The player, the technology and the producing unit type, as the mods have them.
     fn for_mods(self, world: &crate::World, player: Option<PlayerHandle>) -> [ScriptValue; 3] {
         let data = self.node.and_then(|node| world.tech().node_data(node));
-        let technology = data.map_or(0, |data| data.fields.id);
+        let technology = data.map_or(0, |data| data.fields.id.raw());
         let whole = |n: i32| ScriptValue::Whole(n.into());
         [world.script_player(player), whole(technology), whole(self.unit_class)]
     }

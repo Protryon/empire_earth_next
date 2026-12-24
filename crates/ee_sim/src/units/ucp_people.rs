@@ -8,6 +8,7 @@
 use crate::combat::captured::FormulaTrace;
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
 use crate::combat::EeCombatConversionIn;
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
@@ -20,7 +21,6 @@ use ee_data::mod_events::{ScriptValue, SimEvent};
 const GOAL_ATTACK_UNIT: i64 = 2;
 const GOAL_LOAD_TRANSPORT: i64 = 7;
 const GOAL_EXPLORE: i64 = 10;
-const TECH_NONE: i64 = 100000;
 const UNIT_TYPE_TOWN_CENTER: i64 = ee_data::known::unit::B_TOWN_CENTER as i64;
 #[cfg(not(test))]
 const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
@@ -68,7 +68,7 @@ struct RemovalMedia {
 
 trait CitizenHost: UcHost {
     #[cfg(test)]
-    fn research(&mut self, unit: Option<UnitHandle>, technology: i64);
+    fn research(&mut self, unit: Option<UnitHandle>, technology: TechnologyId);
     fn removal_media(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World)
         -> Option<([f32; 3], RemovalMedia)>;
     fn thunder_sound(
@@ -98,16 +98,12 @@ fn thunder_due(id: u32, every: u32) -> bool {
 fn finish_citizen<H: CitizenHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    technology: Option<i64>,
+    technology: Option<TechnologyId>,
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
     if let Some(unit) = unit {
-        super::tech_cases::ResearchChange::FinishProduction { technology: technology.map(|id| id as i32) }.run(
-            h.action_owner(),
-            unit,
-            sim_world,
-        );
+        super::tech_cases::ResearchChange::FinishProduction { technology }.run(h.action_owner(), unit, sim_world);
     }
     #[cfg(test)]
     {
@@ -124,7 +120,7 @@ fn finish_citizen<H: CitizenHost + ?Sized>(
 fn play_unit_effect<H: CitizenHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    technology: i64,
+    technology: TechnologyId,
     stop: bool,
     sim_world: &mut crate::World,
 ) {
@@ -172,19 +168,19 @@ enum CitizenStage {
     Start,
     AfterWork(i32),
     AfterPalette(PulseTint),
-    ExplicitEffect(i64),
+    ExplicitEffect(TechnologyId),
 }
 
 enum CitizenAction {
     Work { goal: GoalId, step: i32 },
     Sample(PulseSample),
-    Research(i64),
-    Effect { technology: i64, stop: Option<bool> },
+    Research(TechnologyId),
+    Effect { technology: TechnologyId, stop: Option<bool> },
     Done,
 }
 
 impl CitizenAction {
-    fn effect(world: &mut crate::World, unit: UnitRef, technology: i64) -> Self {
+    fn effect(world: &mut crate::World, unit: UnitRef, technology: TechnologyId) -> Self {
         let stop = crate::units::step::UnitStep::for_tick(world, unit).prepare_research();
         Self::Effect { technology, stop }
     }
@@ -256,10 +252,10 @@ fn research_due(production_time: i32, frame: i32, instant: bool) -> bool {
 
 /// The expired timer is cleared even when the node is missing or produces
 /// a unit. Effects and research callbacks run after this edit returns.
-fn take_due_research(world: &mut crate::World, unit: UnitRef) -> Option<(i64, bool)> {
+fn take_due_research(world: &mut crate::World, unit: UnitRef) -> Option<(TechnologyId, bool)> {
     let source = crate::units::unit_queries::UnitQueries { unit, class: None }.resolve(world);
     let fields = &source.unit()?.complex;
-    if i64::from(fields.current_research) == TECH_NONE {
+    if fields.current_research.is_none() {
         return None;
     }
     let frame = world.simulation_clock().map_or(0, |p| p.tick_time_ms);
@@ -1263,15 +1259,10 @@ pub mod game {
     pub fn play_effect(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: Option<UnitHandle>,
-        technology: i32,
+        technology: TechnologyId,
         sim_world: &mut crate::World,
     ) {
-        update_citizen(
-            &mut Game::for_owner(owner),
-            unit.into(),
-            CitizenStage::ExplicitEffect(i64::from(technology)),
-            sim_world,
-        );
+        update_citizen(&mut Game::for_owner(owner), unit.into(), CitizenStage::ExplicitEffect(technology), sim_world);
     }
 
     pub(crate) fn citizen(

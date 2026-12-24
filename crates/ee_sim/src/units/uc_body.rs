@@ -1369,7 +1369,7 @@ pub trait UcHost {
         crate::units::cu_misc::play_effect(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
             unit,
-            100000,
+            None,
             sim_world,
         );
         #[cfg(test)]

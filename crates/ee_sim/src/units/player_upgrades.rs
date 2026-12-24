@@ -41,7 +41,7 @@ impl PlayerQuery for SlotAt {
 use super::player::ImprovementOrder;
 use super::player::{Class, Improvement, PlayerQuery};
 use crate::game_ids::EEImprovementKind;
-use crate::ids::{ClassId, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, StatsHandle, TechnologyId, UnitClassHandle, UnitHandle};
 
 /// ResearchAll skips empty class slots, but still drops queued improvements
 /// for classes without a player upgrade. Resolve both from the same world.
@@ -209,7 +209,7 @@ impl super::unit_queries::Target<'_> {
 
 pub(crate) struct UnitTechnology(pub crate::ids::UnitHandle);
 impl PlayerQuery for UnitTechnology {
-    type Output = Option<(Option<crate::ids::TechTreeId>, i32)>;
+    type Output = Option<(Option<crate::ids::TechTreeId>, Option<TechnologyId>)>;
     fn read(self, w: &crate::World, _: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let unit = super::rec::unit_in(w, self.0)?;
         let owner = w.player_key(unit.rts.player?);

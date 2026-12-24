@@ -10,6 +10,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
+use crate::ids::TechnologyId;
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory, UnitKinds};
 use ee_data::generated::specs_gen::records::EEUnitClassRecord;
@@ -113,7 +114,7 @@ macro_rules! fill_fields_body {
             family: $i32!(family) as u32,
             l208: raw_i32($b4!(unused_unit_group)),
             l294: raw_i32($b4!(unused_selection_value)),
-            technology: $i32!(technology),
+            technology: TechnologyId::from_record($i32!(technology)),
             min_range: $f32!(min_range),
             range: $f32!(range),
             line_of_sight: $f32!(line_of_sight),
@@ -304,7 +305,7 @@ macro_rules! fill_fields_body {
         f.can_garrison = flag($u8!(can_garrison));
         f.garrison_capacity = $i32!(garrison_capacity);
         f.initial_garrison_count = $i32!(initial_garrison_count);
-        f.garrison_technology = $i32!(garrison_technology);
+        f.garrison_technology = TechnologyId::new($i32!(garrison_technology));
         f.garrison_bonus = $f32!(garrison_bonus);
         f.epoch = if $input.has_tech_node { $input.tech_epoch } else { $i32!(epoch) };
         f.has_calamity_powers = $input.has_calamity_powers;

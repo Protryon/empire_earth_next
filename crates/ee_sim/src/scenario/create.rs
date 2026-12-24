@@ -15,6 +15,8 @@ use crate::scenario::kinds::{ClassAttribute, UnitAttribute};
 use crate::tech_tree_ids::EETechKind;
 #[cfg(not(test))]
 use crate::unit_ids::Domains;
+#[cfg(not(test))]
+use ee_data::known;
 
 #[derive(Clone, Copy)]
 pub(super) struct Source {
@@ -499,14 +501,14 @@ fn installed_building(
         return false;
     }
     if hill {
-        if c.technology != 100_000 {
+        if c.technology.is_some() {
             return false;
         }
     } else {
         let node = player
             .objects
             .technologies
-            .and_then(|tree| world.tech().tree_get(tree, c.technology))
+            .and_then(|tree| world.tech().tree_get(tree, c.technology?))
             .and_then(|node| world.tech().node_data(node));
         if node.is_none_or(|data| {
             data.fields.kind() != Some(if wonder { EETechKind::kTechKindWonder } else { EETechKind::kTechKindUnit })
@@ -570,7 +572,7 @@ pub(crate) fn installed_roster(
     }
     // Registering a pending unit checks capitol permissions even when
     // the unit itself is not a citizen.
-    let citizen = crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+    let citizen = known::tech::CITIZEN;
     if player
         .objects
         .technologies
@@ -711,7 +713,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
             // building nodes on both sides, never a wall or a wonder.
             && [from, player].iter().all(|owner| {
                 owner.objects.technologies
-                    .and_then(|tree| world.tech().tree_get(tree, c.technology))
+                    .and_then(|tree| world.tech().tree_get(tree, c.technology?))
                     .and_then(|node| world.tech().node_data(node))
                     .is_some_and(|node| node.fields.kind() == Some(EETechKind::kTechKindUnit))
             });

@@ -13,6 +13,7 @@ use crate::astar::cm_query::PathRegion;
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
 use crate::game_ids::ResourceType;
+use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::player::PlayerMutation;
@@ -211,7 +212,6 @@ const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 const TYPE_MECH_ZEUS: u64 = ee_data::known::unit::X_MECH_ZEUS_PROTOTYPE as u64;
 const TYPE_FISH: u64 = ee_data::known::unit::RES_FISH as u64;
 const TYPE_ROBOTIC_FARM: u64 = ee_data::known::unit::B_ROBOTIC_FARM as u64;
-const TECH_NONE: i64 = 100000;
 const GOAL_LOCATION: u8 = 1;
 const GOAL_ATTACK_UNIT: u8 = 2;
 const GOAL_BUILD_REPAIR: u8 = 4;
@@ -953,7 +953,6 @@ struct Roster {
 fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut NextState, v: &mut View) -> Roster {
     let me = g.me;
     let tree = me.tech_tree_id();
-    let epochs = world.tech().epoch_count();
     let now = v.time as u32;
     let (town_x, town_y) = (v.town_x, v.town_y);
     // the player's own units: citizens, boats, buildings, soldiers, drop sites and towers
@@ -971,7 +970,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             let store = world.tech();
             for entry in &c.complex_fields().build_queue {
                 let id = entry.technology;
-                if crate::tech::tree::is_epoch_id(id, epochs) {
+                if world.tech().is_epoch_id(id) {
                     continue;
                 }
                 let data = store.tree_get(tree, id).and_then(|node| store.node_data(node));
@@ -1129,7 +1128,7 @@ use crate::ai::units_bind::tech_ops::Price;
 /// Resolve live unit and technology handles afresh in each World edit.
 struct ViewInputs {
     epochs: i32,
-    pending: i32,
+    pending: Option<TechnologyId>,
     town: Option<(i32, i32)>,
     tree: Option<crate::ids::TechTreeId>,
     saved: &'static str,
@@ -1302,8 +1301,7 @@ impl ViewInputs {
             (None, None)
         };
         let price = |id| {
-            let tech = store.node_data(id).map_or(-1, |d| d.fields.id as i32);
-            let node = store.tree_get(tr, tech)?;
+            let node = store.tree_get(tr, store.node_data(id)?.fields.id)?;
             Some(Price::prepare(world, player, node, TYPE_TOWN_CENTER as i32))
         };
         let missing = first.map(|id| {
@@ -1458,7 +1456,7 @@ impl<'t> Strategy<'t> {
         // roster, then read stock and population before visiting any sites.
         if let Some(facts) = self.inputs.as_ref().filter(|_| self.limit.is_none()) {
             crate::cp::player_game::record_pending_epoch(world, session, me, facts.pending);
-            v.advancing = i32::from(i64::from(facts.pending) != TECH_NONE);
+            v.advancing = i32::from(facts.pending.is_some());
             let caps: [i32; 7] = world.player_by_handle(me.0).expect("registered player").saved.resource_caps;
             v.stock.copy_from_slice(&ResourceType::STOCKED.map(|r| caps[r.index()]));
             (v.population, v.population_cap) = crate::cp::player_game::strategy_population(world, me);

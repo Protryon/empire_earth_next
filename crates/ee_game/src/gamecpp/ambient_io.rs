@@ -55,7 +55,7 @@ fn sample_id(object: SoundObjectHandle) -> Option<SampleId> {
     crate::preload_media::sound_sample_id(object)
 }
 
-// ee/EEUnitClassIDs.h, ee/EEUnitGoal.h, ee/EETechTreeTechID.h
+// ee/EEUnitClassIDs.h, ee/EEUnitGoal.h
 const TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 const TYPE_RES_GOAT: u32 = ee_data::known::unit::RES_GOAT as u32;
 const TYPE_RES_EAGLE: u32 = ee_data::known::unit::RES_EAGLE as u32;

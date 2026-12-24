@@ -97,7 +97,7 @@ fn remove_research_keeps_the_rest_in_order() {
         .sequence(Trace::Read(Query::QueueSize), 0, &[3, 2, 1, 0])
         .sequence(Trace::Read(Query::Technology(0)), 0, &[5, 7, 5])
         .sequence(Trace::Read(Query::FrontFlag), 0, &[0, 1, 0]);
-    remove_research(&mut h, Some(UnitHandle::fixture(1)), 5, 0, sim_world);
+    remove_research(&mut h, Some(UnitHandle::fixture(1)), TechnologyId::new(5), 0, sim_world);
     // the first 5 removed, the second kept (not remove-all)
     let pushed: Vec<(i64, i64)> =
         h.log.iter().filter(|e| e.0 == Trace::SetAppendProduction).map(|e| (e.2, e.3)).collect();
@@ -113,7 +113,7 @@ fn replace_research_renames_or_drops_from_the_back() {
         .answer(Trace::Read(Query::Research), 0, 5)
         .answer(Trace::Read(Query::QueueSize), 0, 3)
         .sequence(Trace::Read(Query::Technology(0)), 0, &[5, 6, 5]);
-    replace_research(&mut h, Some(UnitHandle::fixture(1)), 5, 100000, sim_world);
+    replace_research(&mut h, Some(UnitHandle::fixture(1)), TechnologyId::new(5), None, sim_world);
     assert!(h.log.contains(&(Trace::SetProductionTime, 0, 0, 0)));
     let erased: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::SetRemoveProduction).map(|e| e.2).collect();
     assert_eq!(erased, [2, 0]);
@@ -133,15 +133,15 @@ fn queue_research_pays_and_counts_a_hero_within_the_limit() {
             .answer(Trace::Read(Query::HeroLimit), 0, 2)
     };
     let mut scenario = base().answer(Trace::ScenarioGame, 0, 1);
-    queue_research(&mut scenario, Some(UnitHandle::fixture(1)), 300, false, sim_world);
+    queue_research(&mut scenario, Some(UnitHandle::fixture(1)), TechnologyId::new(300), false, sim_world);
     assert_eq!(scenario.count(Trace::Pay), 1);
     assert_eq!(scenario.count(Trace::Read(Query::HeroLimit)), 0);
     assert_eq!(scenario.count(Trace::HeroCount), 0);
     let mut h = base().answer(Trace::HeroCount, 0, 2);
-    queue_research(&mut h, Some(UnitHandle::fixture(1)), 300, false, sim_world);
+    queue_research(&mut h, Some(UnitHandle::fixture(1)), TechnologyId::new(300), false, sim_world);
     assert_eq!(h.count(Trace::Pay), 0, "the hero limit is reached");
     let mut h = base().answer(Trace::HeroCount, 0, 1).answer(Trace::Read(Query::JitManufacturing), 0, 1);
-    queue_research(&mut h, Some(UnitHandle::fixture(1)), 300, true, sim_world);
+    queue_research(&mut h, Some(UnitHandle::fixture(1)), TechnologyId::new(300), true, sim_world);
     assert!(h.log.contains(&(Trace::SetPrependProduction, 0, 300, 1)));
     assert!(h.log.contains(&(Trace::HeroesInProduction, 0, 1, 0)));
     assert_eq!(h.count(Trace::Pay), 1);
@@ -544,14 +544,24 @@ fn production_tail_reads_the_current_entry_and_handles_a_retired_unit() {
     use crate::units::cu_records::{production_entry, RecordQuery};
     let mut world = crate::World::new();
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.complex.build_queue.push(production_entry(-77, 0));
+    u.complex.build_queue.push(production_entry(TechnologyId::new(-77), 0));
     let (_, handle) = world.units_mut().insert(u, false);
-    assert!(matches!(QueueTail { changed: true }.resolve(&world, Some(handle)), Tail::Technology(-77)));
+    assert!(
+        matches!(QueueTail { changed: true }.resolve(&world, Some(handle)), Tail::Technology(id) if id.raw() == -77)
+    );
     Change::Field(Field::PopQueue).apply(&mut world, Some(handle));
     assert!(matches!(QueueTail { changed: true }.resolve(&world, Some(handle)), Tail::Empty(Some(_))));
     world.shared.begin_shutdown();
     assert!(matches!(QueueTail { changed: true }.resolve(&world, Some(handle)), Tail::Empty(None)));
     assert!(matches!(QueueTail { changed: true }.resolve(&world, None), Tail::Empty(_)));
+}
+
+/// A production queue: each technology with its flag.
+fn orders(entries: &[(i32, i32)]) -> Vec<EeUnitsProductionEntry> {
+    entries
+        .iter()
+        .map(|&(technology, flag)| EeUnitsProductionEntry { technology: TechnologyId::new(technology), flag })
+        .collect()
 }
 
 #[test]
@@ -561,14 +571,14 @@ fn queued_orders_are_refetched_after_refund_and_restored_in_order() {
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     assert_eq!(UnitStep::new(&mut world, unit, false).take_order(), None);
-    UnitStep::new(&mut world, unit, false).restore_orders(vec![(-5, -1), (7, 0), (7, 3), (-5, 0)]);
-    assert_eq!(UnitStep::new(&mut world, unit, false).take_order(), Some((-5, 1)));
-    world.units_mut().get_mut(id).unwrap().complex.build_queue.insert(0, production_entry(13, 0));
-    assert_eq!(UnitStep::new(&mut world, unit, false).take_order(), Some((13, 0)));
-    UnitStep::new(&mut world, unit, false).replace_orders(7, -8);
-    assert_eq!(UnitStep::new(&mut world, unit, false).take_order(), Some((-8, 0)));
-    UnitStep::new(&mut world, unit, false).replace_orders(-8, TECH_NONE as i32);
-    assert_eq!(UnitStep::new(&mut world, unit, false).take_order(), Some((-5, 0)));
+    UnitStep::new(&mut world, unit, false).restore_orders(orders(&[(-5, -1), (7, 0), (7, 3), (-5, 0)]));
+    assert_eq!(UnitStep::new(&mut world, unit, false).take_order(), Some(TechnologyId::new(-5)));
+    world.units_mut().get_mut(id).unwrap().complex.build_queue.insert(0, production_entry(TechnologyId::new(13), 0));
+    assert_eq!(UnitStep::new(&mut world, unit, false).take_order(), Some(TechnologyId::new(13)));
+    UnitStep::new(&mut world, unit, false).replace_orders(TechnologyId::new(7), Some(TechnologyId::new(-8)));
+    assert_eq!(UnitStep::new(&mut world, unit, false).take_order(), Some(TechnologyId::new(-8)));
+    UnitStep::new(&mut world, unit, false).replace_orders(TechnologyId::new(-8), None);
+    assert_eq!(UnitStep::new(&mut world, unit, false).take_order(), Some(TechnologyId::new(-5)));
     assert_eq!(UnitStep::new(&mut world, unit, false).take_order(), None);
 }
 
@@ -604,12 +614,15 @@ fn queue_filter_leaves_the_suffix_visible_at_each_refund() {
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let mut kept = Vec::new();
-    UnitStep::new(&mut world, unit, false).restore_orders(vec![(11, 1), (0x432, 0), (12, 0), (0x5ab, 1)]);
-    assert_eq!(UnitStep::new(&mut world, unit, false).remove_until(0x5ab, true, &mut kept), Some(0x432));
+    UnitStep::new(&mut world, unit, false).restore_orders(orders(&[(11, 1), (0x432, 0), (12, 0), (0x5ab, 1)]));
+    assert_eq!(
+        UnitStep::new(&mut world, unit, false).remove_until(TechnologyId::new(0x5ab), true, &mut kept),
+        Some(TechnologyId::new(0x432))
+    );
     assert_eq!(world.units().get(id).unwrap().complex.build_queue.len(), 2);
-    assert_eq!(kept, [(11, 1)]);
-    assert_eq!(UnitStep::new(&mut world, unit, false).remove_until(0x5ab, false, &mut kept), None);
-    assert_eq!(kept, [(11, 1), (12, 0), (0x5ab, 1)]);
+    assert_eq!(kept, orders(&[(11, 1)]));
+    assert_eq!(UnitStep::new(&mut world, unit, false).remove_until(TechnologyId::new(0x5ab), false, &mut kept), None);
+    assert_eq!(kept, orders(&[(11, 1), (12, 0), (0x5ab, 1)]));
 }
 
 #[test]
@@ -694,13 +707,13 @@ fn research_queue() -> (crate::World, crate::ids::UnitId, UnitHandle, crate::ids
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.player = Some(slot);
-    source.complex.current_research = 0;
+    source.complex.current_research = Some(TechnologyId::new(0));
     let (id, unit) = world.units_mut().insert(source, true);
     let store = world.tech_mut();
     let tree = store.new_tree();
     let epoch = store.new_node(true);
     let data = store.new_data();
-    store.data_mut(data).unwrap().fields.id = 0;
+    store.data_mut(data).unwrap().fields.id = TechnologyId::new(0);
     store.data_mut(data).unwrap().fields.unit_class = 0;
     store.fields_mut(epoch).data = Some(data);
     store.fields_mut(epoch).is_allowed = false;
@@ -786,7 +799,7 @@ fn cancelling_a_hero_releases_the_slot_once_and_restores_the_node() {
     world.tech_mut().data_mut(data).unwrap().fields.unit_class = 3;
     world.player_mut(slot).unwrap().fields.num_heroes_in_production = 2;
     let mut step = UnitStep::for_tick(&mut world, unit);
-    assert_eq!(step.cancel_order(0), Some(epoch));
+    assert_eq!(step.cancel_order(TechnologyId::new(0)), Some(epoch));
     assert!(step.world.tech().fields(epoch).is_allowed);
     assert_eq!(step.world.player(slot).unwrap().fields.num_heroes_in_production, 1);
     assert_eq!(step.release_current_hero().unwrap().node(), Some(epoch));
@@ -797,7 +810,7 @@ fn cancelling_a_hero_releases_the_slot_once_and_restores_the_node() {
 fn jit_refetches_the_live_tail_and_tree_after_refunds() {
     use std::ops::ControlFlow;
     let (mut world, id, unit, epoch, slot) = research_queue();
-    UnitStep::for_tick(&mut world, unit).restore_orders(vec![(0, 0)]);
+    UnitStep::for_tick(&mut world, unit).restore_orders(orders(&[(0, 0)]));
     let mut jit = Jit::default();
     assert!(
         matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Continue(node) if node == Some(epoch))
@@ -805,7 +818,7 @@ fn jit_refetches_the_live_tail_and_tree_after_refunds() {
     assert!(world.tech().fields(epoch).is_allowed);
     assert_eq!(world.units().get(id).unwrap().complex.build_queue.len(), 1);
     // The callback replaces both the build queue and the technology tree.
-    UnitStep::for_tick(&mut world, unit).restore_orders(vec![(0, 1), (0, 0)]);
+    UnitStep::for_tick(&mut world, unit).restore_orders(orders(&[(0, 1), (0, 0)]));
     world.player_mut(slot).unwrap().objects.technologies = None;
     assert!(matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Continue(None)));
     assert_eq!(world.units().get(id).unwrap().complex.build_queue.len(), 1);
@@ -975,14 +988,15 @@ fn replacement_admits_only_the_excess_and_always_clears_the_source() {
 #[test]
 fn cancellation_resumes_with_the_callback_suffix_and_keeps_later_matches() {
     let (mut world, id, unit, epoch, _) = research_queue();
-    UnitStep::for_tick(&mut world, unit).restore_orders(vec![(8, 0), (0, 1), (9, 0)]);
-    let mut removal = Cancellation::Matching { technology: 0, all: false, refunded: false, kept: Vec::new() };
+    UnitStep::for_tick(&mut world, unit).restore_orders(orders(&[(8, 0), (0, 1), (9, 0)]));
+    let mut removal =
+        Cancellation::Matching { technology: TechnologyId::new(0), all: false, refunded: false, kept: Vec::new() };
     assert_eq!(removal.advance(UnitStep::for_tick(&mut world, unit)), Some(RefundTarget::Queued(Some(epoch))));
-    assert_eq!(world.units().get(id).unwrap().complex.build_queue[0].technology, 9);
-    UnitStep::for_tick(&mut world, unit).restore_orders(vec![(11, 1), (0, 1)]);
+    assert_eq!(world.units().get(id).unwrap().complex.build_queue[0].technology, TechnologyId::new(9));
+    UnitStep::for_tick(&mut world, unit).restore_orders(orders(&[(11, 1), (0, 1)]));
     assert_eq!(removal.advance(UnitStep::for_tick(&mut world, unit)), None);
     let queue = &world.units().get(id).unwrap().complex.build_queue;
-    assert_eq!(queue.iter().map(|entry| (entry.technology, entry.flag)).collect::<Vec<_>>(), [(8, 0), (11, 1), (0, 1)]);
+    assert_eq!(*queue, orders(&[(8, 0), (11, 1), (0, 1)]));
 }
 
 #[test]

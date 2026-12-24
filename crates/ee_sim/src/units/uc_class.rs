@@ -2,6 +2,7 @@
 //! apply unit-set flags after related classes have been linked. Effects are still
 //! referenced individually in constructor order before being stored.
 
+use crate::ids::TechnologyId;
 use crate::ids::UnitClassHandle;
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
@@ -30,16 +31,16 @@ impl ClassRow {
         String::from_utf8_lossy(bytes)
     }
 
-    fn technology(&self) -> i32 {
-        self.integer(offset_of!(D, technology))
+    fn technology(&self) -> Option<TechnologyId> {
+        TechnologyId::from_record(self.integer(offset_of!(D, technology)))
     }
 
-    fn research(&self, index: usize) -> Option<i32> {
+    fn research(&self, index: usize) -> Option<TechnologyId> {
         if index >= 200 {
             return None;
         }
         let off = offset_of!(D, attributes) + index * 4;
-        Some(self.integer(off))
+        Some(TechnologyId::new(self.integer(off)))
     }
 }
 
@@ -167,7 +168,7 @@ impl ClassRow {
         Some(ClassSpec { row: self, kind, category, related })
     }
 
-    fn technologies(&self) -> impl ExactSizeIterator<Item = i32> + '_ {
+    fn technologies(&self) -> impl ExactSizeIterator<Item = TechnologyId> + '_ {
         let count = self.integer(offset_of!(D, num_attributes)).clamp(0, 200);
         (0..count as usize).map(|i| self.research(i).expect("bounded research index"))
     }
@@ -186,7 +187,7 @@ impl ClassRow {
         complex: bool,
         animal: Option<i32>,
         epoch: Option<i32>,
-        is_calamity: impl FnMut(i32) -> bool,
+        is_calamity: impl FnMut(TechnologyId) -> bool,
     ) -> EeUnitsUnitClassFillIn {
         EeUnitsUnitClassFillIn {
             is_complex: i32::from(complex),
@@ -312,7 +313,7 @@ pub mod game {
             let animal = world.data.find_animal_id(spec.kind);
             let tree = world.tech_mut().global_tree();
             let tech = world.tech();
-            let epoch = tech.tree_get(tree, row.technology()).map(|node| tech.fields(node).epoch);
+            let epoch = row.technology().and_then(|id| tech.tree_get(tree, id)).map(|node| tech.fields(node).epoch);
             let upgrade = world.data.upgrade_handle(row.integer(offset_of!(D, upgrade_table_index)) as usize);
             let sound = |id| world.shared.sounds.handle(id);
             let mut links = crate::world::unit_class_fields::EeUnitsUnitClassLinks {
@@ -364,8 +365,7 @@ pub mod game {
                 if upgrade > 0 && world.data().upgrade_handle(upgrade as usize) == 0 {
                     return Err("unresolved class upgrade");
                 }
-                let technology = spec.row.technology();
-                if technology != crate::tech::tree::TECH_NONE && world.tech().tree_get(tree, technology).is_none() {
+                if spec.row.technology().is_some_and(|id| world.tech().tree_get(tree, id).is_none()) {
                     return Err("unresolved class technology");
                 }
                 for (kind, link) in spec.related.into_iter().zip(class.related_ids) {

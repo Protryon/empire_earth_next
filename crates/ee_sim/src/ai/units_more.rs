@@ -13,7 +13,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 use crate::game_ids::{EEImprovementKind, ResourceType};
-use crate::ids::{ClassId, MapHandle, PlayerHandle, TechNodeId, TechTreeId, UnitHandle};
+use crate::ids::{ClassId, MapHandle, PlayerHandle, TechNodeId, TechTreeId, TechnologyId, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::{AiKind, Domains};
 use ee_data::known;
@@ -299,7 +299,7 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                         return None;
                     }
                     let store = world.tech();
-                    let node = store.tree_get(tree, class.technology() as i32)?;
+                    let node = store.tree_get(tree, class.technology()?)?;
                     if store.node_data(node)?.fields.kind() != Some(EETechKind::kTechKindWonder) {
                         return None;
                     }
@@ -350,7 +350,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let Some((f, name, category, building, transport, node)) = s.read(|world, state| {
         let c = class_at(world, unit_type)?;
         let technology = world.technology_of(world.player_by_handle(g.me_handle.0), c.unit_class());
-        let node = tree(&g).and_then(|tr| world.tech().tree_get(tr, technology));
+        let node = tree(&g).and_then(|tr| world.tech().tree_get(tr, technology?));
         Some((
             crate::world::unit_class_fields::EeUnitsUnitClassFields { technology, ..c.unit_class().fields },
             TypeName::read(state, unit_type),
@@ -368,7 +368,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         (c"type", text(name.resolve(l, s).as_cstr())),
         (c"category", text(category)),
         (c"family", int(f.family as i32)),
-        (c"tech", int(f.technology)),
+        (c"tech", int(TechnologyId::to_record(f.technology))),
     ]);
     push_cost(l, &g, node, known::unit::B_TOWN_CENTER, 0);
     l.set_fields(&[
@@ -450,7 +450,7 @@ pub(super) fn lua_tech_allowed(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         input.command_seat(l).and_then(|g| tree(&g)).is_some_and(|tr| {
             state.read(|world, _| {
                 let store = world.tech();
-                store.tree_get(tr, id).is_some_and(|node| store.fields(node).is_allowed)
+                store.tree_get(tr, TechnologyId::new(id)).is_some_and(|node| store.fields(node).is_allowed)
             })
         })
     });
@@ -494,7 +494,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         if only >= 0 {
             st.ids.push(only);
         } else {
-            st.ids.extend(world.tech().node_keys_through(tr, epoch));
+            st.ids.extend(world.tech().node_keys_through(tr, epoch).map(TechnologyId::raw));
         }
         st.used = true;
         st.ids.len()
@@ -518,7 +518,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let Some((node, d, citizen_upgrade, class, producers, first, status, available, obsolete)) =
             s.read(|world, st| {
                 let store = world.tech();
-                let id = store.tree_get(tr, st.ids[k])?;
+                let id = store.tree_get(tr, TechnologyId::new(st.ids[k]))?;
                 let data = store.node_data(id)?;
                 let fields = data.fields;
                 let citizen_upgrade = world_ops::citizen_upgrade(world, fields.researched_event as i32);
@@ -541,7 +541,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         else {
             continue;
         };
-        let did: i32 = d.id;
+        let did = d.id.raw();
         let price_type = class.as_ref().map_or(known::unit::CITIZEN, |name| name.id);
         let class = class.map(|name| name.resolve(l, s));
         let kept = into && push_kept(l, n + 1, did, class.as_ref());
@@ -590,7 +590,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                         crate::cp::player_game::can_produce_in(
                             edit.world,
                             me_handle.0,
-                            (did, first, 1),
+                            (Some(TechnologyId::new(did)), first, 1),
                             afford,
                             3,
                             None,
@@ -664,10 +664,10 @@ fn push_producers(l: LuaCtx<'_>, s: StateRef, tr: TechTreeId, node: TechNodeId, 
             let store = world.tech();
             let producer = store.node_data(node)?.unit_class(i) as i32;
             let tech = class_at(world, producer)?.technology();
-            let ordinary = store
-                .tree_get(tr, tech as i32)
+            let ordinary = tech
+                .and_then(|id| store.tree_get(tr, id))
                 .and_then(|id| store.node_data(id))
-                .is_some_and(|other| !crate::tech::tree::is_epoch_id(other.fields.id, store.epoch_count()))
+                .is_some_and(|other| !store.is_epoch_id(other.fields.id))
                 && producer != known::unit::CITIZEN
                 && producer != known::unit::FEMALE_CITIZEN;
             Some((TypeName::read(state, producer), ordinary))
@@ -704,7 +704,7 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             Some((
                 *store.fields(epoch),
                 node,
-                store.node_data(node).map_or(-1, |d| d.fields.id),
+                store.node_data(node).map_or(-1, |d| d.fields.id.raw()),
                 world.tech_available(node),
                 store.fields(node).is_researched,
             ))
@@ -1223,7 +1223,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let unit_type = explicit.unwrap_or_else(|| world_ops::epoch_class(world, &g, world_ops::Fortification::Gate));
         let class = class_at(world, unit_type).filter(|c| class_kinds_of(c.category()).is(ClassKinds::GATE))?;
         let tech = world.technology_of(world.player_by_handle(g.me_handle.0), class.unit_class());
-        let known = tree(&g).and_then(|tr| world.tech().tree_get(tr, tech as i32)).is_some();
+        let known = tree(&g).and_then(|tr| world.tech().tree_get(tr, tech?)).is_some();
         let (x, y) = tile?;
         let map = order_tiles(world, &g, &[(x, y)])?;
         st.ids2.clear();
@@ -1247,7 +1247,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         s,
         Execution::AsIs,
         EEMessageID::kMessageBuildGate,
-        &[V::P(x as f32, y as f32), V::I(tech.into()), V::I(side), V::I(me_id)],
+        &[V::P(x as f32, y as f32), V::I(TechnologyId::to_record(tech).into()), V::I(side), V::I(me_id)],
     );
     trace_cmd(&g, s, "gate", OK, 1, unit_type, x * 10000 + y);
     result(l, OK, 1, 0)

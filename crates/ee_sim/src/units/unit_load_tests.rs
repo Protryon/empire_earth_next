@@ -239,7 +239,7 @@ fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFiel
         height: 1.25,
         velocity: 3.5,
         f220: 6.25,
-        current_research: 100000,
+        current_research: None,
         animation: 7,
         facing: 3,
         launch_yaw: 0.5,

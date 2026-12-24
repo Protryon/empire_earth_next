@@ -15,7 +15,7 @@ ROOT = HERE.parent.parent
 SCHEMA = HERE / 'rules_schema.json'
 RUST_OUT = ROOT / 'crates' / 'ee_data' / 'src' / 'generated' / 'rules_gen.rs'
 HEADERS = [('crates/ee_sim/src/unit_ids.rs', 'kUnitCategory'), ('crates/ee_sim/src/unit_ids.rs', 'kUnitType'),
-           ('crates/ee_base/src/string_ids.rs', 'IDS_'), ('crates/ee_sim/src/tech_tree_ids.rs', 'kTech'),
+           ('crates/ee_base/src/string_ids.rs', 'IDS_'),
            ('crates/ee_sim/src/tech_consts.rs', 'kCivPower')]
 
 
@@ -24,13 +24,15 @@ def load():
 
 
 def _symbols(schema):
-    """{symbol: int}: the constants the schema's defaults name, from the C++ headers and the schema's enums."""
-    out, known, kind = {}, {}, None
+    """{symbol: int}: what the schema's defaults may name: constants of the code, the schema's enums and the rows of
+    known.rs, as 'tech.B_TOWN_CENTER'."""
+    known, kind = {}, None
     for line in (ROOT / 'crates/ee_data/src/known.rs').read_text(encoding='utf-8').splitlines():
-        if m := re.fullmatch(r'    (\w+):', line):
+        if m := re.fullmatch(r'    (\w+): .*;', line):
             kind = m[1]
         elif m := re.fullmatch(r'    (\w+) = (\d+), "\w+";', line):
             known[kind, m[1]] = int(m[2])
+    out = {f'{kind}.{name}': number for (kind, name), number in known.items()}
     for header, prefix in HEADERS:
         text = (ROOT / header).read_text(encoding='latin-1')
         out.update({n: int(v, 0) for n, v in re.findall(r'\b(' + prefix + r'\w*)\s*=\s*(0x[0-9a-fA-F]+|\d+)', text)})
@@ -56,7 +58,7 @@ class Gen:
         if isinstance(v, (int, float)):
             return v
         total, sign = 0, 1
-        for tok in re.findall(r'[+-]|[A-Za-z_0-9]+', v):
+        for tok in re.findall(r'[+-]|[A-Za-z_0-9.]+', v):
             if tok == '+':
                 sign = 1
             elif tok == '-':
@@ -186,8 +188,8 @@ def generate_rust(gen):
                 o.append(f'pub const {sym}: i32 = {(1 << i) if e.get("bits") else i};')
             if 'cpp_count' in e and not e.get('bits'):
                 o.append(f'pub const {gen.snake(e["cpp_count"]).upper()}: usize = {len(e["cpp_values"])};')
-    for sym in gen.s['epoch_constants']:
-        o.append(f'pub const {gen.snake(sym).upper()}: i32 = {gen.sym[sym]};')
+    for sym, epoch in gen.s['epoch_constants'].items():
+        o.append(f'pub const {gen.snake(sym).upper()}: i32 = {epoch};')
     o.append('')
     for st in gen.s['structs']:
         o += _rdoc('\n'.join(filter(None, (st.get('doc'), st.get('section') and f'({st["section"]})'))), '')

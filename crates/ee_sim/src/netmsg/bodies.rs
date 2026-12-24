@@ -490,6 +490,9 @@ impl<'a> Record<'a> {
         let b: [u8; 8] = self.get(index);
         (f32::from_le_bytes(b[..4].try_into().unwrap()), f32::from_le_bytes(b[4..].try_into().unwrap()))
     }
+    fn technology(&self, index: u32) -> TechnologyId {
+        TechnologyId::new(self.i32(index))
+    }
     pub(crate) fn gate_order(&self) -> GateOrder {
         let (x, y) = self.point(1);
         GateOrder {
@@ -1869,7 +1872,7 @@ impl Simulation for View<'_> {
         use ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor;
         let player = self.owner(unit)?;
         let class = self.0.class(self.0.units().get_by_handle(unit)?.unit.unit_class?)?;
-        let node = crate::tech::nodes::PlayerTechnology(class.fields.technology).read(self.0, Some(player))?;
+        let node = crate::tech::nodes::PlayerTechnology(class.fields.technology?).read(self.0, Some(player))?;
         Some(DeleteRefund { player, node, factor: self.0.data.entry(kWorldDeleteRefundFactor as u32).float_value })
     }
     fn unit_by_id(&mut self, id: u32) -> Option<UnitHandle> {
@@ -1926,7 +1929,8 @@ impl Simulation for View<'_> {
         if !class.fields.can_disband {
             return None;
         }
-        let technology = crate::tech::nodes::PlayerTechnology(class.fields.technology).read(self.0, player);
+        let technology =
+            class.fields.technology.and_then(|id| crate::tech::nodes::PlayerTechnology(id).read(self.0, player));
         Some(DisbandSource { technology, kind: class.fields.unit_type as i32 })
     }
     fn packed(&mut self, unit: Option<UnitHandle>) -> bool {
@@ -3035,7 +3039,7 @@ mod tests {
             let tree = store.new_tree();
             for index in 0..3 {
                 let node = store.prepare_epoch(tree, index);
-                store.node_data_mut(node).unwrap().fields.id = index as i32;
+                store.node_data_mut(node).unwrap().fields.id = TechnologyId::new(index as i32);
             }
             store.finish_database(tree, 3);
             let fields = store.tree_fields_mut(tree);

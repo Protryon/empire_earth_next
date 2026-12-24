@@ -1,5 +1,6 @@
 //! Operations on generational goal keys.
 use super::goal_spec::{make_from, Construction};
+use crate::ids::TechnologyId;
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::goal_obj::{GoalMutation, GoalSeed, UnloadOrder};
@@ -83,7 +84,7 @@ pub fn calamity_in(
     arg: bool,
     [source, target]: [Option<UnitHandle>; 2],
     tile: [i32; 2],
-    technology: i32,
+    technology: TechnologyId,
     sim_world: &mut crate::World,
 ) -> GoalId {
     GoalSeed::Cast(super::calamity::Cast::new(source, target, tile, technology))
