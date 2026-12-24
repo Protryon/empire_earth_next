@@ -299,29 +299,21 @@ fn seen_light(fogged: bool) -> EeGfxLighting {
     }
 }
 
-/// `DrawObjectModels` (0x515a50) and `DrawObjectModel` (0x515674): the map objects facing the camera, each at its frame,
-/// scale and place, lit as fogged or not. `culling`: which side of their faces is left out.
-fn draw_object_models<'a>(
-    x: &mut DrawList,
-    objects: impl Iterator<Item = &'a RenderObject>,
-    camera_yaw: f32,
-    culling: CullMode,
-) {
-    let facing = turned(camera_yaw - OBJECT_TURN, 0.0);
-    for o in objects.filter(|o| o.model_scale > 0.0) {
-        let Some(graphic) = &o.graphic else { continue };
-        let (Some(model), texture) = animation_part(graphic, o.model_index as usize) else { continue };
-        let fields = graphic.fields();
-        let mut state = x.scene_lit(&[EeGfxLighting::MapObject, seen_light(o.is_fogged)]);
-        state.culling = culling;
-        seen_through(&mut state, fields.alpha_reference, o.opacity);
-        x.posed(model, fields.opacity, &state, |pose, _| {
-            pose.texture(EeGfxTexture::loaded(texture).material());
-            pose.draw.set_opacity(&[], o.opacity);
-            pose.frames(o.current_frame, o.next_frame, o.fraction);
-            pose.place(&at(facing, o.place()), o.model_scale);
-        });
-    }
+/// `DrawObjectModel` (0x515674): a map object facing the camera, at its frame, scale and place, lit as fogged or not.
+/// `culling`: which side of its faces is left out.
+fn draw_object_model(x: &mut DrawList, o: &RenderObject, camera_yaw: f32, culling: CullMode) {
+    let Some(graphic) = o.graphic.as_ref().filter(|_| o.model_scale > 0.0) else { return };
+    let (Some(model), texture) = animation_part(graphic, o.model_index as usize) else { return };
+    let fields = graphic.fields();
+    let mut state = x.scene_lit(&[EeGfxLighting::MapObject, seen_light(o.is_fogged)]);
+    state.culling = culling;
+    seen_through(&mut state, fields.alpha_reference, o.opacity);
+    x.posed(model, fields.opacity, &state, |pose, _| {
+        pose.texture(EeGfxTexture::loaded(texture).material());
+        pose.draw.set_opacity(&[], o.opacity);
+        pose.frames(o.current_frame, o.next_frame, o.fraction);
+        pose.place(&at(turned(camera_yaw - OBJECT_TURN, 0.0), o.place()), o.model_scale);
+    });
 }
 
 /// The graphic's model and texture for an animation, as far as they are loaded.
@@ -414,16 +406,33 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &RenderUnit, mut st
     });
 }
 
-/// `DrawUnitModels` (0x516299): the units' models, tinted ones in a fog band of their tint.
-fn draw_unit_models(x: &mut DrawList, s: &EeGfxUnitsScene, layer: Layer) {
-    for u in s.lists.units_in(layer) {
-        let mut state = x.scene_lit(&[EeGfxLighting::Unit, seen_light(u.is_fogged)]);
-        state.culling = CullMode::Cw;
-        if u.is_tinted {
-            fog_band(&mut state, s, u, u.tint_color, u.fog_scale);
-        }
-        draw_unit_model(x, s, u, state);
+/// A unit's model as `DrawUnitModels` (0x516299) draws it: a tinted one in a fog band of its tint.
+fn draw_unit(x: &mut DrawList, s: &EeGfxUnitsScene, u: &RenderUnit) {
+    let mut state = x.scene_lit(&[EeGfxLighting::Unit, seen_light(u.is_fogged)]);
+    state.culling = CullMode::Cw;
+    if u.is_tinted {
+        fog_band(&mut state, s, u, u.tint_color, u.fog_scale);
     }
+    draw_unit_model(x, s, u, state);
+}
+
+/// A model that is seen through.
+enum SeenThrough<'a> {
+    Unit(&'a RenderUnit),
+    Object(&'a RenderObject),
+}
+
+/// The units and map objects that are seen through, the farthest from the camera first, so that each is blended over
+/// what stands behind it. (The original drew them by their textures, all units before all objects.)
+fn far_first<'a>(s: &EeGfxUnitsScene<'a>) -> Vec<SeenThrough<'a>> {
+    let camera_inverse = s.viewport().camera_inverse;
+    let depth = |place: Ge3DPoint| camera_inverse.apply_point(place).y;
+    let units = s.lists.units_in(Layer::SeeThrough);
+    let units = units.map(|u| (depth(position(&u.transformation)), SeenThrough::Unit(u)));
+    let objects = s.lists.objects_in(Layer::SeeThrough).map(|o| (depth(o.place()), SeenThrough::Object(o)));
+    let mut all: Vec<_> = units.chain(objects).collect();
+    all.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+    all.into_iter().map(|(_, model)| model).collect()
 }
 
 /// `DrawPlacement` (0x514cbc): a building being placed (fogged red where it cannot be), then for land buildings its
@@ -575,10 +584,18 @@ fn render_scene(
     // the models, recorded into the models' pass
     (s.models)(system, true);
     drawn(system, ScenePass::Models, &mut |d| {
-        draw_object_models(d, lists.objects_in(Layer::Solid), s.camera_yaw, CullMode::None);
-        draw_unit_models(d, s, Layer::Solid);
-        draw_unit_models(d, s, Layer::SeeThrough);
-        draw_object_models(d, lists.objects_in(Layer::SeeThrough), s.camera_yaw, CullMode::Cw);
+        for o in lists.objects_in(Layer::Solid) {
+            draw_object_model(d, o, s.camera_yaw, CullMode::None);
+        }
+        for u in lists.units_in(Layer::Solid) {
+            draw_unit(d, s, u);
+        }
+        for model in far_first(s) {
+            match model {
+                SeenThrough::Unit(u) => draw_unit(d, s, u),
+                SeenThrough::Object(o) => draw_object_model(d, o, s.camera_yaw, CullMode::Cw),
+            }
+        }
     });
     (s.models)(system, false);
     drawn(system, ScenePass::Models, &mut |d| {

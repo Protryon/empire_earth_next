@@ -226,7 +226,7 @@ fn a_tinted_unit_is_drawn_in_its_fog_band_and_the_others_in_the_scenes_fog() {
     let draws = posed(|d| {
         d.set_fog(true);
         let before = d.scene().clone();
-        draw_unit_models(d, &s, Layer::Solid);
+        f.lists.units_in(Layer::Solid).for_each(|u| draw_unit(d, &s, u));
         assert_eq!(*d.scene(), before, "the units leave the scene's states as they are");
         scene = Some(before);
     });
@@ -251,7 +251,7 @@ fn map_objects_face_the_camera_at_their_places() {
         ..Default::default()
     };
     let objects = [object(5.0, 0.5), RenderObject { model_scale: 0.0, ..object(6.0, 1.0) }, object(4.0, 1.0)];
-    let draws = posed(|d| draw_object_models(d, objects.iter(), 0.5, CullMode::None));
+    let draws = posed(|d| objects.iter().for_each(|o| draw_object_model(d, o, 0.5, CullMode::None)));
     let places: Vec<_> = draws.iter().map(|d| d.pose.world_transform.unwrap().map(|row| row[3])).collect();
     assert_eq!(places, [[5.0, 2.0, 3.0, 1.0], [4.0, 2.0, 3.0, 1.0]]);
     let facing = turned(0.5 - OBJECT_TURN, 0.0);
@@ -261,6 +261,33 @@ fn map_objects_face_the_camera_at_their_places() {
         [(false, 0.5), (true, 1.0)]
     );
     assert!(draws.iter().all(|d| d.detail == 0.8 && d.pose.scale == 2.0 && d.state.culling == CullMode::None));
+}
+
+/// Which way a unit and an object that are seen through stand to each other decides who is drawn first, not their kind
+/// or their texture.
+#[test]
+fn what_is_seen_through_is_drawn_from_far_to_near() {
+    let mut f = Frame::new([]);
+    for (texture, y) in [(3, 20.0), (1, 50.0), (2, 30.0)] {
+        let mut u = unit();
+        u.transformation.m[1][3] = y;
+        let slot = f.lists.add_unit(u);
+        f.lists.insert_unit(Layer::SeeThrough, AnimatedTextureId::from_raw(texture), slot);
+    }
+    for y in [15.0, 40.0] {
+        let slot = f.lists.add_object(RenderObject { location: [10.0, y, 1.0], ..Default::default() });
+        f.lists.insert_object(Layer::SeeThrough, None, slot);
+    }
+    f.lists.finish();
+    // the camera at the origin looks along y
+    let depths: Vec<_> = far_first(&f.scene())
+        .iter()
+        .map(|model| match model {
+            SeenThrough::Unit(u) => ("unit", u.transformation.m[1][3]),
+            SeenThrough::Object(o) => ("object", o.location[1]),
+        })
+        .collect();
+    assert_eq!(depths, [("unit", 50.0), ("object", 40.0), ("unit", 30.0), ("unit", 20.0), ("object", 15.0)]);
 }
 
 #[test]

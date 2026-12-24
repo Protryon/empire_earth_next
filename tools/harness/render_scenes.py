@@ -304,6 +304,19 @@ SETS = {
             dict(shot='airport-later', at=(0, 9), zoom=MID),
         ]),
     ],
+    # buildings that are seen through (the HUD's button, always transparent), one behind the other: each is blended over
+    # what stands behind it
+    'seen-through': [
+        dict(name='seen-through', lobby={183: 'Middle Ages'}, lobby_check={215: 1}, ai_players=1, steps=[
+            dict(halt=60),
+            dict(units=[(39, -4, 5), (34, 0, 5), (64, 4, 5), (62, -4, 9), (54, 0, 9), (39, 4, 9), (34, 0, 13)]),
+            dict(halt=80),
+            dict(shot='solid-near', at=(0, 8), zoom=NEAR),
+            dict(lclick=(0.944, 0.975), what='buildings always transparent', sleep=0.8),
+            dict(shot='seen-through-near', at=(0, 8), zoom=NEAR),
+            dict(shot='seen-through-mid', at=(0, 8), zoom=MID),
+        ]),
+    ],
     # a first look: where things are (the home, the zooms) for a new seed or map type
     'survey': [
         dict(name='survey', lobby={}, ai_players=1, steps=[
