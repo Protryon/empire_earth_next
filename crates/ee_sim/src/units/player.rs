@@ -767,7 +767,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             let points = queue.into_iter().fold(improvement.total, |total, kind| {
                 total.wrapping_add(self.h.queued_cost(Order { unit_type, kind }))
             });
-            return Some(Offer { class: class.handle?, tech: Some(tech), improvement, level, points });
+            return Some(Offer { class: class.handle?, tech, improvement, level, points });
         }
         self.h.live().read(order)
     }
@@ -790,7 +790,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             PlayerBacking::Test { .. } => {
                 let offer = self.offer(order)?;
                 offer.can_buy(|tech, scale| {
-                    let node = tech.and_then(|id| self.h.node(id));
+                    let node = self.h.node(tech);
                     self.can_afford_scaled(node, 0, scale, 1)
                 })
             }
@@ -1293,7 +1293,8 @@ impl PlayerQuery for RepairCost {
         let damaged = super::rec::unit_in(w, self.unit);
         let maximum = damaged.and_then(|u| w.upgrade(u.unit.stats)).map_or(0, |s| s.fields.max_hit_points as u32);
         let class = damaged.and_then(|u| w.class(u.unit.unit_class?));
-        let tech = class.and_then(|c| c.fields.technology);
+        // A site that is gone is priced as the first epoch, not refused.
+        let tech = class.map_or(Some(TechnologyId::of_epoch(0)), |c| c.fields.technology);
         let unit_type = class.map_or(0, |c| c.fields.unit_type as i32);
         let other_type = super::rec::unit_in(w, self.other)
             .and_then(|u| w.class(u.unit.unit_class?))

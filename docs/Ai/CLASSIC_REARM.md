@@ -3,6 +3,10 @@
 In [game four](CLASSIC_GAME_4.md) Yellow issued 54 citizen orders
 between two military orders 14:48 apart. An idle army, an assigned army
 out of reach and a force already lost require different responses.
+
+The [mirrored comparison on 16 more maps](CLASSIC_GATE_RELEASE.md)
+found fewer buildings lost and a weaker military exchange under
+`bridge`. The extra spending remains experimental.
 [Abandoned sites](CLASSIC_FRONTIER_AID.md) have their own dispatch rule.
 Here we ask what to buy once the force has already shrunk.
 
