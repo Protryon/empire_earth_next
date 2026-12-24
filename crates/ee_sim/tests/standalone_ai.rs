@@ -1956,7 +1956,7 @@ fn installed_gather_orders_require_explored_registered_resources() {
             let mut groups = groups.pending.iter().chain(&groups.running);
             if reason == "none" {
                 let group = *groups.next().expect("worker order");
-                assert_eq!(world.groups().get(group).unwrap().units, [worker].map(|unit| unit));
+                assert_eq!(world.groups().get(group).unwrap().units, [worker]);
                 let goal = group_obj::goal_of(world, group);
                 assert_eq!(gather::gather_units_in(world, goal), (Some(resource), None));
             }
@@ -2203,7 +2203,7 @@ fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
             }
             let groups = world.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();
             let group = *groups.pending.iter().chain(&groups.running).next().expect("group order");
-            assert_eq!(world.groups().get(group).unwrap().units, [worker].map(|unit| unit));
+            assert_eq!(world.groups().get(group).unwrap().units, [worker]);
             let goal = group_obj::goal_of(world, group);
             match world.goals().kind_state(goal).unwrap() {
                 GoalKind::Heal(heal) if width == 30 => {
@@ -2774,7 +2774,7 @@ fn installed_dropoff_orders_distinguish_finished_storage_from_foundations() {
             let mut groups = groups.pending.iter().chain(&groups.running);
             if built {
                 let group = *groups.next().expect("dropoff order");
-                assert_eq!(world.groups().get(group).unwrap().units, [worker].map(|unit| unit));
+                assert_eq!(world.groups().get(group).unwrap().units, [worker]);
                 let goal = group_obj::goal_of(world, group);
                 assert_eq!(gather::gather_units_in(world, goal), (None, Some(granary)));
             }
@@ -3027,7 +3027,7 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
         let groups = p.group_lists.as_ref().unwrap();
         assert_eq!(groups.running.len(), 1);
         let group = world.groups().get(groups.running[0]).unwrap();
-        assert_eq!(group.units, [worker].map(|unit| unit));
+        assert_eq!(group.units, [worker]);
         use ee_sim::units::group_obj::GroupRecords;
         assert_eq!(world.path_member(0x0100_0001), Some(worker));
         assert_eq!(world.path_member(0x0200_0001), None);
@@ -3099,7 +3099,7 @@ fn check_wall_order(funded: bool) {
         assert!(groups.pending.is_empty());
         assert_eq!(groups.running.len(), 1);
         let wall = world.groups().get(groups.running[0]).unwrap();
-        assert_eq!(wall.units, [worker].map(|unit| unit));
+        assert_eq!(wall.units, [worker]);
         assert_eq!(wall.player, Some(player));
         let mut pieces = world.units().iter().filter(|(_, unit)| unit.unit.unit_class == Some(ClassId::new(32)));
         if funded {

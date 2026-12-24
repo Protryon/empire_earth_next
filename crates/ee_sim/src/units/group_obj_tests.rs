@@ -2569,7 +2569,7 @@ fn unlinking_active_members_stops_at_the_last_group_reference() {
     };
     let (first_id, first) = add_link(group);
     let (second_id, second) = add_link(other);
-    world.groups_mut().get_mut(group).unwrap().units = [first, second].map(|unit| unit).to_vec();
+    world.groups_mut().get_mut(group).unwrap().units = [first, second].to_vec();
     let mut indices = 0..2;
     let g = group;
     let (pending, _clear) = unlink_active_in(&mut world, g, &mut indices).unwrap_err();
@@ -2612,11 +2612,8 @@ fn live_validation_resumes_at_removed_member() {
     live.unit.hit_points = 40;
     let (_, a) = world.units_mut().insert(live, true);
     let (_, b) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let id = world.groups_mut().alloc(Group {
-        kind: GroupKind::Active,
-        units: [a, b, a].map(|unit| unit).to_vec(),
-        ..Default::default()
-    });
+    let id =
+        world.groups_mut().alloc(Group { kind: GroupKind::Active, units: [a, b, a].to_vec(), ..Default::default() });
     let idle = world.groups_mut().alloc(Group::default());
     let empty = world.groups_mut().alloc(Group { kind: GroupKind::Active, ..Default::default() });
     let mut validation = GroupValidation::single(id);
@@ -2908,7 +2905,7 @@ fn validation_refreshes_a_saved_button_once_after_rechecking_the_shifted_member(
     unit.rts.is_valid = true;
     unit.unit.hit_points = 10;
     let (id, member) = world.units_mut().insert(unit, true);
-    world.groups_mut().get_mut(group).unwrap().units = [member, member].map(|unit| unit).to_vec();
+    world.groups_mut().get_mut(group).unwrap().units = [member, member].to_vec();
     assert!(GroupValidation::single(group).advance(&mut world).is_none());
     world.units_mut().get_mut(id).unwrap().rts.player = None;
     let mut validation = GroupValidation::single(group);

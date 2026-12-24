@@ -3308,10 +3308,9 @@ mod tests {
             let (a, first) = world.units_mut().insert(airport, false);
             let (b, second) = world.units_mut().insert(empty, false);
             let (_, third) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-            let group = world.groups_mut().alloc(crate::world::Group {
-                units: [first, second, third].map(|unit| unit).to_vec(),
-                ..Default::default()
-            });
+            let group = world
+                .groups_mut()
+                .alloc(crate::world::Group { units: [first, second, third].to_vec(), ..Default::default() });
             install_selection(world, Some(group));
             (a, b)
         });
@@ -3354,9 +3353,8 @@ mod tests {
             first.unit.unit_class = Some(class_id);
             let (a, first) = world.units_mut().insert(first, false);
             let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-            let group = world
-                .groups_mut()
-                .alloc(crate::world::Group { units: [first, second].map(|unit| unit).to_vec(), ..Default::default() });
+            let group =
+                world.groups_mut().alloc(crate::world::Group { units: [first, second].to_vec(), ..Default::default() });
             install_selection(world, Some(group));
             (a, b)
         });
@@ -3634,9 +3632,8 @@ mod tests {
         let mut world = crate::World::new();
         let (a, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let id = world
-            .groups_mut()
-            .alloc(crate::world::Group { units: [first, second].map(|unit| unit).to_vec(), ..Default::default() });
+        let id =
+            world.groups_mut().alloc(crate::world::Group { units: [first, second].to_vec(), ..Default::default() });
         SelectionEdit::Gate { locked: true }.apply_in(&mut world, Some(id));
         assert!(world.units().get(a).unwrap().complex.is_locked);
         assert!(world.units().get(b).unwrap().complex.is_locked);

@@ -286,7 +286,7 @@ mod tests {
                 let (pid, phandle) = w.units_mut().insert(peer, false);
                 w.units_mut().get_mut(pid).unwrap().unit.complex_unit = Some(pid);
 
-                [chandle, shandle, phandle].map(|unit| unit)
+                [chandle, shandle, phandle]
             });
             (cell, handles)
         };

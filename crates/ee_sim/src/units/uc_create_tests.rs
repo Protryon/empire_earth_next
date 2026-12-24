@@ -795,7 +795,7 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
     assert_eq!(w.units().holders(other), Some(before + 2));
     assert_eq!(w.active_lists.placements, [(second, None)]);
     let lists = w.player(id).unwrap().lists.as_deref().unwrap();
-    assert_eq!(lists.pending, [unit, second].map(|unit| unit));
+    assert_eq!(lists.pending, [unit, second]);
 
     w.unit_classes_mut().by_handle_mut(class).unwrap().fields.unit_type = UNIT_TYPE_AIRPORT as u32;
     let (_, third) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
