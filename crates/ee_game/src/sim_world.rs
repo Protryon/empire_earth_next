@@ -224,6 +224,9 @@ impl std::ops::Deref for Locked {
 /// TEST ONLY: run with the World after each physics tick ([`WorldCell::set_tick_hook`]).
 pub(crate) type TickHook = dyn Fn(&WorldCell, &mut World) + Send + Sync;
 
+/// TEST ONLY: runs before (0) and after (1) each input of a tick ([`WorldCell::set_message_hook`]).
+pub(crate) type MessageHook = fn(&WorldCell, &crate::lle::nemsg::NetMessage, i32, &mut World);
+
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
     // Only clone or detach while holding this lock. Worker callbacks can re-enter the session.
@@ -253,6 +256,8 @@ pub struct WorldCell {
     pub(crate) present: crate::rts::roster::Present,
     /// TEST ONLY: what a test run does after every physics tick. Empty in a normal game.
     tick_hook: OnceLock<Box<TickHook>>,
+    /// TEST ONLY: what the UI fixture does around every input. Empty in a normal game.
+    message_hook: OnceLock<MessageHook>,
     // Written once, by the network's start; the UI and network threads read it.
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     // Likewise.
@@ -320,6 +325,15 @@ impl WorldCell {
         assert!(self.tick_hook.set(hook).is_ok(), "one hook runs after each tick");
     }
 
+    /// TEST ONLY: `hook` runs around every input from now on.
+    pub(crate) fn set_message_hook(&self, hook: MessageHook) {
+        assert!(self.message_hook.set(hook).is_ok(), "one hook runs around each input");
+    }
+
+    pub(crate) fn message_hook(&self) -> Option<MessageHook> {
+        self.message_hook.get().copied()
+    }
+
     /// The physics thread's call after each tick, without the World in hand.
     pub(crate) fn after_tick(&self) {
         if let Some(hook) = self.tick_hook.get() {
@@ -383,6 +397,7 @@ impl WorldCell {
             status: Default::default(),
             present: Default::default(),
             tick_hook: OnceLock::new(),
+            message_hook: OnceLock::new(),
             build: OnceLock::new(),
             network: OnceLock::new(),
             cheats: Default::default(),
@@ -424,6 +439,7 @@ impl WorldCell {
             status: Default::default(),
             present: Default::default(),
             tick_hook: OnceLock::new(),
+            message_hook: OnceLock::new(),
             build: OnceLock::new(),
             network: OnceLock::new(),
             cheats: Default::default(),

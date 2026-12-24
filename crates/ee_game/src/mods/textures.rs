@@ -18,11 +18,8 @@ use ee_sim::World;
 
 /// Whether a mod gives any unit another texture.
 fn any() -> bool {
-    static ANY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ANY.get_or_init(|| {
-        let mods = super::active();
-        !mods.retextures.is_empty() || mods.civilizations.traits.iter().any(|t| !t.retextures.is_empty())
-    })
+    let mods = super::active();
+    !mods.retextures.is_empty() || mods.civilizations.traits.iter().any(|t| !t.retextures.is_empty())
 }
 
 /// The texture of a unit class: the first of the player's traits' that covers it in the epoch, else of everyone's.

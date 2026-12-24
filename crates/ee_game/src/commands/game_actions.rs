@@ -6,6 +6,7 @@
 
 use ee_data::known;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::Arc;
 
 use ee_base::math::hull::trunc_long;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeRectangle};
@@ -86,6 +87,8 @@ pub struct GaState {
     pub modifiers: u32,
     /// The edge scroll's last poll.
     pub elapsed: u32,
+    /// The edge scroll's speed, one for the action and every copy of it that was posted.
+    pub velocity: Option<Arc<ScrollVelocity>>,
     /// The cancelled game's message string (0: none).
     pub string_id: i32,
     /// The improvement and its unit (by id: `EEUnitHandle`, referenced while the action lives).
@@ -183,6 +186,7 @@ impl GaState {
             mode: 0,
             modifiers: 0,
             elapsed: 0,
+            velocity: None,
             string_id: 0,
             improvement: None,
             unit: 0,
@@ -1275,8 +1279,7 @@ impl<H: ViewHost> Ga<'_, H> {
         let acceleration = if r.accelerate { elapsed * SCROLL_ACCELERATION_FACTOR * max } else { max + max };
         let mut dx = 0.0f32;
         let mut dy = 0.0f32;
-        let mut vx = f32::from_bits(SCROLL_VELOCITY_X.load(Relaxed));
-        let mut vy = f32::from_bits(SCROLL_VELOCITY_Y.load(Relaxed));
+        let [mut vx, mut vy] = r.velocity.as_ref().map_or([0.0; 2], |velocity| velocity.get());
         if r.scroll_left {
             if vx > -min {
                 vx = -min;
@@ -1315,8 +1318,9 @@ impl<H: ViewHost> Ga<'_, H> {
             }
             dy = vy * scale;
         }
-        SCROLL_VELOCITY_X.store(vx.to_bits(), Relaxed);
-        SCROLL_VELOCITY_Y.store(vy.to_bits(), Relaxed);
+        if let Some(velocity) = &r.velocity {
+            velocity.set([vx, vy]);
+        }
         if dx != 0.0 || dy != 0.0 {
             self.h.change_view(ViewCommand::Scroll { dx, dy }, world);
         }
@@ -1342,6 +1346,7 @@ impl<H: ViewHost> Ga<'_, H> {
         if scrolling {
             if elapsed > 0 {
                 self.r.elapsed = elapsed;
+                self.r.velocity.get_or_insert_default();
                 self.post();
             }
             if !self.h.scroll_timer_running(self.r) {
@@ -1349,8 +1354,9 @@ impl<H: ViewHost> Ga<'_, H> {
             }
         } else if self.h.scroll_timer_running(self.r) {
             self.h.scroll_timer_stop(self.r);
-            SCROLL_VELOCITY_Y.store(0f32.to_bits(), Relaxed);
-            SCROLL_VELOCITY_X.store(0f32.to_bits(), Relaxed);
+            if let Some(velocity) = &self.r.velocity {
+                velocity.set([0.0; 2]);
+            }
         }
         scrolling
     }
@@ -1582,14 +1588,18 @@ const SCROLL_MINIMUM_SPEED_FACTOR: f32 = 0.1;
 const SCROLL_SCALE_FACTOR: f32 = 0.1;
 const SCROLL_ACCELERATION_FACTOR: f32 = 0.01;
 
-/// The camera's scroll velocity, kept between the scroll actions (the main game's and the editor's share it:
-/// 0x4e5be4 / 0x4e5be0).
-static SCROLL_VELOCITY_X: AtomicU32 = AtomicU32::new(0);
-static SCROLL_VELOCITY_Y: AtomicU32 = AtomicU32::new(0);
+/// The camera's scroll velocity to the right and up, kept from one posted scroll to the next (the bits of `f32`s).
+#[derive(Debug, Default)]
+pub struct ScrollVelocity([AtomicU32; 2]);
 
-/// Tests: the velocity back to rest.
-#[cfg(test)]
-pub(crate) fn scroll_velocity_reset() {
-    SCROLL_VELOCITY_X.store(0, Relaxed);
-    SCROLL_VELOCITY_Y.store(0, Relaxed);
+impl ScrollVelocity {
+    fn get(&self) -> [f32; 2] {
+        self.0.each_ref().map(|part| f32::from_bits(part.load(Relaxed)))
+    }
+
+    fn set(&self, velocity: [f32; 2]) {
+        for (part, value) in self.0.iter().zip(velocity) {
+            part.store(value.to_bits(), Relaxed);
+        }
+    }
 }

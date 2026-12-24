@@ -5,8 +5,11 @@
 use std::sync::Arc;
 
 use ee_base::lle_enums::KeyCode;
-use ee_mods::editor::{ControlKind, ControlName, ControlValue, EditorKey, EditorParts, EditorTab, Place, Side};
+use ee_mods::editor::{
+    ControlKind, ControlName, ControlValue, EditorKey, EditorParts, EditorRequest, EditorTab, Place, Side,
+};
 use ee_mods::ui::screens::Word;
+use parking_lot::Mutex;
 
 use super::editor_elevation::{ElevationRow, ElevationState, ElevationTool};
 use super::editor_form::{
@@ -528,6 +531,48 @@ impl EditorValues {
             "units.cargo_list" => line(self.cargo_line),
             _ => None,
         }
+    }
+}
+
+/// What the handlers asked of one editor, and the mod that holds its new map back. The editor has it, and hands it to the
+/// other threads with its view, since handlers run there too. The lock is held only for one entry, and nothing is
+/// called under it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Requests(Arc<Mutex<Waiting>>);
+
+#[derive(Debug, Default)]
+struct Waiting {
+    asked: Vec<EditorRequest>,
+    held_by: Option<usize>,
+}
+
+/// The same editor's.
+impl PartialEq for Requests {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Requests {
+    /// Whether the editor will do it: only the mod that holds the new map back may have it made.
+    pub(crate) fn add(&self, request: EditorRequest) -> bool {
+        let mut waiting = self.0.lock();
+        if let EditorRequest::CreateMap { of } = request {
+            if waiting.held_by != Some(of) {
+                return false;
+            }
+            waiting.held_by = None;
+        }
+        waiting.asked.push(request);
+        true
+    }
+
+    pub(crate) fn take(&self) -> Vec<EditorRequest> {
+        std::mem::take(&mut self.0.lock().asked)
+    }
+
+    pub(crate) fn hold_map(&self, by: Option<usize>) {
+        self.0.lock().held_by = by;
     }
 }
 
