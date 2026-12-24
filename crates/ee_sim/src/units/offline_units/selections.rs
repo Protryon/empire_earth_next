@@ -3,6 +3,7 @@
 //! must own its link back to the group before the checkpoint.
 //! Neither a group arena key nor a formation registry handle crosses worlds.
 use super::{attacks::Attack, group_lists::GroupLists, group_order::GroupOrder, UnitArchive};
+use crate::ids::ClassId;
 use crate::unit_ids::UnitKinds;
 use crate::{
     formations::units::{self as formations, EeFormationFields, FormationSource},
@@ -30,7 +31,7 @@ fn owned_tag(orders: bool) -> u8 {
         SLOTS as u8
     }
 }
-type Counts = BTreeMap<i64, i64>;
+type Counts = BTreeMap<ClassId, i64>;
 
 fn handles(p: &Player) -> [Option<GroupId>; SLOTS] {
     let o = &p.objects;
@@ -165,7 +166,7 @@ impl Selection {
                     .and_then(|id| w.class(id))
                     .ok_or("missing selection class")?;
                 flags |= class.fields.kind_flags;
-                *counts.entry(i64::from(class.fields.unit_type as i32)).or_default() += 1;
+                *counts.entry(class.fields.unit_type).or_default() += 1;
                 members.push(id);
             }
             if group.type_counts != counts || flags != group.kind_flags {
@@ -414,7 +415,7 @@ impl Selections {
                     }
                     let row = w.units().get(unit).unwrap();
                     let class = w.class(row.unit.unit_class.unwrap()).unwrap();
-                    *counts.entry(i64::from(class.fields.unit_type as i32)).or_default() += 1;
+                    *counts.entry(class.fields.unit_type).or_default() += 1;
                     members.extend(row.key());
                 }
                 let group = w.groups_mut().get_mut(key).unwrap();

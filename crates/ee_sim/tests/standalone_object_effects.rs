@@ -174,7 +174,7 @@ fn install_upgrades(session: &Session) -> ee_sim::ids::StatsHandle {
         let slot = PlayerId::new(1).unwrap();
         let class = ClassId::new(3);
         let mut kind = UnitClass::new();
-        kind.fields.unit_type = 3;
+        kind.fields.unit_type = ClassId::new(3);
         kind.fields.hit_points = 100;
         kind.fields.attack = 12;
         kind.fields.is_scenario_selectable = true;
@@ -305,7 +305,7 @@ fn dynamic_classes_validate_the_whole_roster_before_shuffle_and_rebuild_each_tim
     let class = ClassId::new(4);
     let second = s.owner.update(|world| {
         let mut kind = UnitClass::new();
-        kind.fields.unit_type = 4;
+        kind.fields.unit_type = ClassId::new(4);
         kind.fields.is_scenario_selectable = true;
         world.unit_classes_mut().insert(class, kind);
         let mut unit = Box::new(Unit::new(true));
@@ -584,13 +584,12 @@ fn install_square_map(world: &mut World, size: usize) {
 
 fn install_path_point(world: &mut World, slot: PlayerId) {
     use ee_sim::{
-        ids::ClassId,
-        unit_ids::{EEUnitCategory, EEUnitTypeID},
+        unit_ids::EEUnitCategory,
         world::{UnitClass, UnitClassUpgrade},
     };
-    let id = ClassId::new(EEUnitTypeID::kUnitTypePathPoint as u16);
+    let id = known::unit::PATHPOINT;
     let mut point = UnitClass::new();
-    point.fields.unit_type = id.index() as u32;
+    point.fields.unit_type = id;
     point.fields.category = EEUnitCategory::kUnitCategoryAmbient;
     point.fields.tile_size = 1;
     point.fields.hit_points = 1;
@@ -782,7 +781,7 @@ fn load_object_validates_carrier_before_issuing_both_goals() {
         world.unit_classes_mut().get_mut(class).unwrap().fields.can_enter_land_transports = true;
         let id = ClassId::new(4);
         let mut transport = UnitClass::new();
-        transport.fields.unit_type = 4;
+        transport.fields.unit_type = ClassId::new(4);
         transport.fields.category = EEUnitCategory::kUnitCategoryLandTransport;
         transport.fields.max_velocity = 1.;
         transport.fields.transport_capacity = 8;
@@ -1192,7 +1191,7 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             install_square_map(world, 8);
             let mut class = UnitClass::new();
             let c = &mut class.fields;
-            c.unit_type = u32::from(id);
+            c.unit_type = ClassId::new(id);
             c.category = kUnitCategoryResource;
             c.family = FamilyId::new(1);
             c.blocks_tile = true;
@@ -1632,7 +1631,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         install_square_map(world, if span == 4 { 16 } else { 8 });
         let mut class = UnitClass::new();
         let c = &mut class.fields;
-        c.unit_type = u32::from(id);
+        c.unit_type = ClassId::new(id);
         c.category = category;
         c.tile_size = span;
         c.is_complex = 1;
@@ -2358,7 +2357,9 @@ fn camera_tracks_a_saved_unit_from_the_terrain_center_then_runs_a_key_path() {
             })
         ]
     );
-    s.owner.update(|world| world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.unit_type = 0x167);
+    s.owner.update(|world| {
+        world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.unit_type = ClassId::new(0x167)
+    });
     send(&mut s, path).unwrap();
     assert_eq!(
         s.owner.update(World::take_outputs).unwrap(),
@@ -2626,7 +2627,7 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
             install_task_map(world);
             let class = ClassId::new(1);
             let mut fields = UnitClass::new();
-            fields.fields.unit_type = 1;
+            fields.fields.unit_type = ClassId::new(1);
             fields.fields.tile_size = 1;
             fields.fields.is_deletable = true;
             world.unit_classes_mut().insert(class, fields);

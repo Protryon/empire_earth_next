@@ -1,6 +1,7 @@
 //! Class and technology names follow the world's loaded database. Startup publishes
 //! both indexes after the class and technology tables have compiled.
 
+use crate::ids::ClassId;
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
@@ -49,7 +50,7 @@ pub fn tech_name(session: &super::Session, tech: i64) -> Vec<u8> {
 }
 
 pub(super) fn class_at(world: &crate::World, unit_type: i32) -> Option<ClassView<'_>> {
-    world.unit_classes().at(usize::try_from(unit_type).ok()?).map(ClassView::from_class)
+    world.class(ClassId::from_record(unit_type)?).map(ClassView::from_class)
 }
 
 /// Resolve the data ID first, before the caller checks the active class table.

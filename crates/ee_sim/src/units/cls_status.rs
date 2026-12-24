@@ -11,7 +11,7 @@
 // written (they differ from the flipped comparison and `clamp` for a NaN).
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord, clippy::manual_clamp)]
 
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::tech::area_records::ModifierPass;
 use crate::unit_ids::Domains;
 #[cfg(test)]
@@ -20,6 +20,7 @@ use crate::units::step::{self, CamouflageEvent, EeUnitsPowerIn, UnitStep};
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
 #[cfg(test)]
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
+use ee_data::known;
 use std::ops::ControlFlow::{self, Break, Continue};
 
 /// The USTM kinds (ee/EEUnitStore.h `kUnitStep*`) and the capitol's unit type.
@@ -27,7 +28,6 @@ mod k {
     pub const STEP_POWER: u32 = 4;
     pub const STEP_CAMOUFLAGE: u32 = 7;
     pub const STEP_CLOAK_FADE: u32 = 8;
-    pub const T_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 }
 pub(super) use k::STEP_CLOAK_FADE;
 use k::*;
@@ -111,7 +111,7 @@ impl From<&EeUnitsComplexUnitFields> for StatusFields {
 pub struct CamouflageStart {
     pub capture: bool,
     pub id: u32,
-    pub unit_type: u64,
+    pub unit_type: ClassId,
     pub timer: u32,
     pub second: u32,
     pub no_vital: bool,
@@ -218,7 +218,11 @@ impl Camouflage {
                     if !status.cloakable {
                         return None;
                     }
-                    let fade = Fade { capitol: start.unit_type == T_CAPITOL, capture: start.capture, id: start.id };
+                    let fade = Fade {
+                        capitol: start.unit_type == known::unit::B_CAPITOL,
+                        capture: start.capture,
+                        id: start.id,
+                    };
                     match h.begin_detection(class) {
                         Some(detection) => Self::Detect(fade, detection),
                         None => Self::Fade(fade),
@@ -595,7 +599,7 @@ mod tests {
             CamouflageStart {
                 capture: true,
                 id: self.rts.unit_id,
-                unit_type: self.class.unit_type as u64,
+                unit_type: self.class.unit_type,
                 timer: self.cx.camouflage_timer,
                 second: self.cx.u32c,
                 no_vital: false,

@@ -146,7 +146,7 @@ pub(crate) mod live {
 
     /// The local player's dock changes with map type and epoch. Its Ctrl+D
     /// binding is permanent until the next player refresh.
-    pub(crate) fn dock(unit: Option<i32>) {
+    pub(crate) fn dock(unit: Option<ee_sim::ids::ClassId>) {
         use ee_base::input::{entity::Entity, hotkey::ScanCode};
         use ee_base::lle_enums::KeyCode as K;
         let Some(form) = crate::ui_runtime::ui_objects::main_game_form() else { return };
@@ -156,7 +156,7 @@ pub(crate) mod live {
         let form = Shortcuts::for_owner(Some(form));
         let scan = K::D as u32;
         let modifiers = [K::Control as u32, K::NoKey as u32, K::NoKey as u32];
-        if let Some(unit) = unit {
+        if unit.is_some() {
             let select = crate::input::hot_keys::Shortcut::units(unit, false, false, false);
             let event = UiEvent::new(crate::ui_runtime::cpp_events::ScreenEvent::Shortcut(select));
             form.bind(0, scan, modifiers, [Some(event), None, None, None], false);

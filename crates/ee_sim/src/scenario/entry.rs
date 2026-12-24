@@ -92,6 +92,8 @@ pub fn region_inputs(world: &crate::World) -> (Vec<crate::astar::manager::EeScen
 }
 
 #[cfg(not(test))]
+use crate::ids::ClassId;
+#[cfg(not(test))]
 pub use game::*;
 
 #[cfg(not(test))]
@@ -324,7 +326,7 @@ pub mod game {
     pub(crate) fn find_placement(
         scene: v::ScenarioContext<'_>,
         search: placement::Search,
-        unit_type: u32,
+        unit_type: ClassId,
         point: &mut ee_base::math::types::Ge2DPoint,
         sim_world: &mut crate::World,
     ) -> bool {
@@ -337,7 +339,7 @@ pub mod game {
     fn attempt_placement(
         scene: v::ScenarioContext<'_>,
         search: placement::Search,
-        unit_type: u32,
+        unit_type: ClassId,
         location: &mut [f32; 2],
         random: bool,
         sim_world: &mut crate::World,

@@ -40,7 +40,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
@@ -169,7 +169,7 @@ impl AirRoute {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPmClass {
     pub category: EEUnitCategory,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub tile_size: i32,
     pub pitches_with_terrain: u8,
     pub rolls_with_terrain: u8,
@@ -980,10 +980,6 @@ pub(crate) const MINIMUM_SPEED: f32 = 1.0;
 pub(crate) const CONTACT_WINDOW: f32 = 0.25;
 /// `kMoveDistance` (motion.rs's push past the move distance: the USST note's word)
 const MOVE_DISTANCE: f32 = 0.03;
-
-pub(crate) const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
-pub(crate) const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
-pub(crate) const UNIT_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
 
 /// The USST kinds of the arithmetic leaves (ee/EEUnitStore.h `EEUnitStateKind`).
 const NOTE_ROLL: u32 = 3;

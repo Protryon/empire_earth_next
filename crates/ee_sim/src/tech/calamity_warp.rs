@@ -35,7 +35,7 @@ impl Launch {
         if unit.unit.hit_points <= 0 {
             return Self::Dead;
         }
-        Self::Disabled(UnitStep::retained(world, key).disable(calamity::TIME_WARP))
+        Self::Disabled(UnitStep::retained(world, key).disable(Some(calamity::TIME_WARP)))
     }
 }
 
@@ -55,7 +55,7 @@ pub(super) fn start(step: &mut UnitSpell<'_>, launch: Launch, sim_world: &mut cr
     {
         let game = &mut Game::for_owner(owner);
         if let Some(recipient) = change {
-            cu_misc::finish_disabled(game, recipient, calamity::TIME_WARP, sim_world);
+            cu_misc::finish_disabled(game, recipient, Some(calamity::TIME_WARP), sim_world);
         }
         if !cu_misc::halt_complex(game, step.links.target_unit, sim_world) {
             return false;
@@ -360,7 +360,7 @@ mod tests {
         let w = owner.0.lock().unwrap();
         let target = &w.units().get(key).unwrap().complex;
         assert!(target.is_disabled);
-        assert_eq!(target.disabled_reason, 0x0f);
+        assert_eq!(target.disabled_reason, Some(calamity::TIME_WARP));
     }
 
     #[test]

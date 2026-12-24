@@ -15,6 +15,7 @@ GROUP = ("lib/groups.lua",)
 BASE = {"home": (), "jobpay": ("units.lua",), "postgoal": ARMY}
 TOWN = dict.fromkeys(("nearfoe", "nearguard", "nearboth"), ("postgoal", ARMY, None))
 RULE = TOWN | {"fieldpost": ("postgoal", ARMY, "aid.farms"),
+               "brace": ("postgoal", ARMY, "aid.engaged"),
                "fieldlimit": ("postgoal", ARMY+GROUP, "aid.farms"),
                "fieldforce": ("postgoal", ARMY, "aid.farms"),
                "poolcover": ("home", GROUP, "pool.cover"),
@@ -23,7 +24,7 @@ RULE = TOWN | {"fieldpost": ("postgoal", ARMY, "aid.farms"),
 
 def notes(lines, seat, label, copper, rule=None):
     sent = {}
-    for ms, what, data in pursuit.events(lines, seat, ("aid.farms", "pool.cover", "aid.range")):
+    for ms, what, data in pursuit.events(lines, seat, ("aid.farms", "pool.cover", "aid.range", "aid.engaged")):
         if what == "aid.range":
             if (rule != "fieldlimit" or label != "aid.farms"
                     or sent.get(data["id"]) != (data["x"], data["y"]) or int(data["target"]) <= 0):
@@ -35,7 +36,14 @@ def notes(lines, seat, label, copper, rule=None):
             continue
         if what != label or copper is None or ms < copper or int(data["id"]) <= 0:
             raise ValueError("unexpected guard intervention")
-        if what == "aid.farms":
+        if what == "aid.engaged":
+            cap = int(data["cap"])
+            origin, destination = (pursuit.distance(*map(int, data[k].split(",")), data["home"])
+                                   for k in ("here", "there"))
+            if (int(data["n"]) < 1 or cap <= 0 or int(data["town"]) <= 0 or
+                    origin is None or destination is None or not origin <= cap < destination):
+                raise ValueError("expected home guard and outpost")
+        elif what == "aid.farms":
             if min(int(data[key]) for key in ("x", "y")) < 0 or int(data["units"]) < 1 or int(data["enemies"]) < 3:
                 raise ValueError("no challenged granary")
             if rule == "fieldforce" and (int(data["units"]) < 3 or 2*int(data["units"]) < int(data["enemies"])):

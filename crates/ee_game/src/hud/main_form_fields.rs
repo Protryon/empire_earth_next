@@ -330,11 +330,11 @@ mod tests {
         assert_eq!(wall(address).unwrap().snapshot().start.x, -99.0);
         assert_eq!(gate(address).unwrap().snapshot().tile_x, -99);
         let placement = gate(address).unwrap();
-        gate(address).unwrap().set(|g| g.wall_type = 12);
+        gate(address).unwrap().set(|g| g.wall_type = Some(ee_sim::ids::ClassId::new(12)));
         with_fields(address, |f| f.refresh_group = true).unwrap();
         // another thread has no forms at all
         assert!(std::thread::spawn(move || with_fields(address, |_| ()).is_none()).join().unwrap());
-        assert_eq!(placement.snapshot().wall_type, 12);
+        assert_eq!(placement.snapshot().wall_type, Some(ee_sim::ids::ClassId::new(12)));
         assert_eq!(with_fields(address, |f| f.refresh_group), Some(true));
         assert_eq!(with_shortcuts(address, |keys| keys.is_none()), Some(true));
         let scope = crate::sim_world::WorldScope::read();

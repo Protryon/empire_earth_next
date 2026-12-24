@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::CalamityId;
 use crate::world::graphic_effects::GraphicEffectId;
 
 /// A sound the game gave the record.
@@ -317,7 +318,8 @@ fn location_cast_uses_tile_center_and_only_accepts_explicit_absent_caster() {
         kind: Some(Calamity::kCalamityVolcano),
         ..Default::default()
     };
-    let order = CastOrder { class: 9, caster: u32::MAX, player: 5, target: CastTarget::Location(1, 0) };
+    let order =
+        CastOrder { class: CalamityId::new(9), caster: u32::MAX, player: 5, target: CastTarget::Location(1, 0) };
     let cast = order.resolve(&world, class).unwrap();
     assert_eq!((cast.caster, cast.player), (None, 5));
     let Destination::Location(p) = cast.target else { panic!("expected tile destination") };
@@ -344,7 +346,8 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
     world.install_map(map);
     let db = world.shared.environment.calamities.clone();
     let mut other = CalamityClasses::default();
-    let order = CastOrder { class: 2, caster: u32::MAX, player: 5, target: CastTarget::Location(0, 0) };
+    let order =
+        CastOrder { class: CalamityId::new(2), caster: u32::MAX, player: 5, target: CastTarget::Location(0, 0) };
     assert!(!order.issue(&mut world).accepted());
     assert!(world.take_outputs().is_none());
     for index in [&mut world.calamity_classes, &mut other] {
@@ -379,7 +382,7 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
     let started = u32::from_le_bytes(*b"CALT");
     let status = u32::from_le_bytes(*b"CALS");
     let bytes = recorded_on("cast", db.recording.clone(), |_| {
-        assert!(!CastOrder { class: 1, ..order }.issue(&mut world).accepted());
+        assert!(!CastOrder { class: CalamityId::new(1), ..order }.issue(&mut world).accepted());
         let admission = order.issue(&mut world);
         assert!(admission.accepted());
         let mut events = world.take_outputs().unwrap().into_iter();
@@ -391,7 +394,7 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         assert!(start.request(&other).is_none());
         assert_eq!(other.unload(), 3);
         let (row, handle, cast) = start.request(&world.calamity_classes).unwrap();
-        assert_eq!((row, handle, cast.player), (2, Some(CalamityClassHandle::fixture(11)), 5));
+        assert_eq!((row, handle, cast.player), (CalamityId::new(2), Some(CalamityClassHandle::fixture(11)), 5));
         assert!(matches!(cast.target, Destination::Location(_)));
         assert_eq!(Arc::strong_count(&start.classes), 2);
         let session = Session(WorldStore::new(world));
@@ -449,7 +452,8 @@ fn cast_holds_the_caster_first_and_samples_the_live_target_afterwards() {
         kind: Some(Calamity::kCalamityTimeWarp),
         ..Default::default()
     })]);
-    let order = CastOrder { class: 0, caster: 0x0100_0001, target: CastTarget::Unit(0x0100_0002), player: 4 };
+    let order =
+        CastOrder { class: CalamityId::new(0), caster: 0x0100_0001, target: CastTarget::Unit(0x0100_0002), player: 4 };
     let admission = order.issue(&mut w);
     assert!(admission.accepted());
     let start = admission.pending.expect("warp starts in simulation");
@@ -526,7 +530,7 @@ fn fire_reserves_in_target_binding_and_publishes_only_after_infection() {
             ..Default::default()
         })]);
         let start = CalamityStart {
-            order: CastOrder { class: 0, caster: u32::MAX, player: 4, target: CastTarget::Unit(1) },
+            order: CastOrder { class: CalamityId::new(0), caster: u32::MAX, player: 4, target: CastTarget::Unit(1) },
             classes: world.calamity_classes.0.clone().unwrap(),
             cast: Some(ResolvedCast { caster: None, player: 4, target: Destination::Unit(key) }),
         };
@@ -578,7 +582,8 @@ fn location_binding_needs_no_live_target_after_loading_media() {
         sounds: [Some(crate::ids::SoundObjectHandle::fixture(7)), None],
         ..Default::default()
     })]);
-    let order = CastOrder { class: 0, caster: u32::MAX, player: 0, target: CastTarget::Location(0, 0) };
+    let order =
+        CastOrder { class: CalamityId::new(0), caster: u32::MAX, player: 0, target: CastTarget::Location(0, 0) };
     let start = order.issue(&mut world).pending.unwrap();
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     let (_, BoundCast::Prepared(cast)) = (&owner as &dyn crate::world::game_hooks::GameWorld)
@@ -653,7 +658,8 @@ fn admitted_area_effect_without_a_launch_is_never_queued_or_registered() {
         handle: Some(CalamityClassHandle::fixture(17)),
         ..Default::default()
     })]);
-    let order = CastOrder { class: 0, caster: u32::MAX, target: CastTarget::Location(1, 0), player: 5 };
+    let order =
+        CastOrder { class: CalamityId::new(0), caster: u32::MAX, target: CastTarget::Location(1, 0), player: 5 };
     let admission = order.issue(&mut world);
     assert!(admission.accepted());
     let (_, _, cast) = admission.pending.as_ref().unwrap().request(&world.calamity_classes).unwrap();
@@ -1050,7 +1056,8 @@ fn a_saved_special_observation_cannot_expose_the_record_after_clear() {
         ..Default::default()
     })]);
     recorded_on("queued special", db.recording.clone(), |_| {
-        let order = CastOrder { class: 0, caster: u32::MAX, player: 0, target: CastTarget::Location(0, 0) };
+        let order =
+            CastOrder { class: CalamityId::new(0), caster: u32::MAX, player: 0, target: CastTarget::Location(0, 0) };
         assert!(order.issue(&mut world).accepted());
         let Some(Output::ObserveCalamity(observation)) = world.take_outputs().unwrap().pop() else {
             panic!("missing special observation")
@@ -1087,7 +1094,7 @@ fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
         })]);
         let start = CalamityStart {
             order: CastOrder {
-                class: 0,
+                class: CalamityId::new(0),
                 caster: if caster.is_some() { 1 } else { u32::MAX },
                 player: 7,
                 target: CastTarget::Unit(1),
@@ -1158,7 +1165,7 @@ fn bomb_checks_protection_after_the_begin_observer_returns() {
                             assert_eq!(world.units().holders(self.1), Some(2));
                             let target = &mut world.units_mut().get_mut(self.1).unwrap().complex;
                             target.is_disabled = true;
-                            target.disabled_reason = 0x1a;
+                            target.disabled_reason = Some(ee_data::known::calamity::MIND_CONTROL);
                         }
                     };
                 }
@@ -1175,7 +1182,7 @@ fn bomb_checks_protection_after_the_begin_observer_returns() {
         ..Default::default()
     })]);
     let start = CalamityStart {
-        order: CastOrder { class: 0, caster: u32::MAX, player: 7, target: CastTarget::Unit(1) },
+        order: CastOrder { class: CalamityId::new(0), caster: u32::MAX, player: 7, target: CastTarget::Unit(1) },
         classes: world.calamity_classes.0.clone().unwrap(),
         cast: Some(ResolvedCast { caster: None, player: 7, target: Destination::Unit(key) }),
     };
@@ -1252,7 +1259,7 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
         ..Default::default()
     })]);
     let start = CalamityStart {
-        order: CastOrder { class: 0, caster: 1, player: 7, target: CastTarget::Unit(1) },
+        order: CastOrder { class: CalamityId::new(0), caster: 1, player: 7, target: CastTarget::Unit(1) },
         classes: world.calamity_classes.0.clone().unwrap(),
         cast: Some(ResolvedCast { caster: Some(key), player: 7, target: Destination::Unit(key) }),
     };
@@ -1793,7 +1800,7 @@ fn captured_quiet_cast_registers_only_after_started() {
             ..Default::default()
         })]);
         let start = CalamityStart {
-            order: CastOrder { class: 0, caster: u32::MAX, player: 7, target: CastTarget::Unit(1) },
+            order: CastOrder { class: CalamityId::new(0), caster: u32::MAX, player: 7, target: CastTarget::Unit(1) },
             classes: world.calamity_classes.0.clone().unwrap(),
             cast: Some(ResolvedCast { caster: None, player: 7, target: Destination::Unit(key) }),
         };
@@ -1822,7 +1829,7 @@ fn failed_bomb_returns_both_holders_in_one_edit_without_registering_a_slot() {
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.unit.complex_unit = Some(key);
     unit.complex.is_disabled = true;
-    unit.complex.disabled_reason = 0x1a;
+    unit.complex.disabled_reason = Some(ee_data::known::calamity::MIND_CONTROL);
     let db = world.shared.environment.calamities.clone();
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
         kind: Some(Calamity::kCalamityLogicBomb),
@@ -1830,7 +1837,7 @@ fn failed_bomb_returns_both_holders_in_one_edit_without_registering_a_slot() {
         ..Default::default()
     })]);
     let start = CalamityStart {
-        order: CastOrder { class: 0, caster: 1, player: 7, target: CastTarget::Unit(1) },
+        order: CastOrder { class: CalamityId::new(0), caster: 1, player: 7, target: CastTarget::Unit(1) },
         classes: world.calamity_classes.0.clone().unwrap(),
         cast: Some(ResolvedCast { caster: Some(key), player: 7, target: Destination::Unit(key) }),
     };
@@ -1960,7 +1967,7 @@ fn a_loaded_cast_keeps_its_dead_caster_from_the_saves_ghosts() {
     let mut player = Box::new(Player::new());
     player.rts.player_id = 1;
     let mut unit_class = UnitClass::new();
-    unit_class.fields.unit_type = 3;
+    unit_class.fields.unit_type = ClassId::new(3);
     unit_class.fields.is_complex = 1;
     world.unit_classes_mut().insert(ClassId::new(3), unit_class);
     player.objects.upgrades.resize(4, None);
@@ -1987,7 +1994,7 @@ fn a_loaded_cast_keeps_its_dead_caster_from_the_saves_ghosts() {
     assert!(RepairedCasts::repair(&owner, saved(), &mut world).0[0].is_none());
     let dead = EeUnitsWorldGhost {
         id: 0x0100_0008,
-        unit_type: 3,
+        unit_type: Some(ClassId::new(3)),
         player: 1,
         is_complex: true,
         is_built: true,

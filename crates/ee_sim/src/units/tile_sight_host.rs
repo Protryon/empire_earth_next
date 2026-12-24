@@ -530,7 +530,7 @@ mod tests {
         let class_id = ClassId::new(1);
         let mut cls = UnitClass::new();
         cls.fields.category = EEUnitCategory::kUnitCategoryBuilding;
-        cls.fields.unit_type = 43;
+        cls.fields.unit_type = ClassId::new(43);
         cls.fields.tile_size = 1;
         cls.fields.scale = 1.0;
         world.unit_classes_mut().insert(class_id, cls);

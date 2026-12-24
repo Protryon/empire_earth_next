@@ -13,9 +13,9 @@ use crate::ids::{ClassId, GoalId, PatrolGroupId, PlayerHandle, PlayerId, Technol
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::host::LoadTraits;
+use ee_data::known;
 
 const NONE: u32 = u32::MAX;
-const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 
 #[derive(Clone, Copy)]
 pub enum Creation {
@@ -384,7 +384,7 @@ pub(super) fn farm_id(world: &crate::World, resource: Option<UnitHandle>) -> u32
         .unit
         .unit_class
         .and_then(|class| world.class(class))
-        .is_none_or(|class| class.fields.unit_type != UNIT_TYPE_FARM)
+        .is_none_or(|class| class.fields.unit_type != known::unit::B_FARM)
     {
         return NONE;
     }
@@ -426,7 +426,7 @@ pub(super) fn accepts_delivery(
 pub(super) fn target_class(class: crate::world::ClassView<'_>) -> crate::combat::leaves::EeCombatTargetableIn {
     crate::combat::leaves::EeCombatTargetableIn {
         category: class.category(),
-        unit_type: class.unit_type() as u32,
+        unit_type: class.unit_type(),
         can_be_attacked: i32::from(!class.unit_class().fields.is_flare),
         ..Default::default()
     }

@@ -17,7 +17,7 @@ use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::ustring::until_nul;
 use ee_sim::game_ids::EEImprovementKind;
-use ee_sim::ids::{CalamityId, LobbySeat, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
+use ee_sim::ids::{CalamityId, ClassId, LobbySeat, NetSlot, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
 use ee_sim::unit_ids::UnitKinds;
 use ee_sim::units::player_civ::EeGameCivFields;
 
@@ -914,11 +914,11 @@ pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, righ
 pub(crate) fn mf_ghost_of_node(call: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (call.owner, call.session.as_deref()) else { return };
     let node = call.o.node.expect("the form's tech node");
-    let unit_class = crate::tech_tree::objects::nd(node, sim_world).unit_class as i64;
+    let unit_class = crate::tech_tree::objects::nd(node, sim_world).unit_class;
     let pl = r::current_player_in(sim_world);
     ee_sim::units::ghost_make::create(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
-        unit_class,
+        ClassId::from_record(unit_class),
         pl,
         0.0,
         false,
@@ -928,11 +928,11 @@ pub(crate) fn mf_ghost_of_node(call: &FormCallHead, sim_world: &mut ee_sim::Worl
 
 pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (call.owner, call.session.as_deref()) else { return };
-    let unit_class = crate::gamecpp::records::calamity_class(call.o.calamity, sim_world).unit_class_index as i64;
+    let unit_class = crate::gamecpp::records::calamity_class(call.o.calamity, sim_world).unit_class_index;
     let pl = r::current_player_in(sim_world);
     ee_sim::units::ghost_make::create(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
-        unit_class,
+        ClassId::from_record(unit_class),
         pl,
         0.0,
         false,

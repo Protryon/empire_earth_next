@@ -9,11 +9,12 @@ use crate::combat::captured::CaptureBytes;
 use crate::combat::ceil;
 #[cfg(test)]
 use crate::ids::PlayerHandle;
-use crate::ids::{AreaHandle, MapHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, MapHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
 #[cfg(not(test))]
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 use ee_data::mod_events::SimEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,11 +63,6 @@ pub enum Obstruction {
     Terrain([i32; 2]),
 }
 
-// the original's constants
-const W_TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
-const W_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
-const W_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
-const W_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
 const W_IGNORE_TIME: u32 = 30000;
 const W_PATH_LIMIT: i32 = 0x23;
 
@@ -577,7 +573,7 @@ impl Approach {
         sim_world: &mut crate::World,
     ) -> Self {
         let AttackTiles { from, mut to, size, mut range } = AttackTiles::recorded(h, unit, target, sim_world);
-        if h.unit_type(unit) == W_TYPE_ROMAN_LEGIONNAIRE && h.special_attack(sim_world, unit) {
+        if h.unit_type(unit) == Some(known::unit::X04_ROMAN_LEGIONNAIRE) && h.special_attack(sim_world, unit) {
             range = h.heal_range(sim_world, unit);
         }
         let range = Self::squared_range(range);
@@ -799,8 +795,8 @@ pub(crate) use super::retaliation::attacked;
 
 // ---- the shot
 
-fn capital(unit_type: u32) -> bool {
-    unit_type == W_TYPE_SP15_CAPITAL_SHIP || unit_type == W_TYPE_CAPITAL_SHIP_YAMATO
+fn capital(unit_type: ClassId) -> bool {
+    unit_type == known::unit::SP15_CAPITAL_SHIP || unit_type == known::unit::X_CAPITAL_SHIP_YAMATO
 }
 
 /// Facts resolved after the drop-location callback. The firing class can
@@ -809,7 +805,7 @@ pub(crate) struct ShotPlan {
     class: ShotClass,
     check_line: bool,
     turret: bool,
-    unit_type: u32,
+    unit_type: ClassId,
     special: bool,
 }
 
@@ -946,7 +942,7 @@ impl ShotTrigger {
         };
         let (tags, _) = weapon_tags(step.world, step.handle);
         if super::store::unit_of_in(step.world, step.handle)
-            .is_some_and(|r| r.unit_type == Some(W_TYPE_CP_MISSILE_BASE))
+            .is_some_and(|r| r.unit_type == Some(known::unit::CP_MISSILE_BASE))
         {
             return (frame, ShotStart::Stored { class });
         }
@@ -1106,11 +1102,12 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
                 let special = class.projectile
                     && super::query_views::class_value(w, unit, true, |u, _| u.complex_fields().is_special_attack)
                         .unwrap_or_default();
-                let unit_type = record.unit_type.unwrap_or(u32::MAX);
-                let turret = class.projectile && unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) && {
-                    let model = crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit));
-                    model.graphics.turret_count(model.handle) != 0
-                };
+                let unit_type = record.unit_type.unwrap_or_default();
+                let turret =
+                    class.projectile && unit_type != known::unit::X04_ROMAN_LEGIONNAIRE && !capital(unit_type) && {
+                        let model = crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit));
+                        model.graphics.turret_count(model.handle) != 0
+                    };
                 ShotPlan { class, check_line, unit_type, special, turret }
             },
             sim_world,
@@ -1217,7 +1214,7 @@ fn fire_shot<H: ShotHost>(h: &mut H, unit: Option<UnitHandle>, tags: Option<u32>
                 h.apply_hit(unit, target, HitKind::Direct, sim_world);
             }
         }
-    } else if unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) {
+    } else if unit_type != known::unit::X04_ROMAN_LEGIONNAIRE && !capital(unit_type) {
         h.launch(unit, target, point, turret, sim_world);
     } else if special {
         if capital(unit_type) {

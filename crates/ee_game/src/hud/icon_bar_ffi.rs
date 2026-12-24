@@ -5,7 +5,10 @@ use crate::hud::{hud_sends, hud_views, icon_bar::*, icon_bar_ops};
 use crate::ui_host::game_cpp::{Cpp, Ffi};
 use ee_data::mod_events::{ScriptValue, ViewEvent};
 use ee_mods::Answered;
-use ee_sim::{ids::SavedUnitId, World};
+use ee_sim::{
+    ids::{ClassId, SavedUnitId},
+    World,
+};
 
 use crate::mods::presentation;
 
@@ -46,7 +49,7 @@ impl IconBarHost for Bar {
         unit.id(world)
     }
 
-    fn unit_type(&mut self, unit: IconUnit, world: &World) -> u64 {
+    fn unit_type(&mut self, unit: IconUnit, world: &World) -> ClassId {
         unit.unit_type(world)
     }
 
@@ -75,7 +78,7 @@ impl IconBarHost for Bar {
         let Some(class) = class.map(|class| &class.fields) else { return Card::OWN };
         let args = [
             world.script_unit(unit.0),
-            ScriptValue::Whole(class.unit_type as i64),
+            ScriptValue::Whole(class.unit_type.raw().into()),
             ScriptValue::Whole(class.family.raw().into()),
             ScriptValue::Whole(class.category as i64),
         ];

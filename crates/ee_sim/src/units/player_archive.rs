@@ -288,12 +288,10 @@ impl PlayerRecords for PlayerFile<'_, &mut crate::World, &mut EeUnitsQueued> {
         lists.wonder_ids.extend(wonders.into_iter().map(|id| id as u32));
     }
     fn load_queue(&mut self, id: u32) -> i32 {
-        // The entry of a type no table can have is read past and dropped.
-        let class = ClassId::from_record(id as i32);
-        let mut first = class.map_or(0.0, |class| self.queued.entry(class).0);
+        let Some(class) = ClassId::from_record(id as i32) else { return ee_base::fs::Error::Failed.code() };
+        let mut first = self.queued.entry(class).0;
         let status = self.read_float(&mut first);
-        let mut dropped = Default::default();
-        let entry = class.map_or(&mut dropped, |class| self.queued.entry(class));
+        let entry = self.queued.entry(class);
         entry.0 = first;
         if status != OK {
             return status;

@@ -1,18 +1,18 @@
 //! Unit-class properties resolved from the live category and kind flags.
-use crate::ids::UnitClassHandle;
+use crate::ids::{ClassId, UnitClassHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::*;
+use ee_data::known;
 
 /// Ordinary clicks ignore ambient objects. Group selection may include a path point.
-pub fn pickable(category: EEUnitCategory, unit_type: u32, flare: bool) -> bool {
+pub fn pickable(category: EEUnitCategory, unit_type: ClassId, flare: bool) -> bool {
     let kinds = class_kinds_of(category);
-    !kinds.is(ClassKinds::AMBIENT)
-        && (!kinds.is(ClassKinds::BUILDING) || (!flare && unit_type as i32 != ee_data::known::unit::VOLCANO))
+    !kinds.is(ClassKinds::AMBIENT) && (!kinds.is(ClassKinds::BUILDING) || (!flare && unit_type != known::unit::VOLCANO))
 }
 
-pub fn selectable(category: EEUnitCategory, unit_type: u32, flare: bool) -> bool {
+pub fn selectable(category: EEUnitCategory, unit_type: ClassId, flare: bool) -> bool {
     if class_kinds_of(category).is(ClassKinds::AMBIENT) {
-        unit_type as i32 == ee_data::known::unit::PATHPOINT
+        unit_type == known::unit::PATHPOINT
     } else {
         pickable(category, unit_type, flare)
     }
@@ -69,14 +69,14 @@ mod tests {
     use super::*;
     #[test]
     fn path_points_are_group_selectable_and_volcanoes_cannot_be_picked() {
-        assert!(!pickable(EEUnitCategory::kUnitCategoryAmbient, 0xdf, false));
-        assert!(selectable(EEUnitCategory::kUnitCategoryAmbient, 0xdf, false));
-        assert!(!selectable(EEUnitCategory::kUnitCategoryAmbient, 0xde, false));
+        assert!(!pickable(EEUnitCategory::kUnitCategoryAmbient, ClassId::new(0xdf), false));
+        assert!(selectable(EEUnitCategory::kUnitCategoryAmbient, ClassId::new(0xdf), false));
+        assert!(!selectable(EEUnitCategory::kUnitCategoryAmbient, ClassId::new(0xde), false));
         for query in [pickable, selectable] {
-            assert!(!query(EEUnitCategory::kUnitCategoryBuilding, 0x16e, false));
-            assert!(!query(EEUnitCategory::kUnitCategoryBuilding, 1, true));
-            assert!(query(EEUnitCategory::kUnitCategoryBuilding, 1, false));
-            assert!(query(EEUnitCategory::kUnitCategoryLand, 1, true));
+            assert!(!query(EEUnitCategory::kUnitCategoryBuilding, ClassId::new(0x16e), false));
+            assert!(!query(EEUnitCategory::kUnitCategoryBuilding, ClassId::new(1), true));
+            assert!(query(EEUnitCategory::kUnitCategoryBuilding, ClassId::new(1), false));
+            assert!(query(EEUnitCategory::kUnitCategoryLand, ClassId::new(1), true));
         }
     }
     #[test]

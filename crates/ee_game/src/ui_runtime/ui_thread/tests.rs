@@ -159,8 +159,8 @@ impl<R: RecordHost> MessageHost for R {
     fn show_selection(&mut self, _: &mut World) {
         self.ask(Op::ShowSelection, &[]);
     }
-    fn bind_dock(&mut self, dock: Option<i32>) {
-        self.ask(Op::BindDock, &[dock.map_or(-1, i64::from)]);
+    fn bind_dock(&mut self, dock: Option<ee_sim::ids::ClassId>) {
+        self.ask(Op::BindDock, &[dock.map_or(-1, |class| class.raw().into())]);
     }
     fn pop(&mut self, _: &mut World) {
         self.ask(Op::Pop, &[]);

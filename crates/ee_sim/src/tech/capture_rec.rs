@@ -5,8 +5,8 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::app::capture;
-use crate::ids::PlayerHandle;
 use crate::ids::TechnologyId;
+use crate::ids::{ClassId, PlayerHandle};
 use crate::tech::civ::{self, CivRecord, EeTechCivEntry, EeTechCivPower, EeTechCivUpgrade};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 
@@ -144,11 +144,11 @@ pub enum UpgradePhase {
 pub(super) struct UpgradeRecord {
     record: Bytes,
     upgrade: u32,
-    types: Vec<u32>,
+    types: Vec<ClassId>,
 }
 
 impl UpgradeRecord {
-    pub(super) fn begin(world: &crate::World, upgrade: u32, player: i32, types: &[u32]) -> Self {
+    pub(super) fn begin(world: &crate::World, upgrade: u32, player: i32, types: &[ClassId]) -> Self {
         let handle = crate::units::player_units::Roster::Slot(player as usize).resolve_key(world);
         let types = if handle.is_none() { &[] } else { types };
         let mut record = Bytes::default();
@@ -174,7 +174,7 @@ impl UpgradeRecord {
 pub fn civilization_upgrades(
     world: &crate::World,
     player: Option<PlayerHandle>,
-    types: &[u32],
+    types: &[ClassId],
     phase: UpgradePhase,
 ) -> Vec<u8> {
     let p = world.player_by_handle(player);
@@ -184,12 +184,11 @@ pub fn civilization_upgrades(
     }
     for &kind in types {
         if phase == UpgradePhase::Before {
-            r.u32(kind);
+            r.u32(kind.raw().into());
         }
-        let upgrade = u16::try_from(kind)
-            .ok()
-            .and_then(|class| world.unit_classes().get(crate::ids::ClassId::new(class)))
-            .and_then(|_| p?.objects.upgrades.get(kind as usize))
+        let upgrade = world
+            .class(kind)
+            .and_then(|_| p?.objects.upgrades.get(kind.index()))
             .and_then(|&handle| world.upgrade(handle));
         if let Some(upgrade) = upgrade {
             r.0.extend(crate::scenario::event::upgrade_bytes(&upgrade.fields));
@@ -262,7 +261,7 @@ pub(super) fn calamity(owner: &capture::Recording, order: super::calamity_record
         CastTarget::Unit(id) => (2, id, 0, 0),
     };
     let mut r = Bytes::default();
-    r.i32(kind).u32(order.class).u32(order.caster).u32(id);
+    r.i32(kind).u32(order.class.raw().into()).u32(order.caster).u32(id);
     r.i32(x.into()).i32(y.into()).u32(order.player).u32(u32::from(created));
     owner.commit(tag(b"CALC"), &r.0);
 }
@@ -507,7 +506,7 @@ mod tests {
     #[test]
     fn the_apply_halves_of_a_player_outside_the_table() {
         let world = crate::World::new();
-        let before = UpgradeRecord::begin(&world, 0x10002, 20, &[2, 3]);
+        let before = UpgradeRecord::begin(&world, 0x10002, 20, &[ClassId::new(2), ClassId::new(3)]);
         let bytes = before.finish(&world, None, true);
         assert_eq!(bytes, [2, 0, 1, 0, 20, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 1, 0, 0, 0, 255, 255, 255, 255]);
     }
@@ -543,12 +542,22 @@ mod tests {
         p.fields.mining_limit = 9;
         assert!(civilization_fields(Some(&p)).1);
         let player = Some(world.register_unplaced_player(Box::new(p)));
-        let before = words(&civilization_upgrades(&world, player, &[1, u32::MAX], UpgradePhase::Before));
+        let before = words(&civilization_upgrades(
+            &world,
+            player,
+            &[ClassId::new(1), ClassId::new(u16::MAX)],
+            UpgradePhase::Before,
+        ));
         assert_eq!(before[0], 4);
-        assert_eq!(&before[7..], &[9, 2, 1, 0, -1, 0]);
-        let after = words(&civilization_upgrades(&world, player, &[1, u32::MAX], UpgradePhase::After));
+        assert_eq!(&before[7..], &[9, 2, 1, 0, 65535, 0]);
+        let after = words(&civilization_upgrades(
+            &world,
+            player,
+            &[ClassId::new(1), ClassId::new(u16::MAX)],
+            UpgradePhase::After,
+        ));
         assert_eq!(&after[7..], &[9, 0, 0]);
-        assert_eq!(words(&civilization_upgrades(&world, None, &[1], UpgradePhase::After)), [-1, 0]);
+        assert_eq!(words(&civilization_upgrades(&world, None, &[ClassId::new(1)], UpgradePhase::After)), [-1, 0]);
     }
 
     #[test]

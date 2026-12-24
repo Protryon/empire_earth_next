@@ -345,6 +345,7 @@ fn checksum(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_data::ids::ClassId;
     use ee_data::unit_roles::Role;
 
     #[test]
@@ -353,7 +354,7 @@ mod tests {
         let none = CivilizationMods::default();
         let names = |name: &str| vec![name.to_string()];
         let unset = SetRoles::new();
-        let farm = SetRoles::from([(5, [Role::Farm].into_iter().collect())]);
+        let farm = SetRoles::from([(ClassId::new(5), [Role::Farm].into_iter().collect())]);
         assert_eq!(checksum(&[], &BTreeMap::new(), &none, &unset, &[], b""), 0);
         let tagged = CivilizationMods { tags: vec![("japan".into(), "asian".into())], ..Default::default() };
         let one = checksum(&names("a 1"), &texts("x"), &none, &unset, &[], b"");
