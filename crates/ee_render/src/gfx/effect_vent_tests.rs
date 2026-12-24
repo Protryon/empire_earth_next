@@ -118,7 +118,7 @@ fn host() -> Host {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
+fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
     let x = LogRaster::default();
     let res = damage_vent(op, of!(r, Vent), g, h);
     (res, x.calls)
@@ -139,16 +139,16 @@ fn the_vent_ends_without_a_unit_or_once_dead_or_healed() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
     let mut h = host();
     assert_eq!(
-        run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { has_unit: false, ..facts() }, &mut h).0,
+        run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { has_unit: false, ..facts() }, &mut h).0,
         Err(Stop::Ended)
     );
     assert!(h.calls.is_empty());
     h.unit.dead = true;
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Err(Stop::Ended));
     h.unit.dead = false;
     // 50 of 100: not below param 2
     assert_eq!(
-        run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { unit_hit_points: 50, ..facts() }, &mut h).0,
+        run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { unit_hit_points: 50, ..facts() }, &mut h).0,
         Err(Stop::Ended)
     );
     assert!(h.calls.is_empty());
@@ -160,7 +160,7 @@ fn the_vent_adds_a_jet_every_two_seconds_up_to_the_damage() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
     let mut h = host();
     let g = EeGfxGraphicFacts { has_linked1: false, ..facts() };
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, Ok(()));
     // follows the unit: its position, no orientation
     assert_eq!(
         (r.base.transformation.m[0][3], r.base.transformation.m[1][3], r.base.transformation.m[2][3]),
@@ -187,18 +187,18 @@ fn the_vent_adds_a_jet_every_two_seconds_up_to_the_damage() {
     assert_eq!((first[0].frame, first[0].time), (1, 40.0));
     // the next steps until the 2 s are up add none
     for _ in 0..39 {
-        let _ = run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+        let _ = run(EffectOp::Step, &mut r, &g, &mut h);
     }
     assert_eq!(jets(&mut r).len(), 1);
     assert_eq!(jets(&mut r)[0].length, 1.5);
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &g, &mut h);
     let both = jets(&mut r);
     assert_eq!(both.len(), 2);
     assert_ne!(both[0].tag, both[1].tag);
     // 0.25 of 0.5 below: floor(0.5 x 4 / 0.5) + 1 = 3 wanted; at 45 hit points 1 wanted: one jet dropped at once
     let g45 = EeGfxGraphicFacts { unit_hit_points: 45, ..g };
     for _ in 0..40 {
-        let _ = run(EeGfxEffect3DOp::Step, &mut r, &g45, &mut h);
+        let _ = run(EffectOp::Step, &mut r, &g45, &mut h);
     }
     assert_eq!(jets(&mut r).len(), 1);
 }
@@ -208,7 +208,7 @@ fn the_jets_animate_and_place_their_sub_effects() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
     let mut h = host();
     let g = facts();
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &g, &mut h);
     // Tag, speed, next sub-effect time, then z/y/x, even at zero spread.
     let mut expected = ee_base::random::URandom::new(1);
     for _ in 0..6 {
@@ -218,22 +218,22 @@ fn the_jets_animate_and_place_their_sub_effects() {
     // the first sub-effect at once at the vent (no spread), the next after 100 ms
     assert_eq!(h.calls.iter().filter(|c| c.starts_with("place")).collect::<Vec<_>>(), ["place 1 2 3"]);
     h.calls.clear();
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &g, &mut h);
     assert!(!h.calls.iter().any(|c| c.starts_with("place")));
     assert_eq!(h.rng.random_seed(), expected.seed);
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &g, &mut h);
     assert!(h.calls.iter().any(|c| c.starts_with("place")));
     // the frames wrap at the count
     let frames: Vec<u32> = (0..6)
         .map(|_| {
-            let _ = run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+            let _ = run(EffectOp::Step, &mut r, &g, &mut h);
             jets(&mut r)[0].frame
         })
         .collect();
     assert!(frames.contains(&0) && frames.iter().all(|&f| f < 3));
     // flag 1: aimed again every step
     h.calls.clear();
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
     assert!(h.calls.iter().any(|c| c.starts_with("offsets")));
 }
 
@@ -244,7 +244,7 @@ fn linked_vent_draws_coordinates_in_zyx_order_from_the_host() {
     h.rng.set_random_seed(93);
     let mut expected = ee_base::random::URandom::new(93);
     let g = EeGfxGraphicFacts { param4: 2.0, param7: 120.0, param8: 4.0, ..facts() };
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &g, &mut h);
     expected.generate(); // tag
     let jet = &jets(&mut r)[0];
     assert_eq!(jet.speed, expected.generate_range(g.param3, g.param4));
@@ -259,15 +259,15 @@ fn linked_vent_draws_coordinates_in_zyx_order_from_the_host() {
 fn the_vent_queues_and_draws_its_jets() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
     let mut h = host();
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
+    assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     assert_eq!(r.base.bounding_radius, 3.5);
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Step, &mut r, &facts(), &mut h);
     h.queue_stop = Some(Stop::Unseen);
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Err(Stop::Unseen));
+    assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h).0, Err(Stop::Unseen));
     assert_eq!(own!(r, Vent).draw_count, 0);
     h.queue_stop = None;
     h.calls.clear();
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(h.calls, ["queue Water"]);
     let jet = jets(&mut r)[0];
     assert_eq!((jet.draw_length, jet.draw_frame, own!(r, Vent).draw_count), (jet.length, jet.frame, 1));

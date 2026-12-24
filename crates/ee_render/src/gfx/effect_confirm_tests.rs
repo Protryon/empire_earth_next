@@ -99,7 +99,7 @@ fn host() -> Host {
     Host { frames: EeGfxFrames { start: 2, time: 40, count: 4, last: 5 }, ..Default::default() }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
     confirm(op, of!(r, Confirm), g, h)
 }
 
@@ -109,7 +109,7 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
     x.calls
 }
 
-fn made(op: EeGfxEffect3DOp, h: &mut Host) -> EeGfxEffectRecord {
+fn made(op: EffectOp, h: &mut Host) -> EeGfxEffectRecord {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION);
     assert_eq!(run(op, &mut r, &facts(), h), Ok(()));
     r
@@ -118,12 +118,12 @@ fn made(op: EeGfxEffect3DOp, h: &mut Host) -> EeGfxEffectRecord {
 #[test]
 fn a_confirmation_starts_in_state_2_without_size() {
     let mut h = host();
-    let r = made(EeGfxEffect3DOp::Create(None), &mut h);
+    let r = made(EffectOp::Start(EffectStart::OnUnit(None)), &mut h);
     assert!(h.calls.is_empty());
     let c = own!(r, Confirm);
     assert_eq!((c.state, c.age, c.start_size, c.end_size, c.color), (2, 0.0, 0.0, 0.0, WHITE));
     let at = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
-    assert_eq!(made(EeGfxEffect3DOp::CreateAt(at), &mut h).base.position, at);
+    assert_eq!(made(EffectOp::Start(EffectStart::At(at)), &mut h).base.position, at);
     assert_eq!(h.calls, ["move"]);
 }
 
@@ -133,9 +133,9 @@ fn the_colour_and_size_follow_the_state() {
         [(1, RED, true), (2, YELLOW, true), (3, GREEN, true), (4, YELLOW, true), (7, WHITE, false)]
     {
         let mut h = host();
-        let mut r = made(EeGfxEffect3DOp::Create(None), &mut h);
+        let mut r = made(EffectOp::Start(EffectStart::OnUnit(None)), &mut h);
         let g = EeGfxGraphicFacts { int_param1: state, ..facts() };
-        assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), Ok(()));
+        assert_eq!(run(EffectOp::SetUp, &mut r, &g, &mut h), Ok(()));
         let c = own!(r, Confirm);
         assert_eq!((c.state, c.color, r.base.bounding_radius), (state, color, 3.0));
         if sized {
@@ -147,15 +147,15 @@ fn the_colour_and_size_follow_the_state() {
         assert_eq!(h.calls[0], "media");
         // without a unit: the start sizes
         let mut h = host();
-        let mut r = made(EeGfxEffect3DOp::Create(None), &mut h);
-        let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &EeGfxGraphicFacts { has_unit: false, ..g }, &mut h);
+        let mut r = made(EffectOp::Start(EffectStart::OnUnit(None)), &mut h);
+        let _ = run(EffectOp::SetUp, &mut r, &EeGfxGraphicFacts { has_unit: false, ..g }, &mut h);
         assert_eq!((own!(r, Confirm).start_size, own!(r, Confirm).end_size, own!(r, Confirm).color), (0.5, 3.0, color));
         assert!(!h.calls.contains(&"selection".to_string()));
     }
     // an attack on an enemy's unit
     let mut h = Host { enemy: true, ..host() };
-    let mut r = made(EeGfxEffect3DOp::Create(None), &mut h);
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &EeGfxGraphicFacts { int_param1: 4, ..facts() }, &mut h);
+    let mut r = made(EffectOp::Start(EffectStart::OnUnit(None)), &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &EeGfxGraphicFacts { int_param1: 4, ..facts() }, &mut h);
     assert_eq!(own!(r, Confirm).color, RED);
     assert_eq!(h.calls, ["media", "selection", "enemy", "frames 0"]);
 }
@@ -172,10 +172,10 @@ fn state_0_shows_the_units_goal() {
     ] {
         for index in [0, 1] {
             let mut h = Host { goal, ..host() };
-            let mut r = made(EeGfxEffect3DOp::Create(None), &mut h);
+            let mut r = made(EffectOp::Start(EffectStart::OnUnit(None)), &mut h);
             own_mut!(r, Confirm).goal_index = index;
             r.base.position = Ge3DPoint { x: 12.75, y: -3.5, z: 0.0 };
-            let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h);
+            let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
             assert_eq!(own!(r, Confirm).color, color);
             assert_eq!(h.calls[1], format!("goal {index} 12 -4"));
             let sized = index == 0 && goal != EeGfxConfirmGoal::NoUnit;
@@ -190,24 +190,24 @@ fn the_ring_ages_follows_its_unit_and_animates() {
         unit: EeGfxConfirmUnit { position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, ..Default::default() },
         ..host()
     };
-    let mut r = made(EeGfxEffect3DOp::Create(None), &mut h);
+    let mut r = made(EffectOp::Start(EffectStart::OnUnit(None)), &mut h);
     let g = EeGfxGraphicFacts { int_param1: 2, ..facts() };
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &g, &mut h);
     h.calls.clear();
     // 100 ms: 2.5 frames of 40 ms rounded to even, 2 frames, 20 ms left
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Ok(()));
     assert_eq!(h.calls, ["frames 0", "unit", "move"]);
     assert_eq!((own!(r, Confirm).age, own!(r, Confirm).frame, own!(r, Confirm).time), (100.0, 4, 20.0));
     assert_eq!(r.base.position, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
     // past the last frame: 7 without flag 1, back to the start with it
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     assert_eq!(own!(r, Confirm).frame, 4);
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h), Ok(()));
     assert_eq!(own!(r, Confirm).frame, 2);
     // a tree: an id-based spot on its tile, on the ground
     h.unit = EeGfxConfirmUnit { tree: true, id: 7, tile_size: 2, tile_x: 10, tile_y: 20, ..h.unit };
     h.calls.clear();
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
     // id 7: (7 % 3 - 1) x 2 x 0.125 + 1 + 10, (7 / 3 % 3 - 1) x 2 x 0.125 + 1 + 20
     assert_eq!(r.base.position, Ge3DPoint { x: 11.0, y: 21.25, z: 7.0 });
     assert_eq!(h.calls[2], "terrain 11 21.25");
@@ -219,32 +219,32 @@ fn the_ring_ages_follows_its_unit_and_animates() {
         scale: 2.0,
         ..h.unit
     };
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
     assert_eq!(r.base.position, Ge3DPoint { x: 102.0, y: 4.0, z: 3.0 });
     // state 0 or no unit: it stays
     h.calls.clear();
     own_mut!(r, Confirm).state = 0;
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
     assert_eq!(h.calls, ["frames 0"]);
     // past the duration
     own_mut!(r, Confirm).age = 1000.0;
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
 }
 
 #[test]
 fn the_ring_queues_in_2_and_draws_in_pass_4() {
     let mut h = host();
-    let mut r = made(EeGfxEffect3DOp::Create(None), &mut h);
+    let mut r = made(EffectOp::Start(EffectStart::OnUnit(None)), &mut h);
     let g = EeGfxGraphicFacts { int_param1: 3, ..facts() };
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &g, &mut h);
     own_mut!(r, Confirm).age = 500.0;
     own_mut!(r, Confirm).frame = 4;
     h.calls.clear();
     h.queue_stop = Some(Stop::Unseen);
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Err(Stop::Unseen));
+    assert_eq!(run(EffectOp::Queue, &mut r, &g, &mut h), Err(Stop::Unseen));
     assert_eq!(own!(r, Confirm).draw_age, 0.0);
     h.queue_stop = None;
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Queue, &mut r, &g, &mut h), Ok(()));
     assert_eq!(h.calls, ["base", "base", "queue Terrain"]);
     assert_eq!((own!(r, Confirm).draw_age, own!(r, Confirm).draw_frame, own!(r, Confirm).draw_state), (500.0, 4, 3));
     let pictures = TestPictures::default();
@@ -265,5 +265,5 @@ fn the_ring_queues_in_2_and_draws_in_pass_4() {
     own_mut!(r, Confirm).draw_age = 0.0;
     own_mut!(r, Confirm).start_size = 0.0;
     assert!(draw(&r, &g, &pictures).is_empty());
-    assert_eq!(run(EeGfxEffect3DOp::Load, &mut r, &g, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Rebuild, &mut r, &g, &mut h), Ok(()));
 }

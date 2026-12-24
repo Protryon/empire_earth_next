@@ -6,7 +6,7 @@
 
 use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 
 /// `kEffect3DMultiEffect`
@@ -18,14 +18,11 @@ pub trait MultiHost: EffectHost {
 }
 
 /// The multi-effect's virtuals.
-pub fn multi<H: MultiHost>(
-    op: EeGfxEffect3DOp,
-    _r: &mut EffectOf<'_, ()>,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-) -> OpResult {
+pub fn multi<H: MultiHost>(op: EffectOp, _r: &mut EffectOf<'_, ()>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
     match op {
-        EeGfxEffect3DOp::Create(_) | EeGfxEffect3DOp::CreateAt(_) | EeGfxEffect3DOp::CreateLine(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_))
+        | EffectOp::Start(EffectStart::At(_))
+        | EffectOp::Start(EffectStart::Along(_)) => {
             h.create_linked(1);
             h.create_linked(2);
             if g.has_linked3 {
@@ -33,9 +30,9 @@ pub fn multi<H: MultiHost>(
             }
             Ok(())
         }
-        EeGfxEffect3DOp::Queue => Err(Stop::Unseen),
-        EeGfxEffect3DOp::Step => Err(Stop::Ended),
-        _ => Ok(()),
+        EffectOp::Queue => Err(Stop::Unseen),
+        EffectOp::Step => Err(Stop::Ended),
+        EffectOp::Start(_) | EffectOp::SetUp | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

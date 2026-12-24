@@ -11,8 +11,8 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_reads::TagKind;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{aged_step, load_aged, save_aged, EeGfxEffectAged, EffectOf, OpResult, Stop};
 use ee_sim::world::effect_store::lifetime::AgeStep;
 
@@ -23,19 +23,19 @@ pub trait ShockwaveHost: EffectHost {
 
 /// The shockwave's virtuals.
 pub fn shockwave<H: ShockwaveHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectAged>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // 0xe6192 on a unit
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             r.own.draw_age = 0.0;
             Ok(())
         }
         // 0xe61e2 at a point: `SetPosition`
-        EeGfxEffect3DOp::CreateAt(at) => {
+        EffectOp::Start(EffectStart::At(at)) => {
             {
                 r.own.draw_age = 0.0;
                 r.base.position = at;
@@ -44,7 +44,7 @@ pub fn shockwave<H: ShockwaveHost>(
             Ok(())
         }
         // 0xe6259: a unit's at one of its kind 4 tag points; the radius; the media
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             if g.has_unit {
                 let p = h.spawn_point(TagKind::SHOCKWAVE);
                 r.base.position = p;
@@ -54,20 +54,20 @@ pub fn shockwave<H: ShockwaveHost>(
             Ok(h.load_media()?)
         }
         // `EEEffect2D::Queue`, then the draw copy and the water's queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             r.own.draw_age = r.own.age;
             h.queue(r.base.kind.queue());
             Ok(())
         }
         // 0xe65e2
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             if aged_step(r, g.tick_seconds, g.duration) == AgeStep::Finished {
                 return Err(Stop::Ended);
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

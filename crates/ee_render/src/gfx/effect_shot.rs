@@ -14,7 +14,7 @@ use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep}
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 
@@ -58,7 +58,7 @@ pub fn is_shot(kind: EffectKind) -> bool {
 
 /// The shots' virtuals.
 pub(crate) fn shot<H: EffectHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectShot>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -66,10 +66,10 @@ pub(crate) fn shot<H: EffectHost>(
     let kind = r.base.kind;
     let ball = kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL;
     match op {
-        EeGfxEffect3DOp::Create(_) | EeGfxEffect3DOp::CreateBetween { .. } => {
+        EffectOp::Start(EffectStart::OnUnit(_)) | EffectOp::Start(EffectStart::Between { .. }) => {
             // A shot's native save must use the simulation's exact line
             // and flight speed. Only the visual pulse ball uses two points.
-            if let EeGfxEffect3DOp::CreateBetween { from, to } = op {
+            if let EffectOp::Start(EffectStart::Between { from, to }) = op {
                 let direction = GeVector { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
                 r.own.path = Ge3DLine { start: from, direction };
             }
@@ -100,8 +100,8 @@ pub(crate) fn shot<H: EffectHost>(
             }
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => Ok(h.load_media()?),
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::SetUp => Ok(h.load_media()?),
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 let t = r.base.transformation;
@@ -116,7 +116,7 @@ pub(crate) fn shot<H: EffectHost>(
             h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let s = &mut *r.own;
             let step = if let Some(ProjectileFrame::Shot(frame)) = g.projectile {
                 s.position = frame.position;
@@ -146,7 +146,7 @@ pub(crate) fn shot<H: EffectHost>(
                 ShotStep::Hit(_) | ShotStep::Finished => Err(Stop::Ended),
             }
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

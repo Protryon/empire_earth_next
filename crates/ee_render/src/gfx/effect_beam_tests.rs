@@ -65,7 +65,7 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     let result = beam(op, of!(r, Beam), g, h);
     (result, x)
@@ -80,7 +80,7 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 fn made(h: &mut Host) -> EeGfxEffectRecord {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_CITIZEN_BEAM);
     own_mut!(r, Beam).active = true;
-    let _ = run(EeGfxEffect3DOp::CreateAt(Ge3DPoint { x: 1.0, y: 5.0, z: -2.0 }), &mut r, &facts(), h);
+    let _ = run(EffectOp::Start(EffectStart::At(Ge3DPoint { x: 1.0, y: 5.0, z: -2.0 })), &mut r, &facts(), h);
     r
 }
 
@@ -91,7 +91,7 @@ fn made_it_is_off_with_its_end_raised() {
     assert_eq!((own!(r, Beam).end, own!(r, Beam).active), (Ge3DPoint { x: 1.0, y: 5.0, z: 1.0 }, false));
     // unaimed, its line is GE3DLine()'s: from the origin along +x (saved so)
     assert_eq!((own!(r, Beam).path.start, own!(r, Beam).path.direction.x), (Ge3DPoint::default(), 1.0));
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!((r.base.bounding_radius, h.calls.as_slice()), (2.0, &["media".to_string()][..]));
 }
 
@@ -99,7 +99,7 @@ fn made_it_is_off_with_its_end_raised() {
 fn it_turns_on_in_the_animation_window_aiming_once() {
     let mut h = Host { unit: EeGfxBeamUnit { complex: true, animation: 4, frame: 10 }, ..Default::default() };
     let mut r = made(&mut h);
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     // from (1, 1, 1) to (1, 5, 1): a quarter out at y 1.25, the middle at 1.5, the line unnormalized
     assert_eq!(h.calls, ["hidden?", "start", "move", "place 1 1.5 1"]);
     assert_eq!(
@@ -111,7 +111,7 @@ fn it_turns_on_in_the_animation_window_aiming_once() {
     assert_eq!(own!(r, Beam).scale, (1.0 - 2.0 * 0.03) * 2.0);
     // already on: no new aim
     h.calls.clear();
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Step, &mut r, &facts(), &mut h);
     assert_eq!(h.calls, ["hidden?"]);
     // out of the window (frame 20, another animation, not complex) it goes off and keeps its scale
     for u in [
@@ -121,14 +121,14 @@ fn it_turns_on_in_the_animation_window_aiming_once() {
     ] {
         h.unit = u;
         own_mut!(r, Beam).active = true;
-        let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
+        let _ = run(EffectOp::Step, &mut r, &facts(), &mut h);
         assert!(!own!(r, Beam).active);
     }
     // a hidden enemy's: off, not aimed
     h.unit = EeGfxBeamUnit { complex: true, animation: 4, frame: 19 };
     h.hidden = true;
     h.calls.clear();
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Step, &mut r, &facts(), &mut h);
     assert_eq!((own!(r, Beam).active, h.calls.as_slice()), (false, &["hidden?".to_string()][..]));
 }
 
@@ -138,11 +138,11 @@ fn queued_on_it_draws_additively() {
     let mut r = made(&mut h);
     r.base.transformation.m[0][3] = 7.0;
     own_mut!(r, Beam).scale = 1.5;
-    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Queue, &mut r, &facts(), &mut h);
     assert_eq!((own!(r, Beam).draw_active, own!(r, Beam).location.x), (false, 7.0));
     assert_eq!(draw(&r, &facts(), &TestPictures::default()).calls.len(), 0);
     own_mut!(r, Beam).active = true;
-    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Queue, &mut r, &facts(), &mut h);
     let x = draw(&r, &facts(), &TestPictures::default());
     assert_eq!(
         x.calls,
@@ -167,7 +167,7 @@ fn queued_on_it_draws_additively() {
 fn it_saves_and_loads_its_end_line_middle_and_flag() {
     let mut h = Host { unit: EeGfxBeamUnit { complex: true, animation: 4, frame: 10 }, ..Default::default() };
     let mut r = made(&mut h);
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Step, &mut r, &facts(), &mut h);
     let mut m = WordFile::default();
     assert_eq!(save_beam(seen!(r, Beam), &mut m), Ok(()));
     assert_eq!(m.items.len(), 1 + 3 + 6 + 3 + 1);

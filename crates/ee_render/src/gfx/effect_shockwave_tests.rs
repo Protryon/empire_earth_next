@@ -52,7 +52,7 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     // SAFETY: a live record, not otherwise borrowed during the call
     let result = shockwave(op, of!(r, Shockwave), g, h);
@@ -70,15 +70,15 @@ fn a_units_wave_stands_at_a_tag_point() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHOCKWAVE);
     own_mut!(r, Shockwave).draw_age = 0.5;
     let mut h = Host { media: Some(Error::NotFound), ..Default::default() };
-    let _ = run(EeGfxEffect3DOp::Create(None), &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h);
     assert_eq!(own!(r, Shockwave).draw_age, 0.0);
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
+    assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     assert_eq!(h.calls, ["spawn 4", "move", "media"]);
     assert_eq!((r.base.position, r.base.bounding_radius), (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, 4.0));
     // at a point: placed by the constructor
     let mut h = Host::default();
     let mut p = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHOCKWAVE);
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut p, &EeGfxGraphicFacts { has_unit: false, ..facts() }, &mut h);
+    let _ = run(EffectOp::SetUp, &mut p, &EeGfxGraphicFacts { has_unit: false, ..facts() }, &mut h);
     assert_eq!(h.calls, ["media"]);
 }
 
@@ -87,14 +87,14 @@ fn queue_and_step() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHOCKWAVE);
     own_mut!(r, Shockwave).age = 0.25;
     let mut h = Host { base: Some(Stop::Unseen), ..Default::default() };
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Err(Stop::Unseen));
+    assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h).0, Err(Stop::Unseen));
     assert_eq!(own!(r, Shockwave).draw_age, 0.0);
     h.base = None;
-    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Queue, &mut r, &facts(), &mut h);
     assert_eq!((own!(r, Shockwave).draw_age, h.calls.last().map(String::as_str)), (0.25, Some("queue Water")));
     let mut results = Vec::new();
     for _ in 0..4 {
-        results.push(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0);
+        results.push(run(EffectOp::Step, &mut r, &facts(), &mut h).0);
     }
     assert_eq!(results, [Ok(()), Ok(()), Ok(()), Err(Stop::Ended)]);
 }

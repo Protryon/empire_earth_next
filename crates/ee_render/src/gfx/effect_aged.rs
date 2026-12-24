@@ -10,7 +10,7 @@ use crate::gestate::CompareFunction;
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
 use crate::gfx::effect_host::EffectHost;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{
     aged_step, identity, load_aged, save_aged, EeGfxEffectAged, EffectOf, OpResult, Stop,
     EE_GFX_EFFECT_KIND_SCREEN_FLASH,
@@ -30,7 +30,7 @@ pub trait AgedHost: EffectHost {
 
 /// The water splash's and the screen flash's virtuals.
 pub(crate) fn aged<H: AgedHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectAged>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -38,12 +38,12 @@ pub(crate) fn aged<H: AgedHost>(
     let flash = r.base.kind == EE_GFX_EFFECT_KIND_SCREEN_FLASH;
     match op {
         // the flash on its unit: its age starts at zero
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             r.own.age = 0.0;
             Ok(())
         }
         // the splash at a point
-        EeGfxEffect3DOp::CreateAt(p) => {
+        EffectOp::Start(EffectStart::At(p)) => {
             let mut t = identity();
             t.m[0][3] = p.x;
             t.m[1][3] = p.y;
@@ -52,7 +52,7 @@ pub(crate) fn aged<H: AgedHost>(
             h.move_to_transformation(r.base);
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             if flash {
                 let p = h.complex_position();
                 let mut t = identity();
@@ -65,19 +65,19 @@ pub(crate) fn aged<H: AgedHost>(
             }
             Ok(h.load_media()?)
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             r.own.draw_age = r.own.age;
             h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             if aged_step(r, g.tick_seconds, g.duration) == AgeStep::Finished {
                 return Err(Stop::Ended);
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

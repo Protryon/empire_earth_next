@@ -52,7 +52,7 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     let result = follow(op, of!(r, Follow), g, h);
     (result, x)
@@ -69,14 +69,14 @@ fn the_blast_wave_grows_ages_and_dims() {
     let mut h = Host::default();
     let mut b = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_BLAST_WAVE);
     let at = Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 };
-    let _ = run(EeGfxEffect3DOp::CreateAt(at), &mut b, &facts(), &mut h);
+    let _ = run(EffectOp::Start(EffectStart::At(at)), &mut b, &facts(), &mut h);
     assert_eq!((b.base.transformation.m[1][3], own!(b, Follow).aged.aging, b.base.bounding_radius), (5.0, true, 2.0));
     assert_eq!(own!(b, Follow).aged.location, Ge3DPoint::default());
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut b, &facts(), &mut h);
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut b, &facts(), &mut h).0, Ok(()));
+    let _ = run(EffectOp::SetUp, &mut b, &facts(), &mut h);
+    assert_eq!(run(EffectOp::Step, &mut b, &facts(), &mut h).0, Ok(()));
     assert_eq!(own!(b, Follow).aged.age, 0.25);
     assert_eq!(h.calls, ["move", "media", "follow", "follow"]);
-    let _ = run(EeGfxEffect3DOp::Queue, &mut b, &facts(), &mut h);
+    let _ = run(EffectOp::Queue, &mut b, &facts(), &mut h);
     assert_eq!(h.calls.last().map(String::as_str), Some("queue Water"));
     // a quarter through: growing to max(0.1, 1 - fade^2) of the size; full light
     let x = draw(&b, &facts(), &TestPictures::default());
@@ -95,31 +95,31 @@ fn the_blast_wave_grows_ages_and_dims() {
 fn the_shield_scrolls_flashes_and_fades() {
     let mut h = Host::default();
     let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SHIELD);
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut s, &facts(), &mut h);
+    let _ = run(EffectOp::SetUp, &mut s, &facts(), &mut h);
     assert_eq!(
         (own!(s, Follow).shield.opacity, own!(s, Follow).shield.hit_points, s.base.bounding_radius),
         (0.3, 50, 2.0)
     );
     // up by param 1 a ms until past param 3, then down until below param 2
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut s, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut s, &facts(), &mut h).0, Ok(()));
     assert_eq!((own!(s, Follow).shield.scroll, own!(s, Follow).aged.age), (0.25, 0.25));
-    let _ = run(EeGfxEffect3DOp::Step, &mut s, &facts(), &mut h);
-    let _ = run(EeGfxEffect3DOp::Step, &mut s, &facts(), &mut h);
+    let _ = run(EffectOp::Step, &mut s, &facts(), &mut h);
+    let _ = run(EffectOp::Step, &mut s, &facts(), &mut h);
     assert!(
         !own!(s, Follow).shield.scrolling_down
             && own!(s, Follow).shield.scroll == 0.75
             && own!(s, Follow).shield.opacity == 0.3
     );
     // a hit flashes it to param 6; past param 3 it turns down
-    let _ = run(EeGfxEffect3DOp::Step, &mut s, &EeGfxGraphicFacts { unit_hit_points: 40, ..facts() }, &mut h);
+    let _ = run(EffectOp::Step, &mut s, &EeGfxGraphicFacts { unit_hit_points: 40, ..facts() }, &mut h);
     assert_eq!((own!(s, Follow).shield.opacity, own!(s, Follow).shield.hit_points), (0.9, 40));
     assert!(own!(s, Follow).shield.scrolling_down && own!(s, Follow).shield.scroll == 0.5);
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut s, &facts(), &mut h).0, Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut s, &facts(), &mut h).0, Err(Stop::Ended));
     assert_eq!(
-        run(EeGfxEffect3DOp::Step, &mut s, &EeGfxGraphicFacts { unit_hit_points: 0, ..facts() }, &mut h).0,
+        run(EffectOp::Step, &mut s, &EeGfxGraphicFacts { unit_hit_points: 0, ..facts() }, &mut h).0,
         Err(Stop::Ended)
     );
-    let _ = run(EeGfxEffect3DOp::Queue, &mut s, &facts(), &mut h);
+    let _ = run(EffectOp::Queue, &mut s, &facts(), &mut h);
     assert_eq!(
         (own!(s, Follow).shield.draw_scroll, h.calls.last().map(String::as_str)),
         (own!(s, Follow).shield.scroll, Some("queue Units"))

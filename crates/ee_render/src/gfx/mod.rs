@@ -43,6 +43,7 @@ pub mod effect_manager;
 pub mod effect_multi;
 pub mod effect_nuclear;
 pub mod effect_obj;
+pub mod effect_op;
 pub mod effect_orbit;
 pub mod effect_particles;
 pub mod effect_parts;

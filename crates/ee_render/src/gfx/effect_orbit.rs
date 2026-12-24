@@ -23,7 +23,7 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_shot::{load_line, save_line};
 use crate::gfx::effect_state::{identity, EffectOf, EffectRandom, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
@@ -175,7 +175,7 @@ fn draw_faded(x: &mut DrawList, model: EeGfxModel, opacity: Option<f32>) {
 
 /// The orbiting effects' virtuals.
 pub(crate) fn orbit<H: OrbitHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, OrbitState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -185,7 +185,7 @@ pub(crate) fn orbit<H: OrbitHost>(
     }
     match op {
         // from `shot.path.start` to `shot.location` (the C++ constructor's points)
-        EeGfxEffect3DOp::CreateBetween { from, to } => {
+        EffectOp::Start(EffectStart::Between { from, to }) => {
             let mut t = identity();
             {
                 let direction = GeVector { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
@@ -204,13 +204,13 @@ pub(crate) fn orbit<H: OrbitHost>(
             }
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
             let rng = h.effect_random();
             copy_orbitals(&mut r.own.orbit, h, Some(&rng));
             Ok(media?)
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 r.own.shot.draw_position = r.own.shot.position;
@@ -221,7 +221,7 @@ pub(crate) fn orbit<H: OrbitHost>(
             h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             update_orbitals(&mut r.own.orbit, g.tick_seconds);
             let position = {
                 r.own.shot.position += g.tick_time * r.own.shot.speed;
@@ -241,7 +241,7 @@ pub(crate) fn orbit<H: OrbitHost>(
                 Err(Stop::Ended)
             }
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
@@ -291,15 +291,10 @@ pub(crate) fn save_orbit<F: FileIo>(r: &EffectOf<'_, OrbitState>, f: &mut F) -> 
 /// The disease's and the virus's virtuals: a model on a unit playing the graphic's animation 13 over the effect's
 /// duration, its orbitals turning, with the animation's sound at the unit (the host's); the disease stands on its
 /// unit's location, the virus on its first tag point (`FollowUnit`) with its texture scrolled in u.
-fn sick<H: OrbitHost>(
-    op: EeGfxEffect3DOp,
-    r: &mut EffectOf<'_, OrbitState>,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-) -> OpResult {
+fn sick<H: OrbitHost>(op: EffectOp, r: &mut EffectOf<'_, OrbitState>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
     let virus = r.base.kind == EE_GFX_EFFECT_KIND_VIRUS;
     match op {
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
             let animation = h.animation();
             {
@@ -318,7 +313,7 @@ fn sick<H: OrbitHost>(
             r.base.bounding_radius = g.size;
             Ok(media?)
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 r.own.orbit.draw_frame = r.own.orbit.frame;
@@ -333,8 +328,8 @@ fn sick<H: OrbitHost>(
             h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::Step => step_sick(r, g, h, virus),
-        _ => Ok(()),
+        EffectOp::Step => step_sick(r, g, h, virus),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

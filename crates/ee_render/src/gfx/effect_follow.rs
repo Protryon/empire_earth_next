@@ -16,7 +16,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 
 /// The shield.
 pub const EE_GFX_EFFECT_KIND_SHIELD: EffectKind = EffectKind(0x45);
@@ -40,14 +40,14 @@ fn win_max(a: f32, b: f32) -> f32 {
 
 /// The blast wave's and shield's virtuals.
 pub(crate) fn follow<H: FollowHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, FollowState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     let blast = r.base.kind == EE_GFX_EFFECT_KIND_BLAST_WAVE;
     match op {
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             if blast {
                 {
                     r.own.aged.aging = true;
@@ -58,7 +58,7 @@ pub(crate) fn follow<H: FollowHost>(
             }
             Ok(())
         }
-        EeGfxEffect3DOp::CreateAt(p) => {
+        EffectOp::Start(EffectStart::At(p)) => {
             // the blast wave at a point
             {
                 let mut t = identity();
@@ -74,7 +74,7 @@ pub(crate) fn follow<H: FollowHost>(
             h.move_to_transformation(r.base);
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
             if blast {
                 if g.has_unit {
@@ -96,7 +96,7 @@ pub(crate) fn follow<H: FollowHost>(
             }
             Ok(media?)
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 r.own.aged.draw_age = r.own.aged.age;
@@ -110,7 +110,7 @@ pub(crate) fn follow<H: FollowHost>(
             h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::Step if blast => {
+        EffectOp::Step if blast => {
             if g.has_unit {
                 h.follow_unit(r.base);
             }
@@ -123,7 +123,7 @@ pub(crate) fn follow<H: FollowHost>(
             };
             timed_step(r.base, &mut r.own.aged, &tick).map(|_| ())
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             if g.unit_hit_points <= 0 {
                 return Err(Stop::Ended);
             }
@@ -161,7 +161,7 @@ pub(crate) fn follow<H: FollowHost>(
                 Err(Stop::Ended)
             }
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

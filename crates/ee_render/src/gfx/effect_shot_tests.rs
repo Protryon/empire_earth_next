@@ -43,7 +43,7 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     let result = shot(op, of!(r, Shot), g, h);
     (result, x)
@@ -59,9 +59,9 @@ fn draw(r: &EeGfxEffectRecord, g: &EeGfxGraphicFacts, pictures: &TestPictures) -
 fn made(kind: EffectKind, end: Ge3DPoint, h: &mut Host) -> EeGfxEffectRecord {
     let mut r = EeGfxEffectRecord::new(kind);
     let start = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
-    let mut create = EeGfxEffect3DOp::Create(None);
+    let mut create = EffectOp::Start(EffectStart::OnUnit(None));
     if kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL {
-        create = EeGfxEffect3DOp::CreateBetween { from: start, to: end };
+        create = EffectOp::Start(EffectStart::Between { from: start, to: end });
     } else {
         own_mut!(r, Shot).path.start = start;
         own_mut!(r, Shot).path.direction = GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
@@ -102,7 +102,7 @@ fn made_it_faces_along_its_path_at_the_duration_rate() {
     own_mut!(r, Shot).path.direction = GeVector { x: 0.0, y: 0.0, z: 4.0 };
     // The admitted shot's speed survives a different visual duration.
     own_mut!(r, Shot).speed = ShotFlight::launch(&own!(r, Shot).path, 25_000).speed;
-    let _ = run(EeGfxEffect3DOp::Create(None), &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h);
     assert_eq!((own!(r, Shot).scale, own!(r, Shot).glow_scale, own!(r, Shot).color.blue), (0.0, 0.0, 0.5));
     assert_eq!(own!(r, Shot).speed, 0.25 / 4.0);
     assert_eq!(own!(r, Shot).path.direction.z, 4.0);
@@ -112,17 +112,17 @@ fn made_it_faces_along_its_path_at_the_duration_rate() {
 fn set_up_and_queue() {
     let mut h = Host::default();
     let mut b = made(EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut b, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
+    assert_eq!(run(EffectOp::SetUp, &mut b, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     own_mut!(b, Shot).position = 0.25;
     own_mut!(b, Shot).scale = 1.25;
     own_mut!(b, Shot).glow_scale = 0.5;
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut b, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Queue, &mut b, &facts(), &mut h).0, Ok(()));
     let s = own!(b, Shot);
     assert_eq!((s.draw_position, s.draw_scale, s.draw_glow_scale), (0.25, 1.25, 0.5));
     assert_eq!(s.location, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
     h.queue_stop = Some(Stop::Unseen);
     own_mut!(b, Shot).position = 0.75;
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut b, &facts(), &mut h).0, Err(Stop::Unseen));
+    assert_eq!(run(EffectOp::Queue, &mut b, &facts(), &mut h).0, Err(Stop::Unseen));
     assert_eq!(own!(b, Shot).draw_position, 0.25);
     assert_eq!(h.calls[1..], ["media", "queue Water"]);
 }
@@ -198,7 +198,7 @@ fn the_ball_pulses_along_its_path_then_explodes() {
     own_mut!(b, Shot).speed = 0.0015;
     let mut seen = vec![];
     loop {
-        let result = run(EeGfxEffect3DOp::Step, &mut b, &facts(), &mut h).0;
+        let result = run(EffectOp::Step, &mut b, &facts(), &mut h).0;
         seen.push((own!(b, Shot).scale, own!(b, Shot).glow_scale));
         if result.is_err() {
             assert_eq!(result, Err(Stop::Ended));
@@ -231,10 +231,10 @@ fn a_tracer_hits_at_the_end() {
     let mut h = Host::default();
     let mut r = made(EE_GFX_EFFECT_KIND_TRACERS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
     own_mut!(r, Shot).speed = 0.005;
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(r.base.transformation.m[1][3], 2.0 + 10.0 * 0.5);
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Err(Stop::Ended));
     assert_eq!(r.base.transformation.m[1][3], 12.0);
 }
 
@@ -269,7 +269,7 @@ fn a_scheduled_shot_uses_the_manager_deadline_even_with_a_stale_draw_record() {
             assert_eq!(impact.fixed_position(), Some(Ge3DPoint::new(1., 12., 3.)));
         }
         let g = EeGfxGraphicFacts { projectile: tick.projectile, ..facts() };
-        assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, result);
+        assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, result);
         assert_eq!(r.base.transformation.m[1][3], 12.0);
         update.finish_step(&crate::gfx::effect_obj::tests::MockUnits, result.is_err().then_some(1), sim_world);
     }

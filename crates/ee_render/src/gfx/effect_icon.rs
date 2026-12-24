@@ -17,7 +17,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -245,14 +245,14 @@ fn restart<H: IconHost>(r: &mut EffectOf<'_, IconState>, h: &mut H) {
 
 /// The icon's and goal's virtuals.
 pub(crate) fn icon<H: IconHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, IconState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // on a unit: it follows the unit
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             {
                 r.own.icon.follow_unit = true;
                 r.own.icon.growing = false;
@@ -261,7 +261,7 @@ pub(crate) fn icon<H: IconHost>(
             Ok(())
         }
         // at a point
-        EeGfxEffect3DOp::CreateAt(at) => {
+        EffectOp::Start(EffectStart::At(at)) => {
             {
                 r.own.icon.follow_unit = false;
                 r.own.icon.location = at;
@@ -270,7 +270,7 @@ pub(crate) fn icon<H: IconHost>(
             }
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             clear(r);
             let _ = h.load_media();
             {
@@ -282,7 +282,7 @@ pub(crate) fn icon<H: IconHost>(
             }
             Ok(())
         }
-        EeGfxEffect3DOp::Repair => {
+        EffectOp::Repair => {
             let media = h.load_media();
             {
                 if g.has_effect {
@@ -293,7 +293,7 @@ pub(crate) fn icon<H: IconHost>(
             }
             Ok(media?)
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let t = EeGfxIconTick {
                 tick_time: g.tick_time,
                 speed: g.speed,
@@ -312,7 +312,7 @@ pub(crate) fn icon<H: IconHost>(
                 result
             }
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             if !g.flag2 {
                 h.base_queue(r.base)?;
             }
@@ -331,7 +331,7 @@ pub(crate) fn icon<H: IconHost>(
             h.queue_screen(r.base.kind.queue());
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Rebuild => Ok(()),
     }
 }
 

@@ -123,7 +123,7 @@ fn frames() -> EeGfxFrames {
     EeGfxFrames { start: 2, time: 100, count: 4, last: 5 }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
     effect(op, r, g, h)
 }
 
@@ -133,7 +133,7 @@ fn pictures(h: &Host) -> TestPictures {
 }
 
 /// One operation of the effect's family.
-fn effect(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+fn effect(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
     let EeGfxEffectRecord { base, own } = r;
     match own {
         EffectState::Sprite(own) => sprite(op, &mut EffectOf { base, own }, g, h),
@@ -157,7 +157,7 @@ fn impact_set_up_picks_a_tag_point_by_game_time() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_IMPACT);
     let mut h = Host { tags: 3, complex: true, frames: frames(), media: Some(Error::NotOpen), ..Default::default() };
     let g = facts();
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), Err(Stop::Failed(Error::NotOpen)));
+    assert_eq!(run(EffectOp::SetUp, &mut r, &g, &mut h), Err(Stop::Failed(Error::NotOpen)));
     assert_eq!(h.calls, ["media", "tags 6", "tag 6 1", "move"]);
     assert_eq!((own!(r, Sprite).tag_index, own!(r, Sprite).frame, r.base.bounding_radius), (1, 2, 4.0));
     assert_eq!(r.base.position, Ge3DPoint { x: 1.0, y: 1.0, z: 2.0 });
@@ -167,12 +167,12 @@ fn impact_set_up_picks_a_tag_point_by_game_time() {
     own_mut!(p, Sprite).start = Ge3DPoint { x: 3.0, y: 4.0, z: 5.0 };
     let mut h = Host { frames: frames(), ..Default::default() };
     let g = EeGfxGraphicFacts { has_unit: false, ..facts() };
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut p, &g, &mut h);
+    let _ = run(EffectOp::SetUp, &mut p, &g, &mut h);
     assert_eq!(p.base.position, own!(p, Sprite).start);
     // no tag list: unplaced
     let mut q = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_IMPACT);
     let mut h = Host { tags: 0, frames: frames(), ..Default::default() };
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut q, &facts(), &mut h);
+    let _ = run(EffectOp::SetUp, &mut q, &facts(), &mut h);
     assert_eq!(h.calls, ["media", "tags 6"]);
 }
 
@@ -183,23 +183,23 @@ fn impact_steps_its_frames_and_sound() {
     r.base.position = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     let mut h = Host { frames: frames(), ..Default::default() };
     let g = facts();
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Ok(()));
     assert_eq!((own!(r, Sprite).frame, own!(r, Sprite).time), (4, 50.0));
     assert_eq!(h.calls, ["sound 1 2 3 4 true"]);
     // past the last frame: removed, unless looping
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     let looping = EeGfxGraphicFacts { flag1: true, ..facts() };
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &looping, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &looping, &mut h), Ok(()));
     assert_eq!(own!(r, Sprite).frame, 2);
     // a timed impact ages and follows its tag point on a loop
     let timed = EeGfxGraphicFacts { flag1: true, flag2: true, ..facts() };
     own_mut!(r, Sprite).frame = 5;
     let mut h = Host { frames: frames(), complex: true, ..Default::default() };
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &timed, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &timed, &mut h), Ok(()));
     assert_eq!(own!(r, Sprite).life, 0.25);
     assert!(h.calls.contains(&"tag 6 0".to_string()));
     let dead = EeGfxGraphicFacts { unit_hit_points: 0, ..timed };
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &dead, &mut h), Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &dead, &mut h), Err(Stop::Ended));
 }
 
 #[test]
@@ -210,7 +210,7 @@ fn impact_queues_and_draws() {
     let mut h = Host::default();
     let mut x = LogRaster { fog_value: 0.5, ..Default::default() };
     let g = facts();
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Queue, &mut r, &g, &mut h), Ok(()));
     assert_eq!((own!(r, Sprite).draw_frame, own!(r, Sprite).draw_position), (3, own!(r, Sprite).start));
     assert_eq!(h.calls, ["base", "queue Water"]);
     drawn_effect(&mut x, &r, &g, &pictures(&h));
@@ -251,7 +251,7 @@ fn impact_queues_and_draws() {
 fn muzzle_flash_starts_at_the_weapon_point() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MUZZLE_FLASH);
     let mut h = Host { frames: frames(), media: Some(Error::NotFound), ..Default::default() };
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h), Ok(()));
+    assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h), Ok(()));
     assert_eq!(h.calls, ["weapon", "media", "move"]);
     assert_eq!(r.base.position, Ge3DPoint { x: 9.0, y: 8.0, z: 7.0 });
     assert_eq!((own!(r, Sprite).start, own!(r, Sprite).frame), (r.base.position, 2));
@@ -285,7 +285,7 @@ fn lightning_flickers_and_stops_on_a_failed_load() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LIGHTNING);
     let mut h = Host { complex: true, frames: frames(), ..Default::default() };
     let mut x = LogRaster::default();
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     // the default point (1, 0, 2) scaled by 2 from (5, 6, 7), half the size up
     assert_eq!(r.base.position, Ge3DPoint { x: 7.0, y: 6.0, z: 13.0 });
     own_mut!(r, Sprite).draw_frame = 1;
@@ -306,14 +306,14 @@ fn plasma_loops_its_frames_while_the_unit_lives() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PLASMA_PULSE);
     own_mut!(r, Sprite).frame = 3;
     let mut h = Host { frames: frames(), ..Default::default() };
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h), Ok(()));
     // (2 + 3) % 4
     assert_eq!((own!(r, Sprite).frame, own!(r, Sprite).time), (1, 50.0));
     assert_eq!(h.calls, ["move", "sound 5 6 7 1 true"]);
     let dead = EeGfxGraphicFacts { unit_hit_points: 0, ..facts() };
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &dead, &mut h), Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &dead, &mut h), Err(Stop::Ended));
     let hurt = EeGfxGraphicFacts { unit_hit_points: -1, ..facts() };
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &hurt, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &hurt, &mut h), Ok(()));
 }
 
 #[test]
@@ -321,26 +321,23 @@ fn pulse_wave_shrinks_on_a_hit_and_grows_back() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PULSE_WAVE);
     let mut h = Host::default();
     let g = facts();
-    let _ = run(EeGfxEffect3DOp::Create(None), &mut r, &g, &mut h);
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &g, &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &g, &mut h);
     assert_eq!((own!(r, Sprite).radius, r.base.bounding_radius), (3.0, 4.0));
     own_mut!(r, Sprite).hit_points = 20;
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &g, &mut h);
     assert_eq!((own!(r, Sprite).radius, own!(r, Sprite).shrinking, own!(r, Sprite).hit_points), (3.0, true, 10));
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &g, &mut h);
     assert_eq!((own!(r, Sprite).radius, own!(r, Sprite).shrinking), (2.5, true));
     for _ in 0..2 {
-        let _ = run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1.0, ..g }, &mut h);
+        let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1.0, ..g }, &mut h);
     }
     assert_eq!((own!(r, Sprite).radius, own!(r, Sprite).shrinking), (1.5, true));
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1.0, ..g }, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1.0, ..g }, &mut h);
     assert_eq!((own!(r, Sprite).radius, own!(r, Sprite).shrinking), (1.0, false));
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1.0, ..g }, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1.0, ..g }, &mut h);
     assert_eq!(own!(r, Sprite).radius, 1.5);
-    assert_eq!(
-        run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1000.0, ..g }, &mut h),
-        Err(Stop::Ended)
-    );
+    assert_eq!(run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1000.0, ..g }, &mut h), Err(Stop::Ended));
     // drawn 0.2 above, its light fading over the last tenth
     own_mut!(r, Sprite).draw_age = 0.95;
     own_mut!(r, Sprite).draw_radius = 1.0;
@@ -365,11 +362,11 @@ fn ripple_sits_at_water_level_while_its_tile_is_blocked() {
     let mut h = Host::default();
     let mut x = LogRaster::default();
     let g = facts();
-    let _ = run(EeGfxEffect3DOp::CreateAt(at), &mut r, &g, &mut h);
+    let _ = run(EffectOp::Start(EffectStart::At(at)), &mut r, &g, &mut h);
     assert_eq!((own!(r, Ripple).transformation.m[0][3], own!(r, Ripple).transformation.m[2][3]), (3.5, 0.0));
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     h.blocked = true;
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Ok(()));
     assert_eq!(h.calls, ["blocked 3 4", "blocked 3 4"]);
     own_mut!(r, Ripple).draw_age = 0.75;
     drawn_effect(&mut x, &r, &g, &pictures(&h));
@@ -383,7 +380,7 @@ fn interleaved_fire_trails_draw_once_from_their_own_host() {
     let mut reference = ee_base::random::URandom::new(1);
     let create = |host: &mut Host| {
         let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FIRE_TRAIL);
-        let _ = run(EeGfxEffect3DOp::Create(None), &mut r, &facts(), host);
+        let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), host);
         own!(r, Sprite).rotation
     };
     for _ in 0..3 {
@@ -403,19 +400,16 @@ fn fire_trail_drifts_rises_and_glows() {
     h.random.set_random_seed(1);
     let mut x = LogRaster::default();
     let g = facts();
-    let _ = run(EeGfxEffect3DOp::Create(None), &mut r, &g, &mut h);
+    let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &g, &mut h);
     assert!(own!(r, Sprite).rotation >= 0.0 && own!(r, Sprite).rotation < 6.3);
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &g, &mut h);
     assert_eq!((r.base.position.x, r.base.bounding_radius), (5.0, 1.0));
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &g, &mut h);
     assert_eq!(r.base.position.x, 5.5);
     assert_eq!(r.base.position.z, 7.0 + 250.0 * FIRE_TRAIL_RISE);
     assert_eq!(r.base.bounding_radius, 0.875);
-    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Queue, &mut r, &g, &mut h);
     drawn_effect(&mut x, &r, &g, &pictures(&h));
     assert!(x.calls[0].starts_with("sprite 0 5.5 5.5"));
-    assert_eq!(
-        run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1000.0, ..g }, &mut h),
-        Err(Stop::Ended)
-    );
+    assert_eq!(run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { tick_time: 1000.0, ..g }, &mut h), Err(Stop::Ended));
 }

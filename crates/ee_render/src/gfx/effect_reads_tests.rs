@@ -430,7 +430,7 @@ fn the_members_positions_and_ids() {
     assert_eq!(a.plane_model(), ge(0x7500));
     let sim_world = &mut *owner.0.lock().unwrap();
     assert_eq!(a.tracer_target_id(sim_world), 0xffff_ffff);
-    assert_eq!(a.march_unit_id(crate::gfx::effect_rising::LineEnd::From, sim_world), None);
+    assert_eq!(a.march_unit_id(crate::gfx::effect_particles::LineEnd::From, sim_world), None);
     let (from, to) = (Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 }, Ge3DPoint { x: 2.0, y: 0.0, z: 0.0 });
     assert_eq!(a.march_ends(&from, &to, sim_world), [from, to]);
     let here = Ge3DPoint { x: 10.0, y: 20.0, z: 1.0 };

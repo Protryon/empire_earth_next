@@ -21,7 +21,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -282,19 +282,19 @@ fn step<H: VentHost>(r: &mut EffectOf<'_, EeGfxEffectVent>, g: &EeGfxGraphicFact
 
 /// The damage vent's virtuals.
 pub fn damage_vent<H: VentHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectVent>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
             let radius = h.unit_class_scale() + g.size;
             r.base.bounding_radius = radius;
             Ok(media?)
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             let list = parts(r);
             for p in list.iter_mut() {
@@ -308,7 +308,7 @@ pub fn damage_vent<H: VentHost>(
             h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             if !g.has_unit {
                 return Err(Stop::Ended);
             }
@@ -321,7 +321,7 @@ pub fn damage_vent<H: VentHost>(
                 Err(Stop::Ended)
             }
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

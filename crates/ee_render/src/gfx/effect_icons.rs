@@ -19,7 +19,7 @@ use ee_sim::world::effect_store::IconFrame;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{
     marching_offsets_into, square_radius, EffectOf, OpResult, Stop, EE_GFX_EFFECT_KIND_SQUARE_ICONS,
 };
@@ -155,7 +155,7 @@ fn lay_out<H: MarchingIconsHost>(r: &mut EffectOf<'_, EeGfxEffectMarching>, g: &
 
 /// The marching icons' virtuals.
 pub fn marching<H: MarchingIconsHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectMarching>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -163,7 +163,7 @@ pub fn marching<H: MarchingIconsHost>(
     match op {
         // 0xe3b1d on the unit: the icon count, the spin (degrees per second) and the area effect type from the
         // graphic effect, hidden; the radius: the circle's param 1, the square's half diagonal
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             {
                 let kind = r.base.kind;
                 let m = &mut *r.own;
@@ -180,9 +180,9 @@ pub fn marching<H: MarchingIconsHost>(
             Ok(())
         }
         // 0xe3df8: the graphic's media
-        EeGfxEffect3DOp::SetUp => Ok(h.load_media()?),
+        EffectOp::SetUp => Ok(h.load_media()?),
         // 0xe3c32: the unit's position and the offsets for the draw, the water's queue, while visible; 10 while hidden
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             let seen = h.base_queue(r.base);
             if let Some(layout) = &mut r.own.lists {
                 layout.shown.clear();
@@ -199,7 +199,7 @@ pub fn marching<H: MarchingIconsHost>(
         }
         // 0xe41ef: the simulation settles death and pending effects
         // before asking us to hide a retiring icon or lay out a survivor.
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             if g.icon == IconFrame::Retire {
                 r.own.visible = false;
                 return Err(Stop::Ended);
@@ -212,7 +212,7 @@ pub fn marching<H: MarchingIconsHost>(
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

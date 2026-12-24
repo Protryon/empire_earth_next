@@ -53,7 +53,7 @@ impl VortexHost for Host {
 #[test]
 fn vortex_spins_ages_and_fades() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VORTEX);
-    let create = EeGfxEffect3DOp::CreateAt(Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
+    let create = EffectOp::Start(EffectStart::At(Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }));
     let mut h = Host::default();
     let mut x = LogRaster::default();
     let g = EeGfxGraphicFacts {
@@ -70,15 +70,15 @@ fn vortex_spins_ages_and_fades() {
             (r.base.position, own!(r, Vortex).sprite.start),
             (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, Ge3DPoint::default())
         );
-        let _ = vortex(EeGfxEffect3DOp::SetUp, of!(r, Vortex), &g, &mut h);
+        let _ = vortex(EffectOp::SetUp, of!(r, Vortex), &g, &mut h);
         assert_eq!((own!(r, Vortex).sprite.angle, r.base.bounding_radius), (0.1, 2.0));
         for _ in 0..2 {
-            assert_eq!(vortex(EeGfxEffect3DOp::Step, of!(r, Vortex), &g, &mut h), Ok(()));
+            assert_eq!(vortex(EffectOp::Step, of!(r, Vortex), &g, &mut h), Ok(()));
         }
         // 0.1 + 0.5 + 0.5 wraps once
         assert!((own!(r, Vortex).sprite.angle - 0.1).abs() < 1e-6);
         assert_eq!(own!(r, Vortex).sprite.age, 0.2);
-        let _ = vortex(EeGfxEffect3DOp::Queue, of!(r, Vortex), &g, &mut h);
+        let _ = vortex(EffectOp::Queue, of!(r, Vortex), &g, &mut h);
         own_mut!(r, Vortex).sprite.draw_age = 0.95;
         drawn_effect(&mut x, &r, &g, &TestPictures::default());
     }
@@ -98,7 +98,7 @@ fn vortex_spins_ages_and_fades() {
     // SAFETY: as above
     {
         drawn_effect(&mut x, &back, &g, &TestPictures::default());
-        let _ = vortex(EeGfxEffect3DOp::Step, of!(back, Vortex), &g, &mut h);
+        let _ = vortex(EffectOp::Step, of!(back, Vortex), &g, &mut h);
         assert_eq!(orbitals(&mut own_mut!(back, Vortex).orbit).list[1].angle, 0.7);
     }
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("pre ")).count(), 2);

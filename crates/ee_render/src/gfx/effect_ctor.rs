@@ -18,9 +18,10 @@ use ee_sim::world::UnitView;
 
 use crate::gfx::effect_common::Ground;
 use crate::gfx::effect_obj::{self as obj, EffectRef};
+use crate::gfx::effect_op::Breath;
+use crate::gfx::effect_op::{EffectOp, EffectStart};
 use crate::gfx::effect_reads;
 use crate::gfx::effect_record::{ParticleState, TracerState};
-use crate::gfx::effect_rising::{Breath, EeGfxEffect3DOp};
 use crate::gfx::effect_state::{ambient_new, EeGfxAmbientNew, EeGfxEffectRecord, EffectState};
 use crate::gfx::effect_world;
 use crate::gfx::manager_obj::EeGfxEffectArgs;
@@ -53,7 +54,7 @@ fn edit<R>(e: EffectRef<'_>, f: impl FnOnce(&mut EeGfxEffectRecord) -> R) -> R {
     obj::with_record(e, f).expect("a live effect")
 }
 
-fn call(token: EffectScope<'_>, e: EffectRef<'_>, op: EeGfxEffect3DOp, sim_world: &mut ee_sim::World) {
+fn call(token: EffectScope<'_>, e: EffectRef<'_>, op: EffectOp, sim_world: &mut ee_sim::World) {
     let _ = obj::call_op(token, e, op, sim_world);
 }
 
@@ -174,7 +175,7 @@ fn launch_projectile(
         // a table row changed since the projectile was prepared: it starts as its kind's new state
         _ => {}
     });
-    call(token, e, EeGfxEffect3DOp::Create(None), sim_world);
+    call(token, e, EffectOp::Start(EffectStart::OnUnit(None)), sim_world);
     projectile
 }
 
@@ -231,7 +232,7 @@ fn place_at(token: EffectScope<'_>, e: EffectRef<'_>, at: Ge3DPoint, sim_world: 
         });
         return;
     }
-    call(token, e, EeGfxEffect3DOp::CreateAt(at), sim_world);
+    call(token, e, EffectOp::Start(EffectStart::At(at)), sim_world);
 }
 
 /// The goal queue a command confirmation shows (the other kinds have none).
@@ -284,7 +285,7 @@ fn on_unit(
     }
     attach(token, e, if kind == MULTI_EFFECT { None } else { unit }, g, kind, kind == LIGHT_GLOW && keeps, sim_world);
     set_goal_index(e, goal);
-    call(token, e, EeGfxEffect3DOp::Create(unit), sim_world);
+    call(token, e, EffectOp::Start(EffectStart::OnUnit(unit)), sim_world);
     if kind == EMITTER {
         edit(e, |r| {
             if let EffectState::Emitter(emitter) = &mut r.own {
@@ -313,20 +314,20 @@ fn unit_to_point(
             if kind == PROJECTILE_2D { WeaponSite::ProjectileToPoint } else { WeaponSite::BlastToPoint },
             sim_world,
         );
-        call(token, e, EeGfxEffect3DOp::CreateBetween { from: start, to: target }, sim_world);
+        call(token, e, EffectOp::Start(EffectStart::Between { from: start, to: target }), sim_world);
         return;
     }
     attach(token, e, unit, g, kind, false, sim_world);
     if kind == CONFIRMATION {
         set_goal_index(e, goal);
-        call(token, e, EeGfxEffect3DOp::CreateAt(target), sim_world);
+        call(token, e, EffectOp::Start(EffectStart::At(target)), sim_world);
         return;
     }
     let create = if kind == CITIZEN_BEAM {
-        EeGfxEffect3DOp::CreateAt(target)
+        EffectOp::Start(EffectStart::At(target))
     } else {
         let start = weapon_point(token, unit, WeaponSite::PulseBall, sim_world).0;
-        EeGfxEffect3DOp::CreateBetween { from: start, to: target }
+        EffectOp::Start(EffectStart::Between { from: start, to: target })
     };
     call(token, e, create, sim_world);
 }
@@ -371,7 +372,7 @@ fn between_units(
             None => mouth_point(unit_type, &t),
         };
         let breath = Breath { at, location: t, tagged: mouths.is_some(), moving };
-        call(token, e, EeGfxEffect3DOp::CreateBreath(breath), sim_world);
+        call(token, e, EffectOp::Start(EffectStart::Breath(breath)), sim_world);
         return;
     }
     let projectile = kind == PROJECTILE_2D;
@@ -389,7 +390,7 @@ fn between_units(
     if high_arc {
         end.z += TARGET_LIFT;
     }
-    call(token, e, EeGfxEffect3DOp::CreateBetween { from: start, to: end }, sim_world);
+    call(token, e, EffectOp::Start(EffectStart::Between { from: start, to: end }), sim_world);
 }
 
 /// The effect of an entry point: between two points the marching line (no set-up call), the linear projectile from
@@ -424,7 +425,7 @@ pub(crate) fn construct<'a>(
             if kind == DECAL {
                 place_at(token, e, position(&a.transformation), sim_world);
             } else {
-                call(token, e, EeGfxEffect3DOp::CreateTransformation(a.transformation), sim_world);
+                call(token, e, EffectOp::Start(EffectStart::Placed(a.transformation)), sim_world);
             }
         }
         EffectEntry::Line => {
@@ -436,7 +437,7 @@ pub(crate) fn construct<'a>(
                 start_particle(token, e, line.start, Some(velocity), sim_world);
                 return (e, None);
             }
-            call(token, e, EeGfxEffect3DOp::CreateLine(line), sim_world);
+            call(token, e, EffectOp::Start(EffectStart::Along(line)), sim_world);
         }
         EffectEntry::Between => {
             attach(token, e, None, g, kind, false, sim_world);
@@ -447,7 +448,7 @@ pub(crate) fn construct<'a>(
                     }
                 });
             } else {
-                call(token, e, EeGfxEffect3DOp::CreateBetween { from: a.at, to: a.to }, sim_world);
+                call(token, e, EffectOp::Start(EffectStart::Between { from: a.at, to: a.to }), sim_world);
             }
         }
         EffectEntry::Weather => {
@@ -457,7 +458,7 @@ pub(crate) fn construct<'a>(
                     storm.set_tiles(a.tiles);
                 }
             });
-            call(token, e, EeGfxEffect3DOp::Create(None), sim_world);
+            call(token, e, EffectOp::Start(EffectStart::OnUnit(None)), sim_world);
         }
     }
     (e, None)

@@ -463,6 +463,12 @@ pictures, and each commit says what a mod could do or no longer do after it.
     - For a mod later: a family's trait is the list of what its kinds may learn from the World. A kind described by data
       gets the questions of the family it is built on, and no others.
     - Gone, because nobody asked: the vent's lists and the flat effects' point on the ground.
+15. Done. What can happen to an effect is `EffectOp` (`gfx/effect_op.rs`): it starts (`EffectStart`: on a unit, at a
+    point, along a line, at a transformation, between two points, at a mouth), is set up, repaired, rebuilt, stepped or
+    queued. One enum had mixed that with the constructors of the original's classes and with the save's two halves, and
+    every family ended in `_ => Ok(())`. Now each names what it does nothing for, so a new operation does not compile
+    until every family has an answer. A load and a save are tasks of their own (`EffectTask`).
+    - For a mod later: the six operations and the six ways to start are what a kind described by data has to answer.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.

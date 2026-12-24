@@ -12,7 +12,7 @@ use ee_base::math::types::GeTransformation;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 
 /// `kEffect3DAdditivePass`.
@@ -68,20 +68,20 @@ fn follow_unit<H: AdditiveHost>(r: &mut EffectOf<'_, EeGfxEffectPass>, h: &mut H
 
 /// The additive pass's virtuals.
 pub(crate) fn additive<H: AdditiveHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectPass>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // the graphic's media (its result ignored), then the unit's model's
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let _ = h.load_media();
             let media = h.unit_model_media();
             follow_unit(r, h);
             Ok(media?)
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             let frame = h.unit_frame();
             {
@@ -94,13 +94,13 @@ pub(crate) fn additive<H: AdditiveHost>(
             Ok(())
         }
         // after a load: the unit's model and scale
-        EeGfxEffect3DOp::Repair => {
+        EffectOp::Repair => {
             let media = h.unit_model_media();
             let scale = h.unit_scale();
             r.own.scale = scale;
             Ok(media?)
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             if g.unit_hit_points == 0 {
                 Err(Stop::Ended)
             } else {
@@ -108,7 +108,7 @@ pub(crate) fn additive<H: AdditiveHost>(
                 Ok(())
             }
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Rebuild => Ok(()),
     }
 }
 

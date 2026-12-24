@@ -20,7 +20,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_common::with_storm;
 use crate::gfx::effect_draw::{Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult};
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
@@ -184,7 +184,7 @@ pub(crate) fn draw(r: Shown<'_, EeGfxEffectStorm>, g: &EeGfxGraphicFacts, x: &mu
 
 /// The weather storms' virtuals.
 pub fn weather<H: WeatherHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectStorm>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -192,7 +192,7 @@ pub fn weather<H: WeatherHost>(
 ) -> OpResult {
     match op {
         // 0x4fb0c8 after `set_tiles` took the tiles: centred on them; the rain's first thunder (0xf7394)
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             if let Some(p) = with_storm(r, |r, l| effect_storm::storm_center(r, l, h)) {
                 place(r, h, p);
             }
@@ -202,23 +202,23 @@ pub fn weather<H: WeatherHost>(
             Ok(())
         }
         // 0x4fa291: the settings, then the storm at its tiles' mean with its radius
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             settings(r, g);
             let p = with_storm(r, |r, l| effect_storm::storm_set_up(r, l, h));
             place(r, h, p);
             Ok(())
         }
         // 0x4f7d0f / 0x4fa5f3 after the base's: the settings again, the saved drops respawned
-        EeGfxEffect3DOp::Repair => {
+        EffectOp::Repair => {
             settings(r, g);
             let rng = h.effect_random();
             with_storm(r, |r, l| effect_storm::storm_repair(&rng, r, l, h));
             Ok(())
         }
-        EeGfxEffect3DOp::Queue => queue(r, h, x),
+        EffectOp::Queue => queue(r, h, x),
         // the rain's 0xf7e3f: its sounds (the loop at the start or after a load, the thunder when its timer runs
         // out, both levels); then the storm's 0xfa70d: the drops and the age
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let rng = h.effect_random();
             if r.base.kind == EE_GFX_EFFECT_KIND_RAIN {
                 let start = r.own.elapsed == 0.0 || r.own.restored;
@@ -227,7 +227,7 @@ pub fn weather<H: WeatherHost>(
             }
             with_storm(r, |r, l| effect_storm::storm_step(&rng, r, l, g.tick_time, g.world_speed, h))
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Rebuild => Ok(()),
     }
 }
 

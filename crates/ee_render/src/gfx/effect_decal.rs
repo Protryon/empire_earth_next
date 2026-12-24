@@ -17,8 +17,8 @@ use ee_base::math::types::Ge3DPoint;
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_common::Ground;
 use crate::gfx::effect_draw::Shown;
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
 use crate::gfx::effect_record::ParticleState;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect2DBattlefieldAmbient`, `kEffect2DParticle`.
@@ -26,14 +26,14 @@ pub const EE_GFX_EFFECT_KIND_DECAL: EffectKind = EffectKind(0x32);
 
 /// The decal's and the particle's virtuals.
 pub fn decal<H: EffectHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectAmbient>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // 0xdeb58: the media, the effect at its transformation's position, the effect's size as its radius
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
             {
                 let t = r.own.transformation;
@@ -44,7 +44,7 @@ pub fn decal<H: EffectHost>(
             Ok(media?)
         }
         // 0xdeab2: the age and size for the draw (flag 2: growing over the first tenth of life), the ground's queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 let a = &mut *r.own;
@@ -55,21 +55,21 @@ pub fn decal<H: EffectHost>(
             Ok(())
         }
         // 0xdee2b: aged by the tick over the duration; 7 once over
-        EeGfxEffect3DOp::Step => ambient_step(r, g.tick_seconds, g.duration),
-        _ => Ok(()),
+        EffectOp::Step => ambient_step(r, g.tick_seconds, g.duration),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
 /// The particle's virtuals.
 pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, ParticleState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // 0xe4b47: the size as the radius, age 0, a random turn (int param 1 of 0) and brightness, the media
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let s = EeGfxParticleSetUp { int_param1: g.int_param1, param2: g.param2, param3: g.param3 };
             {
                 r.base.bounding_radius = g.size;
@@ -78,7 +78,7 @@ pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
             Ok(h.load_media()?)
         }
         // 0xe4833: moved by the game time since the last move (`Update`), then the water's queue; 7 once it dies
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             let tick = h.particle_tick(r.base.display_position(r.base.position));
             let ground = h.particle_ground();
@@ -87,14 +87,14 @@ pub(crate) fn particle<H: EffectHost + RandomHost + ParticleHost>(
             Ok(())
         }
         // 0xe520d: 7 once its duration is over; else at the position the move left
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let now = h.particle_tick(r.base.position).now;
             if let Some(at) = particle_step(r, now)? {
                 h.move_to(r.base, at);
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

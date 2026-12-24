@@ -15,7 +15,7 @@ use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_draw::Shown;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 
@@ -231,17 +231,17 @@ pub fn spot_from_name(name: &[u8], rgb: &mut [f32; 3]) -> EeGfxGlowSpot {
 
 /// The light glow's virtuals.
 pub fn glow<H: GlowHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectGlow>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // 0xe1a7a: age 0, shown, no spots (the record's)
-        EeGfxEffect3DOp::Create(_) => Ok(()),
+        EffectOp::Start(EffectStart::OnUnit(_)) => Ok(()),
         // 0xe2067 (also `RepairPointers`' after the base's): the media, a spot per light tag (one white default spot
         // without any) at the unit; the radius
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
             let u = h.glow_set_up();
             let mut made = Vec::new();
@@ -262,7 +262,7 @@ pub fn glow<H: GlowHost>(
             Ok(media?)
         }
         // 0xe1f89: 9 while hidden; else the fade-in and the spots for the draw, the water's queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             if r.own.hidden {
                 return Err(Stop::NothingShown);
@@ -283,7 +283,7 @@ pub fn glow<H: GlowHost>(
         }
         // 0xe25dc: 7 once the unit has no hit points; the glows placed while it is within two tiles of the visible
         // terrain, hidden otherwise
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let a = h.glow_area();
             if g.unit_hit_points == 0 {
                 return Err(Stop::Ended);
@@ -301,7 +301,7 @@ pub fn glow<H: GlowHost>(
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

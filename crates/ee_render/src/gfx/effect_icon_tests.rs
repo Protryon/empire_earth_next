@@ -81,7 +81,7 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut Box<EeGfxEffectRecord>, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+fn run(op: EffectOp, r: &mut Box<EeGfxEffectRecord>, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
     icon(op, of!(r, Icon), g, h)
 }
 
@@ -93,11 +93,11 @@ fn record(kind: EffectKind) -> Box<EeGfxEffectRecord> {
 fn created_on_a_unit_follows_it_and_at_a_point_stays() {
     let mut h = Host::default();
     let mut on = record(EE_GFX_EFFECT_KIND_ICON);
-    assert_eq!(run(EeGfxEffect3DOp::Create(None), &mut on, &facts(), &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut on, &facts(), &mut h), Ok(()));
     assert!(own!(on, Icon).icon.follow_unit);
     let mut at = record(EE_GFX_EFFECT_KIND_GOAL);
     let point = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
-    let _ = run(EeGfxEffect3DOp::CreateAt(point), &mut at, &facts(), &mut h);
+    let _ = run(EffectOp::Start(EffectStart::At(point)), &mut at, &facts(), &mut h);
     assert!(!own!(at, Icon).icon.follow_unit);
     assert_eq!(own!(at, Icon).icon.location, point);
     assert!(h.calls.is_empty());
@@ -109,11 +109,11 @@ fn created_on_a_unit_follows_it_and_at_a_point_stays() {
 fn set_up_restarts_the_animation_copies_the_orbitals_and_places_it() {
     let mut h = Host { orbitals: 2, media: Some(Error::AlreadyOpen), ..Host::default() };
     let mut r = record(EE_GFX_EFFECT_KIND_ICON);
-    let _ = run(EeGfxEffect3DOp::Create(None), &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h);
     own_mut!(r, Icon).icon.age = 30.0;
     own_mut!(r, Icon).icon.time = 7.0;
     // the media's result is ignored
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h), Ok(()));
+    assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h), Ok(()));
     assert_eq!(h.calls, ["media", "raised", "move"]);
     assert_eq!(
         (
@@ -131,14 +131,14 @@ fn set_up_restarts_the_animation_copies_the_orbitals_and_places_it() {
         (10.5, 19.5, 4.0)
     );
     // a second set-up drops the first copies
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     assert_eq!(own!(r, Icon).orbit.orbitals.as_deref().unwrap().list.len(), 2);
     // at a point: its location, no unit asked
     let mut p = record(EE_GFX_EFFECT_KIND_ICON);
     let point = Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 };
-    let _ = run(EeGfxEffect3DOp::CreateAt(point), &mut p, &facts(), &mut h);
+    let _ = run(EffectOp::Start(EffectStart::At(point)), &mut p, &facts(), &mut h);
     h.calls.clear();
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut p, &facts(), &mut h);
+    let _ = run(EffectOp::SetUp, &mut p, &facts(), &mut h);
     assert_eq!(h.calls, ["media", "move"]);
     assert_eq!(p.base.transformation.m[0][3], 1.5);
 }
@@ -147,20 +147,20 @@ fn set_up_restarts_the_animation_copies_the_orbitals_and_places_it() {
 fn queue_skips_an_unbuilt_market_and_keeps_the_draw_copies() {
     let mut h = Host { orbitals: 1, ..Host::default() };
     let mut r = record(EE_GFX_EFFECT_KIND_ICON);
-    let _ = run(EeGfxEffect3DOp::Create(None), &mut r, &facts(), &mut h);
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     h.calls.clear();
     h.base = Some(Stop::Unseen);
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h), Err(Stop::Unseen));
+    assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h), Err(Stop::Unseen));
     // flag 2: no base queue
     let g = EeGfxGraphicFacts { flag2: true, ..facts() };
     h.market = true;
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Err(Stop::Unseen));
+    assert_eq!(run(EffectOp::Queue, &mut r, &g, &mut h), Err(Stop::Unseen));
     assert_eq!(h.calls, ["base"]);
     h.market = false;
     own_mut!(r, Icon).icon.frame = 4;
     own_mut!(r, Icon).icon.scroll = 0.25;
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Queue, &mut r, &g, &mut h), Ok(()));
     assert_eq!(h.calls, ["base", "queue Water"]);
     assert_eq!(
         (own!(r, Icon).icon.draw_frame, own!(r, Icon).icon.draw_scroll, own!(r, Icon).icon.draw_transformation),
@@ -173,12 +173,12 @@ fn queue_skips_an_unbuilt_market_and_keeps_the_draw_copies() {
 fn step_ages_turns_the_orbitals_and_follows() {
     let mut h = Host { orbitals: 1, ..Host::default() };
     let mut r = record(EE_GFX_EFFECT_KIND_ICON);
-    let _ = run(EeGfxEffect3DOp::Create(None), &mut r, &facts(), &mut h);
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     h.calls.clear();
     let g = EeGfxGraphicFacts { duration: 150, ..facts() };
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     assert_eq!(h.calls, ["raised", "move", "raised", "move"]);
     // shrinking from the size by param 7 a step; the radius follows the scale
     assert_eq!((own!(r, Icon).icon.scale, r.base.bounding_radius), (1.5, 1.5));
@@ -190,9 +190,9 @@ fn step_ages_turns_the_orbitals_and_follows() {
 fn it_draws_the_tweened_model_and_restores_the_fog() {
     let (mut h, mut x) = (Host { orbitals: 1, ..Host::default() }, LogRaster::default());
     let mut r = record(EE_GFX_EFFECT_KIND_ICON);
-    let _ = run(EeGfxEffect3DOp::Create(None), &mut r, &facts(), &mut h);
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h);
-    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Queue, &mut r, &facts(), &mut h);
     own_mut!(r, Icon).icon.draw_frame = 4;
     let g = EeGfxGraphicFacts { int_param1: 3, int_param2: 1, ..facts() };
     x.calls.clear();
@@ -225,11 +225,11 @@ fn it_draws_the_tweened_model_and_restores_the_fog() {
 fn repair_reloads_and_copies_the_orbitals_again() {
     let mut h = Host { orbitals: 2, media: Some(Error::NotOpen), ..Host::default() };
     let mut r = record(EE_GFX_EFFECT_KIND_GOAL);
-    assert_eq!(run(EeGfxEffect3DOp::Repair, &mut r, &facts(), &mut h), Err(Stop::Failed(Error::NotOpen)));
+    assert_eq!(run(EffectOp::Repair, &mut r, &facts(), &mut h), Err(Stop::Failed(Error::NotOpen)));
     assert_eq!((own!(r, Icon).icon.scale, own!(r, Icon).orbit.count, own!(r, Icon).icon.frame), (2.0, 2, 2));
     // without a graphic effect the scale stays; the copies are appended as the original's
     own_mut!(r, Icon).icon.scale = 0.5;
-    let _ = run(EeGfxEffect3DOp::Repair, &mut r, &EeGfxGraphicFacts { has_effect: false, ..facts() }, &mut h);
+    let _ = run(EffectOp::Repair, &mut r, &EeGfxGraphicFacts { has_effect: false, ..facts() }, &mut h);
     assert_eq!(own!(r, Icon).icon.scale, 0.5);
     assert_eq!(own!(r, Icon).orbit.orbitals.as_deref().unwrap().list.len(), 4);
 }

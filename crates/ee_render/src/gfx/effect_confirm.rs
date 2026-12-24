@@ -25,7 +25,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
@@ -252,14 +252,14 @@ pub(crate) fn draw(
 
 /// The command confirmation's virtuals.
 pub fn confirm<H: ConfirmHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectConfirm>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
-        EeGfxEffect3DOp::Create(_) | EeGfxEffect3DOp::CreateAt(_) => {
-            if let EeGfxEffect3DOp::CreateAt(at) = op {
+        EffectOp::Start(EffectStart::OnUnit(_)) | EffectOp::Start(EffectStart::At(_)) => {
+            if let EffectOp::Start(EffectStart::At(at)) = op {
                 r.base.position = at;
                 h.move_to_position(r.base);
             }
@@ -271,8 +271,8 @@ pub fn confirm<H: ConfirmHost>(
             c.color = WHITE;
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => set_up(r, g, h),
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::SetUp => set_up(r, g, h),
+        EffectOp::Queue => {
             h.effect_queue(r.base)?;
             let c = &mut *r.own;
             c.draw_age = c.age;
@@ -281,8 +281,8 @@ pub fn confirm<H: ConfirmHost>(
             h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::Step => step(r, g, h),
-        _ => Ok(()),
+        EffectOp::Step => step(r, g, h),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

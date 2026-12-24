@@ -10,7 +10,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::lighting::EeGfxLighting;
 use ee_sim::world::effect_store::tracer::{self, TracerTick};
 
@@ -58,7 +58,7 @@ fn aim<H: TracerHost>(r: &mut EffectOf<'_, TracerState>, g: &EeGfxGraphicFacts, 
 
 /// The tracer beam's virtuals (`RepairPointers` is the C++'s: the target's saved id).
 pub fn tracer<H: TracerHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, TracerState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -66,21 +66,21 @@ pub fn tracer<H: TracerHost>(
     match op {
         // both constructors (0xfc3c5 on a unit, 0xfc49d at a point): the C++ set the target point and the weapon tag
         // point
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             r.own.tracer.restart();
             r.own.draw.age = 0.0;
             aim(r, g, h);
             Ok(())
         }
         // 0xfca62: the media, timed unless flag 1, the width from param 4, the radius from the size
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
             r.own.tracer.set_up(g.flag1, g.param4);
             r.base.bounding_radius = g.size;
             Ok(media?)
         }
         // 0xfc9d7: the draw copies, the water's queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             let b = r.own.tracer;
             r.own.draw = TracerDraw { age: b.age, length: b.length, scroll: b.scroll, width: b.width };
@@ -88,7 +88,7 @@ pub fn tracer<H: TracerHost>(
             Ok(())
         }
         // 0xfd140: aimed again, then `Tracer::step`'s events
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let has_target = aim(r, g, h);
             let tick = TracerTick {
                 tick_time: g.tick_time,
@@ -113,7 +113,7 @@ pub fn tracer<H: TracerHost>(
                 Ok(())
             }
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

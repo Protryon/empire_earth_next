@@ -10,7 +10,7 @@ use crate::gfx::raster::LogRaster;
 use ee_base::fs::Error;
 
 /// One operation of the effect's family.
-fn effect(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+fn effect(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
     let EeGfxEffectRecord { base, own } = r;
     match own {
         EffectState::Decal(own) => decal(op, &mut EffectOf { base, own }, g, h),
@@ -50,22 +50,22 @@ fn the_decal_sets_up_grows_fades_and_ages() {
         ..Default::default()
     };
     {
-        assert_eq!(effect(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), Ok(()));
+        assert_eq!(effect(EffectOp::SetUp, &mut r, &g, &mut h), Ok(()));
         assert_eq!((r.base.position, r.base.bounding_radius), (Ge3DPoint { x: 4.0, y: 5.0, z: 6.0 }, 3.0));
-        assert_eq!(effect(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Ok(()));
+        assert_eq!(effect(EffectOp::Queue, &mut r, &g, &mut h), Ok(()));
         assert_eq!((own!(r, Decal).draw_age, own!(r, Decal).draw_size), (0.05, (0.05f32 * 10.0) * 2.0));
         drawn_effect(&mut x, &r, &g, &TestPictures::default());
         assert_eq!(x.calls[0], format!("sprite 1 4 5 6 color 1 1 1 rotation 0.5 size {} 0.5 0.75 0", 1.0f32));
         own_mut!(r, Decal).age = 0.9;
-        let _ = effect(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h);
+        let _ = effect(EffectOp::Queue, &mut r, &g, &mut h);
         assert_eq!(own!(r, Decal).draw_size, 2.0);
         drawn_effect(&mut x, &r, &g, &TestPictures::default());
         assert!(x.calls[1].ends_with(&format!(" {} 0.75 0", 0.5f32 * ((1.0f32 - 0.9) * 5.0))));
         own_mut!(r, Decal).hidden = 1.0;
         drawn_effect(&mut x, &r, &g, &TestPictures::default());
         assert_eq!(x.calls.len(), 2);
-        assert_eq!(effect(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
-        assert_eq!(effect(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
+        assert_eq!(effect(EffectOp::Step, &mut r, &g, &mut h), Ok(()));
+        assert_eq!(effect(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     }
     assert!(h.calls.contains(&"queue Ground".to_string()));
     let mut f = TypedFile::default();
@@ -100,7 +100,7 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
         ..Default::default()
     };
     {
-        assert_eq!(effect(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), Ok(()));
+        assert_eq!(effect(EffectOp::SetUp, &mut r, &g, &mut h), Ok(()));
         // Fixed orientation consumes only the brightness draw.
         let mut expected = ee_base::random::URandom::new(1);
         expected.generate();
@@ -109,7 +109,7 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
             (r.base.bounding_radius, own!(r, Particle2d).particle.yaw, own!(r, Particle2d).particle.brightness),
             (3.0, 0.0, 0.5)
         );
-        assert_eq!(effect(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Ok(()));
+        assert_eq!(effect(EffectOp::Queue, &mut r, &g, &mut h), Ok(()));
         assert!(own!(r, Particle2d).display().moved);
         assert_eq!(own!(r, Particle2d).display().draw_position.x, 0.1);
         assert_eq!((own!(r, Particle2d).particle.age, own!(r, Particle2d).particle.last_time), (0.0, 0.0));
@@ -125,12 +125,12 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
         let g1 = EeGfxGraphicFacts { flag1: true, ..g };
         drawn_effect(&mut x, &r, &g1, &TestPictures::default());
         assert!(x.calls[1].starts_with("sprite 0 "));
-        assert_eq!(effect(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
+        assert_eq!(effect(EffectOp::Step, &mut r, &g, &mut h), Ok(()));
         assert_eq!(r.base.display_position(r.base.position).x, 0.1);
         assert_eq!(r.base.position.x, 0.0);
         assert!(!own!(r, Particle2d).display().moved);
         h.tick.now = 2000.0;
-        assert_eq!(effect(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
+        assert_eq!(effect(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     }
     assert_eq!(h.calls.iter().filter(|c| *c == "move").count(), 1);
     let mut f = TypedFile::default();

@@ -12,7 +12,7 @@ use ee_base::math::um::{um_arccos, um_arctan2};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_shot::{load_line, save_line, EeGfxEffectShot};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult};
 
@@ -39,17 +39,17 @@ pub trait BeamHost: EffectHost {
 
 /// The beam's virtuals.
 pub(crate) fn beam<H: BeamHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectShot>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
-        EeGfxEffect3DOp::Create(_) | EeGfxEffect3DOp::CreateAt(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) | EffectOp::Start(EffectStart::At(_)) => {
             // the line is the original member's default (`GE3DLine()`: from the origin along +x) until the beam aims,
             // and an unaimed beam saves it so
             let s = &mut *r.own;
-            if let EeGfxEffect3DOp::CreateAt(target) = op {
+            if let EffectOp::Start(EffectStart::At(target)) = op {
                 s.end = target;
             }
             s.end.z = g.param1 + s.end.z;
@@ -57,12 +57,12 @@ pub(crate) fn beam<H: BeamHost>(
             s.active = false;
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
             r.base.bounding_radius = g.size;
             Ok(media?)
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 let t = r.base.transformation;
@@ -73,7 +73,7 @@ pub(crate) fn beam<H: BeamHost>(
             h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let mut active = false;
             let u = h.beam_unit();
             if u.complex && u.animation == g.int_param1 && u.frame >= g.int_param2 && u.frame < g.int_param3 {
@@ -95,7 +95,7 @@ pub(crate) fn beam<H: BeamHost>(
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

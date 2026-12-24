@@ -90,7 +90,7 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster::default();
     let result = orbit(op, of!(r, Orbit), g, h);
     (result, x)
@@ -119,7 +119,7 @@ fn an_orbital_turns_at_its_speed_wrapped_to_pi() {
 fn projectile(h: &mut Host) -> EeGfxEffectRecord {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
     let (from, to) = (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, Ge3DPoint { x: 5.0, y: 2.0, z: 1.0 });
-    let _ = run(EeGfxEffect3DOp::CreateBetween { from, to }, &mut r, &facts(), h);
+    let _ = run(EffectOp::Start(EffectStart::Between { from, to }), &mut r, &facts(), h);
     r
 }
 
@@ -142,7 +142,7 @@ fn the_projectile_flies_from_one_point_to_the_other() {
         own!(r, Orbit).shot.speed
     );
     // the set-up copies the graphic's orbitals at random angles
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
+    assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     assert_eq!(own!(r, Orbit).orbit.count, 2);
     let o = list(&r);
     assert_eq!((o.list.len(), o.angles.as_slice()), (2, [0.0, 0.0].as_slice()));
@@ -155,14 +155,14 @@ fn the_projectile_flies_from_one_point_to_the_other() {
     own_mut!(r, Orbit).shot.speed = 0.002;
     let before = list(&r).list[0].angle;
     h.calls.clear();
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(own!(r, Orbit).shot.position, 0.5);
     assert_eq!((r.base.transformation.m[0][3], r.base.transformation.m[2][3]), (3.0, 2.0));
     let mut turned = EeGfxOrbital { speed: 1.0, angle: before };
     turned.update(0.5);
     assert_eq!(list(&r).list[0].angle, turned.angle);
     // the queue keeps the position, the place and the angles
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(
         (own!(r, Orbit).shot.draw_position, own!(r, Orbit).shot.location),
         (0.5, Ge3DPoint { x: 3.0, y: 2.0, z: 2.0 })
@@ -170,8 +170,8 @@ fn the_projectile_flies_from_one_point_to_the_other() {
     assert_eq!(list(&r).angles[0], turned.angle);
     assert_eq!(h.calls, ["move", "queue Units"]);
     // past the end: 7 at 1, unmoved
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Err(Stop::Ended));
     assert_eq!((own!(r, Orbit).shot.position, r.base.transformation.m[0][3]), (1.0, 5.0));
 }
 
@@ -179,7 +179,7 @@ fn the_projectile_flies_from_one_point_to_the_other() {
 fn the_projectile_draws_its_orbitals_and_fades_at_the_end() {
     let mut h = host();
     let mut r = projectile(&mut h);
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     own_mut!(r, Orbit).shot.location = Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 };
     own_mut!(r, Orbit).shot.draw_position = 0.5;
     let x = draw(&r, &facts(), &TestPictures::default());
@@ -245,8 +245,8 @@ fn sick_host() -> Host {
 fn the_disease_plays_its_animation_on_its_unit_until_its_time_is_up() {
     let mut h = sick_host();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DISEASE);
-    assert_eq!(run(EeGfxEffect3DOp::Create(None), &mut r, &facts(), &mut h).0, Ok(()));
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
+    assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     // the orbitals keep the graphic's angles (no draw)
     assert_eq!(
         (own!(r, Orbit).orbit.frame, own!(r, Orbit).orbit.time, own!(r, Orbit).aged.age, r.base.bounding_radius),
@@ -257,7 +257,7 @@ fn the_disease_plays_its_animation_on_its_unit_until_its_time_is_up() {
     assert_eq!(r.base.transformation.m[0][3], 5.0);
     h.calls.clear();
     // 250 ms of 1000: 2.5 frames of 100 ms round to 2 (half to even), 50 ms left, frame (2 + 2) % 4
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!((own!(r, Orbit).aged.age, own!(r, Orbit).orbit.time, own!(r, Orbit).orbit.frame), (0.25, 50.0, 0));
     assert_eq!(h.calls, ["location", "move", "sound 0 true"]);
     let mut turned = EeGfxOrbital { speed: 1.0, angle: 0.5 };
@@ -266,13 +266,13 @@ fn the_disease_plays_its_animation_on_its_unit_until_its_time_is_up() {
     // under a frame: the same frame, no change
     h.calls.clear();
     let short = EeGfxGraphicFacts { tick_time: 25.0, ..facts() };
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &short, &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &short, &mut h).0, Ok(()));
     assert_eq!((own!(r, Orbit).orbit.time, own!(r, Orbit).orbit.frame), (75.0, 0));
     assert_eq!(h.calls.last().unwrap(), "sound 0 false");
     turned.update(0.5);
     // the queue keeps the frame, age, place and angles
     h.calls.clear();
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(
         (own!(r, Orbit).orbit.draw_frame, own!(r, Orbit).aged.draw_age, own!(r, Orbit).aged.location.y),
         (0, own!(r, Orbit).aged.age, 6.0)
@@ -282,10 +282,10 @@ fn the_disease_plays_its_animation_on_its_unit_until_its_time_is_up() {
     // a dead unit or the end of its time: 7, untouched
     h.calls.clear();
     let dead = EeGfxGraphicFacts { unit_hit_points: 0, ..facts() };
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &dead, &mut h).0, Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &dead, &mut h).0, Err(Stop::Ended));
     assert!(h.calls.is_empty());
     own_mut!(r, Orbit).aged.age = 0.9;
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Err(Stop::Ended));
     assert_eq!((own!(r, Orbit).aged.age, h.calls.len()), (0.9 + 0.25, 0));
 }
 
@@ -293,17 +293,17 @@ fn the_disease_plays_its_animation_on_its_unit_until_its_time_is_up() {
 fn the_virus_follows_its_unit_and_scrolls_its_texture() {
     let mut h = sick_host();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VIRUS);
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     assert_eq!(h.calls, ["media", "follow"]);
     h.calls.clear();
     let g = EeGfxGraphicFacts { param1: 0.005, ..facts() };
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, Ok(()));
     assert_eq!(own!(r, Orbit).orbit.scroll, 0.005f32 * 250.0 - 1.0);
     assert_eq!(h.calls, ["follow", "sound 0 true"]);
     let back = EeGfxGraphicFacts { param1: -0.005, ..facts() };
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &back, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &back, &mut h);
     assert_eq!(own!(r, Orbit).orbit.scroll, (0.005f32 * 250.0 - 1.0) + -0.005 * 250.0 + 1.0);
-    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Queue, &mut r, &facts(), &mut h);
     assert_eq!(own!(r, Orbit).orbit.draw_scroll, own!(r, Orbit).orbit.scroll);
 }
 
@@ -312,7 +312,7 @@ fn the_disease_and_the_virus_draw_their_frame_and_orbitals_fading_at_the_end() {
     for kind in [EE_GFX_EFFECT_KIND_DISEASE, EE_GFX_EFFECT_KIND_VIRUS] {
         let mut h = sick_host();
         let mut r = EeGfxEffectRecord::new(kind);
-        let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h);
+        let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
         own_mut!(r, Orbit).aged.location = Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 };
         own_mut!(r, Orbit).orbit.draw_frame = 3;
         own_mut!(r, Orbit).orbit.draw_scroll = 0.25;

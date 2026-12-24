@@ -23,7 +23,7 @@ use ee_base::math::um::floor_unsigned;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{identity, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 
@@ -79,7 +79,7 @@ pub trait BlastHost: EffectHost {
 
 /// The two kinds' virtuals.
 pub(crate) fn blast<H: BlastHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, BlastState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -88,14 +88,14 @@ pub(crate) fn blast<H: BlastHost>(
         return wave(op, r, g, h);
     }
     match op {
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             {
                 r.own.blast.flash = 0.0;
                 r.own.blast.rise = 0.0;
             }
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let tile = h.unit_tile();
             let mut p = if tile.on_map {
                 h.complex_position()
@@ -115,7 +115,7 @@ pub(crate) fn blast<H: BlastHost>(
             r.base.bounding_radius = g.size;
             Ok(h.load_media()?)
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 let b = &mut r.own.blast;
@@ -127,7 +127,7 @@ pub(crate) fn blast<H: BlastHost>(
             h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let elapsed = g.tick_seconds * 1000.0;
             {
                 let b = &mut r.own.blast;
@@ -144,7 +144,7 @@ pub(crate) fn blast<H: BlastHost>(
                 }
             }
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
@@ -209,21 +209,16 @@ fn draw_explosion(r: Shown<'_, BlastState>, g: &EeGfxGraphicFacts, pictures: &dy
 }
 
 /// The energy wave's virtuals.
-fn wave<H: BlastHost>(
-    op: EeGfxEffect3DOp,
-    r: &mut EffectOf<'_, BlastState>,
-    g: &EeGfxGraphicFacts,
-    h: &mut H,
-) -> OpResult {
+fn wave<H: BlastHost>(op: EffectOp, r: &mut EffectOf<'_, BlastState>, g: &EeGfxGraphicFacts, h: &mut H) -> OpResult {
     match op {
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             {
                 r.own.age = 0.0;
                 r.own.blast.phase = 0.0;
             }
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let p = h.complex_position();
             let mut t = identity();
             t.m[0][3] = p.x;
@@ -234,7 +229,7 @@ fn wave<H: BlastHost>(
             r.base.bounding_radius = g.size;
             Ok(h.load_media()?)
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             let phase = {
                 r.own.blast.draw_phase = r.own.blast.phase;
@@ -253,7 +248,7 @@ fn wave<H: BlastHost>(
             h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let elapsed = g.tick_seconds * 1000.0;
             {
                 let b = &mut r.own.blast;
@@ -269,7 +264,7 @@ fn wave<H: BlastHost>(
                 }
             }
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

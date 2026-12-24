@@ -21,8 +21,8 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{Look, Shown};
 use crate::gfx::effect_game::EffectGame;
 use crate::gfx::effect_obj::{set_transformation_in, EeGfxEffectAsk};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_reads::{terrain, EffectScope};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{load_point, save_point, EffectBase, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
@@ -140,7 +140,7 @@ fn store<H: VolcanoHost>(v: &mut EeGfxEffectVolcano, h: &mut H, x: &mut DrawList
 
 /// The volcano's virtuals.
 pub fn volcano<H: VolcanoHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectVolcano>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -148,7 +148,7 @@ pub fn volcano<H: VolcanoHost>(
 ) -> OpResult {
     match op {
         // 0xfe596: the 6 x 6 area around the point, its centre one tile up in y
-        EeGfxEffect3DOp::CreateAt(p) => {
+        EffectOp::Start(EffectStart::At(p)) => {
             let v = &mut *r.own;
             v.area.left = p.x - 3.0;
             v.area.top = p.y + 3.0;
@@ -164,14 +164,14 @@ pub fn volcano<H: VolcanoHost>(
             Ok(())
         }
         // 0x500a25: the media, then the mesh
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             h.load_media()?;
             build(r, h)
         }
         // 0x500be2: after the base's pointers (`EEE3DRust::RepairPointers`), the mesh again
-        EeGfxEffect3DOp::Repair => build(r, h),
+        EffectOp::Repair => build(r, h),
         // 0x50068a: the mesh morphed to the growth (jittered every time 2 while rising), the terrain's queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             if !store(r.own, h, x) {
                 return Err(Stop::Unseen);
@@ -227,7 +227,7 @@ pub fn volcano<H: VolcanoHost>(
             Ok(())
         }
         // 0x500c7e: rise over time 1, hold for the duration, sink over time 1; 7 when the time is out
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let v = &mut *r.own;
             let mut elapsed = float_to_long(g.tick_time);
             if elapsed <= 0 {
@@ -253,7 +253,7 @@ pub fn volcano<H: VolcanoHost>(
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Rebuild => Ok(()),
     }
 }
 

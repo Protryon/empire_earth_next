@@ -11,7 +11,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{identity, load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
 use crate::gfx::effect_volcano::{load_area, save_area};
 use crate::gfx::lighting::EeGfxLighting;
@@ -376,7 +376,7 @@ fn rebuild<H: FarmHost>(r: &mut EffectOf<'_, EeGfxEffectFarm>, g: &EeGfxGraphicF
 
 /// The farm's virtuals.
 pub fn farm_effect<H: FarmHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectFarm>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -384,7 +384,7 @@ pub fn farm_effect<H: FarmHost>(
 ) -> OpResult {
     match op {
         // 0x4ee64c: the area, the flags
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             let u = h.farm_unit();
             let a = f(r);
             place_area(a, &u);
@@ -402,13 +402,13 @@ pub fn farm_effect<H: FarmHost>(
             a.pending_heights = None;
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => set_up(r, h),
-        EeGfxEffect3DOp::Rebuild => {
+        EffectOp::SetUp => set_up(r, h),
+        EffectOp::Rebuild => {
             rebuild(r, g, h);
             Ok(())
         }
         // 0x4f0f26: after the base's pointers, the area clamped to the farm's size, the field rebuilt
-        EeGfxEffect3DOp::Repair => {
+        EffectOp::Repair => {
             let u = h.farm_unit();
             let a = f(r);
             let size = u.tile_size as f32;
@@ -456,7 +456,7 @@ pub fn farm_effect<H: FarmHost>(
             result
         }
         // 0x4f02e7: the drawn models refreshed, the ground's queue, the draw's reads of the unit
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             let seen = h.base_queue(r.base).is_ok();
             if !seen || f(r).mesh.is_none() || !h.media_loaded() {
                 return Err(Stop::Unseen);
@@ -498,7 +498,7 @@ pub fn farm_effect<H: FarmHost>(
         }
         // 0x4f1043: a dead farm without a doppelganger ends. Otherwise build and sway
         // the crops before installing the current collision model on the unit.
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let u = h.farm_unit();
             h.with_farm(|_, session| {
                 session.farm_sway.get_or_init(|| farm::SwayCircle::new(u.tile_size as f32, g.param3));
@@ -542,7 +542,7 @@ pub fn farm_effect<H: FarmHost>(
             h.install_farm(field_model);
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) => Ok(()),
     }
 }
 

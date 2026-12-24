@@ -19,7 +19,7 @@ use ee_base::math::um::lrintf;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
 use crate::gfx::effect_state::{EffectOf, EffectRandom, OpResult, Stop};
 
 /// `kEffect3DHurricane`.
@@ -39,13 +39,13 @@ pub trait HurricaneHost: EffectHost + RandomHost + PlaceHost + OrbitalHost {
 
 /// The hurricane's virtuals.
 pub(crate) fn hurricane<H: HurricaneHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, HurricaneState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
             let animation = h.animation();
             {
@@ -63,7 +63,7 @@ pub(crate) fn hurricane<H: HurricaneHost>(
             r.base.bounding_radius = g.size;
             Ok(media?)
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 let o = &mut r.own.orbit;
@@ -76,8 +76,8 @@ pub(crate) fn hurricane<H: HurricaneHost>(
             h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::Step => step(r, g, h),
-        _ => Ok(()),
+        EffectOp::Step => step(r, g, h),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

@@ -16,7 +16,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{Look, Shown};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::lighting::EeGfxLighting;
@@ -147,7 +147,7 @@ fn reaches_space(q: &EeGfxEffectQuake, t: &GeTransformation, h: &mut impl QuakeH
 
 /// The crack's virtuals.
 pub fn quake<H: QuakeHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectQuake>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -155,7 +155,7 @@ pub fn quake<H: QuakeHost>(
 ) -> OpResult {
     match op {
         // 0x4ec727: from the start towards the end, one segment per unit of length, at the duration's speed
-        EeGfxEffect3DOp::CreateBetween { from, to } => {
+        EffectOp::Start(EffectStart::Between { from, to }) => {
             let mut direction = GeVector { x: to.x - from.x, y: to.y - from.y, z: 0.0 };
             let q = &mut *r.own;
             q.distance = 0.0;
@@ -181,15 +181,15 @@ pub fn quake<H: QuakeHost>(
             Ok(())
         }
         // 0x4ed365: the graphic
-        EeGfxEffect3DOp::SetUp => Ok(h.load_media()?),
+        EffectOp::SetUp => Ok(h.load_media()?),
         // 0x4ed4d4: after the base's pointers, the speed (the original computed it in Load)
-        EeGfxEffect3DOp::Repair => {
+        EffectOp::Repair => {
             let q = &mut *r.own;
             q.speed = q.length / g.duration as f32;
             Ok(())
         }
         // 0x4ecf53: the model on first use, its rows reshaped over the ground up to the front
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             if r.own.model.is_null() {
                 if !h.media_loaded() {
@@ -223,7 +223,7 @@ pub fn quake<H: QuakeHost>(
             Ok(())
         }
         // 0x4ed56c: grow, hold 15 s, close; 7 once closed
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let q = &mut *r.own;
             if q.growing {
                 q.distance += g.tick_time * q.speed;
@@ -250,7 +250,7 @@ pub fn quake<H: QuakeHost>(
                 Ok(())
             }
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Rebuild => Ok(()),
     }
 }
 

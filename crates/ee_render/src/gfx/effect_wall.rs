@@ -10,7 +10,7 @@ use ee_sim::world::effect_store::wall::EnergyWall;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::Shown;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect3DEnergyWall`
@@ -156,19 +156,19 @@ fn find_segments<H: EnergyWallHost>(r: &mut EffectOf<'_, EeGfxEffectWall>, g: &E
 ///   after the wall was seen only through a doppelganger, else the game time);
 /// - the draw: a ground strip from each post to each segment end found, and across a gate.
 pub fn wall<H: EnergyWallHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectWall>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             place(r, g, h);
             find_segments(r, g, h);
             Ok(())
         }
-        EeGfxEffect3DOp::SetUp => Ok(h.load_media()?),
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::SetUp => Ok(h.load_media()?),
+        EffectOp::Queue => {
             if !r.own.state.placed {
                 return Ok(());
             }
@@ -205,7 +205,7 @@ pub fn wall<H: EnergyWallHost>(
             h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             if !r.own.state.placed {
                 place(r, g, h);
             }
@@ -214,7 +214,7 @@ pub fn wall<H: EnergyWallHost>(
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

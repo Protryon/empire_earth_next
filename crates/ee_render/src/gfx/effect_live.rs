@@ -21,13 +21,15 @@ use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_multi::MultiHost;
 use crate::gfx::effect_nuclear::{BlastHost, EeGfxUnitTile};
 use crate::gfx::effect_obj::EeGfxEffectAsk;
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp};
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital, OrbitHost};
+use crate::gfx::effect_particles::LineEnd;
 use crate::gfx::effect_particles::{MarchingLineHost, ParticleEmitterHost};
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace, PartsHost};
 use crate::gfx::effect_quake::QuakeHost;
 use crate::gfx::effect_reads::{Ask, EffectUnit, TagKind};
 use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectOf, EffectState as S};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, LineEnd, RisingHost};
+use crate::gfx::effect_rising::RisingHost;
 use crate::gfx::effect_shockwave::ShockwaveHost;
 use crate::gfx::effect_smoke::{EeGfxSmokeUnit, SmokeGeneratorHost};
 use crate::gfx::effect_sprite::{EeGfx2DPoint, RippleHost, SpriteHost};
@@ -610,7 +612,7 @@ impl RainHost for LiveHost<'_> {
 
 /// One operation of the effect's family. Only four families draw into the frame's list as they are queued.
 pub(super) fn effect(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EeGfxEffectRecord,
     g: &EeGfxGraphicFacts,
     h: &mut LiveHost<'_>,
@@ -653,18 +655,14 @@ pub(super) fn effect(
         S::Emitter(own) => effect_particles::emitter(op, &mut EffectOf { base, own }, g, h),
         S::March(own) => effect_particles::march(op, &mut EffectOf { base, own }, g, h),
         // the damage controller draws nothing and sets up nothing; its manager steps it
-        S::Damaged(_) if op == EeGfxEffect3DOp::Queue => Err(Stop::Unseen),
+        S::Damaged(_) if op == EffectOp::Queue => Err(Stop::Unseen),
         S::Damaged(_) | S::None => Ok(()),
     }
 }
 
 /// `f` with a list in the held graphics system ([`System::drawn`]), else with one that can neither build nor
 /// read a model.
-fn drawn_by(
-    op: EeGfxEffect3DOp,
-    system: Option<&mut System>,
-    f: impl FnOnce(&mut DrawList<'_>) -> OpResult,
-) -> OpResult {
+fn drawn_by(op: EffectOp, system: Option<&mut System>, f: impl FnOnce(&mut DrawList<'_>) -> OpResult) -> OpResult {
     match system {
         Some(system) => system.drawn(f),
         None => {

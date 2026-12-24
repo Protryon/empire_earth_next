@@ -421,8 +421,8 @@ impl Ask<'_> {
         }
     }
     /// A marching line's end unit's id for a save
-    pub fn march_unit_id(&self, end: crate::gfx::effect_rising::LineEnd, sim_world: &ee_sim::World) -> Option<u32> {
-        use crate::gfx::effect_rising::LineEnd;
+    pub fn march_unit_id(&self, end: crate::gfx::effect_particles::LineEnd, sim_world: &ee_sim::World) -> Option<u32> {
+        use crate::gfx::effect_particles::LineEnd;
         let unit = self.head(|h| {
             match end {
                 LineEnd::From => h.from_unit,

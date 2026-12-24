@@ -70,7 +70,7 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster { fog: true, ..Default::default() };
     let result = tracer(op, of!(r, Tracer), g, h);
     (result, x)
@@ -92,7 +92,7 @@ fn made_it_starts_fresh_and_aims() {
     own_mut!(r, Tracer).draw.age = 0.5;
     let mut h = Host::default();
     // a fresh beam (age 0) grows from its start: length 0 at its start point
-    assert_eq!(run(EeGfxEffect3DOp::Create(None), &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(h.calls, ["ends", "move"]);
     assert_eq!(
         (
@@ -112,7 +112,7 @@ fn made_it_starts_fresh_and_aims() {
     // grown: the whole beam, placed at its middle
     let mut h = Host::default();
     own_mut!(r, Tracer).tracer.age = 0.5;
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Step, &mut r, &facts(), &mut h);
     assert_eq!(own!(r, Tracer).tracer.length, 8.0);
     assert_eq!(
         [r.base.transformation.m[0][3], r.base.transformation.m[1][3], r.base.transformation.m[2][3]],
@@ -124,18 +124,18 @@ fn made_it_starts_fresh_and_aims() {
 fn set_up_and_queue() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACER_BEAM);
     let mut h = Host { media: Some(Error::AlreadyOpen), ..Default::default() };
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::AlreadyOpen)));
+    assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::AlreadyOpen)));
     assert_eq!((own!(r, Tracer).tracer.timed, own!(r, Tracer).tracer.width, r.base.bounding_radius), (true, 0.3, 2.0));
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &EeGfxGraphicFacts { flag1: true, ..facts() }, &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &EeGfxGraphicFacts { flag1: true, ..facts() }, &mut h);
     assert!(!own!(r, Tracer).tracer.timed);
     own_mut!(r, Tracer).tracer.age = 0.25;
     own_mut!(r, Tracer).tracer.length = 6.0;
     own_mut!(r, Tracer).tracer.scroll = 0.125;
     let mut h = Host { base: Some(Stop::Unseen), ..Default::default() };
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Err(Stop::Unseen));
+    assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h).0, Err(Stop::Unseen));
     assert_eq!((h.calls.len(), own!(r, Tracer).draw.length), (1, 0.0));
     h.base = None;
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(h.calls, ["base", "base", "queue Water"]);
     assert_eq!(
         (
@@ -188,7 +188,7 @@ fn a_timed_beam_projects_the_impact_flag_and_ends() {
     let g = EeGfxGraphicFacts { tick_time: 125.0, param5: 0.55, ..facts() };
     let mut results = Vec::new();
     for _ in 0..9 {
-        results.push(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0);
+        results.push(run(EffectOp::Step, &mut r, &g, &mut h).0);
     }
     assert_eq!(results, [Ok(()), Ok(()), Ok(()), Ok(()), Ok(()), Ok(()), Ok(()), Ok(()), Err(Stop::Ended)]);
     assert!(own!(r, Tracer).tracer.impact_created);
@@ -199,7 +199,7 @@ fn a_timed_beam_projects_the_impact_flag_and_ends() {
     own_mut!(r, Tracer).tracer.timed = true;
     let mut h = Host::default();
     for _ in 0..11 {
-        let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
+        let _ = run(EffectOp::Step, &mut r, &facts(), &mut h);
     }
     assert!(own!(r, Tracer).tracer.impact_created);
 }

@@ -112,7 +112,7 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
     effect(op, r, g, h)
 }
 
@@ -122,7 +122,7 @@ fn pictures(h: &Host) -> TestPictures {
 }
 
 /// One operation of the effect's family.
-fn effect(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
+fn effect(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
     let EeGfxEffectRecord { base, own } = r;
     match own {
         EffectState::Parts(own) => parts(op, &mut EffectOf { base, own }, g, h),
@@ -137,16 +137,16 @@ fn explosion_animates_its_parts_until_all_are_done() {
     let mut h = Host { frames: EeGfxFrames { start: 1, time: 100, count: 3, last: 2 }, ..Default::default() };
     let mut x = LogRaster::default();
     let g = facts();
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::SetUp, &mut r, &g, &mut h), Ok(()));
     assert_eq!(h.calls, ["parts 0.4", "move"]);
     assert_eq!((r.base.position.x, r.base.bounding_radius), (1.0, 5.0));
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Ok(()));
     assert_eq!(h.parts[0].frame, 2);
     assert_eq!(h.calls[2], "sound 1 2 3 2 true true");
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     assert!(h.parts.iter().all(|p| p.done && p.frame == 2));
     // queued with the parts' frames, each drawn fog-lit
-    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Queue, &mut r, &g, &mut h);
     assert_eq!(h.parts[1].draw_frame, 2);
     drawn_effect(&mut x, &r, &g, &pictures(&h));
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 3);
@@ -163,17 +163,17 @@ fn fire_burns_more_parts_the_more_damaged() {
     };
     h.random.set_random_seed(5);
     let g = facts();
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &g, &mut h);
     assert!(h.parts.iter().all(|p| p.position.z == 2.0 && (2..=5).contains(&p.frame)));
     // health 0.2 of a 0.5 threshold: 0.6 of 3 parts
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Queue, &mut r, &g, &mut h), Ok(()));
     assert_eq!(own!(r, Parts).last_part, 2);
     let healthy = EeGfxGraphicFacts { unit_hit_points: 9, ..g };
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &healthy, &mut h), Err(Stop::NothingShown));
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &healthy, &mut h), Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Queue, &mut r, &healthy, &mut h), Err(Stop::NothingShown));
+    assert_eq!(run(EffectOp::Step, &mut r, &healthy, &mut h), Err(Stop::Ended));
     // a step follows the unit and loops the frames within the animation
     h.parts[0].frame = 5;
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Ok(()));
     assert_eq!(r.base.position, Ge3DPoint { x: 4.0, y: 4.0, z: 0.0 });
     assert_eq!((h.parts[0].frame, h.parts[0].position.z), (2, 3.0));
 }
@@ -185,14 +185,14 @@ fn exhaust_trail_spins_and_grows() {
     h.random.set_random_seed(2);
     let mut x = LogRaster::default();
     let g = facts();
-    let _ = run(EeGfxEffect3DOp::Create(None), &mut r, &g, &mut h);
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &g, &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &g, &mut h);
     let clockwise = own!(r, Parts).flag;
-    let _ = run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Step, &mut r, &g, &mut h);
     let turn = 0.1 * 6.283_185_5;
     assert_eq!(own!(r, Parts).angle, if clockwise { turn } else { -turn });
     assert_eq!(h.parts[0].frame, 2);
-    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Queue, &mut r, &g, &mut h);
     assert_eq!(h.calls.last().unwrap(), "queue Units");
     drawn_effect(&mut x, &r, &g, &pictures(&h));
     // (2 - 1) / 4 * 2 * 6 + 2
@@ -208,18 +208,15 @@ fn muzzle_blast_trails_its_puffs() {
     h.random.set_random_seed(3);
     let mut x = LogRaster::default();
     let g = facts();
-    let _ = run(EeGfxEffect3DOp::CreateBetween { from, to }, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Start(EffectStart::Between { from, to }), &mut r, &g, &mut h);
     assert_eq!(own!(r, Parts).velocity, Ge3DPoint { x: 0.6, y: 0.8, z: 0.0 });
     assert_eq!((r.base.position.x, r.base.bounding_radius, own!(r, Parts).start.x), (1.0, 2.0, 0.0));
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h), Ok(()));
     // 100 ms of 1000: the fade (1 - 100 / 0.5) clamps to 0, so only the wind and the rise move it
     assert_eq!(r.base.position.x, 2.0);
-    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h);
+    let _ = run(EffectOp::Queue, &mut r, &g, &mut h);
     drawn_effect(&mut x, &r, &g, &pictures(&h));
     assert_eq!(x.calls.len(), 3);
     assert!(x.calls.iter().all(|c| c.starts_with("sprite 2")));
-    assert_eq!(
-        run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { tick_seconds: 1.0, ..g }, &mut h),
-        Err(Stop::Ended)
-    );
+    assert_eq!(run(EffectOp::Step, &mut r, &EeGfxGraphicFacts { tick_seconds: 1.0, ..g }, &mut h), Err(Stop::Ended));
 }

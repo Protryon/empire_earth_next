@@ -64,12 +64,12 @@ fn set_up_makes_a_spot_per_tag_or_one_default() {
     };
     let g = EeGfxGraphicFacts { size: 1.5, ..Default::default() };
     {
-        assert_eq!(glow(EeGfxEffect3DOp::SetUp, of!(r, Glow), &g, &mut h), Ok(()));
+        assert_eq!(glow(EffectOp::SetUp, of!(r, Glow), &g, &mut h), Ok(()));
         assert_eq!(spots(of!(r, Glow)).len(), 2);
         assert_eq!(spots(of!(r, Glow))[1].start, 10);
         assert_eq!((r.base.position, r.base.bounding_radius), (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, 1.5));
         h.set_up.count = 0;
-        let _ = glow(EeGfxEffect3DOp::SetUp, of!(r, Glow), &g, &mut h);
+        let _ = glow(EffectOp::SetUp, of!(r, Glow), &g, &mut h);
         let s = spots(of!(r, Glow)).clone();
         assert_eq!(s.len(), 1);
         assert_eq!((s[0].color, s[0].on_time, s[0].period, s[0].start), (WHITE, 500, 500, 0));
@@ -90,37 +90,37 @@ fn step_blinks_the_spots_on_screen_and_hides_off_it() {
     let mut x = LogRaster::default();
     let g = EeGfxGraphicFacts { tick_time: 150.0, unit_hit_points: 3, time1: 300, size: 2.0, ..Default::default() };
     {
-        let _ = glow(EeGfxEffect3DOp::SetUp, of!(r, Glow), &g, &mut h);
+        let _ = glow(EffectOp::SetUp, of!(r, Glow), &g, &mut h);
         // age 150: the first lit (150 % 200 > 100: off), the second not started
-        assert_eq!(glow(EeGfxEffect3DOp::Step, of!(r, Glow), &g, &mut h), Ok(()));
+        assert_eq!(glow(EffectOp::Step, of!(r, Glow), &g, &mut h), Ok(()));
         assert!(!own!(r, Glow).hidden);
         assert_eq!(r.base.position, Ge3DPoint { x: 5.0, y: 6.0, z: 7.0 });
         assert_eq!((spots(of!(r, Glow))[0].visible, spots(of!(r, Glow))[1].visible), (false, false));
         // age 300: (300 - 0) % 200 = 100 <= 100 lit on its tag; (300 - 300) % 100 = 0 lit
-        let _ = glow(EeGfxEffect3DOp::Step, of!(r, Glow), &g, &mut h);
+        let _ = glow(EffectOp::Step, of!(r, Glow), &g, &mut h);
         assert_eq!((spots(of!(r, Glow))[0].visible, spots(of!(r, Glow))[1].visible), (true, true));
         assert_eq!(spots(of!(r, Glow))[1].position, Ge3DPoint { x: 1.0, y: 10.0, z: 20.0 });
-        assert_eq!(glow(EeGfxEffect3DOp::Queue, of!(r, Glow), &g, &mut h), Ok(()));
+        assert_eq!(glow(EffectOp::Queue, of!(r, Glow), &g, &mut h), Ok(()));
         assert_eq!(own!(r, Glow).draw_age, 1.0);
         drawn_effect(&mut x, &r, &g, &TestPictures::default());
         assert_eq!(x.calls.len(), 2);
         assert_eq!(x.calls[1], "sprite 0 1 10 20 color 0 1 0 rotation 0 size 2 1 1 0");
         // not shown (a cloaked enemy): every spot off
         h.place.show = false;
-        let _ = glow(EeGfxEffect3DOp::Step, of!(r, Glow), &g, &mut h);
+        let _ = glow(EffectOp::Step, of!(r, Glow), &g, &mut h);
         assert!(!spots(of!(r, Glow))[0].visible);
         // the unit's tile two past the visible area's corner is outside: hidden, the queue skips it
         h.area.tile_y = 33;
-        let _ = glow(EeGfxEffect3DOp::Step, of!(r, Glow), &g, &mut h);
+        let _ = glow(EffectOp::Step, of!(r, Glow), &g, &mut h);
         assert!(own!(r, Glow).hidden);
-        assert_eq!(glow(EeGfxEffect3DOp::Queue, of!(r, Glow), &g, &mut h), Err(Stop::NothingShown));
+        assert_eq!(glow(EffectOp::Queue, of!(r, Glow), &g, &mut h), Err(Stop::NothingShown));
         // no visible rows: hidden; no hit points: 7
         h.area.tile_y = 20;
         h.area.rows = 0;
-        let _ = glow(EeGfxEffect3DOp::Step, of!(r, Glow), &g, &mut h);
+        let _ = glow(EffectOp::Step, of!(r, Glow), &g, &mut h);
         assert!(own!(r, Glow).hidden);
         let g = EeGfxGraphicFacts { unit_hit_points: 0, ..g };
-        assert_eq!(glow(EeGfxEffect3DOp::Step, of!(r, Glow), &g, &mut h), Err(Stop::Ended));
+        assert_eq!(glow(EffectOp::Step, of!(r, Glow), &g, &mut h), Err(Stop::Ended));
     }
 }
 

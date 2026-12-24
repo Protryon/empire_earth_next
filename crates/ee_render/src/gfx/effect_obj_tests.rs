@@ -201,16 +201,11 @@ fn fx<R>(e: EffectRef<'_>, f: impl FnOnce(&mut Effect) -> R) -> R {
 
 /// The base queue of the effect (`in_view`: the 3D kinds' tests too).
 fn base_queue(token: EffectScope<'_>, e: EffectRef<'_>, in_view: bool, sim_world: &ee_sim::World) -> OpResult {
-    with_ask(e, EeGfxEffect3DOp::Queue, |ask, r| r.base.base_queue(token, ask, in_view, sim_world))
+    with_ask(e, EffectTask::Op(EffectOp::Queue), |ask, r| r.base.base_queue(token, ask, in_view, sim_world))
 }
 
 /// The effect's facts for an operation.
-fn facts(
-    token: EffectScope<'_>,
-    e: EffectRef<'_>,
-    op: EeGfxEffect3DOp,
-    sim_world: &ee_sim::World,
-) -> EeGfxGraphicFacts {
+fn facts(token: EffectScope<'_>, e: EffectRef<'_>, op: EffectOp, sim_world: &ee_sim::World) -> EeGfxGraphicFacts {
     let tick = effect_world::tick(token, sim_world);
     fx(e, |o| {
         facts_at(token, o.head.graphic_effect, attached_unit(token, &o.head), o.record.base.kind, op, tick, sim_world)
@@ -225,7 +220,7 @@ fn queue_push(
     e: EffectRef<'_>,
     sim_world: &ee_sim::World,
 ) {
-    let g = facts(token, e, EeGfxEffect3DOp::Queue, sim_world);
+    let g = facts(token, e, EffectOp::Queue, sim_world);
     fx(e, |o| queue_snapshot(token, e, o, g, vec![(queue, texture)], sim_world));
 }
 
@@ -423,9 +418,9 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
             (kind::TRACER_BEAM, 0, 0),
         ] {
             fx(e, |o| o.record.set_kind(k));
-            assert_eq!(facts(token, e, EeGfxEffect3DOp::SetUp, sim_world).unit_hit_points, setup_hp);
-            assert_eq!(facts(token, e, EeGfxEffect3DOp::Queue, sim_world).unit_hit_points, queue_hp);
-            assert_eq!(facts(token, e, EeGfxEffect3DOp::Step, sim_world).unit_hit_points, 37);
+            assert_eq!(facts(token, e, EffectOp::SetUp, sim_world).unit_hit_points, setup_hp);
+            assert_eq!(facts(token, e, EffectOp::Queue, sim_world).unit_hit_points, queue_hp);
+            assert_eq!(facts(token, e, EffectOp::Step, sim_world).unit_hit_points, 37);
         }
         fx(e, |o| o.head.unit = EffectUnitSlot::Empty);
         sim_world.units_mut().remove(id);
@@ -517,14 +512,14 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     table.file_media(&[(handle.unwrap(), Some(4))]);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(EffectKind(0x24));
-    with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
+    with_ask(e, EffectTask::Op(EffectOp::SetUp), |ask, _| {
         ask.edit_head(|head| head.graphic_effect = Some(fallback));
         assert_eq!(a_media(token, ask, sim_world), Ok(()));
         assert_eq!(ask.head().graphic_object, handle);
     });
     let seed = sim_world.gameplay_seed();
-    for op in [EeGfxEffect3DOp::Step, EeGfxEffect3DOp::Save, EeGfxEffect3DOp::Queue] {
-        with_ask(e, op, |ask, _| {
+    for task in [EffectTask::Op(EffectOp::Step), EffectTask::Save, EffectTask::Op(EffectOp::Queue)] {
+        with_ask(e, task, |ask, _| {
             assert!(ask.media_setup(token).is_none());
             assert_eq!(a_media(token, ask, sim_world), Err(Error::BeyondEnd));
             assert_eq!(ask.head().graphic_object, handle);
@@ -532,7 +527,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     }
     table.file_media(&[]);
     for _ in 0..3 {
-        with_ask(e, EeGfxEffect3DOp::Queue, |ask, _| {
+        with_ask(e, EffectTask::Op(EffectOp::Queue), |ask, _| {
             a_queue_screen(token, ask, EffectQueue::Water);
             assert_eq!(ask.pending_queues.take(), [(EffectQueue::Water, AnimatedTextureId::from_raw(0x7100))]);
         });
@@ -573,7 +568,7 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     assert_eq!(base_queue(token, e, false, sim_world), Err(Stop::Unseen), "a different viewer");
     fx(e, |effect| {
         let frame = EeGfxEffectTick { viewer: PlayerId::new(1), ..Default::default() };
-        let ask = lend(e, effect, EeGfxEffect3DOp::Queue, Some(frame));
+        let ask = lend(e, effect, EffectTask::Op(EffectOp::Queue), Some(frame));
         assert_eq!(
             effect.record.base.base_queue(token, &ask, false, sim_world),
             Ok(()),
@@ -768,7 +763,7 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
             for _ in 0..2 {
                 // the queue pass's way: in the held system, which nothing may lock again
                 let queued = crate::renderer::system::Graphics::new(Default::default())
-                    .access(|g| call_at(token, e, EeGfxEffect3DOp::Queue, tick, Some(g), sim_world).0);
+                    .access(|g| call_at(token, e, EffectOp::Queue, tick, Some(g), sim_world).0);
                 assert_eq!(queued, Ok(()));
                 let snapshot = Arc::clone(&effects(graphics).queues.lock()[EffectQueue::Water as usize].groups[0].1[0]);
                 let (EffectState::Particle2d(own) | EffectState::Particle3d(own)) = &snapshot.record.own else {
@@ -842,7 +837,7 @@ fn a_plain_step_matches_the_whole_operation() {
                 ..Default::default()
             };
             let short = fx(plain, |fx| plain_step(token, fx, &tick, sim_world)).expect("a plain kind");
-            let long = call_at(token, whole, EeGfxEffect3DOp::Step, tick, None, sim_world);
+            let long = call_at(token, whole, EffectOp::Step, tick, None, sim_world);
             assert_eq!((short, None), long, "{k:?} step {steps}");
             assert_eq!(save(plain, sim_world), save(whole, sim_world), "{k:?} step {steps}");
             if short.is_err() {
@@ -1258,7 +1253,7 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
         let retired = take();
         assert_eq!(e.is_live(), delayed);
         assert!(region(graphics, 1, 1).is_empty());
-        assert_eq!(call_op(token, e, EeGfxEffect3DOp::Queue, sim_world), Err(Stop::Ended));
+        assert_eq!(call_op(token, e, EffectOp::Queue, sim_world), Err(Stop::Ended));
         if delayed {
             assert_eq!(retired, ["unit- 20", "unit- 10"]);
             assert_eq!(fx(e, |x| (x.head.target, x.head.unit)), (EffectUnitSlot::Empty, EffectUnitSlot::Empty));
@@ -1294,16 +1289,8 @@ fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
     let projection = |icon| {
         let unit = EffectUnit { token, handle: None, id: None };
         let tick = EeGfxEffectTick { icon, ..Default::default() };
-        facts_at(
-            token,
-            graphic.id(),
-            unit,
-            crate::gfx::effect_kinds::EffectKind(0xf),
-            EeGfxEffect3DOp::Step,
-            tick,
-            sim_world,
-        )
-        .icon
+        facts_at(token, graphic.id(), unit, crate::gfx::effect_kinds::EffectKind(0xf), EffectOp::Step, tick, sim_world)
+            .icon
     };
     session.graphic_effects.set_detail(0);
     assert_eq!(projection(IconFrame::Visible), IconFrame::Hidden);
@@ -1330,21 +1317,21 @@ fn the_kinds_without_a_family_of_their_own() {
     fx(e, |fx| fx.record.set_kind(kind::DAMAGED));
     let g = EeGfxGraphicFacts::default();
     let run = |op, sim_world: &mut ee_sim::World| {
-        with_ask(e, op, |call, r| {
+        with_ask(e, EffectTask::Op(op), |call, r| {
             let mut h = LiveHost { world: sim_world, call, unit: attached_unit(token, &call.head()) };
             let result = effect_live::effect(op, r, &g, &mut h, None);
             assert!(call.pending_queues.borrow().is_empty());
             result
         })
     };
-    assert_eq!(run(EeGfxEffect3DOp::Create(None), sim_world), Ok(()));
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, sim_world), Ok(()));
-    assert_eq!(run(EeGfxEffect3DOp::Queue, sim_world), Err(Stop::Unseen));
+    assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), sim_world), Ok(()));
+    assert_eq!(run(EffectOp::SetUp, sim_world), Ok(()));
+    assert_eq!(run(EffectOp::Queue, sim_world), Err(Stop::Unseen));
     // the multi-effect has nothing of its own in a save: the base's result
     fx(e, |fx| fx.record.set_kind(crate::gfx::effect_multi::EE_GFX_EFFECT_KIND_MULTI_EFFECT));
     for base in [Ok(()), Err(Error::AlreadyOpen)] {
-        for (op, load) in [(EeGfxEffect3DOp::Load, true), (EeGfxEffect3DOp::Save, false)] {
-            let result = with_ask(e, op, |call, r| {
+        for (task, load) in [(EffectTask::Load, true), (EffectTask::Save, false)] {
+            let result = with_ask(e, task, |call, r| {
                 let mut h = LiveHost { world: &mut *sim_world, call, unit: attached_unit(token, &call.head()) };
                 let f = &mut crate::gfx::effect_file_mock::NoFile;
                 effect_live::effect_file(load, base, r, f, SaveVersion::default(), &mut h)
@@ -1388,10 +1375,10 @@ fn selecting_a_moving_area_effect_changes_only_its_display_region() {
                 assert_eq!(crate::gfx::effect_icons::marching_file(false, marching, &mut f, h), Ok(()));
                 f.items
             };
-            let create = EeGfxEffect3DOp::Create(None);
+            let create = EffectOp::Start(EffectStart::OnUnit(None));
             let _ = crate::gfx::effect_icons::marching(create, crate::gfx::effect_record::of!(r, Marching), &g, &mut h);
             let before = save(r, &mut h);
-            let step = EeGfxEffect3DOp::Step;
+            let step = EffectOp::Step;
             let _ = crate::gfx::effect_icons::marching(step, crate::gfx::effect_record::of!(r, Marching), &g, &mut h);
             if selected {
                 let at = r.base.display_position(r.base.position);

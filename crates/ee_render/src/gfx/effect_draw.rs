@@ -5,9 +5,9 @@
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_op::EeGfxGraphicFacts;
 use crate::gfx::effect_parts::EeGfx2DPart;
 use crate::gfx::effect_record::{EeGfxEffectRecord, EffectBase, EffectState as S};
-use crate::gfx::effect_rising::EeGfxGraphicFacts;
 use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::lighting::EeGfxLighting;

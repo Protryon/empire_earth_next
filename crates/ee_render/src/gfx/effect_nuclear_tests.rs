@@ -79,7 +79,7 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
     let x = LogRaster::default();
     let result = blast(op, of!(r, Blast), g, h);
     (result, x)
@@ -96,9 +96,9 @@ fn the_explosion_stands_on_the_ground_at_its_unit_or_its_tile() {
     let mut h = Host { tile: EeGfxUnitTile { on_map: true, size: 2.0, x: 30.0, y: 40.0 }, ..Default::default() };
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION);
     own_mut!(r, Blast).blast.flash = 0.5;
-    assert_eq!(run(EeGfxEffect3DOp::Create(None), &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!((own!(r, Blast).blast.flash, own!(r, Blast).blast.rise), (0.0, 0.0));
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
+    assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     assert_eq!(h.calls, ["position", "terrain 10.25 20.5", "move", "media"]);
     assert_eq!(
         (r.base.transformation.m[0][3], r.base.transformation.m[1][3], r.base.transformation.m[2][3]),
@@ -108,7 +108,7 @@ fn the_explosion_stands_on_the_ground_at_its_unit_or_its_tile() {
     // off the map: its tile's centre, never under 0
     h.tile.on_map = false;
     h.calls.clear();
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     assert_eq!(h.calls[0], "terrain 31 41");
     assert_eq!(
         (r.base.transformation.m[0][3], r.base.transformation.m[1][3], r.base.transformation.m[2][3]),
@@ -120,13 +120,13 @@ fn the_explosion_stands_on_the_ground_at_its_unit_or_its_tile() {
 fn the_explosion_flashes_rises_and_ends_risen() {
     let mut h = Host::default();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION);
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(
         (own!(r, Blast).blast.flash, own!(r, Blast).blast.rise, own!(r, Blast).blast.scroll),
         (0.25, 0.125, 0.5)
     );
     // the queue takes the scroll and clears it
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(
         (
             own!(r, Blast).blast.draw_flash,
@@ -140,11 +140,11 @@ fn the_explosion_flashes_rises_and_ends_risen() {
     // the flash stops at 1; past a full rise: 7
     own_mut!(r, Blast).blast.flash = 0.9;
     own_mut!(r, Blast).blast.rise = 0.9;
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &facts(), &mut h).0, Err(Stop::Ended));
     assert_eq!((own!(r, Blast).blast.flash, own!(r, Blast).blast.rise), (1.0, 0.9 + 0.125));
     // a failed base queue keeps the scroll
     h.queue_stop = Some(Stop::Unseen);
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Err(Stop::Unseen));
+    assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h).0, Err(Stop::Unseen));
     assert_eq!(own!(r, Blast).blast.scroll, 0.5);
 }
 
@@ -206,29 +206,29 @@ fn the_explosion_draws_its_cloud_stem_and_flash_and_restores_the_state() {
 fn the_energy_wave_cycles_its_phase_for_its_duration() {
     let mut h = Host::default();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WAVE);
-    assert_eq!(run(EeGfxEffect3DOp::Create(None), &mut r, &facts(), &mut h).0, Ok(()));
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
+    assert_eq!(run(EffectOp::Start(EffectStart::OnUnit(None)), &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     assert_eq!(h.calls, ["position", "move", "media"]);
     assert_eq!(
         (r.base.transformation.m[0][3], r.base.transformation.m[2][3], r.base.bounding_radius),
         (10.25, 3.0, 2.0)
     );
     let g = EeGfxGraphicFacts { param1: 200.0, ..facts() };
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, Ok(()));
     // 250 / 200 wraps once
     assert_eq!((own!(r, Blast).blast.phase, own!(r, Blast).age), (1.25 - 1.0, 0.25));
     own_mut!(r, Blast).age = 0.75;
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, Err(Stop::Ended));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, Err(Stop::Ended));
 }
 
 #[test]
 fn the_energy_wave_takes_its_corners_and_draws_its_ground_quad() {
     let mut h = Host { space: vec![(11, 21)], ..Default::default() };
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WAVE);
-    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::SetUp, &mut r, &facts(), &mut h);
     own_mut!(r, Blast).blast.phase = 0.5;
     h.calls.clear();
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
     // corners at distance 1: (-1, 1) (1, 1) (1, -1) (-1, -1) around (10.25, 20.5)
     assert_eq!(h.calls, ["tile 9 21", "tile 11 21", "tile 11 19", "tile 9 19", "queue Water"]);
     assert_eq!(
@@ -239,7 +239,7 @@ fn the_energy_wave_takes_its_corners_and_draws_its_ground_quad() {
     assert_eq!(x.calls, ["quad 10.25 20.5 4.5 color 1 1 1 yaw 0 size 2 heights [0.7, 0.0, 0.7, 0.7] 0.9 0.5"]);
     // a cloaked enemy's: nothing drawn
     h.hidden = true;
-    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h);
+    let _ = run(EffectOp::Queue, &mut r, &facts(), &mut h);
     let x = draw(&r, &facts(), &TestPictures::default());
     assert_eq!(x.calls.len(), 0);
 }

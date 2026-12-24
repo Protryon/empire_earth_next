@@ -36,7 +36,7 @@ impl MultiHost for Host {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
+fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
     let x = LogRaster::default();
     let res = multi(op, of!(r, Multi), g, h);
     (res, x.calls)
@@ -45,9 +45,9 @@ fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h:
 #[test]
 fn the_multi_effect_starts_its_linked_effects_through_every_entry_point() {
     for op in [
-        EeGfxEffect3DOp::Create(None),
-        EeGfxEffect3DOp::CreateAt(Ge3DPoint::default()),
-        EeGfxEffect3DOp::CreateLine(Default::default()),
+        EffectOp::Start(EffectStart::OnUnit(None)),
+        EffectOp::Start(EffectStart::At(Ge3DPoint::default())),
+        EffectOp::Start(EffectStart::Along(Default::default())),
     ] {
         for third in [false, true] {
             let mut h = Host::default();
@@ -72,10 +72,10 @@ fn the_multi_effect_is_never_queued_and_ends_at_its_first_step() {
     let mut h = Host::default();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MULTI_EFFECT);
     let g = EeGfxGraphicFacts { has_linked3: true, ..Default::default() };
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h).0, Ok(()));
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h).0, Err(Stop::Unseen));
-    assert_eq!(run(EeGfxEffect3DOp::Repair, &mut r, &g, &mut h), (Ok(()), vec![]));
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, Err(Stop::Ended));
+    assert_eq!(run(EffectOp::SetUp, &mut r, &g, &mut h).0, Ok(()));
+    assert_eq!(run(EffectOp::Queue, &mut r, &g, &mut h).0, Err(Stop::Unseen));
+    assert_eq!(run(EffectOp::Repair, &mut r, &g, &mut h), (Ok(()), vec![]));
+    assert_eq!(run(EffectOp::Step, &mut r, &g, &mut h).0, Err(Stop::Ended));
     assert!(h.calls.is_empty());
     assert_eq!(r, EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MULTI_EFFECT));
 }

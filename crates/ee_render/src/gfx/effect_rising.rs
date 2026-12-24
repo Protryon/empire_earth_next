@@ -6,13 +6,13 @@
 //! `load_aged`/`save_aged`.
 
 use crate::gfx::effect_host::EffectHost;
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_state::{
     identity, load_aged, save_aged, timed_step, EeGfxEffectAged, EeGfxTimedTick, EffectOf, OpResult,
     EE_GFX_EFFECT_KIND_TIME_WARP,
 };
 use ee_base::fs::{FileIo, Result};
-use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
-use ee_sim::ids::UnitHandle;
+use ee_base::math::types::{Ge3DPoint, GeVector};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
@@ -20,143 +20,6 @@ use crate::gfx::lighting::EeGfxLighting;
 
 /// The time warp starts this far below the unit when it rises.
 const TIME_WARP_DROP: f32 = 0.2;
-
-/// A marching line's end: the unit it starts at or the one it goes to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LineEnd {
-    From,
-    To,
-}
-
-impl LineEnd {
-    /// both ends, in the save's order
-    pub const BOTH: [LineEnd; 2] = [LineEnd::From, LineEnd::To];
-}
-
-/// The winter breath's constructor's: where the mouth is and what its unit is doing.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Breath {
-    pub at: Ge3DPoint,
-    /// the unit's scaled location
-    pub location: GeTransformation,
-    /// the point is one of the unit's mouth tag points
-    pub tagged: bool,
-    pub moving: bool,
-}
-
-/// The calls of `EEE3DRust`'s virtuals. A constructor's carries where the effect is made.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum EeGfxEffect3DOp {
-    /// the constructor on a unit (the effect's own, but the multi-effect's, which keeps none)
-    Create(Option<UnitHandle>),
-    SetUp,
-    Queue,
-    Step,
-    /// the constructor at a point
-    CreateAt(Ge3DPoint),
-    /// `RepairPointers` after `EEEffect`'s
-    Repair,
-    /// `Load` and `Save` after the base's (`effect_live::effect_file`)
-    Load,
-    Save,
-    /// the constructor along a line (the 3D particle, the emitter and the velocity particle move along it)
-    CreateLine(Ge3DLine),
-    /// the constructor at a transformation (the 2D water ripple's)
-    CreateTransformation(GeTransformation),
-    /// the constructor between two units or from a unit to a point (the 2D muzzle blast's and projectile's)
-    CreateBetween {
-        from: Ge3DPoint,
-        to: Ge3DPoint,
-    },
-    /// the winter breath's constructor
-    CreateBreath(Breath),
-    /// the farm's rebuild on its unit (`EEE3DRust::ElevationChanged` after its rectangle test): the area placed again,
-    /// set up, the crops built if the farm is
-    Rebuild,
-}
-
-impl EeGfxEffect3DOp {
-    /// Whether the operation runs in the frame, with the graphics system held. Every other one is the simulation's and
-    /// must not build a model or read the renderer's tables: a tick would wait for the frame being drawn.
-    pub fn has_renderer(self) -> bool {
-        self == EeGfxEffect3DOp::Queue
-    }
-}
-
-/// What the effects read of their graphic effect and the tick, gathered by the caller for each call.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxGraphicFacts {
-    pub icon: ee_sim::world::effect_store::IconFrame,
-    pub projectile: Option<ee_sim::world::effect_store::tracer::ProjectileFrame>,
-    /// `size`
-    pub size: f32,
-    pub param1: f32,
-    pub param2: f32,
-    pub param3: f32,
-    pub param4: f32,
-    pub param5: f32,
-    pub param6: f32,
-    pub flag1: bool,
-    /// ms
-    pub duration: u32,
-    /// the graphic effect has its graphic object, and that object's alpha reference
-    pub has_object: bool,
-    pub alpha_ref: f32,
-    /// `GetTickSeconds`, `GetTickTime`
-    pub tick_seconds: f32,
-    pub tick_time: f32,
-    /// the effect has a unit, and its hit points
-    pub has_unit: bool,
-    pub unit_hit_points: i32,
-    /// `int_param1` .. `int_param3`
-    pub int_param1: i32,
-    pub int_param2: i32,
-    pub int_param3: i32,
-    /// `(unsigned long)gPhysics->mGameTime`
-    pub game_time_bits: u32,
-    /// `start_size`
-    pub start_size: f32,
-    /// the graphic effect has its linked effect 1
-    pub has_linked1: bool,
-    /// the graphic effect has its linked effect 3
-    pub has_linked3: bool,
-    /// `gFreeCamera`
-    pub free_camera: bool,
-    /// `flag2`, `param7`, `param8`
-    pub flag2: bool,
-    pub param7: f32,
-    pub param8: f32,
-    /// `gPhysics->mSpeed` (the game speed)
-    pub speed: f32,
-    /// `param9` .. `param11`
-    pub param9: f32,
-    pub param10: f32,
-    pub param11: f32,
-    /// the effect has its graphic effect
-    pub has_effect: bool,
-    /// `time1`, `time2` (ms)
-    pub time1: u32,
-    pub time2: i32,
-    /// `alpha` (the 2D smoke's opacity and trail spacing)
-    pub alpha: f32,
-    /// `gWorld.GetGameSpeed()` (the snow's fall)
-    pub world_speed: f32,
-    /// `ends_with_unit_or_duration`, `emit_position_spread`, `is_emit_flat` (the particle emitter's)
-    pub ends_with_unit: bool,
-    pub emit_spread: f32,
-    pub emit_flat: bool,
-}
-
-impl EeGfxGraphicFacts {
-    /// The alpha that a texel must have to be drawn: the graphic object's, 0 without one.
-    pub fn alpha_reference(&self) -> f32 {
-        if self.has_object {
-            self.alpha_ref
-        } else {
-            0.0
-        }
-    }
-}
 
 /// What the teleport and the time warp ask.
 pub trait RisingHost: EffectHost {
@@ -167,14 +30,14 @@ pub trait RisingHost: EffectHost {
 
 /// The teleport's and time warp's virtuals.
 pub(crate) fn rising<H: RisingHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectAged>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     let warp = r.base.kind == EE_GFX_EFFECT_KIND_TIME_WARP;
     match op {
-        EeGfxEffect3DOp::Create(_) => {
+        EffectOp::Start(EffectStart::OnUnit(_)) => {
             if warp {
                 // the warp's age starts at zero (the original left it unset)
                 r.own.age = 0.0;
@@ -199,8 +62,8 @@ pub(crate) fn rising<H: RisingHost>(
             h.create_line(&point, &direction, 2);
             Ok(())
         }
-        EeGfxEffect3DOp::Repair => Ok(h.load_media()?),
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::Repair => Ok(h.load_media()?),
+        EffectOp::SetUp => {
             let _ = h.load_media();
             if !warp {
                 r.own.age = 0.0;
@@ -208,7 +71,7 @@ pub(crate) fn rising<H: RisingHost>(
             r.base.bounding_radius = g.size;
             Ok(())
         }
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 r.own.draw_age = r.own.age;
@@ -218,7 +81,7 @@ pub(crate) fn rising<H: RisingHost>(
             h.queue(r.base.kind.queue());
             Ok(())
         }
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let tick = EeGfxTimedTick {
                 tick_seconds: g.tick_seconds,
                 tick_time: g.tick_time,
@@ -231,7 +94,7 @@ pub(crate) fn rising<H: RisingHost>(
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Rebuild => Ok(()),
     }
 }
 
@@ -327,12 +190,7 @@ mod tests {
         }
     }
 
-    fn run(
-        op: EeGfxEffect3DOp,
-        r: &mut EeGfxEffectRecord,
-        g: &EeGfxGraphicFacts,
-        h: &mut Host,
-    ) -> (OpResult, LogRaster) {
+    fn run(op: EffectOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
         let x = LogRaster { fog: true, ..Default::default() };
         let result = rising(op, of!(r, Rising), g, h);
         (result, x)
@@ -349,14 +207,19 @@ mod tests {
         let mut h = Host::default();
         let mut w = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TIME_WARP);
         own_mut!(w, Rising).age = 7.0;
-        let _ = run(EeGfxEffect3DOp::Create(None), &mut w, &facts(), &mut h);
+        let _ = run(EffectOp::Start(EffectStart::OnUnit(None)), &mut w, &facts(), &mut h);
         // rising: the warp starts 0.2 below the unit, the lines go down from the model's top
         assert_eq!((w.base.transformation.m[0][3], w.base.transformation.m[2][3]), (10.0, 3.0 - 0.2));
         assert_eq!((own!(w, Rising).age, w.base.bounding_radius), (0.0, 1.5));
         assert_eq!(h.calls, ["move", "line 10 20 6 -4 1", "line 10 20 6 -4 2"]);
         let mut p = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TELEPORT);
         let mut h = Host::default();
-        let _ = run(EeGfxEffect3DOp::Create(None), &mut p, &EeGfxGraphicFacts { flag1: false, ..facts() }, &mut h);
+        let _ = run(
+            EffectOp::Start(EffectStart::OnUnit(None)),
+            &mut p,
+            &EeGfxGraphicFacts { flag1: false, ..facts() },
+            &mut h,
+        );
         // sinking: the model starts one height below the unit, the lines go up from the unit
         assert_eq!(p.base.transformation.m[2][3], 0.0);
         assert_eq!(h.calls[1], "line 10 20 3 4 1");
@@ -367,27 +230,27 @@ mod tests {
         let mut h = Host::default();
         let mut p = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TELEPORT);
         own_mut!(p, Rising).age = 5.0;
-        let _ = run(EeGfxEffect3DOp::SetUp, &mut p, &facts(), &mut h);
+        let _ = run(EffectOp::SetUp, &mut p, &facts(), &mut h);
         assert_eq!((own!(p, Rising).age, p.base.bounding_radius), (0.0, 1.5));
         p.base.transformation.m[1][3] = 9.0;
         own_mut!(p, Rising).age = 3.0;
-        assert_eq!(run(EeGfxEffect3DOp::Queue, &mut p, &facts(), &mut h).0, Ok(()));
+        assert_eq!(run(EffectOp::Queue, &mut p, &facts(), &mut h).0, Ok(()));
         assert_eq!((own!(p, Rising).draw_age, own!(p, Rising).location.y), (3.0, 9.0));
         h.queue_stop = Some(Stop::Unseen);
-        assert_eq!(run(EeGfxEffect3DOp::Queue, &mut p, &facts(), &mut h).0, Err(Stop::Unseen));
+        assert_eq!(run(EffectOp::Queue, &mut p, &facts(), &mut h).0, Err(Stop::Unseen));
         assert_eq!(h.calls, ["media", "queue Terrain"]);
         // the teleport sinks (flag 1) by param 2; the step moves it through the host
         own_mut!(p, Rising).age = 0.0;
-        assert_eq!(run(EeGfxEffect3DOp::Step, &mut p, &facts(), &mut h).0, Ok(()));
+        assert_eq!(run(EffectOp::Step, &mut p, &facts(), &mut h).0, Ok(()));
         assert_eq!((own!(p, Rising).age, p.base.transformation.m[2][3]), (125.0, -1.0));
         assert_eq!(h.calls.last().map(String::as_str), Some("move"));
         own_mut!(p, Rising).age = 1000.0;
-        assert_eq!(run(EeGfxEffect3DOp::Step, &mut p, &facts(), &mut h).0, Err(Stop::Ended));
+        assert_eq!(run(EffectOp::Step, &mut p, &facts(), &mut h).0, Err(Stop::Ended));
         let mut w = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TIME_WARP);
         own_mut!(w, Rising).age = 5.0;
-        let _ = run(EeGfxEffect3DOp::SetUp, &mut w, &facts(), &mut h);
+        let _ = run(EffectOp::SetUp, &mut w, &facts(), &mut h);
         assert_eq!(own!(w, Rising).age, 5.0);
-        let _ = run(EeGfxEffect3DOp::Step, &mut w, &facts(), &mut h);
+        let _ = run(EffectOp::Step, &mut w, &facts(), &mut h);
         assert_eq!(w.base.transformation.m[2][3], -0.5);
     }
 

@@ -11,8 +11,8 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_orbit::{orbitals, turn_orbitals};
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{EffectOf, OpResult, Stop};
 
 /// `kEffect2DVortex`.
@@ -25,20 +25,20 @@ pub trait VortexHost: EffectHost + PlaceHost + OrbitalHost {
 
 /// The vortex's virtuals.
 pub fn vortex<H: VortexHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, VortexState>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
 ) -> OpResult {
     match op {
         // 0xe777f at the point: age 0, frame 0, no orbitals
-        EeGfxEffect3DOp::CreateAt(at) => {
+        EffectOp::Start(EffectStart::At(at)) => {
             r.base.position = at;
             h.move_to_position(r.base);
             Ok(())
         }
         // 0xe790f: the media at age 0 and spin 0.1; the radius
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
             {
                 let s = &mut r.own.sprite;
@@ -50,7 +50,7 @@ pub fn vortex<H: VortexHost>(
             Ok(media?)
         }
         // 0xe787e: the frame, age, spin and position for the draw, the units' queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 let s = &mut r.own.sprite;
@@ -63,7 +63,7 @@ pub fn vortex<H: VortexHost>(
             Ok(())
         }
         // 0xe7c57: ages and spins; follows a unit with a complex unit; the orbitals turn; 7 once over
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let age = {
                 let s = &mut r.own.sprite;
                 s.age += g.tick_time / g.duration as f32;
@@ -87,7 +87,7 @@ pub fn vortex<H: VortexHost>(
             }
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 

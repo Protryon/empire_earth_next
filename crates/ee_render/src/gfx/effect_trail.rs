@@ -10,7 +10,8 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_draw::{EffectPictures, Look, Shown};
-use crate::gfx::effect_rising::{Breath, EeGfxEffect3DOp, EeGfxGraphicFacts};
+use crate::gfx::effect_op::Breath;
+use crate::gfx::effect_op::{EeGfxGraphicFacts, EffectOp, EffectStart};
 use crate::gfx::effect_sprite::EeGfxEffectSprite;
 use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
@@ -34,7 +35,7 @@ fn line(s: &EeGfxEffectSprite) -> Ge3DLine {
 
 /// The winter breath's and projectile's virtuals.
 pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
-    op: EeGfxEffect3DOp,
+    op: EffectOp,
     r: &mut EffectOf<'_, EeGfxEffectSprite>,
     g: &EeGfxGraphicFacts,
     h: &mut H,
@@ -44,7 +45,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
         // 0xe819b: the
         // timings (none without the tag list; shorter and faster on the move), the facing (0, 1, -1) through the
         // location, the place, the radius, a random rotation
-        EeGfxEffect3DOp::CreateBreath(Breath { at: p, location: t, tagged, moving }) if breath => {
+        EffectOp::Start(EffectStart::Breath(Breath { at: p, location: t, tagged, moving })) if breath => {
             let s = &mut *r.own;
             s.duration = g.duration;
             s.speed = g.param1;
@@ -75,7 +76,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
             Ok(())
         }
         // 0xe2f58 / 0xe31dd: the line from the weapon point to the target, at its start
-        EeGfxEffect3DOp::CreateBetween { from: start, to: end } if !breath => {
+        EffectOp::Start(EffectStart::Between { from: start, to: end }) if !breath => {
             {
                 let s = &mut *r.own;
                 s.start = start;
@@ -89,7 +90,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
         }
         // 0xe6b62 (the muzzle blast's) / 0xe34c5: the media; the projectile at its first frame, its speed the duration
         // over the path's length
-        EeGfxEffect3DOp::SetUp => {
+        EffectOp::SetUp => {
             let media = h.load_media();
             if !breath {
                 let first = h.frames(0).start;
@@ -105,7 +106,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
             Ok(media?)
         }
         // 0xe844d / 0xe3504: the age (the path's progress and frame) and position for the draw, the water's queue
-        EeGfxEffect3DOp::Queue => {
+        EffectOp::Queue => {
             h.base_queue(r.base)?;
             {
                 let s = &mut *r.own;
@@ -119,7 +120,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
             Ok(())
         }
         // 0xe88b5: moves along the slowing direction with the wind, rising; 7 once over
-        EeGfxEffect3DOp::Step if breath => {
+        EffectOp::Step if breath => {
             let wind = h.wind();
             let elapsed = g.tick_time;
             let s = &mut *r.own;
@@ -143,7 +144,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
             Ok(())
         }
         // 0xe3840: along the path, looping the animation; 7 at its end
-        EeGfxEffect3DOp::Step => {
+        EffectOp::Step => {
             let (frame, time) = (r.own.frame, r.own.time);
             let frames = h.frames(0);
             let t = {
@@ -167,7 +168,7 @@ pub fn trail<H: EffectHost + RandomHost + FramesHost + WindHost>(
             h.set_position(r.base, p);
             Ok(())
         }
-        _ => Ok(()),
+        EffectOp::Start(_) | EffectOp::Repair | EffectOp::Rebuild => Ok(()),
     }
 }
 
