@@ -6,6 +6,7 @@
 
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::Domains;
+use crate::unit_ids::EEUnitActionID;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_host::ClsGame;
@@ -58,7 +59,7 @@ enum FollowUp {
     Airfield(Option<UnitClassHandle>, super::ucn_noted::Flight, super::ucn_noted::FlightPlan),
     Dock(super::ucbd_note::Note),
     Blocker(Option<GoalId>, super::cu_body::LinkDrain, super::step::FinalRelease),
-    Collision(i32),
+    Collision(EEUnitActionID),
     Holding(Option<UnitClassHandle>, super::cls_carrier_host::HoldingPause),
     CircleDraw(crate::world::game_hooks::PendingDraw),
     NewGoal(Ge3DPoint),
@@ -565,11 +566,11 @@ impl MoveHost for ClsGame<'_> {
         );
         path.iter().map(|p| Ge3DPoint { x: p.x, y: p.y, z: p.z }).collect()
     }
-    fn start_action(&mut self, unit: Option<UnitHandle>, action: i32, sim_world: &mut crate::World) {
+    fn start_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
             unit,
-            i64::from(action),
+            action,
             sim_world,
         );
     }

@@ -1,6 +1,7 @@
 //! Adapt typed service calls to the test fixtures' ordered traces and scripted answers.
 use super::{CuHost, UnitActions, UnitProperties, UnitServices};
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_records::Trace;
 
 impl<H: CuHost + ?Sized> UnitProperties for H {
@@ -288,8 +289,16 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
             sim_world,
         );
     }
-    fn unit_start_action(&mut self, other: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
-        self.record(Trace::UnitStartAction, None, UnitHandle::opt_u64(other), action, 0, &mut [0.0; 4], sim_world);
+    fn unit_start_action(&mut self, other: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
+        self.record(
+            Trace::UnitStartAction,
+            None,
+            UnitHandle::opt_u64(other),
+            action as i64,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        );
     }
     fn cargo_added(
         &mut self,
@@ -356,8 +365,8 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
             self.record(Trace::CreateDeathUnit, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
         }
     }
-    fn start_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
-        self.record(Trace::StartAction, unit, 0, action, 0, &mut [0.0; 4], sim_world);
+    fn start_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
+        self.record(Trace::StartAction, unit, 0, action as i64, 0, &mut [0.0; 4], sim_world);
     }
     fn play_effect(&mut self, unit: Option<UnitHandle>, technology: i64, sim_world: &mut crate::World) {
         self.record(Trace::PlayEffect, unit, 0, technology, 0, &mut [0.0; 4], sim_world);
@@ -380,8 +389,8 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn release_conversion_effect(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.record(Trace::ReleaseConversionEffect, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
     }
-    fn update_camouflage(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
-        self.record(Trace::UpdateCamouflage, unit, 0, action, 0, &mut [0.0; 4], sim_world);
+    fn update_camouflage(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
+        self.record(Trace::UpdateCamouflage, unit, 0, action as i64, 0, &mut [0.0; 4], sim_world);
     }
     fn update_camouflage_command(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.record(Trace::UpdateCamouflageCommand, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
@@ -573,14 +582,14 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn resolve_action(
         &mut self,
         unit: Option<UnitHandle>,
-        action: i32,
+        action: EEUnitActionID,
         sim_world: &mut crate::World,
     ) -> Option<crate::ids::ActionHandle> {
         crate::ids::ActionHandle::from_u64(self.record(
             Trace::SetCommand,
             unit,
             0,
-            i64::from(action),
+            action as i64,
             0,
             &mut [0.0; 4],
             sim_world,
@@ -943,8 +952,8 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         Some(
             if self.read_record(unit, Query::GatheredValid, sim_world) != 0
                 && self.read_record(unit, Query::HasCommand, sim_world) != 0
-                && self.record(Trace::CommandType, unit, 0, 0, 0, &mut [0.; 4], sim_world) as u32
-                    != crate::units::cu_misc::ACTION_WAIT_FOR_OPEN_POSITION
+                && self.record(Trace::CommandType, unit, 0, 0, 0, &mut [0.; 4], sim_world)
+                    != EEUnitActionID::kActionWaitForOpenPosition as i64
             {
                 UnitHandle::from_u64(self.record(Trace::WaitingGatherer, unit, 0, 0, 0, &mut [0.; 4], sim_world) as u64)
             } else {

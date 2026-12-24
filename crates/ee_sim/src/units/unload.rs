@@ -10,6 +10,7 @@
 
 use super::dop_repair::Version;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{EEUnitCategory, EEUnitTriggerID};
 use crate::units::goal_obj::GoalOrder;
 use crate::units::rust_goal::GoalHost;
@@ -17,10 +18,6 @@ use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::units::rust_goal::{BodySnapshot, GoalAction, GoalArgs, GoalUpdate};
 use crate::world::goal::GoalKind;
 
-/// `kActionPrepareToMove`, `kActionUnloadTransport`, `kActionIdle`
-const ACTION_PREPARE_TO_MOVE: i64 = 8000;
-const ACTION_UNLOAD_TRANSPORT: i64 = 12001;
-const ACTION_IDLE: i64 = 5000;
 #[cfg(test)]
 pub(super) const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
 /// a tile off the map
@@ -181,7 +178,7 @@ pub trait UnloadHost: GoalHost {
     fn same_player(&mut self, unit: UnitHandle, other: UnitHandle, sim_world: &crate::World) -> bool;
     /// `hit_points`; `StartAction(a)` alone (no `ActionChanged`)
     fn hit_points(&mut self, unit: UnitHandle, sim_world: &crate::World) -> i32;
-    fn start_action_only(&mut self, unit: UnitHandle, action: i64, sim_world: &mut crate::World);
+    fn start_action_only(&mut self, unit: UnitHandle, action: EEUnitActionID, sim_world: &mut crate::World);
     /// the airplane class's `FireShot(unit)`, the transport class's `UnloadAt(unit, x, y)`
     fn fire_cargo(&mut self, carrier: Carrier, sim_world: &mut crate::World);
     fn unload_at(&mut self, carrier: Carrier, tile: Tile, sim_world: &mut crate::World) -> Carrier;
@@ -317,7 +314,7 @@ fn start(
             state.put(goal, u, sim_world);
         }
     }
-    host.start_action(unit, ACTION_PREPARE_TO_MOVE, sim_world);
+    host.start_action(unit, EEUnitActionID::kActionPrepareToMove, sim_world);
 }
 
 /// The teleporter uses gSpaceUnloadSoundID, fixed at 498.
@@ -355,7 +352,7 @@ fn step(
     host: &mut dyn UnloadHost,
     sim_world: &mut crate::World,
 ) {
-    if host.unit_command(unit, sim_world) == ACTION_UNLOAD_TRANSPORT {
+    if host.unit_command(unit, sim_world) == EEUnitActionID::kActionUnloadTransport {
         unload(&state.get(goal, sim_world), host, sim_world);
     }
 }
@@ -432,7 +429,7 @@ fn replace_unit(
         state.put(goal, u, sim_world);
         host.reference(new, sim_world);
     } else if host.hit_points(old, sim_world) > 0 {
-        host.start_action_only(old, ACTION_IDLE, sim_world);
+        host.start_action_only(old, EEUnitActionID::kActionIdle, sim_world);
     }
 }
 
@@ -633,7 +630,7 @@ fn body_with(
             let p = host.tile_location(i64::from(x), i64::from(y), sim_world);
             io.f[..3].copy_from_slice(&p);
         }
-        (GoalAction::StartAction, _) => return ACTION_PREPARE_TO_MOVE,
+        (GoalAction::StartAction, _) => return EEUnitActionID::kActionPrepareToMove as i64,
         (GoalAction::MaxPathAttempts, _) => return 9,
         (GoalAction::Step, Some(unit)) => step(state, goal, unit, host, sim_world),
         (GoalAction::Start, Some(unit)) => start(state, goal, unit, host, sim_world),
@@ -698,7 +695,7 @@ mod tests {
     struct World {
         log: Vec<String>,
         text: String,
-        command: i64,
+        command: EEUnitActionID,
         file: Vec<i64>,
         reads: Vec<i64>,
         tile: (i64, i64),
@@ -748,12 +745,12 @@ mod tests {
         fn unit_valid(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> bool {
             true
         }
-        fn unit_command(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> i64 {
+        fn unit_command(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> EEUnitActionID {
             self.command
         }
         fn reset_path_attempts(&mut self, _g: GoalId, _sim_world: &mut crate::World) {}
-        fn start_action(&mut self, u: UnitHandle, a: i64, _sim_world: &mut crate::World) {
-            self.log.push(format!("start {u:x} {a}"));
+        fn start_action(&mut self, u: UnitHandle, a: EEUnitActionID, _sim_world: &mut crate::World) {
+            self.log.push(format!("start {u:x} {a:?}"));
         }
 
         fn unit_position(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> [f32; 3] {
@@ -866,8 +863,8 @@ mod tests {
         fn hit_points(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> i32 {
             self.hp
         }
-        fn start_action_only(&mut self, u: UnitHandle, a: i64, _sim_world: &mut crate::World) {
-            self.log.push(format!("start only {u:x} {a}"));
+        fn start_action_only(&mut self, u: UnitHandle, a: EEUnitActionID, _sim_world: &mut crate::World) {
+            self.log.push(format!("start only {u:x} {a:?}"));
         }
         fn fire_cargo(&mut self, carrier: Carrier, _sim_world: &mut crate::World) {
             let u = carrier.unit;
@@ -915,7 +912,7 @@ mod tests {
         assert_eq!(w.log, ["ref 7700"]);
         // the unload: a transport unloads at the tile, the sound when cargo left (the space sound for a teleporter)
         w.cargo = 2;
-        w.command = ACTION_UNLOAD_TRANSPORT;
+        w.command = EEUnitActionID::kActionUnloadTransport;
         w.log.clear();
         step(&mut sim, goal, T, &mut w, sim_world);
         assert_eq!(w.log, ["unload 7700 (11, 20)", "sound 7700 false"]);
@@ -932,7 +929,7 @@ mod tests {
         step(&mut sim, goal, T, &mut w, sim_world);
         assert_eq!(w.log, ["fire 7700"]);
         // another action: nothing
-        w.command = 1;
+        w.command = EEUnitActionID::kActionIdle;
         w.log.clear();
         step(&mut sim, goal, T, &mut w, sim_world);
         assert!(w.log.is_empty());
@@ -973,14 +970,18 @@ mod tests {
         w.human = true;
         w.log.clear();
         start(&mut sim, goal, T, &mut w, sim_world);
-        assert_eq!(w.log, ["start 7700 8000"]);
+        assert_eq!(w.log, ["start 7700 kActionPrepareToMove"]);
         w.human = false;
         w.category = EEUnitCategory::kUnitCategoryLandCitizen;
         w.log.clear();
         start(&mut sim, goal, T, &mut w, sim_world);
         assert_eq!(
             w.log,
-            ["can unload at (10, 21)", "find tiles [(10, 21), (0, 0), (0, 0), (0, 0)]", "start 7700 8000"]
+            [
+                "can unload at (10, 21)",
+                "find tiles [(10, 21), (0, 0), (0, 0), (0, 0)]",
+                "start 7700 kActionPrepareToMove"
+            ]
         );
         // another unit, no cargo or no tile: nothing
         w.log.clear();
@@ -1014,7 +1015,7 @@ mod tests {
         w.same_player = false;
         w.log.clear();
         replace_unit(&mut sim, goal, Some(T), Some(OTHER), &mut w, sim_world);
-        assert_eq!(w.log, ["start only 7700 5000"]);
+        assert_eq!(w.log, ["start only 7700 kActionIdle"]);
         w.hp = 0;
         w.log.clear();
         replace_unit(&mut sim, goal, Some(T), Some(OTHER), &mut w, sim_world);

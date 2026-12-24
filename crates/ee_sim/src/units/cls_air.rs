@@ -26,6 +26,7 @@
 )]
 
 use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory, EEUnitTriggerID};
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -512,8 +513,6 @@ pub(super) fn air_control_in(
     world.player(u.rts.player?)?.objects.air_traffic.get(index).copied().flatten()
 }
 
-const ACTION_BRAKE: i32 = 1014;
-
 /// Read the current flight goal and its target from one generation of the
 /// arena. A missing attack target means no goal point.
 pub(super) fn flight_target(world: &crate::World, unit: &crate::world::Unit) -> Option<[f32; 3]> {
@@ -559,10 +558,10 @@ pub(super) fn flight_target(world: &crate::World, unit: &crate::world::Unit) -> 
     }
 }
 
-pub(super) fn flight_command(world: &crate::World, handle: Option<UnitHandle>) -> i32 {
+pub(super) fn flight_command(world: &crate::World, handle: Option<UnitHandle>) -> EEUnitActionID {
     crate::world::UnitView::from_world_handle(world, handle)
         .filter(|u| u.is_complex())
-        .map_or(0, |u| u.command_type() as i32)
+        .map_or(EEUnitActionID::kActionInvalid, |u| u.command_type())
 }
 
 /// All values used by HasArrived are read before any host call.
@@ -572,7 +571,7 @@ pub(super) struct Approach {
     count: i32,
     position: Ge3DPoint,
     target: Ge3DPoint,
-    command: i32,
+    command: EEUnitActionID,
 }
 
 impl Approach {
@@ -596,10 +595,10 @@ impl Approach {
     pub(super) fn arrived(self, value: f32, animal: bool) -> bool {
         let Self { traffic, count, position, target, command } = self;
         if animal {
-            if command == ACTION_BRAKE && count <= 1 && traffic != 2 {
+            if command == EEUnitActionID::kActionBrake && count <= 1 && traffic != 2 {
                 return value == 0.0;
             }
-        } else if command == ACTION_BRAKE && count <= 1 && traffic != 2 && traffic != 4 {
+        } else if command == EEUnitActionID::kActionBrake && count <= 1 && traffic != 2 && traffic != 4 {
             return value <= 0.05;
         }
         target.distance_to_squared(position) <= 0.25
@@ -1187,7 +1186,7 @@ mod tests {
         assert!(approach.arrived(1.0, false));
         approach.target.x = 3.1;
         assert!(!approach.arrived(1.0, false));
-        approach.command = ACTION_BRAKE;
+        approach.command = EEUnitActionID::kActionBrake;
         assert!(approach.arrived(0.05, false));
         assert!(!approach.arrived(0.05, true), "an animal stops at 0");
         assert!(approach.arrived(0.0, true));

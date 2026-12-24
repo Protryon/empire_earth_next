@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::UnitHandle;
+use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_cargo::CuCargoHost;
 use crate::units::cu_cargo::Placement;
 use crate::units::cu_life::{GraphicComponents, LifeUpdate};
@@ -251,7 +252,12 @@ fn the_camouflage_clock() {
             .answer(Trace::CamouflageTiming, 0, 77)
     };
     let mut h = base();
-    update_camouflage(&mut h, Some(UnitHandle::fixture(1)), CamouflageCommand::Requested(5000), sim_world);
+    update_camouflage(
+        &mut h,
+        Some(UnitHandle::fixture(1)),
+        CamouflageCommand::Requested(EEUnitActionID::kActionIdle),
+        sim_world,
+    );
     assert_eq!(h.count(Trace::CamouflageSet), 1);
     assert_eq!(h.count(Trace::CamouflageTiming), 1);
     assert_eq!(h.count(Trace::CamouflageTiming2), 0);
@@ -278,10 +284,20 @@ fn the_camouflage_clock() {
     assert_eq!(h.count(Trace::CamouflageTiming2), 0);
     assert_eq!(h.count(Trace::SetCamouflageTimer), 0);
     let mut h = base().answer(Trace::Read(Query::VitalBuildings), 0, 0);
-    update_camouflage(&mut h, Some(UnitHandle::fixture(1)), CamouflageCommand::Requested(5000), sim_world);
+    update_camouflage(
+        &mut h,
+        Some(UnitHandle::fixture(1)),
+        CamouflageCommand::Requested(EEUnitActionID::kActionIdle),
+        sim_world,
+    );
     assert_eq!(h.count(Trace::SetClearCloaked), 1);
     let mut h = Mock::default();
-    update_camouflage(&mut h, Some(UnitHandle::fixture(1)), CamouflageCommand::Requested(5000), sim_world);
+    update_camouflage(
+        &mut h,
+        Some(UnitHandle::fixture(1)),
+        CamouflageCommand::Requested(EEUnitActionID::kActionIdle),
+        sim_world,
+    );
     assert_eq!(h.ops(), [Trace::HasCamouflage, Trace::SetCamouflageTimer, Trace::SetU32C]);
 }
 
@@ -343,12 +359,12 @@ fn releasing_a_resource_counts_down_before_search_and_rejects_recycled_links() {
     use crate::world::Unit;
     let mut world = crate::World::new();
     let mut script = Box::<Script>::default();
-    for kind in [ACTION_WAIT_FOR_OPEN_POSITION, ACTION_IDLE as u32] {
-        script.actions.insert(kind as i32, Box::new(Action::new(kind)));
+    for kind in [EEUnitActionID::kActionWaitForOpenPosition, EEUnitActionID::kActionIdle] {
+        script.actions.insert(kind, Box::new(Action::new(kind)));
     }
     let mut class = crate::world::UnitClass::new();
     class.links.ai_script = Some(script.install(&mut world, b"worker"));
-    let [wait, idle] = [ACTION_WAIT_FOR_OPEN_POSITION as i32, ACTION_IDLE as i32]
+    let [wait, idle] = [EEUnitActionID::kActionWaitForOpenPosition, EEUnitActionID::kActionIdle]
         .map(|kind| crate::units::script::class_action(&world, &class, kind));
     let mut resource = Box::new(Unit::new(false));
     resource.rts.unit_id = 24;

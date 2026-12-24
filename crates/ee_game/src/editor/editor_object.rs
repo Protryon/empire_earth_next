@@ -8,6 +8,7 @@
 pub mod selection;
 use ee_base::string_ids;
 use ee_sim::scenario::fields::EeScenarioObjectFields;
+use ee_sim::unit_ids::EEUnitActionID;
 
 use crate::editor::editor_effects::ListEdit;
 use crate::editor::editor_form::SharedEditorModel;
@@ -18,10 +19,35 @@ use selection::{Gesture, Pointer};
 pub const FAMILIES: u32 = 0x75;
 
 /// The unit actions the state combo box lists (those with a name), in id order.
-pub const ACTIONS: [i32; 24] = [
-    1000, 1002, 1003, 1006, 1008, 1009, 1012, 1013, 1017, 2001, 2004, 2011, 2017, 2021, 4002, 4004, 4012, 4026, 5000,
-    6001, 6002, 10003, 15000, 15001,
-];
+pub const ACTIONS: [EEUnitActionID; 24] = {
+    use EEUnitActionID::*;
+    [
+        kActionTakeoff,
+        kActionTaxi,
+        kActionContinueToTaxi,
+        kActionFly,
+        kActionCircle,
+        kActionWaitForLandingClearance,
+        kActionDescend,
+        kActionContinueToDescend,
+        kActionSearchForSecondaryTarget,
+        kActionAttackEnemyUnit,
+        kActionConvertEnemyUnit,
+        kActionTrackEnemyUnit,
+        kActionCastCalamity,
+        kActionWaitForReload,
+        kActionRepairBuilding,
+        kActionGatherResource,
+        kActionWaitForBuildSiteToClear,
+        kActionWaitForOpenPosition,
+        kActionIdle,
+        kActionResourcesRotting,
+        kActionUnitRotting,
+        kActionAdvance,
+        kActionOpen,
+        kActionClosed,
+    ]
+};
 
 /// The control id of the button that picks units on the map (`kSETSObject*`).
 pub const SELECT_UNITS: u32 = 0x855;
@@ -321,8 +347,8 @@ pub enum ObjectChoice {
     State,
 }
 
-fn action_name(id: i32) -> &'static [u8] {
-    let name = ee_sim::units::script::action_name(id as u32);
+fn action_name(id: EEUnitActionID) -> &'static [u8] {
+    let name = ee_sim::units::script::action_name(id);
     name.strip_suffix(&[0]).unwrap_or(name)
 }
 
@@ -919,8 +945,7 @@ mod tests {
 
     #[test]
     fn the_action_names_lose_their_nul() {
-        assert_eq!(action_name(0), b"Invalid");
-        assert_eq!(action_name(-7), b"");
+        assert_eq!(action_name(EEUnitActionID::kActionInvalid), b"Invalid");
     }
 
     #[test]

@@ -124,7 +124,7 @@ impl HotKeyHost for World {
                     r.complex_id = c.id;
                     r.unit_type = u.unit_type;
                     r.category = u.category;
-                    r.command = c.command.max(0) as u32;
+                    r.command = EEUnitActionID::from_id(c.command.max(0) as u32).unwrap_or_default();
                     r.max_velocity = f32::from_bits(u.velocity);
                 }
                 r.selected = c.selected;

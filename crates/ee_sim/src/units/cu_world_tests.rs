@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
 use std::collections::BTreeMap;
 
@@ -282,7 +283,7 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
     let (gate, friend, gate_class) = add(1);
     let (_, enemy, other_class) = add(2);
     world.class_mut(gate_class).unwrap().fields.category = EEUnitCategory::kUnitCategoryGate;
-    let command = crate::units::script::fixture_command(&mut world, ACTION_CLOSED as u32);
+    let command = crate::units::script::fixture_command(&mut world, EEUnitActionID::kActionClosed);
     world.units_mut().get_mut(gate).unwrap().complex.command = Some(command);
     let pass = |world: &crate::World, other| {
         is_passable_by(world, world.units().get(gate).unwrap(), world.class(gate_class), other)

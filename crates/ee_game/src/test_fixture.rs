@@ -5,14 +5,13 @@
 //! still touches C++-only objects or layouts.
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
+use ee_sim::unit_ids::EEUnitActionID;
 
 use crate::fixture::host::{EeFixtureCall, EeFixtureOp};
 use crate::gamecpp as gc;
 use crate::sim_driver::sed_host::EeSimDriverSed;
 use ee_sim::ids::{GoalId, PlayerHandle, TileHandle, UnitHandle};
 
-/// `kActionGetNextPatrolPoint` (unit_ids.h).
-const K_ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
 /// `kModifierShift` (lle_enums.h).
 const K_MODIFIER_SHIFT: i64 = 1;
 
@@ -155,7 +154,8 @@ pub fn fixture_direct(
             |world, unit| {
                 let class = world.class(unit.unit.unit_class?)?;
                 Some(i64::from(
-                    ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT).is_some(),
+                    ee_sim::units::script::class_action(world, class, EEUnitActionID::kActionGetNextPatrolPoint)
+                        .is_some(),
                 ))
             },
             sim_world,
@@ -458,7 +458,7 @@ mod tests {
 
     #[test]
     fn constants_match_cpp_headers() {
-        assert_eq!(K_ACTION_GET_NEXT_PATROL_POINT, 8020);
+        assert_eq!(EEUnitActionID::kActionGetNextPatrolPoint as u32, 8020);
         assert_eq!(K_MODIFIER_SHIFT, 1);
     }
 

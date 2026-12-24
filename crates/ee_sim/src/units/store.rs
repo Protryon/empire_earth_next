@@ -10,6 +10,7 @@
 //! key order and what they return does not depend on it.
 
 use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle, UnitId};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use crate::world::unit::{Unit, Units};
@@ -58,7 +59,7 @@ pub struct EeUnitRecord {
     /// `EEUnit::mResourceAmount`
     pub resource_amount: i64,
     /// `mCommand ? mCommand->mType : 0` (an `unsigned long`)
-    pub command: i64,
+    pub command: EEUnitActionID,
     /// the class's `family` (an `unsigned long`; 0: no class)
     pub family: i64,
     /// the class's `set_roles`
@@ -364,7 +365,8 @@ pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> UnitHandle {
     class.fields.family = r.family as _;
     let id = crate::ids::ClassId::new(world.unit_classes().len() as u16);
     world.unit_classes_mut().insert(id, class);
-    let command = (r.command != 0).then(|| crate::units::script::fixture_command(world, r.command as u32));
+    let command =
+        (r.command != EEUnitActionID::kActionInvalid).then(|| crate::units::script::fixture_command(world, r.command));
     let goal = (r.goal_kind > 0).then(|| crate::units::goal_obj::goal_new_in(world, r.goal_kind as u8, false, 0));
     let u = world.units_mut().get_mut(unit).unwrap();
     u.rts.unit_id = r.id;
@@ -471,7 +473,7 @@ mod tests {
             can_attack_ground: true,
             formation_slot: 8,
             resource_amount: 12,
-            command: 9,
+            command: EEUnitActionID::kActionIdle,
             family: 7,
             ..complex(7)
         };
@@ -484,7 +486,10 @@ mod tests {
         // A plain unit has none of the complex unit's state, and an object below EEUnit has no class either.
         w.units_mut().get_mut(unit).unwrap().rts.object_kind.value = EE_OBJECT_UNIT;
         let plain = w.unit_record(7).unwrap();
-        assert_eq!((plain.built, plain.goal_kind, plain.command, plain.unit_type), (false, -1, 0, 42));
+        assert_eq!(
+            (plain.built, plain.goal_kind, plain.command, plain.unit_type),
+            (false, -1, EEUnitActionID::kActionInvalid, 42)
+        );
         w.units_mut().get_mut(unit).unwrap().rts.object_kind.value = EE_OBJECT_UNIT - 1;
         let object = w.unit_record(7).unwrap();
         assert_eq!((object.hit_points, object.unit_type, object.category), (0, -1, None));

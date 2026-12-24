@@ -3,6 +3,7 @@
 use crate::scenario::effect_trace::Trace;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::placement::TileQuery;
+use crate::unit_ids::EEUnitActionID;
 use crate::world::graphic_effects::GraphicEffectId;
 use std::collections::BTreeMap;
 
@@ -22,7 +23,7 @@ struct Unit {
     ty: i64,
     category: EEUnitCategory,
     complex: bool,
-    command: i64,
+    command: EEUnitActionID,
     commandable: bool,
     container: i64,
     wall: bool,
@@ -37,7 +38,7 @@ fn living(player: i64, x: i64, y: i64) -> Unit {
         complex: true,
         commandable: true,
         container: -1,
-        command: EEUnitActionID::kActionIdle as i64,
+        command: EEUnitActionID::kActionIdle,
         ..Default::default()
     }
 }
@@ -146,7 +147,7 @@ impl Host for World {
             player_index: u.player as i32,
             unit_type: u.ty as i32,
             category: Some(u.category),
-            command: u.command as u32,
+            command: u.command,
             commandable: u.commandable,
             container: u32::try_from(u.container).ok(),
             wall: u.wall,
@@ -323,7 +324,14 @@ fn freeze_circles_aircraft_closes_gates_and_leaves_walls() {
     wall.wall = true;
     let mut w = World::new(2)
         .object(0, &[1, 2, 3])
-        .unit(1, Unit { category: EEUnitCategory::kUnitCategoryAirplane, command: 1000, ..living(1, 0, 0) })
+        .unit(
+            1,
+            Unit {
+                category: EEUnitCategory::kUnitCategoryAirplane,
+                command: EEUnitActionID::kActionTakeoff,
+                ..living(1, 0, 0)
+            },
+        )
         .unit(2, Unit { category: EEUnitCategory::kUnitCategoryGate, ..living(1, 0, 0) })
         .unit(3, wall);
     let mut e = effect(1);

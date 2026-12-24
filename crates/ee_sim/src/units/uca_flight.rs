@@ -2,6 +2,7 @@
 //! after any unit and class reads that supply its arguments have finished.
 use super::*;
 use crate::ids::{AtcId, GoalId, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::units::eu_more::UnitRecords;
 
 use crate::units::rust_goal::*;
@@ -119,20 +120,6 @@ pub(super) fn set_goal_in(
     );
 }
 
-pub(super) fn goal_action_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: GoalId,
-    sim_world: &mut crate::World,
-) -> i32 {
-    goal_obj::invoke_in(
-        owner,
-        goal,
-        crate::units::rust_goal::GoalAction::StartAction,
-        crate::units::rust_goal::GoalArgs::None,
-        sim_world,
-    ) as i32
-}
-
 pub(super) fn attack_ground_goal_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     target: [f32; 3],
@@ -154,11 +141,11 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn explore_center(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) -> [f32; 3] {
         explore_center_in(self.records.owner, goal, sim_world)
     }
-    fn start_action(&mut self, unit: Option<UnitHandle>, action: i32, sim_world: &mut crate::World) {
+    fn start_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World) {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
             unit,
-            i64::from(action),
+            action,
             sim_world,
         );
     }
@@ -265,8 +252,8 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn set_goal(&mut self, unit: Option<UnitHandle>, goal: GoalId, sim_world: &mut crate::World) {
         set_goal_in(self.records.owner, unit, goal, sim_world);
     }
-    fn goal_action(&mut self, goal: GoalId, sim_world: &mut crate::World) -> i32 {
-        goal_action_in(self.records.owner, goal, sim_world)
+    fn goal_action(&mut self, goal: GoalId, sim_world: &mut crate::World) -> EEUnitActionID {
+        goal_obj::start_action_in(self.records.owner, goal, sim_world)
     }
     fn action_changed(
         &mut self,

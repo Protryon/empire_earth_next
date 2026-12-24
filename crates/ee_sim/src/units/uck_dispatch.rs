@@ -2,6 +2,7 @@
 
 use super::unit_queries::DispatchClass;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::*;
 
@@ -470,7 +471,6 @@ fn begin_tiles(
 
 pub(super) fn part_left_out_in(world: &crate::World, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> bool {
     use crate::world::UnitView;
-    const ACTION_CLOSED: u32 = 15001;
     if !class_kinds(world, class).is(ClassKinds::GATE) {
         return false;
     }
@@ -480,7 +480,7 @@ pub(super) fn part_left_out_in(world: &crate::World, class: Option<UnitClassHand
     }
     while let Some(part) = piece {
         let Some(previous) = part.previous_part_key() else {
-            return part.command_type() != ACTION_CLOSED;
+            return part.command_type() != EEUnitActionID::kActionClosed;
         };
         piece = UnitView::from_world_handle(world, previous);
     }

@@ -175,7 +175,7 @@ fn check_walk(world: &ee_sim::World, tick: u32, destination: [f32; 3]) {
         assert!(actor.complex.active_goal.is_none());
         assert_eq!(
             ee_sim::units::script::registered_command(world, actor.complex.command),
-            Some(ee_sim::unit_ids::EEUnitActionID::kActionIdle as u32)
+            Some(ee_sim::unit_ids::EEUnitActionID::kActionIdle)
         );
         assert_eq!(actor.complex.velocity, 0.);
         assert_eq!(actor.complex.current_physics_action, 3);
@@ -738,7 +738,7 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
             }
             assert_eq!(
                 ee_sim::units::script::registered_command(world, worker.complex.command),
-                Some(EEUnitActionID::kActionAttackLocation as u32)
+                Some(EEUnitActionID::kActionAttackLocation)
             );
             assert_eq!(world.units().get_by_saved(guard).unwrap().unit.hit_points, 46);
             assert_eq!(worker.unit.hit_points, 50);

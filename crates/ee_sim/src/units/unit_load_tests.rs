@@ -560,9 +560,10 @@ fn scenario_scale_and_action_resolution() {
     assert_eq!(saved_scale(2.0, true, || Some(1.25)), 1.25);
     assert_eq!(saved_scale(2.0, false, || panic!("no class needed")), 2.0);
     assert_eq!(saved_scale(0.0, false, || None), 1.0);
-    assert_eq!(saved_action(0, |id| id == 0), Some(5000));
-    assert_eq!(saved_action(3, |_| false), None);
-    assert_eq!(saved_action(7, |_| true), Some(7));
+    assert_eq!(saved_action(0, |id| id == EEUnitActionID::kActionInvalid), Some(EEUnitActionID::kActionIdle));
+    assert_eq!(saved_action(5000, |_| false), None);
+    assert_eq!(saved_action(1006, |_| true), Some(EEUnitActionID::kActionFly));
+    assert_eq!(saved_action(7, |_| true), None, "no action has this number");
 }
 fn unit_at_depth(depth: u8) -> Box<Unit> {
     let mut unit = Box::new(Unit::new(depth >= 2));

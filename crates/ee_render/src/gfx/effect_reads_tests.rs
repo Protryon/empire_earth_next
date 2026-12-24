@@ -209,7 +209,8 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         let stats = Some(w.register_upgrade(stats));
         u0.unit.stats = stats;
         u1.unit.stats = stats;
-        u0.complex.command = Some(ee_sim::units::script::fixture_command(w, 6003));
+        u0.complex.command =
+            Some(ee_sim::units::script::fixture_command(w, ee_sim::unit_ids::EEUnitActionID::kActionDead));
         let (id0, h0) = w.units_mut().insert(u0, true);
         w.units_mut().get_mut(id0).unwrap().unit.complex_unit = Some(id0);
         let (id1, h1) = w.units_mut().insert(u1, true);

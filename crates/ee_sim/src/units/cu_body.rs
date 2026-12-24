@@ -8,6 +8,7 @@
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
 use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle, UnitSetHandle};
+use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::cu_records::{
     Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query, RecordQuery, SlotPlayer,
@@ -32,9 +33,6 @@ const BUILDING_CATEGORIES: [EEUnitCategory; 5] = [
 ];
 /// `kTechNone`
 const TECH_NONE: i64 = 100000;
-/// `kActionDying`, `kActionKill` (the dying actions' range)
-const ACTION_DYING: u32 = 6000;
-const ACTION_KILL: u32 = 6005;
 /// `kResourceRefundThresholds` (PayInsurance's notices)
 const REFUND_THRESHOLDS: [i32; 11] = [100, 200, 300, 400, 500, 1000, 2000, 3000, 4000, 5000, 10000];
 /// `kMinimumFootprint` (FindContacts)
@@ -220,7 +218,7 @@ pub trait UnitProperties {
         replacement: (Option<UnitHandle>, Option<UnitHandle>),
         sim_world: &mut crate::World,
     );
-    fn unit_start_action(&mut self, other: Option<UnitHandle>, action: i64, sim_world: &mut crate::World);
+    fn unit_start_action(&mut self, other: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World);
     #[cfg(test)]
     fn cargo_added(
         &mut self,
@@ -260,7 +258,7 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn hold_peer(&mut self, unit: Option<UnitHandle>, other: Option<UnitHandle>, sim_world: &mut crate::World);
     fn try_spawn_on_death(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
-    fn start_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World);
+    fn start_action(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World);
     fn play_effect(&mut self, unit: Option<UnitHandle>, technology: i64, sim_world: &mut crate::World);
     fn clear_goals(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     fn update_jit(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
@@ -272,7 +270,7 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn release_conversion_effect(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     #[cfg(test)]
-    fn update_camouflage(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World);
+    fn update_camouflage(&mut self, unit: Option<UnitHandle>, action: EEUnitActionID, sim_world: &mut crate::World);
     #[cfg(test)]
     fn update_camouflage_command(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     fn relink_inactive_part(
@@ -429,7 +427,7 @@ pub trait UnitServices {
     fn resolve_action(
         &mut self,
         unit: Option<UnitHandle>,
-        action: i32,
+        action: EEUnitActionID,
         sim_world: &mut crate::World,
     ) -> Option<crate::ids::ActionHandle>;
     #[cfg(test)]
@@ -1459,7 +1457,7 @@ pub fn kill<H: CuHost + ?Sized>(
         }
         h.write_record(unit, Change::Field(Field::ClearCollision), sim_world);
     }
-    h.start_action(unit, if killed { 6000 } else { 6003 }, sim_world);
+    h.start_action(unit, if killed { EEUnitActionID::kActionDying } else { EEUnitActionID::kActionDead }, sim_world);
     h.action_changed(unit, sim_world);
     let next = h.read_record(unit, LinkedUnit::NextPart, sim_world);
     if next.is_some() {
@@ -2383,31 +2381,36 @@ pub(super) enum CurrentCommand {
     ForMovement,
 }
 impl RecordQuery for CurrentCommand {
-    type Value = u32;
-    fn resolve(self, w: &crate::World, unit: Option<UnitHandle>) -> u32 {
-        let Some((u, class)) = super::rec::unit_and_class_in(w, unit) else { return 0 };
+    type Value = EEUnitActionID;
+    fn resolve(self, w: &crate::World, unit: Option<UnitHandle>) -> EEUnitActionID {
+        let Some((u, class)) = super::rec::unit_and_class_in(w, unit) else { return EEUnitActionID::kActionInvalid };
         if u.complex.command.is_none()
             || (matches!(self, Self::ForAction)
                 && class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.category)))
         {
-            return 0;
+            return EEUnitActionID::kActionInvalid;
         }
-        crate::world::UnitView::from_world_handle(w, unit).map_or(0, |u| u.command_type())
+        crate::world::UnitView::from_world_handle(w, unit).map_or(EEUnitActionID::kActionInvalid, |u| u.command_type())
     }
     #[cfg(test)]
-    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> u32 {
+    fn recorded(
+        self,
+        _: Option<u64>,
+        mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
+    ) -> EEUnitActionID {
         use super::cu_records::Trace;
         if Query::HasCommand.recorded(None, &mut read) == 0
             || (matches!(self, Self::ForAction) && read(Trace::IsLandBuilding, 0, 0) != 0)
         {
-            return 0;
+            return EEUnitActionID::kActionInvalid;
         }
-        read(Trace::CommandType, 0, 0) as u32
+        EEUnitActionID::from_id(read(Trace::CommandType, 0, 0) as u32).expect("a recorded action")
     }
 }
 
-fn accepts_action(current: u32, wanted: u32) -> bool {
-    !(ACTION_DYING..=ACTION_KILL).contains(&current) || (ACTION_DYING..=ACTION_KILL).contains(&wanted)
+fn accepts_action(current: EEUnitActionID, wanted: EEUnitActionID) -> bool {
+    !(EEUnitActionID::kActionDying..=EEUnitActionID::kActionKill).contains(&current)
+        || (EEUnitActionID::kActionDying..=EEUnitActionID::kActionKill).contains(&wanted)
 }
 
 #[derive(Clone, Copy)]
@@ -2448,17 +2451,15 @@ pub(super) enum MovementCommand {
 }
 
 impl MovementCommand {
-    pub(super) fn request(self, step: &mut super::step::UnitStep<'_>) -> i32 {
+    pub(super) fn request(self, step: &mut super::step::UnitStep<'_>) -> EEUnitActionID {
         match self {
-            Self::Prepare => super::location::ACTION_PREPARE_TO_MOVE as i32,
-            Self::Location(destination) => {
-                destination.prepare_start(step.world, step.handle.expect("a unit handle")) as i32
-            }
+            Self::Prepare => EEUnitActionID::kActionPrepareToMove,
+            Self::Location(destination) => destination.prepare_start(step.world, step.handle.expect("a unit handle")),
             Self::Displaced => {
                 // A unit pushed out of a footprint loses the old path even
                 // when its dying command prevents installation of idle.
                 step.drop_path();
-                super::uc_create::ACTION_IDLE as i32
+                EEUnitActionID::kActionIdle
             }
         }
     }
@@ -2489,9 +2490,9 @@ pub(super) enum CommandChange {
     Created { unit: Option<UnitHandle>, class: Option<UnitClassHandle> },
     Special { unit: Option<UnitHandle>, attack: bool },
     Movement { unit: Option<UnitHandle>, command: MovementCommand },
-    Start { unit: Option<UnitHandle>, action: i32 },
+    Start { unit: Option<UnitHandle>, action: EEUnitActionID },
     Defend { unit: Option<UnitHandle>, part: Option<UnitHandle> },
-    Saved { id: u32, action: i32 },
+    Saved { id: u32, action: EEUnitActionID },
     Order { id: u32, request: super::uh_body::OrderAction },
     Camouflage { unit: Option<UnitHandle>, command: super::cu_misc::CamouflageCommand },
 }
@@ -2501,7 +2502,7 @@ struct CommandPass {
     health: Option<Option<UnitClassHandle>>,
     request: Option<CommandChange>,
     recipient: Option<ActionRecipient>,
-    install: Option<i32>,
+    install: Option<EEUnitActionID>,
 }
 
 #[cfg(not(test))]
@@ -2544,12 +2545,12 @@ impl CommandPass {
                 let action = request.resolve(|| {
                     let stats = step.key.and_then(|key| step.world.units().get(key)).and_then(|u| u.unit.stats);
                     step.world.upgrade(stats).map_or(0., |stats| stats.fields.max_velocity)
-                }) as i32;
+                });
                 if linked {
                     actor = super::rec::complex_of(step.world, actor);
                 }
                 self.install = Some(action);
-                Some(CamouflageCommand::Requested(action as u32))
+                Some(CamouflageCommand::Requested(action))
             }
             Some(CommandChange::Special { unit, attack }) => {
                 use crate::unit_ids::EEUnitActionID;
@@ -2563,9 +2564,9 @@ impl CommandPass {
                     EEUnitActionID::kActionAttackEnemyUnit
                 } else {
                     EEUnitActionID::kActionSpecialLocation
-                } as i32;
+                };
                 self.install = Some(action);
-                Some(CamouflageCommand::Requested(action as u32))
+                Some(CamouflageCommand::Requested(action))
             }
             Some(CommandChange::Movement { unit, command }) => {
                 // Location goals notify only when the class still exists.
@@ -2575,31 +2576,31 @@ impl CommandPass {
                 }
                 let action = command.request(&mut step);
                 self.install = Some(action);
-                Some(CamouflageCommand::Requested(action as u32))
+                Some(CamouflageCommand::Requested(action))
             }
             Some(CommandChange::Saved { id, action }) => {
                 self.recipient = Some(ActionRecipient::Saved(id));
                 self.install = Some(action);
-                Some(CamouflageCommand::Requested(action as u32))
+                Some(CamouflageCommand::Requested(action))
             }
             Some(CommandChange::Created { class, .. }) => {
                 // Resolve the unit after the health notification. Loadout
                 // applies even when a dying unit refuses the idle action.
                 step.initialize_loadout(class);
-                self.install = Some(super::uc_create::ACTION_IDLE as i32);
-                Some(CamouflageCommand::Requested(super::uc_create::ACTION_IDLE))
+                self.install = Some(EEUnitActionID::kActionIdle);
+                Some(CamouflageCommand::Requested(EEUnitActionID::kActionIdle))
             }
             Some(CommandChange::Defend { part, .. }) => {
                 // The selected defender starts the command, but after
                 // camouflage the hit part may point at a different unit.
                 self.recipient = Some(ActionRecipient::Part(part));
                 let action = crate::unit_ids::EEUnitActionID::kActionUnderAttack;
-                self.install = Some(action as i32);
-                Some(CamouflageCommand::Requested(action as u32))
+                self.install = Some(action);
+                Some(CamouflageCommand::Requested(action))
             }
             Some(CommandChange::Start { action, .. }) => {
                 self.install = Some(action);
-                Some(CamouflageCommand::Requested(action as u32))
+                Some(CamouflageCommand::Requested(action))
             }
             Some(CommandChange::Camouflage { command, .. }) => Some(command),
             None => None,
@@ -2608,7 +2609,7 @@ impl CommandPass {
         if let Some(command) = command {
             if let Some(action) = self.install {
                 let current = CurrentCommand::ForAction.resolve(step.world, actor);
-                if !accepts_action(current, action as u32) {
+                if !accepts_action(current, action) {
                     // Dying actors refuse the command but an order still notifies them.
                     return ControlFlow::Break(match self.recipient {
                         Some(ActionRecipient::Part(part)) => {
@@ -2687,7 +2688,7 @@ impl CommandChange {
 pub(crate) fn start_saved_action(
     owner: &dyn crate::world::game_hooks::GameWorld,
     id: u32,
-    action: i32,
+    action: EEUnitActionID,
     sim_world: &mut crate::World,
 ) {
     CommandChange::Saved { id, action }.run(owner, sim_world);
@@ -2698,36 +2699,36 @@ pub(crate) fn start_saved_action(
 pub fn start_action<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    action: i64,
+    action: EEUnitActionID,
     sim_world: &mut crate::World,
 ) {
     #[cfg(test)]
     {
         let current = h.read_record(unit, CurrentCommand::ForAction, sim_world);
-        if !accepts_action(current, action as u32) {
+        if !accepts_action(current, action) {
             return;
         }
         h.update_camouflage(unit, action, sim_world);
-        let command = h.resolve_action(unit, action as i32, sim_world);
+        let command = h.resolve_action(unit, action, sim_world);
         h.edit_unit(unit, crate::units::uc_body::UnitEdit::Command(command), sim_world);
     }
     #[cfg(not(test))]
-    CommandChange::Start { unit, action: action as i32 }.run(h.world_owner(), sim_world);
+    CommandChange::Start { unit, action }.run(h.world_owner(), sim_world);
 }
 
 /// Tells the mods that the unit is about to take an action, with the one it has (0 for none).
 #[cfg(not(test))]
-pub(super) fn announce_action(world: &mut crate::World, unit: impl crate::ids::UnitHandleKey, action: i32) {
+pub(super) fn announce_action(world: &mut crate::World, unit: impl crate::ids::UnitHandleKey, action: EEUnitActionID) {
     if world.hears(SimEvent::UnitActionChanging) {
         let command = world.units().get_by_handle(unit).and_then(|u| u.complex.command);
         let now = super::script::action_kind_in(&world.scripts, command);
-        let actions = [i64::from(now.unwrap_or(0)), i64::from(action)].map(ScriptValue::Whole);
+        let actions = [now.unwrap_or_default(), action].map(|action| ScriptValue::Whole(action as i64));
         world.announce_unit(SimEvent::UnitActionChanging, unit, &actions);
     }
 }
 
 impl super::step::UnitStep<'_> {
-    fn install_command(&mut self, action: i32) {
+    fn install_command(&mut self, action: EEUnitActionID) {
         let Some(id) = self.key else { return };
         let command = self
             .world
@@ -2740,7 +2741,7 @@ impl super::step::UnitStep<'_> {
         if let Some(u) = self.world.units_mut().get_mut(id) {
             u.complex.command = command;
         }
-        self.world.announce_unit(SimEvent::UnitActionChanged, self.handle, &[ScriptValue::Whole(action.into())]);
+        self.world.announce_unit(SimEvent::UnitActionChanged, self.handle, &[ScriptValue::Whole(action as i64)]);
     }
 
     fn switch_part(&mut self, part: i64, paused: bool) -> Option<bool> {
