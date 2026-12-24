@@ -159,5 +159,4 @@ process was gone.
 
 ## Open
 
-- `ee-sim --campaign` with `--games N` never gets past the first game: the exit goes to the campaign's list, and the driver
-  waits for the single player menu.
+Nothing.
