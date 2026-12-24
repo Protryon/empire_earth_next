@@ -127,7 +127,7 @@ impl SeaHost for Host<'_> {
         crate::gamecpp::minimap::minimap_redraw_rect([r.left, r.right, r.top, r.bottom], world);
     }
     fn store_tile(&mut self, world: &mut World) {
-        crate::editor::editor_groups_ffi::store_mouse_tile(world);
+        crate::editor::editor_groups_ffi::store_mouse_tile(self.owner(), world);
     }
     fn elevation_changed(&mut self, r: SeaRect, world: &mut World) {
         if let Some(fx) = crate::gamecpp::fx_world::current(self.owner(), world) {

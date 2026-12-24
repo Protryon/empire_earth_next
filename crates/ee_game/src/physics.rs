@@ -481,14 +481,6 @@ impl ee_sim::units::physics_save::PhysicsSave for SaveFile<'_> {
     }
 }
 
-/// Fixture instrumentation runs synchronously before and after executing each input.
-static MESSAGE_HOOK: std::sync::OnceLock<fn(&crate::sim_world::WorldCell, &NetMessage, i32, &mut ee_sim::World)> =
-    std::sync::OnceLock::new();
-
-pub(crate) fn install_message_hook(hook: fn(&crate::sim_world::WorldCell, &NetMessage, i32, &mut ee_sim::World)) {
-    let _ = MESSAGE_HOOK.set(hook);
-}
-
 fn begin_load(physics: &EePhysicsObject, destination: &mut ee_sim::World) -> Result<EeUnitsPhysicsSaved, i32> {
     let saved = physics.timing_snapshot_in(destination)?;
     destination.set_loaded_seed(None);
@@ -1289,7 +1281,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
             if shared.recording.active() {
                 sys::check_store(frame.owner, u64::from(nemsg::message_type(&input)), None, sim_world);
             }
-            if let Some(hook) = MESSAGE_HOOK.get() {
+            if let Some(hook) = frame.owner.message_hook() {
                 hook(frame.owner, &input, 0, sim_world);
             }
             let kind = nemsg::message_type(&input);
@@ -1329,7 +1321,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
                     }
                 }
             }
-            if let Some(hook) = MESSAGE_HOOK.get() {
+            if let Some(hook) = frame.owner.message_hook() {
                 hook(frame.owner, &input, 1, sim_world);
             }
         }

@@ -134,7 +134,7 @@ fn the_ground_goal_through_the_dispatch() {
         class.links.projectile_class = Some(projectile);
         world.unit_classes_mut().insert(shooter, class);
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.unit.unit_class = Some(shooter);
         world.units_mut().insert(u, false).1
     });

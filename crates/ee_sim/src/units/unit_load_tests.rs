@@ -571,16 +571,18 @@ fn scenario_scale_and_action_resolution() {
     assert_eq!(saved_action(1006, |_| true), Some(EEUnitActionID::kActionFly));
     assert_eq!(saved_action(7, |_| true), None, "no action has this number");
 }
-fn unit_at_depth(depth: u8) -> Box<Unit> {
-    let mut unit = Box::new(Unit::new(depth >= 2));
-    unit.rts.object_kind.value = depth;
+fn unit_at_depth(depth: crate::units::kinds::ObjectKind) -> Box<Unit> {
+    let mut unit = Box::new(Unit::new(depth.is_complex()));
+    unit.rts.object_kind = depth;
     unit
 }
 
 #[test]
 fn arena_load_preserves_fields_across_complex_callbacks() {
     let sim_world = &mut crate::World::new();
-    let h = crate::world::game_hooks::with_world_mut(|world| world.units_mut().insert(unit_at_depth(2), false).1);
+    let h = crate::world::game_hooks::with_world_mut(|world| {
+        world.units_mut().insert(unit_at_depth(crate::units::kinds::ObjectKind::ComplexUnit), false).1
+    });
     let mut f = saved(&NOW);
     assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, &NOW, sim_world), 0);
     assert_eq!(
@@ -626,7 +628,7 @@ fn base_fields_share_one_edit_and_stop_at_each_short_read() {
         let mut stream = saved(&NOW);
         stream.fail_at = Some(failure);
         let mut arena = Header { world: crate::World::new(), visits: 0 };
-        let mut unit = unit_at_depth(1);
+        let mut unit = unit_at_depth(crate::units::kinds::ObjectKind::Unit);
         unit.rts.is_editor_selected = true;
         unit.unit.hit_points = 91;
         unit.unit.resource_amount = 43;
@@ -649,7 +651,11 @@ fn base_fields_share_one_edit_and_stop_at_each_short_read() {
 #[test]
 fn load_depth_edits_only_the_requested_blocks_in_the_supplied_arena() {
     let sim_world = &mut crate::World::new();
-    for depth in 0..=2 {
+    for depth in [
+        crate::units::kinds::ObjectKind::RtsUnit,
+        crate::units::kinds::ObjectKind::Unit,
+        crate::units::kinds::ObjectKind::ComplexUnit,
+    ] {
         let mut world = crate::World::new();
         let (id, handle) = world.units_mut().insert(unit_at_depth(depth), false);
         let before = world.units().get(id).unwrap();
@@ -658,8 +664,8 @@ fn load_depth_edits_only_the_requested_blocks_in_the_supplied_arena() {
         assert_eq!(load_with(&mut file, &mut world, handle, &NOW, sim_world), 0);
         let after = world.units().get(id).unwrap();
         assert_eq!(after.rts.tile_x, 40);
-        assert_eq!(after.unit.resource_amount, if depth >= 1 { 300 } else { amount });
-        assert_eq!(after.complex.height, if depth == 2 { 1.25 } else { height });
+        assert_eq!(after.unit.resource_amount, if depth.is_unit() { 300 } else { amount });
+        assert_eq!(after.complex.height, if depth.is_complex() { 1.25 } else { height });
     }
 }
 
@@ -673,7 +679,7 @@ fn truncated_contact_keeps_unread_coordinates_in_the_target_arena() {
     file.data.truncate(start + 1);
 
     let mut world = crate::World::new();
-    let mut unit = unit_at_depth(2);
+    let mut unit = unit_at_depth(crate::units::kinds::ObjectKind::ComplexUnit);
     unit.complex.initial_contact_location = Ge3DPoint { x: 9., y: 8., z: 7. };
     let (id, handle) = world.units_mut().insert(unit, false);
     assert_ne!(load_with(&mut file, &mut world, handle, &NOW, sim_world), 0);
@@ -686,7 +692,7 @@ fn live_contacts_are_staged_only_after_the_last_id_is_read() {
     let sim_world = &mut crate::World::new();
     for complete in [false, true] {
         let mut world = crate::World::new();
-        let (_, handle) = world.units_mut().insert(unit_at_depth(2), false);
+        let (_, handle) = world.units_mut().insert(unit_at_depth(crate::units::kinds::ObjectKind::ComplexUnit), false);
         let mut file = saved(&NOW);
         // Five floats, three counters, empty attacker and path lists, seven running counters.
         file.data.extend([(0, 0, 0); 17]);

@@ -164,15 +164,6 @@ pub(crate) fn push_form(id: i64, sim_world: &mut ee_sim::World) {
     world_stack::push(crate::iced_ui::world_form_by_id(id as u32), sim_world);
 }
 
-/// `EELobbyPostConnectStatus(connected)`.
-pub(crate) fn lobby_connect_status(connected: bool) {
-    // a lobby game's launch (Internet or LAN) waits for it too
-    #[cfg(not(test))]
-    crate::iced_ui::lobby_connect_status(connected);
-    #[cfg(test)]
-    let _ = connected;
-}
-
 // ---- the objects the UI thread takes
 
 // ---- the sounds

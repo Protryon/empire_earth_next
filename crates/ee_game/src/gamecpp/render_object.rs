@@ -13,7 +13,7 @@ use std::ffi::CStr;
 use std::sync::atomic::Ordering;
 
 use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation, GeVector};
+use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::frame::capture;
 use ee_render::frame::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
@@ -37,17 +37,6 @@ use crate::ui_runtime::ui_objects::UiSignal;
 use ee_data::mod_events::ViewEvent;
 use ee_sim::ids::{PlayerHandle, PlayerId, StatsHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::tech_consts::EEAreaEffectKind;
-
-/// `gMouse->mPosition`.
-#[cfg(not(test))]
-fn pointer_position() -> Ge2DPoint {
-    crate::rts::mouse::position()
-}
-
-#[cfg(test)]
-fn pointer_position() -> Ge2DPoint {
-    unreachable!("no mouse in the tests")
-}
 
 /// A player's colour (`color`).
 fn player_color(player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> [f32; 3] {
@@ -220,10 +209,8 @@ pub fn initialise_scene(owner: &crate::sim_world::WorldCell, camera: &ee_render:
     if scene_initialised(owner) {
         return;
     }
-    {
-        use crate::rts::graphics::{post, Request};
-        post(Request::Scene(ee_render::frame::game_scene::SceneChange::Reset));
-    }
+    let reset = ee_render::frame::game_scene::SceneChange::Reset;
+    owner.graphics_thread.post(crate::rts::graphics::Request::Scene(reset));
     owner.graphics().media().effects.reset_queues();
     camera.set_scene_current(false);
     camera.set_following(false);
@@ -462,11 +449,11 @@ pub(crate) fn sky_lights(scene: &GameScene) -> (f32, EeGfxColor) {
 
 /// EEPostGraphicsAll (`all`) / EEResetGraphicsValues: the game's render objects posted to the graphics thread, the
 /// user interface's last (left out of the reset).
-pub fn post_render_objects(all: bool) {
-    crate::rts::render_objects::post_clear();
+pub(crate) fn post_render_objects(thread: &crate::rts::graphics::GraphicsLink, all: bool) {
+    crate::rts::render_objects::post_clear(thread);
     let objects = crate::rts::render_objects::RenderObject::ALL;
     for kind in if all { &objects[..] } else { &objects[..5] } {
-        crate::rts::render_objects::post_push(*kind);
+        crate::rts::render_objects::post_push(thread, *kind);
     }
 }
 
@@ -1244,7 +1231,7 @@ pub(crate) fn fill_render_lists(
     }
     // port (R5a.3): no reference: the unit is only compared and read while the world's lock is held
     info.picked_unit = if !free_camera {
-        let at = pointer_position();
+        let at = owner.mouse.position();
         let unit = super::picker::pick_default_at(owner, [at.x, at.y], 1, false, sim_world);
         unit.filter(|_| super::records::with_unit_in(unit, |u| u.unit.hit_points, sim_world) > 0)
     } else {

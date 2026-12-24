@@ -23,7 +23,7 @@ use ee_sim::netmsg::capture::{
 };
 use ee_sim::netmsg::classes::EE_NETMSG_SELECT_UNITS;
 use ee_sim::netmsg::ffi::{class_of_type, import_fields, Member};
-use ee_sim::netmsg::ne_records::{ne_field, ne_type, EE_NETMSG_NE_FIELD_INPUTS, EE_NETMSG_NE_FIELD_STRING};
+use ee_sim::netmsg::ne_records::{self, type_info, EE_NETMSG_NE_FIELD_INPUTS, EE_NETMSG_NE_FIELD_STRING};
 
 use super::calamity_capture::Record;
 use crate::lle::nemsg::NetMessage;
@@ -164,8 +164,8 @@ fn engine_message(r: &mut Record, m: &NetMessage) {
     r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::for_specific_slot(m))));
     r.u32(u32::from(NetSlot::to_wire(crate::lle::nemsg::originating_slot(m))));
     let message_type = crate::lle::nemsg::message_type(m);
-    for i in 0..ne_type(message_type).wire_fields {
-        let field = ne_field(message_type, i);
+    for i in 0..type_info(message_type).wire_fields {
+        let field = ne_records::field(message_type, i);
         if field.kind == EE_NETMSG_NE_FIELD_STRING {
             let bytes = crate::lle::netrecord::string(m, i);
             r.u32(bytes.len() as u32);

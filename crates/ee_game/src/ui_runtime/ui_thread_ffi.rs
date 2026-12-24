@@ -4,7 +4,7 @@ use crate::ui_host::game_cpp::Ffi;
 use crate::ui_runtime::ui_message_calls::Messages;
 use crate::ui_runtime::ui_objects::{EeScreensUserInterfaceFields, UiSignal};
 use crate::ui_runtime::ui_thread::{handle_signal, LobbyUpdate};
-use crate::ui_runtime::window_events::{handle_event, WindowState};
+use crate::ui_runtime::window_events::handle_event;
 
 /// What changed in the lobby, on its form.
 pub(crate) fn update_lobby(update: LobbyUpdate, sim_world: &mut ee_sim::World) {
@@ -24,7 +24,7 @@ pub(super) fn handle(ui: &EeScreensUserInterfaceFields, signal: UiSignal, sim_wo
 
 /// Iced receives characters and preedit text in the window pump. Only window
 /// state changes need the game thread handler.
-pub(crate) fn window_event(state: &WindowState, event: &ee_base::plat_ui::event::Event) {
+pub(crate) fn window_event(owner: &crate::sim_world::WorldCell, event: &ee_base::plat_ui::event::Event) {
     let c = &mut Ffi;
-    handle_event(&mut crate::ui_runtime::window_events_calls::Host(c), state, event);
+    handle_event(&mut crate::ui_runtime::window_events_calls::Host { c, owner }, &owner.ui.window, event);
 }

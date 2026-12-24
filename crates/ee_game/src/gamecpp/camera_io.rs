@@ -190,9 +190,7 @@ pub fn set_offset_turn(
 /// `GetHandleID` of the unit, or the camera's id for none.
 #[cfg(not(test))]
 fn handle_id(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
-    unit.map_or(EE_APP_CAMERA_NO_UNIT, |unit| {
-        super::records::with_unit(unit, |unit| crate::rts::units::unit_handle_id(&unit.rts), sim_world)
-    })
+    unit.map_or(EE_APP_CAMERA_NO_UNIT, |unit| super::records::with_unit(unit, |unit| unit.rts.unit_id, sim_world))
 }
 
 /// The offset turn that looks at this unit, or the no-unit target.
@@ -293,11 +291,6 @@ pub(crate) fn swap_unit(
 }
 
 // ---- the screens' camera calls (were EEScreens.cpp's, EEUIFMainGame.cpp's and EEUserInterface.cpp's shims)
-
-/// `SetChanged`.
-pub fn camera_set_changed(owner: &crate::sim_world::WorldCell) {
-    set_changed(owner);
-}
 
 /// `SetLocation((x, y, z), flag1, flag2)`.
 pub fn camera_set_location(
@@ -808,7 +801,7 @@ mod reading_tests {
                     unit.rts.unit_id = id;
                     unit.rts.tile_x = tx;
                     unit.rts.tile_y = ty;
-                    unit.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+                    unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
                     unit.unit.hit_points = hp;
                     unit.unit.unit_class = Some(class_id);
                     unit.unit.stats = Some(stats_handle);

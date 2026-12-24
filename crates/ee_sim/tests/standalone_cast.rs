@@ -6,7 +6,7 @@ use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
 use ee_sim::tech_consts::EEAreaEffectKind;
-use ee_sim::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+use ee_sim::units::kinds::ObjectKind;
 use ee_sim::world::game_hooks::{GameSession, WorldStore};
 use ee_sim::world::view::PublishedWorld;
 use ee_sim::world::{Player, Unit, UnitClass};
@@ -87,7 +87,7 @@ impl Session {
             let mut unit = Box::new(Unit::new(id != PART));
             unit.rts.player = Some(seat);
             unit.rts.unit_id = id;
-            unit.rts.object_kind.value = if id == PART { EE_OBJECT_UNIT } else { EE_OBJECT_COMPLEX_UNIT };
+            unit.rts.object_kind = if id == PART { ObjectKind::Unit } else { ObjectKind::ComplexUnit };
             unit.rts.is_valid = true;
             unit.unit.unit_class = Some(class_id);
             // Give the part the opposite health so checking it instead of its parent fails.

@@ -218,7 +218,7 @@ fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release(
     building.fields.tile_size = 2;
     let class = world.unit_classes_mut().insert(id, building);
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     u.rts.tile_x = 0;
     u.rts.tile_y = 0;
     u.unit.unit_class = Some(id);
@@ -270,7 +270,7 @@ fn a_destroyed_airport_frees_its_ground_unless_the_published_map_is_no_longer_ac
     let class = world.unit_classes_mut().insert(id, airport);
     let build = |world: &mut crate::World| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         u.unit.unit_class = Some(id);
         let (key, unit) = world.units_mut().insert(u, true);
         let actor = UnitQueries { unit: Some(unit), class: Some(class) };
@@ -323,11 +323,11 @@ fn an_open_gate_excludes_the_head_but_keeps_the_side_targetable() {
     let (head, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let (tail, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let unit = world.units_mut().get_mut(head).unwrap();
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.complex_unit = Some(head);
     unit.complex.next_part = Some(tail);
     let unit = world.units_mut().get_mut(tail).unwrap();
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.complex_unit = Some(tail);
     unit.complex.previous_part = Some(head);
     assert!(part_left_out_in(&world, Some(class), Some(first)));

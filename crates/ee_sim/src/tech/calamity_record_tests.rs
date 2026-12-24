@@ -1077,7 +1077,7 @@ fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
         let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.unit.complex_unit = Some(key);
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.hit_points = 10;
         let caster = matches!(kind, Calamity::kCalamityEarthquake | Calamity::kCalamityCloaking).then_some(key);
         let db = world.shared.environment.calamities.clone();
@@ -1236,7 +1236,7 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
     let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.unit.complex_unit = Some(key);
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.hit_points = 10;
     unit.rts.tile_x = 7;
     let graphic = Some(
@@ -1334,7 +1334,7 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
     let [first, next] = [(); 2].map(|_| {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.hit_points = 3;
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         world.units_mut().insert(unit, false).0
     });
     let mut unit = Box::new(Unit::new(false));

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use super::editor_form::{registry::EditorRegistry, EditorForm};
 use super::editor_groups::EditorPage;
-use super::editor_mods::EditorValues;
+use super::editor_mods::{EditorValues, Requests};
 use crate::ui_runtime::world_form::FormKey;
 
 thread_local! {
@@ -42,6 +42,8 @@ pub(crate) struct EditorView {
     pub ui_hidden: bool,
     /// What the mods' handlers read of it.
     pub values: EditorValues,
+    /// Where they ask something of it.
+    pub requests: Requests,
 }
 
 /// Hands the view of the editor `form` to the other threads. None for no editor.
@@ -58,6 +60,7 @@ pub(super) fn publish(form: Option<FormKey>) {
             player_page: model.player_page,
             ui_hidden: model.ui_hidden,
             values: EditorValues::of(&model),
+            requests: form.requests.clone(),
         }
     };
     crate::iced_ui::publish_editor_view(form.and_then(|form| editors(|editors| editors.read(form, view))));
@@ -79,6 +82,14 @@ pub(crate) fn values() -> Option<EditorValues> {
     match live() {
         Some(editor) => Some(EditorValues::of(&editor.model.edit())),
         None => crate::iced_ui::editor_view().map(|view| view.values),
+    }
+}
+
+/// Where the mods' handlers ask something of the open editor.
+pub(crate) fn requests() -> Option<Requests> {
+    match live() {
+        Some(editor) => Some(editor.requests.clone()),
+        None => crate::iced_ui::editor_view().map(|view| view.requests),
     }
 }
 
@@ -110,6 +121,9 @@ mod tests {
         assert_eq!((asked(), asked_elsewhere()), (shows(true), shows(false)));
         publish(form);
         assert_eq!(asked_elsewhere(), shows(true));
+        // what is asked on another thread reaches this editor
+        assert_eq!(std::thread::spawn(requests).join().unwrap(), Some(editor.requests.clone()));
+        assert_ne!(editor.requests, Requests::default());
         // it goes: its last events still find it
         editors(|editors| editors.destroy(form.unwrap(), |_| assert_eq!(asked(), shows(true)))).unwrap();
         publish(form);

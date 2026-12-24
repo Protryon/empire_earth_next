@@ -201,9 +201,7 @@ impl ImpactWalk for crate::World {
     }
 
     fn at(&self, object: Option<UnitHandle>) -> Ge3DPoint {
-        if let Some(r) =
-            store::unit_of_in(self, object).filter(|r| r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-        {
+        if let Some(r) = store::unit_of_in(self, object).filter(|r| r.object_kind.is_complex()) {
             let [x, y, z] = r.location.map(f32::from_bits);
             return Ge3DPoint { x, y, z };
         }
@@ -982,9 +980,8 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     }
     #[cfg(test)]
     fn position(&mut self, object: Option<UnitHandle>, sim_world: &crate::World) -> Ge3DPoint {
-        if let Some(r) = self
-            .read_records(|w| store::unit_of_in(w, object), sim_world)
-            .filter(|r| r.object_kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        if let Some(r) =
+            self.read_records(|w| store::unit_of_in(w, object), sim_world).filter(|r| r.object_kind.is_complex())
         {
             return Ge3DPoint {
                 x: f32::from_bits(r.location[0]),

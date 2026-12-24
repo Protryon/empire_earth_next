@@ -409,7 +409,7 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
     let (id, handle) = owner.update(|w| {
         let mut unit = Box::new(ee_sim::world::unit::Unit::new(true));
         unit.unit.hit_points = 37;
-        unit.rts.object_kind.value = 2;
+        unit.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
         w.units_mut().insert(unit, true)
     });
     fx(e, |o| o.head.unit = EffectUnitSlot::held(unit(handle.raw_u64()), Some(id)));

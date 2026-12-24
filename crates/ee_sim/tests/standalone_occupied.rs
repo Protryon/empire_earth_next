@@ -6,7 +6,7 @@ use ee_sim::{
     astar::continent_grid::TilePoint,
     ids::{PlayerId, SavedUnitId, TilePos},
     units::{
-        kinds::EE_OBJECT_UNIT,
+        kinds::ObjectKind,
         placement::link_in,
         tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server, TerrainArchive},
     },
@@ -58,7 +58,7 @@ fn generated(occupied: bool) -> WorldStore {
             let owner = player(n);
             let id = SavedUnitId::from_parts(owner, 34);
             let mut unit = Box::new(Unit::new(false));
-            unit.rts.object_kind.value = EE_OBJECT_UNIT;
+            unit.rts.object_kind = ObjectKind::Unit;
             unit.rts.player = Some(owner);
             unit.rts.unit_id = id.raw();
             unit.rts.is_valid = true;

@@ -688,12 +688,6 @@ impl CivDatabase {
     }
 }
 
-/// `mCategoryCount`
-#[cfg(test)]
-pub fn civ_category_count() -> u32 {
-    catalog().category_count()
-}
-
 impl CivTables {
     /// The mods' categories, after the game's own: each of their upgrades raises nothing and gives a trait
     /// (`super::traits`).

@@ -111,9 +111,7 @@ impl UnitTick {
 
     pub(super) fn read(u: &crate::world::Unit) -> Self {
         let cx = &u.complex;
-        let complex = crate::units::kinds::EE_UNIT_OBJECT_KINDS[u.rts.object_kind.value as usize]
-            & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT
-            != 0;
+        let complex = u.rts.object_kind.is_complex();
         Self {
             frame: u.physical_model.frame,
             on_map: u.rts.tile_x != -10000,
@@ -901,17 +899,12 @@ pub trait UcHost {
     }
     #[cfg(test)]
     fn foundation(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
-        use crate::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
         self.session_owner()
             .and_then(|owner| {
                 crate::units::rec::with_unit_in(
                     owner,
                     unit,
-                    |u| {
-                        let complex =
-                            EE_UNIT_OBJECT_KINDS[u.rts.object_kind.value as usize] & EE_OBJECT_KIND_COMPLEX_UNIT != 0;
-                        complex && u.complex.is_foundation
-                    },
+                    |u| u.rts.object_kind.is_complex() && u.complex.is_foundation,
                     sim_world,
                 )
             })

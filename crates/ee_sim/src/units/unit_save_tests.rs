@@ -251,23 +251,27 @@ fn snapshot_uses_the_original_unit_kind_and_records() {
     let (mut rts, unit, complex) = records();
     let mut u = Box::new(crate::world::Unit::new(true));
     u.unit = unit;
-    for depth in 0..=2 {
-        rts.object_kind.value = depth;
+    for depth in [
+        crate::units::kinds::ObjectKind::RtsUnit,
+        crate::units::kinds::ObjectKind::Unit,
+        crate::units::kinds::ObjectKind::ComplexUnit,
+    ] {
+        rts.object_kind = depth;
         u.rts = rts;
         u.complex = complex.clone();
         let snapshot = UnitSnapshot::capture(&u);
-        u.rts.object_kind.value = 0;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::RtsUnit;
         u.rts.unit_id = rts.unit_id.wrapping_add(1);
         u.complex.turret_angles.clear();
         u.complex.initial_contact_location.x = -7.;
         u.complex.collision_tile.x = -2;
         let mut expected = Mock::default();
-        if depth == 0 {
+        if !depth.is_unit() {
             assert_eq!(rts_save(&mut expected, &rts, &NOW), 0);
         } else {
             assert_eq!(unit_save(&mut expected, &rts, &unit, &NOW), 0);
         }
-        if depth == 2 {
+        if depth.is_complex() {
             assert_eq!(complex_save_rest(&mut expected, &complex, &NOW), 0);
         }
         let mut file = Mock::default();
@@ -279,7 +283,7 @@ fn snapshot_uses_the_original_unit_kind_and_records() {
 #[test]
 fn save_resumes_with_a_fresh_view_after_each_callback_and_overwrites_prior_errors() {
     let (mut rts, unit, complex) = records();
-    rts.object_kind.value = 2;
+    rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let snapshot = UnitSnapshot { rts, unit: Some(unit), complex: Some(complex) };
     let mut first = Mock::default();
     let cx = snapshot.complex.as_ref().unwrap();

@@ -19,7 +19,7 @@ use ee_sim::{
         lists::ScenarioElementKind::{Effects, Objects},
         round::OfflineRound,
     },
-    units::{game_over::OfflineVictory, kinds::EE_OBJECT_COMPLEX_UNIT, player_kind::EeUnitsPlayerKindTag},
+    units::{game_over::OfflineVictory, kinds::ObjectKind, player_kind::EeUnitsPlayerKindTag},
     world::{game_hooks::WorldStore, Player, Unit, WorldView},
     World,
 };
@@ -42,7 +42,7 @@ impl Session {
         player.kind.kind = EeUnitsPlayerKindTag::Human;
         let saved = SavedUnitId::from_parts(slot, 5).raw();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.unit_id = saved;
         unit.rts.player = Some(slot);
         unit.unit.hit_points = 42;
@@ -309,7 +309,7 @@ fn dynamic_classes_validate_the_whole_roster_before_shuffle_and_rebuild_each_tim
         kind.fields.is_scenario_selectable = true;
         world.unit_classes_mut().insert(class, kind);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.unit_id = other;
         unit.rts.player = Some(slot);
         unit.rts.previous = Some(s.key);
@@ -678,7 +678,7 @@ fn prepare_task(action: u32, task: u32) -> (Session, ScenarioElementId, UnitId) 
         fields.can_patrol = true;
         let target = SavedUnitId::from_parts(slot, 6).raw();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.player = Some(slot);
         unit.rts.unit_id = target;
         unit.rts.tile_x = 3;
@@ -2571,7 +2571,7 @@ fn graphic_pairs_recheck_the_selection_after_each_delivery() {
     s.owner.update(|world| {
         let slot = PlayerId::new(1).unwrap();
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.rts.player = Some(slot);
         unit.rts.unit_id = other;
         unit.unit.hit_points = 10;

@@ -649,7 +649,7 @@ fn only_kind_three_research_resolves_the_original_unit_type() {
     let class_id = crate::ids::ClassId::new(2);
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(crate::world::unit::Unit::new(false));
-    unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+    unit.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
     unit.unit.unit_class = Some(class_id);
     let (_, unit) = world.units_mut().insert(unit, false);
     let source = || ConversionSource { technology: TechnologyId::new(0), unit: Some(unit), set: 0 };
@@ -724,7 +724,7 @@ fn event_targets_sample_current_units_between_capture_steps() {
     let owner = crate::scenario::world_views::TestOwner::new();
     let (id, handle) = owner.update(|world| {
         let mut u = Box::new(crate::world::Unit::new(false));
-        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        u.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         u.unit.hit_points = 18;
         world.units_mut().insert(u, false)
     });

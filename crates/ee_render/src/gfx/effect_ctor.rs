@@ -473,7 +473,7 @@ mod tests {
         let [a, b] = [1, 2].map(|n| {
             let mut u = Box::new(Unit::new(true));
             u.unit.unit_class = Some(class_id);
-            u.rts.object_kind.value = 2;
+            u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
             u.physical_model.frame = n;
             u.complex.weapon_tag_point = n + 10;
             let (id, _) = w.units_mut().insert(u, true);

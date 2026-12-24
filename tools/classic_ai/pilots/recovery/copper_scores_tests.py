@@ -1,6 +1,8 @@
 """Checks for the one-shot Copper intervention and paired score audit."""
+from hashlib import sha256
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -10,6 +12,27 @@ import copper_stability as stats
 
 
 class Copper(unittest.TestCase):
+    def test_starting_early_does_not_allow_extra_draws(self):
+        for offset, options in ((1, {}), (0, dict(world=True)), (0, dict(focus="land"))):
+            with self.assertRaisesRegex(ValueError, "opening tests"):
+                audit.load(None, 17, "early", (), offset, {}, from_start=True, **options)
+
+    def test_private_imports_against_an_unmodified_opponent(self):
+        shared = b'require("lib.groups")'
+        private = b'require("classic_lua.trial_groups")'
+        with tempfile.TemporaryDirectory() as d:
+            opponent = Path(d)/"classic_alt"
+            opponent.mkdir()
+            (opponent/"main.lua").write_bytes(b'require("classic_alt.army")')
+            (opponent/"army.lua").write_bytes(shared + b'\n' + shared)
+            (opponent/"misc.lua").write_bytes(b'require("lib.tactics")')
+            scripts = {"main.lua": b'require("classic_lua.army")', "army.lua": private + b'\n' + private,
+                       "misc.lua": b'require("lib.tactics")'}
+            expected = {k:sha256(v).hexdigest() for k, v in scripts.items()}
+            self.assertEqual(audit.private_reference(opponent, scripts), expected)
+            (opponent/"army.lua").write_bytes(shared + b'\n' + shared + b'\nreturn')
+            self.assertNotEqual(audit.private_reference(opponent, scripts), expected)
+
     def test_private_group_module_requires_the_same_source(self):
         overlay = {"main.lua": "probe", "lib/groups.lua": "private"}
         scripts = {"main.lua": "probe", "trial_groups.lua": "private"}

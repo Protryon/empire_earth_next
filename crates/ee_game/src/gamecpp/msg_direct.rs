@@ -3,8 +3,6 @@
 //! C++ statement; game core round 24). A test binary has no game objects: these are only called by the bodies.
 #![cfg_attr(test, allow(dead_code))]
 
-use ee_base::math::types::Ge2DPoint;
-
 // ---- the user interface (`gUserInterface`'s posts: ee/EEUserInterface.h)
 
 /// `gUserInterface->PostEvent(event, NULL)`.
@@ -62,23 +60,7 @@ pub(crate) fn ui_show_load_save_error(why: &[u8]) {
     let _ = why;
 }
 
-// ---- the mouse (`gMouse`, ee/EEMouse.h; `gISMouse`, lle/ISMouse.h)
-
-/// `gMouse->mPosition`.
-pub(crate) fn mouse_position() -> Ge2DPoint {
-    crate::rts::mouse::position()
-}
-
-/// `gMouse->SetPosition(position)`: stored, then clamped to the bounds.
-pub(crate) fn mouse_set_position(position: Ge2DPoint) {
-    crate::rts::mouse::with(|m| m.set_position(position));
-}
-
-/// `gISMouse->Refresh()` and `gMouse->Update()`.
-pub(crate) fn mouse_refresh_and_update() {
-    #[cfg(not(test))]
-    crate::rts::ge_direct::mouse_refresh_and_update();
-}
+// ---- the mouse's device (`gISMouse`, lle/ISMouse.h)
 
 /// `gISMouse->SetUseBufferedMovement(used)`.
 pub(crate) fn system_mouse_buffered(used: bool) {

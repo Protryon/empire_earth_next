@@ -534,7 +534,7 @@ mod tests {
         tower.fields.unit_type = 4;
         w.unit_classes_mut().insert(class, tower);
         let mut building = Box::new(crate::world::Unit::new(true));
-        building.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        building.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         building.unit.hit_points = 2;
         building.unit.unit_class = Some(class);
         units.push(w.units_mut().insert(building, false).1);
@@ -553,7 +553,7 @@ mod tests {
         tower.fields.unit_type = 4;
         w.unit_classes_mut().insert(class, tower);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.unit_class = Some(class);
         unit.rts.tile_x = 3;
         unit.rts.tile_y = 2;
@@ -620,7 +620,7 @@ mod tests {
         map.init_unit_regions(2, 4);
         let mut house = |id, x, built, health| {
             let mut u = Box::new(Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.rts.player = Some(owner);
             u.rts.unit_id = id;
             u.rts.tile_x = x;
@@ -663,7 +663,7 @@ mod tests {
         class.fields.technology = Some(TechnologyId::new(703));
         w.unit_classes_mut().insert(cid, class);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         unit.unit.unit_class = Some(cid);
         unit.rts.tile_x = 9;
         unit.unit.hit_points = 100;
@@ -690,7 +690,7 @@ mod tests {
         let mut owner = crate::world::Player::new();
         let mut insert = |x| {
             let mut u = Box::new(crate::world::Unit::new(true));
-            u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
             u.unit.unit_class = Some(class_id);
             u.rts.tile_x = x;
             u.unit.hit_points = 40;

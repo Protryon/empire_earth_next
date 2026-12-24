@@ -78,12 +78,6 @@ pub fn lobby_view_names() -> (&'static str, &'static str) {
     ("none", "none")
 }
 
-/// The game's client connected to a lobby game's host, or not (the launch waits for it).
-#[cfg(not(test))]
-pub fn lobby_connect_status(connected: bool) {
-    lobby_screens::lobby_launch::connect_status(connected);
-}
-
 /// The lobby is left for the main menu: a launch still being made is given up.
 #[cfg(not(test))]
 pub fn lobby_left() {
@@ -115,8 +109,7 @@ mod mod_tests;
 pub(crate) mod nav;
 mod runtime;
 
-pub(crate) use runtime::release_graphics_runtime;
-pub use runtime::{draw_frame, FrameLeftovers};
+pub use runtime::{draw_frame, FrameLeftovers, Screens};
 
 #[cfg(test)]
 use std::collections::BTreeSet;
@@ -804,7 +797,7 @@ pub(crate) fn request_modal(model: crate::menu::dialog::model::Model) {
     let Some(ui) = ui_objects::ui() else { return };
     mailbox(|m| {
         m.screen_requests.push_back(nav::ScreenRequest::Modal(Box::new(model)));
-        UiSignal::ScreenRequest.post_to(&ui);
+        UiSignal::ScreenRequest.post_to(ui);
     });
 }
 
@@ -1288,8 +1281,8 @@ pub(crate) fn fixture_navigation() -> Vec<u32> {
 
 /// Reuse the HUD's panel bounds. A drag stays with the world across the edge of a panel.
 #[cfg(not(test))]
-pub(crate) fn cursor_on_map() -> bool {
-    let p = crate::gamecpp::msg_direct::mouse_position();
+pub(crate) fn cursor_on_map(owner: &crate::sim_world::WorldCell) -> bool {
+    let p = owner.mouse.position();
     mailbox(|m| map_cursor(m, Point::new(p.x, p.y)))
 }
 
@@ -1302,11 +1295,8 @@ fn map_cursor(m: &mailbox::Mailbox, point: Point) -> bool {
 
 /// Match the HUD's input routing. Reject order clicks when another screen is up,
 /// input is still starting, or the pointer is captured by the UI.
-pub(crate) fn fixture_mouseover() -> Option<i64> {
-    if !crate::rts::mouse::present() {
-        return None;
-    }
-    let pointer = crate::gamecpp::msg_direct::mouse_position();
+pub(crate) fn fixture_mouseover(owner: &crate::sim_world::WorldCell) -> Option<i64> {
+    let pointer = Some(&owner.mouse).filter(|mouse| mouse.present())?.position();
     let point = Point::new(pointer.x, pointer.y);
     mailbox(|m| hud_mouseover(m, point))
 }
@@ -1658,7 +1648,7 @@ fn update_focus_on_mouse(event: &Event, point: Point, focusable_bounds: &[Rectan
 }
 
 pub(crate) fn offer_mouse(event: Event) -> bool {
-    let pointer = crate::gamecpp::msg_direct::mouse_position();
+    let pointer = crate::ui_runtime::ui_objects::mouse().map_or_else(Default::default, |mouse| mouse.position());
     let point = Point::new(pointer.x, pointer.y);
     mailbox(|m| {
         let Some(top) = m.stack.last().copied() else { return false };
