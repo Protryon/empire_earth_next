@@ -417,6 +417,10 @@ impl SettingsHost for Driver {
     }
     fn put_settings(&mut self, settings: &EeScreensSettingsRecord) {
         self.settings.r = *settings;
+        // The original saved -1 with no adapter selected. The game's combo box always gave the first line, 0, then.
+        if self.combo_selection(SettingsId::Adapter).is_none() && settings.network_adapter == 0 {
+            self.settings.r.network_adapter = -1;
+        }
     }
     fn system_output_devices(&mut self) -> Vec<Vec<u8>> {
         let n = self.devices;

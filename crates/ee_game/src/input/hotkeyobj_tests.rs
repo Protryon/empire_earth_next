@@ -59,8 +59,13 @@ impl HotKeyHost for Trace {
     }
     fn binding(&self, scan: ScanCode) -> Result<usize, InputError> {
         let entity = self.read(Op::Entity, scan.0 as usize) as usize;
-        assert_eq!(self.read(Op::EntityResult, scan.0 as usize), 0);
-        Ok(entity)
+        if self.read(Op::EntityResult, scan.0 as usize) == 0 {
+            Ok(entity)
+        } else {
+            // the recorded failure, which gave no entity
+            assert_eq!(entity, 0);
+            Err(InputError::BeyondEnd)
+        }
     }
     fn modifier_state(&self, scan: ScanCode) -> u32 {
         self.read(Op::ModifierState, scan.0 as usize) as u32

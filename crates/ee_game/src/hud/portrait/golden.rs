@@ -11,6 +11,8 @@
 
 use super::{replay::*, *};
 
+const NO_TECHNOLOGY: i64 = EETechTreeTechID::kTechNone as i64;
+
 const GOLDEN: &str = include_str!("../golden_portrait.txt");
 
 /// A float's bits as the golden's x86 build would print them: x86's default NaN has the sign set (0xffc00000), arm64's
@@ -52,6 +54,15 @@ impl Replay for Trace<'_> {
         assert_eq!(bits, want.before, "{}: op {op}'s floats", self.case);
         for (x, &w) in f.iter_mut().zip(&want.after) {
             *x = f32::from_bits(w);
+        }
+        // The original looked "no technology" up in the tree like any other, and found no node.
+        if op == EE_SCREENS_PT_OP_RESEARCH && want.ret == NO_TECHNOLOGY {
+            if let Some(lookup) =
+                self.ops.as_slice().first().filter(|next| (next.op, next.a) == (EE_SCREENS_PT_OP_NODE, NO_TECHNOLOGY))
+            {
+                assert_eq!(lookup.ret, 0, "{}: a node of no technology", self.case);
+                self.ops.next();
+            }
         }
         want.ret
     }

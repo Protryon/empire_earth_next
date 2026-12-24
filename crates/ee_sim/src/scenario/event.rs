@@ -719,7 +719,6 @@ enum EventAction {
     Prerequisite(TreeTarget<i32>),
     Obsolete(TreeTarget<i32>),
     UnitModel(PlayerHandle, EventMedia),
-    RefreshBackground,
     Research(TreeTarget<TechNodeId>),
     Button { player: PlayerHandle, asset: ButtonHandle, target: Option<ClassMedia> },
     UnitSound(EventMedia, SoundObjectHandle),
@@ -766,7 +765,7 @@ impl EventStep {
                 None => Action::Return(0),
                 Some(player) => {
                     records.set_tree_media(player, e.mMediaIndex);
-                    Action::RefreshBackground
+                    Action::Return(0)
                 }
             },
             Handler::Button => {
@@ -1196,8 +1195,6 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 0
             }
             EventAction::UnitModel(player, media) => self.unit_model(player, media, sim_world),
-            // the HUD draws the epoch's background itself
-            EventAction::RefreshBackground => 0,
             EventAction::Research(target) => self.h.research(target, sim_world),
             EventAction::Button { player, asset, target } => self.button(player, asset, target, sim_world),
             EventAction::UnitSound(media, sound) => self.unit_sound(&e, media, sound, sim_world),
