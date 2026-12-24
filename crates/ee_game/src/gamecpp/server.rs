@@ -183,7 +183,7 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn player_name_matches(&self, name: &[u8], player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
-        sd::mbs_iequal(name, &super::player_name(player.raw(), sim_world))
+        sd::mbs_iequal(name, &super::player_name(player, sim_world))
     }
     fn record_name(&self, message: &NetMessage) -> Vec<u8> {
         super::mrecord::string(message).to_vec()
@@ -493,7 +493,7 @@ impl SessHost for session_objs::Frame {
     }
     fn chat_player(&mut self, text_id: i64, player: Option<PlayerHandle>, sim_world: &ee_sim::World) {
         // Format the lobby line using the player's name.
-        let name = super::player_name(PlayerHandle::opt_raw(player), sim_world);
+        let name = super::player_name(player, sim_world);
         wstr::add_chat_game_line(&wstr::formatted(&wstr::text(text_id), &[Arg::Text(&name)]));
     }
     fn chat_text(&mut self, text_id: i64) {

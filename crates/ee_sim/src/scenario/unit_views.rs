@@ -168,7 +168,7 @@ pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> 
         ScenarioRead::ClassSelectable(a) => Some(class(a, |k| i64::from(k.is_scenario_selectable)).unwrap_or_default()),
         ScenarioRead::ClassCategory(a) => class(a, |k| k.category as i64),
         ScenarioRead::ClassEpoch(a) => class(a, |k| i64::from(k.epoch)),
-        ScenarioRead::ClassFamily(a) => class(a, |k| i64::from(k.family)),
+        ScenarioRead::ClassFamily(a) => class(a, |k| k.family.raw().into()),
         ScenarioRead::ClassAiKind(a) => class(a, |k| k.ai_kind.number().into()),
         ScenarioRead::ClassType(a) => class(a, |k| i64::from(k.unit_type as i32)),
         ScenarioRead::CategoryInSet(category, set) => {

@@ -27,8 +27,6 @@ use ee_base::fs::ResultCode as _;
 #[cfg(test)]
 use ee_sim::geom::graphic::Tags;
 
-type P = usize;
-
 // ---- Rust-allocated EEGraphicObject, EEGraphicEffect, EEMusicObject
 
 use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicLibrary, GraphicRow, GraphicTable, GRAPHIC_NAMES};
@@ -299,13 +297,13 @@ fn conductor() -> Option<ConductorId> {
 }
 
 /// `EEMedia::GetCount()`: the media table's size (the area effects' capture).
-pub(crate) fn media_count() -> u64 {
-    database::data().media.len() as u64
+pub(crate) fn media_count() -> u32 {
+    database::data().media.len() as u32
 }
 
-/// `EEMedia::Get(index)`: the media table's entry, NULL past its end.
-pub(crate) fn media_get(index: u64) -> P {
-    usize::try_from(index).map_or(0, |index| database::data().media_handle(index))
+/// `EEMedia::Get(index)`: the media table's entry.
+pub(crate) fn media_get(index: u32) -> Option<GraphicObjectHandle> {
+    GraphicObjectHandle::from_media_index(&database::data(), index)
 }
 
 /// One line of a dump, up to its first NUL, into the file's stream.
@@ -380,12 +378,11 @@ impl Drop for Sound {
 pub(crate) struct SoundTable {
     rows: Vec<Arc<Sound>>,
     /// The rows' keys, in the same order.
-    keys: Vec<SoundKey>,
-    issuer: KeyIssuer<SoundKey>,
+    keys: Vec<SoundObjectHandle>,
+    issuer: KeyIssuer<SoundObjectHandle>,
 }
 
 ee_data::issued_keys! {
-    SoundKey = Sound;
     pub(crate) SongKey = Song;
 }
 
@@ -401,19 +398,19 @@ impl SoundTable {
     }
 
     fn handle(&self, index: u32) -> Option<SoundObjectHandle> {
-        SoundObjectHandle::from_raw(self.keys.get(index as usize)?.raw())
+        self.keys.get(index as usize).copied()
     }
 
     fn publish(&self, sounds: &ee_sim::units::audio::Sounds) {
-        sounds.replace(self.rows.iter().zip(&self.keys).map(|(row, key)| {
+        sounds.replace(self.rows.iter().zip(&self.keys).map(|(row, &key)| {
             let sample = Arc::downgrade(&row.record);
-            (SoundObjectHandle::from_raw(key.raw()).expect("an issued key"), sample, row.filename.as_ref())
+            (key, sample, row.filename.as_ref())
         }));
     }
 
     fn index_of(&self, sound: SoundObjectHandle) -> Option<usize> {
         // Keys are issued in row order.
-        self.keys.binary_search_by_key(&sound.raw(), |key| key.raw()).ok()
+        self.keys.binary_search(&sound).ok()
     }
 
     fn lookup(&self, sound: SoundObjectHandle) -> Option<Arc<Sound>> {
@@ -897,7 +894,7 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
             let effect = ee_data::tables::graphic_effect_fields(&ee_data::tables::DbGraphicEffect::from_bytes(record));
             rows.push(effect.map(|(fields, link)| ee_sim::world::graphic_effects::EffectRow {
                 fields,
-                object: GraphicObjectHandle::from_raw(media_get(link.media as u64)),
+                object: media_get(link.media as u32),
                 linked: link.linked,
             }));
         },

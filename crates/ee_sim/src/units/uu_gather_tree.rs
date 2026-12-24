@@ -211,7 +211,7 @@ pub(crate) mod game {
         }
         fn animal(&mut self, resource: Option<UnitHandle>) -> bool {
             rec::unit_and_class_in(self.0, resource)
-                .map(|(_, cls)| cls.is_some_and(|c| c.fields.family == 0x11))
+                .map(|(_, cls)| cls.is_some_and(|c| c.fields.family == ee_data::known::family::ANIMAL))
                 .unwrap_or(false)
         }
         fn tile(&mut self, unit: Option<UnitHandle>) -> [i32; 2] {

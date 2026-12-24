@@ -6,20 +6,20 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use ee_sim::ids::{PlayerHandle, TechNodeId, TechnologyId};
+use ee_sim::ids::{PlayerHandle, TechNodeId, TechTreeId, TechnologyId};
 
 use crate::tech_tree::objects::{get, player_tree, tree_data};
 
 use crate::gamecpp::map::local as current_player;
 
 /// `tree->Get(technology)->mData->mID`.
-pub(crate) fn sh_tree_data_id(tree: usize, technology: TechnologyId, sim_world: &ee_sim::World) -> TechnologyId {
+pub(crate) fn sh_tree_data_id(tree: TechTreeId, technology: TechnologyId, sim_world: &ee_sim::World) -> TechnologyId {
     tree_data(tree, technology, sim_world).id
 }
 
 /// `gWorld.GetCurrentPlayer()->mTechnologies != NULL`.
 pub(crate) fn mf_has_techs(sim_world: &ee_sim::World) -> bool {
-    player_tree(current_player(sim_world), sim_world) != 0
+    player_tree(current_player(sim_world), sim_world).is_some()
 }
 
 /// `player->GetTechTree()->Get(technology)`.

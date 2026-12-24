@@ -246,7 +246,7 @@
     },
     {
      "cpp": "mElevationAttackers",
-     "type": "int_list",
+     "type": "unit_category_list",
      "default": [
       "kUnitCategoryLand",
       "kUnitCategoryLandCitizen"
@@ -256,7 +256,7 @@
     },
     {
      "cpp": "mElevationLaunchers",
-     "type": "int_list",
+     "type": "unit_category_list",
      "default": [
       "kUnitCategoryProjectile",
       "kUnitCategoryBomb",
@@ -268,7 +268,7 @@
     },
     {
      "cpp": "mElevationTargets",
-     "type": "int_list",
+     "type": "unit_category_list",
      "default": [
       "kUnitCategoryLand",
       "kUnitCategoryBuilding",
@@ -701,15 +701,13 @@
     },
     {
      "cpp": "mOnlyCategory",
-     "type": "int",
-     "default": -1,
+     "type": "unit_category",
      "dump": "only_category",
      "doc": "apply only to classes of this unit category ..."
     },
     {
      "cpp": "mExceptCategory",
-     "type": "int",
-     "default": -1,
+     "type": "unit_category",
      "dump": "except_category",
      "doc": "... or to every class but this one"
     },

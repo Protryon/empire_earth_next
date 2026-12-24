@@ -1,5 +1,5 @@
-//! TEST ONLY: every constant of this crate that copies one of the original's (an action, category, unit
-//! type, family, resource or tech) is checked against the enum it copies by name. A constant written from
+//! TEST ONLY: every constant of this crate that copies one of the original's (an action, unit type, resource
+//! or tech) is checked against the enum it copies by name. A constant written from
 //! memory was wrong once (the heal goal's kind 13 for 15; the goal kinds are an enum now): this test reads every `const` of `src/*.rs`, maps its
 //! name to the header's (`ACTION_GET_NEXT_MOVE_WAYPOINT` -> `kActionGetNextMoveWaypoint`; the exceptions below),
 //! evaluates both sides and fails on a value that differs or a name the headers do not define.
@@ -11,14 +11,11 @@ mod tests {
 
     /// the Rust prefixes of copied constants and the headers' (longest first)
     const PREFIXES: &[(&str, &str)] = &[
-        ("EE_UNIT_CATEGORY_", "kUnitCategory"),
         ("EE_UNIT_TYPE_", "kUnitType"),
         ("EE_ACTION_", "kAction"),
         ("EE_TECH_", "kTech"),
-        ("CATEGORY_", "kUnitCategory"),
         ("UNIT_TYPE_", "kUnitType"),
         ("ACTION_", "kAction"),
-        ("FAMILY_", "kUnitFamily"),
     ];
 
     /// names that do not follow the rule: the Rust name and the header's

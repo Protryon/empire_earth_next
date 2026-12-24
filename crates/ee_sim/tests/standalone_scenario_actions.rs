@@ -2,7 +2,7 @@
 use ee_sim::ids::TechnologyId;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
-    app::storm::{new_fields, StormState, STORM_SNOW},
+    app::storm::{new_fields, StormKind, StormState},
     ids::{PlayerId, TechNodeId},
     scenario::{
         effect::{apply_offline, EffectError},
@@ -213,10 +213,10 @@ fn ambient_weather_retires_only_installed_storms_and_can_be_reenabled() {
             env.add_state(
                 manager,
                 manager.raw() * 11,
-                StormState { fields: new_fields(STORM_SNOW), ..Default::default() },
+                StormState { fields: new_fields(StormKind::Snow), ..Default::default() },
             );
         }
-        env.add_state(weather_key(1), 33, StormState { fields: new_fields(STORM_SNOW), ..Default::default() });
+        env.add_state(weather_key(1), 33, StormState { fields: new_fields(StormKind::Snow), ..Default::default() });
     });
     s.execute(off).unwrap();
     s.execute(off).unwrap();
