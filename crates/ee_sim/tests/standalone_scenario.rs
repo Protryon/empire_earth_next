@@ -20,11 +20,11 @@ use ee_sim::{
 };
 use std::rc::Rc;
 
-#[derive(Default)]
 fn seat_id(number: u32) -> ee_sim::ids::PlayerId {
     ee_sim::ids::PlayerId::from_index(number as usize).unwrap()
 }
 
+#[derive(Default)]
 struct Header {
     rts: EeRtsWorldFields,
     fields: EeWorldFields,

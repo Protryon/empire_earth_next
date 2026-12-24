@@ -306,7 +306,9 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         if !header.teams.is_empty()
             && header.teams.iter().flatten().all(|&slot| (slot as usize) < setup.pending().seats.count)
         {
-            assert_eq!(setup.teams(), header.teams);
+            let teams =
+                setup.teams().iter().map(|team| team.iter().map(|seat| u32::from(seat.raw())).collect::<Vec<_>>());
+            assert!(teams.eq(header.teams.iter().cloned()));
         }
         check_placement(&setup, roster);
         eprintln!("Restored {} native tile images", setup.staged_image_count());

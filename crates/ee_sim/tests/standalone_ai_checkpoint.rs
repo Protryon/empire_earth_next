@@ -368,7 +368,7 @@ fn restored_micro_uses_all_team_pages_and_rechecks_after_diplomacy() {
             assert_eq!(sender.saved.enemies[3], 1);
             assert_eq!(sender.saved.resource_caps[2], 9);
             assert_eq!(world.player(id(1)).unwrap().saved.resource_caps[2], 11);
-            assert!(!teams_ffi::all_in(world).iter().any(|t| t.contains(&2) && t.contains(&3)));
+            assert!(!teams_ffi::all_in(world).iter().any(|t| t.contains(&seat_id(2)) && t.contains(&seat_id(3))));
         });
         retire(store);
     }
