@@ -478,7 +478,7 @@ fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
     let mut area = cm_io::area_bytes(&source, h);
     area[..4].copy_from_slice(&41_u32.to_le_bytes());
     assert!(cm_io::read_area_bytes_in(&mut source, h, &area));
-    let owner = source.player_handle(gaia);
+    let owner = ee_sim::units::obj_fields::ImageLink::to(source.player_key(gaia));
     let group = source.areas_mut().herd_fields_mut(h).unwrap();
     group.mID = 7;
     group.mPlayer = owner;

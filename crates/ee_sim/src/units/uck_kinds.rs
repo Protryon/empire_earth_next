@@ -557,7 +557,7 @@ pub mod game {
                     }
                     Effect::Trail => {
                         let trail = links.mTrailEffect;
-                        if trail.is_null() {
+                        if trail.is_none() {
                             return None;
                         }
                         let u = ctx.unit?;
@@ -573,7 +573,7 @@ pub mod game {
                     _ => {}
                 }
                 let ripple = links.mRippleEffect;
-                if ripple.is_null() {
+                if ripple.is_none() {
                     return None;
                 }
                 let u = ctx.unit?;

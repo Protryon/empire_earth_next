@@ -56,14 +56,14 @@ impl CuHost for Mock {
         _unit: Option<UnitHandle>,
         kind: i64,
         _sim_world: &mut crate::World,
-    ) -> Option<usize> {
+    ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
         crate::units::cu_world::matching_graphic(
             (1..=3).filter_map(crate::ids::AreaEffectHandle::from_raw),
             kind,
             |effect| {
                 self.templates.push(effect.raw());
                 let (kind, graphic) = [(1, 42), (3, 0), (3, 99)][effect.raw() - 1];
-                (kind, crate::ids::AreaGraphicHandle::from_raw(graphic))
+                (kind, crate::world::graphic_effects::GraphicEffectId::from_handle(graphic))
             },
         )
     }
@@ -787,8 +787,11 @@ fn absent_effect_is_distinct_from_an_invisible_matching_effect() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     assert_eq!(get_effect(&mut h, UnitHandle::from_u64(U), 2, sim_world), None);
-    assert_eq!(get_effect(&mut h, UnitHandle::from_u64(U), 1, sim_world), Some(42));
-    assert_eq!(get_effect(&mut h, UnitHandle::from_u64(U), 3, sim_world), Some(0));
+    assert_eq!(
+        get_effect(&mut h, UnitHandle::from_u64(U), 1, sim_world),
+        Some(crate::world::graphic_effects::GraphicEffectId::from_handle(42))
+    );
+    assert_eq!(get_effect(&mut h, UnitHandle::from_u64(U), 3, sim_world), Some(None));
     assert_eq!(h.templates, [1, 2, 3, 1, 1, 2]);
 }
 

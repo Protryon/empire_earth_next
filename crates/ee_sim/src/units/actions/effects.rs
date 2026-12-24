@@ -30,14 +30,14 @@ impl UnitStep<'_> {
     }
 
     // Fetch both inputs before releasing the world for graphics and the RNG.
-    fn animation_source(mut self) -> (u64, usize) {
+    fn animation_source(mut self) -> (Option<crate::ids::GraphicObjectHandle>, usize) {
         self.note_action(ActionNote::PauseAnimation);
         crate::units::update_views::UnitStore::Pause.apply_in(self.world, self.handle);
         self.note_action(ActionNote::RandomAnimationTime);
         let Some(unit) = self.key.and_then(|key| crate::world::UnitView::from_world_id(self.world, key)) else {
-            return (0, 0);
+            return (None, 0);
         };
-        let model = unit.stats().map_or(0, |s| s.links().mModel.raw() as u64);
+        let model = unit.stats().and_then(|s| s.links().mModel);
         (model, unit.complex_fields().mAnimation as usize)
     }
 
@@ -299,14 +299,14 @@ impl ActionReads<'_> {
                     let c = world.class(u.unit.mUnitClass?)?;
                     let t = &u.physical_model.location;
                     let request = EffectRequest {
-                        graphic_effect: c.links.mBloodStainEffect.raw() as u64,
+                        graphic_effect: c.links.mBloodStainEffect,
                         place: EffectPlace::TrackDecal {
                             at: ee_base::math::types::Ge3DPoint { x: t.x(), y: t.y(), z: t.z() },
                             unit_type: c.fields.mUnitType,
                             heading: [t.m[0][0], t.m[1][0]],
                         },
                     };
-                    if request.graphic_effect != 0 {
+                    if request.graphic_effect.is_some() {
                         self.note(ActionNote::PlaceTrackDecal, 0, 0, world);
                         world.emit_effect(request);
                     }
@@ -556,7 +556,7 @@ fn local_actions_record_even_when_the_unit_is_gone() {
         .prepare_goal_action(ActionNote::GoalStep, crate::units::rust_goal::GoalAction::Step);
     UnitStep::new(&mut world, handle, true).start_action_goal();
     assert_eq!(goal_obj::goal_start_time_in(&world, goal), 0);
-    assert_eq!(UnitStep::new(&mut world, handle, true).animation_source(), (0, 3));
+    assert_eq!(UnitStep::new(&mut world, handle, true).animation_source(), (None, 3));
     assert!(world.units().get(key).unwrap().complex.mIsAnimationPaused);
     UnitStep::new(&mut world, handle, true).finish_path(Some(19));
     UnitStep::new(&mut world, handle, false).finish_path(None);

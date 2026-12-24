@@ -12,7 +12,7 @@ use crate::scenario::world_views::{read_world, write_world};
 struct Table {
     committed: Vec<Record>,
 
-    manager: u64,
+    manager: Option<ScenarioManagerId>,
     seed: u32,
     players: usize,
     files: Files,
@@ -132,8 +132,8 @@ fn a_condition_record_holds_its_numbers_texts_clock_and_seeds() {
         m.data.mLastChatText.assign_bytes(b"Hello there");
         (cid, mid)
     });
-    let c = cid.to_raw();
-    w.manager = mid.to_raw();
+    let c = cid;
+    w.manager = Some(mid);
     w.seed = 77;
     crate::scenario::world_views::fixture_scene(None)
         .owner()
@@ -167,7 +167,7 @@ fn a_condition_without_a_manager_has_empty_texts_and_clock() {
         c.mFields = EeScenarioConditionFields::default();
         cid
     });
-    condition(&mut w, cid.to_raw(), false, 0, sim_world);
+    condition(&mut w, cid, false, 0, sim_world);
     write_world(|world| world.scenario_mut().remove_element(cid));
     let r = &w.committed;
     let d = &r[0].data;
@@ -233,7 +233,7 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
         store.manager_mut(mid).unwrap().lists.list_mut(ScenarioElementKind::Objects).extend([a, b, oid]);
         (oid, mid)
     });
-    w.manager = mid.to_raw();
+    w.manager = Some(mid);
     let scene = crate::scenario::world_views::fixture_scene(None);
     let before = read_world(|world| {
         world
@@ -346,7 +346,7 @@ fn an_effect_world_uses_the_admitted_input_count_and_walks_the_units() {
         e.mFields = EeScenarioEffectFields { mID: 6, ..Default::default() };
         eid
     });
-    w.manager = 0x200;
+    w.manager = Some(ScenarioManagerId::from_parts(0x200, 1));
 
     w.physics = Some(super::super::entry::ScenarioPhysics { ticks_per_second: 16, processed: 1234 });
     let f = crate::world::view_tests::fixture(sim_world);
@@ -361,7 +361,7 @@ fn an_effect_world_uses_the_admitted_input_count_and_walks_the_units() {
     w.header = Some(header.publish_installed());
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| effect_world(&mut w, eid.to_raw(), (0, 0), sim_world));
+        .update(|sim_world| effect_world(&mut w, eid, (0, 0), sim_world));
     let r = &w.committed;
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMEW"));
 
@@ -419,10 +419,10 @@ fn the_manager_record_is_read_in_the_store_by_id() {
             m.fields.mTime = 2.5;
         }
     });
-    w.manager = mid.to_raw();
+    w.manager = Some(mid);
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| condition(&mut w, cid.to_raw(), false, 0, sim_world));
+        .update(|sim_world| condition(&mut w, cid, false, 0, sim_world));
     write_world(|world| {
         world.scenario_mut().remove_manager(mid);
         world.scenario_mut().remove_element(cid);
@@ -443,7 +443,7 @@ fn the_condition_record_is_read_in_the_store_by_id() {
     });
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| condition(&mut w, cid.to_raw(), false, 0, sim_world));
+        .update(|sim_world| condition(&mut w, cid, false, 0, sim_world));
     write_world(|world| world.scenario_mut().remove_element(cid));
     assert_eq!(&words(&w.committed[0])[..2], &[41, 2]);
 }
@@ -496,10 +496,10 @@ fn the_effect_record_is_read_in_the_store_by_id() {
         e.mFields = EeScenarioEffectFields { mID: 17, ..Default::default() };
         eid
     });
-    w.manager = 0x200;
+    w.manager = Some(ScenarioManagerId::from_parts(0x200, 1));
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| effect_world(&mut w, eid.to_raw(), (0, 0), sim_world));
+        .update(|sim_world| effect_world(&mut w, eid, (0, 0), sim_world));
     write_world(|world| world.scenario_mut().remove_element(eid));
     assert_eq!(words(&w.committed[0])[0], 17);
 }
@@ -778,7 +778,7 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
     let mut header = Box::<crate::world::view_tests::FakeWorld>::default();
     header.rts.mPlayers[2] = Some(handle);
     let mut table =
-        Table { manager: manager.to_raw(), seed: 91, header: Some(header.publish_installed()), ..Default::default() };
+        Table { manager: Some(manager), seed: 91, header: Some(header.publish_installed()), ..Default::default() };
     crate::scenario::world_views::fixture_scene(None)
         .owner()
         .update(|sim_world| player_attribute(&mut table, 2, 1, 2, 3, 9, (0, 0), sim_world));
@@ -809,11 +809,11 @@ fn capture_releases_effect_reads_before_pending_saves_and_commits_in_order() {
         store.element_mut(pending).unwrap().as_effect_mut().unwrap().mFields.mID = 17;
         (manager, pending)
     });
-    let mut table = Table { manager: manager.to_raw(), seed: 91, ..Default::default() };
+    let mut table = Table { manager: Some(manager), seed: 91, ..Default::default() };
     tokens(&mut table, b"raw", b"text", 7, &crate::World::new());
     crate::scenario::world_views::fixture_scene(None)
         .owner()
-        .update(|sim_world| effect(&mut table, pending.to_raw(), false, 8, (0, 0), sim_world));
+        .update(|sim_world| effect(&mut table, pending, false, 8, (0, 0), sim_world));
     crate::scenario::world_views::fixture_scene(None)
         .owner()
         .update(|sim_world| player_attribute(&mut table, -1, 1, 2, 3, 9, (0, 0), sim_world));

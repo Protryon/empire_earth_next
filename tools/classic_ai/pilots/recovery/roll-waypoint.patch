@@ -1,0 +1,13 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -736,5 +736,9 @@
+     end
+     if #idle > 0 then
+-        ai.move(idle, lx, ly, {forced = forced and true or false})
++        local accepted, reason = ai.move(idle, lx, ly, {forced = forced and true or false})
++        if accepted ~= "ok" then
++            print(string.format("classic_lua company.failed id=%d role=%s mission=%d size=%d centre=%d,%d at=%d,%d leg=%d,%d result=%s reason=%s",
++                g.id, g.role or "-", g.mission or 0, #idle, cx, cy, g.x, g.y, lx, ly, accepted, reason))
++        end
+     end
+ end

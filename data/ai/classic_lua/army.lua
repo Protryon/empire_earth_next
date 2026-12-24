@@ -1423,6 +1423,24 @@ local function set_place(g, task, x, y, radius, target)
     end
 end
 
+-- The town bounds enclose its buildings. Their corners can fall
+-- outside the map. Keep both draws, including on a missing tile.
+local function guard_town(g, tw)
+    local x, y = ai.random(tw.l, tw.r), ai.random(tw.t, tw.b)
+    if not ai.tile(x, y) then
+        local tx, ty = tw.cx, tw.cy
+        if not ai.tile(tx, ty) then
+            -- The town id names one of its own or allied buildings.
+            local anchor = ai.unit(tw.id)
+            if anchor then tx, ty = anchor.x, anchor.y end
+        end
+        print(string.format("classic_lua army.station id=%d town=%d missing=%d,%d at=%d,%d",
+            g.id, tw.id, x, y, tx, ty))
+        x, y = tx, ty
+    end
+    set_place(g, "defend", x, y, GUARD_RADIUS, 0)
+end
+
 local function rally_point(view)
     return view.town_x, view.town_y
 end
@@ -1889,7 +1907,7 @@ local function defence_task(view, memory, g)
         if tw ~= nil then
             add_to_package(memory, tw.id, g)
             g.mission = 3
-            set_place(g, "defend", ai.random(tw.l, tw.r), ai.random(tw.t, tw.b), GUARD_RADIUS, 0)
+            guard_town(g, tw)
             return "town"
         end
     end
@@ -2026,7 +2044,7 @@ local function assign_task(view, memory, g)
     local home = g.mission == 3 and g.task_town ~= nil and town_by_id(g.task_town) or nil
     if home ~= nil then
         -- (CounterAttack's task: the town, in combat mode)
-        set_place(g, "defend", ai.random(home.l, home.r), ai.random(home.t, home.b), GUARD_RADIUS, 0)
+        guard_town(g, home)
         why = "aid"
     elseif g.mission == 2 or g.mission == 0 then
         local regions = target_regions(memory, g.enemy)
@@ -2305,7 +2323,7 @@ local function assign_air_task(view, memory, g)
         local tw = threatened_town(memory)
         if tw ~= nil then
             g.mission = 1
-            set_place(g, "defend", ai.random(tw.l, tw.r), ai.random(tw.t, tw.b), GUARD_RADIUS, 0)
+            guard_town(g, tw)
             why = "town"
         end
     end

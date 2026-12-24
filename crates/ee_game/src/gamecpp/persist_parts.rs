@@ -410,8 +410,8 @@ pub(super) fn save_players(
 
 /// GetPlayerType: 0 human, 1 computer, 3 both (asserts when neither).
 fn player_type(pl: PlayerHandle, sim_world: &ee_sim::World) -> i32 {
-    let computer = !super::records::with_player(pl, |p| p.objects.mComputerPlayer, sim_world).is_null();
-    let human = !super::records::with_player(pl, |p| p.objects.mHumanPlayer, sim_world).is_null();
+    let computer = super::records::with_player(pl, |p| p.objects.mComputerPlayer, sim_world).is_some();
+    let human = super::records::with_player(pl, |p| p.objects.mHumanPlayer, sim_world).is_some();
     verify(computer || human, 274, c"a[0] != 0");
     if computer && human {
         return 3;

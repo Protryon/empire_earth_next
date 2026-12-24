@@ -138,6 +138,7 @@ impl Stop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::graphic_effects::GraphicEffectId;
     use crate::{
         tech::area_effect::EeAreaEffectTemplateFields,
         world::{game_hooks::TestOwner, outputs::Output, Unit},
@@ -233,7 +234,7 @@ mod tests {
             })
         };
         assert_eq!(state(), (3, 0, vec![first, second]));
-        let class = ClassSnapshot { effects: [39, 0, 0, 0], ..Default::default() };
+        let class = ClassSnapshot { effects: [39, 0, 0, 0].map(GraphicEffectId::from_handle), ..Default::default() };
         assert!(owner
             .update(|world| activate(
                 world,
@@ -247,7 +248,7 @@ mod tests {
             owner.update(crate::World::take_outputs).unwrap(),
             [Output::Effect {
                 request: EffectRequest {
-                    graphic_effect: 39,
+                    graphic_effect: class.effects[0],
                     place: EffectPlace::Unit { unit: Some(caster), keeps_unit: false, tag_point: 0, goal_index: 0 },
                 },
                 reserved: None,
@@ -278,7 +279,8 @@ mod tests {
             ))
             .is_none());
         assert!(matches!(owner.update(crate::World::take_outputs).unwrap().as_slice(),
-            [Output::Effect { request: EffectRequest { graphic_effect:39, place:EffectPlace::Unit{unit,..}}, reserved:None }] if *unit == Some(caster)
+            [Output::Effect { request: EffectRequest { graphic_effect, place:EffectPlace::Unit{unit,..}}, reserved:None }]
+                if *graphic_effect == class.effects[0] && *unit == Some(caster)
         ));
         owner.update(|sim_world| stop(owner, caster, CastHandle::fixture(7), sim_world));
         assert_eq!(state(), (2, 0, vec![second]));

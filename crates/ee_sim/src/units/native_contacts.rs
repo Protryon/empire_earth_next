@@ -14,7 +14,7 @@ pub(super) fn repair_contacts(world: &mut World, unit: UnitId, saved: &NativeCom
     if !owner.is_complex_alloc() || !owner.contacts().is_empty() || owner.complex.mLastAttacker.is_some() {
         return Err("native contacts require a fresh complex unit");
     }
-    let handle = owner.as_handle();
+    let handle = owner.key();
     let ids = saved.live.contacts.as_deref().ok_or("missing native contact section")?;
     let mut contacts = Vec::with_capacity(ids.len());
     for &id in ids {
@@ -26,7 +26,7 @@ pub(super) fn repair_contacts(world: &mut World, unit: UnitId, saved: &NativeCom
         {
             return Err("invalid native contact");
         }
-        contacts.push(peer.as_handle());
+        contacts.push(peer.key());
     }
     if saved.refs.last_attacker != u32::MAX {
         let attacker = super::native_target(world, SavedUnitId::new(saved.refs.last_attacker), true)?;
@@ -36,11 +36,7 @@ pub(super) fn repair_contacts(world: &mut World, unit: UnitId, saved: &NativeCom
     }
     // Same reverse prepend and duplicate suppression as dop_file::restore_loaded_contacts.
     for peer in contacts.into_iter().rev() {
-        cu_cargo::add_contact_in(
-            world,
-            crate::ids::UnitHandle::from_u64(handle),
-            crate::ids::UnitHandle::from_u64(peer),
-        );
+        cu_cargo::add_contact_in(world, handle, peer);
     }
     Ok(())
 }

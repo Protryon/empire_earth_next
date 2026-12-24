@@ -14,7 +14,7 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 | The first seven directories below | 3 | 8 | 10 | 25 |
 
 Until 2026-12-23 the script called a type it did not know a lock (a table of functions, the allocator, a struct of
-atomics). The old way the same tree has 45, 41, 27 and 47: eight of those locks were none.
+atomics). The old way it called eight more of them locks.
 
 The first seven directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
 

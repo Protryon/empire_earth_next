@@ -15,7 +15,7 @@ pub const USCK: u32 = u32::from_le_bytes(*b"USCK");
 /// record portions of flags 1 and 2. Neither flag visits goals or effects.
 fn checksum_parts(world: &crate::World, u: &crate::world::unit::Unit) -> [u32; 2] {
     if u.rts.mObjectKind.mValue >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-        crate::units::cu_life::record_checksums(3, |q| q.get(world, u.as_handle()))
+        crate::units::cu_life::record_checksums(3, |q| q.get(world, u.key()))
     } else {
         [0; 2]
     }

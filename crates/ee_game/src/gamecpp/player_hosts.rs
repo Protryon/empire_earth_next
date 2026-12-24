@@ -20,21 +20,21 @@ pub(crate) fn deliver_events(
 }
 
 use ee_audio::sound::managerobj::Node;
-use ee_sim::world::unit_class_fields::SoundObjectHandle;
+use ee_sim::ids::SoundObjectHandle;
 
 /// A player's five alerts and the one node retained for playback checks.
 #[derive(Debug, Default)]
 struct AlertSounds {
-    samples: [SoundObjectHandle; 5],
+    samples: [Option<SoundObjectHandle>; 5],
     current: Option<Node>,
 }
 
 impl AlertSounds {
-    fn load(mut get: impl FnMut(u32) -> SoundObjectHandle, mut load: impl FnMut(SoundObjectHandle)) -> Self {
+    fn load(mut get: impl FnMut(u32) -> Option<SoundObjectHandle>, mut load: impl FnMut(SoundObjectHandle)) -> Self {
         // Attack, garrison, flare and the two unused slots.
         let samples = [397, 134, 8, 0x7d0, 0x7d0].map(|index| {
             let sample = get(index);
-            if !sample.is_null() {
+            if let Some(sample) = sample {
                 load(sample);
             }
             sample
@@ -58,9 +58,7 @@ impl AlertSounds {
             AlertSound::Garrison => 1,
             AlertSound::Flare => 2,
         }];
-        if sample.is_null() {
-            return;
-        }
+        let Some(sample) = sample else { return };
         // Play returns a referenced node. Replace the previous node before
         // taking the list's reference and releasing the playback reference.
         let node = play(sample);
@@ -74,10 +72,8 @@ impl AlertSounds {
     }
 
     fn shutdown(&mut self, mut unload: impl FnMut(SoundObjectHandle), release: impl FnOnce(Node)) {
-        for sample in std::mem::take(&mut self.samples) {
-            if !sample.is_null() {
-                unload(sample);
-            }
+        for sample in std::mem::take(&mut self.samples).into_iter().flatten() {
+            unload(sample);
         }
         if let Some(node) = self.current.take() {
             release(node);
@@ -119,8 +115,8 @@ mod game {
     use super::{AlertChannels, AlertSounds};
     use ee_audio::sound::managerobj::{Node, SampleId, SoundManagerId};
     use ee_sim::app::minimap::Change;
+    use ee_sim::ids::SoundObjectHandle;
     use ee_sim::world::outputs::PlayerAlert;
-    use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
     fn sound_manager() -> Option<SoundManagerId> {
         ee_audio::sound::managerobj::current()
@@ -199,7 +195,7 @@ mod alert_tests {
             |id| SoundObjectHandle::from_raw(if id == 8 { 0 } else { id as usize }),
             |sound| loaded.push(sound),
         );
-        assert_eq!(loaded, [397, 134, 0x7d0, 0x7d0].map(SoundObjectHandle::from_raw));
+        assert_eq!(loaded, [397, 134, 0x7d0, 0x7d0].map(|id| SoundObjectHandle::from_raw(id).unwrap()));
         let mut unloaded = Vec::new();
         alerts.shutdown(|sound| unloaded.push(sound), |_| panic!("no current alert"));
         assert_eq!(loaded, unloaded);

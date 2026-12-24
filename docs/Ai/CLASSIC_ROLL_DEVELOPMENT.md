@@ -1365,3 +1365,52 @@ value, target and intermediate point. If the town rectangle
 can name a missing tile, keep both random draws and replace
 only such destinations. Repeat the original case, search
 for independent occurrences and check the guard's arrival.
+
+## Can a town guard actually reach its post?
+
+The [tower-loss audit](CLASSIC_TOWER_LOSSES.md) found 188
+moves without receipts from one 15-soldier guard on 1551.
+Logging the return value showed that every one failed with
+`bad_argument`. A random point inside a town's building
+bounds can be outside the playable map. Draw both
+coordinates as before. Replace only a missing tile with
+the centre of those bounds, falling back to a known
+building of the same town if the centre is missing.
+
+Replay 1551 +5, other assignments near map edges on
+1550 +5, 1553 +10, 1558 +1 and 1559 +1 and +10, and
+1548 +0. Count failed moves, first arrived samples,
+changes of assignment and changes in outcomes. Compare
+the original and new policy before any deployment with
+the ordinary draw across 1545–1560. Recheck the selected
+cases on the newer engine. Include saves around the actual
+intervention on 1551, 1559 and 1550. Use the selected games
+to test whether the groups can reach their assigned posts.
+
+## Why are land defenders repeating their orders?
+
+The six observer replays used for the
+[tower-loss audit](CLASSIC_TOWER_LOSSES.md) include
+3,558 accepted moves for at least three units that repeated
+a destination within 1.6 seconds. In 3,556 of them the
+caller was a land guard or pool group still marked as
+fighting. That state clears the waypoint timer on every
+step. A guard coming back from combat can keep reissuing a
+ten-second order every second.
+
+From Copper, use the existing Classic guard setting for
+ordinary games to resume movement after a fight. Compare
+all army and pool defenders (`march`) and the pool alone
+(`poolstep`). Look for changed command volume and return
+to posts on 1546, 1548, 1549 and 1551, draws 0, 5 and 10.
+No new station changes or emergency funding in either arm.
+Keep pre-Copper play identical. Count military and citizen
+losses, strength, deposits on both sides, ages and outcomes.
+
+On the first three completed maps `march` almost eliminated
+rapid repeats but lost more citizens. The army can treat
+the transition to moving as the cue to assign a new job.
+In `backpost`, require a returning land guard to get back to
+its post before that review. Use the same cases. Extend
+promising versions on the same eight training maps, then
+ask whether another eight maps support them.

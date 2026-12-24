@@ -22,9 +22,7 @@ pub(super) struct LocalOwnership;
 impl RecordQuery for LocalOwnership {
     type Value = Ownership;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Ownership {
-        let viewer = crate::world::WorldView::from_world(world)
-            .and_then(|w| w.current_player())
-            .and_then(|p| PlayerHandle::from_u64(p.handle()));
+        let viewer = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.key());
         let owner = rec::player_key_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
         Ownership { viewer, owner }
     }
@@ -55,7 +53,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn set_goal(&mut self, unit: UnitHandle, goal: GoalId, keep: bool, sim_world: &mut crate::World) {
         crate::units::goals::unit_set_goal_in(
             self.owner,
-            unit.raw_u64(),
+            unit,
             goals::QueueEntry { index: 0, goal: Some(goal) },
             keep,
             sim_world,
@@ -254,9 +252,9 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_air_base(), sim_world).unwrap_or(false)
     }
     fn queued_goal(&mut self, unit: Option<UnitHandle>, index: i64, sim_world: &crate::World) -> Option<GoalId> {
-        goals::queued_goal_in(UnitHandle::opt_u64(unit), index as u32 as usize, sim_world)
+        goals::queued_goal_in(unit, index as u32 as usize, sim_world)
     }
     fn refresh_goals(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        goals::refresh_both_for(self.world_owner(), UnitHandle::opt_u64(unit), sim_world);
+        goals::refresh_both_for(self.world_owner(), unit, sim_world);
     }
 }

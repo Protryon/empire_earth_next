@@ -22,7 +22,7 @@ pub(crate) fn unit_stranded(world: &mut crate::World, unit: UnitHandle) {
         player::PlayerMutation,
         player_kind::{Recipient, Stranded},
     };
-    let Some((_, Some(controller))) = Recipient::Unit(unit.raw_u64()).select_in(world) else { return };
+    let Some((_, Some(controller))) = Recipient::Unit(unit).select_in(world) else { return };
     let player = controller.handle();
     let mut scope = place_capture::event_in(world, &controller.ai_session().recording, player, cpev::UNIT_STRANDED);
     if let Some(note) = scope.as_mut() {
@@ -472,7 +472,7 @@ impl crate::units::player::PlayerMutation for ReturnToBase {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         if self.queued {
-            crate::units::goals::refresh_both_in(world, self.unit.raw_u64());
+            crate::units::goals::refresh_both_in(world, self.unit);
         }
         let Some(id) = super::unit_id_in(world, self.unit) else { return };
         let Some(unit) = world.units_mut().get_mut(id) else { return };

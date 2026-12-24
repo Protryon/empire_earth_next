@@ -1,0 +1,5 @@
+seed,offset,seat,first,start_ms,group,town,policy,size,destination,views,arrived_ms,wait_ms,last_ms,refused,first_refused_ms,last_refused_ms
+1551,0,2,1,5402861,26,33554432,home,17,"97,35",0,,,,,,
+1551,0,2,1,5402861,26,33554432,station,17,"79,50",0,,,,,,
+1559,0,2,1,5658335,19,33554432,home,4,"95,35",1,,,5670647,,,
+1559,0,2,1,5658335,19,33554432,station,4,"58,42",1,5670647,12312,5670647,,,

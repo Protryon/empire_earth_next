@@ -63,7 +63,7 @@ impl GroupRoutes {
 
     // Each member is present in one route only. Resolve through the
     // installed roster, even when the group arena has a different order.
-    fn bindings(&self, w: &World, install: bool) -> Result<BTreeMap<u32, u64>, &'static str> {
+    fn bindings(&self, w: &World, install: bool) -> Result<BTreeMap<u32, crate::ids::GroupId>, &'static str> {
         let ids = UnitsById::read(w);
         let mut seen = BTreeSet::new();
         let mut groups = BTreeMap::new();
@@ -75,14 +75,14 @@ impl GroupRoutes {
             for &id in members {
                 let unit = ids.resolve(SavedUnitId::new(id as u32)).map_err(|_| "missing route member")?;
                 let actor = w.units().get(unit).ok_or("missing route member")?;
-                let group = actor.complex.mActiveGroup.ok_or("missing route membership")?.to_raw();
+                let group = actor.complex.mActiveGroup.ok_or("missing route membership")?;
                 // Selections checks both sides of every active link.
                 if !seen.insert(id) || owner.replace(group).is_some_and(|prior| prior != group) {
                     return Err("inconsistent group path membership");
                 }
             }
             let group = owner.ok_or("empty group path")?;
-            let g = w.groups().get_raw(group).ok_or("missing route group")?;
+            let g = w.groups().get(group).ok_or("missing route group")?;
             if install {
                 if !g.requests.is_empty() {
                     return Err("destination already has group paths");
@@ -140,7 +140,7 @@ impl GroupRoutes {
         let groups = self.bindings(w, true)?;
         for (&key, &handle) in handles {
             let record = request::get_in(w, handle).ok_or("missing restored route")?;
-            let player = w.groups().get_raw(groups[&key]).unwrap().player;
+            let player = w.groups().get(groups[&key]).unwrap().player;
             if w.player_by_handle(player).is_none_or(|p| record.r.player != p.rts.mPlayerID as i32) {
                 return Err("restored path player mismatch");
             }
@@ -149,7 +149,7 @@ impl GroupRoutes {
             return Err("invalid group path cursor");
         }
         for (key, unit_ids) in self.owners {
-            let g = w.groups_mut().get_raw_mut(groups[&key]).unwrap();
+            let g = w.groups_mut().get_mut(groups[&key]).unwrap();
             g.requests
                 .insert(i64::from(key), PathRequest { path: Some(handles[&key]), unit_ids, ..Default::default() });
         }

@@ -84,7 +84,7 @@ pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_s
         SaveChunk::Seed(ui.seed()),
         SavedObject::Map(super::map::map_in(sim_world).expect("a saved game has a map")).borrowed(ui.owner),
         SaveChunk::Camera(camera),
-        SavedObject::Scenario(fields.mScenarioManager as P).borrowed(ui.owner),
+        SavedObject::Scenario(fields.mScenarioManager.expect("the scenario of a game in play")).borrowed(ui.owner),
         SavedObject::Effects(fields.mEffectManager as P).borrowed(ui.owner),
         SavedObject::Environment(weather).borrowed(ui.owner),
         SaveChunk::Players(super::persist_parts::PlayerChunk::of_world(ui.owner, sim_world)),
@@ -108,8 +108,6 @@ fn player_names_text(names: &[Vec<u8>]) -> Vec<u8> {
 /// FillSaveGameHeader: name, versions, player names, date, chunk tags, scenario media strings and game options.
 fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[SaveChunk], sim_world: &ee_sim::World) {
     let players = super::message::num_players(sim_world);
-    #[cfg(not(test))]
-    let scenario = sim_world.world_record.mScenarioManager as P;
     let names: Vec<Vec<u8>> =
         (1..players).map(|i| super::player_name(super::records::player_in(sim_world, i as usize), sim_world)).collect();
     let date = super::persist_text::date_text();
@@ -125,7 +123,7 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[SaveC
         f.mChunkTypes.extend(list.iter().map(SaveChunk::tag));
     });
     #[cfg(not(test))]
-    if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(scenario as u64) {
+    if let Some(mid) = sim_world.world_record.mScenarioManager {
         // `header->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the seven strings)
         ({
             let world = sim_world;
@@ -190,9 +188,10 @@ fn new_spec() -> ee_base::fs::spec::TempSpec {
 }
 
 /// `EEGameState::SetScenarioManager`: the old manager deleted, the new one stored.
-pub(super) fn set_scenario(manager: P, sim_world: &mut ee_sim::World) {
-    super::app_direct_ops::st_delete_scenario(sim_world.staged_game.fields.mScenarioManager as P, sim_world);
-    sim_world.staged_game.fields.mScenarioManager = manager;
+pub(super) fn set_scenario(manager: ee_sim::ids::ScenarioManagerId, sim_world: &mut ee_sim::World) {
+    if let Some(old) = sim_world.staged_game.fields.mScenarioManager.replace(manager) {
+        super::delete_scenario(old, sim_world);
+    }
 }
 
 /// An `FSChunk` the save or the load uses (player/tech round 11: its Rust state alone, was a C++ `new FSChunk` and a

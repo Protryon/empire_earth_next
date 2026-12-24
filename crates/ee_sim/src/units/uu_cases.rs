@@ -67,10 +67,11 @@ impl crate::World {
         }
     }
 
-    pub(super) fn upgrade_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
-        if upgrade == 0 {
-            return None;
-        }
+    pub(super) fn upgrade_max_hp(
+        &mut self,
+        upgrade: impl crate::ids::HandleKey<crate::ids::StatsHandle>,
+        factor: f32,
+    ) -> Option<f32> {
         {
             let world = self;
             let (up, classes) = world.upgrade_and_class_table_mut(upgrade)?;
@@ -136,7 +137,7 @@ impl View<'_> {
             return None;
         }
         let radius = crate::units::unit_geom::line_of_sight(&unit);
-        (radius > 0.).then_some((PlayerHandle::from_u64(player.handle()), radius))
+        (radius > 0.).then_some((Some(player.key()), radius))
     }
     pub(super) fn gate_side_part(&self, a: Option<UnitHandle>) -> bool {
         unit_in(self.0, a).is_some_and(|u| {
@@ -216,9 +217,9 @@ impl crate::units::player::PlayerQuery for Visibility {
 }
 
 impl View<'_> {
-    fn graphic_handle(&self, unit: Option<UnitHandle>) -> u64 {
+    fn graphic_handle(&self, unit: Option<UnitHandle>) -> Option<crate::ids::GraphicObjectHandle> {
         super::rec::unit_and_class_in(self.0, unit)
-            .map_or(0, |(record, class)| super::uu_body::linked_graphic(self.0, record, class).raw() as u64)
+            .and_then(|(record, class)| super::uu_body::linked_graphic(self.0, record, class))
     }
 }
 
@@ -231,7 +232,7 @@ impl Records for View<'_> {
         let complex = self.complex_record(unit);
         let animation = complex.map_or(0, |u| u.complex.mAnimation as usize);
         let frame = complex.map_or(0, |u| u.physical_model.frame);
-        self.0.graphics().lookup(handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
+        self.0.graphics().lookup(handle).map_or([0.; 3], |row| row.box_top(animation, frame))
     }
     fn tile_visibility(&mut self, unit: Option<UnitHandle>, player: Option<PlayerHandle>) -> u32 {
         use crate::units::player::PlayerQuery;
@@ -422,7 +423,7 @@ impl UnitGraphic {
 #[cfg(not(test))]
 enum Installation {
     Graphic(UnitGraphic),
-    Wall { completed_by: Option<u64> },
+    Wall { completed_by: Option<Option<PlayerHandle>> },
 }
 
 #[cfg(not(test))]
@@ -442,13 +443,7 @@ impl Installation {
                 let graphic = match self {
                     Self::Graphic(graphic) => Some(graphic),
                     Self::Wall { completed_by } => completed_by
-                        .filter(|&player| {
-                            super::uu_world_ops::needs_energy_wall(
-                                &mut View(world),
-                                unit,
-                                PlayerHandle::from_u64(player),
-                            )
-                        })
+                        .filter(|&player| super::uu_world_ops::needs_energy_wall(&mut View(world), unit, player))
                         .map(|_| UnitGraphic::EnergyWall { gate: false }),
                 };
                 if let Some(graphic) = graphic {
@@ -496,7 +491,7 @@ impl Attachment {
         keep: bool,
         sim_world: &mut crate::World,
     ) {
-        super::host_fwd::emit_unit_effect(owner, self.unit, self.effects.get(id as u32) as u64, keep, sim_world);
+        super::host_fwd::emit_unit_effect(owner, self.unit, self.effects.id(id as u32), keep, sim_world);
     }
 
     #[cfg(not(test))]
@@ -506,7 +501,7 @@ impl Attachment {
     ) -> (Self, crate::world::effects::EffectCreated) {
         let target =
             Self { unit: step.handle, generation: step.key, effects: step.world.shared.graphic_effects.clone() };
-        let request = super::host_fwd::unit_request(step.handle, target.effects.get(id as u32) as u64, false);
+        let request = super::host_fwd::unit_request(step.handle, target.effects.id(id as u32), false);
         (target, step.world.create_effect(request))
     }
 
@@ -628,7 +623,12 @@ mod game {
                 host_fwd::pay_class(self.0, player, class, sim_world);
             }
         }
-        fn finish_wall(&mut self, unit: Option<UnitHandle>, completed_by: Option<u64>, sim_world: &mut crate::World) {
+        fn finish_wall(
+            &mut self,
+            unit: Option<UnitHandle>,
+            completed_by: Option<Option<PlayerHandle>>,
+            sim_world: &mut crate::World,
+        ) {
             Installation::Wall { completed_by }.run(self.0, unit, sim_world);
         }
         fn shape_new_wall(
@@ -711,7 +711,7 @@ mod tests {
         u.unit.mResourceAmount = 27;
         UnitStep::new(&mut w, a, false).pay_placed_site();
         assert!(!View(&w).paid(Some(b)));
-        w.units_mut().get_mut(source).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(source.to_raw());
+        w.units_mut().get_mut(source).unwrap().rts.mTileNode = Some(source);
         let mut pending = crate::units::player_units::PendingCursor::construction(Some(a));
         assert_eq!(pending.next(&mut w, PlayerHandle::fixture(999)), None);
         assert!(View(&w).paid(Some(b)));
@@ -814,8 +814,8 @@ mod tests {
         v.complex.mGarrisonPopulation = 5;
         let hp = &mut w.upgrade_mut(stats).unwrap().fields.mMaxHitPoints;
         *hp = 50;
-        assert_eq!(w.upgrade_max_hp(0, 0.5), None);
-        assert_eq!(w.upgrade_max_hp(stats.raw_u64(), 0.5), Some(1.2));
+        assert_eq!(w.upgrade_max_hp(None::<crate::ids::StatsHandle>, 0.5), None);
+        assert_eq!(w.upgrade_max_hp(stats, 0.5), Some(1.2));
         assert_eq!(w.upgrade(stats).unwrap().fields.mMaxHitPoints, 60);
         assert!(!w.change_footprint([2, 3], 1, Some(b), false));
         assert!(w.change_footprint([2, 3], 1, Some(b), true));
@@ -871,7 +871,7 @@ mod tests {
         let (id, unit) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
         assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), RtsUnitLink::default());
         let u = w.units_mut().get_mut(id).unwrap();
-        u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+        u.rts.mTileNode = Some(id);
         let link = RtsUnitLink { next: UnitHandle::from_raw(0x100), prev: Some(Before::Head) };
         u.tile_node = Some(link);
         assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), link);

@@ -138,6 +138,9 @@ Found while reading the code around the messages, not by fuzzing. Read, not trie
 - A client that comes back after a change of host asks for its seat once. If the new host does not take it then, the
   client gets no answer.
 - The diplomacy form can show one player too many in its label.
+- A finished granary asks for its fields with a message. Two moments lose it, and a granary finished just then stays
+  empty: the host vanishes while the message is on its way, or a network game is saved before the message has run (loading
+  gives the waiting orders back only in a single-player game).
 
 ## Not covered
 

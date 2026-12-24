@@ -843,7 +843,7 @@ impl SelectionEdit {
             match self {
                 Self::RallyTimer { queue } => {
                     if let Some(airport) = unit.filter(|_| View(world).unit_type(unit) == UNIT_TYPE_AIRPORT) {
-                        crate::units::goals::extend_rally_timer(world, airport.raw_u64(), queue);
+                        crate::units::goals::extend_rally_timer(world, airport, queue);
                     }
                 }
                 Self::Gate { locked } => crate::units::uc_rest::set_gate_lock(world, unit, locked),
@@ -1898,9 +1898,7 @@ impl Simulation for View<'_> {
         self.0
             .units()
             .get_by_handle(unit)
-            .and_then(|u| {
-                Some(self.0.upgrade(crate::ids::StatsHandle::opt_raw(u.unit.mStats) as u64)?.fields.mMaxHitPoints)
-            })
+            .and_then(|u| Some(self.0.upgrade(u.unit.mStats)?.fields.mMaxHitPoints))
             .unwrap_or_default()
     }
     fn disband_source(&mut self, player: Option<PlayerHandle>, unit: Option<UnitHandle>) -> Option<DisbandSource> {

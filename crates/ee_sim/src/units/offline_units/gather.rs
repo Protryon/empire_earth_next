@@ -1,7 +1,7 @@
 //! A gather order owns two independent references, even when a farm is
 //! both resource and storage. Neither reference is the worker's claim.
 use crate::{
-    ids::{SavedUnitId, UnitHandle},
+    ids::SavedUnitId,
     units::{gather::Gather, rust_goal::Held},
     world::unit::UnitsById,
     World,
@@ -21,7 +21,7 @@ impl GatherOrder {
     pub fn capture(world: &World, ids: &UnitsById, g: Gather) -> Result<Self, &'static str> {
         let link = |held| match held {
             Held::None => Ok(None),
-            Held::Object(h) => ids.saved(world, UnitHandle::raw_u64(h)).map(Some).map_err(|_| "missing gather target"),
+            Held::Object(h) => ids.saved(world, h).map(Some).map_err(|_| "missing gather target"),
             Held::Saved(_) => Err("unresolved gather target"),
         };
         Ok(Self {

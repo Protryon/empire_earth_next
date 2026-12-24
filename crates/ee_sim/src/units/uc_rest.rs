@@ -701,20 +701,13 @@ pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
 
 /// The class's button, model and sounds, before any upgrade.
 fn reset_media(u: &mut crate::world::UnitClassUpgrade, base: &crate::world::UnitClass) {
-    use crate::units::upgrade_media::MediaSlot;
-    let links = &base.links;
-    u.links.mButton = links.mButton;
-    for (slot, value) in [
-        (MediaSlot::Model, links.mModel.raw()),
-        (MediaSlot::AcknowledgeFirst, links.mAcknowledgeSounds[0].raw()),
-        (MediaSlot::AcknowledgeSecond, links.mAcknowledgeSounds[1].raw()),
-        (MediaSlot::Creation, links.mCreationSound.raw()),
-        (MediaSlot::Death, links.mDeathSound.raw()),
-        (MediaSlot::SelectionFirst, links.mSelectionSounds[0].raw()),
-        (MediaSlot::SelectionSecond, links.mSelectionSounds[1].raw()),
-    ] {
-        u.links.set_media_slot(slot, value as u64);
-    }
+    let (links, base) = (&mut u.links, &base.links);
+    links.mButton = base.mButton;
+    links.mModel = base.mModel;
+    links.mCreationSound = base.mCreationSound;
+    links.mDeathSound = base.mDeathSound;
+    links.mAcknowledgeSounds = base.mAcknowledgeSounds;
+    links.mSelectionSounds = base.mSelectionSounds;
 }
 
 fn reset_stats(
@@ -740,13 +733,13 @@ fn reset_stats(
     crate::units::stats::init_finish(&mut u.fields, class);
 }
 
-pub(super) fn create_upgrade(world: &mut crate::World, id: ClassId) -> u64 {
-    let Some(base) = world.class(id) else { return 0 };
+pub(super) fn create_upgrade(world: &mut crate::World, id: ClassId) -> Option<crate::ids::StatsHandle> {
+    let base = world.class(id)?;
     let mut upgrade = crate::world::UnitClassUpgrade::new(Some(id));
     reset_media(&mut upgrade, base);
     let projectile = base.links.mProjectileClass.and_then(|id| world.class(id));
     reset_stats(&world.data, &mut upgrade, base, projectile);
-    world.register_upgrade(upgrade).raw_u64()
+    Some(world.register_upgrade(upgrade))
 }
 
 use super::selection::{UpgradeCursor, UpgradeValues};
@@ -766,7 +759,7 @@ pub(super) fn next_upgrade_reset(
     loop {
         let slots = world.player_by_handle(player)?.objects.upgrades.as_slice();
         let handle = cursor.advance(world.unit_classes().len(), slots)?;
-        let Some((u, classes, data)) = world.upgrade_with_data_mut(handle.raw_u64()) else { continue };
+        let Some((u, classes, data)) = world.upgrade_with_data_mut(handle) else { continue };
         let (Some(base), projectile) = u.linked_classes(classes) else { continue };
         let before = upgrade_values(u, Some(base));
         reset_media(u, base);

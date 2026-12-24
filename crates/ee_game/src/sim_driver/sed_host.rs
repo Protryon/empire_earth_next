@@ -803,9 +803,9 @@ pub fn record(kind: i64, id: Option<u32>) -> NetMessage {
 
 // ------------------------------------------------------------------------------------------------ the scenario
 
-/// The scenario manager.
+/// The scenario manager as the subject of a driver operation, 0 for none.
 pub fn sm(sim_world: &ee_sim::World) -> usize {
-    sim_world.world_record.mScenarioManager
+    sim_world.world_record.mScenarioManager.map_or(0, |id| id.to_raw() as usize)
 }
 
 /// The scenario manager's name list `which` (GetNames).
@@ -875,11 +875,10 @@ pub fn spec_puts(spec: FileHandle, text: &[u8]) {
     spec.try_with(|f| f.spec_mut().write_stream(first));
 }
 
-/// The scenario manager `manager`'s trigger texts exported to (`ExportTriggerText`) or imported from
+/// The scenario manager's trigger texts exported to (`ExportTriggerText`) or imported from
 /// (`ImportTriggerText`) an FOpen'ed spec: the export's or import's result.
 pub fn transfer_text(
     owner: &'static crate::sim_world::WorldCell,
-    manager: usize,
     file: FileHandle,
     action: ee_sim::scenario::text_file::Action,
     sim_world: &mut ee_sim::World,
@@ -888,7 +887,7 @@ pub fn transfer_text(
         gc::scenario_text::transfer_text(
             owner,
             sim_world.published(),
-            Some(ee_sim::ids::ScenarioManagerId::from_raw(manager as u64).expect("live text manager")),
+            Some(sim_world.world_record.mScenarioManager.expect("live text manager")),
             file.spec_mut(),
             action,
             sim_world,

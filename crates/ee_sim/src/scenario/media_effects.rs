@@ -185,8 +185,7 @@ pub(super) fn trumpets(
     sounds: &crate::units::audio::Sounds,
     sim_world: &mut crate::World,
 ) {
-    let handle = sounds.handle(crate::game_ids::EESoundID::kSoundTrumpets as u32);
-    if handle != 0 {
+    if let Some(handle) = sounds.handle(crate::game_ids::EESoundID::kSoundTrumpets as u32) {
         sounds.one_shot(owner, handle, [1., 0., 1.], sim_world);
     }
 }
