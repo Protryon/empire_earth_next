@@ -184,8 +184,9 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   While staged, the line also gives the host or joiner's acknowledged launch settings as `map_size`,
   `map_type` (the entry's place in the list), `resources`, `unit_limit`, `epoch_end`, `variant` (one-based) and
   `wonders`.
-- `--silent-client`: a third player joins, and the joiner stops answering while the host still waits for the third one.
-  The run records what the host and the third player see of the joiner's seat, and passes when both lose it and play on.
+- `--lost-client silent|leaves|kicked`: two more players join, and the joiner stops answering or leaves while the host
+  still waits for the last one, or the host kicks it from the staging room. The run records what the host and the third
+  player see of the joiner's seat, and passes when both lose it and the three play on.
   It reads the fixture's `seats server <0/1> state <n> <kind>:<connected>:<name>...`: the eight seats of the game's own
   network session as this end has them (kind 1 human, 2 observer; state 0 open), absent without a session.
 - The lobby's page and its own dialogs (the LAN name and port dialogs): the `lobby shown <0/1> screen <n>
