@@ -1217,6 +1217,8 @@ def editor_step(g, form, words, timeout=90):
             if not lines[at].startswith(mark + 'done'):
                 raise RuntimeError(f'editor step {words!r}: {lines[at]}')
             out = [v.strip() for v in lines[at + 1:at + 20] if v.startswith('  ')]
+            if out and out[0].startswith('refused'):
+                raise RuntimeError(f'editor step {words!r}: {out[0]}')
             g.note(f'UI editor step: {words}' + (f' -> {out}' if out else ''))
             return out
         if g.verdict(seq) == 'rejected' or time.monotonic() > end:

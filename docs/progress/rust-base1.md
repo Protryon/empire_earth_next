@@ -354,3 +354,5 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
 - The other orders with a place take one outside without harm. They look for the tile themselves, and a move ends at the
   edge of the map. `crates/ee_sim/tests/standalone_places.rs` plays all of them, for each kind of unit, on a map of the
   game's shape.
+- The scripted editor's `place` puts a unit only where the map has a tile, and otherwise says so
+  (`refused: the map has no tile at ...`).
