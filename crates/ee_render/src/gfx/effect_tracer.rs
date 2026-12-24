@@ -4,7 +4,9 @@
 use crate::gfx::effect_draw::EffectQueue;
 use crate::gfx::effect_host::EffectHost;
 use crate::gfx::effect_record::TracerState;
-use crate::gfx::effect_state::{load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
+use crate::gfx::effect_state::{
+    load_point, save_point, saved_unit, unit_to_save, EffectOf, OpResult, SaveVersion, Stop,
+};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -35,8 +37,8 @@ pub struct EeGfxTracerEnds {
 /// What the tracer beam asks of its weapon and its target.
 pub trait TracerHost: EffectHost {
     fn tracer_ends(&mut self, weapon: u32, target_point: Ge3DPoint) -> EeGfxTracerEnds;
-    fn tracer_saved_target(&mut self, id: u32);
-    fn tracer_target_id(&mut self) -> u32;
+    fn tracer_saved_target(&mut self, target: Option<u32>);
+    fn tracer_target_id(&mut self) -> Option<u32>;
 }
 
 /// `Aim`: the ends from the host, the beam between them at the record's age (grown by param 5, shrunk after param
@@ -131,7 +133,7 @@ pub fn tracer_file<H: TracerHost, F: FileIo>(
     }
     r.own.tracer.weapon_tag_point = 0;
     h.load_media()?;
-    let target = f.read_u32()?;
+    let target = saved_unit(f.read_u32()?);
     let result = load_tracer(r, f, version);
     h.tracer_saved_target(target);
     result
@@ -156,9 +158,9 @@ pub fn load_tracer<F: FileIo>(r: &mut EffectOf<'_, TracerState>, f: &mut F, vers
 }
 
 /// `EEE3DTracerBeam::Save`'s own writes after `EEEffect3D::Save`'s (`id`: the target's, -1 for none).
-pub fn save_tracer<F: FileIo>(r: &EffectOf<'_, TracerState>, f: &mut F, id: u32) -> Result<()> {
+pub fn save_tracer<F: FileIo>(r: &EffectOf<'_, TracerState>, f: &mut F, target: Option<u32>) -> Result<()> {
     let b = &r.own.tracer;
-    f.write_u32(id)?;
+    f.write_u32(unit_to_save(target))?;
     f.write_f32(b.age)?;
     f.write_bool(b.timed)?;
     f.write_f32(b.length)?;
@@ -212,7 +214,7 @@ mod tests {
             weapon_tag_point: 3,
         };
         let mut m = TypedFile::default();
-        assert_eq!(save_tracer(seen!(r, Tracer), &mut m, 0xffff_ffff), Ok(()));
+        assert_eq!(save_tracer(seen!(r, Tracer), &mut m, None), Ok(()));
         let types: String = m.items.iter().map(|x| x.0).collect();
         assert_eq!(types, "ufbffffffi");
         let mut back = EeGfxEffectRecord::new(GraphicKind::TRACER_BEAM);

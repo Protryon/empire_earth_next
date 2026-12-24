@@ -476,6 +476,8 @@ pictures, and each commit says what a mod could do or no longer do after it.
 17. Done. The game's answers to the effects are methods of `LiveHost` themselves. Twenty-six functions in
     `gfx/effect_obj.rs` stood between, left over from a table of function pointers; that file now holds the effect as an
     object, not what its families ask.
+18. Done. What a goal marker shows, which command a confirmation answers and whether a saved effect had a unit are types
+    (`MarkerType`, `Confirms`, `CommandPicture`, `Option`); they were numbers with a meaning of their own.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.

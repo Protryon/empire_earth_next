@@ -52,17 +52,15 @@ use ee_sim::world::graphic_effects::GraphicKind;
 /// `Step`'s and `RepairPointers`' "remove me".
 /// The tag of a 2D part at the effect's own position.
 const OWN_POSITION: u32 = 10000;
-/// The saved id of no unit (`USavedPointer`'s -1).
-const NO_UNIT_SAVED: u32 = u32::MAX;
 
-/// A unit an effect holds: none, its saved id from `Load` to `RepairPointers`, or a live unit. A live unit keeps its
+/// A unit an effect holds: none, its saved id (or that it had none) from `Load` to `RepairPointers`, or a live unit. A live unit keeps its
 /// handle, which ee_sim's effect-unit calls take, beside the arena generation retained for it (none for the marching
 /// line's ends, which hold no generation).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EffectUnitSlot {
     #[default]
     Empty,
-    Saved(u32),
+    Saved(Option<u32>),
     Held {
         handle: UnitHandle,
         id: Option<UnitId>,
@@ -88,19 +86,19 @@ impl EffectUnitSlot {
             _ => None,
         }
     }
-    /// The member as `RepairPointers` reads it back as a saved id (the C++'s pointer member's low word).
-    fn saved_value(self) -> u32 {
+    /// The unit's saved id as `RepairPointers` looks it up; none when the save says that there was no unit.
+    fn saved_value(self) -> Option<u32> {
         match self {
-            Self::Empty => 0,
+            Self::Empty => Some(0),
             Self::Saved(id) => id,
-            Self::Held { handle, .. } => handle.raw() as u32,
+            Self::Held { handle, .. } => Some(handle.raw() as u32),
         }
     }
     /// The C++'s member is non-null.
     pub fn is_set(self) -> bool {
         match self {
             Self::Empty => false,
-            Self::Saved(id) => id != 0,
+            Self::Saved(id) => id != Some(0),
             Self::Held { .. } => true,
         }
     }
@@ -123,8 +121,7 @@ pub struct EeGfxEffectHead {
     /// the animation sound (the rain's loop) and the rain's thunder, both referenced
     pub sound: Option<SoundNode>,
     pub rumble: Option<SoundNode>,
-    /// the tracer beam's target unit (referenced; its saved id from `Load` to `RepairPointers`, `NO_UNIT_SAVED`
-    /// for none)
+    /// the tracer beam's target unit (referenced; its saved id from `Load` to `RepairPointers`)
     pub target: EffectUnitSlot,
     /// the marching line's end units (saved as their ids; none in practice)
     pub from_unit: EffectUnitSlot,
@@ -962,15 +959,15 @@ impl EffectRef<'_> {
         }
         let mut loaded = EeGfxEffectLoaded::default();
         let _ = self.with(|fx| effect_state::load_base(&mut fx.record.base, f, &mut loaded));
-        if loaded.has_graphic_effect {
-            let g = token.session.graphic_effects.id(loaded.graphic_effect_id);
+        if let Some(id) = loaded.graphic_effect {
+            let g = token.session.graphic_effects.id(id);
             self.with(|fx| fx.head.graphic_effect = g);
             if let Some(g) = g {
                 ask_graphics(token, g);
             }
         }
         let is_2d = self.with(|fx| {
-            let saved = if loaded.has_unit { loaded.unit_id } else { fx.head.unit.saved_value() };
+            let saved = loaded.unit.map_or_else(|| fx.head.unit.saved_value(), effect_state::saved_unit);
             fx.head.unit = EffectUnitSlot::Saved(saved);
             fx.head.is_2d
         });
@@ -978,7 +975,7 @@ impl EffectRef<'_> {
             let base = self.with(|fx| {
                 let base = effect_state::load_3d(&mut fx.record.base, f);
                 if k == GraphicKind::TRACER_BEAM {
-                    fx.head.target = EffectUnitSlot::Saved(NO_UNIT_SAVED);
+                    fx.head.target = EffectUnitSlot::Saved(None);
                 }
                 base
             });
@@ -1029,7 +1026,7 @@ impl EffectRef<'_> {
         let (graphic_effect, has_unit, unit, is_2d) = self
             .with(|fx| (fx.head.graphic_effect, fx.head.unit.is_set(), attached_unit(token, &fx.head), fx.head.is_2d));
         let g = token.graphic(graphic_effect);
-        let unit_id = if has_unit { unit.read(sim_world, |_, u| u.id()) } else { 0xffff_ffff };
+        let unit_id = has_unit.then(|| unit.read(sim_world, |_, u| u.id()));
         let _ = self.with(|fx| effect_state::save_base(&fx.record.base, f, g.fields().id as i32, unit_id));
         if !is_2d {
             let base = self.with(|fx| effect_state::save_3d(&fx.record.base, f));
@@ -1056,8 +1053,8 @@ impl EffectRef<'_> {
 
 fn repair_line(ends: [EffectUnitSlot; 2], lookup: impl Fn(u32) -> Option<UnitHandle>) -> [EffectUnitSlot; 2] {
     ends.map(|end| match end.saved_value() {
-        0 => end,
-        id => EffectUnitSlot::held(lookup(id), None),
+        Some(0) => end,
+        id => EffectUnitSlot::held(id.and_then(&lookup), None),
     })
 }
 
@@ -1070,12 +1067,9 @@ impl EffectRef<'_> {
         if k == GraphicKind::CONFIRMATION {
             return call_op(token, self, EffectOp::Repair, sim_world);
         }
-        let mut lost = false;
         let id = self.with(|fx| fx.head.unit.saved_value());
-        let (unit, unit_id) = if id == NO_UNIT_SAVED { (None, None) } else { units.restore_effect_unit(id, sim_world) };
-        if id != NO_UNIT_SAVED && unit.is_none() {
-            lost = true;
-        }
+        let (unit, unit_id) = id.map_or((None, None), |id| units.restore_effect_unit(id, sim_world));
+        let mut lost = id.is_some() && unit.is_none();
         let (regions, tile, is_2d, target, ends) = self.with(|fx| {
             fx.head.unit = EffectUnitSlot::held(unit, unit_id);
             let h = &fx.head;
@@ -1098,19 +1092,20 @@ impl EffectRef<'_> {
             };
         }
         if k == GraphicKind::TRACER_BEAM {
-            let (target, target_id) = if !lost && target != EffectUnitSlot::Saved(NO_UNIT_SAVED) {
-                let restored = units.restore_effect_unit(target.saved_value(), sim_world);
-                lost = restored.0.is_none();
-                restored
-            } else {
-                (None, None)
+            let (target, target_id) = match target.saved_value().filter(|_| !lost) {
+                Some(id) => {
+                    let restored = units.restore_effect_unit(id, sim_world);
+                    lost = restored.0.is_none();
+                    restored
+                }
+                None => (None, None),
             };
             self.with(|fx| fx.head.target = EffectUnitSlot::held(target, target_id));
             return if lost { Err(Stop::Ended) } else { Ok(()) };
         }
         if k == GraphicKind::MARCHING_LINE {
             let repaired = if !lost {
-                if ends.iter().any(|end| end.saved_value() != 0) {
+                if ends.iter().any(|end| end.saved_value() != Some(0)) {
                     // Neither endpoint owns its unit. Resolve both against one view of this effect's arena.
                     #[cfg(not(test))]
                     let repaired = repair_line(ends, |id| ee_sim::units::uu_cases::world_unit_in(sim_world, id));

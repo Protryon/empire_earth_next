@@ -657,8 +657,8 @@ fn repair_replacement_and_teardown_use_the_effects_original_units() {
     };
     let effect = EffectRef::new(regions(), arena, graphics);
     effect.begin(GraphicKind::TRACER_BEAM);
-    fx(effect, |o| o.head.unit = EffectUnitSlot::Saved(3));
-    fx(effect, |o| o.head.target = EffectUnitSlot::Saved(5));
+    fx(effect, |o| o.head.unit = EffectUnitSlot::Saved(Some(3)));
+    fx(effect, |o| o.head.target = EffectUnitSlot::Saved(Some(5)));
     assert_eq!(effect.repair(token, sim_world), Ok(()));
     assert_eq!(fx(effect, |o| o.head.unit.id()), Some(UnitId::from_parts(103, 9)));
     assert_eq!(fx(effect, |o| o.head.target.id()), Some(UnitId::from_parts(105, 9)));
@@ -682,7 +682,11 @@ fn marching_line_repair_preserves_empty_ends_and_uses_the_saved_id_width() {
         [held(empty), held(47)]
     );
     assert_eq!(
-        repair_line([EffectUnitSlot::Saved(7), EffectUnitSlot::Saved(8)], |id| unit(if id == 7 { 0 } else { 91 })),
+        repair_line([EffectUnitSlot::Saved(Some(7)), EffectUnitSlot::Saved(Some(8))], |id| unit(if id == 7 {
+            0
+        } else {
+            91
+        })),
         [EffectUnitSlot::Empty, held(91)]
     );
 }
@@ -701,8 +705,8 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     let (_l, _g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(GraphicKind::TRACER_BEAM);
-    fx(e, |o| o.head.unit = EffectUnitSlot::Saved(3));
-    fx(e, |o| o.head.target = EffectUnitSlot::Saved(5));
+    fx(e, |o| o.head.unit = EffectUnitSlot::Saved(Some(3)));
+    fx(e, |o| o.head.target = EffectUnitSlot::Saved(Some(5)));
     assert_eq!(e.repair(token, sim_world), Ok(()));
     assert_eq!(take(), vec!["unit? 3", "unit+ 1003", "unit? 5", "unit+ 1005"]);
     assert_eq!(fx(e, |o| o.head.unit.id()), Some(UnitId::from_parts(0x1003, 3)));
@@ -711,7 +715,7 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     let f = EffectRef::new(regions(), &MockUnits, graphics);
     f.begin(GraphicKind::TRACER_BEAM);
     fx(f, |o| o.head.unit = EffectUnitSlot::held(unit(7), None));
-    fx(f, |o| o.head.target = EffectUnitSlot::Saved(NO_UNIT_SAVED));
+    fx(f, |o| o.head.target = EffectUnitSlot::Saved(None));
     assert_eq!(f.repair(token, sim_world), Err(Stop::Ended), "its unit is gone");
     assert_eq!(fx(f, |o| o.head.target), EffectUnitSlot::Empty);
     for x in [e, f] {
@@ -1380,7 +1384,7 @@ fn selecting_a_moving_area_effect_changes_only_its_display_region() {
             let save = |r: &mut EeGfxEffectRecord, h: &mut Host| {
                 let mut f = TypedFile::default();
                 let mut parts = LoadParts { media: None, parts: &mut Vec::new() };
-                assert_eq!(effect_state::save_base(&r.base, &mut f, 42, 2), Ok(()));
+                assert_eq!(effect_state::save_base(&r.base, &mut f, 42, Some(2)), Ok(()));
                 assert_eq!(effect_state::save_2d(&r.base, &mut f, &mut parts), Ok(()));
                 let marching = crate::gfx::effect_record::of!(r, Marching);
                 assert_eq!(crate::gfx::effect_icons::marching_file(false, marching, &mut f, h), Ok(()));

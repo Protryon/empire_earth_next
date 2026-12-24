@@ -473,7 +473,7 @@ fn farm_archive_keeps_legacy_boundaries_and_rejects_bad_motion_records() {
 fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
     fn saved(r: &mut EeGfxEffectRecord, h: &mut Host) -> Vec<u32> {
         let mut file = WordFile::default();
-        assert_eq!(crate::gfx::effect_state::save_base(&r.base, &mut file, 3, 4), Ok(()));
+        assert_eq!(crate::gfx::effect_state::save_base(&r.base, &mut file, 3, Some(4)), Ok(()));
         assert_eq!(crate::gfx::effect_state::save_3d(&r.base, &mut file), Ok(()));
         assert_eq!(farm_file(false, of!(r, Farm), &mut file, SaveVersion::new(1, 0), h), Ok(()));
         file.items

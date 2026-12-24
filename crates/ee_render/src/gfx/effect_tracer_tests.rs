@@ -43,12 +43,12 @@ impl TracerHost for Host {
             has_target: self.target,
         }
     }
-    fn tracer_saved_target(&mut self, id: u32) {
-        self.calls.push(format!("saved {id}"));
+    fn tracer_saved_target(&mut self, target: Option<u32>) {
+        self.calls.push(format!("saved {target:?}"));
     }
-    fn tracer_target_id(&mut self) -> u32 {
+    fn tracer_target_id(&mut self) -> Option<u32> {
         self.calls.push("id".into());
-        42
+        Some(42)
     }
 }
 
@@ -227,7 +227,7 @@ fn load_and_save_through_the_host() {
         tracer_file(true, Err(Error::NotOpen), of!(back, Tracer), &mut f, SaveVersion::minor(0x10c), &mut h),
         Ok(())
     );
-    assert_eq!(h.calls, ["media", "saved 42"]);
+    assert_eq!(h.calls, ["media", "saved Some(42)"]);
     assert_eq!((own!(back, Tracer).tracer.age, own!(back, Tracer).tracer.weapon_tag_point), (0.5, 2));
     // the media's error stops it: no id, the weapon tag point 0
     let mut h = Host { media: Some(Error::Other(6)), ..Default::default() };

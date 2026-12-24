@@ -539,7 +539,10 @@ mod tests {
             let mut record = state::EeGfxEffectRecord::new(kind);
             let mut base = state::EeGfxEffectLoaded::default();
             assert_eq!(state::load_base(&mut record.base, &mut file, &mut base), Ok(()));
-            assert_eq!((record.base.handle, base.graphic_effect_id, base.unit_id), (2, graphic_id as u32, u32::MAX));
+            assert_eq!(
+                (record.base.handle, base.graphic_effect, base.unit),
+                (2, Some(graphic_id as u32), Some(u32::MAX))
+            );
             assert_eq!(state::load_3d(&mut record.base, &mut file), Ok(()));
             let mut lists = storm::EeGfxStormLists::default();
             assert_eq!(storm::load_storm(of!(record, Storm), &mut lists, &mut file), Ok(()));

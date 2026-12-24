@@ -224,24 +224,33 @@ fn save_transformation<F: FileIo>(f: &mut F, t: &GeTransformation) -> Result<()>
 /// failed read, as the original).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGfxEffectLoaded {
-    pub graphic_effect_id: u32,
-    pub has_graphic_effect: bool,
-    pub unit_id: u32,
-    pub has_unit: bool,
+    pub graphic_effect: Option<u32>,
+    pub unit: Option<u32>,
+}
+
+/// The unit's id that a save gives an effect without a unit.
+const NO_UNIT: u32 = u32::MAX;
+
+/// The unit that a saved id names.
+pub(crate) fn saved_unit(id: u32) -> Option<u32> {
+    (id != NO_UNIT).then_some(id)
+}
+
+/// What a save writes for `unit`.
+pub(crate) fn unit_to_save(unit: Option<u32>) -> u32 {
+    unit.unwrap_or(NO_UNIT)
 }
 
 /// `EEEffect::Load`: the graphic effect id, the region, the unit's id, the handle, the keeps-unit flag; the first
 /// error.
 pub fn load_base<F: FileIo>(r: &mut EffectBase, f: &mut F, out: &mut EeGfxEffectLoaded) -> Result<()> {
     let graphic_effect = f.read_u32()?;
-    out.graphic_effect_id = graphic_effect;
-    out.has_graphic_effect = true;
+    out.graphic_effect = Some(graphic_effect);
     r.tile_x = f.read_i32()?;
     r.tile_y = f.read_i32()?;
     let unit = f.read_u32();
     // the original read both ids into one variable: after a failed read it still holds the first
-    out.unit_id = unit.unwrap_or(graphic_effect);
-    out.has_unit = true;
+    out.unit = Some(unit.unwrap_or(graphic_effect));
     unit?;
     r.handle = f.read_u32()?;
     r.keeps_unit = f.read_bool()?;
@@ -250,11 +259,11 @@ pub fn load_base<F: FileIo>(r: &mut EffectBase, f: &mut F, out: &mut EeGfxEffect
 
 /// `EEEffect::Save`: the graphic effect's id (the C++'s `long` copy), the region, the unit's id (-1: none), the
 /// handle, the keeps-unit flag; the first error.
-pub fn save_base<F: FileIo>(r: &EffectBase, f: &mut F, graphic_effect_id: i32, unit_id: u32) -> Result<()> {
+pub fn save_base<F: FileIo>(r: &EffectBase, f: &mut F, graphic_effect_id: i32, unit: Option<u32>) -> Result<()> {
     f.write_i32(graphic_effect_id)?;
     f.write_i32(r.tile_x)?;
     f.write_i32(r.tile_y)?;
-    f.write_u32(unit_id)?;
+    f.write_u32(unit_to_save(unit))?;
     f.write_u32(r.handle)?;
     f.write_bool(r.keeps_unit)
 }
@@ -1052,7 +1061,7 @@ mod tests {
     fn the_base_and_3d_save_in_the_original_s_order_and_types() {
         let mut r = sample();
         let mut f = TypedFile::default();
-        assert_eq!(save_base(&r.base, &mut f, 41, u32::MAX), Ok(()));
+        assert_eq!(save_base(&r.base, &mut f, 41, None), Ok(()));
         assert_eq!(save_3d(&r.base, &mut f), Ok(()));
         assert_eq!(save_smoke(seen!(r, Smoke), &mut f), Ok(()));
         let types: String = f.items.iter().map(|i| i.0).collect();
@@ -1073,10 +1082,7 @@ mod tests {
         assert_eq!(load_base(&mut back.base, &mut g, &mut out), Ok(()));
         assert_eq!(load_3d(&mut back.base, &mut g), Ok(()));
         assert_eq!(load_smoke(of!(back, Smoke), &mut g), Ok(()));
-        assert_eq!(
-            out,
-            EeGfxEffectLoaded { graphic_effect_id: 41, has_graphic_effect: true, unit_id: u32::MAX, has_unit: true }
-        );
+        assert_eq!(out, EeGfxEffectLoaded { graphic_effect: Some(41), unit: Some(u32::MAX) });
         assert_eq!((back.base.tile_x, back.base.tile_y, back.base.handle, back.base.keeps_unit), (3, -1, 77, true));
         assert_eq!(
             (back.base.transformation, back.base.bounding_radius, own!(back, Smoke).time),
@@ -1089,22 +1095,22 @@ mod tests {
     fn a_failed_read_stops_where_the_original_does() {
         let r = sample();
         let mut f = TypedFile::default();
-        assert_eq!(save_base(&r.base, &mut f, 5, 9), Ok(()));
+        assert_eq!(save_base(&r.base, &mut f, 5, Some(9)), Ok(()));
         f.items[0].0 = 'u';
         // the unit's read fails: its id is still taken, the rest is not read
         let mut g = TypedFile { items: f.items.clone(), fail_at: Some(3), ..Default::default() };
         let mut back = EeGfxEffectRecord::new(GraphicKind(1));
         let mut out = EeGfxEffectLoaded::default();
         assert_eq!(load_base(&mut back.base, &mut g, &mut out), Err(Error::EndOfFile));
-        assert!(out.has_graphic_effect && out.has_unit);
+        assert_eq!(out, EeGfxEffectLoaded { graphic_effect: Some(5), unit: Some(5) });
         assert_eq!((back.base.tile_x, back.base.handle), (3, 0));
         let mut g = TypedFile { items: f.items.clone(), fail_at: Some(0), ..Default::default() };
         let mut out = EeGfxEffectLoaded::default();
         assert_eq!(load_base(&mut EffectBase::new(GraphicKind(1)), &mut g, &mut out), Err(Error::EndOfFile));
-        assert!(!out.has_graphic_effect && !out.has_unit);
+        assert_eq!(out, EeGfxEffectLoaded::default());
         // a failed write stops the save
         let mut h = TypedFile { fail_at: Some(2), ..Default::default() };
-        assert_eq!(save_base(&r.base, &mut h, 5, 9), Err(Error::Failed));
+        assert_eq!(save_base(&r.base, &mut h, 5, Some(9)), Err(Error::Failed));
         assert_eq!(h.items.len(), 2);
         // the destruction smoke's radius result is the one returned
         let mut d = EeGfxEffectRecord::new(GraphicKind::DESTRUCTION_SMOKE);
@@ -1845,14 +1851,14 @@ mod tests {
         (r.base.tile_x, r.base.bounding_radius) = (-7, 2.5);
         let kept = r.clone();
         assert!(load_base(&mut r.base, &mut f, &mut out).is_err());
-        assert!(!out.has_graphic_effect);
+        assert_eq!(out, EeGfxEffectLoaded::default());
         assert!(load_3d(&mut r.base, &mut f).is_err());
         assert_eq!(r, kept);
         // the file ends after the graphic effect's id and the first region number
         assert_eq!((f.write_u32(5), f.write_i32(3)), (Ok(()), Ok(())));
         f.set_position(0, 0).unwrap();
         assert!(load_base(&mut r.base, &mut f, &mut out).is_err());
-        assert_eq!((out.graphic_effect_id, r.base.tile_x), (5, 3));
+        assert_eq!((out, r.base.tile_x), (EeGfxEffectLoaded { graphic_effect: Some(5), unit: None }, 3));
         assert_eq!(
             (r.base.tile_y, r.base.handle, r.base.keeps_unit),
             (kept.base.tile_y, kept.base.handle, kept.base.keeps_unit)

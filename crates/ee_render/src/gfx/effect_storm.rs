@@ -441,7 +441,7 @@ impl ArchivedStorm {
             ..Default::default()
         };
         file.write_u32(kind.0 as u32)?;
-        save_base(&base, file, self.graphic_id, u32::MAX)?;
+        save_base(&base, file, self.graphic_id, None)?;
         save_3d(&base, file)?;
         let record = EffectOf { base: &mut base, own: &mut storm };
         save_storm(&record, &EeGfxStormLists { tiles: self.tiles, drops: Vec::new() }, file)

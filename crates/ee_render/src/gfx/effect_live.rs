@@ -467,8 +467,8 @@ impl MarchingLineHost for LiveHost<'_> {
     }
     fn march_set_unit(&mut self, end: LineEnd, id: u32) {
         self.call.edit_head(|head| match end {
-            LineEnd::From => head.from_unit = EffectUnitSlot::Saved(id),
-            LineEnd::To => head.to_unit = EffectUnitSlot::Saved(id),
+            LineEnd::From => head.from_unit = EffectUnitSlot::Saved(Some(id)),
+            LineEnd::To => head.to_unit = EffectUnitSlot::Saved(Some(id)),
         });
     }
     fn march_unit_id(&mut self, end: LineEnd) -> Option<u32> {
@@ -592,10 +592,10 @@ impl TracerHost for LiveHost<'_> {
         self.call.impact_at.set(at);
         ends
     }
-    fn tracer_saved_target(&mut self, id: u32) {
-        self.call.edit_head(|head| head.target = EffectUnitSlot::Saved(id));
+    fn tracer_saved_target(&mut self, target: Option<u32>) {
+        self.call.edit_head(|head| head.target = EffectUnitSlot::Saved(target));
     }
-    fn tracer_target_id(&mut self) -> u32 {
+    fn tracer_target_id(&mut self) -> Option<u32> {
         self.ask().tracer_target_id(self.world)
     }
 }

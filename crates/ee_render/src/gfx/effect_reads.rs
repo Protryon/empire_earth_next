@@ -411,14 +411,10 @@ impl Ask<'_> {
     pub fn plane_model(&self) -> EeGfxModel {
         self.head(|h| h.model)
     }
-    /// The tracer beam's target's id for a save (0xffffffff: none)
-    pub fn tracer_target_id(&self, sim_world: &ee_sim::World) -> u32 {
+    /// The tracer beam's target's id for a save
+    pub fn tracer_target_id(&self, sim_world: &ee_sim::World) -> Option<u32> {
         let t = self.target();
-        if t.handle.is_none() {
-            u32::MAX
-        } else {
-            t.read(sim_world, |_, u| u.id())
-        }
+        t.handle.map(|_| t.read(sim_world, |_, u| u.id()))
     }
     /// A marching line's end unit's id for a save
     pub fn march_unit_id(&self, end: crate::gfx::effect_particles::LineEnd, sim_world: &ee_sim::World) -> Option<u32> {
