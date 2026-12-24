@@ -240,7 +240,6 @@ that needs Xcode's tools (load and store actions, overdraw, bandwidth).
   blend over what is there, so the order can't simply change.
 - **The colour is still loaded** at the start of the world's pass: the interface's bars and the letterbox stay from frame to
   frame. A frame known to be covered fully could use `DontCare`.
-- **Bind groups are made anew at every flush.** This is processor time, about a tenth of a crowded frame.
 
 ## Processor time, for comparison
 
@@ -252,6 +251,30 @@ median, and what 95% of the frames stay under). The simulation is not in it, nor
 | `battle.ees`, zoom 100 | 4.0 ms, 6.0 | 3.8 ms, 5.7 |
 | `battle.ees`, zoom 200 | 7.9 ms, 10.8 | 7.1 ms, 9.7 |
 | `crowd.ees`, zoom 200 | 8.8 ms, 11.9 | 6.6 ms, 9.1 |
+
+### The processor's round (2026-12-24, branch `rust-render-cpu`)
+
+Less processor time for the same picture, on top of this branch. Both builds ran at the same moment, six pairs a scene
+(runs one after the other were off by up to 30% on this machine); zoom 200, wgpu's empty backend; a frame's median, the
+mean change and its standard error. `moving` scrolls the camera to and fro.
+
+| Scene | State | before | after | change | the slowest 5% |
+|---|---|---|---|---|---|
+| `battle` | running | 6.6 ms | 3.1 ms | -54% ±0.4 | -49% |
+| `battle` | moving | 6.7 ms | 3.4 ms | -49% ±1.2 | -37% |
+| `crowd` | running | 6.8 ms | 2.8 ms | -59% ±0.8 | -55% |
+| `crowd` | moving | 6.5 ms | 3.0 ms | -54% ±1.3 | -43% |
+
+- The ground's corners, textures and minimap rows are kept while nothing they come from changes.
+- The interface's drawing is presented again from what iced holds while the HUD is the same.
+- Models keep their bind groups over the frames, a unit's setters run under one lock, and its draw state is not cloned.
+- Effects of a pass share their reads; each buffer is written once a submit; a state already set is not set again.
+- mimalloc is the game's allocator on Windows (macOS and Linux keep the system's). Alone, on the finished round: -9% ±2
+  (`battle`, running) and -6% ±3 (`crowd`, running). At the round's start it had shown nothing in a running game;
+  the reason is not known.
+
+What is left, by profile: the units' render lists (about 12% of a running frame before the last commits), copying effect
+records (2.5 to 3%), the minimap's composition (about 5%), and the corners remade while the camera moves.
 
 ## Rules that matter here
 
