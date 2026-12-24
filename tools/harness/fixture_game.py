@@ -467,6 +467,8 @@ def view_check(g):
         speeds[what] = pace()
     before, faster, slower = speeds.values()
     g.note(f'SPEED {speeds}')
+    # ms_per_tick is simulated time, not the time between two ticks: a faster game does more in each tick
+    # (speed / ticks a second: 1.5 / 44 = 34.1 ms at normal speed, 2.0 / 44 = 45.5 ms one step faster).
     normal = before['ms_per_tick']
     if faster['ms_per_tick'] < normal * 1.1 or abs(slower['ms_per_tick'] / normal - 1) > 0.05:
         raise RuntimeError(f'the game speed did not go up and back: {speeds}')
