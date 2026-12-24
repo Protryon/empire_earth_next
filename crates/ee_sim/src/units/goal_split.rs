@@ -17,10 +17,10 @@ pub(super) fn deposit_allowed(
         owner,
         unit,
         |world, _, carrier| {
-            carrier.unit.mResourceAmount > 0
+            carrier.unit.resource_amount > 0
                 && world.units().get_by_handle(container).is_some_and(|target| {
-                    let accepted = target.unit.mResourceType;
-                    u64::from(accepted) == RESOURCE_ANY || accepted == carrier.unit.mResourceType
+                    let accepted = target.unit.resource_type;
+                    u64::from(accepted) == RESOURCE_ANY || accepted == carrier.unit.resource_type
                 })
         },
         sim_world,
@@ -47,7 +47,7 @@ impl GatherTime {
         let index = crate::units::uu_reads::resource_index(kind, target.has_tile_node(), land);
         let ticks = UnitView::from_world_handle(world, unit)
             .and_then(|u| u.stats())
-            .and_then(|s| s.upgrade().fields.mGatherTimes.get(index as usize).copied())
+            .and_then(|s| s.upgrade().fields.gather_times.get(index as usize).copied())
             .unwrap_or_default();
         let work_factor = (kind != RESOURCE_STONE)
             .then(|| crate::world::view::game_variant(world).unwrap_or_default().work_time_factor);
@@ -78,7 +78,7 @@ pub(crate) fn contact_distance(world: &crate::World, unit: Option<UnitHandle>, t
 
 /// Resolve the next live link again after each selected-unit UI post.
 pub(super) fn next_part_health(world: &crate::World, current: UnitHandle) -> Option<(UnitHandle, Option<i64>)> {
-    let id = world.units().get_by_handle(current)?.complex.mNextPart?;
+    let id = world.units().get_by_handle(current)?.complex.next_part?;
     let part = crate::world::UnitView::from_world_id(world, id)?;
     Some((part.key(), part.stats().map(|stats| stats.max_hit_points())))
 }

@@ -9,9 +9,9 @@
 /// A contagion helper's numbers (`EEContagionHelper` derives from it).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeContagionHelperFields {
-    pub mHelperID: i32,
-    pub mTimeSinceLastSpread: f32,
-    pub mTimeSinceLastUpdate: f32,
+    pub helper_id: i32,
+    pub time_since_last_spread: f32,
+    pub time_since_last_update: f32,
 }
 
 /// One number read from or written to the saved game (the `FSFile` overload the original called). A read leaves its
@@ -85,13 +85,13 @@ pub fn helper_load<H: ContagionFile>(
     if result != 0 {
         return result;
     }
-    result = h.number(ContagionNumber::ReadLong(&mut f.mHelperID));
+    result = h.number(ContagionNumber::ReadLong(&mut f.helper_id));
     if result != 0 {
         return result;
     }
-    result = h.number(ContagionNumber::ReadFloat(&mut f.mTimeSinceLastSpread));
+    result = h.number(ContagionNumber::ReadFloat(&mut f.time_since_last_spread));
     if result == 0 && !without_update_timer(major, minor) {
-        result = h.number(ContagionNumber::ReadFloat(&mut f.mTimeSinceLastUpdate));
+        result = h.number(ContagionNumber::ReadFloat(&mut f.time_since_last_update));
     }
     result
 }
@@ -108,13 +108,13 @@ pub fn helper_save<H: ContagionFile>(h: &mut H, ids: &[u32], f: &EeContagionHelp
             return result;
         }
     }
-    result = h.number(ContagionNumber::WriteLong(f.mHelperID));
+    result = h.number(ContagionNumber::WriteLong(f.helper_id));
     if result != 0 {
         return result;
     }
-    result = h.number(ContagionNumber::WriteFloat(f.mTimeSinceLastSpread));
+    result = h.number(ContagionNumber::WriteFloat(f.time_since_last_spread));
     if result == 0 {
-        result = h.number(ContagionNumber::WriteFloat(f.mTimeSinceLastUpdate));
+        result = h.number(ContagionNumber::WriteFloat(f.time_since_last_update));
     }
     result
 }
@@ -123,7 +123,7 @@ pub fn helper_save<H: ContagionFile>(h: &mut H, ids: &[u32], f: &EeContagionHelp
 /// calamity's checksum, its id and its spread timer's bits.
 pub fn helper_checksum(f: &EeContagionHelperFields, unit_ids: i32, calamity: i32) -> i32 {
     let theChecksum = unit_ids.wrapping_add(calamity);
-    f.mHelperID.wrapping_add(f.mTimeSinceLastSpread.to_bits() as i32 as i32).wrapping_add(theChecksum)
+    f.helper_id.wrapping_add(f.time_since_last_spread.to_bits() as i32 as i32).wrapping_add(theChecksum)
 }
 
 /// `EEContagionManager::Load`: the helpers deleted, then each helper's calamity index and the helper (read while

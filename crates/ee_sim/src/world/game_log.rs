@@ -251,9 +251,9 @@ impl GameLog {
         let Some(cx) = u.complex_unit_in(world) else { return };
         let attacker = cx
             .complex_fields()
-            .mLastAttacker
+            .last_attacker
             .and_then(|a| world.units().get(a))
-            .and_then(|a| a.rts.mPlayer)
+            .and_then(|a| a.rts.player)
             .and_then(|p| world.player(p));
         let by = match attacker {
             Some(p) if p.raw_id() != 0 => usize::from(!p.is_human()),
@@ -373,9 +373,9 @@ mod tests {
         let world = crate::World::new();
         let log = &world.shared.log;
         let mut one = Player::new();
-        one.rts.mPlayerID = 1;
+        one.rts.player_id = 1;
         let mut two = Player::new();
-        two.rts.mPlayerID = 2;
+        two.rts.player_id = 2;
         let ai = &world.ai_session.log;
         assert!(std::sync::Arc::ptr_eq(log, ai));
         let records = log.connect().unwrap();
@@ -401,28 +401,28 @@ mod tests {
     fn loss_resolves_attacker_in_supplying_world_before_removal() {
         let mut w = crate::World::new();
         let mut owner = Box::new(Player::new());
-        owner.rts.mPlayerID = 1;
+        owner.rts.player_id = 1;
         let handle = w.name_player(&mut owner);
         w.set_player(PlayerId::new(1).unwrap(), owner);
         let mut killer = Box::new(Player::new_computer());
-        killer.rts.mPlayerID = 2;
+        killer.rts.player_id = 2;
         let k = PlayerId::new(2).unwrap();
         w.set_player(k, killer);
         let mut enemy = Box::new(Unit::new(true));
-        enemy.rts.mPlayer = Some(k);
+        enemy.rts.player = Some(k);
         let (attacker, _) = w.units_mut().insert(enemy, false);
         let mut class = UnitClass::new();
-        class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen;
+        class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
         w.unit_classes_mut().insert(ClassId::new(0), class);
         let mut victim = Box::new(Unit::new(true));
-        victim.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        victim.unit.mUnitClass = Some(ClassId::new(0));
-        victim.complex.mLastAttacker = Some(attacker);
+        victim.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        victim.unit.unit_class = Some(ClassId::new(0));
+        victim.complex.last_attacker = Some(attacker);
         let (id, unit) = w.units_mut().insert(victim, false);
-        w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        w.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         w.shared.log.open.store(true, Ordering::SeqCst);
         w.shared.log.unit_lost(&w, Some(handle), unit);
-        w.units_mut().get_mut(id).unwrap().complex.mLastAttacker = None;
+        w.units_mut().get_mut(id).unwrap().complex.last_attacker = None;
         w.shared.log.unit_lost(&w, Some(handle), unit);
         let writer = &w.shared.log;
         let sample = writer.take(1);

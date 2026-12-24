@@ -12,12 +12,12 @@ use ee_sim::World;
 
 /// `gContinentManager.Clear(map)`.
 pub(crate) fn continents_clear(world: &mut World, owner: &'static WorldCell) {
-    let map = world.rts_record.mMap;
+    let map = world.rts_record.map;
     crate::gamecpp::app_direct::continents_clear(owner, map, world);
 }
 /// `gContinentManager.BuildRegions(map)`.
 pub(crate) fn continents_build(world: &mut World, owner: &'static WorldCell) {
-    let map = world.rts_record.mMap;
+    let map = world.rts_record.map;
     crate::gamecpp::app_direct::continents_build_regions(owner, map, world);
 }
 pub(crate) fn land_continents(world: &mut World, owner: &'static WorldCell) {

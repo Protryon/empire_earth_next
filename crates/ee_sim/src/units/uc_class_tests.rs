@@ -70,7 +70,7 @@ fn publish_sparse_slots_before_linking_forward_references() {
     let handle = specs[0].link(&mut table).unwrap();
     let class = table.by_handle(handle).unwrap();
     assert_eq!(class.related_ids, [None, Some(ClassId::new(900)), None, None, None, None]);
-    assert!(class.fields.mIsLandBuildingClass);
+    assert!(class.fields.is_land_building_class);
 }
 
 #[test]
@@ -112,25 +112,25 @@ fn each_class_flag_comes_from_its_own_unit_set_and_clears_on_refresh() {
         let mut bytes = [0; core::mem::size_of::<DbUnitSet>()];
         if let Some(i) = sets.iter().position(|&set| set == index) {
             let unit_type = i as i32 + 1;
-            bytes[core::mem::offset_of!(DbUnitSet, mID)..][..4].copy_from_slice(&1_i32.to_le_bytes());
-            bytes[core::mem::offset_of!(DbUnitSet, mUnitTypes)..][..4].copy_from_slice(&unit_type.to_le_bytes());
+            bytes[core::mem::offset_of!(DbUnitSet, id)..][..4].copy_from_slice(&1_i32.to_le_bytes());
+            bytes[core::mem::offset_of!(DbUnitSet, unit_types)..][..4].copy_from_slice(&unit_type.to_le_bytes());
         }
         load_record_in(&mut world, &bytes);
     }
     for active in 0..=sets.len() {
-        world.unit_classes_mut().get_mut(id).unwrap().fields.mUnitType = active as u32 + 1;
+        world.unit_classes_mut().get_mut(id).unwrap().fields.unit_type = active as u32 + 1;
         apply_unit_sets(world.unit_classes_mut(), handle).unwrap();
         let k = &world.class(id).unwrap().fields;
         let actual = [
-            k.mIsWall,
-            k.mIsCyber,
-            k.mIsHorse,
-            k.mIsHuman,
-            k.mIsMedic,
-            k.mIsFlare,
-            k.mIsBoobyTrap,
-            k.mIsParatrooperBomber,
-            k.mSkipsLineOfFireCheck,
+            k.is_wall,
+            k.is_cyber,
+            k.is_horse,
+            k.is_human,
+            k.is_medic,
+            k.is_flare,
+            k.is_booby_trap,
+            k.is_paratrooper_bomber,
+            k.skips_line_of_fire_check,
         ];
         assert_eq!(actual, std::array::from_fn(|i| i == active));
     }
@@ -198,7 +198,7 @@ fn missing_script_defers_publication_and_reuses_a_recursive_load() {
     assert!(waiting.publish(&mut world, Some(Box::default())).is_none());
     assert!(pending(&second).publish(&mut world, None).is_none());
     for id in [1, 3] {
-        assert_eq!(world.class(ClassId::new(id)).unwrap().links.mAIScript, Some(handle));
+        assert_eq!(world.class(ClassId::new(id)).unwrap().links.ai_script, Some(handle));
     }
     assert!(world.class(ClassId::new(2)).is_none());
 }

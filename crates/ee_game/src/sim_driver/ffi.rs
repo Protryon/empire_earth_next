@@ -114,7 +114,7 @@ pub fn ee_sim_driver_after_tick(
     map: &mut crate::rts::minimap::WorkingMap,
     sim_world: &mut ee_sim::World,
 ) {
-    ee_audio::sound::managerobj::advance_game_clock(i64::from(sim_world.saved_physics().mGameTime));
+    ee_audio::sound::managerobj::advance_game_clock(i64::from(sim_world.saved_physics().game_time));
     // (no frame is drawn, but what the mods do at one must change nothing here either)
     crate::mods::presentation::frame(sim_world, TICK_MILLISECONDS);
     d.after_tick(owner, shared, map, sim_world);

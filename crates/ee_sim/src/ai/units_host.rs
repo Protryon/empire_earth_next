@@ -99,7 +99,7 @@ pub(super) fn facts(
                 if (0..5).contains(&r) {
                     f.gathers = r;
                 }
-                f.waiting = waiting && u.complex_fields().mCurrentPhysicsAction != 0;
+                f.waiting = waiting && u.complex_fields().current_physics_action != 0;
             }
             let target = goal.unit;
             let units = w.units();
@@ -108,20 +108,20 @@ pub(super) fn facts(
                 f.stance = index as i32;
             }
             f.held = own_id.is_some_and(|id| st.held.contains(&id));
-            f.inside = u.complex_fields().mContainer.and_then(|id| units.get(id)).map(|v| v.rts.mUnitID as i32);
+            f.inside = u.complex_fields().container.and_then(|id| units.get(id)).map(|v| v.rts.unit_id as i32);
             let target_u = target.and_then(|t| crate::ai::unit_id_in(w, t)).and_then(|id| units.get(id));
             let unbuilt = goal.is_build()
                 && u.command_type() == k::ACTION_WAIT_FOR_SITE
                 && target_u
-                    .and_then(|v| v.unit.mComplexUnit)
+                    .and_then(|v| v.unit.complex_unit)
                     .and_then(|cid| units.get(cid))
-                    .is_some_and(|cu| !cu.complex.mIsBuilt);
-            let target_id = target_u.filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
+                    .is_some_and(|cu| !cu.complex.is_built);
+            let target_id = target_u.filter(|v| v.rts.is_valid).map(|v| v.rts.unit_id as i32);
             let home_base_id =
-                u.home_base_id().and_then(|id| units.get(id)).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
+                u.home_base_id().and_then(|id| units.get(id)).filter(|v| v.rts.is_valid).map(|v| v.rts.unit_id as i32);
             let moving_class = u
                 .class_in(w)
-                .filter(|k| !is_building(k) && k.unit_class().fields.mMaxVelocity > 0.0)
+                .filter(|k| !is_building(k) && k.unit_class().fields.max_velocity > 0.0)
                 .map(|k| k.handle());
             if unbuilt {
                 f.stalled = goal.site_taken(w);
@@ -132,7 +132,7 @@ pub(super) fn facts(
             if let Some(id) = home_base_id {
                 f.home_base = id;
             }
-            f.garrisoned = u.complex_fields().mGarrisonCount as i32;
+            f.garrisoned = u.complex_fields().garrison_count as i32;
             if let Some(class) = moving_class {
                 f.moves = true;
                 let crosses = crate::units::gather_spot::class_terrain_flags_in(w, Some(class), Some(u.key()));
@@ -155,19 +155,19 @@ pub(super) fn tuning(
     // Never fill missing published fields from a staged match. In replay
     // both the match options and the per-seat lobby settings are required.
     let (options, difficulty, map) = if let Some(view) = view {
-        (*view.game_options().get(), view.lobby_options().get().mDifficulty, view.in_arena(w).map().map(|m| m.as_map()))
+        (*view.game_options().get(), view.lobby_options().get().difficulty, view.in_arena(w).map().map(|m| m.as_map()))
     } else {
         (w.standalone_options?, w.population_rules?.lobby_difficulty, w.map())
     };
     t.deathmatch = crate::cp::player_game::is_deathmatch(&options);
-    t.all_managers = options.mResources == 5;
-    t.epoch_start = options.mEpochStart;
-    t.epoch_end = options.mEpochEnd;
-    t.era_start = w.tech().era_number(options.mEpochStart);
-    t.era_end = w.tech().era_number(options.mEpochEnd);
+    t.all_managers = options.resources == 5;
+    t.epoch_start = options.epoch_start;
+    t.epoch_end = options.epoch_end;
+    t.era_start = w.tech().era_number(options.epoch_start);
+    t.era_end = w.tech().era_number(options.epoch_end);
     t.epoch_count = w.tech().epoch_count();
     t.space = map.is_some_and(|m| m.terrain.is_space_map());
-    let kind = map.map_or(0, |m| m.fields.mMapCharacteristics);
+    let kind = map.map_or(0, |m| m.fields.map_characteristics);
 
     if let Some(r) = crate::astar::world_view::search_terrain(w) {
         t.water_tiles = r.num_water_tiles;

@@ -234,7 +234,7 @@ pub(super) fn line_blocked_in(
         |reader| {
             let start = match from {
                 LineOrigin::Unit(unit) => {
-                    super::rec::unit_in(reader.0, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
+                    super::rec::unit_in(reader.0, unit).map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y])
                 }
                 LineOrigin::Tile(tile) => tile,
             };

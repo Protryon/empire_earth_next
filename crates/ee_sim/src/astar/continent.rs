@@ -47,9 +47,9 @@ pub struct EeAStarContinentRecord {
     pub lists: Option<Box<EeAStarContinentLists>>,
     /// `mCounts`: the continental chain numbers by chain kind (`NumberContinentChains`)
     pub counts: [u16; 7],
-    /// `mCategory`: land, water, space, cliff, map edge (`kContinentCategory*`)
+    /// `category`: land, water, space, cliff, map edge (`kContinentCategory*`)
     pub category: u8,
-    /// `mID`: the index in the manager's `mContinents`
+    /// `id`: the index in the manager's `mContinents`
     pub id: u16,
 }
 

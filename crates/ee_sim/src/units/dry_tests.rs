@@ -11,7 +11,7 @@ fn command_player_ids_are_frozen_with_the_selection() {
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.mPlayerID = 7;
+    player.rts.player_id = 7;
     let handle = world.register_unplaced_player(player);
     world.stage_player(slot, handle);
     assert!(!SweepInputs::read(&world, std::iter::empty()).players.contains_key(&handle));
@@ -26,13 +26,13 @@ fn mobile_filter_respects_reload_shadowing_and_preserves_duplicate_airports() {
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32;
+    class.fields.unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32;
     world.unit_classes_mut().insert(class_id, class);
     let mut add = |hp| {
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.unit.mHitPoints = hp;
-        u.unit.mUnitClass = Some(class_id);
-        u.complex.mIsCommandable = true;
+        u.unit.hit_points = hp;
+        u.unit.unit_class = Some(class_id);
+        u.complex.is_commandable = true;
         world.units_mut().insert(u, false).1
     };
     let generations = [(7, add(1)), (7, add(0))];
@@ -346,16 +346,16 @@ fn dry_inputs_keep_the_registered_tile_goal_and_route_after_the_world_changes() 
     use crate::units::patrol_group::EeUnitsPatrolGroup;
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.rts.mTileX = 3;
-    unit.rts.mTileY = 7;
-    unit.rts.mUnitID = 41;
+    unit.rts.tile_x = 3;
+    unit.rts.tile_y = 7;
+    unit.rts.unit_id = 41;
     let goal = world.goals_mut().alloc(9, false, 0);
-    unit.complex.mGoalState = Some(goal);
+    unit.complex.goal_state = Some(goal);
     let (id, handle) = world.units_mut().insert(unit, false);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(41, handle)], false);
     let group = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![handle; 2]));
     let inputs = SweepInputs::read(&world, [41].into_iter());
-    world.units_mut().get_mut(id).unwrap().rts.mTileY = 99;
+    world.units_mut().get_mut(id).unwrap().rts.tile_y = 99;
     world.patrol_groups_mut().remove(group);
     let row = &inputs.live[&41];
     assert_eq!((row.tile, row.goal), ((3, 7), 9));

@@ -183,7 +183,7 @@ impl PlayerUnitScan for SweepUnits {
                 location: effect_reads::physical(&c).location,
             };
             newest = Some(source);
-            self.candidates.push((source, effect_reads::animation(&c), c.complex_fields().mWeaponTagPoint));
+            self.candidates.push((source, effect_reads::animation(&c), c.complex_fields().weapon_tag_point));
         }
         if let Some(slot) = self.units.iter_mut().find(|slot| slot.is_none()) {
             *slot = newest;

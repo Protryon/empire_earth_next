@@ -408,7 +408,7 @@ pub struct DbColor {
 
 const _: () = assert!(core::mem::size_of::<DbColor>() == 168);
 
-/// `EEColorTable`'s four colours (red, green, blue): `mColor`, `mColor2`, `mDarkColor`, `mColor4`.
+/// `EEColorTable`'s four colours (red, green, blue): `color`, `mColor2`, `mDarkColor`, `mColor4`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeDataPlayerColors {
@@ -497,7 +497,7 @@ pub struct DbTerrainType {
 
 const _: () = assert!(core::mem::size_of::<DbTerrainType>() == 128);
 
-/// `EETerrainTypeTable`'s members from `mID` (`include/ee/EEDatabaseTables.h`: the class's base).
+/// `EETerrainTypeTable`'s members from `id` (`include/ee/EEDatabaseTables.h`: the class's base).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeDataTerrainTypeFields {
@@ -2260,7 +2260,7 @@ const _: () = assert!(core::mem::size_of::<EeDataCpBehavior>() == 56);
 
 /// The slots of the behaviour table.
 pub const EE_DATA_CP_BEHAVIORS: usize = 129;
-/// Computer player behaviour record ids (the `gCPBehaviors` index = the record's `mIndex`): the one the C++ reads; every
+/// Computer player behaviour record ids (the `gCPBehaviors` index = the record's `index`): the one the C++ reads; every
 /// record's name is its `id` in data/db/dbcpbehavior.csv.
 /// cbindgen:enum-class=false
 #[repr(C)]

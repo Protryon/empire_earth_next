@@ -59,7 +59,7 @@ fn game_clear_keeps_the_catalog_until_database_teardown() {
     let areas = &owner.shared().areas;
     let template = areas
         .make_template(
-            &EeAreaEffectData { mID: 1, mKind: EEAreaEffectKind::kAreaEffectHealing as i32, ..Default::default() },
+            &EeAreaEffectData { id: 1, kind: EEAreaEffectKind::kAreaEffectHealing as i32, ..Default::default() },
             None,
         )
         .unwrap();
@@ -72,7 +72,7 @@ fn game_clear_keeps_the_catalog_until_database_teardown() {
             let w = &mut *sim_world;
             let effect = w.area_effects.effects.insert(AreaEffectHead {
                 template: Some(template.clone().into()),
-                count: EeAreaEffectCount { mReferenceCount: 1 },
+                count: EeAreaEffectCount { reference_count: 1 },
                 fields: EeAreaEffectFields::default(),
             });
             w.active_area_effects.items.push(effect)

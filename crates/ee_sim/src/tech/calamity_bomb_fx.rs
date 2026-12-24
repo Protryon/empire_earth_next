@@ -14,11 +14,11 @@ use ee_base::math::types::Ge3DPoint;
 /// GetModel selects the foundation graphic only for a complex foundation.
 /// Both effects read part zero, frame zero, regardless of the current pose.
 fn radius(world: &World, unit: &Unit) -> Option<f32> {
-    let graphic = if unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT && unit.complex.mIsFoundation {
-        let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
-        uu_body::foundation_graphic(world, unit.rts.mPlayer, class)
+    let graphic = if unit.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT && unit.complex.is_foundation {
+        let class = unit.unit.unit_class.and_then(|id| world.class(id));
+        uu_body::foundation_graphic(world, unit.rts.player, class)
     } else {
-        world.upgrade(unit.unit.mStats)?.links.mModel
+        world.upgrade(unit.unit.stats)?.links.model
     };
     world.graphics().initial_radius(graphic)
 }
@@ -32,16 +32,16 @@ pub(super) struct Launch {
 
 impl Launch {
     pub(super) fn prepare(world: &mut World, links: &EeCalamityLinks, class: &ClassSnapshot) -> Option<Self> {
-        let target = links.mTargetUnit;
+        let target = links.target_unit;
         // Protection is a gameplay check even without launch media.
         if super::calamity_bomb::protected(world, target) {
             return None;
         }
         let graphic_effect = class.effects[0];
-        let Some(unit) = links.mCasterUnit.filter(|_| graphic_effect.is_some()) else {
+        let Some(unit) = links.caster_unit.filter(|_| graphic_effect.is_some()) else {
             return Some(Self { at: Ge3DPoint::default(), observed: None });
         };
-        let point = links.mTargetLocation;
+        let point = links.target_location;
         let height = rec::unit_in(world, target).and_then(|u| radius(world, u));
         let at = height.map_or(point, |height| Ge3DPoint { z: height + point.z, ..point });
         let place = EffectPlace::UnitToPoint { unit: Some(unit), at, goal_index: 0 };
@@ -70,7 +70,7 @@ pub(super) fn mark(world: &mut World, links: &EeCalamityLinks, class: &ClassSnap
         return;
     }
     // The original replaces the adjusted Z with terrain height.
-    let mut at = links.mTargetLocation;
+    let mut at = links.target_location;
     // A standalone session has only the installed map. During editor play
     // the published RTS map can differ from the last installed one.
     let Some(map) = rec::MapSource::Published.select(world).or_else(|| world.map()) else { return };
@@ -81,11 +81,11 @@ pub(super) fn mark(world: &mut World, links: &EeCalamityLinks, class: &ClassSnap
 /// None preserves the existing handle. A denied request replaces it with zero.
 pub(super) fn disable_effect(world: &mut World, links: &EeCalamityLinks, class: &ClassSnapshot) -> Option<u32> {
     let graphic_effect = class.effects[2];
-    if graphic_effect.is_none() || links.mTargetUnit.is_none() {
+    if graphic_effect.is_none() || links.target_unit.is_none() {
         return None;
     }
-    let (_, complex) = rec::UnitKey::ComplexOf(links.mTargetUnit).resolve(world)?;
-    if complex.unit.mHitPoints <= 0 {
+    let (_, complex) = rec::UnitKey::ComplexOf(links.target_unit).resolve(world)?;
+    if complex.unit.hit_points <= 0 {
         return None;
     }
     let height = radius(world, complex).unwrap_or_default();
@@ -143,7 +143,7 @@ mod tests {
             world.install_graphics(table);
             assert!(world.graphics().model(handle, 0).is_none());
             let mut stats = UnitClassUpgrade::new(None);
-            stats.links.mModel = handle;
+            stats.links.model = handle;
             world.register_upgrade(stats)
         });
         let mut map = Box::new(Map::new(1.));
@@ -151,7 +151,7 @@ mod tests {
         let at = Ge3DPoint::new(4.5, 4.5, 12.);
         let ground = map.terrain.mesh_z(at.x, at.y);
         let mut header = Box::new(FakeWorld::default());
-        header.rts.mMap = Some(world.install_map(map));
+        header.rts.map = Some(world.install_map(map));
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let graphic = |kind| {
             Some(
@@ -164,28 +164,28 @@ mod tests {
         let class = ClassSnapshot { effects: [graphic(0x14), graphic(0x3b), graphic(2), None], ..Default::default() };
         let (id, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let complex = world.units_mut().get_mut(id).unwrap();
-        complex.unit.mStats = stats;
-        complex.unit.mComplexUnit = Some(id);
-        complex.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
-        complex.unit.mHitPoints = 1;
+        complex.unit.stats = stats;
+        complex.unit.complex_unit = Some(id);
+        complex.rts.object_kind.value = EE_OBJECT_COMPLEX_UNIT;
+        complex.unit.hit_points = 1;
         let mut part = Box::new(Unit::new(false));
-        part.unit.mStats = stats;
-        part.unit.mComplexUnit = Some(id);
+        part.unit.stats = stats;
+        part.unit.complex_unit = Some(id);
         let (_, target) = world.units_mut().insert(part, false);
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         let mut links = CalamityHead::empty().links;
-        links.mTargetUnit = Some(target);
-        links.mTargetLocation = at;
+        links.target_unit = Some(target);
+        links.target_location = at;
         assert_eq!(launch(owner, &links, &class), Some(Ge3DPoint::default()));
         owner.update(|world| {
             let head = &mut world.units_mut().get_mut(id).unwrap().complex;
-            head.mIsDisabled = true;
-            head.mDisabledReason = 0x1a;
+            head.is_disabled = true;
+            head.disabled_reason = 0x1a;
         });
         assert_eq!(launch(owner, &links, &ClassSnapshot::default()), None);
         assert_eq!(launch(owner, &links, &class), None);
-        owner.update(|world| world.units_mut().get_mut(id).unwrap().complex.mIsDisabled = false);
-        links.mCasterUnit = Some(caster);
+        owner.update(|world| world.units_mut().get_mut(id).unwrap().complex.is_disabled = false);
+        links.caster_unit = Some(caster);
         let raised = Ge3DPoint { z: at.z + height, ..at };
         assert_eq!(launch(owner, &links, &class), Some(raised));
         owner.update(|world| mark(world, &links, &class));
@@ -213,7 +213,7 @@ mod tests {
         denied.effects[2] = class.effects[0];
         assert_eq!(disable_effect(&denied), Some(0));
         assert_eq!(disable_effect(&ClassSnapshot::default()), None);
-        owner.update(|world| world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0);
+        owner.update(|world| world.units_mut().get_mut(id).unwrap().unit.hit_points = 0);
         assert_eq!(disable_effect(&class), None);
         assert_eq!(owner.update(World::take_outputs), None);
     }

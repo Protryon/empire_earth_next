@@ -11,7 +11,7 @@ use ee_sim::World;
 
 fn functor(kind: FunctorKind) -> ContagionFunctor {
     ContagionFunctor {
-        fields: EeContagionFunctorFields { mKind: kind, mDamage: 10, ..Default::default() },
+        fields: EeContagionFunctorFields { kind, damage: 10, ..Default::default() },
         effects: [11, 22, 33].map(GraphicEffectId::from_handle),
     }
 }
@@ -20,16 +20,16 @@ fn setup() -> (WorldStore, UnitHandle) {
     let mut world = World::new();
     let class_id = ClassId::new(3);
     let mut class = UnitClass::new();
-    class.fields.mIsDeletable = true;
+    class.fields.is_deletable = true;
     world.unit_classes_mut().insert(class_id, class);
     let mut victim = Box::new(Unit::new(true));
-    victim.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    victim.unit.mUnitClass = Some(class_id);
-    victim.unit.mHitPoints = 100;
-    victim.complex.mIsDeletable = true;
-    victim.complex.mNegativeMorale = 0;
+    victim.rts.object_kind.value = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    victim.unit.unit_class = Some(class_id);
+    victim.unit.hit_points = 100;
+    victim.complex.is_deletable = true;
+    victim.complex.negative_morale = 0;
     let (key, handle) = world.units_mut().insert(victim, false);
-    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     (WorldStore::new(world), handle)
 }
 
@@ -39,7 +39,7 @@ fn plague_and_morale_steps_stay_with_their_own_arena() {
     let (second, other) = setup();
     let flags = |world: &World, handle| {
         let cx = &world.units().get_by_handle(handle).unwrap().complex;
-        (cx.mIsDeletable, cx.mNegativeMorale)
+        (cx.is_deletable, cx.negative_morale)
     };
     let plague = functor(FunctorKind::Plague);
     let morale = functor(FunctorKind::ExtraDamage);
@@ -60,25 +60,25 @@ fn transported_fire_preserves_health_and_finishes_one_effect() {
     owner.update(|w| {
         let (carrier, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
         let cx = &mut w.units_mut().get_by_handle_mut(unit).unwrap().complex;
-        cx.mPreviousPart = Some(carrier);
-        cx.mFireEffect.mValue = 23;
+        cx.previous_part = Some(carrier);
+        cx.fire_effect.value = 23;
     });
     let mut fire = functor(FunctorKind::Fire);
-    fire.fields.mUpdates = 1;
+    fire.fields.updates = 1;
     owner.update(|sim_world| fire.infect(&owner, unit, Cast::default(), sim_world));
     owner.update(|sim_world| fire.apply(&owner, unit, Cast::default(), sim_world));
     owner.inspect(|w| {
         let victim = w.units().get_by_handle(unit).unwrap();
-        assert_eq!(victim.unit.mHitPoints, 100);
-        assert!(!victim.complex.mIsDeletable);
+        assert_eq!(victim.unit.hit_points, 100);
+        assert!(!victim.complex.is_deletable);
     });
     owner.update(|sim_world| fire.cure(&owner, unit, sim_world));
     owner.update(|sim_world| fire.cure(&owner, unit, sim_world));
     assert_eq!(owner.update(World::take_outputs).unwrap(), [Output::FinishFire(EffectHandle(23))]);
     owner.inspect(|w| {
         let cx = &w.units().get_by_handle(unit).unwrap().complex;
-        assert_eq!(cx.mFireEffect.mValue, 0);
-        assert!(cx.mIsDeletable);
+        assert_eq!(cx.fire_effect.value, 0);
+        assert!(cx.is_deletable);
     });
 }
 
@@ -87,8 +87,8 @@ fn area_effect_uses_water_level_and_the_cast_target() {
     let (owner, unit) = setup();
     owner.update(|w| {
         let mut map = Box::new(Map::new(1.0));
-        map.rts.mSize = 1;
-        map.rts.mU19561C = 1;
+        map.rts.size = 1;
+        map.rts.u19561c = 1;
         map.reserve_tiles(1);
         map.reset_grid(1);
         let (index, _) = map.take_next_tile(0.0).unwrap();
@@ -147,7 +147,7 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
                             let owner: &dyn GameWorld = self;
                             {
                                 let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-                                world.units_mut().get_by_handle_mut(self.unit).unwrap().complex.mPreviousPart =
+                                world.units_mut().get_by_handle_mut(self.unit).unwrap().complex.previous_part =
                                     Some(carrier);
                             }
                             let nested = world.create_effect(request);
@@ -170,7 +170,7 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
         if carried {
             store.update(|world| {
                 let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-                world.units_mut().get_by_handle_mut(unit).unwrap().complex.mPreviousPart = Some(carrier);
+                world.units_mut().get_by_handle_mut(unit).unwrap().complex.previous_part = Some(carrier);
             });
         }
         store.shared().graphic_effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
@@ -185,14 +185,14 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
     }
     fn state_in(world: &World, unit: UnitHandle) -> (i32, bool, u32) {
         let u = world.units().get_by_handle(unit).unwrap();
-        (u.unit.mHitPoints, u.complex.mIsDeletable, u.complex.mFireEffect.mValue)
+        (u.unit.hit_points, u.complex.is_deletable, u.complex.fire_effect.value)
     }
 
     let (store, unit) = fire_world(false);
     let live = Session { store, unit, events: Mutex::default() };
     let (headless, other) = fire_world(true);
     let mut fire = functor(FunctorKind::Fire);
-    fire.fields.mUpdates = 1;
+    fire.fields.updates = 1;
     for (owner, handle) in [(&live as &dyn GameWorld, unit), (&headless, other)] {
         fire.effects[0] = support_session::inspect(owner, |world| world.shared.graphic_effects.id(0));
         support_session::update(owner, |world| fire.infect(owner, handle, Cast::default(), world));

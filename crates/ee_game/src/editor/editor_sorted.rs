@@ -63,11 +63,11 @@ fn technology_rows<'a>(
             rows.push((id, None, &[][..]));
             continue;
         };
-        if first && (!data.mShowInEditor || (condition && data.mMakesUnit)) {
+        if first && (!data.show_in_editor || (condition && data.makes_unit)) {
             continue;
         }
-        let label = class_name(data.mUnitClass).unwrap_or(data.mNameID);
-        rows.push((id, Some(data.mID), resource(label)));
+        let label = class_name(data.unit_class).unwrap_or(data.name_id);
+        rows.push((id, Some(data.id), resource(label)));
     }
     if first {
         ee_sim::units::msvc_sort::sort_by(&mut rows, |a, b| mbs_less(a.2, b.2));
@@ -180,11 +180,11 @@ mod tests {
                 2,
                 |id| {
                     Some(ee_sim::tech::nodes::EeTechNodeDataFields {
-                        mID: id,
-                        mShowInEditor: id != 11,
-                        mMakesUnit: id == 12,
-                        mUnitClass: if id == 12 { 4 } else { -1 },
-                        mNameID: id,
+                        id,
+                        show_in_editor: id != 11,
+                        makes_unit: id == 12,
+                        unit_class: if id == 12 { 4 } else { -1 },
+                        name_id: id,
                         ..Default::default()
                     })
                 },
@@ -215,9 +215,9 @@ mod tests {
                 1,
                 |id| {
                     (id != 2).then_some(ee_sim::tech::nodes::EeTechNodeDataFields {
-                        mID: 42,
-                        mUnitClass: 5,
-                        mNameID: id,
+                        id: 42,
+                        unit_class: 5,
+                        name_id: id,
                         ..Default::default()
                     })
                 },

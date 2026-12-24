@@ -247,7 +247,7 @@ pub struct EeScreensMainGroupFields {
     pub unit_id: u32,
     pub previous_id: u32,
     pub l1c: i32,
-    /// the unit class's `mL294`
+    /// the unit class's `l294`
     pub l20: i32,
     /// a unit is shown; the group was reset (`Reset`)
     pub has_unit: bool,

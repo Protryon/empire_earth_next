@@ -439,13 +439,13 @@ impl Activity {
             }
             (drops, count, sites)
         };
-        let mining: i32 = player.player().fields.mMiningLimit;
+        let mining: i32 = player.player().fields.mining_limit;
         // the mean distance from each gatherer's resource to the nearest built drop site that takes it, by resource
         let mut trip = [0.0f64; RESOURCE_IRON + 1];
         let mut trips = [0 as i32; RESOURCE_IRON + 1];
         let mut far = [0 as i32; RESOURCE_IRON + 1];
         let mut no_drop = [0 as i32; RESOURCE_IRON + 1];
-        let dropoff = player.computer_fields().get().mDropOffDistance;
+        let dropoff = player.computer_fields().get().drop_off_distance;
         // No orders are issued during this report. Read each store and
         // resource position once instead of resolving every pair of handles.
         let stores: Vec<_> = stores
@@ -521,7 +521,7 @@ impl Activity {
                 .ai_session()
                 .switches_for(world.data().clone())
                 .experiment(u64::from(player.id()), "spending"),
-            cap: player.computer_fields().get().mPopulationCap,
+            cap: player.computer_fields().get().population_cap,
             limit: crate::units::player_econ::base_population_limit(world, player.player()),
             epoch,
             citizens,
@@ -769,9 +769,9 @@ pub(super) fn tick_line(world: &crate::World, time: u32, inputs: &i32) -> Option
     let published = WorldView::from_world(world);
     let installed = published.is_none() && world.ai_schedule.installed;
     let current = if installed {
-        world.saved_physics().mCurrentTick
+        world.saved_physics().current_tick
     } else {
-        published.and_then(|view| view.physics()).map_or(0, |r| r.mCurrentTick as u32)
+        published.and_then(|view| view.physics()).map_or(0, |r| r.current_tick as u32)
     };
     let hash = crate::ai::next_sync::TraceHash {
         time,

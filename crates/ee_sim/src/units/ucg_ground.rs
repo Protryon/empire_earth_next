@@ -214,7 +214,7 @@ pub fn naval_created<H: UcHost + ?Sized>(
 
 /// `NavalHasArrived(unit, value)`: whether the ship may stop (already sinking, a slow request, or at the path's end
 /// tile with its speed reached).
-// the original's `mCollisionRadius < inValue ? false : true` (a NaN arrives)
+// the original's `collision_radius < inValue ? false : true` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 #[cfg(test)]
 pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(

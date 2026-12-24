@@ -28,7 +28,7 @@ use crate::renderer::built_models::ModelCounts;
 /// `kEffect3DVolcano`
 pub const EE_GFX_EFFECT_KIND_VOLCANO: EffectKind = EffectKind(0x20);
 
-/// The mesh's terrain points (`mPoints`) and cone heights (`mHeights`).
+/// The mesh's terrain points (`mPoints`) and cone heights (`heights`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeGfxVolcanoMesh {
     pub points: Vec<Ge3DPoint>,
@@ -51,13 +51,13 @@ pub struct EeGfxVolcanoShape {
 /// The volcano's state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectVolcano {
-    /// `mArea` and `mCenter` (saved)
+    /// `area` and `center` (saved)
     pub area: EeGfxVolcanoArea,
-    /// `mGrowth`: 0 on the terrain .. 1 the cone (saved)
+    /// `growth`: 0 on the terrain .. 1 the cone (saved)
     pub growth: f32,
     /// `mTimeLeft` (saved)
     pub time_left: i32,
-    /// `mTime`: elapsed rise ms (saved, advanced only by Step)
+    /// `time`: elapsed rise ms (saved, advanced only by Step)
     pub time: i32,
     /// `mGrown` (saved)
     pub grown: bool,

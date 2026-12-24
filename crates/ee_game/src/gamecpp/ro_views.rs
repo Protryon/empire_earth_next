@@ -49,7 +49,7 @@ pub fn ui_frame_starting(
         && (super::message::with_selected_members(player, |members| !members.is_empty(), sim_world)
             || super::records::with_player(
                 crate::gamecpp::map::local(sim_world),
-                |p| p.objects.mSelectedViewedUnit,
+                |p| p.objects.selected_viewed_unit,
                 sim_world,
             )
             .is_some());
@@ -255,8 +255,8 @@ pub fn terrain_frame_starting(
     let dimensions = super::map::rts(map, sim_world);
     let frame = EeGfxTerrainFrame {
         time_of_day,
-        size: dimensions.mSize,
-        width: dimensions.mL195614,
+        size: dimensions.size,
+        width: dimensions.l195614,
         space_map: super::map::terrain_in(sim_world).is_space_map(),
         cloud_offset,
         media: te_media(),
@@ -271,10 +271,10 @@ pub fn terrain_frame_starting(
         environment.fog = [out.fog.red, out.fog.green, out.fog.blue];
         environment.env.cloud_offset = out.cloud_offset;
         super::render_object::terrain_setup(g, owner, camera, sim_world);
-        let all_seen = super::records::player_rts(current, sim_world).mSeesAll || camera.free();
+        let all_seen = super::records::player_rts(current, sim_world).sees_all || camera.free();
         let live = sim_world.map_by_handle(map).expect("frame map");
         owner.terrain_views.write(map).update_fog_of_war(&live.terrain, all_seen);
-        live.tile_runs.as_slice().iter().map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY]).collect()
+        live.tile_runs.as_slice().iter().map(|r| [r.start_x, r.start_y, r.end_x, r.end_y]).collect()
     };
     sn_take_terrain(s, map, sim_world);
     #[cfg(not(test))]
@@ -382,8 +382,7 @@ fn te_terrain_frame(
         .collect();
     // the editor's brush, the map's coloured rectangles, and the map's grid runs
     let brush = s.brush.map(|tiles| (tiles, TE_BRUSH_COLOR, ee_render::gfx::ro_terrain::HIGHLIGHT_OPACITY));
-    let highlights: Vec<_> =
-        brush.into_iter().chain(s.colored.iter().map(|c| (c.mRect, c.mColor, c.mOpacity))).collect();
+    let highlights: Vec<_> = brush.into_iter().chain(s.colored.iter().map(|c| (c.rect, c.color, c.opacity))).collect();
     let grid_runs = &s.grid_runs;
     let grid_phase = g.renderer().game_scene().clocks.grid_phase;
     let sampler = TerrainSampler::for_settings(
@@ -648,12 +647,12 @@ fn orthographic() -> bool {
 /// render phase reads them after the world's lock is released.
 pub fn take_render_snapshot(g: &mut System, s: &mut Snapshot, sim_world: &ee_sim::World) {
     let rts = &sim_world.rts_record;
-    let camera = SceneCamera { transformation: rts.mTransformation, yaw: rts.mCameraYaw, pitch: rts.mCameraPitch };
+    let camera = SceneCamera { transformation: rts.transformation, yaw: rts.camera_yaw, pitch: rts.camera_pitch };
     scene_in(g, |scene| scene.camera = camera);
     let fields = &sim_world.world_record;
-    let map = rts.mMap;
-    s.in_cinematic = fields.mInCinematic;
-    s.collision_spheres = fields.mShowCollisionSpheres;
+    let map = rts.map;
+    s.in_cinematic = fields.in_cinematic;
+    s.collision_spheres = fields.show_collision_spheres;
     s.map = map;
     if map.is_none() {
         s.space_map = false;

@@ -51,7 +51,7 @@ impl World {
             .enumerate()
             .map(|(index, row)| {
                 let data = cc::EeCalamityData::from_db_bytes(row.try_into().expect("fixed calamity record size"));
-                if data.mID < 0 {
+                if data.id < 0 {
                     return None;
                 }
                 let kind = data.kind()?;
@@ -59,8 +59,12 @@ impl World {
                 cc::initialize_base(&mut fields, &data);
                 let mut media = cc::EeCalamityClassMedia::default();
                 let mut effects = [None; 4];
-                let ids =
-                    [data.mGraphicEffectID1, data.mGraphicEffectID2, data.mGraphicEffectID3, data.mGraphicEffectID4];
+                let ids = [
+                    data.graphic_effect_id1,
+                    data.graphic_effect_id2,
+                    data.graphic_effect_id3,
+                    data.graphic_effect_id4,
+                ];
                 for (slot, id) in ids.into_iter().enumerate() {
                     if !cc::get_mode(kind, slot).accepts(id) {
                         continue;
@@ -167,9 +171,9 @@ fn native_calamity_timing_uses_graphic_rows_without_a_renderer() {
     let mut bytes = 2u32.to_le_bytes().to_vec();
     bytes.extend(row);
     for (at, value) in [
-        (std::mem::offset_of!(EeCalamityData, mClassEnum), Calamity::kCalamityAreaEffect as i32),
-        (std::mem::offset_of!(EeCalamityData, mID), 1),
-        (std::mem::offset_of!(EeCalamityData, mGraphicEffectID1), 1),
+        (std::mem::offset_of!(EeCalamityData, class_enum), Calamity::kCalamityAreaEffect as i32),
+        (std::mem::offset_of!(EeCalamityData, id), 1),
+        (std::mem::offset_of!(EeCalamityData, graphic_effect_id1), 1),
     ] {
         row[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }

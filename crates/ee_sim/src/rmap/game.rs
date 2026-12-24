@@ -90,7 +90,7 @@ impl<'a, T: Copy> Rows<'a, T> {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeRmapGamePlayer {
     pub position: Point,
-    /// The game's player number (`mIndex`: `(*mGamePlayers)[mIndex]`).
+    /// The game's player number (`index`: `(*mGamePlayers)[index]`).
     pub index: u32,
     pub is_neutral: u8,
 }
@@ -211,7 +211,7 @@ pub(super) trait HeightMesh {
     fn mesh_vertex_normal(&mut self, x: u32, y: u32);
     fn mesh_set_is_water(&mut self, x: u32, y: u32, is_water: bool);
     fn mesh_shorelines(&mut self, x: u32, y: u32);
-    /// The tile's `mHeight` (the tile exists).
+    /// The tile's `height` (the tile exists).
     fn set_tile_height(&mut self, x: u32, y: u32, height: f32);
 }
 
@@ -383,7 +383,7 @@ pub trait GameHost: Tiles {
     fn unit_class_count(&mut self) -> u32;
     /// `gUnitClassTable[class]`: `None` when NULL (or past the table).
     fn unit_class(&mut self, class: u32) -> Option<EeRmapGameClass>;
-    /// `mTerrainTypes[terrain_type]` of the class.
+    /// `terrain_types[terrain_type]` of the class.
     fn class_allows_terrain(&mut self, class: u32, terrain_type: i32) -> bool;
     /// `(*mGamePlayers)[player]->mMaxStartingCitizens`.
     fn max_starting_citizens(&mut self, player: u32, sim_world: &crate::World) -> i32;
@@ -472,7 +472,7 @@ impl<'a> Game<'a> {
         self.s.is_space_map != 0
     }
 
-    /// A `mTiles` cell.
+    /// A `tiles` cell.
     fn tile_value(&self, x: u32, y: u32) -> u32 {
         self.tiles.get(x, y)
     }

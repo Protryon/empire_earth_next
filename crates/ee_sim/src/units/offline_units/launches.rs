@@ -32,19 +32,19 @@ impl Definition {
         let seat = world.player(player).ok_or("missing projectile player")?;
         // pm_flight reads the launcher's speed, falling back to the
         // projectile's own upgrade. Missing upgrades contribute zero.
-        let speeds = [source.mUnitType, shot.mUnitType].map(|kind| {
+        let speeds = [source.unit_type, shot.unit_type].map(|kind| {
             seat.objects
                 .upgrades
                 .get(kind as usize)
                 .and_then(|&h| world.upgrade(h))
-                .map_or(0., |s| s.fields.mLaunchSpeed)
+                .map_or(0., |s| s.fields.launch_speed)
         });
         Ok(Self {
             launcher,
-            kind: source.mUnitType,
-            category: source.mCategory,
-            delay: source.mMissileDelayTime,
-            gravity: shot.mAcceleration,
+            kind: source.unit_type,
+            category: source.category,
+            delay: source.missile_delay_time,
+            gravity: shot.acceleration,
             speeds,
         })
     }
@@ -59,17 +59,17 @@ impl Launches {
         unit: &Unit,
     ) -> Result<(), &'static str> {
         let cx = &unit.complex;
-        let Some(launcher) = cx.mLauncherClass else { return Ok(()) };
+        let Some(launcher) = cx.launcher_class else { return Ok(()) };
         let owner = cx
-            .mOwner
+            .owner
             .map(|key| {
                 let handle = world.units().key_of(key).ok_or("stale projectile owner")?;
                 ids.saved(world, handle).map_err(|_| "unregistered projectile owner")
             })
             .transpose()?;
-        let class = unit.unit.mUnitClass.ok_or("missing projectile class")?;
+        let class = unit.unit.unit_class.ok_or("missing projectile class")?;
         let definition = Definition::capture(world, id.player().ok_or("unknown projectile player")?, class, launcher)?;
-        self.0.insert(id, Launch { owner, time: cx.mFlightTime, start: cx.mProjectileStart, definition });
+        self.0.insert(id, Launch { owner, time: cx.flight_time, start: cx.projectile_start, definition });
         Ok(())
     }
 
@@ -125,10 +125,10 @@ impl Launches {
             let owner = launch.owner.map(|saved| ids.resolve(saved).expect("installed projectile owner"));
             let units = world.units_mut();
             let cx = &mut units.get_mut(shot).unwrap().complex;
-            cx.mLauncherClass = Some(launch.definition.launcher);
-            cx.mProjectileStart = launch.start;
-            cx.mFlightTime = launch.time;
-            cx.mOwner = owner;
+            cx.launcher_class = Some(launch.definition.launcher);
+            cx.projectile_start = launch.start;
+            cx.flight_time = launch.time;
+            cx.owner = owner;
             if let Some(target) = owner.filter(|_| prior.is_none_or(|p| !p.0.contains_key(&id))) {
                 units.add_holder(target).unwrap();
             }

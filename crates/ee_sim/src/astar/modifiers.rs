@@ -69,7 +69,7 @@ pub(crate) fn contains(r: &AStarRect, x: i32, y: i32) -> bool {
 /// The goal's state the step cost reads (`EEAIAStarPathfindingGoalBase`).
 #[derive(Clone, Copy, Debug)]
 pub struct EeAStarStepGoal {
-    /// `mUnit`
+    /// `unit`
     pub walker: Option<UnitId>,
     /// `mAvoidUnits`
     pub avoid_units: bool,

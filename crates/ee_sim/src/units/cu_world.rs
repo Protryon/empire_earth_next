@@ -332,17 +332,17 @@ pub(super) fn is_passable_by(
     other: Option<UnitHandle>,
 ) -> bool {
     let Some(class) = class else { return true };
-    if unit.unit.mHitPoints <= 0 {
+    if unit.unit.hit_points <= 0 {
         return true;
     }
-    if class.fields.mCategory != EEUnitCategory::kUnitCategoryGate {
-        return !class.fields.mBlocksTile || unit.complex.mIsFoundation;
+    if class.fields.category != EEUnitCategory::kUnitCategoryGate {
+        return !class.fields.blocks_tile || unit.complex.is_foundation;
     }
     let mut carrier = unit;
-    while let Some(previous) = carrier.complex.mPreviousPart.and_then(|id| world.units().get(id)) {
+    while let Some(previous) = carrier.complex.previous_part.and_then(|id| world.units().get(id)) {
         carrier = previous;
     }
-    if carrier.complex.mIsDisabled && !carrier.complex.is_in_a_spell() {
+    if carrier.complex.is_disabled && !carrier.complex.is_in_a_spell() {
         return false;
     }
     let handle = unit.key();
@@ -359,7 +359,7 @@ pub(super) fn is_passable_by(
     if Query::Hostile(other).get(world, handle) != 0 {
         return Query::Class(ClassField::UnitType).get(world, other) == UNIT_TYPE_X04_TROJAN_HORSE;
     }
-    !unit.complex.mIsLocked
+    !unit.complex.is_locked
 }
 
 /// Air reachability can assign a planet and perform path queries. All other
@@ -509,19 +509,19 @@ impl TileReach {
     fn read(source: &super::unit_queries::Target<'_>, [x, y]: [i64; 2]) -> Self {
         let world = source.world;
         let unit = source.unit();
-        let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
-        if let (Some(actor), Some(melee)) = (unit, class.filter(|c| c.fields.mIsMelee)) {
+        let class = unit.and_then(|u| world.class(u.unit.unit_class?));
+        if let (Some(actor), Some(melee)) = (unit, class.filter(|c| c.fields.is_melee)) {
             return Self::Melee(next_to_tile(
                 world,
-                [actor.rts.mTileX, actor.rts.mTileY],
-                melee.fields.mTileSize,
+                [actor.rts.tile_x, actor.rts.tile_y],
+                melee.fields.tile_size,
                 [x, y],
             ));
         }
         let (x, y) = (x as i32, y as i32);
-        let projectile = class.and_then(|c| world.class(c.links.mProjectileClass?));
+        let projectile = class.and_then(|c| world.class(c.links.projectile_class?));
         if projectile.is_some_and(|c| {
-            matches!(c.fields.mCategory, EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb)
+            matches!(c.fields.category, EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb)
         }) {
             let point = world
                 .map()
@@ -529,7 +529,7 @@ impl TileReach {
                 .map_or([0.; 3], |tile| [x as f32, y as f32, tile.height()]);
             return Self::Ballistic(point);
         }
-        let range = source.stats().map_or(0., |stats| stats.mRange);
+        let range = source.stats().map_or(0., |stats| stats.range);
         let from = super::unit_geom::physical_xy(unit);
         Self::Ranged { range, distance_squared: super::u12a_small::distance_squared_to_tile(from, x, y) }
     }
@@ -732,10 +732,10 @@ impl super::cu_records::RecordQuery for NearestTown {
     type Value = Option<TownHandle>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Option<TownHandle> {
         let unit = world.units().get_by_handle(unit)?;
-        let id = unit.rts.mPlayer?;
+        let id = unit.rts.player?;
         let owner = world.player(id).or_else(|| world.player_by_handle(world.player_key(id)));
         let lists = owner?.lists.as_deref()?;
-        let point = crate::astar::hull::EeHullPoint::new(unit.rts.mTileX as i32, unit.rts.mTileY as i32);
+        let point = crate::astar::hull::EeHullPoint::new(unit.rts.tile_x as i32, unit.rts.tile_y as i32);
         closest_town(point, lists.towns.iter().copied(), |town| {
             crate::astar::area_ops::town_outline(world, town, point, self.0)
         })
@@ -780,9 +780,9 @@ impl ContactMove {
         update: bool,
     ) -> (Self, Option<super::eu_body::MoveOrigin>) {
         let row = step.key.and_then(|id| step.world.units().get(id));
-        let old_tile = super::rec::tile_of(step.world, row.and_then(|u| u.rts.mTile));
+        let old_tile = super::rec::tile_of(step.world, row.and_then(|u| u.rts.tile));
         let moved = row
-            .is_some_and(|u| u.complex.mIsCollidable != 0 && to != (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
+            .is_some_and(|u| u.complex.is_collidable != 0 && to != (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y)));
         let origin = super::eu_body::begin_move(step.world, step.unit(), to, update);
         (Self { old_tile, moved }, origin)
     }
@@ -791,7 +791,7 @@ impl ContactMove {
 #[cfg(not(test))]
 fn swim_animation(world: &crate::World, unit: Option<crate::ids::UnitId>) -> Option<(bool, i64)> {
     let unit = world.units().get(unit?)?;
-    Some((super::pm_host::swim_state(world, unit)?, i64::from(unit.complex.mAnimation)))
+    Some((super::pm_host::swim_state(world, unit)?, i64::from(unit.complex.animation)))
 }
 #[cfg(not(test))]
 impl ContactMove {
@@ -801,7 +801,7 @@ impl ContactMove {
         if self.moved {
             super::cu_body::find_contacts_in(world, unit);
         }
-        let position = key.and_then(|id| world.units().get(id)?.rts.mTile);
+        let position = key.and_then(|id| world.units().get(id)?.rts.tile);
         let tile = super::rec::tile_of(world, position);
         if tile != self.old_tile {
             if let Some((point, _)) = super::waypoints::list_in(world, unit).and_then(|path| path.path_start()) {
@@ -871,15 +871,15 @@ impl super::step::UnitStep<'_> {
         let model_scale = FloatField::Scale.resolve(self.world, self.handle);
         let sphere = FloatField::InnerSphere.resolve(self.world, self.handle);
         let Some(unit) = self.world.units_mut().get_mut(id) else { return };
-        unit.complex.mGrowth = scale;
+        unit.complex.growth = scale;
         if scale >= 1. {
             unit.physical_model.scale = model_scale;
-            unit.complex.mCollisionRadius = sphere;
+            unit.complex.collision_radius = sphere;
         } else {
             unit.physical_model.scale = model_scale * scale;
             if sphere > 0. {
                 let radius = sphere * scale;
-                unit.complex.mCollisionRadius = if radius < 0.05 { 0.05 } else { radius };
+                unit.complex.collision_radius = if radius < 0.05 { 0.05 } else { radius };
             }
         }
     }
@@ -922,7 +922,7 @@ pub(crate) struct PendingAreaIcon {
 
 impl PendingAreaIcon {
     pub fn read(world: &crate::World, unit: crate::ids::UnitId) -> Option<Self> {
-        let count = world.units().get(unit)?.complex.mNumAreaEffects;
+        let count = world.units().get(unit)?.complex.num_area_effects;
         ((count as i32) > 0).then_some(Self { unit, count })
     }
 
@@ -930,7 +930,7 @@ impl PendingAreaIcon {
     /// another unit's counter or undo a subsequent change.
     pub fn consume(self, world: &mut crate::World) {
         if let Some(unit) = world.units_mut().get_mut(self.unit) {
-            let count = &mut unit.complex.mNumAreaEffects;
+            let count = &mut unit.complex.num_area_effects;
             if *count == self.count {
                 *count -= 1;
             }
@@ -947,7 +947,7 @@ fn count_effect(first: bool) -> Change {
 fn next_effect(mut step: super::step::UnitStep<'_>, slots: &mut std::ops::Range<usize>) -> Option<AreaTemplate> {
     step.change(count_effect(slots.start == 0));
     let unit = step.world.units().get(step.key?)?;
-    let stats = unit.unit.mStats;
+    let stats = unit.unit.stats;
     slots.find_map(|slot| AreaTemplate::read(step.world, stats, slot))
 }
 
@@ -1225,12 +1225,12 @@ impl super::step::UnitStep<'_> {
     /// Remove the entry before releasing its holder. Even a stale link must
     /// leave the queue, and popping the last entry keeps the shift flag.
     fn pop_target(&mut self) -> Option<(Option<UnitHandle>, bool)> {
-        let queue = &mut self.world.units_mut().get_mut(self.key?)?.complex.mCitizenBuildQueue;
+        let queue = &mut self.world.units_mut().get_mut(self.key?)?.complex.citizen_build_queue;
         if queue.is_empty() {
             return None;
         }
         let target = queue.remove(0).and_then(|id| self.world.units().get(id));
-        Some(target.map_or((None, false), |unit| (unit.key(), unit.rts.mIsValid)))
+        Some(target.map_or((None, false), |unit| (unit.key(), unit.rts.is_valid)))
     }
 }
 
@@ -1242,14 +1242,14 @@ pub(crate) fn go_fanatic(
 ) -> Option<crate::world::ui_posts::IconRefresh> {
     use ee_data::world_constants::EEWorldConstant;
     let key = world.units().id_of_handle(unit)?;
-    if world.units().get(key)?.complex.mCloaked != 0 {
+    if world.units().get(key)?.complex.cloaked != 0 {
         return None;
     }
     let rule = world.data.entry(EEWorldConstant::kWorldFanaticism as u32);
     let time = world.simulation_time_ms();
     let record = world.units_mut().get_mut(key)?;
-    record.complex.mCloaked = time.wrapping_add(rule.long_value as u32);
-    let points = ((1.0 - rule.float_value) * record.unit.mHitPoints as f32) as i32;
+    record.complex.cloaked = time.wrapping_add(rule.long_value as u32);
+    let points = ((1.0 - rule.float_value) * record.unit.hit_points as f32) as i32;
     if let Some(ui) = super::eu_body::set_points_in(world, unit, i64::from(points.max(1))) {
         return Some(ui);
     }
@@ -1327,27 +1327,27 @@ impl HeldRelease {
         loop {
             let target = if let Some(held) = reciprocal.take() {
                 if let Some(held) = world.units_mut().get_mut(held) {
-                    held.complex.mHolder = None;
+                    held.complex.holder = None;
                 }
-                let link = world.units().get(owner)?.complex.mHeldUnits.get(before).copied().flatten();
+                let link = world.units().get(owner)?.complex.held_units.get(before).copied().flatten();
                 link.and_then(|id| world.units().key_of(id))
             } else {
                 let holder = world.units().get(owner)?;
                 let next =
-                    holder.complex.mHeldUnits.iter().take(before).enumerate().rev().find_map(|(index, &link)| {
+                    holder.complex.held_units.iter().take(before).enumerate().rev().find_map(|(index, &link)| {
                         let id = link?;
                         Some((index, id, world.units().get(id)?))
                     });
                 let Some((index, id, held)) = next else {
                     let cx = &mut world.units_mut().get_mut(owner)?.complex;
-                    cx.mHeldUnits.clear();
+                    cx.held_units.clear();
                     if reset {
                         super::cu_life::reset_after_release(cx);
                     }
                     return None;
                 };
                 before = index;
-                if held.complex.mHolder == Some(owner) {
+                if held.complex.holder == Some(owner) {
                     reciprocal = Some(id);
                     let handle = holder.key();
                     if let Some(release) = FinalRelease::take(world, handle) {
@@ -1556,8 +1556,8 @@ fn invalidation_drains_contacts_before_removing_live_holder_links() {
     assert!(world.units().get(key).unwrap().contacts().is_empty());
     // The contact destructor installs a holder. The resumed edit must
     // account for that link before clearing ignored units and sound.
-    world.units_mut().get_mut(key).unwrap().complex.mHolder = Some(holder);
-    world.units_mut().get_mut(holder).unwrap().complex.mHeldUnits.push(Some(key));
+    world.units_mut().get_mut(key).unwrap().complex.holder = Some(holder);
+    world.units_mut().get_mut(holder).unwrap().complex.held_units.push(Some(key));
     world.units_mut().set_holders(key, 2);
     let Continue(ReleasePause::Last(StepUnit::Retained(original), last)) =
         pass.advance(UnitStep::for_tick(&mut world, unit), &[])
@@ -1565,9 +1565,9 @@ fn invalidation_drains_contacts_before_removing_live_holder_links() {
         panic!("expected parent destruction");
     };
     assert_eq!((original, last.unit), (key, Some(parent)));
-    assert!(world.units().get(holder).unwrap().complex.mHeldUnits.is_empty());
+    assert!(world.units().get(holder).unwrap().complex.held_units.is_empty());
     assert!(matches!(pass.advance(UnitStep::retained(&mut world, key), &[]), Break(false)));
-    assert!(world.units().get(key).unwrap().complex.mHolder.is_none());
+    assert!(world.units().get(key).unwrap().complex.holder.is_none());
 }
 
 #[cfg(test)]
@@ -1598,14 +1598,14 @@ impl crate::units::step::UnitStep<'_> {
         let cx = &mut self.world.units_mut().get_mut(self.key?)?.complex;
         match step {
             BuildQueueStep::Start => {}
-            BuildQueueStep::ResetProduction => cx.mBuildQueue.clear(),
-            BuildQueueStep::RemoveFront if cx.mCitizenBuildQueue.is_empty() => {}
+            BuildQueueStep::ResetProduction => cx.build_queue.clear(),
+            BuildQueueStep::RemoveFront if cx.citizen_build_queue.is_empty() => {}
             BuildQueueStep::RemoveFront => {
-                cx.mCitizenBuildQueue.remove(0);
+                cx.citizen_build_queue.remove(0);
             }
         }
-        let Some(&target) = cx.mCitizenBuildQueue.first() else {
-            cx.mHasShiftQueuedBuild = false;
+        let Some(&target) = cx.citizen_build_queue.first() else {
+            cx.has_shift_queued_build = false;
             return None;
         };
         // Even a missing link still occupies a slot that must be removed.
@@ -1953,9 +1953,9 @@ impl AttachedEffect {
     fn handle(self, unit: &crate::world::Unit) -> Option<crate::world::effects::EffectHandle> {
         let c = &unit.complex;
         let (value, empty) = match self {
-            Self::Heal => (c.mHealEffect.mValue, u32::MAX),
-            Self::Conversion => (c.mConversionEffect.mValue, u32::MAX),
-            Self::Fire => (c.mFireEffect.mValue, 0),
+            Self::Heal => (c.heal_effect.value, u32::MAX),
+            Self::Conversion => (c.conversion_effect.value, u32::MAX),
+            Self::Fire => (c.fire_effect.value, 0),
         };
         (value != empty).then_some(crate::world::effects::EffectHandle(value))
     }

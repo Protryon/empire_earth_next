@@ -46,13 +46,13 @@ impl AreaHost for Host {
             set_trigger_text(description, &text.read(self.0, area, sim_world).unwrap_or_default());
         }
         let area = Fields::read(self.0, area, sim_world).and_then(Fields::area).unwrap_or_default();
-        let rectangle = area.mRect;
+        let rectangle = area.rect;
         StoredArea {
-            rectangle: [rectangle.mLeft, rectangle.mTop, rectangle.mRight, rectangle.mBottom],
-            anchor: [area.mAnchor.mX, area.mAnchor.mY],
-            has_rectangle: area.mHasRectangle,
-            has_anchor: area.mHasAnchor,
-            mode: AreaMode::from_index(area.mSelectMode),
+            rectangle: [rectangle.left, rectangle.top, rectangle.right, rectangle.bottom],
+            anchor: [area.anchor.x, area.anchor.y],
+            has_rectangle: area.has_rectangle,
+            has_anchor: area.has_anchor,
+            mode: AreaMode::from_index(area.select_mode),
         }
     }
     fn store(&mut self, area: ScenarioElementId, mode: AreaMode, sim_world: &mut ee_sim::World) {

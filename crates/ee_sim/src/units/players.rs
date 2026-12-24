@@ -2,7 +2,7 @@
 //! and stances toward the 17 player ids (`EEPlayer::mEnemies`: non-zero, at war), readable by the player object (the
 //! combat reads' player handle) without a call into C++.
 //!
-//! The C++ reports a player's whole table where it writes `mEnemies` (`EEPlayer::Reset`, the loads,
+//! The C++ reports a player's whole table where it writes `enemies` (`EEPlayer::Reset`, the loads,
 //! `SetDiplomaticStance`) and drops it with the player object (`~RTSPlayer`); the capture's USCK check compares the
 //! world's players with it.
 //!
@@ -11,15 +11,15 @@
 use crate::ids::PlayerHandle;
 use std::collections::BTreeMap;
 
-/// The player ids (`gWorld.mPlayers`, `mEnemies`: 17 entries).
+/// The player ids (`gWorld.players`, `enemies`: 17 entries).
 pub const EE_UNITS_PLAYER_COUNT: usize = 17;
 
 /// One player object's table.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PlayerRecord {
-    /// `mPlayerID`
+    /// `player_id`
     pub id: u32,
-    /// `mEnemies` (the `unsigned long`s' low 32 bits: the stances are 0 and 1, the scenario's diplomacy values)
+    /// `enemies` (the `unsigned long`s' low 32 bits: the stances are 0 and 1, the scenario's diplomacy values)
     pub enemies: [u32; EE_UNITS_PLAYER_COUNT],
 }
 
@@ -52,7 +52,7 @@ impl Players {
         self.players.get(&object)
     }
 
-    /// `mEnemies[other]` of the player object (None: no table, or an id out of range).
+    /// `enemies[other]` of the player object (None: no table, or an id out of range).
     pub fn enemy(&self, object: PlayerHandle, other: u32) -> Option<u32> {
         self.players.get(&object).and_then(|p| p.enemies.get(other as usize).copied())
     }
@@ -76,7 +76,7 @@ impl Players {
 /// the same World. No call into the selection or sight systems occurs here.
 pub(super) fn set_stance(world: &mut crate::World, player: PlayerHandle, target: usize, stance: u32) {
     let p = world.player_by_handle_mut(player).expect("player handle not in World");
-    if let Some(slot) = p.saved.mEnemies.get_mut(target) {
+    if let Some(slot) = p.saved.enemies.get_mut(target) {
         *slot = stance;
     }
     super::us_fill::publish_player(world, player);
@@ -84,8 +84,8 @@ pub(super) fn set_stance(world: &mut crate::World, player: PlayerHandle, target:
 
 pub(super) fn load_stances(world: &mut crate::World, player: PlayerHandle, enemies: [u32; 17], send_chat: [bool; 17]) {
     if let Some(p) = world.player_by_handle_mut(player) {
-        p.saved.mEnemies = enemies;
-        p.saved.mSendChatMessage = send_chat;
+        p.saved.enemies = enemies;
+        p.saved.send_chat_message = send_chat;
     }
     super::us_fill::publish_player(world, player);
 }
@@ -95,7 +95,7 @@ pub(super) fn reset_record(world: &mut crate::World, player: PlayerHandle) {
         let id = p.raw_id();
         super::player_tick::reset(&mut p.saved, id);
         super::player_objects::clear_statistics(p);
-        p.statistics.mName.assign(&p.names.mName);
+        p.statistics.name.assign(&p.names.name);
     }
     super::us_fill::publish_player(world, player);
     let classes = world.unit_classes().len();
@@ -134,11 +134,11 @@ mod tests {
         let mut w = crate::World::new();
         let slot = crate::ids::PlayerId::new(1).unwrap();
         let mut p = Box::new(crate::world::Player::new());
-        p.rts.mPlayerID = 1;
+        p.rts.player_id = 1;
         w.set_player(slot, p);
         let live = w.player_handle(slot);
         let mut staged = Box::new(crate::world::Player::new());
-        staged.rts.mPlayerID = 1;
+        staged.rts.player_id = 1;
         let staged = w.register_unplaced_player(staged);
         reset_record(&mut w, staged);
         assert_eq!(w.unit_players.enemy(staged, 1), Some(0));
@@ -148,8 +148,8 @@ mod tests {
         set_stance(&mut w, staged, 17, 99);
         assert_eq!(w.unit_players.enemy(staged, 2), Some(7));
         assert_eq!(w.unit_players.enemy(staged, 3), Some(9));
-        assert_eq!(w.unit_players.get(staged).unwrap().enemies, w.player_by_handle(staged).unwrap().saved.mEnemies);
-        assert!(!w.player_by_handle(staged).unwrap().saved.mSendChatMessage[2]);
+        assert_eq!(w.unit_players.get(staged).unwrap().enemies, w.player_by_handle(staged).unwrap().saved.enemies);
+        assert!(!w.player_by_handle(staged).unwrap().saved.send_chat_message[2]);
         assert!(w.unit_players.get(PlayerHandle::from_u64(live).unwrap()).is_none());
     }
 

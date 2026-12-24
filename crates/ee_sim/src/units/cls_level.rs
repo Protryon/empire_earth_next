@@ -40,9 +40,9 @@ pub fn level_ground(
     let mesh = mesh.or(selected);
     let Some(class) = world.unit_classes().by_handle(cls) else { return };
     let c = &class.fields;
-    let land = super::cls_dispatch::is_land_building(c.mCategory);
-    let unit_type = u64::from(c.mUnitType);
-    let size = c.mTileSize as u64;
+    let land = super::cls_dispatch::is_land_building(c.category);
+    let unit_type = u64::from(c.unit_type);
+    let size = c.tile_size as u64;
     let (xe, ye) = (x0.wrapping_add(size), y0.wrapping_add(size));
     if matches!(unit_type, T_GRANARY | T_GRANARY_IMPROVED) {
         let terrain = &world.map_by_handle(mesh).expect("level terrain").terrain;
@@ -55,7 +55,7 @@ pub fn level_ground(
             }
         }
         *z = sum / count as f32 + BUILDING_Z_OFFSET;
-    } else if land && c.mTileSize > 1 && !matches!(unit_type, T_FARM | T_VOLCANO) {
+    } else if land && c.tile_size > 1 && !matches!(unit_type, T_FARM | T_VOLCANO) {
         let terrain = &mut world.map_by_handle_mut(mesh).expect("level terrain").terrain;
         let mut minimum = f32::MAX;
         for x in x0..=xe {
@@ -90,7 +90,7 @@ pub fn level_ground(
         }
         *z = BUILDING_Z_OFFSET + minimum;
         world.shared.camera.set_following(false);
-    } else if land && c.mTileSize == 1 && !matches!(unit_type, T_FARM | T_VOLCANO | T_CAMERA_OBJECT) {
+    } else if land && c.tile_size == 1 && !matches!(unit_type, T_FARM | T_VOLCANO | T_CAMERA_OBJECT) {
         *z = world.map_by_handle(mesh).expect("level terrain").terrain.z(x0 as u32, y0 as u32);
     }
     if unit_type == T_SPACE_TURRET {
@@ -113,11 +113,11 @@ impl LevelSite {
         let (unit, [x, y]) = match self {
             Self::Placed(handle) => {
                 let Some(unit) = world.units().get_by_handle(handle) else { return };
-                (unit, [unit.rts.mTileX as u64, unit.rts.mTileY as u64])
+                (unit, [unit.rts.tile_x as u64, unit.rts.tile_y as u64])
             }
             Self::Preview { id, tile } => {
                 let Some(complex) = super::ffi::resolve_unit_in(world, id)
-                    .and_then(|u| u.unit.mComplexUnit)
+                    .and_then(|u| u.unit.complex_unit)
                     .and_then(|id| world.units().get(id))
                 else {
                     return;
@@ -125,7 +125,7 @@ impl LevelSite {
                 (complex, tile)
             }
         };
-        let Some(class) = unit.unit.mUnitClass.and_then(|id| world.class(id)).map(|c| c.as_handle()) else { return };
+        let Some(class) = unit.unit.unit_class.and_then(|id| world.class(id)).map(|c| c.as_handle()) else { return };
         level_ground(world, Some(class), mesh, x, y, z);
     }
 }
@@ -232,13 +232,13 @@ pub struct RunwayPlan {
 pub fn prepare_runways(world: &mut World, cls: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> RunwayPlan {
     let (heading, origin, footprint) = super::rec::unit_and_class_in(world, unit).map_or((0, [0, 0], 0), |(u, c)| {
         (
-            u64::from(u.complex.mFacing),
-            [i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)],
-            c.map_or(0, |c| i64::from(c.fields.mTileSize)),
+            u64::from(u.complex.facing),
+            [i64::from(u.rts.tile_x), i64::from(u.rts.tile_y)],
+            c.map_or(0, |c| i64::from(c.fields.tile_size)),
         )
     });
     // The dispatch class controls spacing. The airport's class controls levelling.
-    let size = world.unit_classes().by_handle(cls).map_or(0, |c| i64::from(c.fields.mTileSize));
+    let size = world.unit_classes().by_handle(cls).map_or(0, |c| i64::from(c.fields.tile_size));
     let runway = world.unit_classes().handle_at(T_AIRPORT_RUNWAY as usize);
     level_runway(world, origin, footprint, heading);
     let step = match heading {

@@ -88,7 +88,7 @@ fn pow(base: f32, exponent: f64) -> f32 {
 }
 
 /// `GetPitch(zoom, mode)`: linear (0), curved (1), the world camera's own pitch (2: `world` is
-/// `gWorld.mTransformation`), the free camera's (3), else 0. Modes 0 and 1 hold the pitch past zoom 1 (the port's
+/// `gWorld.transformation`), the free camera's (3), else 0. Modes 0 and 1 hold the pitch past zoom 1 (the port's
 /// farther zoom-out), and so does mode 3 past |zoom| 1 (a port change: the original's pitch is NaN there).
 pub fn pitch(zoom: f32, mode: i32, world: &GeTransformation) -> f32 {
     let mut zoom = zoom;

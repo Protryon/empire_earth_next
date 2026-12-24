@@ -18,7 +18,7 @@ impl crate::world::Map {
         super::raise::terrain_tile_flat(
             &self.terrain,
             |tx, ty| self.tile(tx.into(), ty.into()).is_some(),
-            self.rts.mF1955F4,
+            self.rts.f1955f4,
             x,
             y,
         )
@@ -120,10 +120,10 @@ pub enum SlopeAxis {
 }
 
 pub fn is_edge_tile(map: &EeUnitsRtsMapFields, x: i32, y: i32) -> bool {
-    x.wrapping_add(y) == map.mL195608
-        || y.wrapping_sub(x) == map.mL195610
-        || x.wrapping_add(y) == map.mL19560C
-        || x.wrapping_sub(y) == map.mL195610
+    x.wrapping_add(y) == map.l195608
+        || y.wrapping_sub(x) == map.l195610
+        || x.wrapping_add(y) == map.l19560c
+        || x.wrapping_sub(y) == map.l195610
 }
 
 /// The inline `GETransformation::Apply(const GEVector&, GEVector&)`, in its order of terms.
@@ -186,7 +186,7 @@ mod tests {
     fn tile_queries_respect_grid_holes_and_scale() {
         let mut map = crate::world::Map::new(1.0);
         map.terrain.create_flat_mesh(8, 8);
-        map.rts.mSize = 16;
+        map.rts.size = 16;
         map.reserve_tiles(1);
         map.reset_grid(16 * 16);
         let (index, _) = map.take_next_tile(7.0).unwrap();
@@ -197,7 +197,7 @@ mod tests {
         map.terrain.set_z(8, 8, 1.0);
         assert_eq!(map.raised_corners(8, 8), 1);
         assert!(!map.tile_flat(8, 8));
-        map.rts.mF1955F4 = 2.0;
+        map.rts.f1955f4 = 2.0;
         assert!(map.tile_flat(8, 8));
         assert!(!map.tile_flat(7, 8));
         assert_eq!(map.raised_corners(7, 8), 0);
@@ -209,7 +209,7 @@ mod tests {
         let mut runs = Vec::new();
         let areas = [[2, 3, 6, 7], [7, 9, 10, 11]];
         super::super::raise::selection_runs(&areas, &[1], false, &mut |_, _| unreachable!(), &mut runs);
-        let lines: Vec<_> = runs.iter().map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY]).collect();
+        let lines: Vec<_> = runs.iter().map(|r| [r.start_x, r.start_y, r.end_x, r.end_y]).collect();
         assert_eq!(lines, [[2, 6, 3, 6], [2, 7, 3, 7], [2, 6, 2, 7], [3, 6, 3, 7]]);
         super::super::raise::selection_runs(&areas, &[], true, &mut |_, _| unreachable!(), &mut runs);
         assert!(runs.is_empty());

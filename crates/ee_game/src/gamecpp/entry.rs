@@ -350,20 +350,20 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
     let found = super::startup::with_data_path(|path| path.find_owned(&full)).and_then(Result::ok);
     if let Some(file_bytes) = found.map(|mut found| found.spec_mut().file.bytes().to_vec()) {
         super::options::set_lobby_defaults(owner, super::records::lobby_options_ptr(&sim_world.shared), sim_world);
-        crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.mLoadType = 2);
+        crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.load_type = 2);
         let map_type = super::records::world_handle(&sim_world.shared)
             + core::mem::offset_of!(gobj::WorldM, lobby_options)
             + gobj::OPT_MAP_TYPE;
         wstr::assign(map_type, &file_bytes);
-        crate::gamecpp::records::edit_state_options(|r| r.mIsMultiplayer = false);
+        crate::gamecpp::records::edit_state_options(|r| r.is_multiplayer = false);
         super::entry_new_server(owner);
         if let Some(s) = super::net::global().server {
             s.start_threads().ok();
         }
-        super::session_objs::with_current_server(|t| t.mNumLoadResponses = 0);
-        crate::gamecpp::records::edit_state_options(|r| r.mLoadType = 2);
+        super::session_objs::with_current_server(|t| t.num_load_responses = 0);
+        crate::gamecpp::records::edit_state_options(|r| r.load_type = 2);
         super::net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0);
-        super::session_objs::with_current_server(|t| t.mLoadState = 1);
+        super::session_objs::with_current_server(|t| t.load_state = 1);
         if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
             manager.set_in_editor(false, sim_world);
         }

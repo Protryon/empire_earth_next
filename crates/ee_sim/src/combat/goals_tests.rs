@@ -634,22 +634,22 @@ fn path_end_resets_only_the_fields_owned_by_the_current_action() {
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8, true, 9);
     world.goals_mut().get_mut(goal).unwrap().path_attempts = 3;
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.complex.mCurrentPhysicsAction = 2;
-    unit.complex.mTargetSearchTimer = 17;
-    unit.complex.mCollisionResolutionCount = 5.;
+    unit.complex.current_physics_action = 2;
+    unit.complex.target_search_timer = 17;
+    unit.complex.collision_resolution_count = 5.;
     let (id, _) = world.units_mut().insert(unit, false);
     PathEnd::FaceGround.apply(UnitStep::retained(&mut world, id), Some(goal));
     let record = &world.units().get(id).unwrap().complex;
-    assert_eq!(record.mCurrentPhysicsAction, 1);
-    assert_eq!(record.mCollisionResolutionCount, 0.);
-    assert_eq!(record.mTargetSearchTimer, 17);
+    assert_eq!(record.current_physics_action, 1);
+    assert_eq!(record.collision_resolution_count, 0.);
+    assert_eq!(record.target_search_timer, 17);
     assert_eq!(world.goals().get(goal).unwrap().path_attempts, 3);
 
-    world.units_mut().get_mut(id).unwrap().complex.mCurrentPhysicsAction = 2;
+    world.units_mut().get_mut(id).unwrap().complex.current_physics_action = 2;
     PathEnd::Attack.apply(UnitStep::retained(&mut world, id), Some(goal));
     let record = &world.units().get(id).unwrap().complex;
-    assert_eq!(record.mCurrentPhysicsAction, 2);
-    assert_eq!(record.mTargetSearchTimer, 0);
+    assert_eq!(record.current_physics_action, 2);
+    assert_eq!(record.target_search_timer, 0);
     assert_eq!(world.goals().get(goal).unwrap().path_attempts, 0);
 }
 
@@ -778,12 +778,12 @@ fn goal_command_stops_only_the_turn_or_shot_before_animation_delivery() {
         (CombatGoal::Heal, Command::kActionAttackLocation, false),
     ] {
         let row = world.units_mut().get_mut(key).unwrap();
-        row.complex.mAnimation = 6;
-        row.complex.mCurrentPhysicsAction = 3;
+        row.complex.animation = 6;
+        row.complex.current_physics_action = 3;
         let action = StepAction::select(kind, &EeCombatStepIn { command: command as u32, ..Default::default() });
         let anim = action.stop(&mut crate::units::step::UnitStep::retained(&mut world, key));
         assert_eq!(anim, if stops { 6 } else { 0 });
-        assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, if stops { 1 } else { 3 });
+        assert_eq!(world.units().get(key).unwrap().complex.current_physics_action, if stops { 1 } else { 3 });
     }
 }
 

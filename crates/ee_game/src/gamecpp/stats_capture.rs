@@ -42,14 +42,14 @@ fn statistics(r: &mut Record, s: &EeUnitsPlayerStats, end_time: u32) {
 
 /// WSTA (`EEAppCaptureStatisticsSweep`).
 pub(crate) fn capture_sweep(shared: &ee_sim::world::game_hooks::SharedWorld, sim_world: &mut ee_sim::World) {
-    if !shared.recording.active() || sim_world.rts_record.mMap.is_none() {
+    if !shared.recording.active() || sim_world.rts_record.map.is_none() {
         return;
     }
     super::world_stats::record_statistics(super::records::world_handle(&sim_world.shared), sim_world);
     let history = &sim_world.stats_history;
     let t = history.tail;
     let mut r = Record::for_recording(u32::from_le_bytes(*b"WSTA"), shared.recording.clone());
-    // (not mStartTime: the wall clock at the game's start)
+    // (not start_time: the wall clock at the game's start)
     r.i32(t.current_record_index as i32);
     r.i32(t.end_time as i32);
     r.i32(t.tile_count as i32);
@@ -76,7 +76,7 @@ pub(crate) fn capture_sweep(shared: &ee_sim::world::game_hooks::SharedWorld, sim
         r.u32(u32::from(m.is_local) | u32::from(m.is_human) << 1);
         statistics(&mut r, &e.statistics, e.statistics_end_time);
     }
-    let players = sim_world.rts_record.mNumPlayers;
+    let players = sim_world.rts_record.num_players;
     r.u32(players as u32);
     let roster: Vec<_> = (0..players).map(|i| super::records::player_in(sim_world, i as usize)).collect();
     {
@@ -89,9 +89,9 @@ pub(crate) fn capture_sweep(shared: &ee_sim::world::game_hooks::SharedWorld, sim
             r.u32(1);
             let pl = world.player_by_handle(handle).expect("statistics capture player");
             for k in 2..7 {
-                r.i32(pl.saved.mResourceCaps[k]);
+                r.i32(pl.saved.resource_caps[k]);
             }
-            statistics(&mut r, &pl.stats_store, pl.statistics.mEndTime);
+            statistics(&mut r, &pl.stats_store, pl.statistics.end_time);
         }
     };
     r.u32(sim_world.gameplay_seed());

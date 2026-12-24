@@ -42,12 +42,12 @@ fn finish_collision(world: &mut crate::World, unit: UnitHandle, complex: bool) -
     }
     let Some(u) = crate::units::rec::unit_in(world, unit) else { return MoveVisibility::default() };
     let viewer = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.key());
-    let owner = u.rts.mPlayer.and_then(|id| world.player_key(id));
+    let owner = u.rts.player.and_then(|id| world.player_key(id));
     let sight_origin =
-        (u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT).then_some((u.rts.mTileX, u.rts.mTileY));
-    let draw = u.unit.mHitPoints != 0
+        (u.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT).then_some((u.rts.tile_x, u.rts.tile_y));
+    let draw = u.unit.hit_points != 0
         && !viewer.is_some_and(|v| super::uu_reads::cloaked_enemy_in(world, u, Some(v)))
-        && ((viewer.is_some() && viewer == owner) || sight_origin.is_none() || !u.complex.mIsFoundation);
+        && ((viewer.is_some() && viewer == owner) || sight_origin.is_none() || !u.complex.is_foundation);
     MoveVisibility { draw, sight_origin }
 }
 
@@ -57,11 +57,11 @@ impl MoveOrigin {
         Self {
             release: None,
             visibility: MoveVisibility::default(),
-            coords: (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY)),
+            coords: (i64::from(unit.rts.tile_x), i64::from(unit.rts.tile_y)),
             regions: map.and_then(|m| m.unit_regions_id()),
-            on_tile: unit.rts.mTile.and_then(|pos| map?.tile_at_pos(pos)).is_some(),
-            complex: world.units().key_of_opt(unit.unit.mComplexUnit).is_some(),
-            owner: unit.rts.mPlayer.and_then(|id| world.player_key(id)),
+            on_tile: unit.rts.tile.and_then(|pos| map?.tile_at_pos(pos)).is_some(),
+            complex: world.units().key_of_opt(unit.unit.complex_unit).is_some(),
+            owner: unit.rts.player.and_then(|id| world.player_key(id)),
         }
     }
 }
@@ -70,8 +70,8 @@ impl MoveOrigin {
 /// resolved later, after the original hidden-unit check.
 pub(super) fn set_moved_coordinates(unit: &mut crate::world::Unit, (x, y): (i64, i64)) {
     unit.hidden_flags.mark_moved();
-    unit.rts.mTileY = y as i32;
-    unit.rts.mTileX = x as i32;
+    unit.rts.tile_y = y as i32;
+    unit.rts.tile_x = x as i32;
 }
 
 /// The live map can be unpublished during setup or teardown. Only a
@@ -93,7 +93,7 @@ pub(super) fn write_position(world: &mut crate::World, unit: UnitHandle, to: (i6
         return None;
     }
     crate::units::eu_more::record::UnitEdit::Tile(to.0 as u32, to.1 as u32).apply_in(world, unit);
-    Some(crate::units::rec::unit_in(world, unit)?.rts.mTile.is_some())
+    Some(crate::units::rec::unit_in(world, unit)?.rts.tile.is_some())
 }
 
 pub(super) fn begin_move(
@@ -105,7 +105,7 @@ pub(super) fn begin_move(
     let row = unit.into();
     let unit = row.handle;
     let record = row.get_in(world.units());
-    let coords = record.map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
+    let coords = record.map_or((0, 0), |u| (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y)));
     if coords == to {
         return None;
     }
@@ -157,9 +157,9 @@ pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32)
 
 fn activate_on_entry(world: &mut crate::World, unit: UnitHandle) {
     let Some(u) = crate::units::rec::unit_in(world, unit) else { return };
-    let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-    let Some(cx) = u.unit.mComplexUnit.and_then(|id| world.units().get(id)) else { return };
-    if cx.complex.mPreviousPart.is_none() && (class.is_none_or(|c| !c.fields.mIsInactive) || u.unit.mHitPoints <= 0) {
+    let class = u.unit.unit_class.and_then(|id| world.class(id));
+    let Some(cx) = u.unit.complex_unit.and_then(|id| world.units().get(id)) else { return };
+    if cx.complex.previous_part.is_none() && (class.is_none_or(|c| !c.fields.is_inactive) || u.unit.hit_points <= 0) {
         let complex = cx.key();
         crate::app::active_ffi::queue_unit_in(world, complex, true);
     }
@@ -279,11 +279,11 @@ pub(super) fn selected_refresh_in(
 ) -> Option<crate::world::ui_posts::IconRefresh> {
     use crate::units::rec;
     let record = rec::unit_in(world, unit)?;
-    if require_tile && record.rts.mTileNode.is_none() {
+    if require_tile && record.rts.tile_node.is_none() {
         return None;
     }
     let local = crate::world::WorldView::from_world(world)?.current_player()?.key();
-    if world.player_key(record.rts.mPlayer?) != Some(local) {
+    if world.player_key(record.rts.player?) != Some(local) {
         return None;
     }
     (crate::units::cu_records::Query::Selected.get(world, unit) != 0).then(crate::world::ui_posts::IconRefresh::new)
@@ -306,13 +306,13 @@ fn set_points_key(
     points: i64,
 ) -> Option<crate::world::ui_posts::IconRefresh> {
     let u = world.units_mut().get_mut(key)?;
-    if i64::from(u.unit.mHitPoints) != points {
-        u.unit.mHitPoints = points as i32;
+    if i64::from(u.unit.hit_points) != points {
+        u.unit.hit_points = points as i32;
     }
     let unit = u.key();
-    let complex = u.unit.mComplexUnit;
-    let class = u.unit.mUnitClass;
-    if u.unit.mHitPoints <= 0 && class.and_then(|id| world.class(id)).is_some_and(|class| class.fields.mIsInactive) {
+    let complex = u.unit.complex_unit;
+    let class = u.unit.unit_class;
+    if u.unit.hit_points <= 0 && class.and_then(|id| world.class(id)).is_some_and(|class| class.fields.is_inactive) {
         if let Some(complex) = world.units().key_of_opt(complex) {
             crate::app::active_ffi::queue_unit_in(world, complex, true);
         }
@@ -329,8 +329,8 @@ pub(super) enum DepartureStart {
 }
 
 fn sight_origin(u: &crate::world::Unit) -> Option<(u32, u32)> {
-    (u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
-        .then_some((u.rts.mTileX as u32, u.rts.mTileY as u32))
+    (u.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT)
+        .then_some((u.rts.tile_x as u32, u.rts.tile_y as u32))
 }
 
 impl super::step::UnitStep<'_> {
@@ -338,12 +338,12 @@ impl super::step::UnitStep<'_> {
     /// the unit. Keep a simple on-map death in the same edit as its HP check.
     pub(super) fn start_death(&mut self, killed: bool) -> Option<DepartureStart> {
         let u = super::rec::unit_in(self.world, self.handle)?;
-        if u.unit.mHitPoints == 0 {
+        if u.unit.hit_points == 0 {
             return None;
         }
-        let tile = u.rts.mTile.and_then(|t| self.world.map()?.tile_at_pos(t)?.key());
-        if i64::from(u.rts.mTileX) == OFF_MAP {
-            let player = u.rts.mPlayer.and_then(|id| self.world.player_key(id));
+        let tile = u.rts.tile.and_then(|t| self.world.map()?.tile_at_pos(t)?.key());
+        if i64::from(u.rts.tile_x) == OFF_MAP {
+            let player = u.rts.player.and_then(|id| self.world.player_key(id));
             return Some(DepartureStart::OffMap { tile, player });
         }
         if let Some((x, y)) = sight_origin(u) {
@@ -367,7 +367,7 @@ impl super::step::UnitStep<'_> {
         let complex = super::rec::complex_of(self.world, self.handle).is_some();
         if killed && !complex {
             let effect =
-                super::rec::unit_and_class_in(self.world, self.handle).and_then(|(_, c)| c?.links.mDeathEffect);
+                super::rec::unit_and_class_in(self.world, self.handle).and_then(|(_, c)| c?.links.death_effect);
             match effect {
                 Some(effect) => DeathPhase::Effect(effect),
                 None => self.death_sound(),
@@ -390,7 +390,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn finish_death(&mut self) -> Option<(u32, u32)> {
         let (u, class) = super::rec::unit_and_class_in(self.world, self.handle)?;
         let sight = sight_origin(u);
-        if class.is_some_and(|c| loses_resource(c.fields.mCategory, c.fields.mUnitType)) {
+        if class.is_some_and(|c| loses_resource(c.fields.category, c.fields.unit_type)) {
             super::eu_more::record::UnitEdit::ResourceAmount(0).apply_in(self.world, self.handle);
         }
         sight
@@ -457,7 +457,7 @@ impl Departure {
                 let key = step.key?;
                 let units = step.world.units_mut();
                 units.mark_dying(key);
-                if units.get(key)?.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT {
+                if units.get(key)?.rts.object_kind.value == super::kinds::EE_OBJECT_COMPLEX_UNIT {
                     return Some(DepartureStart::Complex);
                 }
                 step.start_death(killed)
@@ -499,7 +499,7 @@ pub fn gather_class_in(
 ) -> Option<Option<UnitClassHandle>> {
     let (unit, class) = crate::units::rec::unit_and_class_in(world, unit)?;
     let target = if target.is_none() { unit } else { crate::units::rec::unit_in(world, target)? };
-    can_gather(world, unit, class.map(|c| c.fields.mCategory), target, tile, flags)
+    can_gather(world, unit, class.map(|c| c.fields.category), target, tile, flags)
         .then(|| class.map(crate::world::UnitClass::as_handle))
 }
 
@@ -513,52 +513,52 @@ fn can_gather(
     (x, y): (i64, i64),
     (visible, ignore_amount): (bool, bool),
 ) -> bool {
-    let player = unit.rts.mPlayer.and_then(|id| world.player(id));
+    let player = unit.rts.player.and_then(|id| world.player(id));
     if !visible {
         if !movement_map_ready(world) {
             return false;
         }
         let tile = world.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)));
-        if !tile.zip(player).is_some_and(|(t, p)| t.visibility(p.raw_id() as usize) > 0 || p.rts.mSeesAll) {
+        if !tile.zip(player).is_some_and(|(t, p)| t.visibility(p.raw_id() as usize) > 0 || p.rts.sees_all) {
             return false;
         }
     }
-    let stats = |u: &crate::world::Unit| world.upgrade(u.unit.mStats);
-    let kind = i64::from(target.unit.mResourceType);
-    if stats(unit).is_none_or(|s| s.fields.mCarryAmount <= 0)
-        || (!ignore_amount && target.unit.mResourceAmount <= 0)
+    let stats = |u: &crate::world::Unit| world.upgrade(u.unit.stats);
+    let kind = i64::from(target.unit.resource_type);
+    if stats(unit).is_none_or(|s| s.fields.carry_amount <= 0)
+        || (!ignore_amount && target.unit.resource_amount <= 0)
         || kind <= RESOURCE_ANY
         || kind >= RESOURCES_END
     {
         return false;
     }
 
-    let class = target.unit.mUnitClass.and_then(|id| world.class(id));
-    let target_category = class.map(|c| c.fields.mCategory);
-    let owner = |u: &crate::world::Unit| u.rts.mPlayer.and_then(|id| world.player_key(id));
+    let class = target.unit.unit_class.and_then(|id| world.class(id));
+    let target_category = class.map(|c| c.fields.category);
+    let owner = |u: &crate::world::Unit| u.rts.player.and_then(|id| world.player_key(id));
     let same_player = owner(unit) == owner(target);
     let enemy = || {
         !same_player
             && player
-                .zip(target.rts.mPlayer.and_then(|id| world.player(id)))
-                .is_some_and(|(mine, theirs)| mine.saved.mEnemies[theirs.raw_id() as usize] != 0)
+                .zip(target.rts.player.and_then(|id| world.player(id)))
+                .is_some_and(|(mine, theirs)| mine.saved.enemies[theirs.raw_id() as usize] != 0)
     };
     match category {
         Some(EEUnitCategory::kUnitCategoryLandCitizen)
-            if class.is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_FARM) =>
+            if class.is_some_and(|c| c.fields.unit_type == UNIT_TYPE_FARM) =>
         {
             same_player
-                && target.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|cx| cx.complex.mIsBuilt)
-                && stats(target).is_some_and(|s| target.unit.mHitPoints == s.fields.mMaxHitPoints)
+                && target.unit.complex_unit.and_then(|id| world.units().get(id)).is_some_and(|cx| cx.complex.is_built)
+                && stats(target).is_some_and(|s| target.unit.hit_points == s.fields.max_hit_points)
         }
         Some(EEUnitCategory::kUnitCategoryLandCitizen) => {
-            let tile = target.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos));
+            let tile = target.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos));
             !tile.is_some_and(|t| i64::from(t.terrain_type()) == TERRAIN_DEEP_WATER)
                 && !matches!(
                     target_category,
                     Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
                 )
-                && (enemy() || target.unit.mHitPoints == 0)
+                && (enemy() || target.unit.hit_points == 0)
         }
         Some(EEUnitCategory::kUnitCategoryNavalCitizen) => {
             target_category == Some(EEUnitCategory::kUnitCategoryNaval) && enemy()
@@ -609,11 +609,11 @@ pub(crate) fn area_tile_in(
     complex: bool,
 ) -> (i64, i64) {
     let unit = world.units().get_by_handle(unit);
-    let carrier = if complex { unit.and_then(|u| world.units().get(u.complex.mContainer?)) } else { None };
+    let carrier = if complex { unit.and_then(|u| world.units().get(u.complex.container?)) } else { None };
     let source = carrier.or(unit);
     let coords =
-        |u: Option<&crate::world::Unit>| u.map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
-    let size = source.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| i64::from(c.fields.mTileSize));
+        |u: Option<&crate::world::Unit>| u.map_or((0, 0), |u| (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y)));
+    let size = source.and_then(|u| world.class(u.unit.unit_class?)).map_or(0, |c| i64::from(c.fields.tile_size));
     find_area_tile(coords(source), complex.then(|| coords(unit)), size, range, (cm.width, cm.height), |x, y| {
         cm.category_at(world, x, y) == Some(u8::from(land))
     })
@@ -654,13 +654,13 @@ pub(super) fn take_resource(world: &mut crate::World, unit: Option<UnitHandle>, 
     use crate::units::eu_more::record::UnitEdit;
     use crate::units::rec;
     UnitEdit::TakeResource(amount).apply_in(world, unit);
-    if rec::unit_in(world, unit).is_some_and(|u| u.unit.mResourceAmount > 0) {
+    if rec::unit_in(world, unit).is_some_and(|u| u.unit.resource_amount > 0) {
         return false;
     }
     UnitEdit::ResourceAmount(0).apply_in(world, unit);
     rec::unit_and_class_in(world, unit)
         .and_then(|(_, c)| c)
-        .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryResource)
+        .is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryResource)
 }
 
 fn deplete_resource(h: &mut impl UnitLife, amount: i64, sim_world: &mut crate::World) {
@@ -750,12 +750,12 @@ pub mod game {
         source: Option<&crate::world::Unit>,
         other: Option<UnitHandle>,
     ) -> (f32, i64, i64) {
-        let coords = |u: &crate::world::Unit| (u.rts.mTileX, u.rts.mTileY);
+        let coords = |u: &crate::world::Unit| (u.rts.tile_x, u.rts.tile_y);
         let target = if other.is_none() { source } else { crate::units::rec::unit_in(world, other) };
         let source = source.map(coords).unwrap_or_default();
         let (target, size) = target
             .map(|u| {
-                (coords(u), u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mTileSize as i32))
+                (coords(u), u.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.tile_size as i32))
             })
             .unwrap_or_default();
         nearest_footprint_tile(source, target, size)

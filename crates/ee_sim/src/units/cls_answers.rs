@@ -31,22 +31,22 @@ use k::*;
 
 /// `EEUnitClass::CanEnter(other)`: whether units of `c` may board a container of class `other`.
 pub fn can_enter(c: &EeUnitsUnitClassFields, other: &EeUnitsUnitClassFields) -> bool {
-    let (cat, ty) = (other.mCategory, other.mUnitType as u64);
-    (c.mCanEnterAirTransports && cat == EEUnitCategory::kUnitCategoryHelicopterTransport)
-        || (c.mCanEnterLandTransports && cat == EEUnitCategory::kUnitCategoryLandTransport)
-        || (c.mCanEnterSeaTransports && cat == EEUnitCategory::kUnitCategoryNavalTransport)
-        || (c.mCanEnterSpaceTransports && cat == EEUnitCategory::kUnitCategorySpaceTransport)
-        || (c.mCanEnterFortresses && cat == EEUnitCategory::kUnitCategoryFortress)
-        || (c.mCanEnterCarriers && other.mAIKind == AiKind::AIRCRAFT_CARRIER)
-        || (c.mCanEnterAirports && ty == T_AIRPORT)
+    let (cat, ty) = (other.category, other.unit_type as u64);
+    (c.can_enter_air_transports && cat == EEUnitCategory::kUnitCategoryHelicopterTransport)
+        || (c.can_enter_land_transports && cat == EEUnitCategory::kUnitCategoryLandTransport)
+        || (c.can_enter_sea_transports && cat == EEUnitCategory::kUnitCategoryNavalTransport)
+        || (c.can_enter_space_transports && cat == EEUnitCategory::kUnitCategorySpaceTransport)
+        || (c.can_enter_fortresses && cat == EEUnitCategory::kUnitCategoryFortress)
+        || (c.can_enter_carriers && other.ai_kind == AiKind::AIRCRAFT_CARRIER)
+        || (c.can_enter_airports && ty == T_AIRPORT)
         || (c.has_role(Role::EntersNavyYards) && ty == T_NAVY_YARD)
-        || (c.mUnitType as u64 == T_SP15_SPACE_FIGHTER && ty == T_SP15_SPACE_CARRIER)
+        || (c.unit_type as u64 == T_SP15_SPACE_FIGHTER && ty == T_SP15_SPACE_CARRIER)
 }
 
 /// `EEUnitClass::GetNumGoalQueues()`: airport 5, navy yard 3, carriers, buildings, airplanes and spaceships 2,
 /// else 1.
 pub fn num_goal_queues(c: &EeUnitsUnitClassFields) -> i32 {
-    let (cat, ty) = (c.mCategory, c.mUnitType as u64);
+    let (cat, ty) = (c.category, c.unit_type as u64);
     if ty == T_AIRPORT {
         return 5;
     }
@@ -54,7 +54,7 @@ pub fn num_goal_queues(c: &EeUnitsUnitClassFields) -> i32 {
         return 3;
     }
     if ((cat == EEUnitCategory::kUnitCategoryNavalBuilding || cat == EEUnitCategory::kUnitCategorySpaceBuilding)
-        && c.mAirTrafficType != 0)
+        && c.air_traffic_type != 0)
         || cat == EEUnitCategory::kUnitCategoryBuilding
         || c.has_role(Role::Airplane)
     {
@@ -69,7 +69,7 @@ const MILITARY: [u64; 7] =
 /// `EEUnitClass::SharesRallyPoint(other_type)`: the military buildings among themselves, the town centre and the
 /// capitol, the dock and the navy yard.
 pub fn shares_rally_point(c: &EeUnitsUnitClassFields, other: u64) -> bool {
-    let ty = c.mUnitType as u64;
+    let ty = c.unit_type as u64;
     if MILITARY.contains(&ty) {
         MILITARY.contains(&other)
     } else if ty == T_TOWN_CENTER || ty == T_CAPITOL {
@@ -83,7 +83,7 @@ pub fn shares_rally_point(c: &EeUnitsUnitClassFields, other: u64) -> bool {
 
 /// `EEUnitClass::SharesResearch(other_type)`: the town centre and the capitol, the two citizens.
 pub fn shares_research(c: &EeUnitsUnitClassFields, other: i64) -> bool {
-    let ty = c.mUnitType as u64;
+    let ty = c.unit_type as u64;
     let other = other as u64;
     if ty == T_TOWN_CENTER || ty == T_CAPITOL {
         other == T_TOWN_CENTER || other == T_CAPITOL
@@ -102,8 +102,8 @@ pub fn can_move_on_terrain(
     terrain: i32,
 ) -> bool {
     match stats {
-        Some(s) => (s.mTerrainMask as u64 & u64::from(1u32 << terrain)) != 0,
-        None => c.mTerrainTypes[terrain as usize],
+        Some(s) => (s.terrain_mask as u64 & u64::from(1u32 << terrain)) != 0,
+        None => c.terrain_types[terrain as usize],
     }
 }
 
@@ -144,7 +144,7 @@ mod tests {
     use super::*;
 
     fn class(category: EEUnitCategory, unit_type: u64) -> EeUnitsUnitClassFields {
-        EeUnitsUnitClassFields { mCategory: category, mUnitType: unit_type as _, ..Default::default() }
+        EeUnitsUnitClassFields { category, unit_type: unit_type as _, ..Default::default() }
     }
 
     #[test]
@@ -152,13 +152,13 @@ mod tests {
         let mut c = class(EEUnitCategory::kUnitCategoryResource, 5);
         let heli = class(EEUnitCategory::kUnitCategoryHelicopterTransport, 9);
         assert!(!can_enter(&c, &heli));
-        c.mCanEnterAirTransports = true;
+        c.can_enter_air_transports = true;
         assert!(can_enter(&c, &heli));
         let fighter = class(EEUnitCategory::kUnitCategoryResource, T_SP15_SPACE_FIGHTER);
         assert!(can_enter(&fighter, &class(EEUnitCategory::kUnitCategoryResource, T_SP15_SPACE_CARRIER)));
         let mut carrier = class(EEUnitCategory::kUnitCategoryResource, 7);
-        carrier.mAIKind = AiKind::AIRCRAFT_CARRIER;
-        c.mCanEnterCarriers = true;
+        carrier.ai_kind = AiKind::AIRCRAFT_CARRIER;
+        c.can_enter_carriers = true;
         assert!(can_enter(&c, &carrier));
     }
 
@@ -169,7 +169,7 @@ mod tests {
         assert_eq!(num_goal_queues(&class(EEUnitCategory::kUnitCategoryBuilding, T_DOCK)), 2);
         let mut naval = class(EEUnitCategory::kUnitCategoryNavalBuilding, 1);
         assert_eq!(num_goal_queues(&naval), 1);
-        naval.mAirTrafficType = 2;
+        naval.air_traffic_type = 2;
         assert_eq!(num_goal_queues(&naval), 2);
         assert_eq!(num_goal_queues(&class(EEUnitCategory::kUnitCategoryPlanetSpaceship, 1)), 2);
         assert_eq!(num_goal_queues(&class(EEUnitCategory::kUnitCategoryResource, 1)), 1);
@@ -193,10 +193,10 @@ mod tests {
     #[test]
     fn terrain() {
         let mut c = class(EEUnitCategory::kUnitCategoryResource, 1);
-        c.mTerrainTypes[0] = true;
-        c.mTerrainTypes[12] = true;
+        c.terrain_types[0] = true;
+        c.terrain_types[12] = true;
         assert_eq!(passable_flags(&c, None), 12);
-        let s = EeUnitsUnitClassUpgradeFields { mTerrainMask: (1 << 9) | (1 << 1), ..Default::default() };
+        let s = EeUnitsUnitClassUpgradeFields { terrain_mask: (1 << 9) | (1 << 1), ..Default::default() };
         assert_eq!(passable_flags(&c, Some(&s)), 3);
         assert!(can_move_on_terrain(&c, Some(&s), 9));
         assert!(!can_move_on_terrain(&c, Some(&s), 0));

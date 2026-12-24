@@ -28,7 +28,7 @@ pub struct UnitClass {
     /// Media, graphic effect, AI script, physics model, and related-class pointers.
     pub links: EeUnitsUnitClassLinks,
     // ---- Pure-Rust owned fields ----
-    /// Typed table id (`ClassId(mUnitType)`).
+    /// Typed table id (`ClassId(unit_type)`).
     pub id: ClassId,
     /// Owned list of research technology ids.
     research_technologies: Vec<i32>,
@@ -98,7 +98,7 @@ impl UnitClass {
         &self.name
     }
 
-    /// Sets `mName` and `name_text` from a NUL-terminated or fixed-length byte buffer.
+    /// Sets `name` and `name_text` from a NUL-terminated or fixed-length byte buffer.
     pub fn set_name_bytes(&mut self, raw: &[u8]) {
         self.name.assign_bytes(raw);
         self.name_text = String::from_utf8_lossy(&self.name).into_owned();
@@ -202,7 +202,7 @@ impl UnitClassTable {
     /// type before moving the box into the indexed table and publishing it.
     pub(crate) fn register_pending(&mut self, handle: UnitClassHandle) {
         let Some(class) = self.pending.iter().find(|class| class.as_handle() == handle) else { return };
-        let id = ClassId::new(class.fields.mUnitType as u16);
+        let id = ClassId::new(class.fields.unit_type as u16);
         if id.index() < self.slots.len() {
             self.set_slot(id, Some(handle));
             self.push_sorted_type(id);
@@ -320,12 +320,12 @@ impl UnitClassTable {
         crate::units::msvc_sort::sort_by(&mut self.sorted_types, |a, b| name(*a) < name(*b));
     }
 
-    /// Sorts `sorted_types` by each class's localized resource name (`mNameStringID`) in MSVC sort order.
+    /// Sorts `sorted_types` by each class's localized resource name (`name_string_id`) in MSVC sort order.
     pub fn sort_types_by_resource_name(&mut self) {
         let slots = &self.slots;
         crate::units::msvc_sort::sort_by(&mut self.sorted_types, |a, b| {
             let name = |id: ClassId| {
-                let sid = slots.get(id.index()).and_then(|s| s.as_deref()).map_or(0, |c| c.fields.mNameStringID);
+                let sid = slots.get(id.index()).and_then(|s| s.as_deref()).map_or(0, |c| c.fields.name_string_id);
                 ee_base::util::strings::resource_string(sid as u16).unwrap_or("").as_bytes().to_vec()
             };
             name(*a) < name(*b)
@@ -433,19 +433,19 @@ mod tests {
         let id = ClassId::new(4);
 
         let mut a = UnitClass::new();
-        a.fields.mUnitType = 17;
+        a.fields.unit_type = 17;
         a.set_name_bytes(b"Alpha\0");
         let handle_a = first.unit_classes_mut().insert(id, a);
 
         let mut b = UnitClass::new();
-        b.fields.mUnitType = 42;
+        b.fields.unit_type = 42;
         b.set_name_bytes(b"Bravo\0");
         let handle_b = second.unit_classes_mut().insert(id, b);
 
         assert_eq!(ClassRef::Slot(id).resolve(&first).unwrap().name_str(), "Alpha");
         assert_eq!(ClassRef::Slot(id).resolve(&second).unwrap().name_str(), "Bravo");
-        assert_eq!(ClassRef::Handle(Some(handle_a)).resolve(&first).unwrap().fields.mUnitType, 17);
-        assert_eq!(ClassRef::Handle(Some(handle_b)).resolve(&second).unwrap().fields.mUnitType, 42);
+        assert_eq!(ClassRef::Handle(Some(handle_a)).resolve(&first).unwrap().fields.unit_type, 17);
+        assert_eq!(ClassRef::Handle(Some(handle_b)).resolve(&second).unwrap().fields.unit_type, 42);
         assert!(ClassRef::Handle(Some(handle_a)).resolve(&second).is_none());
         assert!(ClassRef::Handle(Some(handle_b)).resolve(&first).is_none());
     }

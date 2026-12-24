@@ -18,7 +18,7 @@ use crate::units::{cu_body, uck_dispatch};
 pub(super) fn launch(step: &DisasterStep<'_>, at: Ge3DPoint, sim_world: &mut crate::World) {
     MediaRequest::effect(EffectRequest {
         graphic_effect: step.class.effects[0],
-        place: EffectPlace::UnitToPoint { unit: step.links.mCasterUnit, at, goal_index: 0 },
+        place: EffectPlace::UnitToPoint { unit: step.links.caster_unit, at, goal_index: 0 },
     })
     .submit(step.owner, sim_world);
 }
@@ -31,13 +31,13 @@ fn spawn(
     height: f32,
     sim_world: &mut crate::World,
 ) -> Option<(Option<crate::ids::UnitClassHandle>, UnitHandle)> {
-    let mut at = step.links.mTargetLocation;
+    let mut at = step.links.target_location;
     at.z = height;
     let created = uck_dispatch::game::create_centered(
         step.owner,
         step.class.unit_class,
         at,
-        step.fields.mPlayerNumber as i32,
+        step.fields.player_number as i32,
         sim_world,
     )?;
     Some((created.class, created.unit?))
@@ -46,8 +46,8 @@ fn spawn(
 /// The timer is visible before creation. Test the retained target in
 /// that same edit, after the sound observer can change the world.
 fn needs_volcano(step: &DisasterStep<'_>, world: &crate::World) -> bool {
-    step.fields.mTimeAlive > step.class.volcano_delay as f32
-        && crate::units::rec::unit_in(world, step.links.mTargetUnit).is_none()
+    step.fields.time_alive > step.class.volcano_delay as f32
+        && crate::units::rec::unit_in(world, step.links.target_unit).is_none()
 }
 
 #[cfg(not(test))]
@@ -72,9 +72,9 @@ fn replace_target(
     }
     let mut actor = crate::units::step::UnitStep::for_tick(world, target);
     actor.retain().expect("created disaster unit");
-    step.fields.mTargetUnitID = actor.id;
-    step.links.mTargetUnit = Some(target);
-    step.fields.mHasTargetUnit = true;
+    step.fields.target_unit_id = actor.id;
+    step.links.target_unit = Some(target);
+    step.fields.has_target_unit = true;
     step.commit_in(world);
     None
 }
@@ -91,7 +91,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
         Bound(i32),
         Skip,
     }
-    let previous = step.links.mTargetUnit;
+    let previous = step.links.target_unit;
     let mut release = previous;
     let mut reset: Option<UnitHandle> = None;
     let mut publish_timer = matches!(state, Target::CheckVolcano);
@@ -117,7 +117,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
                 return if needs_volcano(step, world) { Pause::Spawn } else { Pause::Skip };
             }
             if let Some(scan) = &mut clearance {
-                if let Some(action) = scan.advance(world, step.links.mTargetLocation) {
+                if let Some(action) = scan.advance(world, step.links.target_location) {
                     return Pause::Move(action);
                 }
                 clearance = None;
@@ -141,7 +141,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
             Pause::Resume => continue,
             Pause::Skip => return 0,
             Pause::Spawn => {
-                state = match spawn(step, step.fields.mHeight - 0.9, sim_world) {
+                state = match spawn(step, step.fields.height - 0.9, sim_world) {
                     Some((class, unit)) => {
                         cu_body::game::complete_spawned(step.owner, Some(unit), sim_world);
                         clearance = Some(volcano::Clearance::new(class));
@@ -169,7 +169,7 @@ fn attached(unit: UnitHandle) -> EffectPlace<'static> {
 
 #[cfg(not(test))]
 pub(super) fn create(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) -> bool {
-    let Some((_, unit)) = spawn(step, step.fields.mHeight, sim_world) else { return false };
+    let Some((_, unit)) = spawn(step, step.fields.height, sim_world) else { return false };
     MediaRequest::effect(EffectRequest { graphic_effect: step.class.effects[1], place: attached(unit) })
         .submit(step.owner, sim_world);
     cu_body::game::complete_spawned(step.owner, Some(unit), sim_world);
@@ -205,12 +205,12 @@ mod tests {
         let mut world = crate::World::new();
         let class = ClassSnapshot { volcano_delay: 1000, ..Default::default() };
         let mut step = DisasterStep::fixture(&owner, &class, CalamityHead::empty().links);
-        step.fields.mTimeAlive = 1000.;
+        step.fields.time_alive = 1000.;
         assert!(!needs_volcano(&step, &world));
-        step.fields.mTimeAlive = 1010.;
+        step.fields.time_alive = 1010.;
         assert!(needs_volcano(&step, &world));
         let (_, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-        step.links.mTargetUnit = Some(target);
+        step.links.target_unit = Some(target);
         assert!(!needs_volcano(&step, &world));
     }
 
@@ -230,20 +230,20 @@ mod tests {
                 world.units_mut().add_holder(key).unwrap();
             }
             let (new, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-            step.links.mTargetUnit = Some(old);
+            step.links.target_unit = Some(old);
             let mut release = Some(old);
             let pending = replace_target(&mut world, &mut step, &mut release, target);
             assert_eq!(pending.is_some(), last);
             assert_eq!(release, None);
             if last {
-                assert_eq!(step.links.mTargetUnit, Some(old));
+                assert_eq!(step.links.target_unit, Some(old));
                 assert_eq!(world.units().holders(new), Some(1));
                 world.units_mut().remove(key);
                 assert!(replace_target(&mut world, &mut step, &mut release, target).is_none());
             } else {
                 assert_eq!(world.units().holders(key), Some(1));
             }
-            assert_eq!(step.links.mTargetUnit, Some(target));
+            assert_eq!(step.links.target_unit, Some(target));
             assert_eq!(world.units().holders(new), Some(2));
         }
     }

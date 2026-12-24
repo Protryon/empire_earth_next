@@ -94,7 +94,7 @@ impl Chunk {
     }
 
     /// `SaveChunkToFile`: the header and the payload's first `chunk_size` bytes. A chunk without data writes the
-    /// header and fails with `NotOpen` (the C++ crashed on the null `mData`).
+    /// header and fails with `NotOpen` (the C++ crashed on the null `data`).
     pub fn save_to_file(&mut self, file: &mut dyn FsWrite) -> Result<()> {
         file.write_u32(self.major)?;
         file.write_u32(self.minor)?;

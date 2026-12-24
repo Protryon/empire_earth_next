@@ -1,7 +1,7 @@
 //! The computer player's lists as Rust's (the AI Thread cluster, round 2): the resource centres (`EECPResourceCenter`
 //! whole: its members are [`CpCenter`], its members' bodies the forwarders below with their PLCE records), the
 //! favourite types' history, the units to kill and the danger zones. `EEComputerPlayer`'s record owns them
-//! ([`super::fields::EeCpFields::mLists`], made after `Init`).
+//! ([`super::fields::EeCpFields::lists`], made after `Init`).
 //!
 //! [`Centers`] gives each centre a key when it joins the list, and the bodies (`resource_center`) hand that key round
 //! as the C++ did the `EECPResourceCenter*`. The forwarders keep the C++ ones' PLCE scopes (TEST ONLY), through the

@@ -232,8 +232,8 @@ pub(super) fn screened(world: &crate::World, unit: UnitHandle, (x, y): (i32, i32
     };
     let border = world.map().is_some_and(|map| {
         let m = &map.rts;
-        let h = m.mL195610;
-        x + y == m.mL195608 || y - x == h || x + y == m.mL19560C || x - y == h
+        let h = m.l195610;
+        x + y == m.l195608 || y - x == h || x + y == m.l19560c || x - y == h
     });
     if border || crate::units::tile_sight::VisibleTile(tile.key()).for_owner(world, unit) {
         return true;
@@ -668,7 +668,7 @@ mod tests {
 
         let mut w = crate::World::new();
         let mut map = Box::new(Map::new(1.));
-        map.rts.mSize = 4;
+        map.rts.size = 4;
         map.reserve_tiles(1);
         map.reset_grid(16);
         let (idx, _) = map.take_next_tile(0.).unwrap();
@@ -701,9 +701,9 @@ mod tests {
         tables[Table::PathSubSectors as usize] = vec![None, Some(sub)];
         crate::astar::pm::install_standalone(&mut w, cm);
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mTileX = 1;
-        unit.rts.mTileY = 1;
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.tile_x = 1;
+        unit.rts.tile_y = 1;
         let (_, handle) = w.units_mut().insert(unit, false);
 
         assert_eq!(area_bounds(&w, handle), None);
@@ -731,9 +731,9 @@ mod tests {
         let group = world.groups_mut().alloc(Default::default());
         let goal = world.goals_mut().alloc(GOAL_EXPLORE, false, 0);
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.complex.mActiveGroup = Some(group);
+        unit.complex.active_group = Some(group);
         let (id, handle) = world.units_mut().insert(unit, true);
-        world.units_mut().get_mut(id).unwrap().rts.mUnitID = 42;
+        world.units_mut().get_mut(id).unwrap().rts.unit_id = 42;
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
@@ -965,18 +965,18 @@ mod tests {
         world.goals_mut().enable_fixture_orders();
         let id = crate::ids::PlayerId::new(1).unwrap();
         let mut player = Box::new(crate::world::Player::new());
-        player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
+        player.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
         world.set_player(id, player);
         let class = crate::ids::ClassId::new(1);
         let mut boat = crate::world::UnitClass::new();
-        boat.fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen;
+        boat.fields.category = EEUnitCategory::kUnitCategoryNavalCitizen;
         world.unit_classes_mut().insert(class, boat);
         let goal = super::super::goal_obj::GoalSeed::ScoutFish.insert_in(&mut world, false).unwrap();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mIsValid = true;
-        unit.rts.mPlayer = Some(id);
-        unit.unit.mUnitClass = Some(class);
+        unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.is_valid = true;
+        unit.rts.player = Some(id);
+        unit.unit.unit_class = Some(class);
         unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![Some(goal)], ..Default::default() }));
         let (key, worker) = world.units_mut().insert(unit, false);
         (world, id, key, worker, goal)
@@ -986,8 +986,8 @@ mod tests {
     fn a_new_school_replaces_the_search_with_a_single_fishing_order() {
         let (mut world, _, key, worker, goal) = fishing_boat();
         let mut fish = Box::new(crate::world::Unit::new(false));
-        fish.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-        fish.rts.mIsValid = true;
+        fish.rts.object_kind.value = crate::units::kinds::EE_OBJECT_UNIT;
+        fish.rts.is_valid = true;
         let (_, fish) = world.units_mut().insert(fish, false);
         let mut h = human();
         h.fish = Some(Some(fish));
@@ -1005,12 +1005,12 @@ mod tests {
         let (mut world, id, key, worker, goal) = fishing_boat();
         assert!(can_scout_fish(&world, worker, goal));
         assert!(!can_scout_fish(&world, worker, GoalId::fixture(0)));
-        world.units_mut().get_mut(key).unwrap().unit.mResourceAmount = 2;
+        world.units_mut().get_mut(key).unwrap().unit.resource_amount = 2;
         assert!(!can_scout_fish(&world, worker, goal));
-        world.units_mut().get_mut(key).unwrap().unit.mResourceAmount = 0;
-        world.player_mut(id).unwrap().rts.mSeesAll = true;
+        world.units_mut().get_mut(key).unwrap().unit.resource_amount = 0;
+        world.player_mut(id).unwrap().rts.sees_all = true;
         assert!(!can_scout_fish(&world, worker, goal));
-        world.player_mut(id).unwrap().rts.mSeesAll = false;
+        world.player_mut(id).unwrap().rts.sees_all = false;
         let mut h = human();
         h.fish = Some(None);
         h.sees_all = true;
@@ -1050,19 +1050,19 @@ mod tests {
         let mut world = crate::World::new();
         let id = crate::ids::PlayerId::new(1).unwrap();
         let mut player = Box::new(crate::world::Player::new());
-        player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
-        player.rts.mSeesAll = false;
+        player.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
+        player.rts.sees_all = false;
         world.set_player(id, player);
         let mut carrier = Box::new(crate::world::Unit::new(true));
-        carrier.rts.mTileX = 7;
-        carrier.rts.mTileY = 9;
+        carrier.rts.tile_x = 7;
+        carrier.rts.tile_y = 9;
         let (container, _) = world.units_mut().insert(carrier, false);
         let mut actor = Box::new(crate::world::Unit::new(true));
-        actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        actor.rts.mPlayer = Some(id);
-        actor.rts.mTileX = TILE_NONE;
-        actor.complex.mSight = 3.;
-        actor.complex.mContainer = Some(container);
+        actor.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        actor.rts.player = Some(id);
+        actor.rts.tile_x = TILE_NONE;
+        actor.complex.sight = 3.;
+        actor.complex.container = Some(container);
         let (key, _) = world.units_mut().insert(actor, true);
         let mut search = Explore::default();
         let u = crate::world::UnitView::from_world_id(&world, key).unwrap();
@@ -1070,7 +1070,7 @@ mod tests {
         let scan = search.rings_in(&world, &u).unwrap();
         assert_eq!((scan.center, scan.maximum, scan.sight), ((7, 9), 30, 3.));
         assert_eq!(world.gameplay_seed(), seed);
-        world.player_mut(id).unwrap().rts.mSeesAll = true;
+        world.player_mut(id).unwrap().rts.sees_all = true;
         let u = crate::world::UnitView::from_world_id(&world, key).unwrap();
         assert!(search.rings_in(&world, &u).is_none());
         assert!(search.no_nonvisible);

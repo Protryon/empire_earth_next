@@ -134,7 +134,7 @@ impl NativeComputer {
             .filter(|p| p.raw_id() == u32::from(player.raw()))
             .ok_or("invalid native controller seat")?;
         let objects = &seat.computer().ok_or("missing native computer player")?.objects;
-        if objects.has_strategy() || objects.mUnitsState.is_some() {
+        if objects.has_strategy() || objects.units_state.is_some() {
             return Err("native controller requires a fresh seat");
         }
         let handle = CpHandle::from(seat.handle());
@@ -171,7 +171,7 @@ impl NativeComputer {
         let mut file = NativeFields(bytes);
         let (major, minor) = version;
         let mut pending = Pending { minor, town: [0; 2], centers: Vec::new() };
-        let mut fields = EeCpFields { mLists: Some(Default::default()), ..Default::default() };
+        let mut fields = EeCpFields { lists: Some(Default::default()), ..Default::default() };
         let mut running = EeCpLoaded::default();
         if save::load(
             &mut pending,
@@ -253,9 +253,9 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut bytes = test_file::Bytes::default();
         let mut fields = EeCpFields {
-            mLists: Some(Default::default()),
-            mNextAttackTime: 250,
-            mNextExpansionTime: 500,
+            lists: Some(Default::default()),
+            next_attack_time: 250,
+            next_expansion_time: 500,
             ..Default::default()
         };
         fields.lists_mut().history.push((42, 7));
@@ -287,16 +287,16 @@ mod tests {
         }
         assert_eq!(ai.fields.lists().history, [(42, 7)]);
         assert_eq!(ai.town, [32, -5]);
-        let mut initialized = EeCpFields { mSeed: 7, mLists: Some(Default::default()), ..Default::default() };
+        let mut initialized = EeCpFields { seed: 7, lists: Some(Default::default()), ..Default::default() };
         initialized.lists_mut().history.push((3, 5));
         initialized.lists_mut().kill.push(42);
         save::overlay_current(&mut initialized, &ai.fields);
-        assert_eq!(initialized.mSeed, 7);
+        assert_eq!(initialized.seed, 7);
         assert_eq!(initialized.lists().kill, [42]);
         assert_eq!(initialized.lists().history, [(42, 7)]);
-        assert_eq!((initialized.mNextAttackTime, initialized.mNextExpansionTime), (100, 350));
+        assert_eq!((initialized.next_attack_time, initialized.next_expansion_time), (100, 350));
         assert_eq!(ai.engine.as_deref(), Some(b"boom".as_slice()));
-        assert_eq!((ai.fields.mNextAttackTime, ai.fields.mNextExpansionTime), (100, 350));
+        assert_eq!((ai.fields.next_attack_time, ai.fields.next_expansion_time), (100, 350));
         assert!(ai.strategy.is_none() && ai.units.is_none());
         let engines = [
             manifest::Entry { id: b"boom".to_vec(), ..Default::default() },

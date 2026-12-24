@@ -235,16 +235,16 @@ fn each_wheel_updates() {
     use crate::world::unit_fields::EeUnitsWheel;
     let mut w = crate::World::new();
     let mut stats = crate::world::UnitClassUpgrade::new(None);
-    stats.fields.mMaxVelocity = 4.0;
-    stats.fields.mInverseMaxVelocity = 0.25;
+    stats.fields.max_velocity = 4.0;
+    stats.fields.inverse_max_velocity = 0.25;
     let stats = w.register_upgrade(stats);
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.mStats = Some(stats);
+    unit.unit.stats = Some(stats);
     unit.physical_model.scale = 2.0;
-    unit.complex.mCurrentPhysicsAction = 0;
-    unit.complex.mVelocity = 2.0;
-    unit.complex.mNumWheels = 3;
-    unit.complex.mWheels =
+    unit.complex.current_physics_action = 0;
+    unit.complex.velocity = 2.0;
+    unit.complex.num_wheels = 3;
+    unit.complex.wheels =
         [1.0, 2.0, 0.0, 1.0].map(|radius| EeUnitsWheel { radius, angle: 1.0, ..Default::default() }).to_vec();
     let (id, handle) = w.units_mut().insert(unit, false);
     w.set_physics_rate(2, 1.);
@@ -254,7 +254,7 @@ fn each_wheel_updates() {
     assert_eq!(h.edits.len(), 1);
     let (_, target, edit) = h.edits[0];
     edit.apply_in(&mut w, UnitHandle::from_u64(target)).unwrap();
-    let angles: Vec<_> = w.units().get(id).unwrap().complex.mWheels.iter().map(|x| x.angle).collect();
+    let angles: Vec<_> = w.units().get(id).unwrap().complex.wheels.iter().map(|x| x.angle).collect();
     assert_eq!(angles, [0.5, 0.75, 1.0, 1.0]);
 }
 

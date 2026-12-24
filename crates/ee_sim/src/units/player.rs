@@ -1,7 +1,7 @@
 //! The player's economy and improvements (`EEPlayer`, EEPlayer.cpp): the members the C++ class kept after the saved
 //! record (`EeUnitsPlayerFields`, a record `EEPlayer` derives from: their C++ names and types, so every reader, the
 //! classic AI's among them, is unchanged), the queued improvements by unit type as a Rust map the record points to
-//! (`mQueued`), and the decisions over them as the C++ bodies in their order over one host ([`PlayerHost`], the
+//! (`queued`), and the decisions over them as the C++ bodies in their order over one host ([`PlayerHost`], the
 //! C++ `EEPlayerHost`'s operations):
 //!
 //! - the costs: `CanAffordScaled`, `CanAffordSingleResource` (one resource, or iron and gold together with the
@@ -52,32 +52,32 @@ const IRON: i32 = 6;
 
 /// `Reset`'s stores into the record (the queue untouched).
 pub fn reset_fields(r: &mut EeUnitsPlayerFields, starting_citizens: i32, mining_limit: i32) {
-    r.mConversionFactor = 1.0;
-    r.mNumHeroes = 0;
-    r.mHeroLimit = 1;
-    r.mNumHeroesInProduction = 0;
-    r.mTributeFee = EE_UNITS_PLAYER_TRIBUTE_FEE;
-    r.mTributeHeld = [0; 5];
-    r.mShareBonus = 0;
-    r.mPopulationLimitBonus = 0;
-    r.mBB44 = false;
-    r.mInstantBuild = false;
-    r.mJITManufacturing = false;
-    r.mLAF0 = 0;
-    r.mHealsUnits = false;
-    r.mMaxStartingCitizens = starting_citizens;
-    r.mMiningLimit = mining_limit;
-    r.mAreaConversion = false;
-    r.mBehindFirewall = false;
-    r.mBB42 = false;
-    r.mShiftMode = false;
-    r.mLastAcknowledgementTime = 0;
-    r.mLastAcknowledgedGroup = 0;
-    r.mEarthquakeShaken = false;
-    r.mNumTeleporters = 0;
-    r.mDamageFrom = [0; 17];
-    r.mNumAttacks = 0;
-    r.mHackUnitClass = EE_UNITS_PLAYER_NO_UNIT_CLASS;
+    r.conversion_factor = 1.0;
+    r.num_heroes = 0;
+    r.hero_limit = 1;
+    r.num_heroes_in_production = 0;
+    r.tribute_fee = EE_UNITS_PLAYER_TRIBUTE_FEE;
+    r.tribute_held = [0; 5];
+    r.share_bonus = 0;
+    r.population_limit_bonus = 0;
+    r.bb44 = false;
+    r.instant_build = false;
+    r.jit_manufacturing = false;
+    r.laf0 = 0;
+    r.heals_units = false;
+    r.max_starting_citizens = starting_citizens;
+    r.mining_limit = mining_limit;
+    r.area_conversion = false;
+    r.behind_firewall = false;
+    r.bb42 = false;
+    r.shift_mode = false;
+    r.last_acknowledgement_time = 0;
+    r.last_acknowledged_group = 0;
+    r.earthquake_shaken = false;
+    r.num_teleporters = 0;
+    r.damage_from = [0; 17];
+    r.num_attacks = 0;
+    r.hack_unit_class = EE_UNITS_PLAYER_NO_UNIT_CLASS;
 }
 
 /// String table entries for rejected production and improvement requests.
@@ -208,8 +208,8 @@ pub trait PlayerHost {
             world
                 .units()
                 .get_by_handle(unit)
-                .and_then(|u| world.units().get(u.unit.mComplexUnit?))
-                .is_some_and(|u| u.complex.mIsFoundation)
+                .and_then(|u| world.units().get(u.unit.complex_unit?))
+                .is_some_and(|u| u.complex.is_foundation)
         })
     }
     /// A level edit returns the old and new maximum only when hit points
@@ -432,7 +432,7 @@ struct Metals {
 
 impl Metals {
     fn read(saved: &EeUnitsPlayerSaved) -> Self {
-        Self { gold: saved.mResourceCaps[GOLD as usize], iron: saved.mResourceCaps[IRON as usize] }
+        Self { gold: saved.resource_caps[GOLD as usize], iron: saved.resource_caps[IRON as usize] }
     }
 
     fn covers(&self, cost: i32) -> bool {
@@ -542,7 +542,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     #[cfg(test)]
     fn queued_ref<R>(&mut self, f: impl FnOnce(&EeUnitsQueued) -> R) -> R {
-        self.fields_ref(|fl| f(&fl.mQueued))
+        self.fields_ref(|fl| f(&fl.queued))
     }
     #[cfg(test)]
     fn queued_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsQueued) -> R, sim_world: &mut crate::World) -> R {
@@ -551,7 +551,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 PlayerEdit::run(self.h.live().owner, *player, |edit| f(edit.queue()), sim_world)
             }
             #[cfg(test)]
-            PlayerBacking::Test { fields, .. } => f(&mut fields.borrow_mut().mQueued),
+            PlayerBacking::Test { fields, .. } => f(&mut fields.borrow_mut().queued),
             #[cfg(not(test))]
             PlayerBacking::_Marker(_) => unreachable!(),
         }
@@ -888,7 +888,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 if !self.can_improve(unit_type, improvement as i32) {
                     return false;
                 }
-                let time = if self.fields_ref(|f| f.mInstantBuild) {
+                let time = if self.fields_ref(|f| f.instant_build) {
                     1.0
                 } else {
                     let second = self.h.level(unit_type, improvement as i32) != Some(1);
@@ -1152,10 +1152,10 @@ pub(super) struct Scenario;
 impl Scenario {
     pub(super) fn enabled(world: &crate::World, published: Option<crate::world::WorldView<'_>>) -> bool {
         match published {
-            Some(view) => view.game_options().get().mIsScenarioGame,
+            Some(view) => view.game_options().get().is_scenario_game,
             None => {
                 super::rec::standalone_orders(world)
-                    && world.standalone_options.is_some_and(|options| options.mIsScenarioGame)
+                    && world.standalone_options.is_some_and(|options| options.is_scenario_game)
             }
         }
     }
@@ -1184,7 +1184,7 @@ pub fn current_upgrade_name(world: &crate::World, key: super::rec::ClassRef) -> 
     let handle = super::player_units::Roster::Current.resolve_key(world);
     let player = world.player_by_handle(handle)?;
     let class = key.resolve(world)?;
-    let upgrade = *player.objects.upgrades.get(class.fields.mUnitType as usize)?;
+    let upgrade = *player.objects.upgrades.get(class.fields.unit_type as usize)?;
     Some(world.upgrade(upgrade)?.name().bytes_vec())
 }
 
@@ -1218,14 +1218,14 @@ impl UnitGrant {
         player: PlayerHandle,
     ) -> Option<(BoundTree, GrantAction)> {
         let world = source.world;
-        let id = world.player_by_handle(player)?.objects.mTechnologies?;
+        let id = world.player_by_handle(player)?.objects.technologies?;
         let tree = BoundTree::resolve(world, id)?;
         let action = match *self {
             Self::Begin => {
-                let class = source.unit().and_then(|u| world.class(u.unit.mUnitClass?));
+                let class = source.unit().and_then(|u| world.class(u.unit.unit_class?));
                 let tech = class.map_or(0, |class| world.technology_of(world.player_by_handle(player), class));
                 let restore =
-                    world.tech().tree_get(id, tech).is_some_and(|node| !world.tech().fields(node).mIsAvailable);
+                    world.tech().tree_get(id, tech).is_some_and(|node| !world.tech().fields(node).is_available);
                 *self = Self::Enabled { tech, restore };
                 GrantAction::Enable(tech)
             }
@@ -1272,7 +1272,7 @@ struct PlayerNode(i32);
 impl PlayerQuery for PlayerNode {
     type Output = Option<TechNodeId>;
     fn read(self, w: &crate::World, p: Option<PlayerHandle>) -> Self::Output {
-        w.tech().tree_get(w.player_by_handle(p)?.objects.mTechnologies?, self.0)
+        w.tech().tree_get(w.player_by_handle(p)?.objects.technologies?, self.0)
     }
 }
 
@@ -1287,13 +1287,13 @@ impl PlayerQuery for RepairCost {
     type Output = (i32, i32, bool);
     fn read(self, w: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let damaged = super::rec::unit_in(w, self.unit);
-        let maximum = damaged.and_then(|u| w.upgrade(u.unit.mStats)).map_or(0, |s| s.fields.mMaxHitPoints as u32);
-        let class = damaged.and_then(|u| w.class(u.unit.mUnitClass?));
-        let tech = class.map_or(0, |c| c.fields.mTechnology);
-        let unit_type = class.map_or(0, |c| c.fields.mUnitType as i32);
+        let maximum = damaged.and_then(|u| w.upgrade(u.unit.stats)).map_or(0, |s| s.fields.max_hit_points as u32);
+        let class = damaged.and_then(|u| w.class(u.unit.unit_class?));
+        let tech = class.map_or(0, |c| c.fields.technology);
+        let unit_type = class.map_or(0, |c| c.fields.unit_type as i32);
         let other_type = super::rec::unit_in(w, self.other)
-            .and_then(|u| w.class(u.unit.mUnitClass?))
-            .map_or(0, |c| c.fields.mUnitType as i32);
+            .and_then(|u| w.class(u.unit.unit_class?))
+            .map_or(0, |c| c.fields.unit_type as i32);
         let affordable = PlayerNode(tech).read(w, player).is_some_and(|node| {
             let scale = self.amount as f32 / maximum as f32;
             let price = Price { node: Some(node), unit_class: other_type };
@@ -1325,11 +1325,11 @@ impl PlayerQuery for NodeInfo {
         let data = store.node_data(self.0)?;
         let d = &data.fields;
         Some(Node {
-            makes_unit: d.mMakesUnit,
-            unit_class: d.mUnitClass as i64,
-            cost_resource: d.mCostResource as i32,
-            required_statistic: d.mRequiredStatistic as i32,
-            required_value: d.mRequiredStatisticValue as i32,
+            makes_unit: d.makes_unit,
+            unit_class: d.unit_class as i64,
+            cost_resource: d.cost_resource as i32,
+            required_statistic: d.required_statistic as i32,
+            required_value: d.required_statistic_value as i32,
             kind: d.kind(),
             has_producer: !data.unit_classes().is_empty(),
         })
@@ -1360,9 +1360,9 @@ impl Candidate {
             node,
             info,
             class,
-            population: saved.mPopulationCount,
-            teleporters: fields.mNumTeleporters,
-            hero_limit: fields.mHeroLimit,
+            population: saved.population_count,
+            teleporters: fields.num_teleporters,
+            hero_limit: fields.hero_limit,
         }
     }
 

@@ -129,11 +129,11 @@ fn the_ground_goal_through_the_dispatch() {
     let unit = h.session().update(|world| {
         let shooter = crate::ids::ClassId::new(0);
         let mut class = crate::world::UnitClass::new();
-        class.links.mProjectileClass = Some(projectile);
+        class.links.projectile_class = Some(projectile);
         world.unit_classes_mut().insert(shooter, class);
         let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.unit.mUnitClass = Some(shooter);
+        u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.unit_class = Some(shooter);
         world.units_mut().insert(u, false).1
     });
     for result in [false, true] {

@@ -15,7 +15,7 @@ use crate::{
 
 impl NativeSetup {
     pub fn technology(&self, player: PlayerId, id: i32) -> Option<&EeTechNodeFields> {
-        let tree = self.player(player)?.objects.mTechnologies?;
+        let tree = self.player(player)?.objects.technologies?;
         let node = self.world.tech().tree_get(tree, id)?;
         Some(self.world.tech().fields(node))
     }
@@ -33,10 +33,10 @@ impl NativeSetup {
         for (state, _) in &self.pending.players {
             let id = state.staged.player.player;
             let player = self.player(id).ok_or("missing native technology player")?;
-            let tree = player.objects.mTechnologies.ok_or("missing native technology tree")?;
+            let tree = player.objects.technologies.ok_or("missing native technology tree")?;
             let bound = BoundTree::resolve(&self.world, tree).ok_or("invalid native technology tree")?;
             let fields = self.world.tech().tree_fields(tree);
-            if !fields.mIsLoaded || fields.mSaved.is_none() {
+            if !fields.is_loaded || fields.saved.is_none() {
                 return Err("missing native research state");
             }
             let handle = player.handle();
@@ -73,7 +73,7 @@ impl NativeSetup {
             .iter()
             .filter_map(|(state, _)| {
                 let player = self.player(state.staged.player.player)?;
-                (player.civilization.mDeferredUpgrades.mCount != 0).then(|| player.handle())
+                (player.civilization.deferred_upgrades.count != 0).then(|| player.handle())
             })
             .collect();
         if !players.is_empty() {
@@ -85,7 +85,7 @@ impl NativeSetup {
 
 pub(super) fn reapply(world: &mut World, player: crate::ids::PlayerHandle) -> Result<(), &'static str> {
     let pl = world.player_by_handle(player).ok_or("missing native civilization owner")?;
-    if pl.civilization.mPurchasedUpgrades.mCount == 0 {
+    if pl.civilization.purchased_upgrades.count == 0 {
         return Ok(());
     }
     replay(world, [player], ReplayKind::Reapply)

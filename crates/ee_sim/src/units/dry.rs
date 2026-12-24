@@ -240,19 +240,19 @@ impl Member {
         order.handle?;
         let unit = order.unit();
         let mobile = unit.is_some_and(|u| {
-            if !u.complex.mIsCommandable || u.unit.mHitPoints <= 0 {
+            if !u.complex.is_commandable || u.unit.hit_points <= 0 {
                 return false;
             }
-            let stats = u.unit.mStats.and_then(|stats| world.upgrade(stats));
-            stats.is_some_and(|stats| stats.fields.mMaxVelocity != 0.0)
-                || u.unit.mUnitClass.and_then(|class| world.class(class)).is_some_and(|class| {
-                    class.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32
+            let stats = u.unit.stats.and_then(|stats| world.upgrade(stats));
+            stats.is_some_and(|stats| stats.fields.max_velocity != 0.0)
+                || u.unit.unit_class.and_then(|class| world.class(class)).is_some_and(|class| {
+                    class.fields.unit_type == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32
                 })
         });
         Some(Self {
             mobile,
-            tile: unit.map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY))),
-            goal: unit.and_then(|u| u.complex.mGoalState).and_then(|g| world.goals().get(g)).map_or(0, |g| g.kind),
+            tile: unit.map_or((0, 0), |u| (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y))),
+            goal: unit.and_then(|u| u.complex.goal_state).and_then(|g| world.goals().get(g)).map_or(0, |g| g.kind),
             ground: MemberFilter::GroundAttackers.matches_object(world, id),
             citizen: MemberFilter::Citizens.matches_object(world, id),
             other: MemberFilter::NonCitizens.matches_object(world, id),
@@ -272,7 +272,7 @@ impl SweepInputs {
                 let first = points
                     .first()
                     .and_then(|&handle| world.units().get_by_handle(handle))
-                    .map_or(EE_UNIT_ID_NONE, |unit| unit.rts.mUnitID);
+                    .map_or(EE_UNIT_ID_NONE, |unit| unit.rts.unit_id);
                 (id, [points.len() as u32 + 1, first])
             })
             .collect();

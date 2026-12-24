@@ -120,19 +120,19 @@ impl ClassMedia {
 /// consult the unit-class table to test a family's inclusion.
 fn apply_unit_sets(classes: &mut UnitClassTable, class: UnitClassHandle) -> Option<()> {
     let id = classes.id_of_handle(class)?;
-    let ty = classes.get(id)?.fields.mUnitType;
+    let ty = classes.get(id)?.fields.unit_type;
     let [wall, cyber, horse, human, medic, flare, trap, bomber, skips] =
         [9, 0x38, 0x6e, 0x71, 0x81, 0x8a, 0x97, 0x96, 0x86].map(classes.set_membership(ty));
     let k = &mut classes.get_mut(id)?.fields;
-    k.mIsWall = wall;
-    k.mIsCyber = cyber;
-    k.mIsHorse = horse;
-    k.mIsHuman = human;
-    k.mIsMedic = medic;
-    k.mIsFlare = flare;
-    k.mIsBoobyTrap = trap;
-    k.mIsParatrooperBomber = bomber;
-    k.mSkipsLineOfFireCheck = skips;
+    k.is_wall = wall;
+    k.is_cyber = cyber;
+    k.is_horse = horse;
+    k.is_human = human;
+    k.is_medic = medic;
+    k.is_flare = flare;
+    k.is_booby_trap = trap;
+    k.is_paratrooper_bomber = bomber;
+    k.skips_line_of_fire_check = skips;
     Some(())
 }
 
@@ -218,8 +218,8 @@ impl ClassSpec {
         for (i, id) in targets.into_iter().enumerate() {
             class.set_related(i, id)
         }
-        let category = class.fields.mCategory;
-        class.fields.mIsLandBuildingClass = crate::units::cls_dispatch::is_land_building(category);
+        let category = class.fields.category;
+        class.fields.is_land_building_class = crate::units::cls_dispatch::is_land_building(category);
         Some(handle)
     }
 }
@@ -264,7 +264,7 @@ pub struct Pending<'a> {
 impl Pending<'_> {
     /// Return the pending row only when it needs an external script.
     fn publish(mut self, world: &mut crate::World, loaded: Option<Box<crate::units::script::Script>>) -> Option<Self> {
-        self.links.mBehavior = crate::world::unit_fields::behavior_id_from_index(
+        self.links.behavior = crate::world::unit_fields::behavior_id_from_index(
             world,
             self.row.integer(offset_of!(D, behavior)) as usize,
         );
@@ -273,7 +273,7 @@ impl Pending<'_> {
             let Some((key, script)) = world.scripts.get_or_publish(self.name.as_bytes(), loaded) else {
                 return Some(self);
             };
-            self.links.mAIScript = Some(key);
+            self.links.ai_script = Some(key);
             has_patrol_action = crate::units::unit_class_fields::has_patrol_action(script);
         }
         let tech = world.tech();
@@ -284,7 +284,7 @@ impl Pending<'_> {
         });
         input.has_patrol_action = has_patrol_action;
         let mut fields = crate::units::unit_class_fields::fill_from_bytes(&self.row.0, &input);
-        fields.mSetRoles = world.data.set_roles.get(&(fields.mUnitType as i32)).copied();
+        fields.set_roles = world.data.set_roles.get(&(fields.unit_type as i32)).copied();
         let table = world.unit_classes_mut();
         let handle = table.alloc_pending();
         let class = table.by_handle_mut(handle).expect("pending class");
@@ -312,18 +312,18 @@ pub mod game {
             let animal = world.data.find_animal_id(spec.kind);
             let tree = world.tech_mut().global_tree();
             let tech = world.tech();
-            let epoch = tech.tree_get(tree, row.technology()).map(|node| tech.fields(node).mEpoch);
+            let epoch = tech.tree_get(tree, row.technology()).map(|node| tech.fields(node).epoch);
             let upgrade = world.data.upgrade_handle(row.integer(offset_of!(D, upgrade_table_index)) as usize);
             let sound = |id| world.shared.sounds.handle(id);
             let mut links = crate::world::unit_class_fields::EeUnitsUnitClassLinks {
-                mButton: ButtonHandle::from_index(&world.data, media.button),
-                mModel: GraphicObjectHandle::from_media_index(&world.data, media.graphic),
-                mCreationSound: sound(media.creation),
-                mAcknowledgeSounds: media.acknowledge.map(sound),
-                mSelectionSounds: media.selection.map(sound),
-                mDeathSound: sound(media.death),
-                mPhysicsModel: crate::units::pm::Kind::from_index(i32::from(model_id)),
-                mImprovements: UpgradeDataHandle::from_raw(upgrade),
+                button: ButtonHandle::from_index(&world.data, media.button),
+                model: GraphicObjectHandle::from_media_index(&world.data, media.graphic),
+                creation_sound: sound(media.creation),
+                acknowledge_sounds: media.acknowledge.map(sound),
+                selection_sounds: media.selection.map(sound),
+                death_sound: sound(media.death),
+                physics_model: crate::units::pm::Kind::from_index(i32::from(model_id)),
+                improvements: UpgradeDataHandle::from_raw(upgrade),
                 ..Default::default()
             };
             let catalog = &world.shared.graphic_effects;
@@ -354,10 +354,10 @@ pub mod game {
             for spec in &self.specs {
                 let id = u16::try_from(spec.kind).map_err(|_| "invalid native class ID")?;
                 let class = classes.get(crate::ids::ClassId::new(id)).ok_or("unresolved native class")?;
-                if class.fields.mFamily as usize >= classes.damage.rows() {
+                if class.fields.family as usize >= classes.damage.rows() {
                     return Err("unresolved class damage family");
                 }
-                if class.links.mBehavior.is_none() {
+                if class.links.behavior.is_none() {
                     return Err("unresolved class behavior");
                 }
                 let upgrade = spec.row.integer(offset_of!(D, upgrade_table_index));

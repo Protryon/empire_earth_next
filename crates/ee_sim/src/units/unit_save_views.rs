@@ -41,8 +41,8 @@ impl RetainedLink {
     fn retained_in(self, world: &crate::World, source: UnitHandle) -> Option<Option<UnitHandle>> {
         let cx = &world.units().get_by_handle(source)?.complex;
         let id = match self {
-            Self::LastAttacker => cx.mLastAttacker,
-            Self::Owner => cx.mOwner,
+            Self::LastAttacker => cx.last_attacker,
+            Self::Owner => cx.owner,
         }?;
         Some(world.units().key_of(id))
     }
@@ -64,7 +64,7 @@ impl RecordUpdate for RetainedLink {
 
 /// The serialized id of a linked unit. Stale links have the same sentinel as missing links.
 fn saved_unit_id(world: &crate::World, id: Option<crate::ids::UnitId>) -> u32 {
-    id.and_then(|id| world.units().get(id)).map_or(NONE, |o| o.rts.mUnitID)
+    id.and_then(|id| world.units().get(id)).map_or(NONE, |o| o.rts.unit_id)
 }
 
 pub(super) fn maximum(world: &crate::World, u: &UnitView<'_>, key: Maximum) -> Option<i64> {
@@ -72,10 +72,10 @@ pub(super) fn maximum(world: &crate::World, u: &UnitView<'_>, key: Maximum) -> O
         return None;
     }
     Some(match key {
-        Maximum::HitPoints => u.stats()?.upgrade().fields.mMaxHitPoints as i64,
-        Maximum::FlightTime => u.stats()?.upgrade().fields.mFlightTime as i64,
-        Maximum::Power => u.stats()?.upgrade().fields.mPower as i64,
-        Maximum::Garrison => u.class_in(world)?.unit_class().fields.mGarrisonCapacity as i64,
+        Maximum::HitPoints => u.stats()?.upgrade().fields.max_hit_points as i64,
+        Maximum::FlightTime => u.stats()?.upgrade().fields.flight_time as i64,
+        Maximum::Power => u.stats()?.upgrade().fields.power as i64,
+        Maximum::Garrison => u.class_in(world)?.unit_class().fields.garrison_capacity as i64,
     })
 }
 pub(super) fn saved_id(world: &crate::World, u: &UnitView<'_>, key: SavedId) -> Option<i64> {
@@ -85,7 +85,7 @@ pub(super) fn saved_id(world: &crate::World, u: &UnitView<'_>, key: SavedId) -> 
     let id = match key {
         SavedId::Frame => u.model_frame() as u32,
         SavedId::LauncherClass => {
-            u.launcher_class_id().and_then(|id| world.class(id)).map_or(0, |c| c.fields.mUnitType)
+            u.launcher_class_id().and_then(|id| world.class(id)).map_or(0, |c| c.fields.unit_type)
         }
         SavedId::PatrolGroup => match u.patrol_group_id() {
             None => NONE,
@@ -95,16 +95,16 @@ pub(super) fn saved_id(world: &crate::World, u: &UnitView<'_>, key: SavedId) -> 
         SavedId::NextPart => saved_unit_id(world, u.next_part_id()),
         SavedId::HomeBase => saved_unit_id(world, u.home_base_id()),
         SavedId::Container => match u.container_id().and_then(|id| UnitView::from_world_id(world, id)) {
-            Some(c) if c.class_in(world)?.unit_class().fields.mTransportCapacity != 0 => c.id(),
+            Some(c) if c.class_in(world)?.unit_class().fields.transport_capacity != 0 => c.id(),
             _ => NONE,
         },
         SavedId::Command => u.command_type(),
         SavedId::GatheredResource => saved_unit_id(world, u.gathered_resource_id()),
         SavedId::LastAttacker => saved_unit_id(world, u.last_attacker_id()),
-        SavedId::BlockingUnit => saved_unit_id(world, u.complex_fields().mBlockingUnit),
+        SavedId::BlockingUnit => saved_unit_id(world, u.complex_fields().blocking_unit),
         SavedId::Owner => saved_unit_id(world, u.owner_id()),
         SavedId::Mine => saved_unit_id(world, u.mine_id()),
-        SavedId::Herd => world.areas().herd_fields(u.complex_fields().mHerd).map_or(0, |f| u32::from(f.mID)),
+        SavedId::Herd => world.areas().herd_fields(u.complex_fields().herd).map_or(0, |f| u32::from(f.id)),
         SavedId::Holder => saved_unit_id(world, u.holder_id()),
         SavedId::Behavior => u.behavior_id().filter(|b| b.raw() < 8).map_or(8, |b| u32::from(b.raw())),
         SavedId::LastResource => saved_unit_id(world, u.last_resource_id()),
@@ -127,18 +127,18 @@ pub(super) fn section(world: &crate::World, u: &UnitView<'_>, index: Collection)
         return None;
     }
     let ids_from_unit_ids = |unit_ids: &[Option<crate::ids::UnitId>]| -> Option<Vec<u32>> {
-        unit_ids.iter().map(|&id| Some(world.units().get(id?)?.rts.mUnitID)).collect()
+        unit_ids.iter().map(|&id| Some(world.units().get(id?)?.rts.unit_id)).collect()
     };
     Some(match index {
         Collection::BuildQueue => Section::BuildQueue(u.build_queue()),
-        Collection::Cargo => Section::Ids(ids_from_unit_ids(&u.complex_fields().mCargo)?),
+        Collection::Cargo => Section::Ids(ids_from_unit_ids(&u.complex_fields().cargo)?),
         Collection::HeldUnits => Section::Ids(ids_from_unit_ids(u.held_unit_ids())?),
         Collection::UnitVariables => Section::Longs(u.unit_variables()),
         Collection::BoundedPathTiles => Section::Tiles(u.bounded_path_tiles()),
         Collection::Contacts => {
             let contacts = world.units().get(u.unit_id()?)?.contacts();
             let ids =
-                contacts.iter().map(|&h| Some(world.units().get_by_handle(h)?.rts.mUnitID)).collect::<Option<_>>()?;
+                contacts.iter().map(|&h| Some(world.units().get_by_handle(h)?.rts.unit_id)).collect::<Option<_>>()?;
             Section::Contacts(contacts.len() as u64, ids)
         }
     })
@@ -174,7 +174,7 @@ impl Section {
                     }
                     r = file.write_long(tech as i32);
                     if r == 0 {
-                        // `unsigned long theSecond = mFlag` (a long)
+                        // `unsigned long theSecond = flag` (a long)
                         r = file.write_ulong(flag as u32);
                     }
                 }

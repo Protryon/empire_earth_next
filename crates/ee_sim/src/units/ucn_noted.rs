@@ -208,7 +208,7 @@ pub(super) fn filter_order(
             let mut kept = super::uh_body::units_in(w, ids);
             let target = UnitQueries::order(carrier).resolve(w);
             let class =
-                target.unit().and_then(|u| w.class(u.unit.mUnitClass?)).and_then(super::cu_cargo::transport_handle);
+                target.unit().and_then(|u| w.class(u.unit.unit_class?)).and_then(super::cu_cargo::transport_handle);
             let mut rejected = Vec::new();
             filter_in(n, w, class, &mut kept, target.handle, &mut rejected);
             (super::uh_body::ids_of(w, &kept), super::uh_body::ids_of(w, &rejected))
@@ -721,7 +721,7 @@ impl<'a> ResourceCursor<'a> {
                 } else if let Some((center, range)) = fixed {
                     let (class, category) = super::rec::unit_and_class_in(world, unit)
                         .and_then(|(_, c)| c)
-                        .map_or((None, None), |c| (Some(c.as_handle()), Some(c.fields.mCategory)));
+                        .map_or((None, None), |c| (Some(c.as_handle()), Some(c.fields.category)));
                     (class, category, center, range)
                 } else {
                     let origin = super::rec::unit_and_class_in(world, unit)

@@ -239,7 +239,7 @@ pub struct EeGfxFogAttributes {
     pub color: EeGfxColor,
     pub start: f32,
     pub end: f32,
-    /// `mScale` (the linear fade a unit of distance)
+    /// `scale` (the linear fade a unit of distance)
     pub scale: f32,
 }
 

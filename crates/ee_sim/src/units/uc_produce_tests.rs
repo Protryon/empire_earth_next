@@ -600,17 +600,17 @@ fn only_an_unassigned_human_fishing_boat_gets_an_initial_search() {
     world.goals_mut().enable_fixture_orders();
     let player_id = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
-    player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
+    player.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
     world.set_player(player_id, player);
     let mut launch = |category: EEUnitCategory| {
         let class = crate::ids::ClassId::new(category as u16);
         let mut record = UnitClass::new();
-        record.fields.mCategory = category;
+        record.fields.category = category;
         world.unit_classes_mut().insert(class, record);
         let mut boat = Box::new(Unit::new(true));
-        boat.rts.mPlayer = Some(player_id);
-        boat.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        boat.unit.mUnitClass = Some(class);
+        boat.rts.player = Some(player_id);
+        boat.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        boat.unit.unit_class = Some(class);
         boat.push_owned_goal_queue(Box::default());
         world.units_mut().insert(boat, false)
     };
@@ -635,17 +635,17 @@ fn suitable_order_uses_the_current_class_and_goal_generation() {
     let mut world = crate::World::new();
     let class = ClassId::new(1);
     let mut product = UnitClass::new();
-    product.fields.mCanGarrison = true;
+    product.fields.can_garrison = true;
     world.unit_classes_mut().insert(class, product);
     let mut unit = Box::new(Unit::new(true));
-    unit.unit.mUnitClass = Some(class);
+    unit.unit.unit_class = Some(class);
     let (id, created) = world.units_mut().insert(unit, true);
     let queued = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
     world
         .goals_mut()
         .set_kind_state(queued, GoalKind::Load(crate::units::load::Load::empty(GOAL_LOAD_GARRISON).into()));
     assert_eq!(Inheritance::suitable(&world, Some(queued), Some(created)), Inheritance::Board(Some(queued)));
-    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
+    world.units_mut().get_mut(id).unwrap().unit.unit_class = None;
     assert_eq!(Inheritance::suitable(&world, Some(queued), Some(created)), Inheritance::Skip);
     world.goals_mut().remove(queued);
     let build = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
@@ -690,7 +690,7 @@ fn a_skipped_garrison_resumes_the_live_queue_before_starting_the_product() {
     assert!(matches!(next(&world),QueueStep::Test(goal,_call) if goal==Some(second)));
     world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.pop();
     assert!(matches!(next(&world), QueueStep::Assign(Inheritance::Finished(None))));
-    world.units_mut().get_mut(product).unwrap().complex.mGoalState = Some(second);
+    world.units_mut().get_mut(product).unwrap().complex.goal_state = Some(second);
     assert!(matches!(next(&world), QueueStep::Start(_call)));
 }
 
@@ -701,18 +701,18 @@ fn producer_uses_the_requested_controller_and_preserves_its_generation() {
     let owner = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(owner, Box::new(crate::world::Player::new()));
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.rts.mPlayer = Some(owner);
+    u.rts.player = Some(owner);
     let (_, producer) = world.units_mut().insert(u, true);
     let control = world.atcs_mut().insert(atc::EeUnitsAtc { max_cargo: 8, used_cargo: 3, ..Default::default() });
-    world.player_mut(owner).unwrap().objects.mAirTraffic[1] = Some(control);
+    world.player_mut(owner).unwrap().objects.air_traffic[1] = Some(control);
     assert_eq!(TrafficLoad::read(&world, Some(producer), 0).control, None);
     assert_eq!(TrafficLoad::read(&world, Some(producer), i32::MAX).control, None);
     let load = TrafficLoad::read(&world, Some(producer), 2);
     assert_eq!((load.control, load.used, load.capacity), (Some(control), 3, 8));
     let mut product = crate::world::UnitClass::new();
-    product.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
-    product.fields.mAirTrafficType = 2;
-    product.fields.mWeight = 5;
+    product.fields.category = EEUnitCategory::kUnitCategoryProjectile;
+    product.fields.air_traffic_type = 2;
+    product.fields.weight = 5;
     let made = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), product);
     assert_eq!(
         ProductionRoute::read(
@@ -745,16 +745,16 @@ fn producer_capacity_comes_from_its_class_and_current_cargo_room() {
     };
     let mut world = crate::World::new();
     let mut base = UnitClass::new();
-    base.fields.mTransportCapacity = 14;
+    base.fields.transport_capacity = 14;
     let id = ClassId::new(1);
     world.unit_classes_mut().insert(id, base);
     let mut u = Box::new(Unit::new(true));
-    u.unit.mUnitClass = Some(id);
-    u.complex.mCargoRoom = 5;
+    u.unit.unit_class = Some(id);
+    u.complex.cargo_room = 5;
     let (_, producer) = world.units_mut().insert(u, true);
     let mut product = UnitClass::new();
-    product.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile;
-    product.fields.mWeight = 4;
+    product.fields.category = EEUnitCategory::kUnitCategoryProjectile;
+    product.fields.weight = 4;
     let made = world.unit_classes_mut().insert(ClassId::new(2), product);
     assert!(matches!(
         Boarding::read(&world, Some(producer), world.unit_classes().by_handle(made)),
@@ -790,7 +790,7 @@ fn helicopter_order_uses_the_live_navy_yard_class() {
     }
     let (id, unit) = world.units_mut().insert(producer, true);
     let mut product = UnitClass::new();
-    product.fields.mFamily = FAMILY_HELICOPTER as u32;
+    product.fields.family = FAMILY_HELICOPTER as u32;
     let made = world.unit_classes_mut().insert(ClassId::new(1), product);
     let read = |world: &crate::World| {
         ProductionRoute::read(world, UnitQueries { unit: Some(unit), class: None }, Some(made), (0, i32::MAX), |_| {
@@ -806,9 +806,9 @@ fn helicopter_order_uses_the_live_navy_yard_class() {
         })
     );
     let mut base = UnitClass::new();
-    base.fields.mUnitType = UNIT_TYPE_NAVY_YARD;
+    base.fields.unit_type = UNIT_TYPE_NAVY_YARD;
     world.unit_classes_mut().insert(ClassId::new(2), base);
-    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(ClassId::new(2));
+    world.units_mut().get_mut(id).unwrap().unit.unit_class = Some(ClassId::new(2));
     assert_eq!(
         read(&world),
         Some(ProductionRoute::Place {
@@ -827,18 +827,18 @@ fn airport_attack_faces_the_live_container_and_ground_search_uses_updated_tiles(
     };
     let mut world = crate::World::new();
     let mut airport = UnitClass::new();
-    airport.fields.mUnitType = UNIT_TYPE_AIRPORT as u32;
-    airport.fields.mTileSize = 4;
+    airport.fields.unit_type = UNIT_TYPE_AIRPORT as u32;
+    airport.fields.tile_size = 4;
     let class = world.unit_classes_mut().insert(ClassId::new(1), airport);
     let mut ship = Box::new(Unit::new(true));
-    ship.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    ship.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     ship.physical_model.location.m[0][3] = 9.;
     let (container, _) = world.units_mut().insert(ship, true);
     let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let u = world.units_mut().get_mut(id).unwrap();
-    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    u.unit.mComplexUnit = Some(id);
-    u.complex.mContainer = Some(container);
+    u.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.unit.complex_unit = Some(id);
+    u.complex.container = Some(container);
     u.physical_model.location.m[0][3] = 2.;
     let order = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
     let first = order;
@@ -851,8 +851,8 @@ fn airport_attack_faces_the_live_container_and_ground_search_uses_updated_tiles(
     assert_eq!(Orientation::read(&world, None, Some(first)), Orientation::Goal { first, face: true });
     assert_eq!(Orientation::read(&world, Some(class), Some(first)), Orientation::Attack([9., 0., 0.]));
     let u = world.units_mut().get_mut(id).unwrap();
-    u.complex.mContainer = None;
-    u.rts.mTileY = 7;
+    u.complex.container = None;
+    u.rts.tile_y = 7;
     assert_eq!(Orientation::read(&world, Some(class), Some(first)), Orientation::Attack([2., 0., 0.]));
     let location = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
     assert_eq!(
@@ -880,7 +880,7 @@ fn spawn_alignment_resumes_with_the_class_and_position_after_movement() {
     let mut world = crate::World::new();
     let slot = crate::ids::ClassId::new(1);
     let mut ship = crate::world::UnitClass::new();
-    ship.fields.mDomains = Domains::SEA;
+    ship.fields.domains = Domains::SEA;
     let class = world.unit_classes_mut().insert(slot, ship);
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let product = UnitQueries { unit: Some(unit), class: Some(class) };
@@ -888,11 +888,11 @@ fn spawn_alignment_resumes_with_the_class_and_position_after_movement() {
     assert!(alignment.next_transform(&world, product, identity()).is_some());
 
     let fields = &mut world.unit_classes_mut().get_mut(slot).unwrap().fields;
-    fields.mCategory = (0..35)
+    fields.category = (0..35)
         .filter_map(EEUnitCategory::from_id)
         .find(|&k| crate::units::cls_dispatch::flies_over(k, Domains::AIR))
         .unwrap();
-    fields.mDomains = Domains::AIR;
+    fields.domains = Domains::AIR;
     world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 18.;
     assert_eq!(alignment.next_transform(&world, product, identity()).unwrap()[0][3], 18.);
     assert!(alignment.next_transform(&world, product, identity()).is_none());

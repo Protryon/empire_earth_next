@@ -23,35 +23,35 @@ fn edit_slot(i: u32, edit: impl FnOnce(&mut EeAppOptionsPlayerFields), sim_world
 }
 
 pub(crate) fn lobby_set_map_size(v: u32, sim_world: &ee_sim::World) {
-    with_lobby_options(&sim_world.shared, |options| options.fields_mut().mMapSize = v);
+    with_lobby_options(&sim_world.shared, |options| options.fields_mut().map_size = v);
 }
 pub(crate) fn lobby_set_load_type(v: u32, sim_world: &ee_sim::World) {
-    with_lobby_options(&sim_world.shared, |options| options.fields_mut().mLoadType = v);
+    with_lobby_options(&sim_world.shared, |options| options.fields_mut().load_type = v);
 }
-/// `mEpochStart = kTechEpochPrehistoric`.
+/// `epoch_start = kTechEpochPrehistoric`.
 pub(crate) fn lobby_set_epoch_prehistoric(sim_world: &ee_sim::World) {
-    with_lobby_options(&sim_world.shared, |options| options.fields_mut().mEpochStart = 0);
+    with_lobby_options(&sim_world.shared, |options| options.fields_mut().epoch_start = 0);
 }
 pub(crate) fn lobby_set_variant(v: u32, sim_world: &ee_sim::World) {
-    with_lobby_options(&sim_world.shared, |options| options.fields_mut().mVariant = v);
+    with_lobby_options(&sim_world.shared, |options| options.fields_mut().variant = v);
 }
 pub(crate) fn lobby_player_set_type(i: u32, kind: PlayerKind, sim_world: &ee_sim::World) {
     edit_slot(i, |slot| slot.set_kind(kind), sim_world);
 }
 pub(crate) fn lobby_player_set_slot(i: u32, v: u32, sim_world: &ee_sim::World) {
-    edit_slot(i, |slot| slot.mSlot = v, sim_world);
+    edit_slot(i, |slot| slot.slot = v, sim_world);
 }
 pub(crate) fn lobby_player_set_color(i: u32, v: u32, sim_world: &ee_sim::World) {
-    edit_slot(i, |slot| slot.mColor = v, sim_world);
+    edit_slot(i, |slot| slot.color = v, sim_world);
 }
 pub(crate) fn lobby_player_set_citizens(i: u32, v: u32, sim_world: &ee_sim::World) {
-    edit_slot(i, |slot| slot.mStartingCitizens = v, sim_world);
+    edit_slot(i, |slot| slot.starting_citizens = v, sim_world);
 }
 pub(crate) fn lobby_player_set_local(i: u32, v: bool, sim_world: &ee_sim::World) {
-    edit_slot(i, |slot| slot.mIsLocal = v, sim_world);
+    edit_slot(i, |slot| slot.is_local = v, sim_world);
 }
 pub(crate) fn lobby_player_set_ready(i: u32, v: bool, sim_world: &ee_sim::World) {
-    edit_slot(i, |slot| slot.mIsReady = v, sim_world);
+    edit_slot(i, |slot| slot.is_ready = v, sim_world);
 }
 
 // ---- the world table (`gWorldTable.GetLongValue(constant)`)

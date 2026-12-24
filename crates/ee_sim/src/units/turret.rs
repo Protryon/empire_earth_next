@@ -23,9 +23,9 @@ const TWO_PI: f32 = std::f32::consts::TAU;
 pub struct EeUnitsTurretPart {
     /// the part's `position` (model space, before the stats' scale)
     pub position: [f32; 3],
-    /// the part's `mTransformation`
+    /// the part's `transformation`
     pub transform: [[f32; 4]; 4],
-    /// the unit's `mTurretAngles[i]`: the angle before the tick in, after it out
+    /// the unit's `turret_angles[i]`: the angle before the tick in, after it out
     pub angle: f32,
 }
 
@@ -34,7 +34,7 @@ pub struct EeUnitsTurretPart {
 pub struct EeUnitsTurretsIn {
     /// true: the goal is an attack, heal or calamity goal and `target_x`, `target_y` its point; false: turn back
     pub aim: bool,
-    /// `mHitPoints > 0` (turning back only)
+    /// `hit_points > 0` (turning back only)
     pub alive: bool,
     /// `mStats->mTurretMaxAngularVelocity`
     pub turn_rate: f32,
@@ -111,7 +111,7 @@ fn aim_part(location: &GeTransformation, input: &EeUnitsTurretsIn, step: f32, pa
     wrap(angle)
 }
 
-/// One tick of the unit's turrets: `parts[i].angle` is the value the unit's `mTurretAngles[i]` holds after it.
+/// One tick of the unit's turrets: `parts[i].angle` is the value the unit's `turret_angles[i]` holds after it.
 pub fn turn_turrets(input: &EeUnitsTurretsIn, parts: &mut [EeUnitsTurretPart]) {
     let step = input.turn_rate * input.tick_seconds;
     if !input.aim {

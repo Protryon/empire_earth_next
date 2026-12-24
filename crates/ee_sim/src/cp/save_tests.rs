@@ -85,7 +85,7 @@ fn with_lists(mut f: EeCpFields, centers: usize, history: &[(u32, i32)]) -> EeCp
         history: history.iter().map(|&(a, b)| (a as u32, b as i32)).collect(),
         ..Default::default()
     };
-    f.mLists = Some(Box::new(l));
+    f.lists = Some(Box::new(l));
     f
 }
 
@@ -110,8 +110,8 @@ fn distinct() -> EeCpFields {
     seg_g!(set_distinct, f, k);
     seg_h!(set_distinct, f, k);
     seg_i!(set_distinct, f, k);
-    set_distinct!(f, k; mIsEnableTimeSet, mNextAttackTime, mNextExpansionTime, mPopulationCap, mRegroupPending,
-        mNextPopulationTime, mLastDamagedTime);
+    set_distinct!(f, k; is_enable_time_set, next_attack_time, next_expansion_time, population_cap, regroup_pending,
+        next_population_time, last_damaged_time);
     f
 }
 
@@ -175,9 +175,9 @@ fn load_into(f: &mut EeCpFields, h: &mut Host, minor: u32, out: &mut EeCpLoaded,
 fn a_save_loads_back_to_the_same_record_with_the_kept_differences() {
     let sim_world = &mut crate::World::new();
     let mut f = with_lists(distinct(), 3, &[(20, -1), (242, 7)]);
-    f.mNextAttackTime = 70_000;
-    f.mNextExpansionTime = 5_000; // before the clock: saved wrapped
-    f.mIsEnableTimeSet = true;
+    f.next_attack_time = 70_000;
+    f.next_expansion_time = 5_000; // before the clock: saved wrapped
+    f.is_enable_time_set = true;
     let mut h =
         Host { sections: TestSections { centers: vec![11, 12, 13], ..Default::default() }, ..Default::default() };
     assert_eq!(save_of(&f, &mut h, 283, 60_000, sim_world), OK);
@@ -191,31 +191,31 @@ fn a_save_loads_back_to_the_same_record_with_the_kept_differences() {
     assert_eq!(back.sections.centers, vec![11, 12, 13]);
     assert_eq!(history_of(&g), vec![(20, -1), (242, 7)]);
     // the enable-time flag is saved as false, the times relative to the clock (RestoreManagers rebases them)
-    assert!(!g.mIsEnableTimeSet);
-    assert_eq!(g.mNextAttackTime, 10_000);
-    assert_eq!(g.mNextExpansionTime as u32, 5_000u32.wrapping_sub(60_000));
+    assert!(!g.is_enable_time_set);
+    assert_eq!(g.next_attack_time, 10_000);
+    assert_eq!(g.next_expansion_time as u32, 5_000u32.wrapping_sub(60_000));
     // the running state goes to `out`, not the record
     assert_eq!(
         out,
         EeCpLoaded {
             favorites_ok: true,
             running: true,
-            population_cap: f.mPopulationCap,
+            population_cap: f.population_cap,
             enable_time_set: true,
-            regroup_pending: f.mRegroupPending,
-            next_population_time: f.mNextPopulationTime,
-            last_damaged_time: f.mLastDamagedTime,
+            regroup_pending: f.regroup_pending,
+            next_population_time: f.next_population_time,
+            last_damaged_time: f.last_damaged_time,
         }
     );
     let mut want = f;
-    want.mLists = g.mLists.clone();
-    want.mIsEnableTimeSet = false;
-    want.mNextAttackTime = 10_000;
-    want.mNextExpansionTime = g.mNextExpansionTime;
-    want.mPopulationCap = 0;
-    want.mRegroupPending = false;
-    want.mNextPopulationTime = 0;
-    want.mLastDamagedTime = 0;
+    want.lists = g.lists.clone();
+    want.is_enable_time_set = false;
+    want.next_attack_time = 10_000;
+    want.next_expansion_time = g.next_expansion_time;
+    want.population_cap = 0;
+    want.regroup_pending = false;
+    want.next_population_time = 0;
+    want.last_damaged_time = 0;
     assert_eq!(g, want);
     assert_eq!(h.sections.log[0], Section::PlacementSave);
 }
@@ -229,14 +229,14 @@ fn the_block_starts_with_the_original_s_fields_in_order() {
     let d = &h.file.data;
     let w = |at: usize| u32::from_le_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]]);
     assert_eq!(w(0), PLACEMENT);
-    // mLBD4, mFavoriteLandType, mNextEnableTime, then false, then three bools
-    assert_eq!((w(4), w(8), w(12)), (f.mLBD4 as u32, f.mFavoriteLandType as u32, f.mNextEnableTime as u32));
-    assert_eq!(&d[16..20], &[0, u8::from(f.mBuildingDamaged), u8::from(f.mCitizenDamaged), u8::from(f.mIsStarted)]);
-    assert_eq!(w(20), f.mNextAttackTime as u32);
-    assert_eq!(d[24], u8::from(f.mActive));
+    // lbd4, favorite_land_type, next_enable_time, then false, then three bools
+    assert_eq!((w(4), w(8), w(12)), (f.lbd4 as u32, f.favorite_land_type as u32, f.next_enable_time as u32));
+    assert_eq!(&d[16..20], &[0, u8::from(f.building_damaged), u8::from(f.citizen_damaged), u8::from(f.is_started)]);
+    assert_eq!(w(20), f.next_attack_time as u32);
+    assert_eq!(d[24], u8::from(f.active));
     assert_eq!(w(25), 0, "no centres");
-    assert_eq!(d[29], u8::from(f.mUsesFishing));
-    assert_eq!(f32::from_le_bytes([d[30], d[31], d[32], d[33]]), f.mUnitCostMedium);
+    assert_eq!(d[29], u8::from(f.uses_fishing));
+    assert_eq!(f32::from_le_bytes([d[30], d[31], d[32], d[33]]), f.unit_cost_medium);
     // the whole block: the placement's marker, the shared fields by their file sizes, the enable flag, the two times,
     // the two counts, the running state's 3 words and 2 bools
     let mut n = 4 + 1 + 2 * 4 + 2 * 4 + 3 * 4 + 2;
@@ -303,15 +303,15 @@ fn first_tick_restores_favorites_before_running_state_only_for_the_loaded_player
     let slot = crate::ids::PlayerId::new(2).unwrap();
     let new_player = || {
         let mut p = Box::new(crate::world::Player::new_computer());
-        p.rts.mPlayerID = 2;
-        p.computer_mut().unwrap().fields.mLists = Some(Box::default());
+        p.rts.player_id = 2;
+        p.computer_mut().unwrap().fields.lists = Some(Box::default());
         p
     };
     let mut p = new_player();
     let player = world.name_player(&mut p);
     world.set_player(slot, p);
     let loaded = || {
-        let mut snapshot = EeCpFields { mFavoriteLandType: 87, mLists: Some(Box::default()), ..Default::default() };
+        let mut snapshot = EeCpFields { favorite_land_type: 87, lists: Some(Box::default()), ..Default::default() };
         snapshot.lists_mut().history.push((3, 4));
         LoadedPlayer {
             player,
@@ -322,22 +322,22 @@ fn first_tick_restores_favorites_before_running_state_only_for_the_loaded_player
     };
     loaded().apply_in(&mut world);
     let f = &mut world.computer_player_mut(slot).unwrap().fields;
-    f.mFavoriteLandType = 1;
-    f.mPopulationCap = 2;
+    f.favorite_land_type = 1;
+    f.population_cap = 2;
     f.lists_mut().history.clear();
     let mut seen = Vec::new();
     crate::world::game_hooks::LoadQueue::run_with(&mut world, |world, task| {
         assert!(task.apply(world).is_none());
         let f = &world.computer_player(slot).unwrap().fields;
-        seen.push((f.mFavoriteLandType, f.mPopulationCap, f.lists().history.clone()));
+        seen.push((f.favorite_land_type, f.population_cap, f.lists().history.clone()));
     });
     assert_eq!(seen, [(87, 2, vec![(3, 4)]), (87, 88, vec![(3, 4)])]);
     loaded().apply_in(&mut world);
     let old = world.set_player(slot, new_player()).unwrap();
     crate::world::game_hooks::LoadQueue::run(&mut world);
     let f = &world.computer_player(slot).unwrap().fields;
-    assert_ne!(f.mFavoriteLandType, 87);
-    assert_ne!(f.mPopulationCap, 88);
+    assert_ne!(f.favorite_land_type, 87);
+    assert_ne!(f.population_cap, 88);
     assert!(f.lists().history.is_empty());
     drop(old);
 }
@@ -351,10 +351,10 @@ fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let make_cp = |land: u32| {
         let mut p = Box::new(crate::world::Player::new_computer());
-        p.rts.mPlayerID = 1;
+        p.rts.player_id = 1;
         let f = &mut p.computer_mut().unwrap().fields;
-        f.mFavoriteLandType = land;
-        f.mLists = Some(Box::default());
+        f.favorite_land_type = land;
+        f.lists = Some(Box::default());
         p
     };
 
@@ -374,7 +374,7 @@ fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
     assert!(Owner::Slot(1).select_in(&second).is_none());
     assert!(Owner::Installed(second_staged_handle).select_in(&second).is_none());
     assert_eq!(
-        Owner::Player(first_staged_handle).select_in(&first).unwrap().computer().unwrap().fields.mFavoriteLandType,
+        Owner::Player(first_staged_handle).select_in(&first).unwrap().computer().unwrap().fields.favorite_land_type,
         12
     );
     assert!(Owner::Player(first_staged_handle).select_in(&second).is_none());
@@ -382,31 +382,31 @@ fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
     second.install_player_from_handle(slot, second_staged_handle);
     LoadedPlayer {
         player: first_live_handle,
-        snapshot: EeCpFields { mFavoriteLandType: 51, mLists: Some(Box::default()), ..Default::default() },
+        snapshot: EeCpFields { favorite_land_type: 51, lists: Some(Box::default()), ..Default::default() },
         loaded: EeCpLoaded { favorites_ok: true, running: true, population_cap: 61, ..Default::default() },
         live: true,
     }
     .apply_in(&mut first);
     LoadedPlayer {
         player: second_staged_handle,
-        snapshot: EeCpFields { mFavoriteLandType: 71, mLists: Some(Box::default()), ..Default::default() },
+        snapshot: EeCpFields { favorite_land_type: 71, lists: Some(Box::default()), ..Default::default() },
         loaded: EeCpLoaded { favorites_ok: true, running: true, population_cap: 81, ..Default::default() },
         live: true,
     }
     .apply_in(&mut second);
 
-    first.computer_player_mut(slot).unwrap().fields.mFavoriteLandType = 0;
-    second.computer_player_mut(slot).unwrap().fields.mFavoriteLandType = 0;
+    first.computer_player_mut(slot).unwrap().fields.favorite_land_type = 0;
+    second.computer_player_mut(slot).unwrap().fields.favorite_land_type = 0;
     crate::world::game_hooks::LoadQueue::run(&mut first);
     assert!(first.fixups.is_empty());
     assert!(!second.fixups.is_empty());
     // Running `first`'s fixup queue leaves `second`'s pending restore untouched.
-    assert_eq!(first.computer_player(slot).unwrap().fields.mFavoriteLandType, 51);
-    assert_eq!(first.computer_player(slot).unwrap().fields.mPopulationCap, 61);
-    assert_eq!(second.computer_player(slot).unwrap().fields.mFavoriteLandType, 0);
+    assert_eq!(first.computer_player(slot).unwrap().fields.favorite_land_type, 51);
+    assert_eq!(first.computer_player(slot).unwrap().fields.population_cap, 61);
+    assert_eq!(second.computer_player(slot).unwrap().fields.favorite_land_type, 0);
 
     crate::world::game_hooks::LoadQueue::run(&mut second);
-    assert_eq!(second.computer_player(slot).unwrap().fields.mFavoriteLandType, 71);
-    assert_eq!(second.computer_player(slot).unwrap().fields.mPopulationCap, 81);
-    assert_eq!(first.computer_player(slot).unwrap().fields.mFavoriteLandType, 51);
+    assert_eq!(second.computer_player(slot).unwrap().fields.favorite_land_type, 71);
+    assert_eq!(second.computer_player(slot).unwrap().fields.population_cap, 81);
+    assert_eq!(first.computer_player(slot).unwrap().fields.favorite_land_type, 51);
 }

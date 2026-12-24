@@ -87,7 +87,7 @@ pub fn create<H: GhostHost + ?Sized>(
         }
     }
     if let Some(g) = g.filter(|_| class.category == EEUnitCategory::kUnitCategoryMiningBuilding) {
-        h.edit_ghosts(|r| r.edit(g, |o| o.fields.mUnitSet = class.overlap), sim_world);
+        h.edit_ghosts(|r| r.edit(g, |o| o.fields.unit_set = class.overlap), sim_world);
     }
     h.changed(false);
 }
@@ -135,7 +135,7 @@ pub fn build_wall_ghosts<H: GhostHost + ?Sized>(
                 r.edit(GhostEdit::Publish(g), |o| {
                     o.tile(x, y);
                     if !on_map {
-                        o.fields.mCanPlace = false;
+                        o.fields.can_place = false;
                     }
                 });
                 on_map

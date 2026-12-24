@@ -134,9 +134,9 @@ pub use ee_sim::units::audio::SoundNode;
 /// What the effects and their host read of an effect (`EEEffect`'s members).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxEffectHead {
-    /// `mUnit` (an `EEUnit*`, referenced; its saved id from `Load` to `RepairPointers`)
+    /// `unit` (an `EEUnit*`, referenced; its saved id from `Load` to `RepairPointers`)
     pub unit: EffectUnitSlot,
-    /// `mGraphicEffect` (an `EEGraphicEffect*`, referenced and loaded)
+    /// `graphic_effect` (an `EEGraphicEffect*`, referenced and loaded)
     pub graphic_effect: Option<GraphicEffectId>,
     /// the 2D kinds' shared plane model (built in Rust, referenced)
     pub model: EeGfxModel,
@@ -399,7 +399,7 @@ pub(super) fn units_of(fx: &Effect) -> &'static SharedOwner {
     fx.units
 }
 
-/// The effect's graphic effect (`mGraphicEffect`).
+/// The effect's graphic effect (`graphic_effect`).
 pub(crate) fn graphic_effect_of(e: EffectRef<'_>) -> Option<GraphicEffectId> {
     e.with(|fx| fx.head.graphic_effect)
 }
@@ -691,7 +691,7 @@ fn tile_visible(
         let mut seen = false;
         let unit = attached_unit(token, &ask.head());
         let (alive, size, (tx, ty)) = unit.read(sim_world, |w, u| {
-            let size = u.class_in(w).expect("a unit's class").unit_class().fields.mTileSize;
+            let size = u.class_in(w).expect("a unit's class").unit_class().fields.tile_size;
             (u.hit_points() > 0, size as u64, u.tile_xy())
         });
         if alive {
@@ -1744,7 +1744,7 @@ pub(super) fn a_emitter_place(
     let g = ask.head().graphic_effect;
     let flag1 = token.graphic(g).fields().flag1;
     let (location, size, (tx, ty)) = attached_unit(token, &ask.head()).read(sim_world, |w, u| {
-        let size = u.class_in(w).expect("a unit's class").unit_class().fields.mTileSize;
+        let size = u.class_in(w).expect("a unit's class").unit_class().fields.tile_size;
         (u.complex_unit_in(w).map(|c| effect_reads::physical(&c).location), size, u.tile_xy())
     });
     let t = match location {

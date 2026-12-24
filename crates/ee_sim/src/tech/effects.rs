@@ -6,7 +6,7 @@
 use crate::tech::{ftol, um_ceil};
 use crate::tech_tree_ids::EETechEffectKind;
 
-/// The three ways an effect changes a value (`EEEventEffect::mValue`, `mOffset`, `mFactor`).
+/// The three ways an effect changes a value (`EEEventEffect::mValue`, `offset`, `factor`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeTechEffectValues {
     pub value: f32,
@@ -83,7 +83,7 @@ pub fn population_bonus(bonus: i32, effect: &EeTechEffectValues) -> i32 {
     bonus.wrapping_add(ftol(effect.offset))
 }
 
-/// Attribute 42's terrain types (`mTerrainType`): 0..16.
+/// Attribute 42's terrain types (`terrain_type`): 0..16.
 pub fn terrain_type_valid(terrain: i32) -> bool {
     (0..17).contains(&terrain)
 }
@@ -111,7 +111,7 @@ pub enum EeTechAttributeOp {
     PopulationBonus,
     /// 38: the tribute fee, set to the factor
     TributeFee,
-    /// 39: the player's flag `mBB44`
+    /// 39: the player's flag `bb44`
     PlayerFlag,
     /// 1: attack (float; the class's integer attack as the base value)
     Attack,
@@ -245,7 +245,7 @@ pub enum EeTechEffectHandler {
 }
 
 /// `RunEffect`: the handler of an effect. `known`: the index names an effect; `loading`: `gLoadingSavedGame`;
-/// `run_on_load`: the effect's `mRunOnLoad`; `events_enabled`: `gEventsEnabled`.
+/// `run_on_load`: the effect's `run_on_load`; `events_enabled`: `gEventsEnabled`.
 pub fn effect_handler(
     known: bool,
     kind: Option<EETechEffectKind>,
@@ -292,9 +292,9 @@ pub struct EeTechUnitView {
     pub complex: bool,
     /// Its complex unit is built.
     pub built: bool,
-    /// It is on a tile (`mTileNode`).
+    /// It is on a tile (`tile_node`).
     pub on_tile: bool,
-    /// It is carried (`mPreviousPart`).
+    /// It is carried (`previous_part`).
     pub carried: bool,
 }
 

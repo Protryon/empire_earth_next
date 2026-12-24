@@ -85,7 +85,7 @@ mod upgrade_level_tests {
         assert!(world.class(ClassId::new(0)).is_none());
         batch.resume(pending, Box::default());
         assert!(batch.apply_in(&mut world).is_none());
-        let script = |i| world.class(ClassId::new(i)).unwrap().links.mAIScript;
+        let script = |i| world.class(ClassId::new(i)).unwrap().links.ai_script;
         assert!(script(0).is_some());
         assert_eq!(script(0), script(1));
     }
@@ -101,8 +101,8 @@ mod upgrade_level_tests {
         let table = world.data().upgrade_handle(0);
         assert_ne!(table, 0);
         let mut shooter = UnitClass::new();
-        shooter.links.mProjectileClass = Some(ClassId::new(1));
-        shooter.links.mImprovements = ee_sim::ids::UpgradeDataHandle::from_raw(table);
+        shooter.links.projectile_class = Some(ClassId::new(1));
+        shooter.links.improvements = ee_sim::ids::UpgradeDataHandle::from_raw(table);
         let id = ClassId::new(0);
         let cls = world.unit_classes_mut().insert(id, shooter);
         let proj = world.unit_classes_mut().insert(ClassId::new(1), UnitClass::new());

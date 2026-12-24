@@ -1,6 +1,6 @@
 //! `FSMemoryFile`: a file held in memory. Semantics pinned by `golden_fs.txt` (a dump of the C++ class):
 //! - `buffer` is the C++ `mBuffer`; its length is the capacity (`mAllocatedLength`), `None` is a null `mBuffer`;
-//! - `end`/`current` are `mEnd`/`mCurrent` as offsets (`mStart` was always `mBuffer`);
+//! - `end`/`current` are `end`/`mCurrent` as offsets (`start` was always `mBuffer`);
 //! - reading never checks `mIsOpen`, writing does: a closed file keeps its data readable.
 
 use crate::codec::compression::{self, CompressionError};

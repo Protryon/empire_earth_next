@@ -29,9 +29,9 @@ pub struct EeGfxGlowSpot {
     /// `position` and the queue's copy
     pub position: Ge3DPoint,
     pub draw_position: Ge3DPoint,
-    /// `mColor` (the name's 0..255 over 255)
+    /// `color` (the name's 0..255 over 255)
     pub color: EeGfxColor,
-    /// `mOnTime`, `mPeriod`, `mStart` (ms): lit while `(age - start) % period <= on`
+    /// `mOnTime`, `mPeriod`, `start` (ms): lit while `(age - start) % period <= on`
     pub on_time: u32,
     pub period: u32,
     pub start: u32,

@@ -87,7 +87,7 @@ impl Tape {
     pub(crate) fn begin(&self, pt: u32, header: TickHeader, rate: u32, world: WorldView<'_>) -> Capture<'_> {
         let local = PlayerId::from_index(world.current_player_index() as usize);
         let cheats = world.cheats_enabled();
-        let scenario = world.game_options().get().mIsScenarioGame;
+        let scenario = world.game_options().get().is_scenario_game;
         let dialog = self.0.lock().unwrap().dialog.take();
         Capture {
             tape: self,

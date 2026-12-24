@@ -56,16 +56,16 @@ fn install_unit(world: &mut ee_sim::World) {
     // One ordinary, non-complex unit keeps the seat active without
     // adding another physics timer or changing active-list order.
     let mut unit = Box::new(Unit::new(false));
-    unit.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
-    unit.rts.mUnitID = 0x0200_0001;
-    unit.rts.mPlayer = Some(slot());
-    unit.unit.mHitPoints = 10;
+    unit.rts.object_kind.value = EE_OBJECT_UNIT;
+    unit.rts.unit_id = 0x0200_0001;
+    unit.rts.player = Some(slot());
+    unit.unit.hit_points = 10;
     let (_, head) = world.units_mut().insert(unit, false);
     let seat = world.player_mut(slot()).unwrap();
-    seat.rts.mUnitCount = 1;
-    seat.rts.mNextUniqueID = 2;
-    seat.objects.mFirstUnit = Some(head);
-    seat.objects.mLastUnit = seat.objects.mFirstUnit;
+    seat.rts.unit_count = 1;
+    seat.rts.next_unique_id = 2;
+    seat.objects.first_unit = Some(head);
+    seat.objects.last_unit = seat.objects.first_unit;
     seat.buckets[1].first = Some(head);
     seat.buckets[1].count = 1;
 }
@@ -77,7 +77,7 @@ impl Opponent {
         }
         let player = store.update(|world| {
             let seat = world.player(slot()).ok_or_else(|| invalid("missing opponent"))?;
-            if WorldView::from_world(world).is_some() || seat.computer().is_none() || seat.rts.mPlayerID != 2 {
+            if WorldView::from_world(world).is_some() || seat.computer().is_none() || seat.rts.player_id != 2 {
                 return Err(invalid("expected an installed computer in slot two"));
             }
             let player = seat.handle();
@@ -97,11 +97,11 @@ impl Opponent {
             let tree = world.tech_mut().new_tree();
             world.tech_mut().prepare_epoch(tree, 0);
             world.tech_mut().finish_database(tree, 1);
-            if world.player(slot()).unwrap().objects.mFirstUnit.is_none() {
+            if world.player(slot()).unwrap().objects.first_unit.is_none() {
                 install_unit(world);
             }
             let seat = world.player_mut(slot()).unwrap();
-            seat.objects.mTechnologies = Some(tree);
+            seat.objects.technologies = Some(tree);
             if saved.is_none() {
                 schedule::restore_installed_players(world, SavedSchedule::default()).map_err(invalid)?;
             }
@@ -148,9 +148,9 @@ impl Opponent {
         let food = if tick < 17 { 0 } else { 100 * (1 + (tick - 17) / 256) as i32 };
         self.store.inspect(|world| {
             let seat = world.player(slot()).unwrap();
-            assert_eq!(seat.saved.mResourceCaps[2], food, "opponent food on tick {tick}");
-            assert_eq!(seat.saved.mResourceTrade[0], food, "opponent trade on tick {tick}");
-            assert_eq!(seat.rts.mSlot, 2, "opponent slot on tick {tick}");
+            assert_eq!(seat.saved.resource_caps[2], food, "opponent food on tick {tick}");
+            assert_eq!(seat.saved.resource_trade[0], food, "opponent trade on tick {tick}");
+            assert_eq!(seat.rts.slot, 2, "opponent slot on tick {tick}");
         });
     }
 }

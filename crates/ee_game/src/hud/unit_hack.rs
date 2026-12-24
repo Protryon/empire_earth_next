@@ -53,7 +53,7 @@ pub trait UnitHackHost {
     fn point_under(&mut self, point: [f32; 2], sim_world: &ee_sim::World) -> Option<[f32; 2]>;
 }
 
-/// The hack's record (`mNames`, `mClassIDs`, `mMode`, `l28`).
+/// The hack's record (`mNames`, `mClassIDs`, `mode`, `l28`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UnitHack {
     pub names: Vec<Vec<u8>>,
@@ -69,10 +69,10 @@ impl UnitHack {
         let mut hack = UnitHack { l28: -1, ..Self::default() };
         for (id, class) in classes.iter() {
             let fields = &class.fields;
-            if !fields.mIsEnabled || !fields.mIsPlayerPlaceable {
+            if !fields.is_enabled || !fields.is_player_placeable {
                 continue;
             }
-            let category = fields.mCategory;
+            let category = fields.category;
             if matches!(
                 category,
                 EEUnitCategory::kUnitCategoryProjectile
@@ -82,7 +82,7 @@ impl UnitHack {
             ) {
                 continue;
             }
-            let unit_type = fields.mUnitType as i32;
+            let unit_type = fields.unit_type as i32;
             if matches!(
                 unit_type,
                 known::unit::WAYPOINT

@@ -64,7 +64,7 @@ pub trait CalamityEffects {
 }
 
 fn select(state: &mut EeScenarioRunState, class: Option<ClassSnapshot>) -> Option<TargetKind> {
-    state.mCalamity = class.and_then(|c| c.handle);
+    state.calamity = class.and_then(|c| c.handle);
     class.filter(|c| c.handle.is_some()).and_then(|c| c.kind).map(target_kind)
 }
 
@@ -159,11 +159,11 @@ impl CastScan {
                     Some(trigger) => super::store::ScenarioLists::new(world.scenario(), Some(trigger.manager)),
                     None => super::store::ScenarioLists::current(world),
                 };
-                let id = *lists.object(*object as usize)?.mUnits.items.get(*index)?;
+                let id = *lists.object(*object as usize)?.units.items.get(*index)?;
                 *index += 1;
                 let handle = crate::tech::calamity_record::cast_unit(world, id);
                 let Some(unit) = world.units().get_by_handle(handle) else { return Some(CastStep::Skip) };
-                let tile = [unit.rts.mTileX, unit.rts.mTileY];
+                let tile = [unit.rts.tile_x, unit.rts.tile_y];
                 Some(issue_checked(world, state, kind, tile.map(|v| v as u32), handle, mode.destination(id, tile)))
             }
             Self::Area { tiles, scan } => {
@@ -175,8 +175,8 @@ impl CastScan {
                         .unwrap_or_default()
                 })?;
                 let Some(unit) = crate::units::rec::unit_in(world, handle) else { return Some(CastStep::Skip) };
-                let tile = [unit.rts.mTileX as u32, unit.rts.mTileY as u32];
-                let target = CastTarget::Unit(unit.rts.mUnitID);
+                let tile = [unit.rts.tile_x as u32, unit.rts.tile_y as u32];
+                let target = CastTarget::Unit(unit.rts.unit_id);
                 let attempt = issue_checked(world, state, kind, tile, Some(handle), target);
                 if matches!(attempt, CastStep::Issued(_)) {
                     scan.seen.insert(handle);
@@ -196,8 +196,8 @@ fn issue_checked(
     destination: CastTarget,
 ) -> CastStep {
     use crate::tech::calamity_cast_world::Cast;
-    let Some(cast) = Cast::prepare(world, state.mCalamity, [None, unit]) else { return CastStep::Skip };
-    let p = state.mPoint;
+    let Some(cast) = Cast::prepare(world, state.calamity, [None, unit]) else { return CastStep::Skip };
+    let p = state.point;
     if cast.check(&[p.x, p.y, p.z], tile, true) != 0 {
         return CastStep::Skip;
     }
@@ -238,7 +238,7 @@ impl<'a> CalamityChoices<'a> {
         let ids = crate::tech::nodes::active_tree(w, player).into_iter().flat_map(|tree| store.node_keys(tree, None));
         collect_nodes(state.lists(), ids, |id| {
             let n = self.node(id);
-            store.node_data(n).expect("a loaded tech node").fields.mCalamity == kind.0 && store.fields(n).mIsAvailable
+            store.node_data(n).expect("a loaded tech node").fields.calamity == kind.0 && store.fields(n).is_available
         });
     }
 
@@ -246,7 +246,7 @@ impl<'a> CalamityChoices<'a> {
         use super::world_views::ScenarioUnit;
         use crate::tech::{calamity_cast_world, calamity_class::ClassKey};
         let w = self.world;
-        let class = w.calamity_classes.class(ClassKey::Handle(state.mCalamity))?;
+        let class = w.calamity_classes.class(ClassKey::Handle(state.calamity))?;
         if !class.kind.is_some_and(|kind| accepts(target_kind(kind), target)) {
             return None;
         }
@@ -261,10 +261,10 @@ impl<'a> CalamityChoices<'a> {
             return None;
         }
         let (unit, cid) = complex?;
-        let class = w.class(w.units().get(cid)?.unit.mUnitClass?)?;
+        let class = w.class(w.units().get(cid)?.unit.unit_class?)?;
         let technology = first_compatible(&state.lists().calamities, |id| {
             let node = self.node(id);
-            w.tech().node_data(node).expect("a loaded tech node's data").contains_class(class.fields.mUnitType as i32)
+            w.tech().node_data(node).expect("a loaded tech node's data").contains_class(class.fields.unit_type as i32)
         })?;
         Some(CastGoal { technology, unit, destination, tile })
     }
@@ -307,7 +307,7 @@ mod live {
             else {
                 return;
             };
-            state.mUnitGoal = Some(goal_calls::calamity_in(
+            state.unit_goal = Some(goal_calls::calamity_in(
                 scene.owner(),
                 true,
                 [Some(goal.unit), goal.destination],
@@ -442,7 +442,7 @@ mod tests {
         let owner = crate::scenario::world_views::TestOwner::new();
         let recording = owner.update(|world| {
             let mut map = Box::new(crate::world::Map::new(1.0));
-            map.rts.mSize = 2;
+            map.rts.size = 2;
             map.terrain.create_flat_mesh(1, 1);
             map.reserve_tiles(1);
             map.reset_grid(4);
@@ -469,8 +469,8 @@ mod tests {
             owner.scene().records(|records| records.calamities(0).collect(&mut state, CalamityIndex(1)), sim_world)
         });
         assert!(state.lists().calamities.is_empty());
-        state.mCalamity = Some(CalamityClassHandle::fixture(9));
-        state.mPoint = ee_base::math::types::Ge3DPoint::new(2.5, 1.5, -0.);
+        state.calamity = Some(CalamityClassHandle::fixture(9));
+        state.point = ee_base::math::types::Ge3DPoint::new(2.5, 1.5, -0.);
         let bytes = recorded_on("scenario location", recording, |_| {
             let cast = |x, y| {
                 owner.update(|sim_world| {
@@ -516,8 +516,8 @@ mod tests {
             let db = &w.active_casts;
             assert_eq!(db.active_count(), 1);
             let (_, kind, _, links) = db.order(0).expect("simulation-owned earthquake");
-            assert_eq!((kind, links.mClass), (Calamity::kCalamityEarthquake, Some(CalamityClassHandle::fixture(9))));
-            let p = links.mTargetLocation;
+            assert_eq!((kind, links.class), (Calamity::kCalamityEarthquake, Some(CalamityClassHandle::fixture(9))));
+            let p = links.target_location;
             assert_eq!((p.x, p.y, p.z), (1.5, 0.5, 3.25));
         });
 
@@ -545,11 +545,11 @@ mod tests {
                 ..Default::default()
             };
             let target = select(&mut state, Some(class)).unwrap();
-            assert_eq!(state.mCalamity, Some(CalamityClassHandle::fixture(31)));
+            assert_eq!(state.calamity, Some(CalamityClassHandle::fixture(31)));
             assert!(accepts(target, expected));
             assert!(!accepts(target, rejected));
             assert_eq!(select(&mut state, None), None);
-            assert_eq!(state.mCalamity, None);
+            assert_eq!(state.calamity, None);
         }
         assert_eq!(select(&mut state, Some(ClassSnapshot::default())), None);
     }
@@ -562,20 +562,20 @@ mod tests {
         let tree = store.new_tree();
         let epoch = store.prepare_epoch(tree, 0);
         let node = store.prepare_node(epoch);
-        let data = store.fields(node).mData.unwrap();
+        let data = store.fields(node).data.unwrap();
         let fields = &mut store.data_mut(data).unwrap().fields;
-        fields.mID = 100;
-        fields.mCalamity = 7;
-        store.fields_mut(node).mIsAvailable = true;
+        fields.id = 100;
+        fields.calamity = 7;
+        store.fields_mut(node).is_available = true;
         store.index_database_node(epoch, 0, node);
         let mut player = Box::new(crate::world::Player::new());
-        player.objects.mTechnologies = Some(tree);
+        player.objects.technologies = Some(tree);
         world.set_player(slot, player);
         let published = world.player_key(slot);
         let mut state = EeScenarioRunState::default();
         CalamityChoices::new(&world, published, 0).collect(&mut state, CalamityIndex(7));
         assert_eq!(state.lists().calamities, [100]);
-        world.tech_mut().fields_mut(node).mIsAvailable = false;
+        world.tech_mut().fields_mut(node).is_available = false;
         let choices = CalamityChoices::new(&world, published, 0);
         choices.collect(&mut state, CalamityIndex(7));
         assert_eq!(state.lists().node_ids, [100, 100]);

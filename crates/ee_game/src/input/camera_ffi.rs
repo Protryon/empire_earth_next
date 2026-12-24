@@ -107,7 +107,7 @@ impl CameraHost for Input<'_> {
         }
     }
     fn cinematic(&self, world: &ee_sim::World) -> bool {
-        ee_sim::world::WorldView::from_world(world).is_some_and(|view| view.fields().get().mInCinematic)
+        ee_sim::world::WorldView::from_world(world).is_some_and(|view| view.fields().get().in_cinematic)
     }
     fn mode(&self, _: &ee_sim::World) -> CameraMode {
         CameraMode::from_number(self.targets.snapshot().map_or(0, |s| s.mode))

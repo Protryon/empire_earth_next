@@ -15,7 +15,7 @@ use ee_base::math::um::{um_arctan2, um_cos};
 
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectRandom};
 
-/// A graphic effect's numbers the placement reads (`EEGraphicEffect`: `GetParam2` .. `GetParam5`, `mIntParam2`, the
+/// A graphic effect's numbers the placement reads (`EEGraphicEffect`: `GetParam2` .. `GetParam5`, `int_param2`, the
 /// linked effects 1-3).
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxDecalEffect {

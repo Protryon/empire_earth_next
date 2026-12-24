@@ -35,8 +35,8 @@ fn civ_catalog_keeps_built_in_and_custom_file_ids_separate_from_labels() {
     let mut r = Rec { stems: vec![b"My Civilization".to_vec()], ..Rec::default() };
     let premade = [b"a.civ", b"b.civ"].map(|name| {
         let mut entry = ee_sim::tech::civ::EeTechCivEntry::default();
-        entry.mFileName[..5].copy_from_slice(&name.map(|c| c as core::ffi::c_char));
-        entry.mFileName[6] = 1; // Bytes after the terminator are outside the filename.
+        entry.file_name[..5].copy_from_slice(&name.map(|c| c as core::ffi::c_char));
+        entry.file_name[6] = 1; // Bytes after the terminator are outside the filename.
         entry
     });
     let catalog = civ_catalog(&mut r, &premade);

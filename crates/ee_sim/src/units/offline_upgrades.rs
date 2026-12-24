@@ -51,7 +51,7 @@ fn tables(world: &World) -> Result<(Seats, Vec<StatsHandle>), &'static str> {
 fn installed(world: &World, handle: StatsHandle) -> Result<(&UnitClassUpgrade, Definition), &'static str> {
     let upgrade = world.upgrade(handle).ok_or("missing installed upgrade")?;
     let base = match upgrade.class_id() {
-        Some(id) => Some((id, world.class(id).ok_or("missing upgrade definition")?.fields.mUnitType)),
+        Some(id) => Some((id, world.class(id).ok_or("missing upgrade definition")?.fields.unit_type)),
         None => None,
     };
     Ok((upgrade, base))
@@ -151,7 +151,7 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
             put_bytes(&mut out, upgrade.name().bytes())?;
         }
         write_stats(&mut out, &upgrade.fields);
-        let model = upgrade.links.mModel;
+        let model = upgrade.links.model;
         models.push(u8::from(model.is_some()));
         if let Some(model) = model {
             let slot = slots.get(&model.raw()).and_then(|&i| u32::try_from(i).ok()).ok_or("unlisted upgrade model")?;
@@ -277,11 +277,11 @@ pub(super) fn install(world: &mut World, bytes: &[u8]) -> Result<(), &'static st
         if base != row.base {
             return Err("upgrade definition differs");
         }
-        models.push(row.model.bind(world, &slots, upgrade.links.mModel)?);
+        models.push(row.model.bind(world, &slots, upgrade.links.model)?);
     }
     for ((handle, row), model) in handles.into_iter().zip(rows).zip(models) {
         let upgrade = world.upgrade_mut(handle).expect("validated installed upgrade");
-        upgrade.links.mModel = model;
+        upgrade.links.model = model;
         upgrade.levels = row.levels;
         upgrade.total_cost = row.total_cost;
         *upgrade.name_mut() = row.name.map_or_else(WideText::null, WideText::from_bytes);
@@ -297,12 +297,12 @@ macro_rules! stats_codec {
     (floats: $($float:ident),+; integers: $($integer:ident),+; flags: $($flag:ident),+;) => {
         fn write_stats(out: &mut Vec<u8>, fields: &Fields) {
             $(out.extend(fields.$float.to_le_bytes());)+
-            for value in fields.mArmor {
+            for value in fields.armor {
                 out.extend(value.to_le_bytes());
             }
             $(out.extend(fields.$integer.to_le_bytes());)+
-            out.extend(fields.mTerrainMask.to_le_bytes());
-            for value in fields.mAreaEffectTemplates.into_iter().chain(fields.mGatherTimes) {
+            out.extend(fields.terrain_mask.to_le_bytes());
+            for value in fields.area_effect_templates.into_iter().chain(fields.gather_times) {
                 out.extend(value.to_le_bytes());
             }
             $(out.push(fields.$flag.into());)+
@@ -311,7 +311,7 @@ macro_rules! stats_codec {
         fn read_stats(input: &mut Reader<'_>) -> Result<Fields, &'static str> {
             Ok(Fields {
                 $($float: f32::from_le_bytes(input.read()?),)+
-                mArmor: {
+                armor: {
                     let mut armor = [0.; 6];
                     for value in &mut armor {
                         *value = f32::from_le_bytes(input.read()?);
@@ -319,9 +319,9 @@ macro_rules! stats_codec {
                     armor
                 },
                 $($integer: i32::from_le_bytes(input.read()?),)+
-                mTerrainMask: u32::from_le_bytes(input.read()?),
-                mAreaEffectTemplates: integers(input)?,
-                mGatherTimes: integers(input)?,
+                terrain_mask: u32::from_le_bytes(input.read()?),
+                area_effect_templates: integers(input)?,
+                gather_times: integers(input)?,
                 $($flag: flag(input)?,)+
             })
         }
@@ -337,12 +337,12 @@ fn integers<const N: usize>(input: &mut Reader<'_>) -> Result<[i32; N], &'static
 }
 
 stats_codec! {
-    floats: mAreaEffectScale, mConversionResistance, mConversionRate, mCostScale, mBuildTimeScale,
-        mScale, mRange, mAreaEffect, mLineOfSight, mAcceleration, mMaxVelocity, mAngularAcceleration,
-        mMaxAngularVelocity, mTurretMaxAngularVelocity, mBC, mLaunchSpeed, mInverseAcceleration,
-        mInverseAngularAcceleration, mInverseMaxAngularVelocity, mInverseMaxVelocity,
-        mInverseTurretMaxAngularVelocity, mAttack, mLeadership, mCameraFocus;
-    integers: mWonderUnitSet, mPowerRegeneration, mFlightTime, mWorkRate, mReloadTime, mMaxObjectCarry,
-        mRepairRate, mMaxHitPoints, mPower, mCarryAmount, mHealingPoints, mRegeneration;
-    flags: mCanFireOverWalls, mBuildsOnElevation, mConvertsBuildings, mConvertsPriests, mIsInitialized;
+    floats: area_effect_scale, conversion_resistance, conversion_rate, cost_scale, build_time_scale,
+        scale, range, area_effect, line_of_sight, acceleration, max_velocity, angular_acceleration,
+        max_angular_velocity, turret_max_angular_velocity, bc, launch_speed, inverse_acceleration,
+        inverse_angular_acceleration, inverse_max_angular_velocity, inverse_max_velocity,
+        inverse_turret_max_angular_velocity, attack, leadership, camera_focus;
+    integers: wonder_unit_set, power_regeneration, flight_time, work_rate, reload_time, max_object_carry,
+        repair_rate, max_hit_points, power, carry_amount, healing_points, regeneration;
+    flags: can_fire_over_walls, builds_on_elevation, converts_buildings, converts_priests, is_initialized;
 }

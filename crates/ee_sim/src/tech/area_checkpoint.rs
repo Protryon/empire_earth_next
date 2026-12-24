@@ -85,11 +85,11 @@ impl AreaCheckpoint {
         let mut units = BTreeMap::new();
         for (_, unit) in world.units().iter() {
             let c = &unit.complex;
-            if !c.mAreaEffects.is_empty() || !c.mAffectingAreaEffects.is_empty() {
+            if !c.area_effects.is_empty() || !c.affecting_area_effects.is_empty() {
                 units.insert(ids.saved(world, unit.key())?, c);
             }
         }
-        let mut checkpoint = Self { elapsed_ms: world.saved_physics().mAreaEffectsClock, ..Self::default() };
+        let mut checkpoint = Self { elapsed_ms: world.saved_physics().area_effects_clock, ..Self::default() };
         let mut slots = BTreeMap::new();
         let mut collect = |items: &[AreaEffectHandle]| -> Result<Vec<u32>, Error> {
             items
@@ -101,23 +101,23 @@ impl AreaCheckpoint {
                     let record = records.effects.objects.get(&handle).ok_or(Error::InvalidReference)?;
                     let f = record.fields;
                     let template = record.template.as_ref().map(|t| t.read(Arc::clone));
-                    let owner = ids.saved(world, f.mUnit.ok_or(Error::InvalidReference)?)?;
+                    let owner = ids.saved(world, f.unit.ok_or(Error::InvalidReference)?)?;
                     let template = template.ok_or(Error::InvalidTemplate)?;
                     let index = world
                         .area_templates
                         .iter()
                         .position(|slot| slot.as_ref().is_some_and(|t| Arc::ptr_eq(t, &template)))
                         .ok_or(Error::InvalidTemplate)?;
-                    let template_id = template.fields.mID;
+                    let template_id = template.fields.id;
                     let slot = length(checkpoint.effects.len())?;
                     slots.insert(handle, slot);
                     checkpoint.effects.push(Effect {
                         owner,
                         template: length(index)?,
                         template_id,
-                        kind: ae::kind_number(f.mKind),
-                        player: f.mPlayer,
-                        max: f.mMax,
+                        kind: ae::kind_number(f.kind),
+                        player: f.player,
+                        max: f.max,
                         state: EeAreaEffectSavedOwn::capture(&f),
                     });
                     Ok(slot)
@@ -128,8 +128,8 @@ impl AreaCheckpoint {
             checkpoint.units.insert(
                 id,
                 Links {
-                    generated: collect(c.mAreaEffects.items())?,
-                    affecting: collect(c.mAffectingAreaEffects.items())?,
+                    generated: collect(c.area_effects.items())?,
+                    affecting: collect(c.affecting_area_effects.items())?,
                 },
             );
         }
@@ -139,7 +139,7 @@ impl AreaCheckpoint {
         }
         let refs = checkpoint.references()?;
         for (handle, slot) in slots {
-            if records.effects.read(handle, |r| r.count.mReferenceCount) != refs[slot as usize] {
+            if records.effects.read(handle, |r| r.count.reference_count) != refs[slot as usize] {
                 return Err(Error::InvalidReference);
             }
         }
@@ -152,9 +152,9 @@ impl AreaCheckpoint {
         }
         for e in &self.effects {
             if !ae::known_kind(e.kind)
-                || e.state.mIsMorale != (e.kind == EEAreaEffectKind::kAreaEffectMoraleFromBuildings as i32)
-                || !e.state.mX.is_finite()
-                || !e.state.mY.is_finite()
+                || e.state.is_morale != (e.kind == EEAreaEffectKind::kAreaEffectMoraleFromBuildings as i32)
+                || !e.state.x.is_finite()
+                || !e.state.y.is_finite()
                 || e.owner.raw() == u32::MAX
             {
                 return Err(Error::InvalidReference);
@@ -199,7 +199,7 @@ impl AreaCheckpoint {
             || world
                 .units()
                 .iter()
-                .any(|(_, u)| !u.complex.mAreaEffects.is_empty() || !u.complex.mAffectingAreaEffects.is_empty())
+                .any(|(_, u)| !u.complex.area_effects.is_empty() || !u.complex.affecting_area_effects.is_empty())
         {
             return Err(Error::DestinationOccupied);
         }
@@ -226,7 +226,7 @@ impl AreaCheckpoint {
             let template = world.area_template(e.template).ok_or(Error::InvalidTemplate)?;
             let fields = template.fields;
             let start = u32::try_from(Arc::strong_count(template)).map_err(|_| Error::HolderOverflow)?;
-            if ae::kind_number(fields.mKind) != e.kind || fields.mID != e.template_id || start == 0 {
+            if ae::kind_number(fields.kind) != e.kind || fields.id != e.template_id || start == 0 {
                 return Err(Error::InvalidTemplate);
             }
             let count = template_counts.entry(e.template).or_insert(start);
@@ -239,23 +239,23 @@ impl AreaCheckpoint {
             world.units_mut().add_holder(owner).expect("validated owner");
             let unit = world.units().key_of(owner);
             world.area_effects.effects.update(handle, |r| {
-                r.count.mReferenceCount = count;
+                r.count.reference_count = count;
                 let f = &mut r.fields;
-                f.mUnit = unit;
-                f.mPlayer = e.player;
-                f.mMax = e.max;
-                f.mLocation.x = e.state.mX;
-                f.mLocation.y = e.state.mY;
-                f.mDirty = e.state.mDirty;
-                f.mCount = e.state.mCount;
+                f.unit = unit;
+                f.player = e.player;
+                f.max = e.max;
+                f.location.x = e.state.x;
+                f.location.y = e.state.y;
+                f.dirty = e.state.dirty;
+                f.count = e.state.count;
             });
             handles.push(handle);
         }
         let bind = |indices: &[u32]| indices.iter().map(|&i| handles[i as usize]).collect();
         for (key, links) in lists {
             let c = &mut world.units_mut().get_mut(key).unwrap().complex;
-            c.mAreaEffects.items = bind(&links.generated);
-            c.mAffectingAreaEffects.items = bind(&links.affecting);
+            c.area_effects.items = bind(&links.generated);
+            c.affecting_area_effects.items = bind(&links.affecting);
         }
         world.restore_area_pass(bind(&self.active), self.elapsed_ms);
         Ok(())

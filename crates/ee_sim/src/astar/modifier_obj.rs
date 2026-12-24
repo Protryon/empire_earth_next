@@ -151,7 +151,7 @@ impl TileQuery<'_> {
     }
 }
 
-/// `GetStepCost(sea, ..)` over `mGoal`.
+/// `GetStepCost(sea, ..)` over `goal`.
 #[allow(clippy::too_many_arguments)]
 fn step_cost(r: &TileQuery, sea: bool, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
     let g = &r.modifier;
@@ -477,8 +477,8 @@ impl AttackModifier {
         let range = world
             .units()
             .get_by_handle(unit)
-            .and_then(|u| world.upgrade(u.unit.mStats?))
-            .map_or(0.0, |s| s.fields.mRange);
+            .and_then(|u| world.upgrade(u.unit.stats?))
+            .map_or(0.0, |s| s.fields.range);
         Self { units, plan: TilePlan(Kind::Attackable { unit, range_squared: range * range }) }
     }
 

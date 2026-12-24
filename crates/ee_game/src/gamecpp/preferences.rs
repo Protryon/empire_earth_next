@@ -330,7 +330,7 @@ pub fn save_g_prefs() -> i32 {
 
 /// Keep a new random-map game's options (load type 0) as the last ones, then save.
 pub fn set_last_lobby_options(sim_world: &ee_sim::World) {
-    if gobj::with_lobby_options(&sim_world.shared, |options| options.fields_mut().mLoadType) == 0 {
+    if gobj::with_lobby_options(&sim_world.shared, |options| options.fields_mut().load_type) == 0 {
         let last = gobj::settings_addr() + gobj::SET_OPTIONS;
         super::options::assign(
             super::records::user_interface().owner,

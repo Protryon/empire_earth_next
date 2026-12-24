@@ -47,7 +47,7 @@ impl ProjectileLaunch {
         // The live caller has retained both endpoints. Read the clock now,
         // before recording the weapon sample. Point beams need no target tag.
         let time = match request.place {
-            EffectPlace::BetweenUnits { .. } => world.saved_physics().mGameTime,
+            EffectPlace::BetweenUnits { .. } => world.saved_physics().game_time,
             _ => 0,
         };
         let table = &world.shared.graphic_effects;
@@ -103,9 +103,9 @@ mod tests {
     fn point_beams_follow_session_flags_and_admission_without_media_setup() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = 2;
+        unit.rts.object_kind.value = 2;
         let (id, _) = world.units_mut().insert(unit, true);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         let unit = UnitView::from_world_id(&world, id).unwrap().handle();
         let at = Ge3DPoint::new(1., 4., 9.);
         let table = &world.shared.graphic_effects;

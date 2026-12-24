@@ -17,7 +17,7 @@ pub struct GroupSlot {
 impl GroupSlot {
     pub(super) fn read(world: &crate::World, group: crate::ids::GroupId, index: u32) -> Self {
         let members = group_obj::members(world, group);
-        let id = members.get(index as usize).and_then(|&unit| world.units().get_by_handle(unit)).map(|u| u.rts.mUnitID);
+        let id = members.get(index as usize).and_then(|&unit| world.units().get_by_handle(unit)).map(|u| u.rts.unit_id);
         Self { count: members.len() as u32, id }
     }
 }
@@ -63,7 +63,7 @@ impl Members<'_> {
                     let view = header.map(|header| header.of(world));
                     let player =
                         super::world_views::roster_player(world, view, player as i32).expect("task source owner").key();
-                    state.mGroup = Some(group_obj::new_in(world, GroupKind::Active, player, 0));
+                    state.group = Some(group_obj::new_in(world, GroupKind::Active, player, 0));
                     queue_group(world, Some(player), state.task_group());
                 }
                 let id = *units.get(index)? as u32;
@@ -74,7 +74,7 @@ impl Members<'_> {
                 if service_idle_aircraft
                     && part
                         .and_then(|u| u.class_in(world))
-                        .is_some_and(|class| class.unit_class().fields.mDomains.has(Domains::AIR))
+                        .is_some_and(|class| class.unit_class().fields.domains.has(Domains::AIR))
                     && complex.is_some_and(|c| c.command_type() == Action::kActionIdle as u32)
                 {
                     service_aircraft(world, unit);
@@ -83,9 +83,9 @@ impl Members<'_> {
             }
             Self::Stance(id) => {
                 let unit = rec::complex_of(world, member(world, id));
-                let player = rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer).and_then(|id| world.player_key(id));
+                let player = rec::unit_in(world, unit).and_then(|u| u.rts.player).and_then(|id| world.player_key(id));
                 if index == 0 {
-                    state.mGroup = Some(group_obj::new_active_group(world, player));
+                    state.group = Some(group_obj::new_active_group(world, player));
                     Some(unit)
                 } else {
                     queue_group(world, player, state.task_group());
@@ -150,19 +150,19 @@ impl PatrolPhase {
         use crate::units::{goal_calls, patrol, patrol_group};
         match self {
             Self::Begin { require_on_map } => {
-                state.mGroupGoal = Some(goal_calls::empty_patrol_in(world, true));
+                state.group_goal = Some(goal_calls::empty_patrol_in(world, true));
                 let first = group_obj::unit_at(world, state.task_group(), 0);
-                let start = world.units().get_by_handle(first).map(|u| [u.rts.mTileX, u.rts.mTileY]);
+                let start = world.units().get_by_handle(first).map(|u| [u.rts.tile_x, u.rts.tile_y]);
                 let tile = patrol_start(start, require_on_map)?;
-                let route = patrol::group_in(world, state.mGroupGoal)?;
+                let route = patrol::group_in(world, state.group_goal)?;
                 Some((route, tile.map(|v| v as f32), Self::Destination))
             }
             Self::Destination => {
-                let route = patrol::group_in(world, state.mGroupGoal)?;
+                let route = patrol::group_in(world, state.group_goal)?;
                 Some((route, destination, Self::Register))
             }
             Self::Register => {
-                let route = patrol::group_in(world, state.mGroupGoal)?;
+                let route = patrol::group_in(world, state.group_goal)?;
                 let leader = group_obj::unit_at(world, state.task_group(), 0);
                 patrol_group::register_route(world, leader.expect("live patrol owner"), route);
                 None
@@ -221,7 +221,7 @@ impl TaskScan {
             };
             if !self.scan.finished() {
                 let members = lists.object(self.object as usize).expect("live task object");
-                let next = self.scan.remaining(&members.mUnits.items).find_map(|id| {
+                let next = self.scan.remaining(&members.units.items).find_map(|id| {
                     let unit = SavedUnit::resolve(world, id);
                     self.destination.accepts(&unit.effect()?).then_some((id, unit.handle))
                 });
@@ -242,7 +242,7 @@ impl TaskScan {
                 let targets = lists.object(task as usize).expect("live task target");
                 self.batch.targets.extend(
                     targets
-                        .mUnits
+                        .units
                         .items
                         .iter()
                         .copied()
@@ -498,18 +498,18 @@ impl GroupTask {
             Self::PatrolPoint(id) => {
                 let (unit, route) = super::world_views::ScenarioUnit::PlayerBucket(id)
                     .complex_in(world)
-                    .and_then(|(handle, key)| Some((Some(handle), world.units().get(key)?.complex.mPatrolGroup)))
+                    .and_then(|(handle, key)| Some((Some(handle), world.units().get(key)?.complex.patrol_group)))
                     .unwrap_or_default();
                 return Some(GoalPlan::patrol_route(true, route, unit).stage(world));
             }
         };
         if let Some(seed) = seed {
-            state.mGroupGoal = Some(seed.insert_in(world, true).expect("a resolved scenario goal"));
+            state.group_goal = Some(seed.insert_in(world, true).expect("a resolved scenario goal"));
         }
         group_obj::install_goal::<GameGroups<'_>>(
             world,
             state.task_group(),
-            state.mGroupGoal,
+            state.group_goal,
             false,
             Some(action as i32),
         );
@@ -529,7 +529,7 @@ impl crate::scenario::host::EeScenarioHost<'_> {
             group_obj::clear_goal(&mut groups, state.task_group(), sim_world);
         }
         if let Some(pending) = self.scene.edit(|edit| edit.install_group_task(state, task), sim_world) {
-            state.mGroupGoal = Some(crate::units::goal_spec::finish(owner, pending, sim_world));
+            state.group_goal = Some(crate::units::goal_spec::finish(owner, pending, sim_world));
             let action = if matches!(task, GroupTask::PatrolPoint(_)) {
                 group_obj::clear_goal(&mut groups, state.task_group(), sim_world);
                 Action::kActionMoveToNextPatrolPoint
@@ -539,7 +539,7 @@ impl crate::scenario::host::EeScenarioHost<'_> {
             group_obj::order_goal(
                 &mut groups,
                 state.task_group(),
-                state.mGroupGoal,
+                state.group_goal,
                 false,
                 Some(action as i32),
                 sim_world,
@@ -552,7 +552,7 @@ impl crate::scenario::host::EeScenarioHost<'_> {
 #[cfg(not(test))]
 impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
     fn group_slot(&mut self, index: u32, sim_world: &crate::World) -> GroupSlot {
-        let group = self.ctx.run_state_mut().expect("effect run").mGroup;
+        let group = self.ctx.run_state_mut().expect("effect run").group;
         self.scene.records(|records| records.group_slot(group, index), sim_world)
     }
     fn group_keep_mobile(&mut self, sim_world: &mut crate::World) {
@@ -686,15 +686,15 @@ fn target_tile(
 // need not point at the same record. Resolve both before mutating either.
 fn service_aircraft(world: &mut crate::World, handle: Option<UnitHandle>) {
     let Some(unit) = crate::units::rec::unit_in(world, handle) else { return };
-    let Some(id) = unit.unit.mComplexUnit else { return };
-    let fuel = unit.unit.mStats.and_then(|stats| world.upgrade(stats.raw() as u64)).map(|u| u.fields.mFlightTime);
-    let ammo = unit.unit.mUnitClass.and_then(|class| world.class(class)).map(|c| c.fields.mAmmunition as u32);
+    let Some(id) = unit.unit.complex_unit else { return };
+    let fuel = unit.unit.stats.and_then(|stats| world.upgrade(stats.raw() as u64)).map(|u| u.fields.flight_time);
+    let ammo = unit.unit.unit_class.and_then(|class| world.class(class)).map(|c| c.fields.ammunition as u32);
     let Some(plane) = world.units_mut().get_mut(id) else { return };
     if let Some(fuel) = fuel {
-        plane.complex.mFlightTime = fuel;
+        plane.complex.flight_time = fuel;
     }
     if let Some(ammo) = ammo {
-        plane.complex.mAmmunition = ammo;
+        plane.complex.ammunition = ammo;
     }
 }
 
@@ -725,7 +725,7 @@ mod tests {
         let saved = 0x0100_0007;
         let id = owner.update(|world| {
             let mut map = Box::new(crate::world::Map::new(1.));
-            map.rts.mSize = 2;
+            map.rts.size = 2;
             map.reserve_tiles(1);
             map.reset_grid(4);
             let (tile, _) = map.take_next_tile(0.).unwrap();
@@ -733,19 +733,19 @@ mod tests {
             world.install_map(map);
             let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             let unit = world.units_mut().get_mut(id).unwrap();
-            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-            unit.rts.mUnitID = saved;
-            unit.rts.mPlayer = Some(slot);
-            unit.rts.mTile = Some(crate::ids::TilePos::new(1, 1));
-            unit.unit.mHitPoints = 1;
-            unit.unit.mComplexUnit = Some(id);
-            unit.complex.mIsCommandable = true;
-            unit.complex.mIsDisabled = true;
+            unit.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.unit_id = saved;
+            unit.rts.player = Some(slot);
+            unit.rts.tile = Some(crate::ids::TilePos::new(1, 1));
+            unit.unit.hit_points = 1;
+            unit.unit.complex_unit = Some(id);
+            unit.complex.is_commandable = true;
+            unit.complex.is_disabled = true;
             let mut player = Box::new(Player::new());
             player.buckets[7].first = Some(handle);
             player.buckets[7].count = 1;
-            header.rts.mNumPlayers = 2;
-            header.rts.mPlayers[1] = Some(world.name_player(&mut player));
+            header.rts.num_players = 2;
+            header.rts.players[1] = Some(world.name_player(&mut player));
             world.set_player(slot, player);
             let store = world.scenario_mut();
             let manager = store.new_manager();
@@ -754,9 +754,9 @@ mod tests {
             let objects = store.manager_mut(manager).unwrap().lists.list_mut(Objects);
             objects.push(source);
             objects.push(target);
-            store.element_mut(source).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0];
-            store.element_mut(target).unwrap().as_object_mut().unwrap().mUnits.items = vec![saved, 0, saved];
-            header.fields.mScenarioManager = Some(manager);
+            store.element_mut(source).unwrap().as_object_mut().unwrap().units.items = vec![saved, 0];
+            store.element_mut(target).unwrap().as_object_mut().unwrap().units.items = vec![saved, 0, saved];
+            header.fields.scenario_manager = Some(manager);
             GameSession::publish(world, WorldView::fixture(&header).fixture_records());
             id
         });
@@ -764,9 +764,9 @@ mod tests {
         assert_eq!(owner.update(|sim_world| owner.scene().edit(|edit| edit.prepare_task(&mut scan), sim_world)), None);
         owner.inspect(|world| {
             let cx = &world.units().get(id).unwrap().complex;
-            assert!(cx.mIsDetachedFromAI);
-            assert!(!cx.mIsDisabled);
-            assert!(cx.mIsCommandable);
+            assert!(cx.is_detached_from_ai);
+            assert!(!cx.is_disabled);
+            assert!(cx.is_commandable);
         });
         assert_eq!(scan.batch.sources, [i64::from(saved)]);
         assert_eq!(scan.batch.targets, [i64::from(saved); 2]);
@@ -780,8 +780,8 @@ mod tests {
         let slot = crate::ids::PlayerId::new(1).unwrap();
         let saved = crate::ids::SavedUnitId::from_parts(slot, 7).raw();
         let mut target = Box::new(Unit::new(true));
-        target.rts.mUnitID = saved;
-        target.rts.mPlayer = Some(slot);
+        target.rts.unit_id = saved;
+        target.rts.player = Some(slot);
         let (_, unit) = world.units_mut().insert(target, false);
         let mut player = Box::new(Player::new());
         player.buckets[7].first = Some(unit);
@@ -790,9 +790,9 @@ mod tests {
         let owner = world.player_handle(slot);
         let group = group_obj::new_in(&mut world, GroupKind::Active, PlayerHandle::from_u64(owner).unwrap(), 0);
         let mut state = EeScenarioRunState::default();
-        state.mGroup = Some(group);
+        state.group = Some(group);
         assert!(GroupTask::Gather(saved).install(&mut world, &mut state, true).is_none());
-        assert_eq!(crate::units::gather::gather_units_in(&world, state.mGroupGoal), (Some(unit), None));
+        assert_eq!(crate::units::gather::gather_units_in(&world, state.group_goal), (Some(unit), None));
         world.groups_mut().get_mut(group).unwrap().units.push(unit);
         let (goal, _) = GroupTask::Attack(saved).install(&mut world, &mut state, true).unwrap();
         assert_eq!(crate::units::goal_obj::GoalRecord::in_world(&world, goal).attack().target, Some(unit));
@@ -807,11 +807,11 @@ mod tests {
         let b = crate::ids::PlayerId::new(2).unwrap();
         let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let record = world.units_mut().get_mut(id).unwrap();
-        record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.rts.object_kind.value = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let saved = 0x0100_0007;
-        record.rts.mUnitID = saved;
-        record.rts.mPlayer = Some(a);
-        record.unit.mComplexUnit = Some(id);
+        record.rts.unit_id = saved;
+        record.rts.player = Some(a);
+        record.unit.complex_unit = Some(id);
         for slot in [a, b] {
             let mut player = Box::new(Player::new());
             player.group_lists = Some(Default::default());
@@ -820,8 +820,8 @@ mod tests {
         let first = world.player_mut(a).unwrap();
         first.buckets[7].first = Some(unit);
         first.buckets[7].count = 1;
-        header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = Some(first.handle());
+        header.rts.num_players = 2;
+        header.rts.players[1] = Some(first.handle());
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
 
         let mut state = EeScenarioRunState::default();
@@ -844,10 +844,10 @@ mod tests {
                 .install_group_task(&mut state, task)
                 .is_none());
             let group = world.groups().get(state.task_group()).unwrap();
-            assert_eq!(group.fields.mAction, action as i32);
-            assert!(!group.fields.mIsQueued && !group.fields.mMovesTogether);
-            assert_eq!(group.goal, state.mGroupGoal);
-            state.mGroupGoal
+            assert_eq!(group.fields.action, action as i32);
+            assert!(!group.fields.is_queued && !group.fields.moves_together);
+            assert_eq!(group.goal, state.group_goal);
+            state.group_goal
         };
         let gather = install(GroupTask::Gather(saved), Action::kActionGatherResource, &mut world);
         assert_eq!(crate::units::gather::gather_units_in(&world, gather), (Some(unit), None));
@@ -878,18 +878,18 @@ mod tests {
         // Patrol construction retains both references before the previous
         // group goal is cleared.
         let route = world.patrol_groups_mut().alloc(Default::default());
-        world.units_mut().get_mut(id).unwrap().complex.mPatrolGroup = Some(route);
+        world.units_mut().get_mut(id).unwrap().complex.patrol_group = Some(route);
         let holders = world.units().holders(id).unwrap();
         let (patrol, deferred) = GroupTask::PatrolPoint(saved).install(&mut world, &mut state, false).unwrap();
         assert!(deferred.is_none());
         assert_eq!(crate::units::patrol::group_in(&world, patrol), Some(route));
         assert_eq!(world.units().holders(id), Some(holders + 1));
         assert_eq!(world.groups().get(task).unwrap().goal, existing);
-        assert_eq!(state.mGroupGoal, existing);
+        assert_eq!(state.group_goal, existing);
         let stance = Members::Stance(saved);
         assert_eq!(stance.next_member(&mut world, &mut state, 0, None), Some(Some(unit)));
         assert_eq!(world.player(a).unwrap().group_lists.as_ref().unwrap().pending, [task]);
-        world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(b);
+        world.units_mut().get_mut(id).unwrap().rts.player = Some(b);
         assert_eq!(stance.next_member(&mut world, &mut state, 1, None), None);
         assert_eq!(world.player(b).unwrap().group_lists.as_ref().unwrap().pending, [state.task_group()]);
     }
@@ -901,7 +901,7 @@ mod tests {
         let group = owner.update(|world| {
             let group = group_obj::new_active_group(world, None);
             let mut unit = Box::new(Unit::new(true));
-            unit.rts.mUnitID = 18;
+            unit.rts.unit_id = 18;
             let (_, handle) = world.units_mut().insert(unit, false);
             world.groups_mut().get_mut(group).unwrap().units = vec![handle; 2];
             group
@@ -937,14 +937,13 @@ mod tests {
                 world.set_player(slot, player);
             }
             let player = world.player_handle(a);
-            state.mGroup =
-                Some(group_obj::new_in(world, GroupKind::Active, PlayerHandle::from_u64(player).unwrap(), 0));
+            state.group = Some(group_obj::new_in(world, GroupKind::Active, PlayerHandle::from_u64(player).unwrap(), 0));
             for (slot, number) in [(a, 18), (b, 29)] {
                 let mut unit = Box::new(Unit::new(true));
-                unit.rts.mPlayer = Some(slot);
-                unit.rts.mUnitID = number;
-                unit.rts.mTileX = 4;
-                unit.rts.mTileY = 6;
+                unit.rts.player = Some(slot);
+                unit.rts.unit_id = number;
+                unit.rts.tile_x = 4;
+                unit.rts.tile_y = 6;
                 let (_, handle) = world.units_mut().insert(unit, false);
                 world.groups_mut().get_mut(state.task_group()).unwrap().units.push(handle);
             }
@@ -961,7 +960,7 @@ mod tests {
             let other = goal_calls::empty_patrol_in(world, true);
             let replacement = patrol::group_in(world, other).unwrap();
             let body = world.goals_mut().take_kind_state(other).unwrap();
-            let previous = world.goals_mut().replace_kind_state(state.mGroupGoal, Some(body)).unwrap();
+            let previous = world.goals_mut().replace_kind_state(state.group_goal, Some(body)).unwrap();
             world.goals_mut().set_kind_state(other, previous);
             replacement
         });
@@ -1019,28 +1018,28 @@ mod tests {
     fn aircraft_service_uses_stats_and_class_independently_and_respects_link_generations() {
         let mut world = crate::World::new();
         let mut upgrade = UnitClassUpgrade::new(None);
-        upgrade.fields.mFlightTime = 73;
+        upgrade.fields.flight_time = 73;
         let stats = world.register_upgrade(upgrade);
         let class_id = crate::ids::ClassId::new(2);
         let mut class = UnitClass::new();
-        class.fields.mAmmunition = -1;
+        class.fields.ammunition = -1;
         world.unit_classes_mut().insert(class_id, class);
         let (linked, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         let mut source = Box::new(Unit::new(false));
-        source.unit.mComplexUnit = Some(linked);
-        source.unit.mStats = Some(stats);
+        source.unit.complex_unit = Some(linked);
+        source.unit.stats = Some(stats);
         let (id, handle) = world.units_mut().insert(source, false);
         service_aircraft(&mut world, Some(handle));
-        assert_eq!(world.units().get(linked).unwrap().complex.mFlightTime, 73);
+        assert_eq!(world.units().get(linked).unwrap().complex.flight_time, 73);
         world.remove_upgrade(stats);
-        world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class_id);
+        world.units_mut().get_mut(id).unwrap().unit.unit_class = Some(class_id);
         service_aircraft(&mut world, Some(handle));
         let plane = &world.units().get(linked).unwrap().complex;
-        assert_eq!((plane.mFlightTime, plane.mAmmunition), (73, u32::MAX));
+        assert_eq!((plane.flight_time, plane.ammunition), (73, u32::MAX));
         world.units_mut().remove(linked);
         let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        world.units_mut().get_mut(replacement).unwrap().complex.mAmmunition = 6;
+        world.units_mut().get_mut(replacement).unwrap().complex.ammunition = 6;
         service_aircraft(&mut world, Some(handle));
-        assert_eq!(world.units().get(replacement).unwrap().complex.mAmmunition, 6);
+        assert_eq!(world.units().get(replacement).unwrap().complex.ammunition, 6);
     }
 }

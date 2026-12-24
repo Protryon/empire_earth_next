@@ -28,7 +28,7 @@ pub struct TerrainClass {
 }
 
 /// `EEUnitClass::GetTerrainFlags(unit, flags)`'s 17 flags (without `unit`, the class's; `terrain_mask` the unit's stats'
-/// `mTerrainMask`). `can` is the class's virtual `CanMoveOnTerrain(unit, terrain)`, asked in the original's order;
+/// `terrain_mask`). `can` is the class's virtual `CanMoveOnTerrain(unit, terrain)`, asked in the original's order;
 /// `gates` whether the gates' unit set holds the class's type.
 pub fn terrain_flags(
     c: TerrainClass,
@@ -251,13 +251,13 @@ mod game {
     ) -> [bool; 17] {
         let f = &class.fields;
         let tc = TerrainClass {
-            domains: f.mDomains,
-            water_kind: f.mWaterKind as i64,
-            can_cross_forest: f.mCanCrossForest,
-            unit_type: f.mUnitType,
+            domains: f.domains,
+            water_kind: f.water_kind as i64,
+            can_cross_forest: f.can_cross_forest,
+            unit_type: f.unit_type,
         };
         let stats = stats.map(|s| &s.fields);
-        let mask = stats.map_or(0, |s| s.mTerrainMask as u64);
+        let mask = stats.map_or(0, |s| s.terrain_mask as u64);
         terrain_flags(
             tc,
             unit,
@@ -270,7 +270,7 @@ mod game {
     /// Resolve the class and terrain mask from the same unit as the group projection.
     pub(crate) fn unit_terrain_flags_in(world: &crate::World, unit: UnitHandle) -> [bool; 17] {
         let (record, class) = crate::units::rec::unit_and_class_in(world, unit).expect("a live unit");
-        let stats = world.upgrade(record.unit.mStats);
+        let stats = world.upgrade(record.unit.stats);
         movement_flags(world, Some(unit), class.expect("a unit's class"), stats)
     }
 
@@ -282,7 +282,7 @@ mod game {
     ) -> [bool; 17] {
         let site =
             (crate::units::unit_queries::UnitQueries { class, unit }).resolve(world).dispatch().expect("a live class");
-        let stats = site.unit.and_then(|u| world.upgrade(u.unit.mStats));
+        let stats = site.unit.and_then(|u| world.upgrade(u.unit.stats));
         movement_flags(world, unit, site.class, stats)
     }
 

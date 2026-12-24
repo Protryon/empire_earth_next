@@ -79,7 +79,7 @@ fn world_with_a_map() -> ee_sim::World {
     use ee_sim::world::view::PublishedWorld;
     let mut world = ee_sim::World::new();
     let map = world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
-    let rts = ee_sim::records::EeRtsWorldFields { mMap: Some(map), ..Default::default() };
+    let rts = ee_sim::records::EeRtsWorldFields { map: Some(map), ..Default::default() };
     let records = PublishedWorld::standalone(rts, Default::default(), Default::default(), Default::default());
     GameSession::publish(&mut world, records);
     world
@@ -407,8 +407,8 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     let (id, handle) = owner.update(|w| {
         let mut unit = Box::new(ee_sim::world::unit::Unit::new(true));
-        unit.unit.mHitPoints = 37;
-        unit.rts.mObjectKind.mValue = 2;
+        unit.unit.hit_points = 37;
+        unit.rts.object_kind.value = 2;
         w.units_mut().insert(unit, true)
     });
     fx(e, |o| o.head.unit = EffectUnitSlot::held(unit(handle.raw_u64()), Some(id)));
@@ -1036,7 +1036,7 @@ fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still
         let (id, handle) = sim_world.units_mut().insert(Box::new(Unit::new(true)), true);
         let farm = FarmGeometry::new(Surface::ground(&area, &terrain, None).0);
         let field = sim_world.units_mut().get_mut(id).unwrap();
-        field.unit.mComplexUnit = Some(id);
+        field.unit.complex_unit = Some(id);
         field.physical_model.scale = area.tile_size;
         field.physical_model.built = Some(farm.model());
         let hits = |world: &ee_sim::World| {

@@ -23,7 +23,7 @@ impl RecordQuery for LocalOwnership {
     type Value = Ownership;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Ownership {
         let viewer = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.key());
-        let owner = rec::player_key_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
+        let owner = rec::player_key_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.player));
         Ownership { viewer, owner }
     }
 }

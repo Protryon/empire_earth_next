@@ -7,28 +7,26 @@
 //! from the last record. A record's load keeps the id it read whatever the read returned; its save writes -1 for no
 //! unit.
 
-#![allow(non_snake_case)]
-
 use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
 use crate::units::obj_fields::ImageLink;
 use crate::units::save_prim::SaveIo;
 
-/// `EEWUnitsOffMapInfo`: a unit taken off the map (the callers set `mReason`).
+/// `EEWUnitsOffMapInfo`: a unit taken off the map (the callers set `reason`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsOffMapInfo {
     /// the tile it left (`EETileLocation`: x, y; saved)
-    pub mLocation: [i32; 2],
+    pub location: [i32; 2],
     /// the unit (referenced)
-    pub mUnit: ImageLink<UnitHandle>,
+    pub unit: ImageLink<UnitHandle>,
     /// the game time it left (saved)
-    pub mTime: u32,
+    pub time: u32,
     /// why (1..7: the transports, the calamities, the scenario's effect; saved)
-    pub mReason: i32,
+    pub reason: i32,
 }
 
 impl Default for EeUnitsOffMapInfo {
     fn default() -> Self {
-        EeUnitsOffMapInfo { mLocation: [0; 2], mUnit: ImageLink::None, mTime: 0, mReason: 0 }
+        EeUnitsOffMapInfo { location: [0; 2], unit: ImageLink::None, time: 0, reason: 0 }
     }
 }
 
@@ -183,20 +181,15 @@ impl EeUnitsPlayerLists {
     /// `AddOffMapUnit`: a record of `unit` (referenced) at its tile and the game time.
     pub fn off_map_add(&mut self, h: &mut dyn ListReferences, unit: UnitHandle, x: i32, y: i32, time: u32) {
         h.change(RefChange::Retain(ListReference::Unit(unit)));
-        self.off_map.push(EeUnitsOffMapInfo {
-            mLocation: [x, y],
-            mUnit: ImageLink::Live(unit),
-            mTime: time,
-            mReason: 0,
-        });
+        self.off_map.push(EeUnitsOffMapInfo { location: [x, y], unit: ImageLink::Live(unit), time, reason: 0 });
     }
     /// `GetOffMapInfo`: the last record of `unit`.
     pub fn off_map_find(&mut self, unit: UnitHandle) -> Option<&mut EeUnitsOffMapInfo> {
-        self.off_map.iter_mut().rev().find(|r| r.mUnit == ImageLink::Live(unit))
+        self.off_map.iter_mut().rev().find(|r| r.unit == ImageLink::Live(unit))
     }
     /// `RemoveOffMapUnit`: the last record of `unit` deleted (its reference released).
     pub fn off_map_remove(&mut self, h: &mut dyn ListReferences, unit: UnitHandle) {
-        if let Some(i) = self.off_map.iter().rposition(|r| r.mUnit == ImageLink::Live(unit)) {
+        if let Some(i) = self.off_map.iter().rposition(|r| r.unit == ImageLink::Live(unit)) {
             let r = self.off_map.remove(i);
             release(h, &r);
         }
@@ -211,10 +204,10 @@ impl EeUnitsPlayerLists {
     /// unit is gone deleted.
     pub fn off_map_repair(&mut self, h: &mut dyn UnitLookup) {
         for i in (0..self.off_map.len()).rev() {
-            let id = self.off_map[i].mUnit.saved();
+            let id = self.off_map[i].unit.saved();
             if let Some(unit) = h.unit_by_id(id) {
                 h.change(RefChange::Retain(ListReference::Unit(unit)));
-                self.off_map[i].mUnit = ImageLink::Live(unit);
+                self.off_map[i].unit = ImageLink::Live(unit);
             } else {
                 self.off_map.remove(i);
             }
@@ -224,7 +217,7 @@ impl EeUnitsPlayerLists {
 
 /// `EEWUnitsOffMapInfo::ReleaseUnit`
 fn release(h: &mut dyn ListReferences, r: &EeUnitsOffMapInfo) {
-    if let Some(unit) = r.mUnit.live() {
+    if let Some(unit) = r.unit.live() {
         h.change(RefChange::Release(ListReference::Unit(unit)));
     }
 }
@@ -234,27 +227,27 @@ fn release(h: &mut dyn ListReferences, r: &EeUnitsOffMapInfo) {
 pub fn off_map_load(r: &mut EeUnitsOffMapInfo, f: &mut dyn SaveIo) -> i32 {
     let mut id: u32 = u32::MAX;
     let mut result = f.read_ulong(&mut id);
-    r.mUnit = ImageLink::Saved(id);
+    r.unit = ImageLink::Saved(id);
     if result != 0 {
         return result;
     }
-    result = f.read_long(&mut r.mLocation[0]);
+    result = f.read_long(&mut r.location[0]);
     if result == 0 {
-        result = f.read_long(&mut r.mLocation[1]);
+        result = f.read_long(&mut r.location[1]);
     }
     if result != 0 {
         return result;
     }
-    result = f.read_ulong(&mut r.mTime);
+    result = f.read_ulong(&mut r.time);
     if result == 0 {
-        result = f.read_long(&mut r.mReason);
+        result = f.read_long(&mut r.reason);
     }
     result
 }
 
 /// `EEWUnitsOffMapInfo::Save`: the unit's id (-1 none), the tile, the time, the reason; the first error.
 pub fn off_map_save(r: &EeUnitsOffMapInfo, h: &mut dyn UnitLookup, f: &mut dyn SaveIo) -> i32 {
-    let id = r.mUnit.live().map_or(u32::MAX, |unit| h.unit_id(unit));
+    let id = r.unit.live().map_or(u32::MAX, |unit| h.unit_id(unit));
     off_map_save_id(r, id, f)
 }
 
@@ -264,16 +257,16 @@ pub(super) fn off_map_save_id(r: &EeUnitsOffMapInfo, id: u32, f: &mut dyn SaveIo
     if result != 0 {
         return result;
     }
-    result = f.write_long(r.mLocation[0]);
+    result = f.write_long(r.location[0]);
     if result == 0 {
-        result = f.write_long(r.mLocation[1]);
+        result = f.write_long(r.location[1]);
     }
     if result != 0 {
         return result;
     }
-    result = f.write_ulong(r.mTime);
+    result = f.write_ulong(r.time);
     if result == 0 {
-        result = f.write_long(r.mReason);
+        result = f.write_long(r.reason);
     }
     result
 }
@@ -515,7 +508,7 @@ pub(crate) fn matching_herds(world: &crate::World, player: &crate::world::Player
         .iter()
         .rev()
         .filter_map(|&herd| herd)
-        .filter(|&herd| areas.herd_fields(herd).is_some_and(|h| h.mAnimalID == animal))
+        .filter(|&herd| areas.herd_fields(herd).is_some_and(|h| h.animal_id == animal))
         .collect()
 }
 
@@ -536,7 +529,7 @@ impl<'a> TownSlots<'a> {
 
     fn first_patrol(&self) -> Option<crate::ids::PatrolGroupId> {
         self.live().find_map(|town| {
-            let id = town.town.mPatrolGroup?;
+            let id = town.town.patrol_group?;
             let points = self.world.patrol_groups().get(id)?.points();
             (!points.is_empty()).then_some(id)
         })
@@ -603,9 +596,9 @@ impl PlayerQuery for Areas {
         let towns = slots
             .live()
             .map(|town| TownSnapshot {
-                id: town.town.mTownID,
-                units: town.town.mNumUnits,
-                patrol: town.town.mPatrolGroup.map(|id| groups.get(id).map_or(0, |group| group.id())),
+                id: town.town.town_id,
+                units: town.town.num_units,
+                patrol: town.town.patrol_group.map(|id| groups.get(id).map_or(0, |group| group.id())),
                 hull: town.area.area.hull_points().to_vec(),
             })
             .collect();
@@ -619,7 +612,7 @@ impl PlayerQuery for Areas {
                     .iter()
                     .map(|&point| {
                         let rts = &world.units().get_by_handle(point).expect("live patrol point").rts;
-                        (rts.mUnitID, rts.mTileX, rts.mTileY)
+                        (rts.unit_id, rts.tile_x, rts.tile_y)
                     })
                     .collect();
                 PatrolSnapshot { id: group.id(), town: group.is_town_patrol(), is_loop: group.is_loop(), points }
@@ -640,16 +633,16 @@ pub(super) fn first_town_patrol(world: &crate::World, player: PlayerHandle) -> O
 
 /// Resolve a published group through the player table, including staged players.
 pub fn active_group(world: &crate::World, player: PlayerHandle) -> Option<crate::ids::GroupId> {
-    super::player::with_player_in(world, player, |pl| pl.objects.mActiveGroup).unwrap_or(None)
+    super::player::with_player_in(world, player, |pl| pl.objects.active_group).unwrap_or(None)
 }
 
 /// The owner can be staged during reload. Resolve the unit and the most
 /// recent matching record using the same generation of the player table.
 pub fn set_reason_in(world: &mut crate::World, unit: UnitHandle, reason: i32) -> Option<()> {
-    let id = super::rec::unit_in(world, unit)?.rts.mPlayer?;
+    let id = super::rec::unit_in(world, unit)?.rts.player?;
     let player = world.player_key(id);
     let lists = world.player_by_handle_mut(player)?.lists.as_deref_mut()?;
-    lists.off_map_find(unit)?.mReason = reason;
+    lists.off_map_find(unit)?.reason = reason;
     Some(())
 }
 
@@ -660,10 +653,10 @@ pub(super) fn repair_off_map(world: &mut crate::World, player: PlayerHandle) -> 
     let records = &world.player_by_handle(player)?.lists.as_deref()?.off_map;
     let mut repaired = Vec::with_capacity(records.len());
     for record in records.iter().rev() {
-        let unit = super::uu_cases::world_unit_in(world, record.mUnit.saved());
+        let unit = super::uu_cases::world_unit_in(world, record.unit.saved());
         if let Some(id) = world.units().id_of_handle(unit) {
             let mut record = *record;
-            record.mUnit = ImageLink::to(unit);
+            record.unit = ImageLink::to(unit);
             repaired.push((id, record));
         }
     }
@@ -749,7 +742,7 @@ impl StormTowns {
 
 /// The unit ID written by the player archive in `world`.
 pub fn unit_id_in(world: &crate::World, unit: UnitHandle) -> u32 {
-    super::rec::unit_in(world, unit).map_or(0, |u| u.rts.mUnitID)
+    super::rec::unit_in(world, unit).map_or(0, |u| u.rts.unit_id)
 }
 
 /// New games start in ally chat when at least one live ally is human.

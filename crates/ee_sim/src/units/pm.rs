@@ -89,11 +89,11 @@ pub struct EeUnitsPmUnit {
 /// Clock, collision settings and movement constants for one simulation step.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPmTick {
-    /// `mTickSeconds`, `mTicksPerGameSecond`, `GetTickTime()` (the tick in game ms, a float)
+    /// `tick_seconds`, `ticks_per_game_second`, `GetTickTime()` (the tick in game ms, a float)
     pub tick_seconds: f32,
     pub ticks_per_second: f32,
     pub tick_time: f32,
-    /// `mGameTime`
+    /// `game_time`
     pub game_time: i32,
     /// Session collision interval and flags.
     pub collision_period: u32,
@@ -138,25 +138,25 @@ impl AirRoute {
     pub(super) fn read(target: super::unit_queries::Target<'_>) -> Self {
         let Some(u) = target.unit() else { return Self::default() };
         let world = target.world;
-        let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-        let carrier = u.complex.mHomeBase.and_then(|home| world.units().get(home));
+        let class = u.unit.unit_class.and_then(|id| world.class(id));
+        let carrier = u.complex.home_base.and_then(|home| world.units().get(home));
         let view = target.view();
         let path = u.waypoints.as_deref();
         Self {
             carrier: carrier.and_then(crate::world::Unit::key),
             carrier_pose: carrier.map_or_else(GeTransformation::default, |c| c.physical_model.location),
-            carrier_speed: carrier.map_or(0., |c| c.complex.mVelocity),
-            yaw_rate: u.complex.mAngularVelocity.yaw,
+            carrier_speed: carrier.map_or(0., |c| c.complex.velocity),
+            yaw_rate: u.complex.angular_velocity.yaw,
             location: u.physical_model.location,
-            traffic: class.map_or(0, |c| c.fields.mAirTrafficType),
+            traffic: class.map_or(0, |c| c.fields.air_traffic_type),
             command: view.as_ref().map_or(0, |u| u.command_type()),
-            clearance: u.complex.mIsClearanceGranted,
+            clearance: u.complex.is_clearance_granted,
             waypoints: path.map_or(0, |p| p.len() as i32),
             next: path.and_then(|p| p.front()).map_or_else(Ge3DPoint::default, |wp| {
                 let [x, y, z] = wp.location;
                 Ge3DPoint { x, y, z }
             }),
-            max_velocity: view.and_then(|u| u.stats()).map_or(0., |s| s.upgrade().fields.mMaxVelocity),
+            max_velocity: view.and_then(|u| u.stats()).map_or(0., |s| s.upgrade().fields.max_velocity),
         }
     }
 }
@@ -174,8 +174,8 @@ pub struct EeUnitsPmClass {
     pub has_splash_effect: u8,
     pub has_death_effect: u8,
     pub has_shell_hole_effect: u8,
-    /// `GetCruiseAltitude()`, `mSlopeSpeedPenalty`, `GetBobPitch()`, `GetBobHeight()`, `GetScale()`, `mMaxVelocity`
-    /// (`GetMaxVelocity()`), `mMaxRoll`, `mInnerCollisionSphere`, `GetFacingOffset()`, `GetAngularAcceleration()`,
+    /// `GetCruiseAltitude()`, `slope_speed_penalty`, `GetBobPitch()`, `GetBobHeight()`, `GetScale()`, `max_velocity`
+    /// (`GetMaxVelocity()`), `max_roll`, `inner_collision_sphere`, `GetFacingOffset()`, `GetAngularAcceleration()`,
     /// `GetMaxAngularVelocity()`
     pub cruise_altitude: f32,
     pub slope_penalty: f32,
@@ -190,7 +190,7 @@ pub struct EeUnitsPmClass {
     pub max_angular_velocity: f32,
 }
 
-/// A unit's statistics (`mStats`: `EEUnitClassUpgrade`'s getters).
+/// A unit's statistics (`stats`: `EEUnitClassUpgrade`'s getters).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPmStats {
     pub max_velocity: f32,
@@ -283,11 +283,11 @@ impl StepTile {
     pub(super) fn read(world: &crate::World, map: &crate::world::Map, obj: UnitHandle, [x, y]: [i32; 2]) -> Self {
         let Some(tile) = map.tile(i64::from(x), i64::from(y)) else { return Self::Missing };
         let Some(unit) = world.units().get_by_handle(obj) else { return Self::Blocked };
-        if unit.rts.mTile.and_then(|pos| map.tile_at_pos(pos)).is_some_and(|old| old.key() == tile.key()) {
+        if unit.rts.tile.and_then(|pos| map.tile_at_pos(pos)).is_some_and(|old| old.key() == tile.key()) {
             return Self::Current;
         }
-        let Some(class) = unit.unit.mUnitClass.and_then(|id| world.class(id)) else { return Self::Blocked };
-        let stats = world.upgrade(unit.unit.mStats);
+        let Some(class) = unit.unit.unit_class.and_then(|id| world.class(id)) else { return Self::Blocked };
+        let stats = world.upgrade(unit.unit.stats);
         if !crate::units::cls_answers::can_move_on_terrain(&class.fields, stats.map(|s| &s.fields), tile.terrain_type())
             || crate::units::rec::MapSource::Order
                 .select(world)
@@ -393,12 +393,12 @@ impl AttackTarget {
             let t = &body.physical_model.location;
             let planet = body
                 .unit
-                .mUnitClass
+                .unit_class
                 .and_then(|id| world.class(id))
-                .is_some_and(|c| c.fields.mCategory == EEUnitCategory::kUnitCategoryPlanetSpaceship);
+                .is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryPlanetSpaceship);
             return Self { unit, point: Ge3DPoint::new(t.x(), t.y(), 0.), complex: true, planet };
         }
-        let (x, y) = super::rec::unit_in(world, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+        let (x, y) = super::rec::unit_in(world, unit).map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y));
         Self { unit, point: Ge3DPoint::new(x as f32 + 0.5, y as f32 + 0.5, 0.), ..Default::default() }
     }
 }
@@ -488,7 +488,7 @@ impl MotionGoal {
         }
         if record.kind == crate::units::location::GOAL_LOCATION || goal.is_kind(EEUnitGoalKind::kGoalHealUnit) {
             out.facing =
-                goal.movement().map(|movement| (movement.yaw, target.unit().map_or(0., |u| u.complex.mVelocity)));
+                goal.movement().map(|movement| (movement.yaw, target.unit().map_or(0., |u| u.complex.velocity)));
         }
         out
     }
@@ -510,16 +510,16 @@ impl CollisionCandidate {
         unit: &crate::world::Unit,
         class: Option<&crate::world::UnitClass>,
     ) -> Option<Self> {
-        let body = world.units().get(unit.unit.mComplexUnit?)?;
-        if body.complex.mIsCollidable == 0 || body.unit.mHitPoints <= 0 {
+        let body = world.units().get(unit.unit.complex_unit?)?;
+        if body.complex.is_collidable == 0 || body.unit.hit_points <= 0 {
             return None;
         }
         let class = class?;
         Some(Self {
             body: body.key()?,
-            category: class.fields.mCategory,
-            flies: super::cls_dispatch::flies_over(class.fields.mCategory, class.fields.mDomains),
-            radius: body.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0., |c| c.fields.mInnerCollisionSphere),
+            category: class.fields.category,
+            flies: super::cls_dispatch::flies_over(class.fields.category, class.fields.domains),
+            radius: body.unit.unit_class.and_then(|id| world.class(id)).map_or(0., |c| c.fields.inner_collision_sphere),
         })
     }
 }
@@ -546,7 +546,7 @@ pub struct PushInputs {
 impl PushInputs {
     /// Whether the contact ends without an effect: a small peer can only be pushed, and only when it overlaps.
     fn near_miss(own: &crate::world::Unit, peer: &crate::world::Unit) -> bool {
-        let [radius, other_radius] = [own, peer].map(|u| u.complex.mCollisionRadius);
+        let [radius, other_radius] = [own, peer].map(|u| u.complex.collision_radius);
         let [at, other_at] = [own, peer].map(|u| &u.physical_model.location);
         other_radius < MINIMUM_SPEED && Overlap::apart(at, other_at, (other_radius + radius) * 0.5)
     }
@@ -565,17 +565,17 @@ impl PushInputs {
     fn contact_allowed(mover: &super::unit_queries::Target<'_>, peer: &super::unit_queries::Target<'_>) -> bool {
         const GATE_OPEN_COMMAND: u32 = 0x3a99;
         let mut allowed = true;
-        if peer.unit().is_some_and(|u| u.complex.mIsCitizen) {
+        if peer.unit().is_some_and(|u| u.complex.is_citizen) {
             let goal = MotionGoal::linked(peer, &peer.current_goal());
             if matches!(goal.kind, GOAL_GATHER | GOAL_BUILD_REPAIR) {
-                allowed = mover.unit().is_some_and(|u| u.complex.mIsCitizen) && {
+                allowed = mover.unit().is_some_and(|u| u.complex.is_citizen) && {
                     let own = MotionGoal::linked(mover, &mover.current_goal());
                     own.kind == goal.kind && own.work_target == goal.work_target
                 };
             }
         }
-        let Some(class) = peer.unit().and_then(|u| peer.world.class(u.unit.mUnitClass?)) else { return allowed };
-        if class.fields.mCategory != EEUnitCategory::kUnitCategoryGate {
+        let Some(class) = peer.unit().and_then(|u| peer.world.class(u.unit.unit_class?)) else { return allowed };
+        if class.fields.category != EEUnitCategory::kUnitCategoryGate {
             return allowed;
         }
         let gate = super::cls_condition::class_kinds(&class.fields).is(super::kinds::ClassKinds::GATE);
@@ -593,18 +593,18 @@ impl PushInputs {
             return None;
         }
         let motion = |unit: &crate::world::Unit| {
-            CollisionMotion::from_unit(world, unit, unit.unit.mUnitClass.and_then(|id| world.class(id)))
+            CollisionMotion::from_unit(world, unit, unit.unit.unit_class.and_then(|id| world.class(id)))
         };
         let other = peer.unit().map(motion).unwrap_or_default();
-        let other_reloading = peer.unit().is_some_and(|u| u.complex.mReloadTimer != 0);
+        let other_reloading = peer.unit().is_some_and(|u| u.complex.reload_timer != 0);
         let Some(unit) = mover.unit() else { return Some(Self { other, ..Self::default() }) };
-        let mine = unit.rts.mPlayer;
-        let theirs = peer.unit().and_then(|u| u.rts.mPlayer);
+        let mine = unit.rts.player;
+        let theirs = peer.unit().and_then(|u| u.rts.player);
         let friendly = mine == theirs
             || mine
                 .and_then(|id| world.player(id))
                 .zip(theirs.and_then(|id| world.player(id)))
-                .is_some_and(|(me, them)| me.saved.mEnemies.get(them.raw_id() as usize) == Some(&0));
+                .is_some_and(|(me, them)| me.saved.enemies.get(them.raw_id() as usize) == Some(&0));
         let final_waypoint = unit
             .waypoints
             .as_deref()
@@ -645,14 +645,14 @@ impl MotionSample {
     ) -> Self {
         let rates = crate::units::pm_flight::rates_in(world, unit);
         Self {
-            angular_velocity: unit.complex.mAngularVelocity,
-            speed: unit.complex.mVelocity,
+            angular_velocity: unit.complex.angular_velocity,
+            speed: unit.complex.velocity,
             linear: rates.linear,
             angular: rates.angular,
-            pitches: class.is_some_and(|class| class.fields.mPitchesWithTerrain),
-            rolls: class.is_some_and(|class| class.fields.mRollsWithTerrain),
-            max_roll: class.map_or(0., |class| class.fields.mMaxRoll),
-            slope_penalty: class.map_or(0., |class| class.fields.mSlopeSpeedPenalty),
+            pitches: class.is_some_and(|class| class.fields.pitches_with_terrain),
+            rolls: class.is_some_and(|class| class.fields.rolls_with_terrain),
+            max_roll: class.map_or(0., |class| class.fields.max_roll),
+            slope_penalty: class.map_or(0., |class| class.fields.slope_speed_penalty),
         }
     }
 }
@@ -663,13 +663,13 @@ impl CollisionMotion {
         let max_velocity = crate::units::pm_flight::rates_in(w, u).linear.max;
         Self {
             location: u.physical_model.location,
-            radius: cx.mCollisionRadius,
-            velocity: cx.mVelocity,
-            state: cx.mCollisionState,
-            immune_until: cx.mPushImmuneUntil,
+            radius: cx.collision_radius,
+            velocity: cx.velocity,
+            state: cx.collision_state,
+            immune_until: cx.push_immune_until,
             max_velocity,
-            melee: cls.is_some_and(|c| c.fields.mIsMelee),
-            goal_kind: cx.mGoalState.map_or(0, |id| crate::units::goal_obj::goal_kind_at_in(w, id)),
+            melee: cls.is_some_and(|c| c.fields.is_melee),
+            goal_kind: cx.goal_state.map_or(0, |id| crate::units::goal_obj::goal_kind_at_in(w, id)),
         }
     }
 }
@@ -692,21 +692,21 @@ impl StepInputs {
         class: Option<UnitClassHandle>,
         unit: impl Into<UnitRef>,
     ) -> Option<(Kind, Self)> {
-        let kind = world.unit_classes().by_handle(class)?.links.mPhysicsModel?;
+        let kind = world.unit_classes().by_handle(class)?.links.physics_model?;
         let input = unit.into().get_in(world.units()).map(Self::from_unit).unwrap_or_default();
         Some((kind, input))
     }
 
     pub(super) fn from_unit(u: &crate::world::Unit) -> Self {
         let cx = &u.complex;
-        let action = cx.mCurrentPhysicsAction;
+        let action = cx.current_physics_action;
         Self {
             action,
-            stationary: action == 3 && cx.mVelocity == 0. && cx.mAngularVelocity.yaw == 0.,
-            alive: u.unit.mHitPoints > 0,
-            after_step_pending: cx.mRoll != 0.
-                || cx.mCollisionResolutionCount != 0.
-                || (cx.mIsCollidable != 0 && !u.contacts().is_empty()),
+            stationary: action == 3 && cx.velocity == 0. && cx.angular_velocity.yaw == 0.,
+            alive: u.unit.hit_points > 0,
+            after_step_pending: cx.roll != 0.
+                || cx.collision_resolution_count != 0.
+                || (cx.is_collidable != 0 && !u.contacts().is_empty()),
         }
     }
 }
@@ -725,7 +725,7 @@ pub trait PmHost {
         f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields),
         sim_world: &mut crate::World,
     );
-    /// `(mUnitID, mTileX, mTileY)` from `RTSUnit`.
+    /// `(unit_id, tile_x, tile_y)` from `RTSUnit`.
     fn rts_summary(&mut self, obj: UnitHandle, sim_world: &crate::World) -> (u32, i32, i32);
     fn class(&mut self, obj: UnitHandle, sim_world: &crate::World) -> EeUnitsPmClass;
     fn stats(&mut self, obj: UnitHandle, sim_world: &crate::World) -> EeUnitsPmStats;
@@ -753,8 +753,8 @@ pub trait PmHost {
         self.with_cx(
             obj,
             &mut |cx| {
-                rate = cx.mAngularVelocity.yaw;
-                order = cx.mCurrentPhysicsOrder;
+                rate = cx.angular_velocity.yaw;
+                order = cx.current_physics_order;
             },
             sim_world,
         );
@@ -826,7 +826,7 @@ pub trait PmHost {
     fn idle_shuffle(&mut self, obj: UnitHandle, sim_world: &crate::World) -> bool {
         let mut shuffle = false;
         if self.command_type(obj, sim_world) == ACTION_IDLE {
-            self.with_cx(obj, &mut |cx| shuffle = cx.mAnimation == 0xd, sim_world);
+            self.with_cx(obj, &mut |cx| shuffle = cx.animation == 0xd, sim_world);
         }
         shuffle
     }
@@ -919,29 +919,30 @@ pub(crate) fn unit_id(c: &mut Ctx, u: EeUnitsPmUnit, sim_world: &crate::World) -
 
 /// The rest threshold uses the base class speed, independent of group travel speed.
 pub(super) fn linear_rest(cx: &EeUnitsComplexUnitFields, class_speed: f32) -> bool {
-    cx.mVelocity == 0.
-        && (class_speed <= 0. || (um_abs(cx.mPushVelocityX) < TURN_EPSILON && um_abs(cx.mPushVelocityY) < TURN_EPSILON))
+    cx.velocity == 0.
+        && (class_speed <= 0.
+            || (um_abs(cx.push_velocity_x) < TURN_EPSILON && um_abs(cx.push_velocity_y) < TURN_EPSILON))
 }
 
 pub(super) fn add_push(cx: &mut EeUnitsComplexUnitFields, dx: f32, dy: f32) {
-    cx.mPushVelocityX += dx;
-    cx.mPushVelocityY += dy;
+    cx.push_velocity_x += dx;
+    cx.push_velocity_y += dy;
 }
 
 pub(super) fn clear_push(cx: &mut EeUnitsComplexUnitFields) {
     // An unchanged negative zero keeps its original sign bit.
-    if cx.mPushVelocityX != 0. {
-        cx.mPushVelocityX = 0.;
+    if cx.push_velocity_x != 0. {
+        cx.push_velocity_x = 0.;
     }
-    if cx.mPushVelocityY != 0. {
-        cx.mPushVelocityY = 0.;
+    if cx.push_velocity_y != 0. {
+        cx.push_velocity_y = 0.;
     }
 }
 
 fn nudge_stationary(cx: &mut EeUnitsComplexUnitFields) {
-    if um_abs(cx.mPushVelocityX) < TURN_EPSILON && um_abs(cx.mPushVelocityY) < TURN_EPSILON {
-        cx.mPushVelocityX = TURN_EPSILON;
-        cx.mPushVelocityY = TURN_EPSILON;
+    if um_abs(cx.push_velocity_x) < TURN_EPSILON && um_abs(cx.push_velocity_y) < TURN_EPSILON {
+        cx.push_velocity_x = TURN_EPSILON;
+        cx.push_velocity_y = TURN_EPSILON;
     }
 }
 
@@ -951,8 +952,8 @@ pub(crate) fn set_velocity(c: &mut Ctx, u: EeUnitsPmUnit, v: f32, sim_world: &mu
 }
 
 pub(super) fn apply_velocity(cx: &mut EeUnitsComplexUnitFields, v: f32) {
-    if v != cx.mVelocity {
-        cx.mVelocity = v;
+    if v != cx.velocity {
+        cx.velocity = v;
     }
 }
 
@@ -1102,7 +1103,7 @@ impl Ctx<'_> {
         roll: f32,
         sim_world: &mut crate::World,
     ) {
-        write_cx(self, u, |cx| cx.mAngularVelocity = GeOrientation { yaw, pitch, roll }, sim_world);
+        write_cx(self, u, |cx| cx.angular_velocity = GeOrientation { yaw, pitch, roll }, sim_world);
     }
 
     pub(crate) fn set_heading(
@@ -1118,8 +1119,8 @@ impl Ctx<'_> {
             self,
             u,
             |cx| {
-                cx.mAngularVelocity = GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. };
-                cx.mOrientation = GeOrientation { yaw, pitch, roll: 0. };
+                cx.angular_velocity = GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. };
+                cx.orientation = GeOrientation { yaw, pitch, roll: 0. };
             },
             sim_world,
         );
@@ -1129,7 +1130,7 @@ impl Ctx<'_> {
 /// A collision stops both velocities while leaving the model facing intact.
 pub(super) fn stop_motion(cx: &mut EeUnitsComplexUnitFields) {
     apply_velocity(cx, 0.);
-    cx.mAngularVelocity = GeOrientation::default();
+    cx.angular_velocity = GeOrientation::default();
 }
 
 // ---- the dispatch (each kind's vtable)
@@ -1299,14 +1300,14 @@ impl MovementEnd {
             let class = class.map(crate::world::UnitClass::as_handle);
             let height = super::ucn_noted::height_at_in(world, class, Some(unit), [next.x, next.y, next.z]);
             let cx = &mut super::rec::unit_mut_in(world, unit)?.complex;
-            if cx.mHeight != height {
-                cx.mHeight = height;
+            if cx.height != height {
+                cx.height = height;
             }
             return None;
         }
         let pose = row.physical_model.location;
-        let (height, pitch) = class.map_or((0., 0.), |class| (class.fields.mBobHeight, class.fields.mBobPitch));
-        let phase = &mut super::rec::unit_mut_in(world, unit)?.complex.mF220;
+        let (height, pitch) = class.map_or((0., 0.), |class| (class.fields.bob_height, class.fields.bob_pitch));
+        let phase = &mut super::rec::unit_mut_in(world, unit)?.complex.f220;
         Some(self.bob(pose, phase, height, pitch))
     }
 }
@@ -1397,8 +1398,8 @@ pub(crate) fn clip_step(
             c,
             u,
             |cx| {
-                let grace = matches!(k, Kind::Naval | Kind::Spaceship) && cx.mCollisionResolutionCount < 500.;
-                cx.mCollisionResolutionCount += if grace { elapsed * 0.33 } else { elapsed };
+                let grace = matches!(k, Kind::Naval | Kind::Spaceship) && cx.collision_resolution_count < 500.;
+                cx.collision_resolution_count += if grace { elapsed * 0.33 } else { elapsed };
             },
             sim_world,
         );
@@ -1418,7 +1419,7 @@ pub(crate) fn turn_toward(
 ) -> (f32, f32, f32) {
     match k {
         Kind::Airplane | Kind::Spaceship => {
-            if rd!(sim_world, c, u, mCurrentPhysicsOrder) == 5 {
+            if rd!(sim_world, c, u, current_physics_order) == 5 {
                 turn_toward_base(c, u, from, to, facing, sim_world)
             } else {
                 steady_turn(c, u, sim_world)
@@ -1437,7 +1438,7 @@ pub(crate) fn approach_pitch(
     target: f32,
     sim_world: &crate::World,
 ) -> (f32, f32) {
-    let rate = rd!(sim_world, c, u, mAngularVelocity).pitch;
+    let rate = rd!(sim_world, c, u, angular_velocity).pitch;
     let mode = pitch_mode(c, k, u, rate, target - current, sim_world);
     // EEPMNaval's own: the class's rates; every other kind's the base's over its PitchMode
     approach_pitch_with(c, u, k == Kind::Naval, mode, current, target, sim_world)
@@ -1668,7 +1669,7 @@ fn pitch_in(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool, sim_world: &crate::World
     let (Rates { accel, max, inverse_accel }, rate) = if naval {
         let class = c.h.class(u.obj, sim_world);
         let rates = Rates { accel: class.angular_acceleration, max: class.max_angular_velocity, inverse_accel: 0. };
-        (rates, rd!(sim_world, c, u, mAngularVelocity).pitch)
+        (rates, rd!(sim_world, c, u, angular_velocity).pitch)
     } else {
         let sample = c.h.motion(u.obj, sim_world);
         (sample.angular, sample.angular_velocity.pitch)
@@ -1871,13 +1872,13 @@ impl crate::units::step::UnitStep<'_> {
         };
         if let Some(u) = self.key.and_then(|k| self.world.units().get(k)) {
             input.max_velocity = match limit {
-                PushLimit::Current => u.complex.mVelocity,
+                PushLimit::Current => u.complex.velocity,
                 PushLimit::Maximum => crate::units::pm_flight::rates_in(self.world, u).linear.max,
             };
             input.loc_x = u.physical_model.location.x();
             input.loc_y = u.physical_model.location.y();
-            input.push_x = u.complex.mPushVelocityX;
-            input.push_y = u.complex.mPushVelocityY;
+            input.push_x = u.complex.push_velocity_x;
+            input.push_y = u.complex.push_velocity_y;
         }
         (input, input.motion())
     }
@@ -1885,7 +1886,7 @@ impl crate::units::step::UnitStep<'_> {
     pub(super) fn level_roll(&mut self, before: f32, elapsed: f32) -> f32 {
         let roll = crate::units::motion::roll_decay(before, elapsed);
         if let Some(u) = self.key.and_then(|k| self.world.units_mut().get_mut(k)) {
-            u.complex.mRoll = roll;
+            u.complex.roll = roll;
             return roll;
         }
         0.
@@ -1961,25 +1962,25 @@ impl PushMove {
     pub(super) fn apply(self, cx: &mut EeUnitsComplexUnitFields, idle: bool, inner_sphere: f32) -> PushAnimation {
         let radius = match self.kind {
             PushKind::Helicopter => inner_sphere,
-            _ => cx.mCollisionRadius,
+            _ => cx.collision_radius,
         };
-        if cx.mCurrentPhysicsAction == 5 && radius >= MINIMUM_SPEED {
-            cx.mAngularVelocity = GeOrientation::default();
+        if cx.current_physics_action == 5 && radius >= MINIMUM_SPEED {
+            cx.angular_velocity = GeOrientation::default();
         }
         let PushKind::Base { time, past_move, .. } = self.kind else {
-            cx.mCollisionResolutionCount += self.elapsed;
+            cx.collision_resolution_count += self.elapsed;
             return PushAnimation::Continue;
         };
-        cx.mCollisionResolutionCount = time;
-        if !matches!(cx.mCurrentPhysicsAction, 0 | 5) {
+        cx.collision_resolution_count = time;
+        if !matches!(cx.current_physics_action, 0 | 5) {
             if !past_move {
                 return PushAnimation::Stopped;
             }
-            if idle && matches!(cx.mAnimation, 0 | 7 | 8) {
+            if idle && matches!(cx.animation, 0 | 7 | 8) {
                 return PushAnimation::StartShuffle;
             }
-            if cx.mAnimation == 0xd && cx.mIsAnimationPaused {
-                cx.mIsAnimationPaused = false;
+            if cx.animation == 0xd && cx.is_animation_paused {
+                cx.is_animation_paused = false;
             }
         }
         PushAnimation::Continue
@@ -1988,10 +1989,10 @@ impl PushMove {
 
 pub(super) fn finish_push(cx: &mut EeUnitsComplexUnitFields, frame: Option<u32>, elapsed: f32) {
     if let Some(time) = frame {
-        cx.mIsAnimationPaused = false;
-        cx.mAnimationTime = time;
+        cx.is_animation_paused = false;
+        cx.animation_time = time;
     }
-    cx.mCollisionResolutionCount = elapsed + cx.mCollisionResolutionCount;
+    cx.collision_resolution_count = elapsed + cx.collision_resolution_count;
 }
 
 impl super::step::UnitStep<'_> {
@@ -2002,12 +2003,12 @@ impl super::step::UnitStep<'_> {
         let mut stopped = false;
         if !shuffled {
             if let Some((row, class)) = super::rec::unit_and_class_in(self.world, self.handle) {
-                let action = row.complex.mCurrentPhysicsAction;
+                let action = row.complex.current_physics_action;
                 let idle = matches!(push.kind, PushKind::Base { past_move: true, .. })
                     && !matches!(action, 0 | 5)
                     && crate::world::UnitView::from_world_handle(self.world, self.handle)
                         .is_some_and(|v| v.command_type() == ACTION_IDLE);
-                let sphere = class.map_or(0., |c| c.fields.mInnerCollisionSphere);
+                let sphere = class.map_or(0., |c| c.fields.inner_collision_sphere);
                 let row = self.world.units_mut().get_by_handle_mut(self.handle).expect("resolved pushed unit");
                 match push.apply(&mut row.complex, idle, sphere) {
                     PushAnimation::StartShuffle => return None,
@@ -2074,7 +2075,7 @@ fn move_by_push(
             free = false;
         }
         if free {
-            let (mut time, delay) = read_cx(c, u, |cx| (cx.mCollisionResolutionCount, cx.mF24C), sim_world);
+            let (mut time, delay) = read_cx(c, u, |cx| (cx.collision_resolution_count, cx.f24c), sim_world);
             let (_, tile_x, tile_y) = c.h.rts_summary(u.obj, sim_world);
             if (tx != tile_x || ty != tile_y) && time == 0.0 && delay != 0.0 {
                 time = c.t.tick_time + delay;
@@ -2098,7 +2099,7 @@ fn move_by_push(
             // advancing the ship's recovery timer when pinned by terrain.
             if !on_ground {
                 let elapsed = c.t.tick_time;
-                write_cx(c, u, |cx| cx.mCollisionResolutionCount += elapsed, sim_world);
+                write_cx(c, u, |cx| cx.collision_resolution_count += elapsed, sim_world);
             }
             stopped = true;
         }
@@ -2128,15 +2129,15 @@ pub(super) fn collision_outcome(
     attacking: impl FnOnce() -> bool,
     idle: impl FnOnce() -> bool,
 ) -> (AfterMotion, bool) {
-    let collidable = cx.mIsCollidable != 0;
-    if cx.mCollisionResolutionCount == 0. && !(collidable && contacts) {
+    let collidable = cx.is_collidable != 0;
+    if cx.collision_resolution_count == 0. && !(collidable && contacts) {
         return (AfterMotion::Done, false);
     }
     if collidable {
         if !linear_rest(cx, speed) || yaw != 0. || attacking() {
             return (AfterMotion::Resolve, false);
         }
-        if cx.mAnimation == 0xd && idle() {
+        if cx.animation == 0xd && idle() {
             return (AfterMotion::StopShuffle, true);
         }
     }
@@ -2146,21 +2147,21 @@ pub(super) fn collision_outcome(
 impl super::step::UnitStep<'_> {
     pub(super) fn after_motion(&mut self, roll_elapsed: Option<f32>) -> AfterMotion {
         let Some(unit) = self.key.and_then(|id| self.world.units().get(id)) else { return AfterMotion::Done };
-        let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
+        let class = unit.unit.unit_class.and_then(|id| self.world.class(id));
         let cx = &unit.complex;
-        let before = cx.mRoll;
+        let before = cx.roll;
         if let Some(elapsed) = roll_elapsed.filter(|_| before != 0.) {
             return AfterMotion::Roll { before, after: self.level_roll(before, elapsed) };
         }
         let (action, clear) = collision_outcome(
             cx,
             !unit.contacts().is_empty(),
-            class.map_or(0., |c| c.fields.mMaxVelocity),
-            cx.mAngularVelocity.yaw,
+            class.map_or(0., |c| c.fields.max_velocity),
+            cx.angular_velocity.yaw,
             || {
-                class.is_some_and(|c| c.fields.mIsMelee)
+                class.is_some_and(|c| c.fields.is_melee)
                     && cx
-                        .mGoalState
+                        .goal_state
                         .is_some_and(|id| super::goal_obj::goal_kind_at_in(self.world, id) == GOAL_ATTACK_UNIT)
             },
             || {
@@ -2170,12 +2171,12 @@ impl super::step::UnitStep<'_> {
         );
         // Zero velocity between attempts is normal when a route is blocked.
         // Keep the wait accumulated for the AI until it can request a detour.
-        let waiting = cx.mCurrentPhysicsAction == 0
-            && cx.mCollisionState != 0
+        let waiting = cx.current_physics_action == 0
+            && cx.collision_state != 0
             && unit.waypoints.as_deref().is_some_and(|path| !path.is_empty());
         if clear && !waiting {
             if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
-                unit.complex.mCollisionResolutionCount = 0.;
+                unit.complex.collision_resolution_count = 0.;
             }
         }
         action
@@ -2374,7 +2375,7 @@ impl CollisionUnits for ContactUnits<'_> {
     }
     fn priority(&mut self, unit: UnitHandle) -> (f32, u32) {
         self.row(unit)
-            .map(|r| (RouteLeg::read(r).map_or(0., |l| l.remaining), r.rts.mUnitID as u32))
+            .map(|r| (RouteLeg::read(r).map_or(0., |l| l.remaining), r.rts.unit_id as u32))
             .unwrap_or_default()
     }
     fn pose(&mut self, unit: UnitHandle) -> GeTransformation {
@@ -2389,8 +2390,8 @@ impl CollisionUnits for ContactUnits<'_> {
         MotionGoal::read(target, MotionAim::Inspect).0
     }
     fn tile_size(&mut self, unit: UnitHandle) -> i32 {
-        let class = self.row(unit).and_then(|u| self.world.class(u.unit.mUnitClass?));
-        class.map_or(0, |c| c.fields.mTileSize as i32)
+        let class = self.row(unit).and_then(|u| self.world.class(u.unit.unit_class?));
+        class.map_or(0, |c| c.fields.tile_size as i32)
     }
 }
 
@@ -2461,13 +2462,13 @@ impl Contact {
             ContactEdit::Pass { dx, dy, limit, naval } => {
                 if let Some(cx) = arena.body(u) {
                     add_push(cx, dx, dy);
-                    if cx.mVelocity > limit {
+                    if cx.velocity > limit {
                         apply_velocity(cx, limit);
                     }
                     // Surface ships and spacecraft charge the combined push
                     // once in move_by_push, regardless of fleet density.
                     if !naval {
-                        cx.mCollisionResolutionCount += self.tick.tick_time;
+                        cx.collision_resolution_count += self.tick.tick_time;
                     }
                 }
                 ContactResult::Done(false)
@@ -2487,7 +2488,7 @@ impl Contact {
                     if left > other_left || (other_left == left && other_id < id) {
                         if let Some(cx) = arena.body(u) {
                             apply_velocity(cx, speed);
-                            cx.mCollisionResolutionCount = 0.;
+                            cx.collision_resolution_count = 0.;
                         }
                     }
                 }
@@ -2697,14 +2698,14 @@ impl Contact {
     fn yield_motion(self, arena: &mut impl CollisionUnits, next: YieldMotion) -> ContactResult {
         let Self { u, o, tick } = self;
         let YieldMotion { naval, slow, t, sign, direction, gave_up } = next;
-        let stationary = |cx: &mut EeUnitsComplexUnitFields| cx.mVelocity == 0. && cx.mAngularVelocity.yaw == 0.;
+        let stationary = |cx: &mut EeUnitsComplexUnitFields| cx.velocity == 0. && cx.angular_velocity.yaw == 0.;
         let rest = naval && arena.body(u).is_none_or(stationary) && arena.body(o).is_none_or(stationary);
         let max = if rest { 0. } else { arena.max_speed(u) };
         if let Some(cx) = arena.body(u) {
             if rest {
-                cx.mPushVelocityX = TURN_EPSILON;
-                cx.mPushVelocityY = TURN_EPSILON;
-                cx.mPushImmuneUntil = tick.game_time.wrapping_add(5000) as u32;
+                cx.push_velocity_x = TURN_EPSILON;
+                cx.push_velocity_y = TURN_EPSILON;
+                cx.push_immune_until = tick.game_time.wrapping_add(5000) as u32;
             } else {
                 let scale = max * ((slow + 0.5) - t);
                 add_push(cx, scale * direction.x * sign, scale * direction.y * sign);
@@ -2713,11 +2714,11 @@ impl Contact {
                 }
             }
             if slow > 0. {
-                let v = cx.mVelocity * 0.5;
+                let v = cx.velocity * 0.5;
                 apply_velocity(cx, v);
             } else {
                 apply_velocity(cx, 0.);
-                cx.mCollisionResolutionCount += tick.tick_time;
+                cx.collision_resolution_count += tick.tick_time;
             }
         }
         if !naval {
@@ -2749,11 +2750,11 @@ impl Blocked {
     pub(super) fn stop(self, cx: &mut EeUnitsComplexUnitFields) {
         match self {
             Self::Contact(_) => {}
-            Self::Waypoint(_) => cx.mCollisionState = 2,
+            Self::Waypoint(_) => cx.collision_state = 2,
             Self::GiveUp => {
-                cx.mCollisionResolutionCount = 0.;
+                cx.collision_resolution_count = 0.;
                 apply_velocity(cx, 0.);
-                cx.mCurrentPhysicsAction = 6;
+                cx.current_physics_action = 6;
             }
         }
     }
@@ -2809,8 +2810,8 @@ impl BlockerChange {
             BlockerPhase::Stop => {}
             BlockerPhase::Cleared | BlockerPhase::Choose => {
                 if matches!(phase, BlockerPhase::Cleared) {
-                    if let Some(row) = super::rec::unit_mut_in(world, unit).filter(|r| r.complex.mCollisionState != 0) {
-                        row.complex.mCollisionState = 0;
+                    if let Some(row) = super::rec::unit_mut_in(world, unit).filter(|r| r.complex.collision_state != 0) {
+                        row.complex.collision_state = 0;
                         if world.has_outputs() {
                             self.phase = BlockerPhase::Choose;
                             return Continue(Pause::Call(BlockerCall::Outputs));
@@ -2899,7 +2900,7 @@ impl Contact {
         if stop {
             if let Some(cx) = arena.body(u) {
                 apply_velocity(cx, 0.);
-                cx.mCollisionState = 8;
+                cx.collision_state = 8;
             }
         }
         if movable {
@@ -2913,7 +2914,7 @@ impl Contact {
                     to_other.normalize();
                     let mut ahead = forward(&location);
                     ahead.normalize();
-                    let speed = arena.body(u).map_or(0., |cx| cx.mVelocity);
+                    let speed = arena.body(u).map_or(0., |cx| cx.velocity);
                     ahead.x = speed * ahead.x;
                     ahead.y = speed * ahead.y;
                     ahead.z = speed * ahead.z;
@@ -2923,10 +2924,10 @@ impl Contact {
                         let velocity = turn.apply_vector(GeVector { x: 0.0, y: speed, z: 0.0 });
                         let scale = dot / (to_other.x * to_other.x + to_other.z * to_other.z + to_other.y * to_other.y);
                         if let Some(cx) = arena.body(u) {
-                            cx.mPushVelocityX -= velocity.x;
-                            cx.mPushVelocityY -= velocity.y;
-                            cx.mPushVelocityX -= to_other.x * scale;
-                            cx.mPushVelocityY -= to_other.y * scale;
+                            cx.push_velocity_x -= velocity.x;
+                            cx.push_velocity_y -= velocity.y;
+                            cx.push_velocity_x -= to_other.x * scale;
+                            cx.push_velocity_y -= to_other.y * scale;
                         }
                     }
                 }
@@ -2944,15 +2945,15 @@ impl Contact {
         } else if let Some(cx) = arena.body(o) {
             nudge_stationary(cx);
         }
-        let still = arena.body(o).is_none_or(|cx| cx.mVelocity == 0.);
+        let still = arena.body(o).is_none_or(|cx| cx.velocity == 0.);
         if still && (other_radius > radius || arena.max_speed(o) == 0.) {
             if let Some(cx) = arena.body(u) {
-                cx.mPushVelocityX -= move_x + move_x;
-                cx.mPushVelocityY -= move_y + move_y;
+                cx.push_velocity_x -= move_x + move_x;
+                cx.push_velocity_y -= move_y + move_y;
             }
         }
         if tick.detection_flags & 2 != 0
-            && arena.body(u).is_some_and(|cx| cx.mVelocity > 0.)
+            && arena.body(u).is_some_and(|cx| cx.velocity > 0.)
             && still
             && arena.tile_size(o) == 1
             && other_radius < radius
@@ -3051,10 +3052,10 @@ impl EeUnitsPmTick {
     pub(super) fn from_world(world: &crate::World) -> Self {
         let mut out = EeUnitsPmTick::default();
         if let Some(p) = world.unit_clock() {
-            out.tick_seconds = p.mTickSeconds;
-            out.ticks_per_second = p.mTicksPerGameSecond;
-            out.tick_time = p.mTickTime;
-            out.game_time = p.mGameTime;
+            out.tick_seconds = p.tick_seconds;
+            out.ticks_per_second = p.ticks_per_game_second;
+            out.tick_time = p.tick_time;
+            out.game_time = p.game_time;
         }
         out.detection_flags = world.collision_settings.flags();
         out.collision_period = world.collision_period;

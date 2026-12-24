@@ -71,9 +71,9 @@ const RESOURCE_FOOD: u64 = 2;
 /// What the walk reads of a unit on a tile (an `EEUnit*` of a tile node).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HiddenFacts {
-    /// `mComplexUnit`
+    /// `complex_unit`
     pub complex: Option<UnitHandle>,
-    /// its class's `mIsObstacle`, `mIsProjectile`, `mMaxVelocity`, `mCategory`
+    /// its class's `is_obstacle`, `is_projectile`, `max_velocity`, `category`
     pub obstacle: bool,
     pub projectile: bool,
     pub max_velocity: f32,
@@ -83,9 +83,9 @@ pub struct HiddenFacts {
     pub hit_points: i64,
     /// its player's id (0 for none)
     pub owner: u32,
-    /// `mCanBeHidden` (a complex unit's)
+    /// `can_be_hidden` (a complex unit's)
     pub can_be_hidden: bool,
-    /// `mNextPart` (a complex unit's)
+    /// `next_part` (a complex unit's)
     pub next_part: Option<UnitHandle>,
 }
 
@@ -94,21 +94,21 @@ pub struct HiddenFacts {
 pub struct HiddenSelf {
     pub complex: bool,
     pub tile: (i64, i64),
-    /// its class's `mTileSize`
+    /// its class's `tile_size`
     pub tile_size: i64,
-    /// (complex only) `mCanBeHidden`, `mIsCloakable && mIsCloaked`, `mIsFoundation`
+    /// (complex only) `can_be_hidden`, `is_cloakable && is_cloaked`, `is_foundation`
     pub can_be_hidden: bool,
     pub cloaked: bool,
     pub foundation: bool,
     /// (complex only) the local player is its owner, or its owner is not the local player's enemy
     pub seen_by_local: bool,
-    /// `mNextPart` (complex only)
+    /// `next_part` (complex only)
     pub next_part: Option<UnitHandle>,
 }
 
 /// The world the walk reads and writes.
 pub trait HiddenHost {
-    /// `gWorld.mInCinematic`, `gPhysics->mGameTime`
+    /// `gWorld.in_cinematic`, `gPhysics->mGameTime`
     fn in_cinematic(&self) -> bool;
     fn game_time(&self) -> i32;
     /// the units of the map's tile (x, y) in node order (None off the map; a node without a unit is left out)
@@ -131,7 +131,7 @@ fn next_phase(host: &dyn HiddenHost) -> u8 {
     (host.game_time().wrapping_add(2) / 1000 % 3) as u8
 }
 
-/// Hidden, and its phase is due: `(signed char)(flags & 3) <= (signed char)((mGameTime / 1000) % 3)`
+/// Hidden, and its phase is due: `(signed char)(flags & 3) <= (signed char)((game_time / 1000) % 3)`
 fn due(host: &dyn HiddenHost, flags: HiddenFlags) -> bool {
     flags.hidden() && i32::from(flags.phase()) <= host.game_time() / 1000 % 3
 }
@@ -269,9 +269,9 @@ impl<'w> WorldHidden<'w> {
         };
         if me.complex {
             let c = u.complex_fields();
-            me.can_be_hidden = c.mCanBeHidden;
+            me.can_be_hidden = c.can_be_hidden;
             me.cloaked = u.cloakable() && u.cloaked();
-            me.foundation = c.mIsFoundation;
+            me.foundation = c.is_foundation;
             me.next_part = u.next_part_id().and_then(|id| self.world.units().key_of(id));
             let local = WorldView::from_world(self.world).and_then(|w| w.current_player_in(self.world));
             me.seen_by_local = match (local, u.player_in(self.world)) {
@@ -289,7 +289,7 @@ impl HiddenHost for WorldHidden<'_> {
         self.world.in_cinematic()
     }
     fn game_time(&self) -> i32 {
-        self.world.unit_clock().map_or(0, |p| p.mGameTime)
+        self.world.unit_clock().map_or(0, |p| p.game_time)
     }
     fn tile_units(&self, x: i64, y: i64) -> Option<Vec<UnitHandle>> {
         let tile = self.map?.tile(x, y)?;
@@ -308,14 +308,14 @@ impl HiddenHost for WorldHidden<'_> {
             f.complex = u.complex_key_in(self.world);
             if let Some(c) = u.class_in(self.world) {
                 let cf = &c.unit_class().fields;
-                f.obstacle = cf.mIsObstacle;
-                f.projectile = cf.mIsProjectile;
-                f.max_velocity = cf.mMaxVelocity;
+                f.obstacle = cf.is_obstacle;
+                f.projectile = cf.is_projectile;
+                f.max_velocity = cf.max_velocity;
                 f.category = c.category();
             }
         }
         if u.is_complex() {
-            f.can_be_hidden = u.complex_fields().mCanBeHidden;
+            f.can_be_hidden = u.complex_fields().can_be_hidden;
             f.next_part = u.next_part_id().and_then(|id| self.world.units().key_of(id));
         }
         f

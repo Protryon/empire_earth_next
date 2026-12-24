@@ -43,10 +43,10 @@ fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>, world: &ee_sim::Wo
 pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::World) -> EeGfxEffectTick {
     let (w, viewer) = {
         let fields = world.world_record;
-        (fields.mWindDirection, fields.mCurrentPlayer)
+        (fields.wind_direction, fields.current_player)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
-    let world_speed = world.rts_record.mGameSpeed;
+    let world_speed = world.rts_record.game_speed;
     effect_frame(timing, viewer, wind, world_speed)
 }
 
@@ -101,9 +101,9 @@ pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P, sim_world: &m
         MANAGERS.take(slot).free(world, sim_world);
     }
 }
-/// The game's manager (`gWorld.mEffectManager`'s; none between games).
+/// The game's manager (`gWorld.effect_manager`'s; none between games).
 pub(crate) fn current(sim_world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
-    manager_in(sim_world.world_record.mEffectManager as P)
+    manager_in(sim_world.world_record.effect_manager as P)
 }
 
 fn manager_world() -> EeGfxManagerWorld {
@@ -258,9 +258,9 @@ mod tests {
         use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
         let mut world = ee_sim::World::new();
         world.install_legacy_physics(EeUnitsPhysicsSaved {
-            mGameTime: -1,
-            mGameClock: 50.25,
-            mTickSeconds: 0.125,
+            game_time: -1,
+            game_clock: 50.25,
+            tick_seconds: 0.125,
             ..Default::default()
         });
         assert_eq!(world.effect_tick().speed, 1.);
@@ -268,9 +268,9 @@ mod tests {
         let admitted = world.effect_tick();
         world.shared.clock.set_timer_seconds(2.);
         world.install_legacy_physics(EeUnitsPhysicsSaved {
-            mGameTime: 201,
-            mGameClock: 201.5,
-            mTickSeconds: 0.25,
+            game_time: 201,
+            game_clock: 201.5,
+            tick_seconds: 0.25,
             ..Default::default()
         });
         let wind = Ge3DPoint::new(1., 2., 3.);

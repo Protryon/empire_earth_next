@@ -91,7 +91,7 @@ pub struct EeAppMiniMap {
     /// `mL12178`, `mL1217C`: the map points one pixel spans
     pub pixel_width: i32,
     pub pixel_height: i32,
-    /// the world map's two side lengths (`mL195614`, `mL195610`) at the last redraw's walk
+    /// the world map's two side lengths (`l195614`, `l195610`) at the last redraw's walk
     pub width: i32,
     pub height: i32,
     pub pixels: Pixels,

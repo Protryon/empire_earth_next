@@ -225,7 +225,7 @@ pub mod ffi {
             .and_then(|idx| {
                 w.player_id_of_addr(player)
                     .and_then(|id| w.player(id))
-                    .and_then(|p| p.saved.mResourceTrade.get(idx).copied())
+                    .and_then(|p| p.saved.resource_trade.get(idx).copied())
             })
             .unwrap_or(0);
         trade_price(rate, trade as i64, buy)

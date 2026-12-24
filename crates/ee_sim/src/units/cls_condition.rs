@@ -88,7 +88,7 @@ impl MapCheck {
             }
             Self::Space => super::cu_records::Query::InSpace.get(world, source.and_then(crate::world::Unit::key)) != 0,
             Self::Stray => source.is_some_and(|u| {
-                let point = Ge3DPoint::new(u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, u.complex.mHeight);
+                let point = Ge3DPoint::new(u.rts.tile_x as f32 + 0.5, u.rts.tile_y as f32 + 0.5, u.complex.height);
                 let distance = world
                     .data
                     .entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32)
@@ -97,7 +97,7 @@ impl MapCheck {
             }),
             Self::BelowGround => {
                 let [x, y, z] = source
-                    .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+                    .filter(|u| u.rts.object_kind.value == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
                     .map(position)
                     .unwrap_or_default();
                 let map = MapSource::Order.select(world).expect("terrain map");
@@ -131,17 +131,17 @@ impl CondUnit {
     ) -> Self {
         Self {
             sinks: class.is_none_or(|c| c.has_role(ee_data::unit_roles::Role::SinksOnDeath)),
-            built: cx.mIsBuilt,
-            open: cx.mOpenFraction,
-            locked: cx.mIsLocked,
-            empty_ammo: cx.mAmmunition == 0 && class.is_some_and(|c| c.mUsesAmmunition),
-            reloaded: cx.mReloadTimer == 0,
-            heading: cx.mInitialContactHeading,
-            damaged: cx.mLastHitPoints as i32 > unit.mHitPoints as i32,
-            rotted: cx.mRottingAwayTime == 0,
-            exhausted: unit.mResourceAmount == 0,
-            growth: cx.mGrowth,
-            can_heal: cx.mHealSearchTimer == 0.,
+            built: cx.is_built,
+            open: cx.open_fraction,
+            locked: cx.is_locked,
+            empty_ammo: cx.ammunition == 0 && class.is_some_and(|c| c.uses_ammunition),
+            reloaded: cx.reload_timer == 0,
+            heading: cx.initial_contact_heading,
+            damaged: cx.last_hit_points as i32 > unit.hit_points as i32,
+            rotted: cx.rotting_away_time == 0,
+            exhausted: unit.resource_amount == 0,
+            growth: cx.growth,
+            can_heal: cx.heal_search_timer == 0.,
         }
     }
 }
@@ -174,8 +174,8 @@ impl ActiveGoal {
         source: Option<&crate::world::Unit>,
         event: EEUnitTriggerID,
     ) -> Option<Self> {
-        let unit = source.filter(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)?;
-        let id = unit.complex.mActiveGoal?;
+        let unit = source.filter(|u| u.rts.object_kind.value == EE_OBJECT_COMPLEX_UNIT)?;
+        let id = unit.complex.active_goal?;
         let link = crate::units::goal_obj::GoalLink::read(world, Some(id));
         Some(Self { goal: Goal::from_record(id, link.record), trigger: link.evaluate(unit, event) })
     }
@@ -192,7 +192,7 @@ pub struct ClassFacts {
 
 impl From<&EeUnitsUnitClassFields> for ClassFacts {
     fn from(cls: &EeUnitsUnitClassFields) -> Self {
-        Self { kinds: class_kinds(cls), unit_type: cls.mUnitType, heal_delay: cls.mHealDelay, min_range: cls.mMinRange }
+        Self { kinds: class_kinds(cls), unit_type: cls.unit_type, heal_delay: cls.heal_delay, min_range: cls.min_range }
     }
 }
 
@@ -264,12 +264,12 @@ impl HerdTrigger {
 
 /// A secondary target only counts for a live attack goal with a surviving target.
 fn has_secondary_target(world: &crate::World, u: &crate::world::Unit) -> bool {
-    let Some(goal) = u.complex.mGoalState.and_then(|id| world.goals().get(id)) else { return false };
+    let Some(goal) = u.complex.goal_state.and_then(|id| world.goals().get(id)) else { return false };
     if goal.kind != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
         return false;
     }
     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return false };
-    world.units().get_by_handle(attack.target).is_some_and(|u| u.unit.mHitPoints > 0)
+    world.units().get_by_handle(attack.target).is_some_and(|u| u.unit.hit_points > 0)
 }
 
 /// Resolve both the goal and its target against the same unit generation.
@@ -283,7 +283,7 @@ fn attack_goal(world: &crate::World, unit: Option<UnitHandle>, id: GoalId) -> Op
         return Some(AttackGoal::default());
     };
     let target = attack.target;
-    let on_map = rec::unit_in(world, target).is_some_and(|u| u.rts.mTileNode.is_some());
+    let on_map = rec::unit_in(world, target).is_some_and(|u| u.rts.tile_node.is_some());
     Some(AttackGoal {
         valid: target.is_some()
             && (!on_map
@@ -312,7 +312,7 @@ impl TriggerState {
             Focus::Map(test) => return Self { map_match: test.matches(world, source), ..Default::default() },
             Focus::BuildQueue => {
                 return Self {
-                    build_queued: source.is_some_and(|u| !u.complex.mCitizenBuildQueue.is_empty()),
+                    build_queued: source.is_some_and(|u| !u.complex.citizen_build_queue.is_empty()),
                     ..Default::default()
                 }
             }
@@ -323,20 +323,20 @@ impl TriggerState {
         // same generation. Resolve the animal flags in that same read.
         if matches!(focus, Focus::Herd) {
             let herd = {
-                u.complex.mHerd.map(|handle| {
-                    let animal = world.areas().herd_fields(handle).map_or(0, |herd| herd.mAnimal);
+                u.complex.herd.map(|handle| {
+                    let animal = world.areas().herd_fields(handle).map_or(0, |herd| herd.animal);
                     let can_attack =
-                        u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|class| class.fields.mAttack > 0);
+                        u.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|class| class.fields.attack > 0);
                     HerdTrigger::new(world.data.animal_fields(animal).unwrap_or_default(), can_attack)
                 })
             };
             return TriggerState { herd, ..Default::default() };
         }
         if matches!(focus, Focus::DeathAnimation) {
-            let animation_finished = u.complex.mIsAnimationPaused || {
-                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+            let animation_finished = u.complex.is_animation_paused || {
+                let class = u.unit.unit_class.and_then(|id| world.class(id));
                 let handle = super::uu_body::linked_graphic(world, u, class);
-                world.graphics().fields(handle).is_some_and(|g| g.frame_counts[u.complex.mAnimation as usize] == 1)
+                world.graphics().fields(handle).is_some_and(|g| g.frame_counts[u.complex.animation as usize] == 1)
             };
             return Self { animation_finished, ..Default::default() };
         }
@@ -356,46 +356,46 @@ impl TriggerState {
                 ..Default::default()
             };
         }
-        if u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+        if u.rts.object_kind.value != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
             return TriggerState::default();
         }
         let cx = &u.complex;
         let mut state = TriggerState {
-            state_goal: cx.mGoalState,
-            power: cx.mPower,
-            last_attacker: cx.mLastAttacker.and_then(|id| world.units().key_of(id)),
-            cargo: cx.mCargo.len(),
+            state_goal: cx.goal_state,
+            power: cx.power,
+            last_attacker: cx.last_attacker.and_then(|id| world.units().key_of(id)),
+            cargo: cx.cargo.len(),
             ..Default::default()
         };
         match focus {
             Focus::CurrentGoal | Focus::ActiveGoal => {
                 let id = match focus {
-                    Focus::CurrentGoal => cx.mGoalState,
-                    _ => cx.mActiveGoal,
+                    Focus::CurrentGoal => cx.goal_state,
+                    _ => cx.active_goal,
                 };
                 state.goal = id.map(|id| Goal::from_world(world, id));
             }
             Focus::Terrain => {
                 let m = &u.physical_model.location.m;
                 state.position = [m[0][3], m[1][3], m[2][3]];
-                if let Some(tile) = u.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)) {
+                if let Some(tile) = u.rts.tile.and_then(|pos| world.map()?.tile_at_pos(pos)) {
                     state.tile = (tile.terrain_type(), tile.height());
                 }
                 state.mine_depleted = cx
-                    .mMine
+                    .mine
                     .and_then(|id| world.units().get(id))
-                    .is_none_or(|m| !m.rts.mIsValid || m.unit.mResourceAmount <= 0);
+                    .is_none_or(|m| !m.rts.is_valid || m.unit.resource_amount <= 0);
             }
             Focus::Contact => {
-                let base = u.unit.mStats.and_then(|id| world.upgrade(id)).map_or(0., |s| s.fields.mLineOfSight);
-                state.line_of_sight = base + cx.mSight;
-                let p = cx.mInitialContactLocation;
+                let base = u.unit.stats.and_then(|id| world.upgrade(id)).map_or(0., |s| s.fields.line_of_sight);
+                state.line_of_sight = base + cx.sight;
+                let p = cx.initial_contact_location;
                 state.initial_contact = [p.x, p.y, p.z];
             }
             Focus::Attack => {
-                state.attack = cx.mGoalState.and_then(|id| attack_goal(world, u.key(), id));
+                state.attack = cx.goal_state.and_then(|id| attack_goal(world, u.key(), id));
                 state.crusader =
-                    u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|class| class.fields.is_crusader());
+                    u.unit.unit_class.and_then(|id| world.class(id)).is_some_and(|class| class.fields.is_crusader());
             }
             Focus::Response(target) => {
                 let target = target.unwrap_or(state.last_attacker);
@@ -465,7 +465,7 @@ impl OrderRule {
         }
     }
     pub(super) fn read(self, world: &crate::World, unit: Option<&crate::world::Unit>) -> bool {
-        let behavior = crate::world::unit_fields::behavior_fields(world, unit.and_then(|u| u.complex.mBehavior))
+        let behavior = crate::world::unit_fields::behavior_fields(world, unit.and_then(|u| u.complex.behavior))
             .unwrap_or_default();
         self.allows(behavior, || unit.is_some_and(|u| location_queued(world, u)))
     }
@@ -552,7 +552,7 @@ impl TriggerRecords for Records<'_> {
     fn class_facts(&mut self, class: Option<UnitClassHandle>) -> ClassFacts {
         let world = self.world;
         // It is nearly always the class of the unit already at hand.
-        let own = self.last.1.and_then(|u| world.class(u.unit.mUnitClass?)).filter(|c| Some(c.as_handle()) == class);
+        let own = self.last.1.and_then(|u| world.class(u.unit.unit_class?)).filter(|c| Some(c.as_handle()) == class);
         // A missing class has the fields' defaults, and category 0 has kinds.
         own.or_else(|| super::rec::ClassRef::Handle(class).resolve(world))
             .map_or_else(|| ClassFacts::from(&EeUnitsUnitClassFields::default()), |c| ClassFacts::from(&c.fields))
@@ -563,7 +563,7 @@ impl TriggerRecords for Records<'_> {
     }
     fn unit_snap(&mut self, obj: Option<UnitHandle>) -> CondUnit {
         if let Some(u) = self.unit(obj) {
-            let class = u.unit.mUnitClass.and_then(|id| self.world.class(id));
+            let class = u.unit.unit_class.and_then(|id| self.world.class(id));
             CondUnit::read(&u.complex, &u.unit, class.map(|c| &c.fields))
         } else {
             CondUnit::read(&Default::default(), &Default::default(), None)
@@ -580,7 +580,7 @@ impl TriggerRecords for Records<'_> {
     }
     fn path_ready(&mut self, unit: Option<UnitHandle>, require_done: bool) -> bool {
         self.unit(unit).is_some_and(|u| {
-            (!require_done || u.complex.mIsPathDone) && u.waypoints.as_ref().is_some_and(|p| !p.is_empty())
+            (!require_done || u.complex.is_path_done) && u.waypoints.as_ref().is_some_and(|p| !p.is_empty())
         })
     }
 
@@ -602,20 +602,20 @@ impl TriggerRecords for Records<'_> {
         let class = source.class_in(world);
         let armed = source
             .complex_unit_in(world)
-            .and_then(|u| world.upgrade(u.unit_fields().mStats))
-            .is_some_and(|stats| stats.fields.mAttack != 0.);
+            .and_then(|u| world.upgrade(u.unit_fields().stats))
+            .is_some_and(|stats| stats.fields.attack != 0.);
         Combatant {
             class: class.as_ref().map(|c| c.handle()),
-            family: class.as_ref().map_or(0, |c| c.unit_class().fields.mFamily),
-            ammo: class.as_ref().map_or(0, |c| c.unit_class().fields.mAmmoType),
+            family: class.as_ref().map_or(0, |c| c.unit_class().fields.family),
+            ammo: class.as_ref().map_or(0, |c| c.unit_class().fields.ammo_type),
             building: class.as_ref().is_some_and(|c| super::uu::class_flags(c).0 != 0),
             armed,
-            alive: source.unit_fields().mHitPoints as i32 > 0,
+            alive: source.unit_fields().hit_points as i32 > 0,
         }
     }
     fn can_damage(&mut self, target: &Combatant, ammo: i32) -> bool {
         super::rec::ClassRef::Handle(target.class).resolve(self.world).is_some_and(|c| {
-            !c.fields.mIsFlare && self.world.unit_classes().damage_factor(target.family as i32, ammo) != 0.
+            !c.fields.is_flare && self.world.unit_classes().damage_factor(target.family as i32, ammo) != 0.
         })
     }
 }
@@ -732,7 +732,7 @@ const TERRAIN_SPACE: i32 = 12;
 const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
 #[cfg(test)]
 const UNIT_TYPE_SPACE_DOCK: u32 = ee_data::known::unit::B_SPACE_DOCK as u32;
-/// the "no heading" marker of `mInitialContactHeading` (EEUnitAI.cpp `kUnitAINoHeading`)
+/// the "no heading" marker of `initial_contact_heading` (EEUnitAI.cpp `kUnitAINoHeading`)
 const NO_HEADING: f32 = -10000.0;
 /// `kUnitAIDiveDepth`: the bottom of space
 const DIVE_DEPTH: f32 = -6.0;
@@ -781,7 +781,7 @@ pub struct Condition {
 
 /// The class's kinds (its category's entry).
 pub fn class_kinds(cls: &EeUnitsUnitClassFields) -> ClassKinds {
-    class_kinds_of(cls.mCategory)
+    class_kinds_of(cls.category)
 }
 
 /// `EEUnitClass::CanAttackMove()` by the kinds.

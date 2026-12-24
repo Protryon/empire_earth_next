@@ -69,19 +69,19 @@ pub type OpResult = std::result::Result<(), Stop>;
 /// `EEE2DBattlefieldAmbient`'s state (a ground decal: shell holes, blood stains).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxEffectAmbient {
-    /// `mType`: the graphic effect's int param 1 (saved)
+    /// `kind`: the graphic effect's int param 1 (saved)
     pub kind: u32,
     /// `mOnSlope`: 1 when the corners are not level (saved)
     pub on_slope: u32,
-    /// `mCenter` (saved)
+    /// `center` (saved)
     pub center: Ge3DPoint,
     /// `mCorners`: on the terrain (saved)
     pub corners: [Ge3DPoint; 4],
-    /// `mTransformation`: its position is the centre (saved)
+    /// `transformation`: its position is the centre (saved)
     pub transformation: GeTransformation,
     /// `mAge`: 0..1 over the effect's duration (saved)
     pub age: f32,
-    /// `mRotation`, `mSize` (saved)
+    /// `mRotation`, `size` (saved)
     pub rotation: f32,
     pub size: f32,
     /// `mHidden`: 1 off the map or on a slope
@@ -123,7 +123,7 @@ pub struct EeGfxEffectDamaged {
 pub struct EeGfxEffectAged {
     /// `mAge`: 0..1 over the duration, the teleport's and time warp's in ms (saved)
     pub age: f32,
-    /// the water ripple's own `mTransformation`, at water level (saved)
+    /// the water ripple's own `transformation`, at water level (saved)
     pub transformation: GeTransformation,
     /// the blast wave's `mIsAging` (saved)
     pub aging: bool,
@@ -165,13 +165,13 @@ pub struct EeGfxEffectShield {
 pub struct EeGfxEffectRecord {
     /// The originating map's region table. Rebound on load, never serialized.
     pub(crate) region_table: Option<ee_sim::world::map::EffectRegionsId>,
-    /// `mKind`
+    /// `kind`
     pub kind: EffectKind,
     /// `mHandle` (saved)
     pub handle: u32,
-    /// `mPlayer` (the local-only test; not saved)
+    /// `player` (the local-only test; not saved)
     pub player: i32,
-    /// `mTileX` / `mTileY`: the effect region it is in (-1: none; saved)
+    /// `tile_x` / `tile_y`: the effect region it is in (-1: none; saved)
     pub tile_x: i32,
     pub tile_y: i32,
     /// `mKeepsUnit` (saved)
@@ -644,7 +644,7 @@ pub fn plume_new(
 }
 
 /// `EEE2DSmokePlume::Step` (and `EEE2DVelocityParticle::Step`): 7 once its life is over; `moved`: the velocity
-/// particle moved (the C++ then sets the effect's position to the puff's point: `SetPosition(mStart)`).
+/// particle moved (the C++ then sets the effect's position to the puff's point: `SetPosition(start)`).
 pub fn plume_step(r: &mut EeGfxEffectRecord, t: &EeGfxPlumeTick, moved: &mut bool) -> OpResult {
     let motion = r.plume.step(r.kind.graphic(), t);
     *moved = motion == Motion::Moved;
@@ -903,7 +903,7 @@ pub fn save_particle<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> 
 
 // ---- the battlefield decals (EEE2DBattlefieldAmbient, kind 0x32)
 
-/// What a decal's constructor reads from its graphic effect: `GetStartSize()`, `GetSize()`, `mIntParam1`, `flag1`.
+/// What a decal's constructor reads from its graphic effect: `GetStartSize()`, `GetSize()`, `int_param1`, `flag1`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxAmbientNew {
     pub start_size: f32,

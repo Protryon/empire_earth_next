@@ -62,106 +62,106 @@ const CHOICE_FIRST_AI: u32 = 2;
 /// The slot's constructor (`EEGameOptionsPlayer()`): empty and closed.
 pub fn player_default() -> EeAppOptionsPlayerFields {
     EeAppOptionsPlayerFields {
-        mType: 3,
-        mLoadedType: 3,
-        mPing: 0.0,
-        mSlot: 0,
-        mColor: 0,
-        mTeam: 0,
-        mStartingCitizens: 0,
-        mIsLocal: false,
-        mIsReady: false,
-        mB36: true,
-        mEngine: CHOICE_CLASSIC,
-        mComputerDifficulty: None,
+        kind: 3,
+        loaded_type: 3,
+        ping: 0.0,
+        slot: 0,
+        color: 0,
+        team: 0,
+        starting_citizens: 0,
+        is_local: false,
+        is_ready: false,
+        b36: true,
+        engine: CHOICE_CLASSIC,
+        computer_difficulty: None,
     }
 }
 
 /// The options' constructor (`EEGameOptions()`): random epochs, the rules' map size, wonders and speed, unit limit 50.
 pub fn options_default(l: &EeAppOptionsLimits) -> EeAppOptionsFields {
     EeAppOptionsFields {
-        mGameSpeed: l.speed_default,
-        mLoadType: 0,
-        mMapSize: l.map_size_default,
-        mEpochStart: l.epochs,
-        mEpochEnd: l.epochs.wrapping_sub(1),
-        mVariant: 0,
-        mResources: 0,
-        mUnitLimit: 50,
-        mWondersForVictory: l.wonders_default,
-        mDifficulty: 0,
-        mCampaignChecksum: 0,
-        mVictory: true,
-        mLockTeams: false,
-        mLockSpeed: false,
-        mRevealMap: false,
-        mCheatCodes: false,
-        mRecordGames: false,
-        mAllowCustomCivs: false,
-        mB407: true,
-        mIsMultiplayer: false,
+        game_speed: l.speed_default,
+        load_type: 0,
+        map_size: l.map_size_default,
+        epoch_start: l.epochs,
+        epoch_end: l.epochs.wrapping_sub(1),
+        variant: 0,
+        resources: 0,
+        unit_limit: 50,
+        wonders_for_victory: l.wonders_default,
+        difficulty: 0,
+        campaign_checksum: 0,
+        victory: true,
+        lock_teams: false,
+        lock_speed: false,
+        reveal_map: false,
+        cheat_codes: false,
+        record_games: false,
+        allow_custom_civs: false,
+        b407: true,
+        is_multiplayer: false,
         // untouched by the original constructor (the C++ member's indeterminate value); false here
-        mIsScenarioGame: false,
-        mLockDifficulty: false,
+        is_scenario_game: false,
+        lock_difficulty: false,
     }
 }
 
-/// `operator=`'s plain part: each out-of-range setting replaced by its default, the rest copied (`mB407` is not
+/// `operator=`'s plain part: each out-of-range setting replaced by its default, the rest copied (`b407` is not
 /// copied, as the original). The map type's choice is the C++'s (a string).
 pub fn assign(dst: &mut EeAppOptionsFields, src: &EeAppOptionsFields, l: &EeAppOptionsLimits) {
-    dst.mLoadType = if src.mLoadType < l.load_types { src.mLoadType } else { 0 };
-    dst.mResources = if src.mResources < l.resource_levels { src.mResources } else { 0 };
-    dst.mVariant = if src.mVariant < l.variants { src.mVariant } else { 0 };
-    dst.mEpochStart = if src.mEpochStart <= l.epochs { src.mEpochStart } else { 0 };
-    dst.mEpochEnd = if src.mEpochEnd < l.epochs && (src.mEpochStart == l.epochs || src.mEpochEnd >= src.mEpochStart) {
-        src.mEpochEnd
+    dst.load_type = if src.load_type < l.load_types { src.load_type } else { 0 };
+    dst.resources = if src.resources < l.resource_levels { src.resources } else { 0 };
+    dst.variant = if src.variant < l.variants { src.variant } else { 0 };
+    dst.epoch_start = if src.epoch_start <= l.epochs { src.epoch_start } else { 0 };
+    dst.epoch_end = if src.epoch_end < l.epochs && (src.epoch_start == l.epochs || src.epoch_end >= src.epoch_start) {
+        src.epoch_end
     } else {
-        dst.mEpochStart
+        dst.epoch_start
     };
-    dst.mMapSize = if src.mMapSize < l.map_sizes { src.mMapSize } else { l.map_size_default };
-    dst.mDifficulty = if src.mDifficulty < l.difficulties { src.mDifficulty } else { 0 };
-    dst.mGameSpeed = if src.mGameSpeed < l.speeds { src.mGameSpeed } else { l.speed_default };
-    dst.mWondersForVictory = if src.mWondersForVictory <= l.wonders_maximum { src.mWondersForVictory } else { 0 };
-    dst.mUnitLimit = if src.mUnitLimit <= l.unit_limit_maximum { src.mUnitLimit } else { l.unit_limit_minimum };
-    dst.mCampaignChecksum = src.mCampaignChecksum;
-    dst.mVictory = src.mVictory;
-    dst.mLockTeams = src.mLockTeams;
-    dst.mLockSpeed = src.mLockSpeed;
-    dst.mLockDifficulty = src.mLockDifficulty;
-    dst.mRevealMap = src.mRevealMap;
-    dst.mCheatCodes = src.mCheatCodes;
-    dst.mRecordGames = src.mRecordGames;
-    dst.mAllowCustomCivs = src.mAllowCustomCivs;
-    dst.mIsMultiplayer = src.mIsMultiplayer;
-    dst.mIsScenarioGame = src.mIsScenarioGame;
+    dst.map_size = if src.map_size < l.map_sizes { src.map_size } else { l.map_size_default };
+    dst.difficulty = if src.difficulty < l.difficulties { src.difficulty } else { 0 };
+    dst.game_speed = if src.game_speed < l.speeds { src.game_speed } else { l.speed_default };
+    dst.wonders_for_victory = if src.wonders_for_victory <= l.wonders_maximum { src.wonders_for_victory } else { 0 };
+    dst.unit_limit = if src.unit_limit <= l.unit_limit_maximum { src.unit_limit } else { l.unit_limit_minimum };
+    dst.campaign_checksum = src.campaign_checksum;
+    dst.victory = src.victory;
+    dst.lock_teams = src.lock_teams;
+    dst.lock_speed = src.lock_speed;
+    dst.lock_difficulty = src.lock_difficulty;
+    dst.reveal_map = src.reveal_map;
+    dst.cheat_codes = src.cheat_codes;
+    dst.record_games = src.record_games;
+    dst.allow_custom_civs = src.allow_custom_civs;
+    dst.is_multiplayer = src.is_multiplayer;
+    dst.is_scenario_game = src.is_scenario_game;
 }
 
 /// `SetDefaults`' plain part after its copy of the lobby's options: all resources, random epochs, cheats on, victory
 /// off, the preferred difficulty when it is a known one.
 pub fn set_defaults(o: &mut EeAppOptionsFields, l: &EeAppOptionsLimits, preferred_difficulty: u32) {
-    o.mLoadType = 0;
-    o.mResources = l.resource_levels.wrapping_sub(1);
-    o.mVariant = 0;
-    o.mEpochStart = l.epochs;
-    o.mEpochEnd = l.epochs.wrapping_sub(1);
-    o.mMapSize = l.map_size_default;
-    o.mUnitLimit = l.unit_limit_default;
-    o.mWondersForVictory = l.wonders_default;
-    o.mGameSpeed = l.speed_default;
-    o.mVictory = false;
-    o.mLockTeams = false;
-    o.mLockSpeed = false;
-    o.mLockDifficulty = false;
-    o.mRevealMap = false;
-    o.mCheatCodes = true;
-    o.mRecordGames = false;
-    o.mAllowCustomCivs = false;
-    o.mIsMultiplayer = false;
-    o.mB407 = true;
-    o.mIsScenarioGame = false;
-    o.mDifficulty = 0;
+    o.load_type = 0;
+    o.resources = l.resource_levels.wrapping_sub(1);
+    o.variant = 0;
+    o.epoch_start = l.epochs;
+    o.epoch_end = l.epochs.wrapping_sub(1);
+    o.map_size = l.map_size_default;
+    o.unit_limit = l.unit_limit_default;
+    o.wonders_for_victory = l.wonders_default;
+    o.game_speed = l.speed_default;
+    o.victory = false;
+    o.lock_teams = false;
+    o.lock_speed = false;
+    o.lock_difficulty = false;
+    o.reveal_map = false;
+    o.cheat_codes = true;
+    o.record_games = false;
+    o.allow_custom_civs = false;
+    o.is_multiplayer = false;
+    o.b407 = true;
+    o.is_scenario_game = false;
+    o.difficulty = 0;
     if preferred_difficulty < l.difficulties {
-        o.mDifficulty = preferred_difficulty;
+        o.difficulty = preferred_difficulty;
     }
 }
 
@@ -175,70 +175,70 @@ pub fn load_player<H: SaveHost + ?Sized>(
     minor: u32,
     l: &EeAppOptionsLimits,
 ) -> i32 {
-    let mut r = h.read_ulong(&mut p.mType);
+    let mut r = h.read_ulong(&mut p.kind);
     if r == OK {
         r = h.load_text(Text::Slot(slot));
     }
     if r == OK {
-        r = h.read_float(&mut p.mPing);
+        r = h.read_float(&mut p.ping);
     }
     if r == OK {
-        r = h.read_ulong(&mut p.mSlot);
+        r = h.read_ulong(&mut p.slot);
     }
     if r == OK {
-        r = h.read_ulong(&mut p.mColor);
+        r = h.read_ulong(&mut p.color);
     }
     if r == OK {
-        r = h.read_ulong(&mut p.mTeam);
+        r = h.read_ulong(&mut p.team);
     }
     if r == OK {
-        r = h.read_ulong(&mut p.mStartingCitizens);
+        r = h.read_ulong(&mut p.starting_citizens);
     }
     if r == OK {
-        r = h.read_bool(&mut p.mIsLocal);
+        r = h.read_bool(&mut p.is_local);
     }
     if r == OK {
-        r = h.read_bool(&mut p.mIsReady);
+        r = h.read_bool(&mut p.is_ready);
     }
     if r == OK {
-        r = h.read_bool(&mut p.mB36);
+        r = h.read_bool(&mut p.b36);
     }
     // Lobby choices are transient. A saved computer carries its own difficulty in the player archive.
-    p.mComputerDifficulty = None;
-    p.mEngine = CHOICE_CLASSIC;
+    p.computer_difficulty = None;
+    p.engine = CHOICE_CLASSIC;
     if r == OK && (major > 0 || minor >= 251) {
-        r = h.read_ulong(&mut p.mEngine);
+        r = h.read_ulong(&mut p.engine);
         if major == 0 && minor < 253 {
-            p.mEngine = match p.mEngine {
+            p.engine = match p.engine {
                 1 => CHOICE_FIRST_AI,
                 2 => CHOICE_RANDOM,
                 _ => CHOICE_CLASSIC,
             };
         }
-        if p.mEngine >= l.engine_choices {
-            p.mEngine = CHOICE_CLASSIC;
+        if p.engine >= l.engine_choices {
+            p.engine = CHOICE_CLASSIC;
         }
     }
-    p.mLoadedType = p.mType as i32;
+    p.loaded_type = p.kind as i32;
     r
 }
 
 /// `EEGameOptionsPlayer::Save`; the first write error.
 pub fn save_player<H: SaveHost + ?Sized>(h: &mut H, p: &EeAppOptionsPlayerFields, slot: u32) -> i32 {
-    let mut r = h.write_ulong(p.mType);
+    let mut r = h.write_ulong(p.kind);
     if r == OK {
         r = h.save_text(Text::Slot(slot));
     }
     let steps: [&dyn Fn(&mut H) -> i32; 9] = [
-        &|h| h.write_float(p.mPing),
-        &|h| h.write_ulong(p.mSlot),
-        &|h| h.write_ulong(p.mColor),
-        &|h| h.write_ulong(p.mTeam),
-        &|h| h.write_ulong(p.mStartingCitizens),
-        &|h| h.write_bool(p.mIsLocal),
-        &|h| h.write_bool(p.mIsReady),
-        &|h| h.write_bool(p.mB36),
-        &|h| h.write_ulong(p.mEngine),
+        &|h| h.write_float(p.ping),
+        &|h| h.write_ulong(p.slot),
+        &|h| h.write_ulong(p.color),
+        &|h| h.write_ulong(p.team),
+        &|h| h.write_ulong(p.starting_citizens),
+        &|h| h.write_bool(p.is_local),
+        &|h| h.write_bool(p.is_ready),
+        &|h| h.write_bool(p.b36),
+        &|h| h.write_ulong(p.engine),
     ];
     for step in steps {
         if r == OK {
@@ -266,47 +266,47 @@ pub fn load<H: SaveHost + ?Sized>(
         r = load_player(h, p, i as u32, major, minor, l);
     }
     if r == OK {
-        r = h.read_ulong(&mut o.mGameSpeed);
+        r = h.read_ulong(&mut o.game_speed);
     }
     if r == OK {
-        r = h.read_ulong(&mut o.mLoadType);
+        r = h.read_ulong(&mut o.load_type);
     }
     if r == OK {
-        r = h.read_ulong(&mut o.mVariant);
+        r = h.read_ulong(&mut o.variant);
     }
     if r == OK {
-        r = h.read_ulong(&mut o.mMapSize);
+        r = h.read_ulong(&mut o.map_size);
     }
     if r == OK {
-        r = h.read_long(&mut o.mEpochStart);
+        r = h.read_long(&mut o.epoch_start);
     }
     if r == OK {
-        r = h.read_long(&mut o.mEpochEnd);
+        r = h.read_long(&mut o.epoch_end);
     }
     if r == OK {
-        r = h.read_ulong(&mut o.mResources);
-        if o.mResources >= l.resource_levels {
-            o.mResources = 0;
+        r = h.read_ulong(&mut o.resources);
+        if o.resources >= l.resource_levels {
+            o.resources = 0;
         }
     }
     if r == OK {
-        r = h.read_ulong(&mut o.mUnitLimit);
+        r = h.read_ulong(&mut o.unit_limit);
     }
     if r == OK {
-        r = h.read_ulong(&mut o.mWondersForVictory);
+        r = h.read_ulong(&mut o.wonders_for_victory);
     }
     if r == OK {
-        r = h.read_ulong(&mut o.mDifficulty);
+        r = h.read_ulong(&mut o.difficulty);
     }
     for v in [
-        &mut o.mVictory,
-        &mut o.mLockTeams,
-        &mut o.mLockSpeed,
-        &mut o.mRevealMap,
-        &mut o.mCheatCodes,
-        &mut o.mRecordGames,
-        &mut o.mAllowCustomCivs,
-        &mut o.mIsMultiplayer,
+        &mut o.victory,
+        &mut o.lock_teams,
+        &mut o.lock_speed,
+        &mut o.reveal_map,
+        &mut o.cheat_codes,
+        &mut o.record_games,
+        &mut o.allow_custom_civs,
+        &mut o.is_multiplayer,
     ] {
         if r == OK {
             r = h.read_bool(v);
@@ -319,23 +319,23 @@ pub fn load<H: SaveHost + ?Sized>(
         r = h.load_text(Text::Option(EE_APP_OPTIONS_SCENARIO));
     }
     if r == OK {
-        r = h.read_ulong(&mut o.mCampaignChecksum);
+        r = h.read_ulong(&mut o.campaign_checksum);
     }
     if r == OK {
-        r = h.read_bool(&mut o.mIsScenarioGame);
+        r = h.read_bool(&mut o.is_scenario_game);
     }
     if r == OK && !(major == 0 && minor < 200) {
         r = h.load_text(Text::Option(EE_APP_OPTIONS_MAP_NAME));
     }
     // port: Lock Difficulty from 0.287 (an older save's game had none: off)
-    o.mLockDifficulty = false;
+    o.lock_difficulty = false;
     if r == OK && ee_sim::save_versions::EESaveHasLockDifficulty(major, minor) {
-        r = h.read_bool(&mut o.mLockDifficulty);
+        r = h.read_bool(&mut o.lock_difficulty);
     }
     #[allow(clippy::unnecessary_cast)] // c_ulong is u64 on LP64
-    let variant = o.mVariant as u32;
-    if o.mVariant >= l.variants || !h.variant_known(variant) {
-        o.mVariant = 0;
+    let variant = o.variant as u32;
+    if o.variant >= l.variants || !h.variant_known(variant) {
+        o.variant = 0;
     }
     r
 }
@@ -350,31 +350,31 @@ pub fn save<H: SaveHost + ?Sized>(h: &mut H, o: &EeAppOptionsFields, players: &[
         r = save_player(h, p, i as u32);
     }
     let steps: [&dyn Fn(&mut H) -> i32; 24] = [
-        &|h| h.write_ulong(o.mGameSpeed),
-        &|h| h.write_ulong(o.mLoadType),
-        &|h| h.write_ulong(o.mVariant),
-        &|h| h.write_ulong(o.mMapSize),
-        &|h| h.write_long(o.mEpochStart),
-        &|h| h.write_long(o.mEpochEnd),
-        &|h| h.write_ulong(o.mResources),
-        &|h| h.write_ulong(o.mUnitLimit),
-        &|h| h.write_ulong(o.mWondersForVictory),
-        &|h| h.write_ulong(o.mDifficulty),
-        &|h| h.write_bool(o.mVictory),
-        &|h| h.write_bool(o.mLockTeams),
-        &|h| h.write_bool(o.mLockSpeed),
-        &|h| h.write_bool(o.mRevealMap),
-        &|h| h.write_bool(o.mCheatCodes),
-        &|h| h.write_bool(o.mRecordGames),
-        &|h| h.write_bool(o.mAllowCustomCivs),
-        &|h| h.write_bool(o.mIsMultiplayer),
+        &|h| h.write_ulong(o.game_speed),
+        &|h| h.write_ulong(o.load_type),
+        &|h| h.write_ulong(o.variant),
+        &|h| h.write_ulong(o.map_size),
+        &|h| h.write_long(o.epoch_start),
+        &|h| h.write_long(o.epoch_end),
+        &|h| h.write_ulong(o.resources),
+        &|h| h.write_ulong(o.unit_limit),
+        &|h| h.write_ulong(o.wonders_for_victory),
+        &|h| h.write_ulong(o.difficulty),
+        &|h| h.write_bool(o.victory),
+        &|h| h.write_bool(o.lock_teams),
+        &|h| h.write_bool(o.lock_speed),
+        &|h| h.write_bool(o.reveal_map),
+        &|h| h.write_bool(o.cheat_codes),
+        &|h| h.write_bool(o.record_games),
+        &|h| h.write_bool(o.allow_custom_civs),
+        &|h| h.write_bool(o.is_multiplayer),
         &|h| h.save_text(Text::Option(EE_APP_OPTIONS_CAMPAIGN)),
         &|h| h.save_text(Text::Option(EE_APP_OPTIONS_SCENARIO)),
-        &|h| h.write_ulong(o.mCampaignChecksum),
-        &|h| h.write_bool(o.mIsScenarioGame),
+        &|h| h.write_ulong(o.campaign_checksum),
+        &|h| h.write_bool(o.is_scenario_game),
         &|h| h.save_text(Text::Option(EE_APP_OPTIONS_MAP_NAME)),
         // port: from 0.287
-        &|h| h.write_bool(o.mLockDifficulty),
+        &|h| h.write_bool(o.lock_difficulty),
     ];
     for step in steps {
         if r == OK {

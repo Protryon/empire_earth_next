@@ -23,10 +23,10 @@ impl Fields {
         (|world: &ee_sim::World| {
             Some(match world.scenario().element(id)? {
                 ScenarioElement::Trigger(_) => return None,
-                ScenarioElement::Condition(c) => Self::Condition(c.mFields),
-                ScenarioElement::Effect(e) => Self::Effect(e.mFields),
-                ScenarioElement::Area(a) => Self::Area(a.mFields),
-                ScenarioElement::Object(o) => Self::Object(o.mFields),
+                ScenarioElement::Condition(c) => Self::Condition(c.fields),
+                ScenarioElement::Effect(e) => Self::Effect(e.fields),
+                ScenarioElement::Area(a) => Self::Area(a.fields),
+                ScenarioElement::Object(o) => Self::Object(o.fields),
             })
         })(sim_world)
     }
@@ -81,20 +81,20 @@ pub(crate) enum RecordText {
 impl RecordText {
     pub(super) fn value(self, row: &ScenarioElement) -> Option<&ee_sim::wide_text::WideText> {
         Some(match self {
-            Self::ConditionName => &row.as_condition()?.mName,
-            Self::ConditionText => &row.as_condition()?.mText,
-            Self::ConditionChat => &row.as_condition()?.mChatText,
-            Self::EffectName => &row.as_effect()?.mName,
-            Self::EffectText => &row.as_effect()?.mText,
-            Self::EffectMessage => &row.as_effect()?.mMessage,
-            Self::EffectNewName => &row.as_effect()?.mNewName,
-            Self::EffectFile => &row.as_effect()?.mFileName,
-            Self::EffectDescription => &row.as_effect()?.mDescription,
-            Self::TriggerName => &row.as_trigger()?.mName,
-            Self::TriggerText => &row.as_trigger()?.mText,
-            Self::ObjectName => &row.as_object()?.mName,
-            Self::AreaName => &row.as_area()?.mName,
-            Self::AreaText => &row.as_area()?.mText,
+            Self::ConditionName => &row.as_condition()?.name,
+            Self::ConditionText => &row.as_condition()?.text,
+            Self::ConditionChat => &row.as_condition()?.chat_text,
+            Self::EffectName => &row.as_effect()?.name,
+            Self::EffectText => &row.as_effect()?.text,
+            Self::EffectMessage => &row.as_effect()?.message,
+            Self::EffectNewName => &row.as_effect()?.new_name,
+            Self::EffectFile => &row.as_effect()?.file_name,
+            Self::EffectDescription => &row.as_effect()?.description,
+            Self::TriggerName => &row.as_trigger()?.name,
+            Self::TriggerText => &row.as_trigger()?.text,
+            Self::ObjectName => &row.as_object()?.name,
+            Self::AreaName => &row.as_area()?.name,
+            Self::AreaText => &row.as_area()?.text,
         })
     }
     pub(crate) fn read(self, _owner: &WorldCell, id: ScenarioElementId, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
@@ -102,19 +102,19 @@ impl RecordText {
     }
     fn assign(self, row: &mut ScenarioElement, bytes: &[u8]) -> Option<()> {
         let field = match self {
-            Self::ConditionName => &mut row.as_condition_mut()?.mName,
-            Self::ConditionText => &mut row.as_condition_mut()?.mText,
-            Self::ConditionChat => &mut row.as_condition_mut()?.mChatText,
-            Self::EffectName => &mut row.as_effect_mut()?.mName,
-            Self::EffectText => &mut row.as_effect_mut()?.mText,
-            Self::EffectMessage => &mut row.as_effect_mut()?.mMessage,
-            Self::EffectNewName => &mut row.as_effect_mut()?.mNewName,
-            Self::EffectFile => &mut row.as_effect_mut()?.mFileName,
-            Self::EffectDescription => &mut row.as_effect_mut()?.mDescription,
-            Self::TriggerName => &mut row.as_trigger_mut()?.mName,
-            Self::TriggerText => &mut row.as_trigger_mut()?.mText,
-            Self::AreaName => &mut row.as_area_mut()?.mName,
-            Self::AreaText => &mut row.as_area_mut()?.mText,
+            Self::ConditionName => &mut row.as_condition_mut()?.name,
+            Self::ConditionText => &mut row.as_condition_mut()?.text,
+            Self::ConditionChat => &mut row.as_condition_mut()?.chat_text,
+            Self::EffectName => &mut row.as_effect_mut()?.name,
+            Self::EffectText => &mut row.as_effect_mut()?.text,
+            Self::EffectMessage => &mut row.as_effect_mut()?.message,
+            Self::EffectNewName => &mut row.as_effect_mut()?.new_name,
+            Self::EffectFile => &mut row.as_effect_mut()?.file_name,
+            Self::EffectDescription => &mut row.as_effect_mut()?.description,
+            Self::TriggerName => &mut row.as_trigger_mut()?.name,
+            Self::TriggerText => &mut row.as_trigger_mut()?.text,
+            Self::AreaName => &mut row.as_area_mut()?.name,
+            Self::AreaText => &mut row.as_area_mut()?.text,
             // Object renames must also update generated conditions.
             Self::ObjectName => return None,
         };
@@ -155,13 +155,13 @@ impl Edit<'_> {
     pub(super) fn apply(self, store: &mut ScenarioStore, id: ScenarioElementId) -> Option<()> {
         match self {
             Self::Text(text, bytes) => text.assign(store.element_mut(id)?, bytes)?,
-            Self::Objects(items) => store.element_mut(id)?.as_effect_mut()?.mObjects.assign(items),
-            Self::AddObject(item) => store.element_mut(id)?.as_effect_mut()?.mObjects.push(item),
-            Self::Units(items) => store.element_mut(id)?.as_object_mut()?.mUnits.assign(items),
-            Self::Enabled(value) => store.element_mut(id)?.as_trigger_mut()?.mFields.mIsOn = value,
-            Self::Looping(value) => store.element_mut(id)?.as_trigger_mut()?.mFields.mIsLooping = value,
-            Self::Cinematic(value) => store.element_mut(id)?.as_trigger_mut()?.mFields.mIsInCinematic = value,
-            Self::Duration(value) => store.element_mut(id)?.as_trigger_mut()?.mFields.mConditionDuration = value,
+            Self::Objects(items) => store.element_mut(id)?.as_effect_mut()?.objects.assign(items),
+            Self::AddObject(item) => store.element_mut(id)?.as_effect_mut()?.objects.push(item),
+            Self::Units(items) => store.element_mut(id)?.as_object_mut()?.units.assign(items),
+            Self::Enabled(value) => store.element_mut(id)?.as_trigger_mut()?.fields.is_on = value,
+            Self::Looping(value) => store.element_mut(id)?.as_trigger_mut()?.fields.is_looping = value,
+            Self::Cinematic(value) => store.element_mut(id)?.as_trigger_mut()?.fields.is_in_cinematic = value,
+            Self::Duration(value) => store.element_mut(id)?.as_trigger_mut()?.fields.condition_duration = value,
             Self::Operator(list, index, value) => store.trigger_entries(id).set_operator(list, index, value),
             Self::Delete(list, index) => store.trigger_entries(id).delete(list, index),
             Self::Condition { index, negate, value } => store.trigger_entries(id).set_condition(index, negate, value),
@@ -172,7 +172,7 @@ impl Edit<'_> {
             Self::Anchor([x, y]) => {
                 store.element_mut(id).and_then(|e| e.as_area_mut()).expect("live area").set_anchor(x, y)
             }
-            Self::SelectMode(mode) => store.element_mut(id)?.as_area_mut()?.mFields.mSelectMode = mode,
+            Self::SelectMode(mode) => store.element_mut(id)?.as_area_mut()?.fields.select_mode = mode,
         }
         Some(())
     }
@@ -197,12 +197,12 @@ mod tests {
         assert!(Edit::Text(RecordText::AreaText, b"bad").apply(&mut store, effect).is_none());
         Edit::Units(&[7, 9]).apply(&mut store, object).unwrap();
         Edit::SelectMode(2).apply(&mut store, area).unwrap();
-        assert_eq!(store.element(object).unwrap().as_object().unwrap().mUnits.items, [7, 9]);
-        assert_eq!(store.element(area).unwrap().as_area().unwrap().mFields.mSelectMode, 2);
+        assert_eq!(store.element(object).unwrap().as_object().unwrap().units.items, [7, 9]);
+        assert_eq!(store.element(area).unwrap().as_area().unwrap().fields.select_mode, 2);
         store.remove_element(effect);
         let replacement = store.new_element(Effects);
         assert!(Edit::AddObject(3).apply(&mut store, effect).is_none());
-        assert!(store.element(replacement).unwrap().as_effect().unwrap().mObjects.items.is_empty());
+        assert!(store.element(replacement).unwrap().as_effect().unwrap().objects.items.is_empty());
     }
 
     #[test]
@@ -218,18 +218,18 @@ mod tests {
             edit.apply(&mut store, trigger).unwrap();
         }
         let t = store.element(trigger).unwrap().as_trigger().unwrap();
-        assert!(t.mFields.mIsInCinematic);
-        assert_eq!(t.mConditions.items.len(), 2);
-        let c = store.cond_entry(t.mConditions.items[0]).unwrap();
-        assert_eq!((c.mValue, c.mIsNot, c.mOperator), (17, true, ee_sim::scenario::kinds::Join::And));
-        let e = store.eff_entry(t.mEffects.items[0]).unwrap();
-        assert_eq!((e.mDelay, e.mEffectIndex), (9, 11));
+        assert!(t.fields.is_in_cinematic);
+        assert_eq!(t.conditions.items.len(), 2);
+        let c = store.cond_entry(t.conditions.items[0]).unwrap();
+        assert_eq!((c.value, c.is_not, c.operator), (17, true, ee_sim::scenario::kinds::Join::And));
+        let e = store.eff_entry(t.effects.items[0]).unwrap();
+        assert_eq!((e.delay, e.effect_index), (9, 11));
 
         Edit::Delete(TriggerList::Conditions, 1).apply(&mut store, trigger).unwrap();
         let t = store.element(trigger).unwrap().as_trigger().unwrap();
-        assert_eq!(t.mConditions.items.len(), 1);
-        let c = store.cond_entry(t.mConditions.items[0]).unwrap();
-        assert_eq!((c.mValue, c.mIsNot), (17, true));
-        assert_eq!(c.mOperator, ee_sim::scenario::kinds::Join::End);
+        assert_eq!(t.conditions.items.len(), 1);
+        let c = store.cond_entry(t.conditions.items[0]).unwrap();
+        assert_eq!((c.value, c.is_not), (17, true));
+        assert_eq!(c.operator, ee_sim::scenario::kinds::Join::End);
     }
 }

@@ -66,7 +66,7 @@ pub struct EeGfxPickBoxUnit {
     pub complex: bool,
     /// the class's `IsPickable()`
     pub pickable: bool,
-    /// `mHitPoints > 0`
+    /// `hit_points > 0`
     pub alive: bool,
     pub category: EEUnitCategory,
     pub unit_type: u32,
@@ -74,7 +74,7 @@ pub struct EeGfxPickBoxUnit {
     pub player_missile: bool,
     /// its player, if it has one
     pub player: Option<PlayerHandle>,
-    /// the outermost carrier's (a complex unit's `mPreviousPart` walked; else the unit's own) id and whether its
+    /// the outermost carrier's (a complex unit's `previous_part` walked; else the unit's own) id and whether its
     /// class is a land building
     pub outer_id: u32,
     pub outer_land_building: bool,

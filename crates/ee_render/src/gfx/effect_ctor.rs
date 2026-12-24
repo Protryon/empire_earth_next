@@ -103,28 +103,28 @@ pub(crate) fn geometry(
         || effect_reads::physical(&to.and_then(|u| u.complex_unit_in(world)).expect("the target's complex unit"));
     match (entry, kind) {
         (Unit, SMOKE) => {
-            Geometry::Smoke { at: position(&effect_reads::physical(&shooter()).location), radius: class().mScale * 0.5 }
+            Geometry::Smoke { at: position(&effect_reads::physical(&shooter()).location), radius: class().scale * 0.5 }
         }
         (Unit, PARTICLE_2D) => Geometry::Particle {
             at: source().complex_unit_in(world).map(|c| position(&effect_reads::physical(&c).location)),
             tile: source().tile_xy(),
-            half: class().mTileSize as f32 * 0.5,
+            half: class().tile_size as f32 * 0.5,
         },
         (BetweenUnits, WINTER_BREATH) => {
             let c = shooter();
             Geometry::Breath {
                 physical: effect_reads::physical(&c),
                 animation: effect_reads::animation(&c),
-                unit_type: class().mUnitType as u64,
-                moving: c.complex_fields().mVelocity != 0.0,
+                unit_type: class().unit_type as u64,
+                moving: c.complex_fields().velocity != 0.0,
             }
         }
         (BetweenUnits, SMOKE_MUZZLE_BLAST | PROJECTILE_2D) => Geometry::Projectile {
             target: target(),
             high_arc: kind == SMOKE_MUZZLE_BLAST
-                && (class().mShootsHigh
-                    || (source().stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls)
-                        && shooter().complex_fields().mIsFiringHigh)),
+                && (class().shoots_high
+                    || (source().stats().is_some_and(|s| s.upgrade().fields.can_fire_over_walls)
+                        && shooter().complex_fields().is_firing_high)),
         },
         _ => Geometry::Direct,
     }
@@ -480,16 +480,16 @@ mod tests {
         let mut w = ee_sim::World::new();
         let class_id = ee_sim::ids::ClassId::new(2);
         let mut class = UnitClass::new();
-        class.fields.mShootsHigh = true;
+        class.fields.shoots_high = true;
         w.unit_classes_mut().insert(class_id, class);
         let [a, b] = [1, 2].map(|n| {
             let mut u = Box::new(Unit::new(true));
-            u.unit.mUnitClass = Some(class_id);
-            u.rts.mObjectKind.mValue = 2;
+            u.unit.unit_class = Some(class_id);
+            u.rts.object_kind.value = 2;
             u.physical_model.frame = n;
-            u.complex.mWeaponTagPoint = n + 10;
+            u.complex.weapon_tag_point = n + 10;
             let (id, _) = w.units_mut().insert(u, true);
-            w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            w.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
             id
         });
         let from = UnitView::from_world_id(&w, a);

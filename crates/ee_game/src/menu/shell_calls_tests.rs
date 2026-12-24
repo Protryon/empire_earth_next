@@ -13,12 +13,12 @@ fn rotates_turning_ghosts_or_selected_units() {
         [0, 1].map(|index| {
             let key = ee_sim::ids::ClassId::new(index);
             let mut class = ee_sim::world::UnitClass::new();
-            class.fields.mUnitType = u32::from(index);
-            class.fields.mAngularAcceleration = f32::from(index);
+            class.fields.unit_type = u32::from(index);
+            class.fields.angular_acceleration = f32::from(index);
             world.unit_classes_mut().insert(key, class);
             let id = world.register_ghost(Default::default());
             let ghost = world.ghost_mut(id).unwrap();
-            ghost.fields.mUnitClass = Some(key);
+            ghost.fields.unit_class = Some(key);
             ghost.transformation = GeTransformation::IDENTITY;
             ghost.transformation.m[0][3] = 12.;
             ghosts::push_in(world, id);

@@ -28,7 +28,7 @@ pub(crate) fn player_name_of(player: P) -> P {
     super::global_objects::opt_player_name(player)
 }
 
-/// `to.mName = from.mName`.
+/// `to.name = from.name`.
 pub(crate) fn player_name_copy(to: P, from: P) {
     wstr::assign_from(player_name_of(to), player_name_of(from));
 }

@@ -41,7 +41,7 @@ impl Entry {
         DatabaseEntry {
             record: self.record,
             classes: self.classes.clone(),
-            button: ButtonHandle::from_index(world.data(), self.record.mButton),
+            button: ButtonHandle::from_index(world.data(), self.record.button),
         }
     }
 }
@@ -56,14 +56,14 @@ impl NativeTechnologies {
         while !file.0.is_empty() {
             let count = file.number()?;
             let epoch = Entry::read(&mut file)?;
-            if blocks.len() >= 1000 || epoch.record.mID != blocks.len() as i32 {
+            if blocks.len() >= 1000 || epoch.record.id != blocks.len() as i32 {
                 return Err("invalid technology epoch");
             }
-            ids.insert(epoch.record.mID);
+            ids.insert(epoch.record.id);
             let mut nodes = Vec::new();
             for _ in 0..count {
                 let node = Entry::read(&mut file)?;
-                let id = node.record.mID;
+                let id = node.record.id;
                 // The compiler emits unoccupied slots too. As in load_epoch
                 // only node IDs starting at 1000 enter the technology index.
                 if id >= 1000 && !ids.insert(id) {
@@ -104,8 +104,8 @@ impl NativeTechnologies {
                 let node = world.tech_mut().prepare_node(epoch);
                 let row = entry.bind(world);
                 world.tech_mut().load_database_node(node, row);
-                if entry.record.mID >= 1000 {
-                    world.tech_mut().index_database_node(epoch, block.epoch.record.mID, node);
+                if entry.record.id >= 1000 {
+                    world.tech_mut().index_database_node(epoch, block.epoch.record.id, node);
                 } else {
                     world.discard_database_node(node);
                 }
@@ -173,7 +173,7 @@ mod tests {
     use super::*;
     fn row(data: &mut Vec<u8>, id: i32) {
         let mut row = [0; std::mem::size_of::<EeTechTreeRecord>()];
-        let at = std::mem::offset_of!(EeTechTreeRecord, mID);
+        let at = std::mem::offset_of!(EeTechTreeRecord, id);
         row[at..at + 4].copy_from_slice(&id.to_le_bytes());
         data.extend(row);
         data.extend(1u32.to_le_bytes());
@@ -190,7 +190,7 @@ mod tests {
         let tree = db.install(&mut world).unwrap();
         let node = world.tech().tree_get(tree, 1023).unwrap();
         assert_eq!(world.tech().node_data(node).unwrap().unit_classes(), &[88]);
-        assert_eq!(world.tech().fields(node).mEpoch, 0);
+        assert_eq!(world.tech().fields(node).epoch, 0);
         assert_eq!((world.tech().node_count(), world.tech().data_count()), (2, 2));
         assert!(db.install(&mut world).is_err());
         assert_eq!(world.tech().tree_get(tree, 1023), Some(node));

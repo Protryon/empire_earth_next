@@ -141,11 +141,11 @@ fn turret_models(fields: &EeDataGraphicObjectFields) -> std::sync::Arc<ee_sim::g
 /// effect's graphic effect and its own object.
 fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) -> World<'_> {
     let mut class = FClass::new();
-    class.fields.mTileSize = 2;
-    class.fields.mIsLandBuildingClass = true;
+    class.fields.tile_size = 2;
+    class.fields.is_land_building_class = true;
     let mut stats = FStats::new(None);
-    stats.fields.mScale = 1.5;
-    stats.fields.mMaxHitPoints = 80;
+    stats.fields.scale = 1.5;
+    stats.fields.max_hit_points = 80;
     let mut loaded = LoadedGraphic::default();
     let mut graphic = GraphicDefinition::default();
     graphic.fields.start_frames[13] = 4;
@@ -176,7 +176,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     let effect_object = push_loaded(&mut table, Default::default(), plane);
     table.install_models(turret_models(&graphic_fields));
     owner.update(|w| w.install_graphics(table));
-    stats.links.mModel = graphic;
+    stats.links.model = graphic;
     let effect = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
         EeDataGraphicEffectFields { size: 3.0, flag1: true, duration: 1500, ..Default::default() },
@@ -185,33 +185,33 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     let class_id = ee_sim::ids::ClassId::new(500);
     let player_id = ee_sim::ids::PlayerId::new(3).unwrap();
     let mut sim_player = Box::new(ee_sim::world::Player::new());
-    sim_player.rts.mPlayerID = 3;
+    sim_player.rts.player_id = 3;
     let mut u0 = Box::new(Unit::new(true));
     let mut u1 = Box::new(Unit::new(false));
     for u in [&mut u0, &mut u1] {
-        u.unit.mUnitClass = Some(class_id);
+        u.unit.unit_class = Some(class_id);
 
-        u.rts.mPlayer = Some(player_id);
-        u.unit.mHitPoints = 40;
-        u.rts.mObjectKind.mValue = 1;
+        u.rts.player = Some(player_id);
+        u.unit.hit_points = 40;
+        u.rts.object_kind.value = 1;
     }
-    u0.rts.mObjectKind.mValue = 2;
+    u0.rts.object_kind.value = 2;
     u0.physical_model.location.m = moved(10.0, 20.0, 1.0);
     u0.physical_model.scale = 0.5;
     u0.physical_model.frame = 7;
-    u0.complex.mAnimation = 2;
+    u0.complex.animation = 2;
 
-    u1.rts.mTileX = 4;
-    u1.rts.mTileY = 6;
+    u1.rts.tile_x = 4;
+    u1.rts.tile_y = 6;
     let (id0, h0, id1, h1, stats) = owner.update(|w| {
         w.set_player(player_id, sim_player);
         w.unit_classes_mut().insert(class_id, class);
         let stats = Some(w.register_upgrade(stats));
-        u0.unit.mStats = stats;
-        u1.unit.mStats = stats;
-        u0.complex.mCommand = Some(ee_sim::units::script::fixture_command(w, 6003));
+        u0.unit.stats = stats;
+        u1.unit.stats = stats;
+        u0.complex.command = Some(ee_sim::units::script::fixture_command(w, 6003));
         let (id0, h0) = w.units_mut().insert(u0, true);
-        w.units_mut().get_mut(id0).unwrap().unit.mComplexUnit = Some(id0);
+        w.units_mut().get_mut(id0).unwrap().unit.complex_unit = Some(id0);
         let (id1, h1) = w.units_mut().insert(u1, true);
         (id0, h0, id1, h1, stats)
     });
@@ -332,7 +332,7 @@ fn retained_unit_rechecks_live_state_after_a_callback_on_the_same_token() {
     };
     let before = w.owner.inspect(|world| unit.read(world, |_, u| u.hit_points()));
     w.owner.update(|world| {
-        world.units_mut().get_mut(id).unwrap().unit.mHitPoints += 1;
+        world.units_mut().get_mut(id).unwrap().unit.hit_points += 1;
     });
     assert_eq!(w.owner.inspect(|world| unit.read(world, |_, u| u.hit_points())), before + 1);
     w.owner.update(|world| {
@@ -525,11 +525,11 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
     let mut w = world(&owner, EE_GFX_EFFECT_KIND_TRACER_BEAM);
     let (id, target) = w.owner.update(|world| {
         let mut unit = Box::new(Unit::new(true));
-        unit.rts.mObjectKind.mValue = 2;
-        unit.unit.mStats = w.stats;
+        unit.rts.object_kind.value = 2;
+        unit.unit.stats = w.stats;
         unit.physical_model.location.m = moved(13.0, 24.0, 1.0);
         let (id, handle) = world.units_mut().insert(unit, true);
-        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
         (id, handle)
     });
     w.unit_ids.push(id);

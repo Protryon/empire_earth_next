@@ -8,7 +8,7 @@
 //! last one's sound.
 //!
 //! Declared difference (unreachable from the game's selections): a unit that is not its own complex unit (a NULL
-//! `mComplexUnit`, which the original dereferenced; a simple `EEUnit`, whose built flag the original read past the
+//! `complex_unit`, which the original dereferenced; a simple `EEUnit`, whose built flag the original read past the
 //! object) is skipped. Every unit of a player's list is a complex unit that is its own (`EEUnit::Init` sets it;
 //! the store's check proves it each tick).
 

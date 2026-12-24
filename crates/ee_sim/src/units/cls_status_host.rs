@@ -30,11 +30,11 @@ impl StatusHost for UnitStep<'_> {
         let world = &*self.world;
         let unit = self.handle;
         let u = world.units().get(self.key?)?;
-        (u.unit.mHitPoints > 0).then(|| st::CloakSource {
+        (u.unit.hit_points > 0).then(|| st::CloakSource {
             unit,
-            player: u.rts.mPlayer.and_then(|id| world.player(id)).map(crate::world::Player::handle),
+            player: u.rts.player.and_then(|id| world.player(id)).map(crate::world::Player::handle),
             position: super::unit_geom::position_of_in(world, unit),
-            concealed: u.complex.mIsCloakable && u.complex.mIsCloaked,
+            concealed: u.complex.is_cloakable && u.complex.is_cloaked,
             hidden_from_viewer: super::uu_reads::cloaked_from_viewer(world, u),
         })
     }
@@ -42,7 +42,7 @@ impl StatusHost for UnitStep<'_> {
         super::unit_queries::UnitQueries { class, unit: self.handle }
             .resolve(self.world)
             .dispatch()
-            .map_or(0, |r| r.class.fields.mCloakRadius as i64)
+            .map_or(0, |r| r.class.fields.cloak_radius as i64)
     }
     fn area_radius(&self, pass: &mut ModifierPass) -> ControlFlow<Output, Option<i64>> {
         let Some(record) = self.key.and_then(|k| self.world.units().get(k)) else { return Continue(None) };
@@ -56,7 +56,7 @@ impl StatusHost for UnitStep<'_> {
     }
     fn camouflage_range(&self) -> Option<(f32, f32)> {
         let target = super::unit_queries::UnitQueries { unit: self.handle, class: None }.resolve(self.world);
-        if target.unit()?.complex.mU32C == 0 {
+        if target.unit()?.complex.u32c == 0 {
             return None;
         }
         let timing = target
@@ -64,7 +64,7 @@ impl StatusHost for UnitStep<'_> {
             .data
             .entry(ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32)
             .float_value;
-        Some((timing, target.stats().map_or(0., |s| s.mRange)))
+        Some((timing, target.stats().map_or(0., |s| s.range)))
     }
     fn detected(&mut self, source: st::CloakSource, radius: f32) -> bool {
         let mut view = super::uu_cases::View(self.world);
@@ -77,12 +77,12 @@ impl StatusHost for UnitStep<'_> {
         let (world, key, id, capture) = (&*self.world, self.key, self.id, self.capture);
         let unit = key.and_then(|k| world.units().get(k)).expect("a live unit");
         // A player can be staged during load. Resolve through the staged handle.
-        let owner = world.player_key(unit.rts.mPlayer.expect("a unit's player"));
-        let no_vital = world.player_by_handle(owner).expect("a unit player").saved.mNumVitalBuildings < 1;
+        let owner = world.player_key(unit.rts.player.expect("a unit's player"));
+        let no_vital = world.player_by_handle(owner).expect("a unit player").saved.num_vital_buildings < 1;
         let unit_type =
-            unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| u64::from(c.fields.mUnitType));
-        let timer = unit.complex.mCamouflageTimer;
-        let second = unit.complex.mU32C;
+            unit.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| u64::from(c.fields.unit_type));
+        let timer = unit.complex.camouflage_timer;
+        let second = unit.complex.u32c;
         let tick_ms = clock_in(world).tick_ms;
         let events = step::camouflage(timer, second, no_vital, tick_ms);
         st::CamouflageStart { capture, id, unit_type, timer, second, no_vital, tick_ms, events }
@@ -95,7 +95,7 @@ impl StatusHost for UnitStep<'_> {
             .get_by_handle(unit)
             .map(|record| {
                 let status = st::StatusFields::from(&record.complex);
-                let power = world.upgrade(record.unit.mStats).map_or(0, |s| s.fields.mPower);
+                let power = world.upgrade(record.unit.stats).map_or(0, |s| s.fields.power);
                 let clock = clock_in(world);
                 let visible = capitol && power > 0 && !crate::units::uu_reads::cloaked_from_viewer(world, record);
                 (status, visible, clock)
@@ -131,9 +131,9 @@ fn clock_in(world: &crate::World) -> Clock {
         return Clock { cinematic: world.in_cinematic(), ..Default::default() };
     };
     Clock {
-        tick_ms: i64::from(p.mTickTimeMs),
-        tick_time: p.mTickTime,
-        game_time: i64::from(p.mGameTime),
+        tick_ms: i64::from(p.tick_time_ms),
+        tick_time: p.tick_time,
+        game_time: i64::from(p.game_time),
         cinematic: world.in_cinematic(),
     }
 }

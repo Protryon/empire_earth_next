@@ -25,7 +25,7 @@ fn read_record(data: &ee_data::tables::SimulationData, f: &mut GameFile) -> (Dat
     for class in classes.iter_mut() {
         f.read_u32().store_in(class);
     }
-    let button = ButtonHandle::from_index(data, record.mButton);
+    let button = ButtonHandle::from_index(data, record.button);
     (DatabaseEntry { record, classes, button }, result)
 }
 
@@ -46,7 +46,7 @@ pub(super) fn load_epoch(
     let mut node_count = 0;
     file.read_u32().store_in(&mut node_count);
     let (entry, mut result) = read_record(&data, file);
-    let epoch_id = entry.record.mID;
+    let epoch_id = entry.record.id;
     ({
         let w = &mut *sim_world;
         w.tech_mut().load_database_epoch(epoch, entry)
@@ -61,7 +61,7 @@ pub(super) fn load_epoch(
         };
         let (entry, status) = read_record(&data, file);
         result = status as i32 as i64;
-        let valid = result == TB_OK && entry.record.mID >= TB_FIRST_NODE_ID;
+        let valid = result == TB_OK && entry.record.id >= TB_FIRST_NODE_ID;
         ({
             let w = &mut *sim_world;
             let s = w.tech_mut();

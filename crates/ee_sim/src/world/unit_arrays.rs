@@ -78,24 +78,24 @@ macro_rules! vec_member {
 
 /// Clears all owned `Vec` containers on `EEComplexUnit`.
 pub fn clear(f: &mut EeUnitsComplexUnitFields) {
-    f.mCargo.clear();
-    f.mBuildQueue.clear();
-    f.mHeldUnits.clear();
-    f.mUnitVariables.clear();
-    f.mBoundedPathTiles.clear();
-    f.mCitizenBuildQueue.clear();
-    f.mIgnoredTargets.clear();
+    f.cargo.clear();
+    f.build_queue.clear();
+    f.held_units.clear();
+    f.unit_variables.clear();
+    f.bounded_path_tiles.clear();
+    f.citizen_build_queue.clear();
+    f.ignored_targets.clear();
 }
 
 /// Frees the backing storage of all owned `Vec` containers on `EEComplexUnit`.
 pub fn free(f: &mut EeUnitsComplexUnitFields) {
-    f.mCargo = Vec::new();
-    f.mBuildQueue = Vec::new();
-    f.mHeldUnits = Vec::new();
-    f.mUnitVariables = Vec::new();
-    f.mBoundedPathTiles = Vec::new();
-    f.mCitizenBuildQueue = Vec::new();
-    f.mIgnoredTargets = Vec::new();
+    f.cargo = Vec::new();
+    f.build_queue = Vec::new();
+    f.held_units = Vec::new();
+    f.unit_variables = Vec::new();
+    f.bounded_path_tiles = Vec::new();
+    f.citizen_build_queue = Vec::new();
+    f.ignored_targets = Vec::new();
 }
 
 #[cfg(test)]
@@ -106,17 +106,17 @@ mod tests {
     #[test]
     fn grows_erases_and_frees() {
         let mut f = EeUnitsComplexUnitFields::default();
-        assert!(f.mCargo.is_empty());
+        assert!(f.cargo.is_empty());
         for i in 1..=5u32 {
-            f.mCargo.push(Some(UnitId::from_parts(i, 1)));
+            f.cargo.push(Some(UnitId::from_parts(i, 1)));
         }
-        f.mCargo.remove(1);
-        f.mCargo.insert(0, Some(UnitId::from_parts(9, 1)));
-        let cargo: Vec<u32> = f.mCargo.iter().map(|c| c.unwrap().index()).collect();
+        f.cargo.remove(1);
+        f.cargo.insert(0, Some(UnitId::from_parts(9, 1)));
+        let cargo: Vec<u32> = f.cargo.iter().map(|c| c.unwrap().index()).collect();
         assert_eq!(cargo, [9, 1, 3, 4, 5]);
-        f.mCargo.clear();
-        assert!(f.mCargo.is_empty() && f.mCargo.capacity() > 0);
+        f.cargo.clear();
+        assert!(f.cargo.is_empty() && f.cargo.capacity() > 0);
         free(&mut f);
-        assert!(f.mCargo.is_empty() && f.mCargo.capacity() == 0);
+        assert!(f.cargo.is_empty() && f.cargo.capacity() == 0);
     }
 }

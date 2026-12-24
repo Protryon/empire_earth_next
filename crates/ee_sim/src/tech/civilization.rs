@@ -8,7 +8,7 @@ pub const EE_TECH_CIV_DEFERRED_INDEX: u32 = 0x15;
 /// `GetBaseCost`: the level's bonus (`LookupLevel`'s second output, as the original passed it) times 100, rounded as
 /// `UMFloatToLong`; 0 for an unknown category.
 pub fn base_cost(level: Option<EeTechCivLevel>) -> i32 {
-    level.map_or(0, |l| ee_base::math::um::lrintf(l.mBonus * 100.0) as i32)
+    level.map_or(0, |l| ee_base::math::um::lrintf(l.bonus * 100.0) as i32)
 }
 
 /// `CanAfford`'s cost: the base plus the category's step for each upgrade of its category in `list`.
@@ -54,8 +54,8 @@ impl UpgradeBudget {
         let civ = &world.player_by_handle(player)?.civilization;
         Some(UpgradeBudget {
             tables: world.tech().civ.clone(),
-            available: civ.mAvailablePoints,
-            purchased: civ.mPurchasedUpgrades.as_slice().to_vec(),
+            available: civ.available_points,
+            purchased: civ.purchased_upgrades.as_slice().to_vec(),
         })
     }
 
@@ -71,11 +71,11 @@ impl UpgradeBudget {
     }
 
     pub fn commit(&self, civ: &mut crate::units::player_civ::EeGameCivFields, upgrade: u32, cost: u32) -> bool {
-        if civ.mAvailablePoints != self.available || civ.mPurchasedUpgrades.as_slice() != self.purchased {
+        if civ.available_points != self.available || civ.purchased_upgrades.as_slice() != self.purchased {
             return false;
         }
-        civ.mAvailablePoints = self.available.wrapping_sub(cost);
-        civ.mPurchasedUpgrades.push(upgrade);
+        civ.available_points = self.available.wrapping_sub(cost);
+        civ.purchased_upgrades.push(upgrade);
         true
     }
 }
@@ -127,8 +127,8 @@ mod tests {
     #[test]
     fn costs_round_the_bonus_and_count_the_category() {
         assert_eq!(base_cost(None), 0);
-        assert_eq!(base_cost(Some(EeTechCivLevel { mValue: 9.0, mBonus: 0.125 })), 12); // 12.5 to even
-        assert_eq!(base_cost(Some(EeTechCivLevel { mValue: 0.0, mBonus: 0.25 })), 25);
+        assert_eq!(base_cost(Some(EeTechCivLevel { value: 9.0, bonus: 0.125 })), 12); // 12.5 to even
+        assert_eq!(base_cost(Some(EeTechCivLevel { value: 0.0, bonus: 0.25 })), 25);
         let list = [up(2, 1), up(3, 4), up(2, 7)];
         assert_eq!(upgrade_cost(10, 5, &list, up(2, 9)), 20);
         assert_eq!(upgrade_cost(10, 5, &list, up(4, 1)), 10);

@@ -90,7 +90,7 @@ fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
         let (driver, round) = match_replay::resume(driver, state, archive.words[0], weather)?;
         (driver, Some(round))
     };
-    if driver.store.inspect(|world| world.saved_physics()).mNumTicksDone != start {
+    if driver.store.inspect(|world| world.saved_physics()).num_ticks_done != start {
         return Err(invalid());
     }
     let mut bytes = Vec::new();

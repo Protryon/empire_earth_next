@@ -96,7 +96,7 @@ fn dialog_line(text: Vec<u8>) -> ChatLogEntry {
 
 /// Dialogs are already on the UI thread. They never enter the network chat queue.
 pub(crate) fn log_dialog(owner: &WorldCell, dialog: &ee_sim::scenario::elements::EESMDialogMessage) {
-    add(owner, dialog_line(dialog.mText.bytes_vec()));
+    add(owner, dialog_line(dialog.text.bytes_vec()));
 }
 
 #[cfg(test)]
