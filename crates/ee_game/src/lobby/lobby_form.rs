@@ -2249,17 +2249,19 @@ mod tests {
 
     #[test]
     fn the_random_map_keeps_a_copy_of_the_lobbys_options_as_a_new_game() {
+        // (values that are copied as they are: without the rules every limit is 0, and no map type is known)
         let (mut form, mut lobby) = (LobbyForm::new(), GameOptions::default());
         lobby.fields.load_type = 2;
-        lobby.fields.unit_limit = 7;
-        lobby.map_type.assign_bytes(b"Islands");
+        lobby.fields.campaign_checksum = 7;
+        lobby.map_name.assign_bytes(b"Islands");
         form.random_map_options(&mut lobby, 15);
-        assert_eq!((lobby.fields.load_type, lobby.fields.unit_limit, lobby.map_type.bytes()), (0, 7, &b"Islands"[..]));
+        let kept = (lobby.fields.load_type, lobby.fields.campaign_checksum, lobby.map_name.bytes());
+        assert_eq!(kept, (0, 7, &b"Islands"[..]));
         // the copy stays as the lobby goes on
-        lobby.fields.unit_limit = 9;
-        assert_eq!(form.options(LobbySource::Copy, &lobby).fields.unit_limit, 7);
+        lobby.fields.campaign_checksum = 9;
+        assert_eq!(form.options(LobbySource::Copy, &lobby).fields.campaign_checksum, 7);
         form.random_map_options(&mut lobby, 15);
-        assert_eq!(form.options(LobbySource::Copy, &lobby).fields.unit_limit, 9);
+        assert_eq!(form.options(LobbySource::Copy, &lobby).fields.campaign_checksum, 9);
     }
 
     #[test]
