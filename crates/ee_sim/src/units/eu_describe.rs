@@ -2,6 +2,7 @@
 //! the texts are made here and appended to the caller's `UWideString` using owned class names.
 
 use crate::game_ids::ResourceType;
+use crate::ids::ClassId;
 
 /// `RTSUnit::Describe` (`long` false) or `DescribeLong`'s text: the id's low 24 bits and the tile (were ee_game rts
 /// units.rs's).
@@ -21,7 +22,7 @@ pub struct DescribeFields {
     pub tile: (i32, i32),
     pub resource_type: ResourceType,
     pub resource_amount: i32,
-    pub unit_type: u32,
+    pub unit_type: ClassId,
     pub hit_points: i32,
     pub max_hit_points: i32,
     pub complex: bool,
@@ -37,7 +38,7 @@ pub fn describe_text(f: &DescribeFields) -> String {
         rts_text(f.id, f.tile.0, f.tile.1, false),
         f.resource_type.raw(),
         f.resource_amount,
-        f.unit_type as i32,
+        f.unit_type.raw(),
         f.hit_points
     )
 }
@@ -51,7 +52,7 @@ pub fn describe_long_text(f: &DescribeFields) -> String {
     }
     s.push_str(&rts_text(f.id, f.tile.0, f.tile.1, true));
     if !f.complex {
-        s.push_str(&format!("Object Type and Name: {}, {}\n", f.unit_type as i32, f.class_name));
+        s.push_str(&format!("Object Type and Name: {}, {}\n", f.unit_type.raw(), f.class_name));
     }
     if f.has_resource {
         s.push_str(&format!("Resource Type/Amount:{} / {}\n", f.resource_type.raw(), f.resource_amount));
@@ -68,12 +69,12 @@ impl DescribeFields {
         let complex = unit.unit.complex_unit.is_some();
         Self {
             id: unit.rts.unit_id,
-            tile: (unit.rts.tile_x, unit.rts.tile_y),
+            tile: unit.rts.tile_or_far().into(),
             resource_type: unit.unit.resource_type,
             resource_amount: unit.unit.resource_amount,
             hit_points: unit.unit.hit_points,
             complex,
-            unit_type: class.map_or(0, |c| c.fields.unit_type),
+            unit_type: class.map(|c| c.fields.unit_type).unwrap_or_default(),
             max_hit_points: unit.unit.stats.and_then(|id| w.upgrade(id)).map_or(0, |s| s.fields.max_hit_points),
             has_resource: unit.unit.resource_type != ResourceType::NONE,
             class_name: class.filter(|_| long && !complex).map(|c| c.name_str().to_owned()).unwrap_or_default(),
@@ -92,7 +93,7 @@ mod tests {
             tile: (4, -1),
             resource_type: ResourceType::GOLD,
             resource_amount: 7,
-            unit_type: 42,
+            unit_type: ClassId::new(42),
             hit_points: 3,
             max_hit_points: 8,
             class_name: "Rock".into(),

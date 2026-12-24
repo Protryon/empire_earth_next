@@ -14,6 +14,8 @@ use crate::combat::flight::{
     missile_accelerate, missile_home, projectile_launch, projectile_step, EeCombatFlightIn, EeCombatFlightOut,
 };
 use crate::combat::{arc, EeCombatArcIn, EeCombatArcOut};
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::UnitHandle;
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::pm::Rates;
@@ -214,7 +216,7 @@ impl crate::units::step::UnitStep<'_> {
         }
         let launch_speed = |launcher: bool| {
             let cid = if launcher { u.complex.launcher_class } else { u.unit.unit_class }?;
-            let ty = world.class(cid)?.fields.unit_type as usize;
+            let ty = world.class(cid)?.fields.unit_type.index();
             let owner = world.player(u.rts.player?)?;
             let upgrade = *owner.objects.upgrades.get(ty)?;
             Some(world.upgrade(upgrade)?.fields.launch_speed)
@@ -626,7 +628,7 @@ mod tests {
         let class = crate::ids::ClassId::new(3);
         let mut record = crate::world::UnitClass::new();
         record.fields.acceleration = 2.5;
-        record.fields.unit_type = 0x325;
+        record.fields.unit_type = ClassId::new(0x325);
         world.unit_classes_mut().insert(class, record);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.max_velocity = 12.;

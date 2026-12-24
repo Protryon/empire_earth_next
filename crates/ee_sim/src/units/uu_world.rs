@@ -16,7 +16,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::{GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, GroupId, MapHandle, PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -50,12 +50,6 @@ pub enum WallPlacement<'a> {
     Complete(&'a mut dyn FnMut(Option<UnitHandle>, &mut crate::World)),
 }
 
-/// The values the bodies test (the C++ enums').
-pub mod k2 {
-    pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
-}
-use k2::*;
-
 /// The sound falloff factors (`gF564520`, `gF56451C`, `gF564518`: the unit's dynamic initializers, unfolded).
 const PAN_DEAD_ZONE: f32 = 0.25;
 const EDGE_FALLOFF: f32 = 0.25;
@@ -85,7 +79,7 @@ pub trait WorldSearch: super::uu::SearchTerrain {
     fn placement_position(&mut self, unit: Option<UnitHandle>) -> [f32; 3];
     /// the scenario editor's unit under the mouse, when it is the player's transport with room for a unit of the
     /// type that may enter it (`EEEditorCanPlace`'s first test)
-    fn editor_transport_takes(&mut self, player: Option<PlayerHandle>, unit_type: i32) -> bool;
+    fn editor_transport_takes(&mut self, player: Option<PlayerHandle>, unit_type: ClassId) -> bool;
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<UnitHandle>;
 }
 
@@ -274,7 +268,7 @@ pub(super) fn unit_tiles_from(
     margin: f32,
     _sim_world: &crate::World,
 ) {
-    if u.tile_x() == -10000 || u.tile_y() == -10000 {
+    if u.0.rts.tile_xy.is_none() {
         return;
     }
     let class = u.class();
@@ -730,7 +724,7 @@ impl ClearanceSite {
         match self {
             Self::Current { unit } => {
                 let u = crate::world::UnitView::from_world_handle(world, unit).expect("a unit");
-                let (x, y) = u.tile_xy();
+                let (x, y) = u.tile_or_far();
                 SiteInputs {
                     unit,
                     class: u.class_in(world).map(|c| c.handle()),
@@ -745,7 +739,7 @@ impl ClearanceSite {
                     unit: replacement,
                     class: super::rec::unit_class_handle_in(world, replacement),
                     player,
-                    at: [old.rts.tile_x, old.rts.tile_y],
+                    at: old.rts.tile_or_far(),
                     force: true,
                 }
             }
@@ -975,7 +969,7 @@ pub fn shape_wall<H: UnitEdits + ?Sized>(
 
 pub(super) struct WallClass {
     handle: Option<UnitClassHandle>,
-    unit_type: u32,
+    unit_type: ClassId,
     capture: crate::units::uu_line::CombatCapture,
 }
 
@@ -989,7 +983,7 @@ impl WallClass {
         if self.handle.is_none() {
             -2
         } else {
-            i64::from(self.unit_type)
+            self.unit_type.raw().into()
         }
     }
 }
@@ -1000,7 +994,7 @@ impl WallClass {
 /// animation. Junctions are determined only after all pieces are in place.
 pub(super) struct WallPlan {
     class: Option<UnitClassHandle>,
-    unit_type: u32,
+    unit_type: ClassId,
     player: Option<PlayerHandle>,
     map: Option<MapHandle>,
     tiles: std::vec::IntoIter<Tile>,
@@ -1080,7 +1074,7 @@ impl WallPlan {
             let at = self.tiles.next()?;
             let corner = self.corners.next().expect("one corner per wall tile");
             if allowed {
-                let site = PlacementSite::read(reader, self.unit_type as i32, at);
+                let site = PlacementSite::read(reader, self.unit_type, at);
                 if check_site(reader, self.player, None, site, skip_player_checks, false, &mut None, sim_world) {
                     self.placed.push(at);
                     return Some(WallAction::Place(at, corner));
@@ -1151,7 +1145,7 @@ pub(super) fn editor_can_place<R: WorldSearch>(
     sim_world: &crate::World,
 ) -> bool {
     let PlacementSite { position: [x, y], unit_type, class: c, map, tile } = site;
-    if unit_type as i32 != ee_data::known::unit::X_CAMERA_OBJECT {
+    if unit_type != known::unit::X_CAMERA_OBJECT {
         let Some(tile) = tile else { return false };
         if !reader.editor_transport_takes(player, unit_type) {
             let class = UuClassView(c.fields, c.obj);
@@ -1165,7 +1159,7 @@ pub(super) fn editor_can_place<R: WorldSearch>(
             }
             if class.tile_size() <= 1
                 && c.land_building == 0
-                && (class.unit_type() == super::uu::k::UU_TYPE_PATH_POINT || class.is_complex() == 1)
+                && (class.unit_type() == known::unit::PATHPOINT || class.is_complex() == 1)
                 && !editor_spacing_clear(reader, class, at, x, y, sim_world)
             {
                 return false;
@@ -1619,8 +1613,8 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
     let mut near = false;
     let mut bonus = 0.0f32;
     let level = UuView(c).garrison_count();
-    let class = |h: &mut H, unit_type: i32| {
-        let c = h.class_at(unit_type as usize).unwrap_or_default();
+    let class = |h: &mut H, unit_type: ClassId| {
+        let c = h.class_at(unit_type).unwrap_or_default();
         UuClassView(c.fields, c.obj)
     };
     // the garrison's first and second levels: max(0, min(level, first)), min(level - first, second - first) unsigned
@@ -1656,9 +1650,9 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
         near = true;
     } else if kind == ResourceType::FOOD
         && last.is_some()
-        && h.record(last).class().unit_type() == UU_TYPE_FARM
+        && h.record(last).class().unit_type() == known::unit::B_FARM
         && {
-            let t = UuView(c).class().unit_type() as i32;
+            let t = UuView(c).class().unit_type();
             t == known::unit::B_GRANARY_IMPROVED || t == known::unit::B_GRANARY
         }
         && h.distance_squared_to_unit(container, last) <= 20.0

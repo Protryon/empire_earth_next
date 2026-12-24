@@ -17,7 +17,7 @@ use crate::units::cu_body::*;
 use crate::units::cu_records::Field;
 use crate::units::cu_records::{Change, ClassField, FloatField, LinkedUnit, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
-use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
+use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsRtsUnitFields, EeUnitsWheel};
 use ee_data::known;
 
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
@@ -1193,8 +1193,11 @@ impl InitialPlacement {
         if slots.start == 0 {
             initialize_collision(&mut step, self.class);
             let mut matrix = self.placement;
-            let tile =
-                (i64::from(ee_base::math::um::floor(matrix[0][3])), i64::from(ee_base::math::um::floor(matrix[1][3])));
+            let tile = EeUnitsRtsUnitFields::tile_from_numbers(
+                ee_base::math::um::floor(matrix[0][3]),
+                ee_base::math::um::floor(matrix[1][3]),
+            )
+            .map(|xy| xy.map(i64::from).into());
             super::eu_body::begin_move(step.world, step.handle, tile, false);
             step.update_water_state(false);
             if Query::Class(ClassField::TileSize).get(step.world, step.handle) > 1 {
@@ -1208,7 +1211,7 @@ impl InitialPlacement {
             step.change(Change::InitializeClass(self.class));
         }
         let (_, class) = super::rec::unit_and_class_in(step.world, step.handle)?;
-        let ty = class?.fields.unit_type as i32 as usize;
+        let ty = class?.fields.unit_type.index();
         let upgrade = *step.world.player_by_handle(self.player)?.objects.upgrades.get(ty)?;
         slots.find_map(|slot| AreaTemplate::read(step.world, upgrade, slot))
     }
@@ -1224,13 +1227,11 @@ pub(super) struct CollisionFlags {
 
 impl CollisionFlags {
     pub(super) fn read(k: &crate::world::unit_class_fields::EeUnitsUnitClassFields) -> Self {
-        use crate::unit_ids::EEUnitTypeID;
-
         let air = k.domains.has(Domains::AIR);
         let collidable = k.is_collidable
             && (!air || crate::units::cls_dispatch::flies_over(k.category, k.domains))
             && !k.is_projectile
-            && k.unit_type != EEUnitTypeID::kUnitTypeWaypoint as u32;
+            && k.unit_type != known::unit::WAYPOINT;
         let hideable = (!air && !k.is_obstacle && !k.is_projectile && k.max_velocity > 0.0)
             || k.family == known::family::AA_BUILDING;
         Self { collidable, hideable }

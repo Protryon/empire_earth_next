@@ -17,7 +17,7 @@ use ee_audio::sound::managerobj::SampleId;
 use ee_base::lle_enums::KeyCode;
 use ee_sim::game_ids::EESoundID;
 use ee_sim::ids::FamilyId;
-use ee_sim::ids::{CalamityId, PlayerHandle, PlayerId, TechnologyId};
+use ee_sim::ids::{CalamityId, ClassId, PlayerHandle, PlayerId, TechnologyId};
 use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
@@ -828,7 +828,7 @@ impl<T: Trace> FormHost for T {
         self.t(Op::NodeClass)
     }
     fn node_calamity(&mut self, _: &mut World) -> Option<CalamityId> {
-        CalamityId::of_technology(self.a(Op::NodeCalamity, 0) as i32)
+        CalamityId::from_record(self.a(Op::NodeCalamity, 0) as i32)
     }
     fn hold_unit(&mut self, unit: i64, _: &mut World) -> HeldUnit {
         match self.a(Op::Unit, unit) {
@@ -1081,7 +1081,7 @@ impl<T: Trace> MouseHost for T {
         self.ab(Op::MdGhost, ghost.into(), 0) != 0
     }
     fn ghost_is_farm(&mut self, ghost: u32, _: &mut World) -> bool {
-        ee_data::unit_roles::Role::Farm.is_given(self.ab(Op::MdGhost, ghost.into(), 1) as i32, None)
+        ee_data::unit_roles::Role::Farm.is_given(ClassId::new(self.ab(Op::MdGhost, ghost.into(), 1) as u16), None)
     }
     fn ghost_tile(&mut self, ghost: u32, _: &mut World) -> [i64; 2] {
         [self.ab(Op::MdGhost, ghost.into(), 2), self.ab(Op::MdGhost, ghost.into(), 3)]

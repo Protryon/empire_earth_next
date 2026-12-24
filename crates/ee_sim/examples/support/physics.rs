@@ -81,7 +81,7 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
     class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
     class.fields.is_complex = 1;
     class.fields.is_deletable = true;
-    class.fields.unit_type = u32::from(id.raw());
+    class.fields.unit_type = id;
     class.fields.domains = Domains::LAND;
     class.fields.tile_size = 1;
     class.fields.terrain_types[0] = true;
@@ -410,8 +410,7 @@ impl Driver {
                 unit.rts.unit_id = AMBIENT[i];
                 unit.rts.is_valid = true;
                 unit.tile_node = Some(Default::default());
-                unit.rts.tile_x = 1;
-                unit.rts.tile_y = 1;
+                unit.rts.tile_xy = Some([1, 1]);
                 unit.rts.player = Some(slot);
                 unit.unit.unit_class = Some(ambient_id);
                 unit.complex.command = Some(command);

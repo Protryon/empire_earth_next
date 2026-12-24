@@ -70,13 +70,19 @@ pub(super) fn reserve(
     }
 }
 
-pub(super) const OFF_MAP: i32 = -10000;
-pub(super) fn assignment_tile(tile: (i32, i32), building_x: i32, last: ee_base::math::types::Ge3DPoint) -> (i32, i32) {
-    if building_x != OFF_MAP {
-        return tile;
-    }
-    let floor = |v| ee_base::math::um::floor(v) as i32;
-    (floor(last.x), floor(last.y))
+/// Where a building counts for its town: its tile, or the last place of one that was taken off the map.
+pub(super) fn assignment_tile(
+    tile: Option<[i32; 2]>,
+    building_on_map: bool,
+    last: ee_base::math::types::Ge3DPoint,
+) -> Option<(i32, i32)> {
+    let tile = if building_on_map {
+        tile
+    } else {
+        let floor = |v| ee_base::math::um::floor(v) as i32;
+        crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(floor(last.x), floor(last.y))
+    };
+    tile.map(Into::into)
 }
 
 pub enum Membership {

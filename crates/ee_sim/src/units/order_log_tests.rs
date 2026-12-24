@@ -1,6 +1,7 @@
 //! order_log.rs: the lines from records and worlds made up here.
 
 use super::*;
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::UnitHandle;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
@@ -140,14 +141,13 @@ fn a_borrowed_log_resolves_saved_targets_and_keeps_empty_group_slots() {
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(1);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = 44;
+    class.fields.unit_type = ClassId::new(44);
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(class_id);
     unit.rts.unit_id = 74;
-    unit.rts.tile_x = 5;
-    unit.rts.tile_y = 8;
+    unit.rts.tile_xy = Some([5, 8]);
     let (key, handle) = world.units_mut().insert(unit, false);
     world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(91), key);
     let group = world

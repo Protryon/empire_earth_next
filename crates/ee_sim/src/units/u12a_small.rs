@@ -437,7 +437,7 @@ mod tests {
                 assert!(entry.unit.is_complex_alloc());
                 assert!(entry.unit.waypoints.is_some());
                 assert_eq!(entry.unit.rts.unit_id, u32::MAX);
-                assert_eq!((entry.unit.rts.tile_x, entry.unit.rts.tile_y), (-10000, -10000));
+                assert_eq!(entry.unit.rts.tile_xy, None);
                 assert!(entry.unit.rts.is_node_freed);
             }
         });

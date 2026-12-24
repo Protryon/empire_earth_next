@@ -3,7 +3,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::game_ids::ResourceType;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
@@ -114,7 +114,7 @@ impl UnitTick {
         let complex = u.rts.object_kind.is_complex();
         Self {
             frame: u.physical_model.frame,
-            on_map: u.rts.tile_x != -10000,
+            on_map: u.rts.tile_xy.is_some(),
             alive: u.unit.hit_points > 0,
             disabled: cx.is_disabled,
             standing_foundation: complex && cx.is_foundation && cx.current_physics_action != 2,
@@ -142,7 +142,7 @@ impl UnitTick {
         {
             let frame = h.animation_frame(unit, sim_world);
             h.edit_unit(unit, UnitEdit::RememberHitPoints, sim_world);
-            (frame, h.class_profile(class, sim_world).physics && h.tile_coords(unit, sim_world)[0] != -10000)
+            (frame, h.class_profile(class, sim_world).physics && h.on_map(unit, sim_world))
         }
     }
 
@@ -1216,24 +1216,29 @@ pub trait UcHost {
     fn unit_tile(&mut self, unit: Option<UnitHandle>) -> u64 {
         panic!("unexpected unit_tile query for {unit:?}")
     }
+    /// Whether the unit is on the map; no unit counts as one that is.
+    fn on_map(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.rts.tile_xy.is_some(), sim_world)
+            .unwrap_or(true)
+    }
     fn tile_coords(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [i32; 2] {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| [u.rts.tile_x, u.rts.tile_y], sim_world)
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.rts.tile_or_far(), sim_world)
             .unwrap_or_default()
     }
     /// Resolve the table row and its construction inputs in one read, before any creation callback.
     #[cfg(not(test))]
     fn class_by_type(
         &mut self,
-        unit_type: u32,
+        unit_type: ClassId,
         sim_world: &crate::World,
     ) -> (Option<UnitClassHandle>, crate::units::uc_create::ClassProfile);
     #[cfg(test)]
     fn class_by_type(
         &mut self,
-        unit_type: u32,
+        unit_type: ClassId,
         _sim_world: &mut crate::World,
     ) -> (Option<UnitClassHandle>, crate::units::uc_create::ClassProfile) {
-        let profile = super::rec::ClassRef::at(unit_type as usize)
+        let profile = super::rec::ClassRef::at(unit_type.index())
             .and_then(super::uc_create::ClassProfile::read)
             .unwrap_or_default();
         (profile.handle, profile)
@@ -1404,7 +1409,7 @@ pub trait UcHost {
         }
     }
     #[cfg(test)]
-    fn unit_type_id(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> u32 {
+    fn unit_type_id(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> ClassId {
         crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.unit_type, sim_world)
             .unwrap_or_default()
     }
@@ -2207,6 +2212,10 @@ pub(crate) mod game {
             )
         }
     }
+    /// The tile of a place, `None` off the map.
+    fn named_tile([x, y]: [i32; 2]) -> Option<[i32; 2]> {
+        crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(x, y)
+    }
     impl PlacementHost for SessionGame<'_> {
         fn spawn_at(
             &mut self,
@@ -2249,7 +2258,7 @@ pub(crate) mod game {
                 Placement::Tile { tile, initialize } => {
                     let (unit, refresh) = self.records.records(
                         |world| {
-                            let unit = crate::units::eu_more::create_simple(world, class, tile, player);
+                            let unit = crate::units::eu_more::create_simple(world, class, named_tile(tile), player);
                             let refresh = if initialize {
                                 crate::units::uck_dispatch::game::initialize_simple(world, class, Some(unit))
                             } else {
@@ -2338,7 +2347,7 @@ pub(crate) mod game {
             xy: [i32; 2],
             sim_world: &mut crate::World,
         ) -> Option<UnitClassHandle> {
-            let to = (i64::from(xy[0]), i64::from(xy[1]));
+            let to = named_tile(xy).map(|xy| xy.map(i64::from).into());
             let (class, origin) = self.records.records(
                 |world| {
                     let class = crate::units::rec::unit_class_handle_in(world, unit);
@@ -2446,7 +2455,7 @@ pub(crate) mod game {
         }
         fn class_by_type(
             &mut self,
-            unit_type: u32,
+            unit_type: ClassId,
             sim_world: &crate::World,
         ) -> (Option<UnitClassHandle>, crate::units::uc_create::ClassProfile) {
             let profile = self
@@ -2454,7 +2463,7 @@ pub(crate) mod game {
                     |w| {
                         crate::units::uc_create::ClassProfile::in_world(
                             w,
-                            crate::units::rec::ClassRef::at(unit_type as usize)?,
+                            crate::units::rec::ClassRef::at(unit_type.index())?,
                         )
                     },
                     sim_world,

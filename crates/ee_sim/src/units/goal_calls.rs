@@ -1,6 +1,6 @@
 //! Operations on generational goal keys.
 use super::goal_spec::{make_from, Construction};
-use crate::ids::TechnologyId;
+use crate::ids::{ClassId, TechnologyId};
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -16,7 +16,7 @@ use ee_base::math::types::Ge3DPoint;
 pub(crate) struct WorkerTarget {
     pub(crate) unit: Option<UnitHandle>,
     pub(crate) gather_waiting: Option<bool>,
-    site: Option<(Option<PlayerHandle>, i32)>,
+    site: Option<(Option<PlayerHandle>, ClassId)>,
 }
 
 impl WorkerTarget {

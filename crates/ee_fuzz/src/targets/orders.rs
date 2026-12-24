@@ -49,7 +49,7 @@ pub fn small_world() -> WorldStore {
     for (class, category) in CLASSES {
         let mut row = UnitClass::new();
         row.fields.category = category;
-        row.fields.unit_type = class.into();
+        row.fields.unit_type = ClassId::new(class);
         row.fields.terrain_types[0] = true;
         row.fields.domains = Domains::LAND;
         row.fields.is_complex = 1;
@@ -129,7 +129,7 @@ fn add_unit(store: &WorldStore, owner: PlayerId, number: u16, class: ClassId) {
         unit.rts.is_valid = true;
         // (the land is a diamond in the square of tiles: its middle holds them all)
         let (x, y) = (20 + 8 * i32::from(owner.raw()), 26 + 2 * i32::from(number));
-        (unit.rts.tile_x, unit.rts.tile_y) = (x as _, y as _);
+        unit.rts.tile_xy = Some([x as _, y as _]);
         unit.unit.hit_points = 50;
         unit.unit.unit_class = Some(class);
         unit.complex.is_commandable = true;

@@ -5,7 +5,7 @@
 
 use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
-use crate::ids::FamilyId;
+use crate::ids::{ClassId, FamilyId};
 use crate::ids::{PlayerHandle, StatsHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -41,11 +41,11 @@ pub struct EeCombatStoredUnit {
     pub land_building: u8,
     /// `mGoalState->mKind`, -1 for none
     pub goal_kind: Option<EEUnitGoalKind>,
-    pub tile_x: i32,
-    pub tile_y: i32,
+    /// The tile, `None` off the map.
+    pub tile: Option<[i32; 2]>,
     pub hit_points: i32,
     /// No class is distinct from a class with a full-width type ID.
-    pub unit_type: Option<u32>,
+    pub unit_type: Option<ClassId>,
     pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub category: Option<EEUnitCategory>,
     /// `mCommand ? mCommand->mType : 0`
@@ -71,9 +71,17 @@ pub struct EeCombatStoredUnit {
 }
 
 impl EeCombatStoredUnit {
+    /// The tile for what measures from it: far from everything off the map, (0, 0) for no unit (the empty record).
+    pub fn tile_or_far(&self) -> [i32; 2] {
+        let none = if self.object.is_some() { crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP } else { 0 };
+        self.tile.unwrap_or([none; 2])
+    }
+}
+
+impl EeCombatStoredUnit {
     pub(super) fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
         self.category.is_some()
-            && self.unit_type.is_some_and(|unit_type| role.is_of(self.set_roles, unit_type as i32, self.category))
+            && self.unit_type.is_some_and(|unit_type| role.is_of(self.set_roles, unit_type, self.category))
     }
 }
 
@@ -134,8 +142,7 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
         object_kind,
         goal_kind: None,
         unit_type: None,
-        tile_x: u.rts.tile_x,
-        tile_y: u.rts.tile_y,
+        tile: u.rts.tile_xy,
         ..Default::default()
     };
     if object_kind.is_unit() {
@@ -238,7 +245,8 @@ pub fn fill_condition(
     target: Option<UnitHandle>,
     complex: Option<UnitHandle>,
 ) {
-    *i = EeCombatConditionIn { kind, event, ..Default::default() };
+    // (without a target the record holds the tile (0, 0): no target is not one off the map)
+    *i = EeCombatConditionIn { kind, event, target_tile: Some([0; 2]), ..Default::default() };
     let u = unit_of_in(w, unit).unwrap_or_default();
     i.unit_id = u.id;
     i.goal_kind = u.goal_kind;
@@ -263,7 +271,7 @@ pub fn fill_condition(
     }
     i.target_id = t.id;
     i.target_hp = t.hit_points;
-    i.target_tile = [t.tile_x, t.tile_y];
+    i.target_tile = t.tile;
     if let Some(c) = unit_of_in(w, complex) {
         i.target_complex = 1;
         i.target_velocity = f32::from_bits(c.velocity);

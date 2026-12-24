@@ -22,7 +22,7 @@ fn definitions(roster: &Roster) -> (World, [TechNodeId; 3]) {
     roster.install(&mut world).unwrap();
     let class = ClassId::new(52);
     let mut data = UnitClass::new();
-    data.fields.unit_type = 52;
+    data.fields.unit_type = ClassId::new(52);
     // Registering the completed producer must not research epoch zero
     // before the first paid order starts.
     data.fields.technology = None;
@@ -178,7 +178,7 @@ fn training_ground(world: &mut World) {
     world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().fields.tile_size = 2;
     let mut class = UnitClass::new();
     let f = &mut class.fields;
-    f.unit_type = 31;
+    f.unit_type = ClassId::new(31);
     f.category = EEUnitCategory::kUnitCategoryLand;
     f.tile_size = 1;
     f.is_complex = 1;
@@ -256,8 +256,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, UnitHandle) {
     unit.rts.player = Some(slot);
     unit.rts.unit_id = id.raw();
     unit.rts.is_valid = true;
-    unit.rts.tile_x = 7;
-    unit.rts.tile_y = 6;
+    unit.rts.tile_xy = Some([7, 6]);
     unit.unit.unit_class = Some(ClassId::new(52));
     unit.unit.stats = owner.objects.upgrades[52];
     unit.unit.hit_points = 100;
@@ -507,7 +506,7 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
         production_step(&session);
         session.inspect(|world| {
             let child = world.units().get_by_saved(SavedUnitId::from_parts(slot, 8)).unwrap();
-            assert_eq!((child.rts.tile_x, child.rts.tile_y), (7, 5));
+            assert_eq!(child.rts.tile_xy, Some([7, 5]));
             let seat = world.player(slot).unwrap();
             assert_eq!(seat.saved.resource_caps[3], 13);
             assert_eq!(seat.rts.next_unique_id, 9);

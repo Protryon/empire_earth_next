@@ -530,7 +530,7 @@ mod tests {
         let class_id = ClassId::new(1);
         let mut cls = UnitClass::new();
         cls.fields.category = EEUnitCategory::kUnitCategoryBuilding;
-        cls.fields.unit_type = 43;
+        cls.fields.unit_type = ClassId::new(43);
         cls.fields.tile_size = 1;
         cls.fields.scale = 1.0;
         world.unit_classes_mut().insert(class_id, cls);
@@ -557,8 +557,7 @@ mod tests {
         u.rts.is_valid = true;
         u.rts.player = Some(player_id);
         u.rts.tile = Some(TilePos::new(0, 0));
-        u.rts.tile_x = 0;
-        u.rts.tile_y = 0;
+        u.rts.tile_xy = Some([0, 0]);
         u.unit.hit_points = hit_points;
         u.unit.unit_class = Some(class_id);
         u.complex.is_built = true;

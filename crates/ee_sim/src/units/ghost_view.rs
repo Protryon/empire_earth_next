@@ -1,4 +1,5 @@
 //! Copy only owned placement data before invoking game services.
+use crate::ids::ClassId;
 use crate::ids::{GhostId, UnitClassHandle};
 #[cfg(not(test))]
 use crate::ids::{PlayerHandle, UnitHandle};
@@ -14,7 +15,7 @@ impl Class {
     ) -> Self {
         Self {
             handle: Some(handle),
-            kind: f.unit_type as i32 as i64,
+            kind: f.unit_type,
             category: f.category,
             size: f.tile_size as i64,
             fixed: f.max_angular_velocity == 0.,
@@ -41,7 +42,7 @@ impl Placement {
         let f = &o.fields;
         let player = f.player;
         let owner = w.player_by_handle(player);
-        let upgrade = class.and_then(|c| owner?.objects.upgrades.get(c.kind as u32 as usize).copied());
+        let upgrade = class.and_then(|c| owner?.objects.upgrades.get(c.kind.index()).copied());
         Self {
             class: class.unwrap_or_default(),
             tile: [f.tile_x, f.tile_y],
@@ -73,7 +74,7 @@ mod live {
             return None;
         }
         Some(Wall {
-            tile: [u.rts.tile_x, u.rts.tile_y],
+            tile: u.rts.tile_or_far(),
             marked_direction: u
                 .unit
                 .complex_unit
@@ -130,12 +131,9 @@ mod live {
         fn parts<const N: usize>(&self, i: usize) -> (usize, [Option<GhostId>; N]) {
             ghosts::parts::<N>(self, i)
         }
-        fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N] {
-            indices.map(|index| {
-                rec::ClassRef::at(index as usize)
-                    .and_then(|key| key.resolve(self))
-                    .map(|c| Class::from_fields(c.as_handle(), &c.fields))
-                    .unwrap_or_default()
+        fn classes<const N: usize>(&self, types: [ClassId; N]) -> [Class; N] {
+            types.map(|unit_type| {
+                self.class(unit_type).map(|c| Class::from_fields(c.as_handle(), &c.fields)).unwrap_or_default()
             })
         }
         fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class {
@@ -144,8 +142,8 @@ mod live {
         fn wall_class(&self, player: Option<PlayerHandle>, tech: TechnologyId) -> Class {
             Class::resolve(self, crate::units::tech_cases::wall_class_in(self, player, tech))
         }
-        fn farm_type(&self, player: Option<PlayerHandle>) -> i64 {
-            i64::from(crate::units::uc_create::farm_type_in(self, player))
+        fn farm_type(&self, player: Option<PlayerHandle>) -> ClassId {
+            crate::units::uc_create::farm_type_in(self, player).unwrap_or_default()
         }
         fn orient_wall(&mut self, g: GhostId, corner: i32) {
             self.pose(g, |_, t| crate::units::uu_ffi::orient_wall_piece(t, corner));
@@ -248,7 +246,7 @@ mod tests {
         let mut world = World::new();
         let id = crate::ids::ClassId::new(3);
         let mut cls = UnitClass::new();
-        cls.fields.unit_type = 1;
+        cls.fields.unit_type = ClassId::new(1);
         let class = world.unit_classes_mut().insert(id, cls);
         let mut upgrade = UnitClassUpgrade::new(Some(id));
         upgrade.links.model = Some(GraphicObjectHandle::fixture(47));
@@ -266,7 +264,7 @@ mod tests {
         assert_eq!(p.model, Some(GraphicObjectHandle::fixture(47)));
         assert_eq!(p.player_id, Some(12));
         assert_eq!(p.player, Some(handle));
-        assert_eq!(p.class.kind, 1);
+        assert_eq!(p.class.kind, ClassId::new(1));
         world.remove_upgrade(stats).unwrap();
         assert!(Placement::read(&world, id).unwrap().model.is_none());
     }

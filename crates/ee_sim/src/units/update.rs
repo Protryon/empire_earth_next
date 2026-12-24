@@ -4,8 +4,7 @@
 //! to live unit queries. Timer arithmetic uses the original 32-bit widths.
 
 use crate::game_ids::ResourceType;
-use crate::ids::FamilyId;
-use crate::ids::UnitHandle;
+use crate::ids::{ClassId, FamilyId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cu_life::{PulseSample, PulseTint};
@@ -38,20 +37,12 @@ pub(super) enum UpdateSequence {
 }
 
 // the original's constants (ee/EEUnitAction.h, ee/EEUnitGoal.h, ee/EEUnitClassIDs.h, ee/EEUCGate.cpp, EEPlayer.h)
-const UNIT_TYPE_HOUSE: u32 = ee_data::known::unit::B_HOUSE as u32;
-const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
-const UNIT_TYPE_RES_FISH: u32 = ee_data::known::unit::RES_FISH as u32;
-const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
-const UNIT_TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
-const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 /// the flight state 5 (`current_physics_order`), which the flight state machine enters and leaves at once
 const FLIGHT_STATE_5: u32 = 5;
 /// `kGateOpen`, `kGateClosed`, `kGateStep`
 const GATE_OPEN: f32 = 1.0;
 const GATE_CLOSED: f32 = 0.0;
 const GATE_STEP: f32 = 0.2;
-/// `tile_x` of a unit off the map
-pub(super) const OFF_MAP: i32 = -10000;
 
 /// Preserve the distinction between an absent mine and a stale mine link
 /// (present, but naming no unit).
@@ -77,10 +68,10 @@ pub(super) trait TickData {
     fn regenerates(&self) -> bool;
     fn herd(&self) -> bool;
     fn owner(&self) -> u32;
-    fn tile_x(&self) -> i32;
+    fn on_map(&self) -> bool;
     fn command(&self) -> EEUnitActionID;
     fn goal_kind(&self) -> Option<EEUnitGoalKind>;
-    fn unit_type(&self) -> u32;
+    fn unit_type(&self) -> ClassId;
     fn hit_points(&self) -> i32;
     fn family(&self) -> FamilyId;
     fn built(&self) -> bool;
@@ -174,10 +165,10 @@ impl<T: TickData> Tick<'_, T> {
         (self.host.command() != EEUnitActionID::kActionIdle).then(|| self.host.flight_time())
     }
 
-    fn building_type_and_standing(&self) -> (u32, bool) {
+    fn building_type_and_standing(&self) -> (ClassId, bool) {
         let kind = self.host.unit_type();
         let standing =
-            (self.host.family() == known::family::WALLS || kind == UNIT_TYPE_HOUSE) && self.host.hit_points() > 0;
+            (self.host.family() == known::family::WALLS || kind == known::unit::B_HOUSE) && self.host.hit_points() > 0;
         (kind, standing)
     }
 
@@ -197,7 +188,7 @@ impl<T: TickData> Tick<'_, T> {
 
     /// the class has a physics model and the unit is on the map
     fn can_step(&mut self) -> bool {
-        self.host.physics_model() && self.host.tile_x() != OFF_MAP
+        self.host.physics_model() && self.host.on_map()
     }
 }
 
@@ -274,10 +265,10 @@ impl<T: TickData> Tick<'_, T> {
         let (unit_type, standing) = self.building_type_and_standing();
         if standing {
             Action::Standing { camouflage: self.host.calamity_camouflage() }
-        } else if (self.host.class_unarmed() && !self.host.is_priest()) || unit_type == UNIT_TYPE_CP_MISSILE_BASE {
+        } else if (self.host.class_unarmed() && !self.host.is_priest()) || unit_type == known::unit::CP_MISSILE_BASE {
             Action::Unarmed {
                 step: self.host.physics_action() == 2 && self.can_step(),
-                capitol: unit_type == UNIT_TYPE_CAPITOL,
+                capitol: unit_type == known::unit::B_CAPITOL,
             }
         } else {
             Action::Armed
@@ -322,7 +313,7 @@ impl<T: TickData> Tick<'_, T> {
     }
 
     fn farm(&mut self) {
-        if self.host.unit_type() != UNIT_TYPE_ROBOTIC_FARM
+        if self.host.unit_type() != known::unit::B_ROBOTIC_FARM
             || self.host.game_time() < self.host.graze_time()
             || !self.host.built()
         {
@@ -353,8 +344,8 @@ impl<T: TickData> Tick<'_, T> {
             Building | MiningBuilding => self.building(),
             Landable | AirAnimal => Action::Flight(self.flight(kind == Landable)),
             Land if self.herd_or_nature() || self.host.animal_on_map() => Action::Animal,
-            Naval if self.host.unit_type() == UNIT_TYPE_RES_FISH => Action::Fish,
-            Fortress if self.host.unit_type() == UNIT_TYPE_TELEPORTER => {
+            Naval if self.host.unit_type() == known::unit::RES_FISH => Action::Fish,
+            Fortress if self.host.unit_type() == known::unit::B_TELEPORTER => {
                 self.host.regenerate_power();
                 self.movement(kind)
             }
@@ -696,10 +687,10 @@ mod tests {
         regenerates: bool,
         herd: bool,
         owner: u32,
-        tile_x: i32,
+        on_map: bool,
         command: EEUnitActionID,
         goal_kind: Option<EEUnitGoalKind>,
-        unit_type: u32,
+        unit_type: ClassId,
         hit_points: i32,
         family: FamilyId,
         built: bool,
@@ -820,8 +811,8 @@ mod tests {
         fn owner(&self) -> u32 {
             self.owner
         }
-        fn tile_x(&self) -> i32 {
-            self.tile_x
+        fn on_map(&self) -> bool {
+            self.on_map
         }
         fn command(&self) -> EEUnitActionID {
             self.command
@@ -829,7 +820,7 @@ mod tests {
         fn goal_kind(&self) -> Option<EEUnitGoalKind> {
             self.goal_kind
         }
-        fn unit_type(&self) -> u32 {
+        fn unit_type(&self) -> ClassId {
             self.unit_type
         }
         fn hit_points(&self) -> i32 {
@@ -1060,7 +1051,7 @@ mod tests {
     }
 
     fn soldier() -> Mock {
-        Mock { owner: 2, physics_model: true, ..Default::default() }
+        Mock { owner: 2, physics_model: true, on_map: true, ..Default::default() }
     }
 
     #[test]
@@ -1148,7 +1139,7 @@ mod tests {
         }
         // off the map: no step; a medic healing: the search and the work; regeneration
         let mut m = soldier();
-        m.tile_x = OFF_MAP;
+        m.on_map = false;
         m.medic = true;
         m.goal_kind = Some(EEUnitGoalKind::kGoalHealUnit);
         m.regenerates = true;
@@ -1161,7 +1152,7 @@ mod tests {
         );
         // a fish
         let mut m = soldier();
-        m.unit_type = UNIT_TYPE_RES_FISH;
+        m.unit_type = known::unit::RES_FISH;
         run(UpdateSequence::Naval, &mut m, sim_world);
         assert_eq!(ops(&m), vec![TRACE_RESOURCE_UNIT]);
     }
@@ -1219,7 +1210,7 @@ mod tests {
         run(UpdateSequence::HelicopterTransport, &mut m, sim_world);
         assert_eq!(*ops(&m).last().unwrap(), TRACE_ORBITALS);
         let mut m = soldier();
-        m.unit_type = UNIT_TYPE_TELEPORTER;
+        m.unit_type = known::unit::B_TELEPORTER;
         run(UpdateSequence::Fortress, &mut m, sim_world);
         let o = ops(&m);
         assert_eq!(o[0], TRACE_REGENERATE_POWER);
@@ -1229,7 +1220,7 @@ mod tests {
     #[test]
     fn teleporter_power_and_health_sample_share_the_fortress_opening() {
         let mut host = soldier();
-        host.unit_type = UNIT_TYPE_TELEPORTER;
+        host.unit_type = known::unit::B_TELEPORTER;
         let movement = Read::Begin.prepare(UpdateSequence::Fortress, &mut host);
         assert_eq!(ops(&host), [TRACE_REGENERATE_POWER, TRACE_LAST_HIT_POINTS]);
         assert!(matches!(movement, Action::Move(true)));
@@ -1365,7 +1356,7 @@ mod tests {
     }
 
     fn building_mock() -> Mock {
-        Mock { owner: 2, hit_points: 100, ..Default::default() }
+        Mock { owner: 2, hit_points: 100, on_map: true, ..Default::default() }
     }
 
     #[test]
@@ -1381,7 +1372,7 @@ mod tests {
         assert_eq!(ops(&m), vec![TRACE_CAMOUFLAGE_TIMER]);
         // a dead house updates as a building; an armed one as armed; a priest building as armed
         let mut m = building_mock();
-        m.unit_type = UNIT_TYPE_HOUSE;
+        m.unit_type = known::unit::B_HOUSE;
         m.hit_points = 0;
         run(UpdateSequence::Building, &mut m, sim_world);
         assert_eq!(ops(&m), vec![TRACE_UPDATE_ARMED]);
@@ -1393,7 +1384,7 @@ mod tests {
         // an unarmed capitol with power, stepping
         let mut m = building_mock();
         m.class_unarmed = true;
-        m.unit_type = UNIT_TYPE_CAPITOL;
+        m.unit_type = known::unit::B_CAPITOL;
         m.stats_power = 3;
         m.physics_action = 2;
         m.physics_model = true;
@@ -1401,7 +1392,7 @@ mod tests {
         assert_eq!(ops(&m), vec![TRACE_PHYSICS_STEP, TRACE_DONE, TRACE_REGENERATE_POWER, TRACE_UPDATE_BUILDING]);
         // the missile base is unarmed by its type
         let mut m = building_mock();
-        m.unit_type = UNIT_TYPE_CP_MISSILE_BASE;
+        m.unit_type = known::unit::CP_MISSILE_BASE;
         run(UpdateSequence::Building, &mut m, sim_world);
         assert_eq!(ops(&m), vec![TRACE_UPDATE_BUILDING]);
     }
@@ -1411,7 +1402,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut farm = |game: u32, graze: u32, built: bool| {
             let mut m = building_mock();
-            m.unit_type = UNIT_TYPE_ROBOTIC_FARM;
+            m.unit_type = known::unit::B_ROBOTIC_FARM;
             m.class_unarmed = true;
             m.game_time = game;
             m.graze_time = graze;

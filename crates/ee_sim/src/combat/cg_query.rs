@@ -14,8 +14,11 @@
 use crate::combat::damage::EeCombatDamageCall;
 #[cfg(test)]
 use crate::game_ids::EEDamageForm;
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::unit_ids::{EEUnitCategory, EEUnitGoalKind};
+use ee_data::known;
 
 /// A query call's context: the call's unit, goal and class, Attacked's goal and its helper's clone,
 /// ApplyHit's unit effect, Attacked's reach tile, FireShot's drop point, Attacked's units near, and
@@ -147,8 +150,7 @@ pub trait Queries {
         &mut self,
         unit: Option<UnitHandle>,
         target: Option<UnitHandle>,
-        x: f32,
-        y: f32,
+        center: Option<[f32; 2]>,
         sim_world: &mut crate::World,
     ) -> f32;
     fn is_seen_by(
@@ -261,8 +263,6 @@ fn distance_squared(world: &crate::World, pair: [Option<UnitHandle>; 2]) -> f32 
 /// "CBRW", "CBRT"
 const CBRW: u32 = u32::from_le_bytes(*b"CBRW");
 const CBRT: u32 = u32::from_le_bytes(*b"CBRT");
-/// `kUnitTypeRoboticFarm` (ee/EEUnitClassIDs.h)
-const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 
 /// The reach record and the result (`EECombatCapture`'s payload).
 fn reach_words(i: &crate::combat::EeCombatReachIn, out: i32) -> [u32; 7] {
@@ -300,7 +300,7 @@ fn reach_in(
     } else {
         input.distance_squared = distance_squared(world, pair);
         input.flag_a = i32::from(target.is_wall);
-        input.flag_b = i32::from(target.unit_type == UNIT_TYPE_ROBOTIC_FARM);
+        input.flag_b = i32::from(target.unit_type == known::unit::B_ROBOTIC_FARM);
         (CBRW, crate::combat::work_reach(&input))
     };
     Measurement { accepted: result != 0, tag, words: reach_words(&input, result) }
@@ -408,7 +408,7 @@ fn aim_target(world: &crate::World, target: Option<UnitHandle>) -> [f32; 2] {
     if let Some(complex) = row.and_then(|u| u.unit.complex_unit).and_then(|id| world.units().get(id)) {
         return crate::units::unit_geom::physical_xy(Some(complex));
     }
-    row.map_or([0.5; 2], |u| [u.rts.tile_x as f32 + 0.5, u.rts.tile_y as f32 + 0.5])
+    row.map_or([0.5; 2], |u| u.rts.tile_or_far().map(|v| v as f32 + 0.5))
 }
 
 #[cfg(not(test))]
@@ -478,10 +478,6 @@ impl Facing for Aim {
     }
 }
 
-// Rust entry points of other modules called by their C names (their modules are private).
-#[cfg(not(test))]
-pub(crate) mod rust_calls {}
-
 #[cfg(not(test))]
 impl Aim {
     pub(crate) fn faces(mut self, tolerance: bool) -> bool {
@@ -527,12 +523,11 @@ mod game {
             &mut self,
             unit: Option<UnitHandle>,
             target: Option<UnitHandle>,
-            x: f32,
-            y: f32,
+            center: Option<[f32; 2]>,
             sim_world: &mut crate::World,
         ) -> f32 {
             with(self.world, (unit, None), None, |h| {
-                crate::combat::leaves::host_hit_distance_squared(unit, target, x, y, h, sim_world)
+                crate::combat::leaves::host_hit_distance_squared(unit, target, center, h, sim_world)
             })
         }
         fn is_seen_by(
@@ -567,10 +562,10 @@ pub(crate) fn hit_distance_squared_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
     target: Option<UnitHandle>,
-    (x, y): (f32, f32),
+    center: Option<[f32; 2]>,
     sim_world: &mut crate::World,
 ) -> f32 {
-    game::Game::for_owner(owner).hit_distance_squared(unit, target, x, y, sim_world)
+    game::Game::for_owner(owner).hit_distance_squared(unit, target, center, sim_world)
 }
 
 #[cfg(not(test))]
@@ -869,8 +864,7 @@ mod tests {
             &mut self,
             _: Option<UnitHandle>,
             _: Option<UnitHandle>,
-            _: f32,
-            _: f32,
+            _: Option<[f32; 2]>,
             _sim_world: &mut crate::World,
         ) -> f32 {
             0.0
@@ -1039,7 +1033,7 @@ mod tests {
             if n == 1 {
                 class.fields.category = EEUnitCategory::kUnitCategoryNavalCitizen;
             } else {
-                class.fields.unit_type = 0x33a;
+                class.fields.unit_type = ClassId::new(0x33a);
                 class.fields.is_tree = true;
                 class.fields.is_wall = true;
             }
@@ -1061,8 +1055,7 @@ mod tests {
         let (mut w, [source, target]) = measured_units();
         let id = w.units().id_of_handle(source).unwrap();
         let row = w.units_mut().get_by_handle_mut(target).unwrap();
-        row.rts.tile_x = -3;
-        row.rts.tile_y = 8;
+        row.rts.tile_xy = Some([-3, 8]);
         row.unit.complex_unit = Some(id);
         assert_eq!(aim_target(&w, target), [3., 0.]);
         w.units_mut().remove(id);

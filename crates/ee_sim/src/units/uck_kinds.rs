@@ -7,6 +7,8 @@ use crate::unit_ids::Domains;
 #[cfg(test)]
 use crate::unit_ids::EEUnitCategory;
 use crate::units::{actions::ActionSequence, kinds::*, rec::UnitRef, update::UpdateSequence};
+#[cfg(not(test))]
+use ee_data::known;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Action {
@@ -318,7 +320,7 @@ fn water_arrival(world: &crate::World, u: &crate::world::Unit, kind: Arrival, va
     }
     let path = u.waypoints.as_deref();
     let point = path.and_then(|l| l.path_start()).map(|v| v.0).unwrap_or_default();
-    let at_tile = [u.rts.tile_x, u.rts.tile_y] == [floor(point[0]), floor(point[1])];
+    let at_tile = u.rts.tile_or_far() == [floor(point[0]), floor(point[1])];
     if kind == Arrival::OffshoreBuilding {
         return at_tile;
     }
@@ -562,10 +564,7 @@ pub mod game {
                         return (u.unit.hit_points > 0 && u.complex.velocity != 0.0)
                             .then(|| Emission::Trail(ClassEffect::new(ctx.world, trail)));
                     }
-                    Effect::Dock
-                        if ![ee_data::known::unit::B_DOCK, ee_data::known::unit::B_NAVY_YARD]
-                            .contains(&(cls.unit_type as i32)) =>
-                    {
+                    Effect::Dock if ![known::unit::B_DOCK, known::unit::B_NAVY_YARD].contains(&(cls.unit_type)) => {
                         return None
                     }
                     _ => {}
@@ -576,8 +575,7 @@ pub mod game {
                 let hp = u.unit.hit_points;
                 let due = match effect {
                     Effect::Catalina => {
-                        ctx.world.class(u.unit.unit_class?)?.fields.unit_type == ee_data::known::unit::A_CATALINA as u32
-                            && hp != 0
+                        ctx.world.class(u.unit.unit_class?)?.fields.unit_type == known::unit::A_CATALINA && hp != 0
                     }
                     Effect::Land => hp > 0,
                     _ => hp != 0,
@@ -613,7 +611,7 @@ pub mod game {
         };
         let class = c.map(|c| c.as_handle());
         let kinds = c.map_or(ClassKinds::NONE, |c| class_kinds_of(c.fields.category));
-        note.i(c.map_or(-2, |c| i64::from(c.fields.unit_type))).i(i64::from(u.rts.unit_id)).f(value);
+        note.i(c.map_or(-2, |c| c.fields.unit_type.raw().into())).i(i64::from(u.rts.unit_id)).f(value);
         if value <= 2.5
             && c.is_some_and(|c| matches!(c.fields.domains, Domains::SEA | Domains::SPACE))
             && u.key().is_some_and(|key| crate::units::waypoints::near_fleet_waypoint(world, key, u, value))

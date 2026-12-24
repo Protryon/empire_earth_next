@@ -3,6 +3,7 @@
 //! `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`. Group and selection operations share their original
 //! sequencing with the other player actions exposed by [`PlayerBodyHost`].
 
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
@@ -15,10 +16,8 @@ use ee_data::known;
 /// `kWorldStartingCitizensDefault`, `kWorldGatherersPerResourceMax` (the world table's rows)
 pub(super) const WORLD_STARTING_CITIZENS: u32 = 48;
 pub(super) const WORLD_GATHERERS_MAX: u32 = 22;
-/// `kUnitTypeFarm`
-const TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
 const OK: i32 = 0;
-const OFF_MAP: i32 = -10000;
+const OFF_MAP: i32 = crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP;
 
 /// A callback can change a player's list between entries. Teardown keeps
 /// its original bounds while herd repair checks the current end each time.
@@ -373,7 +372,7 @@ pub(crate) fn nearest_patrol(world: &crate::World, unit: UnitHandle) -> Option<(
     let town = super::cu_world::NearestTown(GeometryCapture::TopLevel).resolve(world, Some(unit))?;
     let id = world.towns().get(town)?.town.patrol_group?;
     let route = world.patrol_groups().get(id)?;
-    let point = route.closest(units, [member.rts.tile_x, member.rts.tile_y]);
+    let point = route.closest(units, member.rts.tile_or_far());
     Some((id, point))
 }
 
@@ -622,12 +621,11 @@ fn restore_old_off_map(world: &mut crate::World, player: PlayerHandle) {
     while let Some(unit) = super::player_units::next_unit_in(world, player, previous) {
         let Some(u) = world.units().get_by_handle(unit) else { break };
         previous = Some(unit);
-        if u.rts.tile_x != OFF_MAP {
+        if u.rts.tile_xy.is_some() {
             continue;
         }
-        let y = u.rts.tile_y;
         let Some(lists) = world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()) else { return };
-        lists.off_map_add(&mut changes, unit, OFF_MAP, y, time);
+        lists.off_map_add(&mut changes, unit, OFF_MAP, OFF_MAP, time);
         for change in changes.drain(..) {
             let RefChange::Retain(ListReference::Unit(handle)) = change else { unreachable!("off-map retain") };
             if let Some(id) = world.units().id_of_handle(handle) {
@@ -918,8 +916,9 @@ impl PlayerRepair {
                     };
                     *previous = Some(unit);
                     let v = records.snapshot(unit);
-                    if let Some(complex) =
-                        v.complex.filter(|_| !(live && v.land_building && !v.built && v.unit_type != TYPE_FARM))
+                    if let Some(complex) = v
+                        .complex
+                        .filter(|_| !(live && v.land_building && !v.built && v.unit_type != known::unit::B_FARM))
                     {
                         return RepairCallback::AddBuilding(complex);
                     }
@@ -987,8 +986,6 @@ const SPACE_TECHS: [TechnologyId; 4] = [
     known::tech::METEOR_STORM,
     known::tech::W_ORBITAL_SPACE_STATION,
 ];
-/// `kUnitTypeCitizen`
-pub(super) const TYPE_CITIZEN: usize = ee_data::known::unit::CITIZEN as usize;
 /// `kWorldCamouflageTiming`
 pub(super) const WORLD_CAMOUFLAGE_TIMING: u32 = 85;
 
@@ -1036,7 +1033,7 @@ impl SightPulse {
             let u = units.get_by_handle(target)?;
             u.rts.object_kind.is_complex().then_some(SightChange {
                 unit: target,
-                tile: [u.rts.tile_x as u32, u.rts.tile_y as u32],
+                tile: u.rts.tile_or_far().map(|v| v as u32),
                 on,
             })
         });
@@ -1049,7 +1046,7 @@ impl SightPulse {
 #[derive(Clone, Copy)]
 pub(crate) enum PulseTargets {
     Exploration { player: PlayerHandle, unit: UnitHandle },
-    Placed { player: usize, kind: i32, radius: f32 },
+    Placed { player: usize, kind: ClassId, radius: f32 },
 }
 
 impl PulseTargets {
@@ -1057,9 +1054,8 @@ impl PulseTargets {
         let mut units = Vec::new();
         let radius = match self {
             Self::Exploration { player, unit } => {
-                use super::player_units::{TYPE_CAPITOL, TYPE_TOWN_CENTER};
                 let kind = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c).map(|c| c.fields.unit_type);
-                if !matches!(kind, Some(TYPE_TOWN_CENTER | TYPE_CAPITOL))
+                if !matches!(kind, Some(known::unit::B_TOWN_CENTER | known::unit::B_CAPITOL))
                     || !super::player_civ::has_power_in(world, player, super::player_units::POWER_EXPLORATION)
                 {
                     return Pulses { units: units.into_iter(), radius: 0., current: None };
@@ -1078,8 +1074,8 @@ impl PulseTargets {
                 {
                     previous = Some(unit);
                     let Some(view) = crate::world::UnitView::from_world_handle(world, unit) else { continue };
-                    let unit_type = view.class_in(world).map_or(0, |c| c.unit_type() as i32);
-                    if view.has_tile_node() && unit_type == kind {
+                    let unit_type = view.class_in(world).map(|c| c.unit_type());
+                    if view.has_tile_node() && unit_type == Some(kind) {
                         units.push(unit);
                     }
                 }
@@ -1180,11 +1176,11 @@ impl MapRestrictions {
     pub fn new(player: PlayerHandle) -> Self {
         Self { player, step: DockStep::Clear }
     }
-    pub fn advance(&mut self, world: &mut crate::World) -> std::ops::ControlFlow<Option<i32>> {
+    pub fn advance(&mut self, world: &mut crate::World) -> std::ops::ControlFlow<Option<ClassId>> {
         self.apply(world)
     }
 
-    pub(super) fn apply(&mut self, rules: &mut impl MapRules) -> std::ops::ControlFlow<Option<i32>> {
+    pub(super) fn apply(&mut self, rules: &mut impl MapRules) -> std::ops::ControlFlow<Option<ClassId>> {
         use std::ops::ControlFlow::{Break, Continue};
         loop {
             let dock = match self.step {
@@ -1269,7 +1265,7 @@ fn distance_squared(a: (i32, i32), b: (i32, i32)) -> i32 {
 
 /// `GetNearestConstructionSite(unit)`: the first nearest site within a squared distance below 100 .
 pub(super) fn nearest_construction_site(world: &crate::World, p: PlayerHandle, unit: UnitHandle) -> Option<UnitHandle> {
-    let tile = |u| super::rec::unit_in(world, u).map(|u| (u.rts.tile_x, u.rts.tile_y)).unwrap_or_default();
+    let tile = |u| super::rec::unit_in(world, u).map(|u| u.rts.tile_or_far().into()).unwrap_or_default();
     let center = tile(unit);
     let lists = world.player_by_handle(p).and_then(|pl| pl.lists.as_deref()).expect("live player for mLists");
     lists
@@ -1284,7 +1280,7 @@ pub(super) fn nearest_construction_site(world: &crate::World, p: PlayerHandle, u
 /// `GetCitizenPassability()`: the citizens' terrain mask as passability flags (1 land 4, 0x200 1, 2 2, 0x1000 8).
 pub(crate) fn citizen_passability_in(world: &crate::World, p: PlayerHandle) -> i32 {
     use super::player::PlayerQuery;
-    let stats = super::player_upgrades::SlotAt(TYPE_CITIZEN).read(world, Some(p)).upgrade;
+    let stats = super::player_upgrades::SlotAt(known::unit::CITIZEN.index()).read(world, Some(p)).upgrade;
     world.upgrade(stats).map_or(0, |s| passability(s.fields.terrain_mask))
 }
 
@@ -2015,7 +2011,7 @@ pub mod game {
         fn read(self, w: &crate::World, _: Option<crate::ids::PlayerHandle>) -> Self::Output {
             let unit = crate::world::UnitView::from_world_handle(w, self.unit)?;
             let complex = unit.complex_key_in(w)?;
-            let kind = unit.class_in(w).map_or(0, |c| c.unit_type() as u32);
+            let kind = unit.class_in(w).map(|c| c.unit_type()).unwrap_or_default();
             if !crate::app::unit_sets::contains_handle_in(w, self.set, kind) {
                 return None;
             }
@@ -2752,10 +2748,9 @@ fn legacy_off_map_repair_retains_only_the_units_with_an_off_map_x() {
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let mut player = Box::new(crate::world::Player::new());
     player.lists = Some(Box::default());
-    let [(first, head), (second, _)] = [(7, OFF_MAP), (OFF_MAP, 9)].map(|(x, y)| {
+    let [(first, head), (second, _)] = [Some([7, 9]), None].map(|tile| {
         let mut u = Box::new(Unit::new(false));
-        u.rts.tile_x = x;
-        u.rts.tile_y = y;
+        u.rts.tile_xy = tile;
         world.units_mut().insert(u, false)
     });
     world.units_mut().get_mut(first).unwrap().rts.next = Some(second);
@@ -2765,7 +2760,7 @@ fn legacy_off_map_repair_retains_only_the_units_with_an_off_map_x() {
     restore_old_off_map(&mut world, player);
     let entries = &world.player_by_handle(player).unwrap().lists.as_ref().unwrap().off_map;
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].location, [OFF_MAP, 9]);
+    assert_eq!(entries[0].location, [OFF_MAP; 2]);
     assert_eq!(world.units().holders(first), Some(before[0]));
     assert_eq!(world.units().holders(second), Some(before[1] + 1));
 }
@@ -2933,8 +2928,7 @@ mod borrowed_player_tests {
         let mut world = crate::World::new();
         let [center, far, first, second] = [(10, 10), (20, 10), (13, 14), (15, 10)].map(|(x, y)| {
             let mut u = Box::new(Unit::new(false));
-            u.rts.tile_x = x;
-            u.rts.tile_y = y;
+            u.rts.tile_xy = Some([x, y]);
             world.units_mut().insert(u, false).1
         });
         let player = RegisterPlayer(Box::new(Player::new())).install(&mut world);
@@ -2947,14 +2941,14 @@ mod borrowed_player_tests {
     #[test]
     fn citizen_mask_and_first_team_come_from_the_staged_player() {
         let mut world = crate::World::new();
-        let class = ClassId::new(TYPE_CITIZEN as u16);
+        let class = known::unit::CITIZEN;
         world.unit_classes_mut().insert(class, UnitClass::new());
         let mut upgrade = UnitClassUpgrade::new(Some(class));
         upgrade.fields.terrain_mask = 1 | 2 | 0x1000;
         let mut pl = Box::new(Player::new());
         pl.rts.player_id = 4;
-        pl.objects.upgrades.resize(TYPE_CITIZEN + 1, None);
-        pl.objects.upgrades[TYPE_CITIZEN] = Some(world.register_upgrade(upgrade));
+        pl.objects.upgrades.resize(known::unit::CITIZEN.index() + 1, None);
+        pl.objects.upgrades[known::unit::CITIZEN.index()] = Some(world.register_upgrade(upgrade));
         let player = world.register_unplaced_player(pl);
         world.teams = std::sync::Arc::new(vec![vec![1], vec![3, 4], vec![4]]);
         assert_eq!(team_index(&world, player), 1);
@@ -3080,7 +3074,7 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
     super::player_civ::grant_for_test(&mut world, handle, super::player_units::POWER_EXPLORATION);
     assert!(targets.collect(&world).advance(&mut world).is_none());
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = super::player_units::TYPE_TOWN_CENTER;
+    class.fields.unit_type = known::unit::B_TOWN_CENTER;
     let class_id = crate::ids::ClassId::new(4);
     world.unit_classes_mut().insert(class_id, class);
     world.units_mut().get_mut(id).unwrap().unit.unit_class = Some(class_id);
@@ -3092,7 +3086,10 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
         assert_eq!(pulse.advance(&mut world).unwrap().on, on);
     }
     assert!(pulse.advance(&mut world).is_none());
-    assert!(PulseTargets::Placed { player: 1, kind: 0, radius: 2. }.collect(&world).advance(&mut world).is_none());
+    assert!(PulseTargets::Placed { player: 1, kind: ClassId::new(0), radius: 2. }
+        .collect(&world)
+        .advance(&mut world)
+        .is_none());
 }
 
 #[test]
@@ -3101,15 +3098,14 @@ fn sight_pulse_rereads_the_part_and_tile_after_each_callback() {
     let [(id, source), (second, other)] = [4, 8].map(|x| {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.rts.object_kind = super::kinds::ObjectKind::ComplexUnit;
-        u.rts.tile_x = x;
-        u.rts.tile_y = 1;
+        u.rts.tile_xy = Some([x, 1]);
         world.units_mut().insert(u, false)
     });
     world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
     let (raise, off) = SightPulse::Begin(9.).advance(&mut world, source);
     assert_eq!(off, Some(SightChange { unit: source, tile: [4, 1], on: false }));
     let u = world.units_mut().get_mut(id).unwrap();
-    u.rts.tile_x = 6;
+    u.rts.tile_xy.get_or_insert_default()[0] = 6;
     u.unit.complex_unit = Some(second);
     let (lower, on) = raise.unwrap().advance(&mut world, source);
     assert_eq!(on, Some(SightChange { unit: source, tile: [6, 1], on: true }));

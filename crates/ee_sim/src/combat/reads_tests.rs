@@ -1,6 +1,8 @@
 //! The reads' bodies over a mock world (no game, data or window).
 use crate::combat::query_views::{Field, FixtureReads};
 use crate::combat::store::EeCombatStoredUnit;
+use crate::ids::ClassId;
+use ee_data::known;
 
 use std::collections::BTreeMap;
 
@@ -15,7 +17,7 @@ struct Unit {
     stats_scale: f32,
     model: bool,
     built: bool,
-    unit_type: u32,
+    unit_type: ClassId,
     category: EEUnitCategory,
     wall: bool,
     projectile: bool,
@@ -86,7 +88,7 @@ impl FixtureReads for World {
             Field::StatsScale => u.stats_scale.to_bits(),
             Field::Model => u.model as u32,
             Field::Built => u.built as u32,
-            Field::UnitType => u.unit_type,
+            Field::UnitType => u.unit_type.raw().into(),
             Field::Category => u.category as u32,
             Field::Wall => u.wall as u32,
             Field::Melee => u.melee as u32,
@@ -339,11 +341,11 @@ fn some_shots_hit_only_their_target() {
     let mut w = shot_world();
     w.intersecting = vec![OTHER];
     w.region = Some(vec![OTHER]);
-    for ty in [TYPE_FLAMING_ARROW, TYPE_PILUM, TYPE_ICBM] {
+    for ty in [known::unit::FLAMING_ARROW, known::unit::PILUM, known::unit::CP_ICBM] {
         w.units.get_mut(&SHOT).unwrap().unit_type = ty;
         assert_eq!(impact_unit(&mut w, SHOT, sim_world), None);
     }
-    w.units.get_mut(&SHOT).unwrap().unit_type = 0;
+    w.units.get_mut(&SHOT).unwrap().unit_type = ClassId::new(0);
     w.region = None;
     assert_eq!(impact_unit(&mut w, SHOT, sim_world), None);
 }
@@ -406,7 +408,7 @@ fn reach_by_contact_range_and_ballistics() {
     w.units.get_mut(&TARGET).unwrap().hit_distance = 20.25;
     assert!(in_reach(&mut w, SHOT, TARGET, sim_world));
     // a legionnaire's special attack: its heal range, and not melee
-    w.units.get_mut(&SHOT).unwrap().unit_type = TYPE_ROMAN_LEGIONNAIRE;
+    w.units.get_mut(&SHOT).unwrap().unit_type = known::unit::X04_ROMAN_LEGIONNAIRE;
     w.units.get_mut(&SHOT).unwrap().melee = true;
     w.special = true;
     w.heal_range = 0.0;
@@ -699,7 +701,7 @@ fn plain_reads_come_from_the_unit_store() {
         player: Some(PlayerHandle::fixture(0x500)),
         id: 900_061,
         object_kind: crate::units::kinds::ObjectKind::ComplexUnit,
-        tile_x: 9,
+        tile: Some([9, 0]),
         hit_points: -3,
         location: [7.5f32.to_bits(), 0, 0],
         target_search_timer: 250,
@@ -710,7 +712,7 @@ fn plain_reads_come_from_the_unit_store() {
         domains: Domains::LAND | Domains::SEA,
         container: 1,
         land_building: 1,
-        unit_type: Some(0x2dc),
+        unit_type: Some(ClassId::new(0x2dc)),
         category: Some(EEUnitCategory::kUnitCategoryGate),
         command: crate::unit_ids::EEUnitActionID::kActionClosed,
         built: 1,
@@ -731,7 +733,7 @@ fn plain_reads_come_from_the_unit_store() {
         assert_eq!(h.domains(Some(UnitHandle::fixture(61))), 6);
         assert_eq!(u32::from(h.has_container(Some(UnitHandle::fixture(61)))), 1);
         assert_eq!(u32::from(h.land_building(Some(UnitHandle::fixture(61)))), 1);
-        assert_eq!(h.unit_type(Some(UnitHandle::fixture(61))), 0x2dc);
+        assert_eq!(h.unit_type(Some(UnitHandle::fixture(61))), Some(ClassId::new(0x2dc)));
         assert_eq!(h.category(Some(UnitHandle::fixture(61))), Some(EEUnitCategory::kUnitCategoryGate));
         assert_eq!(h.command_type(Some(UnitHandle::fixture(61))), crate::unit_ids::EEUnitActionID::kActionClosed);
         assert_eq!(u32::from(h.built(Some(UnitHandle::fixture(61)))), 1);

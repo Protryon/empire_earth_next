@@ -14,7 +14,7 @@
 //! `UMFloor` over `lrintf`; the waiting animation's draw is the physics generator's, made where the original made it.
 
 use crate::ids::TechnologyId;
-use crate::ids::{GoalId, UnitHandle};
+use crate::ids::{ClassId, GoalId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
@@ -25,14 +25,13 @@ use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use crate::units::rust_goal::{GoalEffect, GoalUpdate};
 use crate::world::goal::GoalKind;
+use ee_data::known;
 use std::sync::Arc;
 
 /// `LoadableUnitLoaded`, which scripts write for the number of `GarrisonUpgrade`: the garrison's "building alive,
 /// unit dead", the transport's "transport alive and carrying the unit"
 const EVENT_CARRIED: EEUnitTriggerID = EEUnitTriggerID::kTriggerGarrisonUpgrade;
 
-const UNIT_TYPE_CAPITOL: i64 = ee_data::known::unit::B_CAPITOL as i64;
-const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 /// `kSoundGarrison`, `kSoundTransportLoad`
 const SOUND_GARRISON: i64 = 0x86;
 const SOUND_TRANSPORT_LOAD: i64 = 0x183;
@@ -107,7 +106,7 @@ impl Load {
         self.boarding_line(unit, |handle| {
             let view = crate::world::UnitView::from_world_handle(world, handle)?;
             let rts = view.rts_fields();
-            Some((view.location_in(world), (rts.tile_x, rts.tile_y)))
+            Some((view.location_in(world), rts.tile_or_far().into()))
         })
     }
 
@@ -219,7 +218,7 @@ pub struct LoadClass {
     pub transport_capacity: i32,
     pub weight: i32,
     pub garrison_technology: TechnologyId,
-    pub unit_type: i64,
+    pub unit_type: ClassId,
     pub can_garrison: bool,
     pub tile_size: i32,
     pub load_range: f32,
@@ -593,7 +592,7 @@ fn garrison_initialize(l: &mut Load, host: &mut dyn LoadHost, sim_world: &mut cr
             l.cost = class.garrison_capacity;
             l.valid = true;
         }
-    } else if class.unit_type == UNIT_TYPE_CAPITOL || class.unit_type == UNIT_TYPE_GRANARY_IMPROVED {
+    } else if class.unit_type == known::unit::B_CAPITOL || class.unit_type == known::unit::B_GRANARY_IMPROVED {
         l.upgrade = 0;
         l.valid = true;
         l.cost = class.garrison_capacity;
@@ -1852,7 +1851,7 @@ mod tests {
                 garrison_capacity: 5,
                 transport_capacity: 10,
                 garrison_technology: TechnologyId::new(77),
-                unit_type: 0x29,
+                unit_type: ClassId::new(0x29),
                 tile_size: 3,
                 load_range: 2.5,
                 ..Default::default()

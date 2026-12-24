@@ -377,8 +377,7 @@ impl super::step::UnitStep<'_> {
         // Retry sooner if it failed to carry the mover off the same tile.
         let retry = kind == Some(EEUnitGoalKind::kGoalLocation)
             && u.complex.collision_state == 1
-            && u.rts.tile_x == u.complex.collision_tile.x
-            && u.rts.tile_y == u.complex.collision_tile.y;
+            && u.rts.tile_or_far() == [u.complex.collision_tile.x, u.complex.collision_tile.y];
         if !motion.wait_expired(kind, if retry { random * SHORT_WAIT } else { random }) {
             return false;
         }

@@ -1,6 +1,8 @@
 //! Forest regrowth in simulation order. Only spawning a tree leaves the world borrow.
 
 use crate::astar::{cm_host, cm_io, cm_queries::CmArea, continent_grid::TilePoint, world_view::search_terrain};
+#[cfg(test)]
+use crate::ids::ClassId;
 use crate::ids::{AreaHandle, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::rec;
@@ -30,7 +32,10 @@ impl Regrowth {
             return None;
         }
 
-        let origin = source.map_or(TilePoint { x: 0, y: 0 }, |(u, _)| TilePoint { x: u.rts.tile_x, y: u.rts.tile_y });
+        let origin = source.map_or(TilePoint { x: 0, y: 0 }, |(u, _)| {
+            let [x, y] = u.rts.tile_or_far();
+            TilePoint { x, y }
+        });
         let citizen = rec::unit_and_class_in(world, by).and_then(|(_, c)| c).is_some_and(|c| {
             matches!(
                 c.fields.category,
@@ -105,8 +110,7 @@ mod tests {
             tables[Table::Forests as usize] = vec![None, Some(forest)];
         }
         let mut tree = Box::new(Unit::new(false));
-        tree.rts.tile_x = 3;
-        tree.rts.tile_y = 3;
+        tree.rts.tile_xy = Some([3, 3]);
         let (_, unit) = world.units_mut().insert(tree, false);
         world.restore_gameplay_seed(1);
         (world, forest, Some(unit))
@@ -204,7 +208,7 @@ mod tests {
         let mut world = World::new();
         let class = crate::ids::ClassId::new(1);
         let mut rock = UnitClass::new();
-        rock.fields.unit_type = 0x2fb;
+        rock.fields.unit_type = ClassId::new(0x2fb);
         world.unit_classes_mut().insert(class, rock);
         let mut mine = Box::new(Unit::new(false));
         mine.unit.unit_class = Some(class);

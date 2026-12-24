@@ -7,12 +7,11 @@ use crate::units::cls_air::runway_direction;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::unit_queries::UnitQueries;
+use crate::world::unit_fields::EeUnitsRtsUnitFields;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 use ee_base::math::um::{floor, sqrt, um_arccos, um_arctan2, um_cos};
 
-/// "no tile" (`-10000`)
-const NO_TILE: i32 = -10000;
 /// the carrier's default aircraft class (no fighter tech)
 const CARRIER_DEFAULT_CLASS: usize = 0x1f;
 /// `1.5707964f`
@@ -23,7 +22,8 @@ const HALF_PI: f32 = 1.570_796_4;
 #[derive(Default)]
 pub struct FlightOrder {
     origin: [f32; 3],
-    target_tile: [i32; 2],
+    /// The target's tile, `None` off the map ((0, 0) without a target).
+    target_tile: Option<[i32; 2]>,
     aircraft_tile: [i32; 2],
     targets_enemies: bool,
     cruise: f32,
@@ -40,11 +40,7 @@ impl FlightOrder {
         if self.goal.is_none() || self.kind != Some(K::kGoalAttackUnit) {
             return None;
         }
-        Some(self.target.is_some().then_some(if self.target_tile[0] == NO_TILE {
-            self.aircraft_tile
-        } else {
-            self.target_tile
-        }))
+        Some(self.target.is_some().then_some(self.target_tile.unwrap_or(self.aircraft_tile)))
     }
 
     fn read(
@@ -80,9 +76,8 @@ impl FlightOrder {
             let m = &u.physical_model.location.m;
             [m[0][3], m[1][3], m[2][3]]
         });
-        let tile = |u: &crate::world::Unit| [u.rts.tile_x, u.rts.tile_y];
-        let target_tile = destination.map_or([0, 0], |(u, _)| tile(u));
-        let aircraft_tile = aircraft.map_or([0, 0], |(u, _)| tile(u));
+        let target_tile = destination.map_or(Some([0; 2]), |(u, _)| u.rts.tile_xy);
+        let aircraft_tile = aircraft.map_or([0; 2], |(u, _)| u.rts.tile_or_far());
         let targets_enemies = aircraft
             .and_then(|(u, _)| crate::world::unit_fields::behavior_fields(world, u.complex.behavior))
             .is_some_and(|b| b.can_target_enemies);
@@ -167,7 +162,8 @@ impl FlightTarget {
             return Self { point: [m[0][3], m[1][3], m[2][3]], velocity: complex.complex.velocity };
         }
         let offset = class.map_or(0, |c| c.fields.tile_size) as f32 * 0.5;
-        Self { point: [offset + u.rts.tile_x as f32, offset + u.rts.tile_y as f32, 0.], velocity: 0. }
+        let [x, y] = u.rts.tile_or_far().map(|v| offset + v as f32);
+        Self { point: [x, y, 0.], velocity: 0. }
     }
     fn moving(&self) -> bool {
         self.velocity.abs() > 0.0001
@@ -417,7 +413,7 @@ fn follow_order<H: UcaRust + ?Sized>(
     if kind == Some(K::kGoalLocation) || kind == Some(K::kGoalHealUnit) || kind == Some(K::kGoalAttackGround) {
         target = point;
     } else if kind == Some(K::kGoalPatrol) {
-        let [x, y] = target_tile;
+        let [x, y] = target_tile.unwrap_or([EeUnitsRtsUnitFields::OFF_MAP; 2]);
         target = [x as f32 + 0.5, y as f32 + 0.5, 0.];
     } else if kind == Some(K::kGoalExplore) {
         target = h.explore_center(goal, sim_world);
@@ -683,16 +679,16 @@ fn secondary_target<H: UcaRust + ?Sized>(
         return;
     };
     // The search may change both the attack order and the aircraft's behavior.
-    let FlightOrder { target_tile: [tx, ty], flag, cruise, targets_enemies, .. } =
+    let FlightOrder { target_tile, flag, cruise, targets_enemies, .. } =
         h.flight_order((class, unit), Some(goal), sim_world);
     if enemy.is_some() && targets_enemies {
         h.set_attack_target(goal, enemy, sim_world);
         return;
     }
-    if tx == NO_TILE {
+    let Some([tx, ty]) = target_tile else {
         h.clear_goals(unit, sim_world);
         return;
-    }
+    };
     let moving = UcaRust::new_location(h, [tx as f32 + 0.5, ty as f32 + 0.5, cruise], flag, sim_world);
     h.set_goal(unit, moving, sim_world);
     let action = h.goal_action(moving, sim_world);
@@ -855,7 +851,8 @@ impl DeparturePlan {
         let mut direction = GeVector { x: position[0], y: position[1], z: 0. };
         direction.normalize();
         let xy = [floor(direction.x * 1000.0) as i32, floor(direction.y * 1000.0) as i32];
-        Self { tile: if on_map(xy) { [NO_TILE; 2] } else { xy } }
+        // (a map that reaches this far: further out still)
+        Self { tile: if on_map(xy) { [EeUnitsRtsUnitFields::OFF_MAP; 2] } else { xy } }
     }
 
     #[cfg(not(test))]

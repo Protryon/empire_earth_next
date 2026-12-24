@@ -18,6 +18,7 @@ use crate::astar::kinds::{AreaType, ContinentCategory, TileKind};
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 use std::collections::{BTreeMap, BTreeSet};
 
 use std::sync::Arc;
@@ -42,11 +43,6 @@ use crate::astar::world_view::EeAStarWorldView;
 use crate::ids::{AreaHandle, AreaRef, MapHandle, UnitHandle};
 use crate::world::{TileView, UnitView};
 
-const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
-const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
-const TYPE_SPACE_DOCK: u64 = ee_data::known::unit::B_SPACE_DOCK as u64;
-const TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
-const TYPE_ORBITAL_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
 /// "CNTB", "CNTR"
 const CNTB: u32 = 0x4254_4e43;
 const CNTR: u32 = 0x5254_4e43;
@@ -106,8 +102,8 @@ struct Fill {
 }
 
 impl Fill {
-    fn new(kind: EeAStarFloodKind, machine: i32, p: &Pass) -> Self {
-        let f = Box::new(EeAStarFlood::new(kind, machine, p.size));
+    fn new(kind: EeAStarFloodKind, p: &Pass) -> Self {
+        let f = Box::new(EeAStarFlood::new(kind, p.size));
         let view = EeAStarWorldView {
             map: p.handle,
             quiet: false,
@@ -288,7 +284,7 @@ pub(crate) fn tile_units_in(world: &crate::World, tl: &TileView<'_>) -> Vec<EeTi
 
 fn tile_unit(world: &crate::World, u: &UnitView<'_>) -> EeTileUnit {
     let c = u.class_in(world);
-    let unit_type = c.map_or(0, |c| c.unit_type());
+    let unit_type = c.map(|c| c.unit_type()).unwrap_or_default();
     EeTileUnit {
         wood: c.is_some_and(|c| c.unit_class().fields.resource_type == ResourceType::WOOD),
         has_amount: u.resource_amount() > 0,
@@ -297,8 +293,10 @@ fn tile_unit(world: &crate::World, u: &UnitView<'_>) -> EeTileUnit {
         wall: c.is_some_and(|c| c.wall()),
         foundation: u.is_complex() && u.complex_fields().is_foundation,
         alive: u.hit_points() > 0,
-        dock: unit_type == TYPE_DOCK || unit_type == TYPE_NAVY_YARD,
-        space_dock: unit_type == TYPE_SPACE_DOCK || unit_type == TYPE_SPACE_TURRET || unit_type == TYPE_ORBITAL_STATION,
+        dock: unit_type == known::unit::B_DOCK || unit_type == known::unit::B_NAVY_YARD,
+        space_dock: unit_type == known::unit::B_SPACE_DOCK
+            || unit_type == known::unit::B_SPACE_TURRET
+            || unit_type == known::unit::W_ORBITAL_SPACE_STATION,
         id: u.id() as i32,
     }
 }
@@ -362,7 +360,7 @@ struct TerrainScan {
 
 impl TerrainScan {
     fn new(p: &Pass) -> Self {
-        let mut fill = Fill::new(EeAStarFloodKind::Continent, 6, p);
+        let mut fill = Fill::new(EeAStarFloodKind::Continent, p);
         fill.init(p.size, p.size);
         Self {
             fill,
@@ -463,7 +461,7 @@ impl TerrainScan {
                 return None;
             }
             self.categories = Some(cm.register_continents(world, p, &self.fill, std::mem::take(&mut self.continents)));
-            self.fill = Fill::new(EeAStarFloodKind::Hill, 10, p);
+            self.fill = Fill::new(EeAStarFloodKind::Hill, p);
             self.fill.init(p.size, p.size);
             self.fill.corners(false);
             self.rows = TerrainRows::new(p.bounds());
@@ -684,7 +682,7 @@ impl KindScan {
     fn new(p: &Pass, kind: PathRegion) -> Self {
         let size = p.size as usize;
         let mut pf = PathAreaFill {
-            fill: Fill::new(EeAStarFloodKind::PathArea, 0xe, p),
+            fill: Fill::new(EeAStarFloodKind::PathArea, p),
             path_areas: BTreeMap::new(),
             forests: BTreeMap::new(),
             areas: vec![None; size * size],
@@ -786,7 +784,7 @@ struct RegionScan {
 
 impl RegionScan {
     fn new(p: &Pass) -> Self {
-        let mut fill = Fill::new(EeAStarFloodKind::PathArea, 0xe, p);
+        let mut fill = Fill::new(EeAStarFloodKind::PathArea, p);
         fill.init(p.size, p.size);
         fill.corners(true);
         let paths =
@@ -966,7 +964,7 @@ impl Cm {
     /// Register the path areas and forests before building the sector grid.
     /// Only the fill's ID grid is needed once the two tables are published.
     fn start_sectors(&mut self, world: &mut crate::World, p: &Pass, pf: PathAreaFill) -> SectorScan {
-        let mut fill = Fill::new(EeAStarFloodKind::PathSector, 0xf, p);
+        let mut fill = Fill::new(EeAStarFloodKind::PathSector, p);
         let mut id: u16 = 1;
         let count = pf.fill.state_ref().next_id as u16;
         self.resize(EeAStarCmTable::PathAreas, count as usize);
@@ -1368,7 +1366,7 @@ struct ChokeScan {
 impl ChokeScan {
     fn new(p: &Pass, grids: crate::astar::choke::Grids) -> Self {
         let size = p.size;
-        let mut fill = Fill::new(EeAStarFloodKind::Choke, 9, p);
+        let mut fill = Fill::new(EeAStarFloodKind::Choke, p);
         fill.view.choke = Some(Box::new(grids));
         fill.init(size, size);
         fill.corners(false);
@@ -1822,7 +1820,7 @@ impl Rebuild {
         let map = world.map().and_then(crate::world::Map::key);
         let Some(p) = pass_in(world, map) else { return Err(cm.rec().tables().sector_tiles.is_empty()) };
         let pending = cm.rec_mut().take_pending_sector(world);
-        let mut fill = Fill::new(EeAStarFloodKind::PathSector, 0xf, &p);
+        let mut fill = Fill::new(EeAStarFloodKind::PathSector, &p);
         fill.corners(true);
         fill.state().sector.classify_tiles = true;
         fill.state().sector.tile_bounds = pending

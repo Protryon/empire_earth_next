@@ -13,13 +13,12 @@
 //!
 //! Every host call is in the original's order; the floats are the original's operations (`f32`, in order).
 
+use ee_data::known;
 use std::collections::VecDeque;
 
 use ee_base::math::types::GeRectangle;
 use ee_base::random::URandom;
-use ee_sim::app::minimap::OFF_MAP;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitId};
-use ee_sim::unit_ids::EEUnitTypeID::kUnitTypePathPoint;
 use ee_sim::world::unit::Unit;
 use ee_sim::World;
 
@@ -411,7 +410,7 @@ pub(crate) fn first_part(world: &World, id: UnitId) -> UnitId {
 }
 
 pub(crate) fn is_path_point(world: &World, id: UnitId) -> bool {
-    class_fields(world, id).unit_type == kUnitTypePathPoint as u32
+    class_fields(world, id).unit_type == known::unit::PATHPOINT
 }
 
 /// `EESEAMouseClick::Virtual4`: the click applied and the unit tab refreshed.
@@ -525,7 +524,7 @@ pub fn delete_units<H: SelectionHost + ?Sized>(h: &mut H, what: SeuDelete, world
     let mut update = false;
     for (id, _) in units {
         let unit = &read(world, id).rts;
-        if (unit.tile_x, unit.tile_y) == (OFF_MAP, OFF_MAP) {
+        if unit.tile_xy.is_none() {
             continue;
         }
         if unit.tile_node.is_some() {
@@ -802,13 +801,13 @@ mod tests {
 
     const SIMPLE: ClassId = ClassId::new(1);
     const TURNS: ClassId = ClassId::new(2);
-    const PATH_POINT: ClassId = ClassId::new(kUnitTypePathPoint as u16);
+    const PATH_POINT: ClassId = known::unit::PATHPOINT;
 
     fn sim_world() -> World {
         let mut world = World::new();
         for id in [SIMPLE, TURNS, PATH_POINT] {
             let mut class = ee_sim::world::UnitClass::new();
-            class.fields.unit_type = id.raw().into();
+            class.fields.unit_type = id;
             class.fields.angular_acceleration = if id == TURNS { 0.5 } else { 0.0 };
             world.unit_classes_mut().insert(id, class);
         }
@@ -818,6 +817,7 @@ mod tests {
     fn unit(world: &mut World, class: ClassId, edit: impl FnOnce(&mut Unit)) -> UnitId {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.unit_class = Some(class);
+        unit.rts.tile_xy = Some([0, 0]);
         edit(&mut unit);
         world.units_mut().insert(unit, false).0
     }
@@ -1037,7 +1037,7 @@ mod tests {
         assert!(h.log.is_empty());
         // the group: path points first, the off-map unit skipped, a simple unit removed whole
         let units = [
-            unit(world, SIMPLE, |unit| (unit.rts.tile_x, unit.rts.tile_y) = (OFF_MAP, OFF_MAP)),
+            unit(world, SIMPLE, |unit| unit.rts.tile_xy = None),
             unit(world, SIMPLE, |_| {}),
             unit(world, PATH_POINT, |_| {}),
         ];

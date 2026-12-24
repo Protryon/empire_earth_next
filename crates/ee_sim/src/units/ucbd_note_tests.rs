@@ -37,11 +37,11 @@ impl NoteWorld for Notes {
     fn unit_id(&self, unit: Option<UnitHandle>) -> u32 {
         100 + UnitHandle::opt_u64(unit) as u32
     }
-    fn class_type(&self, class: Option<UnitClassHandle>) -> u32 {
+    fn class_type(&self, class: Option<UnitClassHandle>) -> ClassId {
         if class == Some(UnitClassHandle::fixture(7)) {
-            0x42
+            ClassId::new(0x42)
         } else {
-            0
+            ClassId::new(0)
         }
     }
     fn path(&self, _unit: Option<UnitHandle>) -> Vec<[f32; 5]> {

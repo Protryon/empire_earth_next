@@ -1,6 +1,9 @@
 //! EEWheel.cpp's arithmetic (the units' lane, round 9): `EEWheel::Update`'s roll and `EEGetAttackFrameSet`'s choice,
 //! over the values the caller reads.
 
+use crate::ids::ClassId;
+use ee_data::known;
+
 /// `kMinimumWheelDistance`: the least share of the top speed or turn rate that rolls a wheel
 const MINIMUM_WHEEL_DISTANCE: f32 = 0.1;
 /// the original's pi (`3.1415927f`, the same float)
@@ -55,16 +58,13 @@ pub fn wheel_angle(w: &EeUnitsWheelIn) -> f32 {
     angle
 }
 
-/// `kUnitTypeX04RomanLegionnaire`, `kUnitTypeSp15CapitalShip`, `kUnitTypeCapitalShipYamato`
-const SPECIAL_ATTACK_TYPES: [u32; 3] = [
-    ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32,
-    ee_data::known::unit::SP15_CAPITAL_SHIP as u32,
-    ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32,
-];
+/// The Roman legionnaire and the two capital ships.
+const SPECIAL_ATTACK_TYPES: [ClassId; 3] =
+    [known::unit::X04_ROMAN_LEGIONNAIRE, known::unit::SP15_CAPITAL_SHIP, known::unit::X_CAPITAL_SHIP_YAMATO];
 
 /// `EEGetAttackFrameSet(unit)`: 0xb for the special attack of Roman Legionnaires and capital ships, 8 when it fires
 /// high over walls, else 0.
-pub fn attack_frame_set(special_attack: bool, unit_type: u32, fires_over_walls: bool, firing_high: bool) -> i32 {
+pub fn attack_frame_set(special_attack: bool, unit_type: ClassId, fires_over_walls: bool, firing_high: bool) -> i32 {
     if special_attack && SPECIAL_ATTACK_TYPES.contains(&unit_type) {
         return 0xb;
     }
@@ -118,10 +118,10 @@ mod tests {
 
     #[test]
     fn attack_frame_sets() {
-        assert_eq!(attack_frame_set(true, 0x2dc, true, true), 0xb);
-        assert_eq!(attack_frame_set(true, 0x33c, false, false), 0xb);
-        assert_eq!(attack_frame_set(true, 5, true, true), 8);
-        assert_eq!(attack_frame_set(false, 0x2da, true, false), 0);
-        assert_eq!(attack_frame_set(false, 0x2da, false, true), 0);
+        assert_eq!(attack_frame_set(true, ClassId::new(0x2dc), true, true), 0xb);
+        assert_eq!(attack_frame_set(true, ClassId::new(0x33c), false, false), 0xb);
+        assert_eq!(attack_frame_set(true, ClassId::new(5), true, true), 8);
+        assert_eq!(attack_frame_set(false, ClassId::new(0x2da), true, false), 0);
+        assert_eq!(attack_frame_set(false, ClassId::new(0x2da), false, true), 0);
     }
 }

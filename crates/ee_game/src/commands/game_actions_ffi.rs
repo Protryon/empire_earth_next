@@ -9,10 +9,10 @@ use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GON
 use ee_base::time::current_time;
 use ee_sim::game_ids::ResourceType;
 use ee_sim::game_ids::{EEGraphicEffectID, EEImprovementKind, EESoundID};
-use ee_sim::ids::FamilyId;
 use ee_sim::ids::{
     CalamityClassHandle, NetSlot, PlayerHandle, PlayerId, TechnologyId, TileHandle, UnitClassHandle, UnitHandle,
 };
+use ee_sim::ids::{ClassId, FamilyId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, UnitKinds};
 use ee_sim::units::group_obj;
@@ -235,7 +235,7 @@ impl OrderHost for CommandContext<'_> {
     fn group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle> {
         group_obj::unit_at(world, selected_group(world)?, index)
     }
-    fn group_type_count(&mut self, unit_type: i64, world: &World) -> i64 {
+    fn group_type_count(&mut self, unit_type: ClassId, world: &World) -> i64 {
         selected_group(world).map_or(0, |group| group_obj::unit_type_count(world, group, unit_type))
     }
     fn group_first_of(&mut self, category: EEUnitCategory, world: &World) -> Option<UnitHandle> {
@@ -284,10 +284,10 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).is_some_and(|unit| unit.has_tile_node())
     }
     fn unit_tile_x(&mut self, unit: UnitHandle, world: &World) -> i32 {
-        unit_view(unit, world).map_or(0, |unit| unit.tile_xy().0 as i32)
+        unit_view(unit, world).map_or(0, |unit| unit.tile_or_far().0 as i32)
     }
     fn unit_tile_y(&mut self, unit: UnitHandle, world: &World) -> i32 {
-        unit_view(unit, world).map_or(0, |unit| unit.tile_xy().1 as i32)
+        unit_view(unit, world).map_or(0, |unit| unit.tile_or_far().1 as i32)
     }
     fn hit_points(&mut self, unit: UnitHandle, world: &World) -> i64 {
         unit_view(unit, world).map_or(0, |unit| unit.hit_points())
@@ -337,7 +337,7 @@ impl OrderHost for CommandContext<'_> {
                 target,
                 |unit| {
                     let units = (Some(worker), Some(target));
-                    let tile = (i64::from(unit.rts.tile_x), i64::from(unit.rts.tile_y));
+                    let tile = unit.rts.tile_or_far().map(i64::from).into();
                     ee_sim::units::eu_body::gather_class_in(world, units, tile, (false, false)).is_some()
                 },
                 world,
@@ -360,8 +360,8 @@ impl OrderHost for CommandContext<'_> {
     fn class(&mut self, unit: UnitHandle, world: &World) -> Option<UnitClassHandle> {
         class_view(unit, world).map(|class| class.handle())
     }
-    fn unit_type(&mut self, unit: UnitHandle, world: &World) -> i64 {
-        class_view(unit, world).map_or(0, |class| i64::from(class.unit_type() as i32))
+    fn unit_type(&mut self, unit: UnitHandle, world: &World) -> ClassId {
+        class_view(unit, world).map(|class| class.unit_type()).unwrap_or_default()
     }
     fn category(&mut self, unit: UnitHandle, world: &World) -> Option<EEUnitCategory> {
         class_view(unit, world).map(|class| class.category())
@@ -459,8 +459,8 @@ impl CalamityHost for CommandContext<'_> {
         let class = with_technology(technology, world, |data| usize::try_from(data.fields.unit_class).ok())??;
         Some(ClassView::from_class(ee_sim::units::rec::ClassRef::at(class)?.resolve(world)?).tile_size())
     }
-    fn technology_has_type(&mut self, technology: TechnologyId, unit_type: i64, world: &World) -> bool {
-        with_technology(technology, world, |data| data.contains_class(unit_type as i32)).unwrap_or(false)
+    fn technology_has_type(&mut self, technology: TechnologyId, unit_type: ClassId, world: &World) -> bool {
+        with_technology(technology, world, |data| data.contains_class(unit_type.raw().into())).unwrap_or(false)
     }
     fn world_point(&mut self, screen: [f32; 2], world: &World) -> [f32; 3] {
         let at = crate::gamecpp::world::screen_to_world(&self.action_owner().camera.viewport(), screen);
@@ -549,7 +549,7 @@ impl ViewHost for CommandContext<'_> {
     fn next_event(&mut self, world: &mut World) -> Option<[i32; 2]> {
         let player = records::current_player_in(world);
         let events = world.player_by_handle_mut(player)?.events.events.as_deref_mut()?;
-        ee_sim::units::player_events::events_next(events).map(<[i32; 2]>::from)
+        ee_sim::units::player_events::events_next(events)
     }
     fn container(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle> {
         unit_view(unit, world)?.container_key()

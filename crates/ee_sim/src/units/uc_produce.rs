@@ -8,10 +8,8 @@ use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
+use ee_data::known;
 
-const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 /// `k447AFC` (the location's rings per outer sphere)
 const RINGS_PER_SPHERE: f32 = 10.0;
 
@@ -115,7 +113,7 @@ impl Boarding {
         let base = producer.and_then(|(_, class)| class);
         let category = product.fields.category;
         let missile = category == EEUnitCategory::kUnitCategoryMissile
-            && base.is_some_and(|c| c.fields.unit_type == UNIT_TYPE_CP_MISSILE_BASE);
+            && base.is_some_and(|c| c.fields.unit_type == known::unit::CP_MISSILE_BASE);
         if !missile
             && !crate::units::cls_dispatch::is_aircraft(product)
             && category != EEUnitCategory::kUnitCategoryProjectile
@@ -147,7 +145,7 @@ impl Orientation {
     fn read(world: &crate::World, class: Option<UnitClassHandle>, first: Option<GoalId>) -> Self {
         let Some(first) = first else { return Self::None };
         let airport =
-            world.unit_classes().by_handle(class).is_some_and(|c| i64::from(c.fields.unit_type) == UNIT_TYPE_AIRPORT);
+            world.unit_classes().by_handle(class).is_some_and(|c| c.fields.unit_type == known::unit::B_AIRPORT);
         if !airport || super::goal_obj::goal_kind_at_in(world, first) != Some(EEUnitGoalKind::kGoalAttackUnit) {
             return Self::Goal { first, face: !airport };
         }
@@ -199,7 +197,7 @@ impl ProductionSite {
         let target = producer.resolve(world);
         Self {
             domains: world.unit_classes().by_handle(made).map_or(Domains::NONE, |c| c.fields.domains),
-            tile: target.unit().map_or([0; 2], |u| [u.rts.tile_x, u.rts.tile_y]),
+            tile: target.unit().map_or([0; 2], |u| u.rts.tile_or_far()),
             size: world.unit_classes().by_handle(producer.class).map_or(0, |c| c.fields.tile_size),
             human: target.owner().is_some_and(crate::world::Player::is_human),
         }
@@ -235,7 +233,7 @@ impl ProductionRoute {
         let target = producer.resolve(world);
         let base = target.unit().and_then(|u| world.class(u.unit.unit_class?));
         let queue = if product.is_some_and(|c| c.fields.family == ee_data::known::family::HELICOPTER)
-            && base.is_none_or(|c| c.fields.unit_type != UNIT_TYPE_NAVY_YARD)
+            && base.is_none_or(|c| c.fields.unit_type != known::unit::B_NAVY_YARD)
         {
             2
         } else {
@@ -318,7 +316,7 @@ impl SpawnAlignment {
             return Some(transform);
         }
         let unit = crate::world::UnitView::from_world_handle(world, created)?;
-        let (x, y) = unit.tile_xy();
+        let (x, y) = unit.tile_or_far();
         let player = unit.player_in(world).map_or(0, |p| p.id());
         if world
             .area_effects
@@ -663,7 +661,7 @@ pub(crate) mod game {
         let crate::world::GoalKind::AttackUnit(attack) = order.kind? else { return None };
         let target = attack.target;
         let record = rec::unit_in(world, target)?;
-        let tile = (i64::from(record.rts.tile_x), i64::from(record.rts.tile_y));
+        let tile = record.rts.tile_or_far().map(i64::from).into();
         crate::units::eu_body::gather_class_in(world, (created, target), tile, (false, true))?;
         Some(target)
     }
@@ -683,7 +681,7 @@ pub(crate) mod game {
     ) -> Option<FindPlacement> {
         use crate::units::uu::PlacementReader;
         let view = &mut crate::units::uu_cases::View(world);
-        let from = rec::unit_in(view.0, created).map_or([0; 2], |u| [u.rts.tile_x, u.rts.tile_y]);
+        let from = rec::unit_in(view.0, created).map_or([0; 2], |u| u.rts.tile_or_far());
         let capture = crate::units::uu_line::CombatCapture::new(&view.0.shared.recording);
         let line = crate::units::uu_line::tile_line_recorded(
             crate::app::capture_record::Record::commit,

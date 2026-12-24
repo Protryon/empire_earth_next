@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::ClassId;
 use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
@@ -933,7 +934,7 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
     let mut world = crate::World::new();
     let key = crate::ids::ClassId::new(3);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = 2;
+    class.fields.unit_type = ClassId::new(2);
     world.unit_classes_mut().insert(key, class);
     let mut insert = |slot: u8, upgrade: usize| {
         let mut owner = Box::new(crate::world::Player::new());
@@ -1127,7 +1128,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut world = crate::World::new();
     let key = crate::ids::ClassId::new(3);
     let mut class = crate::world::UnitClass::new();
-    class.fields.unit_type = 2;
+    class.fields.unit_type = ClassId::new(2);
     class.fields.tile_size = 3;
     class.fields.domains = Domains::SEA;
     class.fields.water_kind = 2;
@@ -1152,7 +1153,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut slots = 0..4;
     assert_eq!(setup.next(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 4);
     let u = world.units_mut().get_mut(id).unwrap();
-    assert_eq!((u.rts.tile_x, u.rts.tile_y), (2, 6));
+    assert_eq!(u.rts.tile_xy, Some([2, 6]));
     assert_eq!(u.complex.water_state, 3);
     assert_eq!(u.complex.is_collidable, 1);
     assert!(u.complex.can_be_hidden);

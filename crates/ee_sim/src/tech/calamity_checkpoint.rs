@@ -4,6 +4,7 @@
 
 use super::{ActiveRecord, CalamityHead, EeCalamityFields, EeCalamityTile, INFECTIONS};
 use crate::game_ids::EECalamityEnum as Calamity;
+use crate::ids::CalamityId;
 #[cfg(test)]
 use crate::ids::UnitId;
 use crate::ids::{SavedUnitId, UnitHandle};
@@ -21,7 +22,7 @@ use std::collections::BTreeMap;
 /// so its current saved unit ID is independent of the cached target ID.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedCalamity {
-    pub class_index: u32,
+    pub calamity: CalamityId,
     pub kind: Option<Calamity>,
     pub fields: EeCalamityFields,
     pub target: Option<SavedUnitId>,
@@ -105,7 +106,7 @@ impl CalamityCheckpoint {
                 fields.epicenter_factor = 1.0;
             }
             checkpoint.orders.push(SavedCalamity {
-                class_index: index as u32,
+                calamity: CalamityId::new(index as u16),
                 kind: Some(record.kind),
                 fields,
                 target: link(links.target_unit)?,
@@ -188,7 +189,7 @@ impl CalamityCheckpoint {
         let mut heads = Vec::with_capacity(self.orders.len());
         for order in &self.orders {
             let class = rows
-                .get(order.class_index as usize)
+                .get(usize::from(order.calamity.raw()))
                 .and_then(Option::as_ref)
                 .filter(|row| row.handle.is_some() && row.kind == order.kind && row.is_simulation_order())
                 .ok_or(Error::MissingClass)?;
@@ -219,7 +220,7 @@ impl CalamityCheckpoint {
         let mut marks = Vec::new();
         for (helper, units) in self.helpers.iter().zip(helper_units) {
             let slot = helper.order as usize;
-            let class = rows[self.orders[slot].class_index as usize].as_ref().expect("validated class");
+            let class = rows[usize::from(self.orders[slot].calamity.raw())].as_ref().expect("validated class");
             marks.extend(units.iter().map(|&unit| (unit, class.class_flags)));
             manager.stage_helper(helper.fields, class, pending[slot].handle, units);
         }

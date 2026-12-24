@@ -204,7 +204,7 @@ impl UnitClassTable {
     /// type before moving the box into the indexed table and publishing it.
     pub(crate) fn register_pending(&mut self, handle: UnitClassHandle) {
         let Some(class) = self.pending.iter().find(|class| class.as_handle() == handle) else { return };
-        let id = ClassId::new(class.fields.unit_type as u16);
+        let id = class.fields.unit_type;
         if id.index() < self.slots.len() {
             self.set_slot(id, Some(handle));
             self.push_sorted_type(id);
@@ -435,19 +435,19 @@ mod tests {
         let id = ClassId::new(4);
 
         let mut a = UnitClass::new();
-        a.fields.unit_type = 17;
+        a.fields.unit_type = ClassId::new(17);
         a.set_name_bytes(b"Alpha\0");
         let handle_a = first.unit_classes_mut().insert(id, a);
 
         let mut b = UnitClass::new();
-        b.fields.unit_type = 42;
+        b.fields.unit_type = ClassId::new(42);
         b.set_name_bytes(b"Bravo\0");
         let handle_b = second.unit_classes_mut().insert(id, b);
 
         assert_eq!(ClassRef::Slot(id).resolve(&first).unwrap().name_str(), "Alpha");
         assert_eq!(ClassRef::Slot(id).resolve(&second).unwrap().name_str(), "Bravo");
-        assert_eq!(ClassRef::Handle(Some(handle_a)).resolve(&first).unwrap().fields.unit_type, 17);
-        assert_eq!(ClassRef::Handle(Some(handle_b)).resolve(&second).unwrap().fields.unit_type, 42);
+        assert_eq!(ClassRef::Handle(Some(handle_a)).resolve(&first).unwrap().fields.unit_type, ClassId::new(17));
+        assert_eq!(ClassRef::Handle(Some(handle_b)).resolve(&second).unwrap().fields.unit_type, ClassId::new(42));
         assert!(ClassRef::Handle(Some(handle_a)).resolve(&second).is_none());
         assert!(ClassRef::Handle(Some(handle_b)).resolve(&first).is_none());
     }

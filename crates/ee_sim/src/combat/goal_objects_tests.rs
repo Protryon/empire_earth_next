@@ -151,8 +151,7 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
         let (key, parent) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let mut part = Box::new(crate::world::Unit::new(false));
         part.rts.unit_id = 91;
-        part.rts.tile_x = -2;
-        part.rts.tile_y = 7;
+        part.rts.tile_xy = Some([-2, 7]);
         part.unit.complex_unit = Some(key);
         let (_, part) = w.units_mut().insert(part, false);
         w.unit_ids.register(91, Some(part));

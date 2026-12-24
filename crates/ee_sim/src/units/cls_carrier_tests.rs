@@ -24,7 +24,7 @@ impl CarrierHost for Mock {
         unit: Option<UnitHandle>,
         sim_world: &crate::World,
     ) -> FlightCommand {
-        let unit_type = self.unit(unit, sim_world).class_fields.map_or(0, |c| u64::from(c.unit_type));
+        let unit_type = self.unit(unit, sim_world).class_fields.map(|c| c.unit_type).unwrap_or_default();
         FlightCommand {
             cruise: self.classes[(UnitClassHandle::opt_u64(cls) - crate::units::cls_move::tests::CLASS) as usize]
                 .cruise_altitude,
@@ -418,8 +418,7 @@ fn holding_route_replaces_the_path_using_dispatch_altitude_and_live_airport_tile
     class.fields.cruise_altitude = 4.;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), class);
     let mut airport = Box::new(crate::world::Unit::new(true));
-    airport.rts.tile_x = 1;
-    airport.rts.tile_y = 2;
+    airport.rts.tile_xy = Some([1, 2]);
     let (_, home) = world.units_mut().insert(airport, false);
     let mut plane = Box::new(crate::world::Unit::new(true));
     plane.waypoints = Some(Box::default());

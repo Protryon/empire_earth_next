@@ -5,6 +5,7 @@ use crate::scenario::host::ScenarioRead;
 use crate::scenario::placement::TileQuery;
 use crate::unit_ids::EEUnitActionID;
 use crate::world::graphic_effects::GraphicEffectId;
+use ee_data::known;
 use std::collections::BTreeMap;
 
 use super::*;
@@ -141,11 +142,11 @@ impl Host for World {
             complex_handle: if u.complex { Some(UnitHandle::fixture(2)) } else { None },
             hit_points: u.hp as i32,
             turns: true,
-            tile: (u.x as i32, u.y as i32),
+            tile: (u.x != -10000).then_some((u.x as i32, u.y as i32)),
             on_tile: u.x != -10000,
             player: u.player as i32,
             player_index: u.player as i32,
-            unit_type: u.ty as i32,
+            unit_type: ClassId::new(u.ty as u16),
             category: Some(u.category),
             command: u.command,
             commandable: u.commandable,
@@ -346,7 +347,7 @@ fn freeze_circles_aircraft_closes_gates_and_leaves_walls() {
 #[test]
 fn owner_converts_farms_last_and_the_newest_first() {
     let sim_world = &mut crate::World::new();
-    let farm = |id| Unit { ty: known::unit::B_FARM as i64, ..living(1, id, 0) };
+    let farm = |id| Unit { ty: known::unit::B_FARM.raw().into(), ..living(1, id, 0) };
     let mut w = World::new(4)
         .object(0, &[5, 9, 7, 8])
         .unit(5, farm(5))
@@ -528,7 +529,7 @@ fn the_ai_military_effects_do_nothing() {
 #[test]
 fn script_camera_follows_camera_objects() {
     let sim_world = &mut crate::World::new();
-    let cam = |x| Unit { ty: known::unit::X_CAMERA_OBJECT as i64, ..living(0, x, 0) };
+    let cam = |x| Unit { ty: known::unit::X_CAMERA_OBJECT.raw().into(), ..living(0, x, 0) };
     let mut w = World::new(2).object(4, &[1, 2]).unit(1, cam(1)).unit(2, cam(2));
     w.current = 1;
     let mut e = effect(2);

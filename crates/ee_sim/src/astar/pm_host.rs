@@ -8,6 +8,7 @@ use crate::astar::cm::EeAStarCmTable;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::graph::Obj;
 use crate::astar::graph_search::{GraphEnd, GraphWorld, SubSector};
+use crate::astar::kinds::MachineType;
 use crate::astar::path_search::TileWorld;
 use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
@@ -118,7 +119,7 @@ pub(super) fn bind_walker(world: &mut crate::World, unit: UnitHandle) -> Option<
     let u = UnitView::from_world_id(w, id)?;
     let computer = u.player_in(w).is_some_and(|p| p.has_computer_player());
     let transport = u.class_in(w).is_some_and(|c| TRANSPORT_CATEGORIES.contains(&c.category()));
-    let (x, y) = u.tile_xy();
+    let (x, y) = u.tile_or_far();
     let continent = search_terrain(w)
         .filter(|r| (x as u32) < r.width && (y as u32) < r.height)
         .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x: x as i32, y: y as i32 }));
@@ -343,7 +344,7 @@ impl PathPosition {
         let m = &unit.physical_model.location.m;
         Self {
             extent,
-            tile: (unit.rts.tile_x, unit.rts.tile_y),
+            tile: unit.rts.tile_or_far().into(),
             location: (m[0][3], m[1][3]),
             count: path.map_or(0, |p| p.len()),
             first: path.and_then(|p| p.front()).map(|p| (p.location[0], p.location[1])),
@@ -366,18 +367,18 @@ impl TileRequest {
         if graph != GraphAttempt::Skipped && waypoint_count != 0 {
             return None;
         }
-        let kind = unit.and_then(|id| UnitView::from_world_id(w, id)).map_or(0, |u| {
+        let kind = unit.and_then(|id| UnitView::from_world_id(w, id)).map_or(MachineType::NO_WALKER, |u| {
             if graph == GraphAttempt::Failed {
                 if let Some(at) = auto_waypoint(w, &u) {
                     to = (at[0] as i32, at[1] as i32);
                 }
             }
             if can_move_on_terrain(w, &u, TerrainType::DEEP_WATER) {
-                2
+                MachineType::WATER
             } else if can_move_on_terrain(w, &u, TerrainType::SPACE) {
-                0x10
+                MachineType::SPACE
             } else {
-                1
+                MachineType::LAND
             }
         });
         let history = unit.and_then(|id| Self::count_request(w, id)).map(|id| {
@@ -639,7 +640,7 @@ struct PathRoute {
 impl PathRoute {
     fn for_unit(w: &crate::World, id: crate::ids::UnitId) -> Option<Self> {
         let u = UnitView::from_world_id(w, id)?;
-        let (x, y) = u.tile_xy();
+        let (x, y) = u.tile_or_far();
         Some(Self {
             from: (x as i32, y as i32),
             auto: auto_waypoint(w, &u),
@@ -676,8 +677,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-        unit.rts.tile_x = 1;
-        unit.rts.tile_y = 4;
+        unit.rts.tile_xy = Some([1, 4]);
         unit.rts.unit_id = 310;
         unit.physical_model.location.m[0][3] = 1.5;
         unit.physical_model.location.m[1][3] = 4.25;

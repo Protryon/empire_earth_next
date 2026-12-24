@@ -66,9 +66,8 @@ impl Propagation {
                 unit.complex.cloaked = 1;
                 let player = unit.rts.player;
                 let class = unit.unit.unit_class;
-                let capitol = class
-                    .and_then(|id| world.class(id))
-                    .is_some_and(|c| c.fields.unit_type == crate::unit_ids::EEUnitTypeID::kUnitTypeCapitol as u32);
+                let capitol =
+                    class.and_then(|id| world.class(id)).is_some_and(|c| c.fields.unit_type == known::unit::B_CAPITOL);
                 let Some(player) = player.filter(|_| capitol).and_then(|id| world.player(id)).map(|p| p.raw_id())
                 else {
                     world.emit_effect(visual);
@@ -95,7 +94,7 @@ impl Propagation {
                         .and_then(|id| crate::world::PlayerView::from_world(world, id))
                         .into_iter()
                         .flat_map(|p| p.units_in(world))
-                        .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == known::unit::B_CAPITOL as u64))
+                        .filter(|u| u.class_in(world).is_some_and(|c| c.unit_type() == known::unit::B_CAPITOL))
                         .map(|u| u.key())
                         .collect::<Vec<_>>()
                 }
@@ -172,7 +171,7 @@ fn prepare(step: UnitStep<'_>, cost: i32) -> Option<[i32; 2]> {
     }
     let unit = step.world.units_mut().get_mut(key)?;
     unit.complex.power = unit.complex.power.max(cost);
-    Some([unit.rts.tile_x, unit.rts.tile_y])
+    Some(unit.rts.tile_or_far())
 }
 
 #[cfg(test)]
@@ -184,8 +183,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.object_kind = ObjectKind::ComplexUnit;
         unit.unit.hit_points = 1;
-        unit.rts.tile_x = x;
-        unit.rts.tile_y = y;
+        unit.rts.tile_xy = Some([x, y]);
         unit.physical_model.location.m[0][3] = x as f32;
         unit.physical_model.location.m[1][3] = y as f32;
         world.units_mut().insert(unit, false).1

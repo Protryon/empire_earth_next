@@ -10,7 +10,7 @@
 //! key order and what they return does not depend on it.
 
 use crate::ids::FamilyId;
-use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle, UnitId};
+use crate::ids::{ClassId, PlayerHandle, SavedUnitId, UnitHandle, UnitId};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
@@ -46,9 +46,9 @@ pub struct EeUnitRecord {
     /// `RTSUnit::mTileX`, `tile_y`
     pub tile_x: i64,
     pub tile_y: i64,
-    /// `EEUnit::mUnitClass->mCategory`, `->mUnitType` (None, -1: no class)
+    /// `EEUnit::mUnitClass->mCategory`, `->mUnitType` (None: no class)
     pub category: Option<EEUnitCategory>,
-    pub unit_type: i64,
+    pub unit_type: Option<ClassId>,
     /// `EEUnit::mUnitClass->mDomains`, `->IsLandBuilding()` (none, false: no class)
     pub domains: Domains,
     pub land_building: bool,
@@ -70,20 +70,22 @@ pub struct EeUnitRecord {
 
 impl EeUnitRecord {
     pub(super) fn is_airplane(&self) -> bool {
-        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type as i32, self.category)
+        // without a class only the category can tell
+        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type.unwrap_or_default(), self.category)
     }
 
     fn read(world: &crate::World, id: u32, listing: &Listing, unit: &Unit) -> Self {
         let kind = unit.rts.object_kind;
+        let [x, y] = unit.rts.tile_or_far();
         let mut r = Self {
             id,
             owner: listing.owner,
             player: listing.player,
             object_kind: kind,
             valid: unit.rts.is_valid,
-            tile_x: unit.rts.tile_x.into(),
-            tile_y: unit.rts.tile_y.into(),
-            unit_type: -1,
+            tile_x: x.into(),
+            tile_y: y.into(),
+            unit_type: None,
             goal_kind: None,
             ..Self::default()
         };
@@ -95,7 +97,7 @@ impl EeUnitRecord {
             if let Some(class) = p.unit_class.and_then(|class| world.class(class)) {
                 let c = &class.fields;
                 r.category = Some(c.category);
-                r.unit_type = c.unit_type.into();
+                r.unit_type = Some(c.unit_type);
                 r.domains = c.domains;
                 r.land_building = c.is_land_building_class;
                 r.can_attack_ground = c.can_attack_ground;
@@ -359,7 +361,7 @@ pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> UnitHandle {
     let unit = listed.unwrap_or_else(|| world.units_mut().insert(Box::new(Unit::new(true)), false).0);
     let mut class = crate::world::UnitClass::new();
     class.fields.category = r.category.unwrap_or_default();
-    class.fields.unit_type = r.unit_type as u32;
+    class.fields.unit_type = r.unit_type.unwrap_or_default();
     class.fields.domains = r.domains;
     class.fields.is_land_building_class = r.land_building;
     class.fields.can_attack_ground = r.can_attack_ground;
@@ -373,8 +375,8 @@ pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> UnitHandle {
     u.rts.unit_id = r.id;
     u.rts.object_kind = r.object_kind;
     u.rts.is_valid = r.valid;
-    u.rts.tile_x = r.tile_x as i32;
-    u.rts.tile_y = r.tile_y as i32;
+    u.rts.tile_xy =
+        crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(r.tile_x as i32, r.tile_y as i32);
     u.unit.unit_class = Some(id);
     u.unit.complex_unit = r.complex.then_some(unit);
     u.unit.hit_points = r.hit_points as i32;
@@ -469,7 +471,7 @@ mod tests {
             tile_x: 3,
             tile_y: 4,
             category: Some(EEUnitCategory::kUnitCategoryLand),
-            unit_type: 42,
+            unit_type: Some(ClassId::new(42)),
             domains: Domains::LAND,
             can_attack_ground: true,
             formation_slot: 8,
@@ -489,11 +491,11 @@ mod tests {
         let plain = w.unit_record(7).unwrap();
         assert_eq!(
             (plain.built, plain.goal_kind, plain.command, plain.unit_type),
-            (false, None, EEUnitActionID::kActionInvalid, 42)
+            (false, None, EEUnitActionID::kActionInvalid, Some(ClassId::new(42)))
         );
         w.units_mut().get_mut(unit).unwrap().rts.object_kind = ObjectKind::RtsUnit;
         let object = w.unit_record(7).unwrap();
-        assert_eq!((object.hit_points, object.unit_type, object.category), (0, -1, None));
+        assert_eq!((object.hit_points, object.unit_type, object.category), (0, None, None));
         // The entry of a unit that is gone finds nothing.
         w.units_mut().remove(unit);
         assert_eq!(w.unit_record(7), None);
@@ -539,7 +541,7 @@ mod tests {
             u.rts.tile_node = Some(unit);
             u.tile_node =
                 Some(crate::world::unit::RtsUnitLink { prev: Some(crate::world::unit::Before::Head), next: None });
-            u.rts.tile_x = 5;
+            u.rts.tile_xy.get_or_insert_default()[0] = 5;
             u.unit.hit_points = 40;
         }
         let part = |w: &crate::World, object| crate::units::cu_life::tile_physics_parts(w, object);

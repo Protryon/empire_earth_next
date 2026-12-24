@@ -5,6 +5,7 @@
 // c_long is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::ClassId;
 use crate::scenario::sm_capture::{self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapVersion};
 
 use super::world_views::ScenarioContext;
@@ -158,7 +159,7 @@ pub(crate) fn capture_tokens(
 pub(crate) fn capture_placement(
     scene: ScenarioContext<'_>,
     object: crate::ids::ScenarioElementId,
-    unit_type: u32,
+    unit_type: ClassId,
     random: bool,
     result: bool,
     position: [f32; 2],

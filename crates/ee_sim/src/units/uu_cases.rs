@@ -5,6 +5,7 @@
 // an arm's constant that is not in scope would bind everything: refuse it
 #![deny(non_snake_case, unreachable_patterns)]
 
+use crate::ids::ClassId;
 use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use crate::units::rec::{player_key_in, unit_in};
@@ -166,7 +167,8 @@ pub(super) fn unit_position_in(w: &crate::World, u: &crate::world::Unit) -> [f32
         })
     } else {
         let h = u.rts.tile.and_then(|pos| w.map()?.tile_at_pos(pos)).map_or(0.0, |tile| tile.height());
-        [u.rts.tile_x as f32 + 0.5, u.rts.tile_y as f32 + 0.5, h]
+        let [x, y] = u.rts.tile_or_far().map(|v| v as f32 + 0.5);
+        [x, y, h]
     }
 }
 
@@ -255,8 +257,8 @@ impl Records for View<'_> {
     fn space_wall_available(&mut self, player: Option<PlayerHandle>) -> bool {
         crate::units::tech_cases::space_wall_available(self.0, player)
     }
-    fn class_type(&mut self, unit: Option<UnitHandle>) -> i32 {
-        self.class(unit).map_or(0, |c| c.fields.unit_type as i32)
+    fn class_type(&mut self, unit: Option<UnitHandle>) -> ClassId {
+        self.class(unit).map(|c| c.fields.unit_type).unwrap_or_default()
     }
     fn deletable(&mut self, unit: Option<UnitHandle>) -> bool {
         self.class(unit).is_some_and(|c| c.fields.is_deletable)
@@ -297,16 +299,11 @@ impl Records for View<'_> {
     fn world_unit(&mut self, id: SavedUnitId) -> Option<UnitHandle> {
         world_unit_in(self.0, id.raw())
     }
-    fn type_weight(&mut self, kind: i32) -> i32 {
-        let classes = self.0.unit_classes();
-        usize::try_from(kind)
-            .ok()
-            .and_then(|i| classes.handle_at(i))
-            .and_then(|h| classes.by_handle(h))
-            .map_or(0, |c| c.fields.weight as i32)
+    fn type_weight(&mut self, kind: ClassId) -> i32 {
+        self.0.class(kind).map_or(0, |c| c.fields.weight as i32)
     }
-    fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: i32) -> bool {
-        let first = u16::try_from(kind).ok().and_then(|i| self.0.class(crate::ids::ClassId::new(i)));
+    fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: ClassId) -> bool {
+        let first = self.0.class(kind);
         match (first, self.class(unit)) {
             (Some(first), Some(second)) => crate::units::cls_answers::can_enter(&first.fields, &second.fields),
             _ => false,
@@ -701,7 +698,7 @@ mod tests {
         c.fields.category =
             (0..).map_while(EEUnitCategory::from_id).find(|&c| class_kinds_of(c).is(ClassKinds::AMBIENT)).unwrap();
         c.fields.is_deletable = false;
-        c.fields.unit_type = 0;
+        c.fields.unit_type = ClassId::new(0);
         w.unit_classes_mut().insert(class, c);
         let (source, a) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         let (site, b) = w.units_mut().insert(Box::new(Unit::new(true)), true);
@@ -826,7 +823,7 @@ mod tests {
         assert_eq!((garrison.garrison_count, garrison.garrison_population), (0, 0));
         assert!(View(&w).paid(Some(b)));
         use super::super::uu_body::ClassSummary;
-        let profile = ClassSummary::read(ClassSummary::slot(4).unwrap().resolve(&w).unwrap());
+        let profile = ClassSummary::read(crate::units::rec::ClassRef::Slot(ClassId::new(4)).resolve(&w).unwrap());
         assert_eq!(
             profile.handle,
             Some(w.class(unit_in(&w, a).unwrap().unit.unit_class.unwrap()).unwrap().as_handle())
@@ -864,7 +861,6 @@ mod tests {
         assert_eq!(View(&w).complex_max_hp(Some(a)), 0.);
         assert_eq!(wall_state(&w, unit_in(&w, a).unwrap(), w.class(class).unwrap()), Some(WallState::Animation(0)));
         assert!(!View(&w).paid(Some(b)));
-        assert!(super::super::uu_body::ClassSummary::slot(-1).is_none());
     }
 
     #[test]

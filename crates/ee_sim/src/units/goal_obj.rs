@@ -2219,8 +2219,7 @@ mod tests {
                 let mut u = Box::new(crate::world::Unit::new(true));
                 u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                 u.rts.player = Some(pid);
-                u.rts.tile_x = 2;
-                u.rts.tile_y = 3;
+                u.rts.tile_xy = Some([2, 3]);
                 u.unit.unit_class = Some(cid);
                 u.complex.goal_state = Some(goal);
                 u.complex.command =
@@ -2288,8 +2287,7 @@ mod tests {
                     let mut u = Box::new(crate::world::Unit::new(true));
                     u.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
                     u.rts.unit_id = unit_id;
-                    u.rts.tile_x = tx;
-                    u.rts.tile_y = ty;
+                    u.rts.tile_xy = Some([tx, ty]);
                     u.unit.unit_class = Some(cid);
                     let (id, handle) = w.units_mut().insert(u, true);
                     w.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);

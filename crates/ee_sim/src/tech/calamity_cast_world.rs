@@ -4,11 +4,13 @@ use super::calamity_cast::EeCalamityOp as Op;
 use super::calamity_cast::*;
 use super::calamity_class::{self as cc, ClassKey, ClassSnapshot};
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{CalamityClassHandle, UnitHandle};
+use crate::ids::CalamityId;
+use crate::ids::{CalamityClassHandle, ClassId, UnitHandle};
 use crate::tech_consts::EEAreaEffectKind;
 use crate::units::rec;
 use crate::world::{Map, Unit, WorldView};
 use crate::World;
+use ee_data::known;
 use std::sync::atomic::Ordering;
 
 fn area_on_map(map: &Map, x: u32, y: u32, radius: u32) -> bool {
@@ -18,8 +20,8 @@ fn area_on_map(map: &Map, x: u32, y: u32, radius: u32) -> bool {
     has(x.wrapping_sub(r), y) && has(x.wrapping_add(r), y) && has(x, y.wrapping_sub(r)) && has(x, y.wrapping_add(r))
 }
 
-fn unit_type(w: &World, u: &Unit) -> u32 {
-    u.unit.unit_class.and_then(|id| w.class(id)).map_or(0, |c| c.fields.unit_type)
+fn unit_type(w: &World, u: &Unit) -> ClassId {
+    u.unit.unit_class.and_then(|id| w.class(id)).map(|c| c.fields.unit_type).unwrap_or_default()
 }
 
 fn target_facts(w: &World, caster: Option<&Unit>, target: &Unit, set: u32) -> TargetFacts {
@@ -38,7 +40,7 @@ fn target_facts(w: &World, caster: Option<&Unit>, target: &Unit, set: u32) -> Ta
         foundation: cx.is_some_and(|cx| cx.is_foundation),
         built: cx.is_some_and(|cx| cx.is_built),
         disabled: cx.is_some_and(|cx| cx.is_disabled),
-        volcano: ty == ee_data::known::unit::VOLCANO as u32,
+        volcano: ty == known::unit::VOLCANO,
     }
 }
 
@@ -109,7 +111,7 @@ impl<'a> Cast<'a> {
             player_index,
             player_id: owner.map_or(0, |p| p.raw_id() as usize),
             sees_all: owner.is_some_and(|p| p.rts.sees_all),
-            radio_man: unit.is_some_and(|u| unit_type(w, u) as i32 == ee_data::known::unit::INF10_RADIO_MAN),
+            radio_man: unit.is_some_and(|u| unit_type(w, u) == known::unit::INF10_RADIO_MAN),
             hit_points: unit.map_or(0, |u| u.unit.hit_points),
             power: unit
                 .and_then(|u| u.unit.complex_unit)
@@ -204,8 +206,7 @@ impl CastQueries for Cast<'_> {
             Op::NearStorm => {
                 out.ok = rec::unit_in(self.world, self.near[c.index as usize]).is_some_and(|u| {
                     u.unit.hit_points > 0
-                        && [ee_data::known::unit::HURRICANE, ee_data::known::unit::ANTI_MATTER_STORM]
-                            .contains(&(unit_type(self.world, u) as i32))
+                        && [known::unit::HURRICANE, known::unit::ANTI_MATTER_STORM].contains(&unit_type(self.world, u))
                 });
             }
             Op::TileSize => out.value = self.tile_size,
@@ -219,7 +220,7 @@ impl CastQueries for Cast<'_> {
                 out.ok = crate::units::uu_ffi::is_tile_unblocked_in_world(
                     self.world,
                     (self.player, tile),
-                    self.class.unit_class,
+                    ClassId::from_record(self.class.unit_class).unwrap_or_default(),
                 );
             }
             Op::CasterIsRadioMan => out.ok = self.radio_man,
@@ -310,7 +311,7 @@ fn participants(world: &World, first: Option<UnitHandle>) -> [Option<Participant
         Some(Participant {
             unit: u.key()?,
             complex: u.unit.complex_unit.and_then(|id| world.units().key_of(id)),
-            tile: [u.rts.tile_x, u.rts.tile_y],
+            tile: u.rts.tile_or_far(),
         })
     });
     std::array::from_fn(|_| living.next())
@@ -387,8 +388,8 @@ pub fn capture_sweep(world: &World) {
     let players: Vec<_> = (1..view.num_players() as usize)
         .map(|p| view.player(p).map(|pl| participants(world, pl.player().objects.first_unit)))
         .collect();
-    for row in 0..db.class_count() {
-        let Some(class) = db.class(ClassKey::Index(row)).filter(|c| c.handle.is_some()) else { continue };
+    for id in db.ids() {
+        let Some(class) = db.class(ClassKey::Index(id)).filter(|c| c.handle.is_some()) else { continue };
         let global = class.kind.map(cc::target_kind) == Some(cc::TargetKind::Global);
         for (player, other) in players.iter().zip(players.iter().cycle().skip(1)) {
             if let (Some(own), Some(other)) = (player, other) {
@@ -402,17 +403,17 @@ pub fn capture_sweep(world: &World) {
 /// five-minute checks. Preserve the initial slot count and class order,
 /// but resolve both live units again after every Start callback.
 pub struct CastSweep {
-    rows: std::iter::StepBy<std::ops::Range<u32>>,
+    rows: std::iter::StepBy<std::ops::Range<u16>>,
     count: Option<usize>,
-    class: u32,
+    class: CalamityId,
     kind: Option<cc::TargetKind>,
     slots: std::ops::Range<usize>,
 }
 
 impl CastSweep {
     pub fn new(sweep_index: i32) -> Self {
-        let first = (sweep_index % 8) as u32;
-        Self { rows: (first..64).step_by(8), count: None, class: 0, kind: None, slots: 0..0 }
+        let first = (sweep_index % 8) as u16;
+        Self { rows: (first..64).step_by(8), count: None, class: CalamityId::new(0), kind: None, slots: 0..0 }
     }
 
     fn next(&mut self, world: &World) -> Option<super::calamity_record::CastOrder> {
@@ -428,17 +429,20 @@ impl CastSweep {
                 };
                 let target = match self.kind {
                     Some(cc::TargetKind::Unit) => CastTarget::Unit(target.rts.unit_id),
-                    Some(cc::TargetKind::Location) => CastTarget::Location(target.rts.tile_x, target.rts.tile_y),
+                    Some(cc::TargetKind::Location) => {
+                        let [x, y] = target.rts.tile_or_far();
+                        CastTarget::Location(x, y)
+                    }
                     Some(cc::TargetKind::Global) => CastTarget::Global,
                     None => continue,
                 };
                 return Some(CastOrder { class: self.class, caster: caster.rts.unit_id, player: player.id(), target });
             }
-            let row = self.rows.next()?;
-            let Some(class) = world.calamity_classes.class(ClassKey::Index(row)).filter(|c| c.handle.is_some()) else {
+            let id = CalamityId::new(self.rows.next()?);
+            let Some(class) = world.calamity_classes.class(ClassKey::Index(id)).filter(|c| c.handle.is_some()) else {
                 continue;
             };
-            self.class = row;
+            self.class = id;
             self.kind = class.kind.map(cc::target_kind);
             self.slots = 2..n;
         }
@@ -539,7 +543,7 @@ mod tests {
         assert!(CastSweep::new(0).next(&world).is_none());
         let mut sweep = CastSweep::new(9);
         let first_order = sweep.next(&world).unwrap();
-        assert_eq!((first_order.caster, first_order.player, first_order.class), (42, 2, 1));
+        assert_eq!((first_order.caster, first_order.player, first_order.class), (42, 2, CalamityId::new(1)));
         world.units_mut().get_mut(second).unwrap().rts.unit_id = 55;
         assert_eq!(sweep.next(&world).unwrap().caster, 55);
         assert!(sweep.next(&world).is_none());

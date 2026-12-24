@@ -13,9 +13,9 @@ use crate::ids::{ClassId, GoalId, PatrolGroupId, PlayerHandle, PlayerId, Technol
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::host::LoadTraits;
+use ee_data::known;
 
 const NONE: u32 = u32::MAX;
-const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 
 #[derive(Clone, Copy)]
 pub enum Creation {
@@ -184,11 +184,8 @@ impl super::unit_queries::Target<'_> {
         let town = super::cu_world::NearestTown(capture).resolve(self.world, handle)?;
         let patrol = self.world.towns().get(town)?.town.patrol_group?;
         let units = self.world.units();
-        let point = self
-            .world
-            .patrol_groups()
-            .get(patrol)
-            .and_then(|route| route.closest(units, [unit.rts.tile_x, unit.rts.tile_y]));
+        let point =
+            self.world.patrol_groups().get(patrol).and_then(|route| route.closest(units, unit.rts.tile_or_far()));
         Some(point.map_or(u32::MAX, |point| units.get_by_handle(point).map_or(0, |u| u.rts.unit_id)))
     }
 }
@@ -285,14 +282,14 @@ impl Target<'_> {
         if self.handle.is_some() {
             let actor = self.unit();
             let by = actor.and_then(|u| world.units().key_of(u.unit.complex_unit?));
-            let source = actor.map_or((0, 0), |u| (u.rts.tile_x, u.rts.tile_y));
+            let source = actor.map_or((0, 0), |u| u.rts.tile_or_far().into());
             for &handle in tile.map_or(&[][..], crate::world::Tile::units) {
                 let Some((other, Some(class))) = super::rec::unit_and_class_in(world, handle) else { continue };
                 let size = class.fields.tile_size;
                 if size <= 1 || super::unit_calls::unit_is_passable_by(world, other, Some(class), by) {
                     continue;
                 }
-                let target = (other.rts.tile_x, other.rts.tile_y);
+                let target = other.rts.tile_or_far().into();
                 let (_, fx, fy) = super::eu_body::nearest_footprint_tile(source, target, size as i32);
                 if let Some(footprint) = tile_at(fx as i32, fy as i32) {
                     px = fx as f32 + 0.5;
@@ -356,8 +353,8 @@ pub(super) fn sort_farms(world: &crate::World, farms: &mut [u32], x: i64, y: i64
                     FarmKey {
                         built: u.complex.is_built,
                         paid: u.complex.is_paid_for,
-                        tile_x: u.rts.tile_x,
-                        tile_y: u.rts.tile_y,
+                        tile_x: u.rts.tile_or_far()[0],
+                        tile_y: u.rts.tile_or_far()[1],
                     },
                 )
             })
@@ -387,7 +384,7 @@ pub(super) fn farm_id(world: &crate::World, resource: Option<UnitHandle>) -> u32
         .unit
         .unit_class
         .and_then(|class| world.class(class))
-        .is_none_or(|class| class.fields.unit_type != UNIT_TYPE_FARM)
+        .is_none_or(|class| class.fields.unit_type != known::unit::B_FARM)
     {
         return NONE;
     }
@@ -429,7 +426,7 @@ pub(super) fn accepts_delivery(
 pub(super) fn target_class(class: crate::world::ClassView<'_>) -> crate::combat::leaves::EeCombatTargetableIn {
     crate::combat::leaves::EeCombatTargetableIn {
         category: class.category(),
-        unit_type: class.unit_type() as u32,
+        unit_type: class.unit_type(),
         can_be_attacked: i32::from(!class.unit_class().fields.is_flare),
         ..Default::default()
     }

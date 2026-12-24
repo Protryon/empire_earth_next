@@ -18,6 +18,7 @@ mod airports;
 use crate::game_ids::ResourceType;
 use crate::unit_ids::EEUnitCategory;
 use airports::Airports;
+use ee_data::known;
 mod flight;
 mod group_lists;
 mod group_order;
@@ -144,7 +145,7 @@ const WITH_EXTENSION: u8 = 32;
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Class {
     id: ClassId,
-    kind: u32,
+    kind: ClassId,
     category: EEUnitCategory,
     max_hp: Option<i32>,
 }
@@ -229,8 +230,7 @@ fn requires_complex_class(
     idle: Option<&Idle>,
     class: &crate::world::unit_class_fields::EeUnitsUnitClassFields,
 ) -> bool {
-    class.unit_type != crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
-        && idle.is_some_and(|cx| cx.ambient.is_none())
+    class.unit_type != known::unit::PATHPOINT && idle.is_some_and(|cx| cx.ambient.is_none())
 }
 
 impl UnitArchive {
@@ -423,7 +423,7 @@ impl UnitArchive {
                 tile_only.push(id);
             }
             if let Some(pos) = r.tile {
-                if i32::from(pos.x) != r.tile_x || i32::from(pos.y) != r.tile_y {
+                if r.tile_xy != Some([pos.x.into(), pos.y.into()]) {
                     return Err("inconsistent unit tile");
                 }
             }
@@ -526,7 +526,7 @@ impl UnitArchive {
                         last: u.complex.last_resource.map(linked).transpose()?,
                     },
                     binding,
-                    tile: [r.tile_x, r.tile_y],
+                    tile: r.tile_or_far(),
                     valid: r.is_valid,
                     node_freed: r.is_node_freed,
                     dying: entry.life == UnitLife::Dying,
@@ -972,7 +972,7 @@ impl Row {
     }
 
     fn apply(&self, u: &mut crate::world::Unit, command: Option<crate::ids::ActionHandle>) {
-        [u.rts.tile_x, u.rts.tile_y] = self.tile;
+        u.rts.tile_xy = crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(self.tile[0], self.tile[1]);
         u.rts.is_valid = self.valid;
         u.rts.is_node_freed = self.node_freed;
         u.rts.is_queued_for_delete = self.retired;
@@ -1013,7 +1013,7 @@ impl Row {
         )?;
         if let Some(class) = &b.class {
             file.write_u16(class.id.raw())?;
-            file.write_u32(class.kind)?;
+            file.write_u32(class.kind.raw().into())?;
             file.write_u32(class.category as u32)?;
             if let Some(max) = class.max_hp {
                 file.write_i32(max)?;
@@ -1039,7 +1039,7 @@ impl Row {
         let class = if bits & 64 != 0 {
             Some(Class {
                 id: ClassId::new(file.read_u16()?),
-                kind: file.read_u32()?,
+                kind: ClassId::from_record(file.read_i32()?).ok_or(ee_base::fs::Error::Failed)?,
                 category: EEUnitCategory::from_id(file.read_u32()?).ok_or(ee_base::fs::Error::Failed)?,
                 max_hp: if bits & 128 != 0 { Some(file.read_i32()?) } else { None },
             })

@@ -7,8 +7,8 @@ use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
-use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
+use crate::ids::{ClassId, FamilyId};
 use crate::ids::{MapHandle, PlayerHandle, StatsHandle, TileHandle, UnitClassHandle, UnitHandle};
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 use crate::unit_ids::EEUnitCategory;
@@ -108,7 +108,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
     });
     let mut class = UnitClass::new();
     class.fields.category = category;
-    class.fields.unit_type = 0x2e7;
+    class.fields.unit_type = ClassId::new(0x2e7);
     class.fields.family = FamilyId::new(9);
     class.fields.range = 4.5;
     class.fields.unload_range = 2.0;
@@ -200,8 +200,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
         let tree = w.units_mut().get_mut(tree_id).unwrap();
         tree.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
         tree.rts.unit_id = 0x0100_0001;
-        tree.rts.tile_x = 0;
-        tree.rts.tile_y = 0;
+        tree.rts.tile_xy = Some([0, 0]);
         tree.rts.is_valid = true;
         tree.rts.next = Some(soldier_id);
         tree.rts.player = crate::ids::PlayerId::new(1);
@@ -213,8 +212,7 @@ pub(crate) fn fixture_with_category(category: EEUnitCategory, sim_world: &mut cr
         let soldier = w.units_mut().get_mut(soldier_id).unwrap();
         soldier.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
         soldier.rts.unit_id = 0x0100_0002;
-        soldier.rts.tile_x = 1;
-        soldier.rts.tile_y = 1;
+        soldier.rts.tile_xy = Some([1, 1]);
         soldier.rts.is_valid = true;
         soldier.rts.player = crate::ids::PlayerId::new(1);
         soldier.rts.tile = Some(crate::ids::TilePos::new(1, 1));
@@ -358,7 +356,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         let t = WorldRead::borrowed(arena);
         let s = UnitView::from_world_key(t.arena().unwrap(), f.soldier_id).unwrap();
         assert!(s.is_unit() && s.is_complex());
-        assert_eq!((s.id(), s.tile_xy(), s.valid(), s.hit_points()), (0x0100_0002, (1, 1), true, 90));
+        assert_eq!((s.id(), s.tile_or_far(), s.valid(), s.hit_points()), (0x0100_0002, (1, 1), true, 90));
         assert!(s.is_built(), "the byte 2 is true");
         assert_eq!((s.height(), s.sight(), s.facing(), s.experience(), s.power()), (1.5, 8.0, 3, 7, -2));
         assert_eq!(s.location(), [10.0, 20.0, 30.0]);
@@ -379,7 +377,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
         let c = s.class().unwrap();
         assert_eq!(
             (c.category(), c.unit_type(), c.family(), c.range(), c.unload_range()),
-            (EEUnitCategory::kUnitCategoryLandCitizen, 0x2e7, FamilyId::new(9), 4.5, 2.0)
+            (EEUnitCategory::kUnitCategoryLandCitizen, ClassId::new(0x2e7), FamilyId::new(9), 4.5, 2.0)
         );
         assert_eq!(
             (s.build_queue_len(), s.build_queue_technology(1), s.build_queue_technology(2)),

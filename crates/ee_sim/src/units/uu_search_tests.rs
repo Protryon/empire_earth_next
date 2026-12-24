@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::ClassId;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use std::collections::HashMap;
 
@@ -44,7 +45,7 @@ impl SearchData for Mock {
         (2.25, 3.5)
     }
     fn target(&self, t: Option<UnitHandle>) -> EeCombatSearchTarget {
-        EeCombatSearchTarget { unit_type: UnitHandle::opt_u64(t) as i32, ..Default::default() }
+        EeCombatSearchTarget { unit_type: ClassId::new(UnitHandle::opt_u64(t) as u16), ..Default::default() }
     }
     fn nature(&self, _t: Option<UnitHandle>) -> bool {
         self.candidate.nature
@@ -169,11 +170,10 @@ impl SrHost for Mock {
         &mut self,
         unit: Option<UnitHandle>,
         t: Option<UnitHandle>,
-        x: f32,
-        y: f32,
+        center: Option<[f32; 2]>,
         _sim_world: &mut crate::World,
     ) -> f32 {
-        assert_eq!((unit, t, x, y), (Some(UNIT), Some(UnitHandle::fixture(5)), 1., 2.));
+        assert_eq!((unit, t, center), (Some(UNIT), Some(UnitHandle::fixture(5)), Some([1., 2.])));
         2.5
     }
     fn attack_factor(&mut self, _uni_t: Option<UnitHandle>, _t: Option<UnitHandle>, _sim_world: &crate::World) -> f32 {
@@ -271,13 +271,13 @@ fn protected_disabled_units_and_sight_without_stats() {
     let mut target = Box::new(crate::world::Unit::new(true));
     target.complex.is_disabled = true;
     target.complex.sight = 1.25;
-    target.complex.disabled_reason = 0x1a;
+    target.complex.disabled_reason = Some(ee_data::known::calamity::MIND_CONTROL);
     let (id, t) = world.units_mut().insert(target, true);
     assert_eq!(search_stats(&world, world.units().get(id).unwrap(), None).reach, 1.25);
     assert!(!candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
-    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0x1c;
+    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = Some(ee_data::known::calamity::LOGIC_BOMB);
     assert!(!candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
-    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = 0;
+    world.units_mut().get_mut(id).unwrap().complex.disabled_reason = None;
     assert!(candidate(&world, world.units().get(id).unwrap(), world.units().get_by_handle(t)).disabled);
 }
 
@@ -350,7 +350,7 @@ fn callbacks_marshal_their_outputs() {
     let mut m = Mock::default();
     m.complex.insert(u(5), u(55));
     let mut s = search(&mut m, Kind::AlongList, Some(UNIT));
-    assert_eq!(s.hit_distance_squared(Some(UnitHandle::fixture(5)), 1.0, 2.0, sim_world), 2.5);
+    assert_eq!(s.hit_distance_squared(Some(UnitHandle::fixture(5)), Some([1.0, 2.0]), sim_world), 2.5);
     s.reachable(Some(UnitHandle::fixture(5)), sim_world);
     s.reachable(Some(UnitHandle::fixture(5)), sim_world);
     s.ignore(Some(UnitHandle::fixture(5)), sim_world);
@@ -526,8 +526,7 @@ fn screening_skips_distance_outside_the_area_and_defers_melee_queries() {
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.unit_id = 91;
-    unit.rts.tile_x = 3;
-    unit.rts.tile_y = 2;
+    unit.rts.tile_xy = Some([3, 2]);
     unit.unit.hit_points = 14;
     let (key, handle) = world.units_mut().insert(unit, false);
     let mut area = EeCombatFindTargetIn { left: 1, top: 1, right: 2, bottom: 2 };
@@ -657,7 +656,7 @@ fn region_checks_share_one_borrow_and_revalidate_after_sorting() {
     area.left = 3;
     assert!(s.region_target(Some(UnitHandle::fixture(5)), Some(&area), sim_world).is_none());
     assert_eq!(s.h.candidate_reads, 1);
-    assert_eq!(s.region_target(Some(UnitHandle::fixture(5)), None, sim_world).unwrap().unit_type, 5);
+    assert_eq!(s.region_target(Some(UnitHandle::fixture(5)), None, sim_world).unwrap().unit_type, ClassId::new(5));
     s.h.candidate.hp = 0;
     assert!(s.region_target(Some(UnitHandle::fixture(5)), None, sim_world).is_none());
     assert_eq!((s.h.reads, s.h.candidate_reads), (4, 3));

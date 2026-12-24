@@ -213,8 +213,7 @@ impl Writer for File {
 }
 fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFields) {
     let rts = EeUnitsRtsUnitFields {
-        tile_x: 40,
-        tile_y: 41,
+        tile_xy: Some([40, 41]),
         unit_id: 0x0300_0102,
         is_queued_for_delete: true,
         is_valid: true,
@@ -273,7 +272,7 @@ fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFiel
         cloaked: 15,
         camouflage_timer: 8,
         is_special_attack: true,
-        disabled_reason: 4,
+        disabled_reason: Some(crate::ids::CalamityId::new(4)),
         planet_id: 3,
         sight: 1.0,
         u32c: 99,
@@ -426,7 +425,7 @@ fn old_saves_take_their_eras_reads() {
     let mut f = saved(&EeUnitsUnitSaveIn { major: 0, minor: 0x118, ..Default::default() });
     let mut r = EeUnitsRtsUnitFields::default();
     assert_eq!(rts_load(&mut f, &mut r), 0);
-    assert_eq!((r.tile_x, r.tile_y, r.unit_id), (40, 41, 0x0300_0102));
+    assert_eq!((r.tile_xy, r.unit_id), (Some([40, 41]), 0x0300_0102));
 }
 
 /// a fraction's bits as a load leaves them in a `long` (its first four bytes)
@@ -586,7 +585,7 @@ fn arena_load_preserves_fields_across_complex_callbacks() {
     let mut f = saved(&NOW);
     assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, &NOW, sim_world), 0);
     assert_eq!(
-        crate::units::rec::with_unit(h, |u| (u.rts.tile_x, u.unit.resource_amount, u.complex.height)),
+        crate::units::rec::with_unit(h, |u| (u.rts.tile_or_far()[0], u.unit.resource_amount, u.complex.height)),
         Some((40, 300, 1.25))
     );
 }
@@ -663,7 +662,7 @@ fn load_depth_edits_only_the_requested_blocks_in_the_supplied_arena() {
         let mut file = saved(&NOW);
         assert_eq!(load_with(&mut file, &mut world, handle, &NOW, sim_world), 0);
         let after = world.units().get(id).unwrap();
-        assert_eq!(after.rts.tile_x, 40);
+        assert_eq!(after.rts.tile_or_far()[0], 40);
         assert_eq!(after.unit.resource_amount, if depth.is_unit() { 300 } else { amount });
         assert_eq!(after.complex.height, if depth.is_complex() { 1.25 } else { height });
     }

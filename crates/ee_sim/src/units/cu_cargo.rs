@@ -9,6 +9,7 @@
 
 use super::step::UnitStep;
 use super::tech_cases::{queued_node, CurrentResearch};
+use crate::ids::ClassId;
 use crate::ids::TechnologyId;
 use crate::ids::{TechNodeId, UnitClassHandle, UnitHandle};
 use crate::tech_tree_ids::EETechKind;
@@ -19,13 +20,8 @@ use crate::units::cu_body::{CuHost, ProductionNotice};
 use crate::units::cu_records::production_entry;
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query};
 use crate::world::unit_fields::EeUnitsProductionEntry;
+use ee_data::known;
 use ee_data::mod_events::SimEvent;
-
-const UNIT_TYPE_FORTRESS: i64 = ee_data::known::unit::B_FORTRESS as i64;
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-#[cfg(test)]
-pub(super) const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
-const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = ee_data::known::unit::SP15_SPACE_FIGHTER as i64;
 
 /// `ee_units_uu_find_placement`'s arguments (the point is the origin: the callers' `thePoint(0, 0, 0)`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -957,13 +953,13 @@ pub(super) enum Stow {
 }
 
 impl Stow {
-    fn reason(self, carrier: impl FnOnce() -> (bool, i64)) -> Option<i32> {
+    fn reason(self, carrier: impl FnOnce() -> (bool, Option<ClassId>)) -> Option<i32> {
         match self {
             Self::Garrison => Some(7),
             Self::Load { .. } => match carrier() {
-                (true, UNIT_TYPE_FORTRESS) => Some(6),
+                (true, Some(known::unit::B_FORTRESS)) => Some(6),
                 (true, _) => Some(1),
-                (false, UNIT_TYPE_AIRPORT) => Some(5),
+                (false, Some(known::unit::B_AIRPORT)) => Some(5),
                 _ => None,
             },
         }
@@ -971,7 +967,10 @@ impl Stow {
     pub(super) fn apply(self, world: &mut crate::World, unit: Option<UnitHandle>, cargo: Option<UnitHandle>) {
         let reason = self.reason(|| {
             let class = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c);
-            (class.is_some_and(|c| c.fields.is_transport()), Query::Class(ClassField::UnitType).get(world, unit))
+            (
+                class.is_some_and(|c| c.fields.is_transport()),
+                super::cu_records::unit_type_in(Query::Class(ClassField::UnitType).get(world, unit)),
+            )
         });
         if let Some((cargo, reason)) = cargo.zip(reason) {
             super::player_lists::set_reason_in(world, cargo, reason);
@@ -1000,7 +999,7 @@ impl Stow {
             let reason = self.reason(|| {
                 (
                     h.record(Trace::IsTransport, unit, 0, 0, 0, &mut [0.; 4], sim_world) != 0,
-                    h.read_record(unit, Query::Class(ClassField::UnitType), sim_world),
+                    super::cu_records::unit_type_in(h.read_record(unit, Query::Class(ClassField::UnitType), sim_world)),
                 )
             });
             if let Some(reason) = reason {
@@ -1546,7 +1545,8 @@ impl Landing {
         long(read(Query::HitPoints)) > 0
             && (read(Query::IsHuman) != 0
                 || (!Domains::from_bits(read(Query::Class(ClassField::Domains)) as u8).has(Domains::AIR)
-                    && read(Query::Class(ClassField::UnitType)) != UNIT_TYPE_SP15_SPACE_FIGHTER))
+                    && super::cu_records::unit_type_in(read(Query::Class(ClassField::UnitType)))
+                        != Some(known::unit::SP15_SPACE_FIGHTER)))
     }
 }
 
@@ -1662,8 +1662,9 @@ impl TransferStep {
                     match phase {
                         Placed => {
                             if LinkedUnit::PreviousPart.get(step.world, cargo).is_none() {
+                                // (cargo that is gone counts as on the map)
                                 let on_map =
-                                    Query::TileX.get(step.world, cargo) as i32 != super::eu_body::OFF_MAP as i32;
+                                    step.world.units().get_by_handle(cargo).is_none_or(|u| u.rts.tile_xy.is_some());
                                 crate::app::active_ffi::queue_unit_in(step.world, cargo, on_map);
                             }
                             self = Self::Unload(passenger, CheckIdle);
@@ -1939,8 +1940,12 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(
             && (h.read_peer(unit, cargo, Query::IsHuman, sim_world) != 0
                 || (!Domains::from_bits(h.read_peer(unit, cargo, Query::Class(ClassField::Domains), sim_world) as u8)
                     .has(Domains::AIR)
-                    && h.read_peer(unit, cargo, Query::Class(ClassField::UnitType), sim_world)
-                        != UNIT_TYPE_SP15_SPACE_FIGHTER))
+                    && super::cu_records::unit_type_in(h.read_peer(
+                        unit,
+                        cargo,
+                        Query::Class(ClassField::UnitType),
+                        sim_world,
+                    )) != Some(known::unit::SP15_SPACE_FIGHTER)))
         {
             h.unit_start_action(cargo, EEUnitActionID::kActionIdle, sim_world);
             h.unit_action_changed(unit, cargo, sim_world);
@@ -2211,7 +2216,9 @@ impl super::cu_records::RecordQuery for UnloadWalk {
     #[cfg(test)]
     fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
         if let Some(cargo) = self.arrival {
-            if Query::Class(ClassField::UnitType).recorded(None, &mut read) == UNIT_TYPE_TELEPORTER {
+            if super::cu_records::unit_type_in(Query::Class(ClassField::UnitType).recorded(None, &mut read))
+                == Some(known::unit::B_TELEPORTER)
+            {
                 return UnloadAction::Arrival(cargo);
             }
         }

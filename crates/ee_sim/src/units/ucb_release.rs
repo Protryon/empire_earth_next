@@ -9,7 +9,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::FamilyId;
-use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::ids::{ClassId, GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uc_body::*;
@@ -19,12 +19,6 @@ use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, floor_unsigned, um_cos};
 use ee_data::known;
 use std::f32::consts::{FRAC_PI_2, PI};
-const UNIT_TYPE_PARATROOPER_PLANE: i64 = ee_data::known::unit::A_PARATROOPER_PLANE as i64;
-const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
-const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
-const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
-const UNIT_TYPE_CAMERA_OBJECT: i64 = ee_data::known::unit::X_CAMERA_OBJECT as i64;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
 /// the yaws of the four map quarters (kQuarterYaws; the exiting unit's by its base's facing)
@@ -42,7 +36,7 @@ pub struct Passenger {
     family: FamilyId,
     airplane: bool,
     paratrooper: bool,
-    unit_type: i64,
+    unit_type: ClassId,
 }
 #[derive(Default, Clone, Copy)]
 pub struct Exit {
@@ -50,7 +44,7 @@ pub struct Exit {
     traffic: i32,
     facing: u32,
     category: Option<EEUnitCategory>,
-    unit_type: i64,
+    unit_type: ClassId,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -175,7 +169,7 @@ fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crat
         family: class.map(|c| c.fields.family).unwrap_or_default(),
         airplane: class.is_some_and(|c| c.fields.has_role(ee_data::unit_roles::Role::Airplane)),
         paratrooper: class.is_some_and(|c| c.fields.is_paratrooper_bomber),
-        unit_type: class.map_or(0, |c| i64::from(c.fields.unit_type)),
+        unit_type: class.map(|c| c.fields.unit_type).unwrap_or_default(),
     }
 }
 
@@ -366,7 +360,7 @@ fn attack_destination(world: &crate::World, goal: Option<GoalId>, suits: bool) -
     });
     match target {
         Some(u) if suits && u.unit.hit_points > 0 => None,
-        Some(u) => Some([u.rts.tile_x, u.rts.tile_y]),
+        Some(u) => Some(u.rts.tile_or_far()),
         None => Some([0, 0]),
     }
 }
@@ -432,7 +426,7 @@ impl Exit {
             traffic: class.map_or(0, |c| c.fields.air_traffic_type),
             facing: u.complex.facing as u32,
             category: class.map(|c| c.fields.category),
-            unit_type: class.map_or(0, |c| i64::from(c.fields.unit_type)),
+            unit_type: class.map(|c| c.fields.unit_type).unwrap_or_default(),
         }
     }
 }
@@ -480,7 +474,7 @@ impl ReleaseOrders {
         ) && exit.traffic != 0;
         let queue = if carrier {
             1
-        } else if exit.unit_type == UNIT_TYPE_NAVY_YARD {
+        } else if exit.unit_type == known::unit::B_NAVY_YARD {
             2
         } else if p.airplane {
             family_queue(p.family, p.paratrooper)
@@ -498,7 +492,7 @@ impl ReleaseOrders {
         }
         if !p.detached && (p.human || p.goal.is_none()) {
             Self::Rally { queue, goal }
-        } else if let Some(own) = p.goal.filter(|_| !p.human && p.unit_type == UNIT_TYPE_PARATROOPER_PLANE) {
+        } else if let Some(own) = p.goal.filter(|_| !p.human && p.unit_type == known::unit::A_PARATROOPER_PLANE) {
             Self::Drop(own)
         } else {
             Self::Takeoff
@@ -558,7 +552,7 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
             let exit = Exit::read(world, unit);
             let record = super::rec::unit_in(world, unit);
             let t = record.map_or(GeTransformation::IDENTITY, |u| u.physical_model.location);
-            let at = record.map_or([0, 0], |u| [u.rts.tile_x, u.rts.tile_y]);
+            let at = record.map_or([0, 0], |u| u.rts.tile_or_far());
             let size = world.unit_classes().by_handle(class).map_or(0, |c| c.fields.tile_size);
             let height = if exit.traffic == 3 || exit.id == u32::MAX {
                 0.
@@ -751,7 +745,7 @@ pub fn update_armed<H: TickHost + UcbRust + ?Sized>(
         if h.foundation(unit, sim_world) && h.living(unit, sim_world) && !h.moving(unit) {
             return;
         }
-        (frame, h.class_profile(class, sim_world).physics && h.tile_coords(unit, sim_world)[0] != -10000)
+        (frame, h.class_profile(class, sim_world).physics && h.on_map(unit, sim_world))
     };
     if physics {
         h.step_physics(class, unit, sim_world);
@@ -824,22 +818,22 @@ pub fn create_unit_at<H: PlacementHost + ?Sized>(
     create_placed(h, class, t, placement, foundation, creator, sim_world)
 }
 
-fn building_transform(mut t: GeTransformation, unit_type: i64) -> GeTransformation {
-    if unit_type == UNIT_TYPE_DOCK || unit_type == UNIT_TYPE_NAVY_YARD {
+fn building_transform(mut t: GeTransformation, unit_type: ClassId) -> GeTransformation {
+    if unit_type == known::unit::B_DOCK || unit_type == known::unit::B_NAVY_YARD {
         t.m[2][3] = 0.0;
-    } else if unit_type != UNIT_TYPE_CAMERA_OBJECT {
+    } else if unit_type != known::unit::X_CAMERA_OBJECT {
         t.m[2][3] += BUILDING_LIFT;
     }
     t
 }
 
 pub(super) fn building_site(
-    unit_type: i64,
+    unit_type: ClassId,
     [x, y]: [i32; 2],
     project: impl FnOnce([f32; 3]) -> Option<[f32; 3]>,
 ) -> [f32; 3] {
     let center = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
-    if matches!(unit_type, UNIT_TYPE_DOCK | UNIT_TYPE_NAVY_YARD) {
+    if matches!(unit_type, known::unit::B_DOCK | known::unit::B_NAVY_YARD) {
         return center;
     }
     let Some(mut ground) = project(center) else {
@@ -891,7 +885,7 @@ fn mine_deposit(
         let Some(tile) = map.tile(x.into(), y.into()) else { continue };
         for other in tile.units().iter().copied() {
             let Some(u) = rec::unit_in(world, other) else { continue };
-            let at = (i64::from(u.rts.tile_x), i64::from(u.rts.tile_y));
+            let at = u.rts.tile_or_far().map(i64::from).into();
             if super::eu_body::gather_class_in(world, (mine, Some(other)), at, (false, false)).is_some() {
                 return Some(Some(other));
             }
@@ -991,7 +985,7 @@ pub fn surrounding_tiles<H: UcHost + UcbRust + ?Sized>(
     if !append {
         tiles.clear();
     }
-    if h.class_profile(class, sim_world).unit_type != UNIT_TYPE_AIRPORT {
+    if h.class_profile(class, sim_world).unit_type != known::unit::B_AIRPORT {
         h.base_surrounding((class, unit), tiles, corners, append);
         return;
     }
@@ -1053,7 +1047,7 @@ pub(crate) mod game {
 
     use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, uu_cloak};
     fn tile(world: &crate::World, unit: Option<UnitHandle>) -> [i32; 2] {
-        rec::unit_in(world, unit).map(|u| [u.rts.tile_x, u.rts.tile_y]).unwrap_or_default()
+        rec::unit_in(world, unit).map(|u| u.rts.tile_or_far()).unwrap_or_default()
     }
     impl BuildingActions for crate::units::uc_body::game::SessionGame<'_> {
         fn attach_mine(&mut self, mine: Option<UnitHandle>, origin: [i32; 2], size: i32, sim_world: &mut crate::World) {
@@ -1146,15 +1140,15 @@ pub(crate) mod game {
                                     .map_or(GeTransformation::IDENTITY, |u| u.physical_model.location)
                             };
                             match kind {
-                                UNIT_TYPE_AIRPORT => {
+                                known::unit::B_AIRPORT => {
                                     let [x, y] = tile(world, unit);
                                     BuildingFacing::Airport(matrix(), ucn_noted::facing_quarter_in(world, x, y))
                                 }
-                                UNIT_TYPE_NAVY_YARD => {
+                                known::unit::B_NAVY_YARD => {
                                     let [x, y] = tile(world, unit);
                                     BuildingFacing::NavyYard(ucn_noted::navy_yard_facing_in(world, x, y))
                                 }
-                                UNIT_TYPE_SPACE_DOCK => {
+                                known::unit::B_SPACE_DOCK => {
                                     let [x, y] = tile(world, unit);
                                     BuildingFacing::Dock(
                                         matrix(),
@@ -1199,10 +1193,8 @@ pub(crate) mod game {
         append: bool,
         tiles: &mut Vec<[i32; 2]>,
     ) {
-        let airport = world
-            .unit_classes()
-            .by_handle(objects.0)
-            .is_some_and(|c| i64::from(c.fields.unit_type) == UNIT_TYPE_AIRPORT);
+        let airport =
+            world.unit_classes().by_handle(objects.0).is_some_and(|c| c.fields.unit_type == known::unit::B_AIRPORT);
         if !airport {
             let objects = (objects.0, objects.1);
             return uc_rest::game::base_ring(world, objects, corners, append, tiles);
@@ -1214,7 +1206,7 @@ pub(crate) mod game {
             .next()
             .map(|head| {
                 let size = head.unit.unit_class.and_then(|id| world.class(id)).map_or(0, |c| c.fields.tile_size);
-                ([head.rts.tile_x, head.rts.tile_y], size)
+                (head.rts.tile_or_far(), size)
             })
             .unwrap_or_default();
         let ring = runway_ring([x, y], size, ucn_noted::facing_quarter_in(world, x, y));

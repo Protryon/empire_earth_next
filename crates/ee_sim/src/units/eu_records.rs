@@ -8,7 +8,7 @@ use crate::units::rec;
 #[derive(Clone, Copy)]
 pub(crate) enum UnitEdit {
     Player(Option<PlayerHandle>),
-    Tile(u32, u32),
+    Tile(Option<(u32, u32)>),
     HitPoints(i32),
     Height(f32),
     ResourceAmount(i32),
@@ -41,7 +41,7 @@ impl UnitEdit {
         let Some(id) = unit.into().id_in(w.units()) else { return };
         let attacker = if let Self::LastAttacker(a) = self { rec::unit_id_in(w, a) } else { None };
         let class = if let Self::Class(a) = self { w.unit_classes().id_of_handle(a) } else { None };
-        let pos = if let Self::Tile(x, y) = self {
+        let pos = if let Self::Tile(Some((x, y))) = self {
             w.map()
                 .and_then(|m| m.tile(i64::from(x), i64::from(y)))
                 .map(|_| crate::ids::TilePos::new(x as u16, y as u16))
@@ -207,7 +207,7 @@ mod eu_world_tests {
         let proj_slot = ClassId::new(2);
         let mut cls_a = UnitClass::new();
         cls_a.fields.category = EEUnitCategory::kUnitCategoryAirplane; // airborne in SurvivedHit
-        cls_a.fields.unit_type = 101;
+        cls_a.fields.unit_type = ClassId::new(101);
         cls_a.fields.technology = Some(TechnologyId::new(11));
         cls_a.links.projectile_class = Some(proj_slot);
         let cls_handle_a = world_a.unit_classes_mut().insert(slot, cls_a);
@@ -215,7 +215,7 @@ mod eu_world_tests {
 
         let mut cls_b = UnitClass::new();
         cls_b.fields.category = EEUnitCategory::kUnitCategoryLandCitizen; // land citizen (non-airborne)
-        cls_b.fields.unit_type = 202;
+        cls_b.fields.unit_type = ClassId::new(202);
         cls_b.fields.technology = Some(TechnologyId::new(22));
         cls_b.links.projectile_class = Some(proj_slot);
         let cls_handle_b = world_b.unit_classes_mut().insert(slot, cls_b);
@@ -239,8 +239,8 @@ mod eu_world_tests {
         world_b.units_mut().register_saved_id(SavedUnitId::new(7), id_b);
 
         // ClassRef::resolve, ClassProfile::in_world, and ClassSummary::in_world isolate slots and handles per world.
-        assert_eq!(ClassRef::Slot(slot).resolve(&world_a).unwrap().fields.unit_type, 101);
-        assert_eq!(ClassRef::Slot(slot).resolve(&world_b).unwrap().fields.unit_type, 202);
+        assert_eq!(ClassRef::Slot(slot).resolve(&world_a).unwrap().fields.unit_type, ClassId::new(101));
+        assert_eq!(ClassRef::Slot(slot).resolve(&world_b).unwrap().fields.unit_type, ClassId::new(202));
         assert!(ClassRef::Handle(Some(cls_handle_a)).resolve(&world_b).is_none());
         assert!(ClassRef::Handle(Some(cls_handle_b)).resolve(&world_a).is_none());
         assert_eq!(ClassProfile::in_world(&world_a, slot).unwrap().projectile, Some(proj_a));

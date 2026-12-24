@@ -136,7 +136,7 @@ fn fraction(value: i64, max: i64) -> f32 {
 /// and the tile only). The first write error.
 pub(super) fn rts_save<H: Writer>(host: &mut H, rts: &EeUnitsRtsUnitFields, inp: &EeUnitsUnitSaveIn) -> i32 {
     let mut w = W { host };
-    let (x, y, id) = (get!(rts, tile_x) as i64, get!(rts, tile_y) as i64, get!(rts, unit_id) as i64);
+    let ([x, y], id) = (rts.tile_or_far().map(i64::from), get!(rts, unit_id) as i64);
     if inp.major == 0 && inp.minor <= 6 {
         let mut r = w.ulong(id);
         if r == 0 {
@@ -325,7 +325,7 @@ fn save_final_fields<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields,
         w.ulong(get!(cx, cloaked) as i64),
         w.ulong(get!(cx, camouflage_timer) as i64),
         w.bool(flag!(cx, is_special_attack)),
-        w.ulong(get!(cx, disabled_reason) as i64),
+        w.ulong(crate::ids::CalamityId::to_record(get!(cx, disabled_reason)).into()),
         w.ushort(get!(cx, planet_id)),
         w.float(get!(cx, sight)),
         w.ulong(get!(cx, u32c) as i64),

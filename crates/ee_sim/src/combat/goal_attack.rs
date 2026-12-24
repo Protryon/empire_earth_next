@@ -10,7 +10,6 @@
 use super::goal_objects::{linked_parts, Attacker, GoalCapture, GoalObservation};
 use super::goal_objects::{load_point, save_point, AttackActivity};
 use super::leaves::FiringPoint;
-use crate::app::minimap::OFF_MAP;
 #[cfg(test)]
 use crate::combat::goal_objects::goal_drop;
 use crate::combat::goal_objects::GoalHost;
@@ -70,7 +69,7 @@ pub(crate) fn put(
 }
 
 pub(super) fn tile(world: &crate::World, unit: Option<UnitHandle>) -> [i32; 2] {
-    rec::unit_in(world, unit).map_or([0; 2], |u| [u.rts.tile_x, u.rts.tile_y])
+    rec::unit_in(world, unit).map_or([0; 2], |u| u.rts.tile_or_far())
 }
 
 fn retain(world: &mut crate::World, unit: Option<UnitHandle>) {
@@ -86,7 +85,7 @@ impl EeCombatAttackGoal {
 
     fn retain_target(&mut self, world: &mut crate::World) {
         if self.target.is_none() {
-            self.tile = [OFF_MAP; 2];
+            self.tile = [crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP; 2];
         } else {
             retain(world, self.target);
             self.tile = tile(world, self.target);

@@ -14,7 +14,7 @@ use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::{self, Error, FsFile as _, FsWrite as _, GameFile};
 use ee_base::ustring::{load_wide_text, save_wide_text, ByteText};
 use ee_sim::app::options::GameOptions;
-use ee_sim::ids::{CalamityHelperHandle, CastHandle, PlayerHandle};
+use ee_sim::ids::{CalamityHelperHandle, CastHandle, PlayerHandle, PlayerId};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::tech::calamity_record::RepairedCasts;
 use ee_sim::wide_text::WideText;
@@ -99,7 +99,7 @@ pub(super) fn load_players(
     file: &mut GameFile,
     sim_world: &mut ee_sim::World,
 ) -> fs::Result<()> {
-    let count = match chunk.load_counts(file) {
+    let count = match chunk.load_counts(file, sim_world.staged_game.fields.in_scenario_editor) {
         Ok(count) if count != 0 => count,
         nobody => {
             chunk.publish(None, true, sim_world)?;
@@ -120,14 +120,19 @@ struct StagedPlayer {
 
 impl PlayerChunk {
     /// The number of players in the file, the slot count and the local player's index; 0 players for a save's chunk.
-    fn load_counts(&mut self, file: &mut GameFile) -> fs::Result<u32> {
+    /// An error: no player, more than a world has, or a local player who gets no slot. A game takes a player for each
+    /// of its slots from the file, the scenario editor all of them whatever the slots.
+    fn load_counts(&mut self, file: &mut GameFile, in_editor: bool) -> fs::Result<u32> {
         if !self.fields.is_for_loading {
             return Ok(0);
         }
         let count = file.read_u32()?;
-        self.fields.max_players = file.read_u32()?;
-        self.fields.local_player_index = file.read_u32()?;
-        Ok(count)
+        let slots = file.read_u32()?;
+        let local = file.read_u32()?;
+        (self.fields.max_players, self.fields.local_player_index) = (slots, local);
+        let (most, seated) = if in_editor { (PlayerId::MAX_SLOTS as u32, count) } else { (count, slots) };
+        let fits = count as usize <= PlayerId::MAX_SLOTS && slots <= most && local < seated;
+        fits.then_some(count).ok_or(Error::Failed)
     }
 
     /// File and AI callbacks finish before borrowing the destination. Only
@@ -669,7 +674,7 @@ fn save_active_calamities(list: &[CastHandle], file: &mut GameFile, sim_world: &
     let _ = file.write_i32(list.len() as i32);
     for &calamity in list {
         let found =
-            sim_world.calamity_classes.class_index(super::records::calamity(calamity, sim_world).links.class).is_some();
+            sim_world.calamity_classes.id_of(super::records::calamity(calamity, sim_world).links.class).is_some();
         verify(
             found,
             349,
@@ -985,7 +990,10 @@ mod tests {
                 let class = ee_sim::tech::calamity_class::CalamityClassRecord { fields, functor };
                 crate::gamecpp::calamity_objects::install_classes(vec![Some(class)], sim_world);
                 let mut cast = ee_sim::world::heads::CalamityHead::empty();
-                let class = sim_world.calamity_classes.class(ee_sim::tech::calamity_class::ClassKey::Index(0)).unwrap();
+                let class = sim_world
+                    .calamity_classes
+                    .class(ee_sim::tech::calamity_class::ClassKey::Index(ee_sim::ids::CalamityId::new(0)))
+                    .unwrap();
                 cast.links.class = class.handle;
                 let mut memory = crate::gamecpp::persistent::MemFile::new(512, 1);
                 let file = memory.file();
@@ -1052,6 +1060,41 @@ mod tests {
                 assert_eq!(lists.allies, [other]);
             }
         });
+    }
+
+    #[test]
+    fn a_roster_has_a_player_for_each_slot_and_a_slot_for_the_local_player() {
+        let read = |numbers: [u32; 3], in_editor| {
+            let mut memory = crate::gamecpp::persistent::MemFile::new(512, 1);
+            let file = memory.file();
+            for number in numbers {
+                assert_eq!(file.write_u32(number), Ok(()));
+            }
+            crate::gamecpp::mem_file_rewind(file);
+            PlayerChunk::for_loading().load_counts(file, in_editor)
+        };
+        // the players, the slots and the local player
+        for (numbers, game, editor) in [
+            ([4, 4, 1], true, true),
+            ([4, 4, 3], true, true),
+            ([17, 17, 16], true, true),
+            ([17, 3, 1], true, true),
+            ([17, 3, 3], false, true),
+            ([2, 3, 1], false, true),
+            ([4, 4, 4], false, false),
+            ([4, 4, u32::MAX], false, false),
+            ([4, 0, 0], false, true),
+            ([0, 0, 0], false, false),
+            ([18, 4, 1], false, false),
+            ([4, 18, 1], false, false),
+            ([4, u32::MAX, 1], false, false),
+            ([u32::MAX, u32::MAX, 1], false, false),
+        ] {
+            for (in_editor, fits) in [(false, game), (true, editor)] {
+                let want = fits.then_some(numbers[0]).ok_or(Error::Failed);
+                assert_eq!(read(numbers, in_editor), want, "{numbers:?} {in_editor}");
+            }
+        }
     }
 
     #[test]

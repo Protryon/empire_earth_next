@@ -64,7 +64,7 @@ pub(super) fn class_filters(world: &ee_sim::World, class: ClassId) -> Option<Cla
         UnitPalette::Resources
     };
     Some(ClassEntry {
-        class: ClassId::new(c.unit_type as u16),
+        class: c.unit_type,
         palette,
         listed: c.is_scenario_selectable,
         world: c.is_gaia_placeable,
@@ -231,11 +231,11 @@ mod tests {
     fn classes() {
         let mut world = ee_sim::World::new();
         let mut hero = ee_sim::world::UnitClass::new();
-        hero.fields.unit_type = 77;
+        hero.fields.unit_type = ClassId::new(77);
         hero.fields.ai_kind = AiKind::HERO;
         hero.fields.domains = Domains::LAND;
         let mut ship = ee_sim::world::UnitClass::new();
-        ship.fields.unit_type = 5;
+        ship.fields.unit_type = ClassId::new(5);
         ship.fields.is_scenario_selectable = true;
         ship.fields.is_gaia_placeable = true;
         ship.fields.is_player_placeable = true;
