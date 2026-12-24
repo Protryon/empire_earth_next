@@ -644,7 +644,18 @@ pub fn pch_load(
         minor,
         ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
         sim_world,
-    ))
+    ))?;
+    // a contagion spreads by the class of its calamity
+    let indexes = helper.contagion_manager().calamity_indexes.clone();
+    let casts = helper.staged.as_deref().unwrap_or_default();
+    let classes = indexes.iter().filter_map(|&index| casts.get(index as usize)?.as_ref().map(|cast| cast.links.class));
+    for class in classes {
+        let class = sim_world.calamity_classes.class(ee_sim::tech::calamity_class::ClassKey::Handle(class));
+        if class.is_some_and(|class| class.functor_handle.is_none()) {
+            return Err(Error::Failed);
+        }
+    }
+    Ok(())
 }
 
 /// `EEPCalamityHelper::RepairPointers`: the loaded calamities reconnected to their caster and target units and their
@@ -1053,6 +1064,37 @@ mod tests {
             assert_eq!(record.calamities.as_ref().unwrap().handles(), [None]);
             assert!(record.contagion_manager().helpers().next().is_none());
         });
+    }
+
+    #[test]
+    fn a_saved_contagion_of_a_calamity_without_one_is_an_error() {
+        let load = |functor| {
+            let owner = crate::sim_world::WorldCell::isolated();
+            owner.command(|sim_world| {
+                let fields =
+                    EeCalamityClassFields { class_enum: Some(Calamity::kCalamityPlague), id: 0, ..Default::default() };
+                let class = ee_sim::tech::calamity_class::CalamityClassRecord { fields, functor };
+                crate::gamecpp::calamity_objects::install_classes(vec![Some(class)], sim_world);
+                let mut cast = ee_sim::world::heads::CalamityHead::empty();
+                let class = sim_world.calamity_classes.class(ee_sim::tech::calamity_class::ClassKey::Index(0)).unwrap();
+                cast.links.class = class.handle;
+                let mut memory = crate::gamecpp::persistent::MemFile::new(512, 1);
+                let file = memory.file();
+                assert_eq!(file.write_i32(1), Ok(()));
+                assert_eq!(crate::gamecpp::calamity_io::load_or_save_calamity(&mut cast, file, false, sim_world), 0);
+                // one contagion, of the first calamity: a unit, the contagion's id, two timers and the last id
+                for word in [1, 0, 1, 123, 5, 0, 0, 5] {
+                    assert_eq!(file.write_u32(word), Ok(()));
+                }
+                crate::gamecpp::mem_file_rewind(file);
+                let mut loaded = CalamityHelper::new(None);
+                let result = pch_load(&owner, &mut loaded, 0, 302, file, sim_world);
+                assert!(matches!(loaded.staged.as_deref(), Some([Some(_)])));
+                result
+            })
+        };
+        assert_eq!(load(Some(Default::default())), Ok(()));
+        assert_eq!(load(None), Err(Error::Failed));
     }
 
     #[test]
