@@ -2057,7 +2057,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut fake = Fake::default();
         let h = fake.prepare_bounded(MapHandle::from_raw(17), sim_world).unwrap();
-        fake.bind_bounded(UnitHandle::from_raw(4), 1, None, None, sim_world);
+        fake.bind_bounded(Some(UnitHandle::fixture(4)), 1, None, None, sim_world);
         fake.resize_on_release = Some((h, 32));
         assert_eq!(fake.bounded_path(false, sim_world), (Vec::new(), Vec::new()));
         assert_eq!(fake.map_size, 32);
@@ -2071,10 +2071,10 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut fake = Fake { map_size: 8, ..Default::default() };
         let machine = fake.prepare_bounded(MapHandle::from_raw(17), sim_world).unwrap();
-        fake.bind_bounded(UnitHandle::from_raw(4), 1, None, None, sim_world);
-        fake.bind_bounded(UnitHandle::from_raw(4), 1, None, None, sim_world);
+        fake.bind_bounded(Some(UnitHandle::fixture(4)), 1, None, None, sim_world);
+        fake.bind_bounded(Some(UnitHandle::fixture(4)), 1, None, None, sim_world);
         fake.resize_on_release = Some((machine, 16));
-        fake.bind_bounded(UnitHandle::from_raw(5), 1, None, None, sim_world);
+        fake.bind_bounded(Some(UnitHandle::fixture(5)), 1, None, None, sim_world);
         assert_eq!(*fake.refs.borrow(), [(true, 4), (false, 4), (true, 5)].map(note));
         let budget = BoundedBudget::Short(7);
         assert_eq!(fake.bounded_window(MapHandle::from_raw(17), [(0, 0), (1, 1)], budget, sim_world), (7, 16));
@@ -2225,7 +2225,7 @@ mod tests {
                 .start_tile(
                     h,
                     TileStart {
-                        unit: UnitHandle::from_raw(0x900),
+                        unit: Some(UnitHandle::fixture(0x900)),
                         tiles: [(1, 3), (28, 3)],
                         limit: 1,
                         max_revs: Some(-1)
@@ -2260,7 +2260,7 @@ mod tests {
                 .start_tile(
                     h,
                     TileStart {
-                        unit: UnitHandle::from_raw(0x900),
+                        unit: Some(UnitHandle::fixture(0x900)),
                         tiles: [(1, 3), (28, 3)],
                         limit: 1,
                         max_revs: Some(-1)
@@ -2301,7 +2301,12 @@ mod tests {
         recording.attach_in(Probe { owner: Arc::downgrade(&fake.owner), h, tags: tags.clone() }, &[]).unwrap();
         fake.start_tile(
             h,
-            TileStart { unit: UnitHandle::from_raw(0x900), tiles: [(1, 3), (6, 3)], limit: -1, max_revs: Some(-1) },
+            TileStart {
+                unit: Some(UnitHandle::fixture(0x900)),
+                tiles: [(1, 3), (6, 3)],
+                limit: -1,
+                max_revs: Some(-1),
+            },
             sim_world,
         );
         assert_eq!(*tags.lock().unwrap(), [TAG_TILE_RUN]);
@@ -2318,7 +2323,12 @@ mod tests {
         (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
             fake.start_tile(
                 h,
-                TileStart { unit: UnitHandle::from_raw(0x900), tiles: [(1, 3), (6, 3)], limit: -1, max_revs: Some(-1) },
+                TileStart {
+                    unit: Some(UnitHandle::fixture(0x900)),
+                    tiles: [(1, 3), (6, 3)],
+                    limit: -1,
+                    max_revs: Some(-1),
+                },
                 sim_world,
             )
         });
@@ -2425,7 +2435,12 @@ mod tests {
         let h = fake.new_tile(TileSpec { map: MapHandle::from_raw(0x5000), kind: 1 }, sim_world);
         assert!(!fake.start_tile(
             h,
-            TileStart { unit: UnitHandle::from_raw(0x900), tiles: [(1, 3), (6, 3)], limit: -1, max_revs: Some(-1) },
+            TileStart {
+                unit: Some(UnitHandle::fixture(0x900)),
+                tiles: [(1, 3), (6, 3)],
+                limit: -1,
+                max_revs: Some(-1)
+            },
             sim_world
         ));
         let other = crate::World::new();
@@ -2488,7 +2503,7 @@ mod tests {
     fn blocked_tiles_are_marked_before_the_search() {
         let mut fake = Fake { map_size: 8, blocked: vec![TilePoint { x: 2, y: 2 }], ..Default::default() };
         let mut s = PathSearch::new(false, 1, MapHandle::from_raw(0x5000));
-        fake.session().update(|world| s.bind_walker(&fake, world, UnitHandle::from_raw(0x900)));
+        fake.session().update(|world| s.bind_walker(&fake, world, Some(UnitHandle::fixture(0x900))));
         s.goal.start = TilePoint { x: 0, y: 2 };
         s.goal.goal = TilePoint { x: 4, y: 2 };
         let h = fake.session().update(|world| world.tile_searches.insert(s));
@@ -2509,11 +2524,15 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut fake = Fake { map_size: 8, ..Default::default() };
         let h = fake.new_tile(TileSpec { map: MapHandle::from_raw(0x5000), kind: 1 }, sim_world);
-        let args =
-            TileStart { unit: UnitHandle::from_raw(0x900), tiles: [(1, 1), (3, 3)], limit: -1, max_revs: Some(-1) };
+        let args = TileStart {
+            unit: Some(UnitHandle::fixture(0x900)),
+            tiles: [(1, 1), (3, 3)],
+            limit: -1,
+            max_revs: Some(-1),
+        };
         fake.start_tile(h, args, sim_world);
         fake.resize_on_release = Some((h, 6));
-        fake.start_tile(h, TileStart { unit: UnitHandle::from_raw(0x901), ..args }, sim_world);
+        fake.start_tile(h, TileStart { unit: Some(UnitHandle::fixture(0x901)), ..args }, sim_world);
         assert_eq!(configure(fake.session(), Some(h), |_, s| s.m.map_width, sim_world), 6);
         fake.delete_tile(h, sim_world);
         assert_eq!(*fake.refs.borrow(), [(true, 0x900), (false, 0x900), (true, 0x901), (false, 0x901)].map(note));
@@ -2523,7 +2542,7 @@ mod tests {
     fn the_saved_search_comes_back() {
         let mut fake = Fake { map_size: 8, ..Default::default() };
         let mut s = PathSearch::new(false, 1, MapHandle::from_raw(0x5000));
-        fake.session().update(|world| s.bind_walker(&fake, world, UnitHandle::from_raw(0x900)));
+        fake.session().update(|world| s.bind_walker(&fake, world, Some(UnitHandle::fixture(0x900))));
         s.goal.start = TilePoint { x: 0, y: 0 };
         s.goal.goal = TilePoint { x: 7, y: 7 };
         s.goal.max_revs = 3;
@@ -2535,7 +2554,7 @@ mod tests {
         let mut lists = EePathSavedLists::default();
         assert!(s.save(&mut rec, &mut lists));
         let spec = TileSpec { map: MapHandle::from_raw(0x5000), kind: 1 };
-        let bad = TileLoad { unit: UnitHandle::from_raw(0x901), saved: &rec, lists: &EePathSavedLists::default() };
+        let bad = TileLoad { unit: Some(UnitHandle::fixture(0x901)), saved: &rec, lists: &EePathSavedLists::default() };
         let ClaimedSearch { machine: failed, ready: loaded, .. } = (fake.owner.clone().as_ref()
             as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| fake.claim_tile(&mut Default::default(), TileClaim::Fixture(spec, bad), sim_world));
@@ -2543,7 +2562,7 @@ mod tests {
         assert_eq!(*fake.refs.borrow(), [(true, 0x900)].map(note));
         (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| fake.delete_tile(failed.unwrap(), sim_world));
-        let input = TileLoad { unit: UnitHandle::from_raw(0x901), saved: &rec, lists: &lists };
+        let input = TileLoad { unit: Some(UnitHandle::fixture(0x901)), saved: &rec, lists: &lists };
         let ClaimedSearch { machine: h, ready: loaded, .. } = (fake.owner.clone().as_ref()
             as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| fake.claim_tile(&mut Default::default(), TileClaim::Fixture(spec, input), sim_world));
@@ -2554,7 +2573,7 @@ mod tests {
         assert!(t.save(&mut rec2, &mut lists2));
         assert_eq!(rec, rec2);
         assert_eq!(lists, lists2);
-        assert_eq!(t.goal().unit, UnitHandle::from_raw(0x901));
+        assert_eq!(t.goal().unit, Some(UnitHandle::fixture(0x901)));
         (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| t.destroy(&mut fake, sim_world));
         (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)

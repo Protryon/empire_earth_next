@@ -88,22 +88,12 @@ impl Session {
         use SelectionStep::*;
         let sender = self.store.inspect(|world| world.player(PlayerId::new(1).unwrap()).unwrap().handle());
         let mut sequence = FastSelection::new(frame, kind, fast, true, false);
-        let mut locked = false;
         while let Some(step) = sequence.next_step() {
             match step {
-                Lock => {
-                    assert!(!locked);
-                    locked = true;
-                }
-                Unlock => {
-                    assert!(locked);
-                    locked = false;
-                }
                 CurrentId => sequence.provide_id(0),
                 LastId => sequence.provide_id(self.last_selection),
                 Decision(d) => d.record(&self.store.shared().recording),
                 Run { mark_local } => {
-                    assert!(locked);
                     assert!(!mark_local);
                     if frame == Framing::Selection {
                         self.store.update(|sim_world| {
@@ -120,12 +110,10 @@ impl Session {
                 Copy => panic!("remote selection copied to the local preview"),
                 Reset => self.store.update(|sim_world| FastSelection::reset(&self.store, sender, sim_world)),
                 DisableJit => {
-                    assert!(!locked);
                     let _ = self.store.update(|world| FastSelection::disable_jit(world, sender));
                 }
             }
         }
-        assert!(!locked);
     }
 }
 

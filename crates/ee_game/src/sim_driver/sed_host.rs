@@ -270,7 +270,7 @@ mod live {
     }
 
     pub fn sync_load_thread() {
-        fwd!(crate::editor::editor_selt_direct::drain_editor_queue())
+        fwd!(crate::sim_driver::sed_run::drain_load_thread())
     }
 
     pub(crate) fn form_call(command: crate::editor::editor_form::FormCommand, sim_world: &mut ee_sim::World) {

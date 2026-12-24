@@ -68,7 +68,7 @@ thread_local! {
 }
 
 /// `EEAppMapScope`'s constructor: true for the outermost edit of this thread.
-pub fn ee_app_capture_map_enter() -> bool {
+pub fn capture_map_enter() -> bool {
     DEPTH.with(|d| {
         let outer = d.get() == 0;
         d.set(d.get() + 1);
@@ -128,8 +128,8 @@ mod tests {
         p.u32(1).i32(-1).hash64(0x1122334455667788);
         assert_eq!(p.0, [1, 0, 0, 0, 255, 255, 255, 255, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]);
         assert_eq!(tag(b"MAPC"), u32::from_le_bytes(*b"MAPC"));
-        assert!(ee_app_capture_map_enter());
-        assert!(!ee_app_capture_map_enter());
+        assert!(capture_map_enter());
+        assert!(!capture_map_enter());
         DEPTH.with(|d| d.set(0));
     }
 }

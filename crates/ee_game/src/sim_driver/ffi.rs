@@ -63,7 +63,7 @@ pub fn sim_driver_main(owner: &crate::sim_world::WorldCell, args: &[String]) -> 
     };
     d.start_process(owner);
     // the game's debug strings to the driver; on Windows the fault report (POSIX: EESim.cpp's signal handler)
-    ee_base::plat_core::sim::set_debug_handler(ee_sim_driver_debug);
+    ee_base::plat_core::sim::set_debug_handler(sim_driver_debug);
     #[cfg(windows)]
     super::fault::install("EE-SIM");
     EE_SIM_DRIVER_CONTINUE
@@ -83,7 +83,7 @@ pub fn sim_main(owner: &'static crate::sim_world::WorldCell, args: &[String]) ->
     #[cfg(windows)]
     {
         let result = crate::gamecpp::entry::run(owner, "");
-        ee_sim_driver_game_ended(result); // (does not return)
+        sim_driver_game_ended(result); // (does not return)
         4
     }
     #[cfg(unix)]
@@ -96,7 +96,7 @@ pub fn sim_main(owner: &'static crate::sim_world::WorldCell, args: &[String]) ->
 }
 
 /// The driver's thread started (EERun, after the engine and the threads are up, before the UI loop).
-pub fn ee_sim_driver_start(owner: &'static crate::sim_world::WorldCell) {
+pub fn sim_driver_start(owner: &'static crate::sim_world::WorldCell) {
     if let Some(d) = driver::driver() {
         let driver = std::thread::Builder::new().name("driver".into());
         driver.spawn(move || d.drive(owner)).expect("the driver's thread");
@@ -107,7 +107,7 @@ pub fn ee_sim_driver_start(owner: &'static crate::sim_world::WorldCell) {
 const TICK_MILLISECONDS: f32 = 50.0;
 
 /// The physics thread advances audio and driver state on the same session clock.
-pub fn ee_sim_driver_after_tick(
+pub fn sim_driver_after_tick(
     d: &driver::Driver,
     owner: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
@@ -121,14 +121,14 @@ pub fn ee_sim_driver_after_tick(
 }
 
 /// After every physics tick (--dump-tick).
-pub fn ee_sim_driver_tick_dump(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+pub fn sim_driver_tick_dump(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     if let Some(d) = driver::driver() {
         d.tick_dump(owner, sim_world);
     }
 }
 
 /// A debug string of the game (set_debug_handler).
-pub fn ee_sim_driver_debug(text: &CStr) {
+pub fn sim_driver_debug(text: &CStr) {
     if let Some(d) = driver::driver() {
         d.debug(text.to_bytes());
     }
@@ -136,7 +136,7 @@ pub fn ee_sim_driver_debug(text: &CStr) {
 
 /// The game's own start-up returned before the driver ended the run (it was quit, or failed to start): the report
 /// and the exit.
-pub fn ee_sim_driver_game_ended(result: i32) {
+pub fn sim_driver_game_ended(result: i32) {
     if let Some(d) = driver::driver() {
         d.write_report(4, "the game ended before the simulation (start-up failed?)");
         d.quit(if result != 0 { result } else { 4 });

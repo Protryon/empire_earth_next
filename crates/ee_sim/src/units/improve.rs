@@ -261,11 +261,6 @@ pub fn gain(c: &EeUnitsImproveClass, s: &EeUnitsImproveStats, levels: &[i32; 16]
 
 // ---- the C++ seam
 
-/// `GetCost`
-pub fn ee_units_improve_cost(improvement: i32) -> i32 {
-    cost(improvement)
-}
-
 // ---- the records in place (round 28): the class's record and the upgrade's (stats.rs) read and written by the
 // C++'s `ChangeLevel`, `GetGainText` and `CanUpgrade` through the calls below; `SetRange` with them
 

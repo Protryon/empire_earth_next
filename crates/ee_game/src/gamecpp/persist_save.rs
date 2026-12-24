@@ -443,7 +443,7 @@ fn reload_into_game(
     });
     let launch = launch.ok_or(Error::Failed)?;
     // What that edit has asked of the loader is delivered by now, and goes ahead of the wait's own message.
-    crate::preload::ee_preload_wait_for_queue(&owner.preload, world);
+    crate::preload::wait_for_queue(&owner.preload, world);
     world.command(|sim_world| {
         if sim_world.staged_game.fields.is_loaded_game {
             super::world::clear_g_world(owner, sim_world);

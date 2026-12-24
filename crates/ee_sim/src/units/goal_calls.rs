@@ -413,30 +413,12 @@ pub fn goal_explore_center_in(
 }
 
 /// `EELocationGoalPoint(goal)`: a location goal's point, a heal goal's location, else 0, 0, 0.
-#[cfg(test)]
-pub fn ee_units_goal_location_point_any(goal: impl Into<Option<GoalId>>, sim_world: &crate::World) -> Ge3DPoint {
-    let [x, y, z] = crate::units::location::movement(goal, sim_world).location;
-    Ge3DPoint { x, y, z }
-}
-
 pub fn goal_location_point_any_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Ge3DPoint {
     let [x, y, z] = crate::units::location::movement_in(world, goal).location;
     Ge3DPoint { x, y, z }
 }
 
 /// `EESetLocationGoalPoint(goal, point)`: a location goal's point, a heal goal's location (another goal untouched).
-#[cfg(test)]
-pub fn ee_units_goal_set_location_point_any(
-    goal: impl Into<Option<GoalId>>,
-    x: f32,
-    y: f32,
-    z: f32,
-    sim_world: &mut crate::World,
-) {
-    crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::MovementPoint([x, y, z]))
-        .apply(goal, sim_world);
-}
-
 pub fn goal_set_location_point_any_in(world: &mut crate::World, goal: impl Into<Option<GoalId>>, point: [f32; 3]) {
     crate::units::location::PathEdit::MovementPoint(point).apply_in(world.goals_mut(), goal);
 }
@@ -689,7 +671,7 @@ mod tests {
             w.goals_mut().set_kind_state(
                 id,
                 crate::world::GoalKind::Heal(EeCombatHealGoal {
-                    target: UnitHandle::from_raw(17),
+                    target: Some(UnitHandle::fixture(17)),
                     elapsed: 8,
                     ..Default::default()
                 }),
@@ -701,7 +683,7 @@ mod tests {
         assert_eq!([p.x, p.y, p.z].map(f32::to_bits), [-0.0, nan, 2.25].map(f32::to_bits));
         assert_eq!(owner.inspect(|w| goal_location_yaw_any_in(w, id)), 0.0);
         let state = owner.update(|sim_world| heal_of_for(owner, Some(id), sim_world));
-        assert_eq!((state.target, state.elapsed), (UnitHandle::from_raw(17), 8));
+        assert_eq!((state.target, state.elapsed), (Some(UnitHandle::fixture(17)), 8));
     }
 
     #[test]

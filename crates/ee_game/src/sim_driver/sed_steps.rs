@@ -535,6 +535,9 @@ pub(super) fn execute(
     sim_world: &mut ee_sim::World,
 ) -> Step {
     with_command(w, Some((owner, session)), |code| {
+        // The units placed by the steps before are in the world, as a person finds them: the physics thread puts them
+        // there on its own clock.
+        ee_sim::app::active::flush_world(owner, sim_world);
         let mut out = Vec::new();
         code(&mut out, sim_world);
         Step::Done(out)
@@ -657,8 +660,7 @@ fn with_command(
             let rect = GeRectangle { left: f(2), top: f(3), right: f(4), bottom: f(5) };
             let class = u16::try_from(l(6)).ok().filter(|&class| class != 0).map(ee_sim::ids::ClassId::new);
             let mut lasso = GameAction::new(ActionKind::EditorLasso);
-            let message =
-                gc::msg_objs::ee_gamecpp_msg_select_units(&mut lasso, target().0, rect, class, kind as u8, sim_world);
+            let message = gc::msg_objs::msg_select_units(&mut lasso, target().0, rect, class, kind as u8, sim_world);
             lasso.message = Some(message);
             gc::post_action(lasso);
         }),
@@ -674,7 +676,6 @@ fn with_command(
         }),
         "units" => Box::new(|out, sim_world| {
             // every unit's id, type, player and tile (no hit points: they follow the epochs)
-            ee_sim::app::active::flush_world(target().0, sim_world);
             for i in 0..gc::map::num_players(sim_world) {
                 let Some(p) = crate::gamecpp::records::player_in(sim_world, i as usize) else { continue };
                 let mut next = crate::gamecpp::records::first_unit(p, sim_world);
@@ -810,7 +811,6 @@ fn with_command(
         }),
         "placeghost" | "drop" => Box::new(|out, sim_world| {
             // placeghost PLAYER [UNIT] | drop [UNIT]
-            ee_sim::app::active::flush_world(target().0, sim_world); // the units placed before are in the world, as a person finds them
             let word = if c == "drop" { 1 } else { 2 };
             let under = (w.len() > word).then(|| unit_ref(&w[word], sim_world));
             sim_world.editor.unit_under_mouse = under.filter(|&unit| unit != u32::MAX).map(SavedUnitId::new);
@@ -1606,7 +1606,7 @@ fn with_command(
                             w.start = start;
                             w.end = end;
                         });
-                        placement_ffi::ee_screens_wall_build(target().0, &tools.wall, sim_world);
+                        placement_ffi::wall_build(target().0, &tools.wall, sim_world);
                     }
                     "gate" => {
                         let (x, y, direction) = (l(2) as i32, l(3) as i32, l(4) as i32);
@@ -1615,14 +1615,14 @@ fn with_command(
                             g.tile_y = y;
                             g.direction = direction;
                         });
-                        placement_ffi::ee_screens_gate_build(target().0, &tools.gate, f(2), f(3), direction, sim_world);
+                        placement_ffi::gate_build(target().0, &tools.gate, f(2), f(3), direction, sim_world);
                     }
                     _ => {
                         if tab.state().placing_wall {
-                            placement_ffi::ee_screens_wall_cancel(&tools.wall, sim_world);
+                            placement_ffi::wall_cancel(&tools.wall, sim_world);
                         }
                         if tab.state().placing_gate {
-                            placement_ffi::ee_screens_gate_cancel(&tools.gate, sim_world);
+                            placement_ffi::gate_cancel(&tools.gate, sim_world);
                         }
                     }
                 }
@@ -2083,11 +2083,7 @@ fn with_command(
             }
         }),
         "techstate" => Box::new(|out, sim_world| d::tech_digest(out, sim_world)),
-        "digest" => Box::new(|out, sim_world| {
-            // the world flushed first: the physics thread flushes it on its own clock otherwise
-            ee_sim::app::active::flush_world(target().0, sim_world);
-            d::digest(target().0, w1, out, sim_world);
-        }),
+        "digest" => Box::new(|out, sim_world| d::digest(target().0, w1, out, sim_world)),
         _ => return Step::Unknown,
     };
     run(code)

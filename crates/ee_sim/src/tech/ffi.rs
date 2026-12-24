@@ -1,11 +1,6 @@
 //! Safe Rust entry points for the tech tree and `EEEvent`.
 
-use crate::tech::tree::{self, EeTechCostInput, SumCostsView};
-
-/// `EETechTreeNode::GetCost`.
-pub fn ee_tech_node_cost(input: &EeTechCostInput) -> i32 {
-    tree::node_cost(input)
-}
+use crate::tech::tree::{self, SumCostsView};
 
 /// `EETechTreeEpoch::GetCost`'s scale.
 pub fn ee_tech_epoch_cost_scale(
@@ -28,11 +23,6 @@ pub fn ee_tech_class_costs(costs: &[i32; 7], k: u32, factors: &[f32; 4]) -> [i32
 /// `EETechTree::SumCosts`: adds to the seven `costs`.
 pub fn ee_tech_sum_costs(view: &mut impl SumCostsView, id: i32, unit_class: i32, costs: &mut [i32; 7]) {
     tree::sum_costs(view, id, unit_class, costs);
-}
-
-/// `EETechTreeEpoch::GetBuildTime` (`tree::epoch_build_time`).
-pub fn ee_tech_epoch_build_time(is_human: i32, build_time: i32) -> i32 {
-    tree::epoch_build_time(is_human, build_time)
 }
 
 #[cfg(test)]

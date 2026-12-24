@@ -74,11 +74,6 @@ pub fn attack_frame_set(special_attack: bool, unit_type: u32, fires_over_walls: 
     0
 }
 
-/// `EEWheel::Update`'s new angle (see [`wheel_angle`]).
-pub fn ee_units_cu_wheel_angle(input: EeUnitsWheelIn) -> f32 {
-    wheel_angle(&input)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

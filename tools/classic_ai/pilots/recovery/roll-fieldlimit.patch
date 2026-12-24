@@ -1,0 +1,21 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -438,6 +438,18 @@
+             if kind ~= nil then
+                 local dist = isqrt(d2(u.x, u.y, cx, cy))
+                 local p = priority(g.task, kind, dist, u.type)
++                -- Stop chasing a raider away from the farms unless it
++                -- is still in striking distance of our workers.
++                if p ~= nil and g.farm_guard and g.task == "defend"
++                    and not near(u.x, u.y, g.x, g.y, g.radius)
++                    and ((u.attack or 0) <= 0 or
++                        #ai.units{category = "citizen", near = {u.x, u.y, (u.range or 0) // 100 + 3}, limit = 1} == 0) then
++                    print(string.format("classic_lua aid.range id=%d target=%d at=%d,%d x=%d y=%d",
++                        g.id, u.id, u.x, u.y, g.x, g.y))
++                    out.protected = out.protected or {}
++                    out.protected[u.id] = true
++                    p = nil
++                end
+                 if p ~= nil and g.task == "raid" and kind ~= "soldier" then
+                     -- Use actual weapon reach plus a tile for a moving target.
+                     -- The wider avoidance radius is for planning destinations.

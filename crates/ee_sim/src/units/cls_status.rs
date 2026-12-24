@@ -567,7 +567,7 @@ mod tests {
         }
         fn cloak_source(&self) -> Option<CloakSource> {
             (self.unit.hit_points > 0).then_some(CloakSource {
-                unit: UnitHandle::from_raw(1),
+                unit: Some(UnitHandle::fixture(1)),
                 player: None,
                 position: [1., 1., 0.],
                 concealed: self.cx.is_cloakable && self.cx.is_cloaked,

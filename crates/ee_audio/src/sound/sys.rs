@@ -95,7 +95,7 @@ mod platform {
     }
 
     /// `ESVerify(__FILE__, line, expression)` (Sound Engine.cpp's file name, as the original reported it).
-    pub(crate) fn ee_soundcpp_verify(expression: &str, line: u32) {
+    pub(crate) fn report_failed_check(expression: &str, line: u32) {
         ee_base::error::verify("C:\\EEX\\Low-Level Engine\\Sound Engine\\Sound Engine.cpp", line, expression);
     }
 
@@ -114,6 +114,6 @@ pub(crate) use crate::sound::golden_objects::fakes::*;
 /// Reports `expression` when `ok` is false (`ESVERIFY_AT(expression, line)`).
 pub(crate) fn verify(ok: bool, expression: &str, line: u32) {
     if !ok {
-        ee_soundcpp_verify(expression, line);
+        report_failed_check(expression, line);
     }
 }

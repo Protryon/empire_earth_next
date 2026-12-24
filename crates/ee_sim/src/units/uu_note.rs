@@ -555,7 +555,7 @@ mod tests {
         let mut world = noted_world(7);
         {
             let n = Note::begin(&world, 8);
-            n.i(3).i(-4).u(UnitHandle::from_raw(9));
+            n.i(3).i(-4).u(Some(UnitHandle::fixture(9)));
             {
                 let inner = Note::begin(&world, 19);
                 assert!(!inner.on(), "a nested note never records");

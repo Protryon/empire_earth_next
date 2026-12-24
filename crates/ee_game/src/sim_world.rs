@@ -257,8 +257,6 @@ pub struct WorldCell {
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
     pub(crate) cheats: crate::gamecpp::cheats::CheatCodes,
-    /// Made and stopped with the game objects; the physics worker holds a reference while it runs.
-    pub(crate) game_timer: Mutex<Option<std::sync::Arc<ee_base::time::Timer>>>,
     pub(crate) order_capture: crate::gamecpp::calamity_capture::OrderCapture,
     #[cfg(not(test))]
     alerts: crate::gamecpp::player_hosts::AlertChannels,
@@ -388,7 +386,6 @@ impl WorldCell {
             tick_hook: OnceLock::new(),
             build: OnceLock::new(),
             cheats: Default::default(),
-            game_timer: Default::default(),
             order_capture: Default::default(),
             #[cfg(not(test))]
             alerts: Default::default(),
@@ -429,7 +426,6 @@ impl WorldCell {
             tick_hook: OnceLock::new(),
             build: OnceLock::new(),
             cheats: Default::default(),
-            game_timer: Default::default(),
             order_capture: Default::default(),
             terrain_views: Default::default(),
             picker: Default::default(),

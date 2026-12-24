@@ -279,14 +279,14 @@ pub(crate) fn time_of_day() -> ee_base::time::TimeOfDay {
     ee_base::time::time_of_day()
 }
 
-/// Saves the live calamity `calamity` (`ee_gamecpp_calamity_io`).
+/// Saves the live calamity `calamity` (`load_or_save_calamity`).
 pub(crate) fn calamity_save(
     calamity: ee_sim::ids::CastHandle,
     file: &mut ee_base::fs::GameFile,
     sim_world: &ee_sim::World,
 ) -> i32 {
     let mut record = records::calamity(calamity, sim_world).clone();
-    calamity_io::ee_gamecpp_calamity_io(&mut record, file, false, sim_world)
+    calamity_io::load_or_save_calamity(&mut record, file, false, sim_world)
 }
 
 /// `player->GetName()`: the player's name (empty for no player).

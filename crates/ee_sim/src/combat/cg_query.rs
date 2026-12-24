@@ -918,7 +918,13 @@ mod tests {
     fn no_reachable_tile_preserves_and_captures_the_input_coordinates() {
         let mut m = Mock::default();
         let (mut x, mut y) = (3, 4);
-        assert!(!is_attack_reachable(&mut m, UnitHandle::from_raw(8), UnitHandle::from_raw(9), &mut x, &mut y));
+        assert!(!is_attack_reachable(
+            &mut m,
+            Some(UnitHandle::fixture(8)),
+            Some(UnitHandle::fixture(9)),
+            &mut x,
+            &mut y
+        ));
         assert_eq!((x, y), (3, 4));
         assert_eq!(m.log, ["reachable 8 9", "xcapture 4 8 9 false [3, 4]"]);
     }
@@ -930,8 +936,8 @@ mod tests {
         assert!(!compute_damage(
             &mut m,
             EEDamageForm::kDamageSplash,
-            UnitHandle::from_raw(2),
-            UnitHandle::from_raw(3),
+            Some(UnitHandle::fixture(2)),
+            Some(UnitHandle::fixture(3)),
             Some(UnitClassHandle::fixture(4)),
             5.0,
             6,
@@ -944,8 +950,8 @@ mod tests {
         assert!(compute_damage(
             &mut m,
             EEDamageForm::kDamageSplash,
-            UnitHandle::from_raw(2),
-            UnitHandle::from_raw(3),
+            Some(UnitHandle::fixture(2)),
+            Some(UnitHandle::fixture(3)),
             Some(UnitClassHandle::fixture(4)),
             5.0,
             6,
@@ -995,12 +1001,17 @@ mod tests {
     #[test]
     fn still_reachable_records_the_target_before_and_the_counts_after() {
         let mut m = Mock { answer: true, ignored: 2, ..Default::default() };
-        assert!(still_reachable(CaptureScope::default(), &mut m, UnitHandle::from_raw(5), Some(GoalId::fixture(6))));
+        assert!(still_reachable(
+            CaptureScope::default(),
+            &mut m,
+            Some(UnitHandle::fixture(5)),
+            Some(GoalId::fixture(6))
+        ));
         assert_eq!(m.log, ["target 6", "still 5 6", "attempts 6", "capture 2 5 106 true [3, 2]"]);
         // nested inside another host read: no record
         let mut m = Mock::default();
         let nested = CaptureScope::default().in_query();
-        assert!(!still_reachable(nested, &mut m, UnitHandle::from_raw(5), Some(GoalId::fixture(6))));
+        assert!(!still_reachable(nested, &mut m, Some(UnitHandle::fixture(5)), Some(GoalId::fixture(6))));
         assert_eq!(m.log, ["target 6", "still 5 6"]);
     }
 
@@ -1008,7 +1019,13 @@ mod tests {
     fn attack_reachable_asks_the_world_from_the_tile_and_records_it_after() {
         let mut m = Mock { answer: true, tile_out: Some((12, 13)), ..Default::default() };
         let (mut x, mut y): (i32, i32) = (3, 4);
-        assert!(is_attack_reachable(&mut m, UnitHandle::from_raw(8), UnitHandle::from_raw(9), &mut x, &mut y));
+        assert!(is_attack_reachable(
+            &mut m,
+            Some(UnitHandle::fixture(8)),
+            Some(UnitHandle::fixture(9)),
+            &mut x,
+            &mut y
+        ));
         assert_eq!((x, y), (12, 13));
         assert_eq!(m.log, ["reachable 8 9", "xcapture 4 8 9 true [12, 13]"]);
     }
@@ -1147,10 +1164,10 @@ mod tests {
     #[test]
     fn facing_reads_the_scale_only_with_turrets() {
         let mut m = FacingMock { log: Vec::new(), parts: 0 };
-        let _ = faces_point(&mut m, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), 3.0, 4.0, true);
+        let _ = faces_point(&mut m, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), 3.0, 4.0, true);
         assert_eq!(m.log, ["unit 2", "class 1", "parts 2"]);
         let mut m = FacingMock { log: Vec::new(), parts: 1 };
-        let _ = faces_point(&mut m, Some(UnitClassHandle::fixture(1)), UnitHandle::from_raw(2), 3.0, 4.0, true);
+        let _ = faces_point(&mut m, Some(UnitClassHandle::fixture(1)), Some(UnitHandle::fixture(2)), 3.0, 4.0, true);
         assert_eq!(&m.log[..4], ["unit 2", "class 1", "parts 2", "scale 2"]);
     }
 
@@ -1173,8 +1190,8 @@ mod tests {
     fn nested_queries_execute_without_emitting_or_suppressing_the_next_record() {
         let mut m = Mock { answer: true, ..Default::default() };
         let scope = CaptureScope::default();
-        assert!(still_reachable(scope.in_query(), &mut m, UnitHandle::from_raw(8), Some(GoalId::fixture(6))));
-        assert!(still_reachable(scope, &mut m, UnitHandle::from_raw(8), Some(GoalId::fixture(6))));
+        assert!(still_reachable(scope.in_query(), &mut m, Some(UnitHandle::fixture(8)), Some(GoalId::fixture(6))));
+        assert!(still_reachable(scope, &mut m, Some(UnitHandle::fixture(8)), Some(GoalId::fixture(6))));
         assert_eq!(
             m.log,
             ["target 6", "still 8 6", "target 6", "still 8 6", "attempts 6", "capture 2 8 106 true [3, 0]"]

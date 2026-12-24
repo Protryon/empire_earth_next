@@ -24,12 +24,12 @@ pub(crate) fn start_editor(manager: ui_objects::ManagerKey, sim_world: &mut ee_s
 // ---- the UI thread's calls of other modules' functions
 
 /// `EEResetGraphicsValues()` (EERenderObject.cpp): the game's render objects posted, not all.
-pub fn ee_screens_reset_graphics_values() {
+pub fn reset_graphics_values() {
     crate::gamecpp::render_object::post_render_objects(false);
 }
 
 /// `EEChangeGameScreen(width, height, flag)` (Empire Earth.cpp).
-pub fn ee_screens_change_game_screen(width: u32, height: u32, flag: bool, sim_world: &mut ee_sim::World) {
+pub fn change_game_screen(width: u32, height: u32, flag: bool, sim_world: &mut ee_sim::World) {
     if let Some(manager) = ui_objects::manager() {
         crate::gamecpp::startup::change_screen(manager.owner, [width, height], flag, sim_world);
     }

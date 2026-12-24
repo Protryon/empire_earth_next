@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 from pathlib import Path
+import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -11,17 +12,40 @@ import playtest_pressure as pressure
 panel = confirm.panel
 audit = panel.audit
 MODULES = {"settled": ("army.lua",), "sitecase": ("army.lua",), "loneaid": ("army.lua",),
-           "foreman": ("build.lua", "civ.lua"), "rearm": ("units.lua",),
+           "foreman": ("build.lua", "civ.lua"), "rearm": ("units.lua",), "pace": ("units.lua",),
            "outaid": ("army.lua",), "oneguard": ("units.lua",),
            "postcare": ("militia.lua", "army.lua"), "postgoal": ("army.lua",)}
 MESSAGES = {"settled": ("aid.site",), "sitecase": ("aid.site",), "foreman": ("repair.held",),
             "loneaid": ("aid.skipped",), "outaid": ("aid.skipped",),
-            "oneguard": ("guard.budget", "guard.soldier"), "rearm": ("guard.rearm",),
+            "oneguard": ("guard.budget", "guard.soldier"), "rearm": ("guard.rearm",), "pace": ("guard.rearm",),
             "postcare": ("aid.empty",), "postgoal": ("aid.empty",)}
 AFTER_GUARD = ("standpay", "drypay", "faithpay")
 for variant in AFTER_GUARD:
     MODULES[variant] = ("units.lua",)
     MESSAGES[variant] = ("reserve.defer",)
+
+
+def refill(d, old, paid):
+    """Reconstruct a single purchase from charged amounts and pre-purchase balances."""
+    amounts = [audit.LOG.five(d[k]) for k in ("rates", "stock", "goal")]
+    if any(len(vec) != 5 or min(vec) < 0 for vec in amounts):
+        raise ValueError("invalid refill inputs")
+    rate, stock, goal = amounts
+    lag = max((min(5000, (g-s)*1000//r) if r else 5000
+               for r, s, g in zip(rate, stock, goal) if g > s), default=0)
+    if int(d["delay"]) != lag or lag < 2000:
+        raise ValueError("unexpected age delay")
+    draws = False
+    for r, s, g, a, b in zip(rate, stock, goal, old, paid, strict=True):
+        cost = b - a
+        if not 0 <= cost <= s:
+            raise ValueError("unaffordable replacement")
+        if cost and g > s-cost:
+            draws = True
+            if (g-s+cost)*1000 > (lag-1000)*r:
+                raise ValueError("spending the last window")
+    if not draws:
+        raise ValueError("purchase did not require a reserve exception")
 
 
 def decisions(lines, seat, arm, names):
@@ -86,6 +110,8 @@ def decisions(lines, seat, arm, names):
                 if (len(credit) != 5 or len(paid) != 5 or list(paid) == list(old)
                         or not all(p <= q <= c for p, q, c in zip(old, paid, credit, strict=True))):
                     raise ValueError(f"over budget at {ms}")
+                if arm == "pace":
+                    refill(d, old, paid)
                 limits[n, since] = paid
             elif label == "guard.budget":
                 left = audit.LOG.five(d["limit"])
@@ -103,6 +129,23 @@ def decisions(lines, seat, arm, names):
                     raise ValueError(f"invalid spending at {ms}")
                 limits[n] = left
         yield dict(ms=ms, label=label) | d
+
+
+def package_changes(original, trial, seat, first):
+    """A canceled aid package with no troops changes the army report but can leave every order intact."""
+    notice = f" p{seat} next next.print classic_lua aid.empty "
+    report = re.compile(rf"(EE-AI (\d+) p{seat} next next\.print classic_lua army "
+                        r"groups=\d+ units=0 slots=\d+ packages=)(\d+)( .*)")
+    count = 0
+    for a, b in zip(original, (row for row in trial if notice not in row), strict=True):
+        if a == b:
+            continue
+        left, right = report.fullmatch(a.rstrip("\n")), report.fullmatch(b.rstrip("\n"))
+        if (not left or not right or int(left[2]) < first or left[1] != right[1]
+                or left[4] != right[4] or int(right[3]) >= int(left[3])):
+            raise ValueError(f"unexpected event change: {a!r} to {b!r}")
+        count += 1
+    return count
 
 
 def score(root, seeds, arm, offsets, seconds=9000, seat=None):
@@ -128,17 +171,23 @@ def score(root, seeds, arm, offsets, seconds=9000, seat=None):
                     raise ValueError("experimental diagnostics on the baseline")
                 first = events[0]["ms"] if events else None
                 before = first if first is not None else reference
-                if arm in ("oneguard", "rearm", "loneaid", "outaid", "postcare", "postgoal", *AFTER_GUARD):
+                if arm in ("oneguard", "rearm", "pace", "loneaid", "outaid", "postcare", "postgoal", *AFTER_GUARD):
                     if a.roll_ms != b.roll_ms or a.draws != b.draws or (
                             first is not None and (not g.roll_ms or first < g.roll_ms)):
                         raise ValueError("guard trial changed the opening")
                 delta = audit.compare(g, a, earliest=before) if g is b else {}
-                if g is b and delta["order_ms"] is None:
+                if g is b and delta["order_ms"] is None and events and arm in ("postcare", "postgoal"):
+                    if (g.path/"ticks").read_bytes() != (a.path/"ticks").read_bytes():
+                        raise ValueError("ticks changed without an order")
+                    delta["empty_reports"] = package_changes(audit.extension_rows.events(a.path),
+                                                             audit.extension_rows.events(g.path),
+                                                             g.seat, first)
+                elif g is b and delta["order_ms"] is None:
                     audit.check_replay(g, a.path, observation=MESSAGES[arm])
                 if g is b and delta["order_ms"] is not None and not events:
                     raise ValueError("changed without a decision")
                 pos = audit.position(g, end)
-                if arm == "rearm" and first is not None and (not pos["bronze_ms"] or first < pos["bronze_ms"]):
+                if arm in ("rearm", "pace") and first is not None and (not pos["bronze_ms"] or first < pos["bronze_ms"]):
                     raise ValueError("replacements started before Bronze")
                 if pos["sample_ms"] != reference:
                     raise ValueError("unequal cutoffs")

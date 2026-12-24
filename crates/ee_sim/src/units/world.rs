@@ -891,7 +891,7 @@ mod gathering_tests {
         gatherer.unit.resource_amount = 7;
         let (id, handle) = world.units_mut().insert(gatherer, false);
         let change = UnitStep::new(&mut world, handle, false).credit_gatherer(Some(UnitHandle::fixture(17)));
-        assert_eq!((change.previous, change.next), (Some(resource), crate::ids::UnitHandle::from_raw(17)));
+        assert_eq!((change.previous, change.next), (Some(resource), Some(crate::ids::UnitHandle::fixture(17))));
         assert!(matches!(change.link, crate::units::cu_records::Link::LastResource));
         let u = world.units().get(id).unwrap();
         assert_eq!(u.unit.resource_amount, 8);
@@ -1090,7 +1090,7 @@ mod gathering_tests {
         w.knobs.insert("fish", 0x3000);
         assert_eq!(
             TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)),
-            (1, UnitHandle::from_u64(0x3000))
+            (1, Some(UnitHandle::fixture(0x3000)))
         );
         // a computer player's farm: idle; another resource: wait facing it, 7 or 8 by the draw
         w.unit(R).unit_type = known::unit::B_FARM;

@@ -19,7 +19,7 @@ fn engine_pass(system: &mut System, g: &mut GraphicsWorker, which: RenderPass) {
     let _ = (system, g, which);
 }
 
-/// The World's read lock for a frame's start, which gives it back ([`ee_gamecpp_gfx_frame_starting`]). False: another
+/// The World's read lock for a frame's start, which gives it back ([`gfx_frame_starting`]). False: another
 /// thread has the World. It may wait for the graphics thread, so never wait here: return to the message pump.
 #[cfg(not(test))]
 pub fn try_lock_frame() -> bool {
@@ -27,11 +27,7 @@ pub fn try_lock_frame() -> bool {
 }
 
 /// EEGraphics::FrameStarting: the frame's data copied under the World's read lock, which ends here.
-pub fn ee_gamecpp_gfx_frame_starting(
-    owner: &'static crate::sim_world::WorldCell,
-    system: &mut System,
-    g: &mut GraphicsWorker,
-) {
+pub fn gfx_frame_starting(owner: &'static crate::sim_world::WorldCell, system: &mut System, g: &mut GraphicsWorker) {
     for change in g.scene_changes.drain(..) {
         system.renderer().game_scene_mut().change(change);
     }
@@ -50,7 +46,7 @@ pub fn ee_gamecpp_gfx_frame_starting(
 }
 
 /// EEGraphics::FrameDone: the frame finished.
-pub fn ee_gamecpp_gfx_frame_done(system: &mut System, g: &mut GraphicsWorker) {
+pub fn gfx_frame_done(system: &mut System, g: &mut GraphicsWorker) {
     engine_pass(system, g, RenderPass::FrameDone);
 }
 

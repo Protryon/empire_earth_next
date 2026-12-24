@@ -154,7 +154,7 @@ impl crate::units::uc_body::TileSpawn for Mock {
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
         self.spawned.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(creator), tile, player));
-        UnitHandle::from_raw(8)
+        Some(UnitHandle::fixture(8))
     }
 }
 impl Mock {
@@ -188,7 +188,7 @@ impl crate::units::uc_body::UnitActionHost for Mock {
     fn can_reach_patient(&self, unit: Option<UnitHandle>, goal: Option<GoalId>) -> bool {
         let target = self.heal_target(goal);
         assert!(self.path_dropped);
-        assert_eq!((unit, target), (UnitHandle::from_raw(1), 9));
+        assert_eq!((unit, target), (Some(UnitHandle::fixture(1)), 9));
         self.in_range
     }
 }
@@ -222,7 +222,7 @@ impl UcHost for Mock {
         UnitHandle::from_u64(self.next_parts.get(&UnitHandle::opt_u64(u)).copied().unwrap_or_default())
     }
     fn muzzle_flash(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<GraphicEffectId> {
-        assert_eq!(unit, UnitHandle::from_raw(9));
+        assert_eq!(unit, Some(UnitHandle::fixture(9)));
         GraphicEffectId::from_handle(3)
     }
     fn set_projectile_owner(&mut self, shot: Option<UnitHandle>, owner: Option<UnitHandle>) {
@@ -266,7 +266,7 @@ impl UcHost for Mock {
     }
 
     fn building_disabled(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> bool {
-        assert_eq!(unit, UnitHandle::from_raw(1));
+        assert_eq!(unit, Some(UnitHandle::fixture(1)));
         self.disabled
     }
     fn continue_production(&mut self, unit: Option<UnitHandle>) {
@@ -276,16 +276,16 @@ impl UcHost for Mock {
         false
     }
     fn unit_player_id(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
-        assert_eq!(unit, UnitHandle::from_raw(1));
+        assert_eq!(unit, Some(UnitHandle::fixture(1)));
         3
     }
 
     fn complex_handle(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<UnitHandle> {
-        assert_eq!(unit, UnitHandle::from_raw(8));
-        UnitHandle::from_raw(9)
+        assert_eq!(unit, Some(UnitHandle::fixture(8)));
+        Some(UnitHandle::fixture(9))
     }
     fn current_goal(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<GoalId> {
-        assert_eq!(unit, UnitHandle::from_raw(1));
+        assert_eq!(unit, Some(UnitHandle::fixture(1)));
         assert!(!self.path_dropped);
         self.goal
     }
@@ -294,7 +294,7 @@ impl UcHost for Mock {
         crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8
     }
     fn drop_unit_path(&mut self, unit: Option<UnitHandle>) {
-        assert_eq!(unit, UnitHandle::from_raw(1));
+        assert_eq!(unit, Some(UnitHandle::fixture(1)));
         self.path_dropped = true;
     }
 
@@ -372,7 +372,7 @@ impl UcHost for Mock {
     }
 
     fn physical_position(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> [f32; 3] {
-        assert_eq!(unit, UnitHandle::from_raw(1));
+        assert_eq!(unit, Some(UnitHandle::fixture(1)));
         [1., 2., -1.]
     }
     fn tile_coords(&mut self, _unit: Option<UnitHandle>, _sim_world: &crate::World) -> [i32; 2] {
@@ -422,7 +422,7 @@ fn heal_needs_a_goal_in_range() {
     let sim_world = &mut crate::World::new();
     for goal in [None, Some(GoalId::fixture(7))] {
         let mut h = Mock { goal, ..Default::default() };
-        heal(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::from_raw(1), sim_world);
+        heal(&mut h, Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1)), sim_world);
         assert!(h.path_dropped);
         assert!(h.animations.is_empty() && h.requests.is_empty() && h.emitted.is_empty());
     }
@@ -439,12 +439,12 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
         ..Default::default()
     };
     let mut h = base(0x21);
-    heal(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::from_raw(1), sim_world);
+    heal(&mut h, Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1)), sim_world);
     assert_eq!(
         h.requests,
         [EffectRequest {
             graphic_effect: GraphicEffectId::from_handle(30),
-            place: EffectPlace::BetweenUnits { from: UnitHandle::from_u64(1), to: UnitHandle::from_u64(10) }
+            place: EffectPlace::BetweenUnits { from: Some(UnitHandle::fixture(1)), to: Some(UnitHandle::fixture(10)) }
         }]
     );
     assert!(h.emitted.is_empty());
@@ -452,23 +452,28 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     assert_eq!(h.animations, [(1, 3)]);
     let mut h = base(0x2c);
     h.old_handle = EffectHandle(55);
-    heal(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::from_raw(1), sim_world);
+    heal(&mut h, Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1)), sim_world);
     assert_eq!(
         h.requests,
         [EffectRequest {
             graphic_effect: GraphicEffectId::from_handle(30),
-            place: EffectPlace::Unit { unit: UnitHandle::from_u64(10), keeps_unit: false, tag_point: 0, goal_index: 0 }
+            place: EffectPlace::Unit {
+                unit: Some(UnitHandle::fixture(10)),
+                keeps_unit: false,
+                tag_point: 0,
+                goal_index: 0
+            }
         }]
     );
     assert!(h.heal_changes.is_empty(), "the same handle is not stored again");
     let mut h = base(0x14);
     h.created.result = 1;
-    heal(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::from_raw(1), sim_world);
+    heal(&mut h, Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1)), sim_world);
     assert_eq!(h.requests.len(), 1);
     assert!(h.heal_changes.is_empty(), "a failed creation keeps the old handle");
     let mut h = base(0x11);
     h.old_handle = EffectHandle(99);
-    heal(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::from_raw(1), sim_world);
+    heal(&mut h, Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1)), sim_world);
     assert!(h.requests.is_empty());
     assert_eq!(h.heal_changes, [(1, EffectHandle(0))]);
 }
@@ -478,21 +483,21 @@ fn building_production_counts_down_and_produces() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_production(30).with_life(&[true]).with_ms(50);
     h.makes = Some(Some(UnitClassHandle::fixture(40)));
-    update_building(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::from_raw(1), sim_world);
+    update_building(&mut h, Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1)), sim_world);
     assert_eq!(h.produced, [(100, 1, 40)]);
     assert!(h.edits.contains(&(1, UnitEdit::ProductionTime(5000))), "a failed production waits 5 s");
     // the garrison's healing (uc_anim.rs) reads the healing points first: none here
     assert_eq!(h.healing_reads, [1]);
     // a technology is researched at once; a disabled living building does nothing
     let mut h = Mock::default().with_production(30).with_life(&[true]).with_instant_build();
-    update_building(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::from_raw(1), sim_world);
+    update_building(&mut h, Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1)), sim_world);
     assert_eq!(h.researched, [1]);
     assert_eq!(h.stopped_effects, [1]);
     assert_eq!(h.continued, [1]);
     assert!(h.edits.contains(&(1, UnitEdit::ProductionTime(0))));
     let mut h = Mock::default().with_life(&[true]);
     h.disabled = true;
-    update_building(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::from_raw(1), sim_world);
+    update_building(&mut h, Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1)), sim_world);
     assert!(h.continued.is_empty());
     assert!(h.ticks.is_empty());
     assert!(h.edits.is_empty() && h.healing_reads.is_empty());
@@ -505,7 +510,7 @@ fn a_rotting_building_rots_its_parts() {
     let mut h = Mock::default().with_command(6002);
     h.rot_time = 900;
     h.next_parts.extend([(1, 2), (2, 3)]);
-    update_building(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::from_raw(1), sim_world);
+    update_building(&mut h, Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1)), sim_world);
     assert_eq!(h.edits, [(2, UnitEdit::RottingTime(900)), (3, UnitEdit::RottingTime(900))]);
 }
 
@@ -515,15 +520,15 @@ fn an_animal_fires_on_its_attack_frames() {
     let mut h = Mock::default().with_command(2021).with_coords(-10000, 0);
     h.frame = 12;
     h.physics = true;
-    update_animal(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::from_raw(1), sim_world);
+    update_animal(&mut h, Some(UnitClassHandle::fixture(100)), Some(UnitHandle::fixture(1)), sim_world);
     // The animation clock sees its model before the attack set is chosen and read.
     assert_eq!(h.attack_frame_reads, [(1, 1)]);
     assert_eq!(h.animation_models, [(1, 0), (1, 3)]);
     assert_eq!(
         h.ticks,
         [
-            TickCall::Effects(UnitClassHandle::from_raw(100), UnitHandle::from_raw(1)),
-            TickCall::CombatTimers(UnitHandle::from_raw(1))
+            TickCall::Effects(UnitClassHandle::from_raw(100), Some(UnitHandle::fixture(1))),
+            TickCall::CombatTimers(Some(UnitHandle::fixture(1)))
         ],
         "off-map animal skips physics"
     );
@@ -560,7 +565,7 @@ fn voice_adjustment_precedes_the_command_and_decay_read() {
         ACTION_UNIT_ROTTING
     );
     assert_eq!(h.adjusted.len(), 1);
-    assert_eq!(h.ticks, [TickCall::Rot(UnitHandle::from_raw(1))]);
+    assert_eq!(h.ticks, [TickCall::Rot(Some(UnitHandle::fixture(1)))]);
 }
 
 #[test]
@@ -602,11 +607,11 @@ fn the_death_unit_is_launched_from_the_ground() {
     let mut h = Mock::default().with_coords(5, 6);
     let spawn = DeathSpawn {
         class: UnitClassHandle::fixture(40),
-        owner: Some(h.unit_player_id(UnitHandle::from_raw(1), sim_world)),
-        position: h.physical_position(UnitHandle::from_raw(1), sim_world),
-        tile: h.tile_coords(UnitHandle::from_raw(1), sim_world),
+        owner: Some(h.unit_player_id(Some(UnitHandle::fixture(1)), sim_world)),
+        position: h.physical_position(Some(UnitHandle::fixture(1)), sim_world),
+        tile: h.tile_coords(Some(UnitHandle::fixture(1)), sim_world),
     };
-    create_death_unit(&mut h, spawn, UnitHandle::from_raw(1), sim_world);
+    create_death_unit(&mut h, spawn, Some(UnitHandle::fixture(1)), sim_world);
     assert_eq!(h.spawned, [(40, 0, [5, 6], 3)]);
     assert_eq!(h.assigned, [(9, GoalId::fixture(77))]);
     assert_eq!(h.owners, [(9, 1)]);

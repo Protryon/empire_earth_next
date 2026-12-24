@@ -635,7 +635,7 @@ pub fn pch_load(
     for _ in 0..file.read_i32().unwrap_or(0) {
         let mut calamity = ee_sim::world::heads::CalamityHead::empty();
         // Load fills only the record. No address escapes the file operation.
-        super::calamity_io::ee_gamecpp_calamity_io(&mut calamity, file, true, sim_world);
+        super::calamity_io::load_or_save_calamity(&mut calamity, file, true, sim_world);
         list.push(sim_world.calamity_classes.stage_restore(calamity, (major, minor)));
     }
     helper.staged = Some(list);
@@ -946,7 +946,7 @@ mod tests {
         assert_eq!(file.read_i32(), Ok(1));
         let mut decoded = CalamityHead::empty();
         assert_eq!(
-            world.command(|sim_world| crate::gamecpp::calamity_io::ee_gamecpp_calamity_io(
+            world.command(|sim_world| crate::gamecpp::calamity_io::load_or_save_calamity(
                 &mut decoded,
                 file,
                 true,
@@ -990,7 +990,7 @@ mod tests {
             let mut memory = crate::gamecpp::persistent::MemFile::new(512, 1);
             let file = memory.file();
             assert_eq!(file.write_i32(1), Ok(()));
-            assert_eq!(crate::gamecpp::calamity_io::ee_gamecpp_calamity_io(&mut plague, file, false, sim_world), 0);
+            assert_eq!(crate::gamecpp::calamity_io::load_or_save_calamity(&mut plague, file, false, sim_world), 0);
             // One helper referencing slot zero, one saved unit ID, helper ID
             // and spread timer. Version 0.29 has no update timer or counter.
             for word in [1, 0, 1, 123, 5, 0] {

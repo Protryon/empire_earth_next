@@ -295,12 +295,12 @@ pub(crate) fn swap_unit(
 // ---- the screens' camera calls (were EEScreens.cpp's, EEUIFMainGame.cpp's and EEUserInterface.cpp's shims)
 
 /// `SetChanged`.
-pub fn ee_screenscpp_camera_set_changed(owner: &crate::sim_world::WorldCell) {
+pub fn camera_set_changed(owner: &crate::sim_world::WorldCell) {
     set_changed(owner);
 }
 
 /// `SetLocation((x, y, z), flag1, flag2)`.
-pub fn ee_screenscpp_camera_set_location(
+pub fn camera_set_location(
     x: f32,
     y: f32,
     z: f32,
@@ -313,7 +313,7 @@ pub fn ee_screenscpp_camera_set_location(
 }
 
 /// `Follow(unit, follow, 1, 0, 0)`.
-pub fn ee_screenscpp_camera_follow(
+pub fn camera_follow(
     unit: Option<ee_sim::ids::UnitHandle>,
     flag: bool,
     sim_world: &mut ee_sim::World,

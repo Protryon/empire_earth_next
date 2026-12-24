@@ -292,7 +292,7 @@ mod tests {
             last: &mut [i32; 2],
         ) -> bool {
             self.log.push(format!("line {from:?} {to:?}"));
-            *wall = UnitHandle::from_raw(0x99);
+            *wall = Some(UnitHandle::fixture(0x99));
             *written = self.written;
             *last = [3, 4];
             true
@@ -328,10 +328,10 @@ mod tests {
     fn tiles_go_through_32_bits_both_ways() {
         let mut m = Mock::default();
         let (mut x, mut y): (i32, i32) = (0, 0);
-        assert_eq!(footprint_distance(&mut m, UnitHandle::from_raw(5), 10, 11, (&mut x, &mut y)), 2.5);
+        assert_eq!(footprint_distance(&mut m, Some(UnitHandle::fixture(5)), 10, 11, (&mut x, &mut y)), 2.5);
         assert_eq!((x, y), (7, 8));
         let (mut x, mut y): (i32, i32) = (20, 21);
-        assert_eq!(path_length(&mut m, UnitHandle::from_raw(5), (&mut x, &mut y), 9, true), 4.0);
+        assert_eq!(path_length(&mut m, Some(UnitHandle::fixture(5)), (&mut x, &mut y), 9, true), 4.0);
         assert_eq!((x, y), (21, 22));
         assert_eq!(m.log, ["footprint 5 [10.5, 11.5, 0.0]", "path 5 [20, 21] 9 true"]);
     }
@@ -339,12 +339,12 @@ mod tests {
     #[test]
     fn the_line_writes_its_wall_only_when_a_tile_was_asked() {
         let mut m = Mock::default();
-        let (mut wall, mut x, mut y) = (UnitHandle::from_raw(1), 0, 0);
+        let (mut wall, mut x, mut y) = (Some(UnitHandle::fixture(1)), 0, 0);
         assert!(line_blocked(&mut m, [1, 2], [3, 4], &mut wall, (&mut x, &mut y)));
-        assert_eq!((wall, x, y), (UnitHandle::from_raw(1), 3, 4));
+        assert_eq!((wall, x, y), (Some(UnitHandle::fixture(1)), 3, 4));
         m.written = 1;
         assert!(line_blocked(&mut m, [1, 2], [3, 4], &mut wall, (&mut x, &mut y)));
-        assert_eq!(wall, UnitHandle::from_raw(0x99));
+        assert_eq!(wall, Some(UnitHandle::fixture(0x99)));
     }
 
     #[test]
@@ -354,7 +354,7 @@ mod tests {
         assert!(can_place_on_tile(
             &mut m,
             PlayerHandle::from_raw(1),
-            UnitHandle::from_raw(2),
+            Some(UnitHandle::fixture(2)),
             3,
             [4, 5],
             true,
@@ -366,7 +366,7 @@ mod tests {
         assert!(can_place_on_tile(
             &mut m,
             PlayerHandle::from_raw(1),
-            UnitHandle::from_raw(2),
+            Some(UnitHandle::fixture(2)),
             3,
             [4, 5],
             true,

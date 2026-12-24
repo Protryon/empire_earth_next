@@ -133,20 +133,17 @@ deadlock, only cost time.
 Read again on `92dde033af` for one question: can two threads each wait for a lock the other has? Found by reading, not by a
 run. I found no such pair among the statics above. Each one that stays says so in the code, with its reason.
 
-The three locks of a session (`session_objs.rs` `SessionLock`), every caller followed:
+A session's three locks (`session_objs.rs`) are gone, one commit for each. Why each could go:
 
-- `Search`: taken by a connection request and by a ping's answer, both inside an edit of the World. It guards nothing more.
-- `Fast`: the tick and a selection take it inside the World. Any other order takes it without the World, but only to read
-  the selection's number, one byte that is written in one step and only inside the World. Without the lock the order gets
-  the old or the new number, as now, and the UI thread no longer waits for the order that is running.
-- `Attempt`: keeps two threads from removing the same player twice. In the open lobby the server's threads boot inside the
-  World. While a game loads they do not, so there the lock is needed until the removal starts by taking the player's seat:
-  whoever gets the seat does the rest.
+- `Search` was taken by a connection request and by a ping's answer, both inside an edit of the World. It guarded nothing more.
+- `Fast` was taken by the tick and a selection inside the World. Any other order took it without the World, but only to
+  read the selection's number, one byte that is written in one step and only inside the World. The order still gets the
+  old or the new number, and the UI thread no longer waits for the order that is running.
+- `Attempt` kept two threads from removing the same player twice. The removal now starts by taking the player's seat
+  (`take_seat`), and whoever gets the seat does the rest.
 
-So all three can go. The branch `rust-game1-session-locks` does it, one commit for each; it is not on the trunk yet and still
-has the old field names of `ee_render` and `ee_game`. Its test removes the same player from two threads, 1000 times. The leave
-message goes out once each time; with the seat looked up and emptied in two steps, it went out twice in the ninth round. An order in the open lobby runs unframed and does not take `Fast`; if it did,
-it and a boot would take `Fast` and the lobby's lock in opposite orders today.
+The test for the last one removes the same player from two threads, 1000 times. The leave message goes out once each time;
+with the seat looked up and emptied in two steps, it goes out twice after a few rounds.
 
 Two places are worth knowing:
 

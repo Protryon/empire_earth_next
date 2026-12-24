@@ -27,7 +27,7 @@ fn select_ids(data: &[u8]) -> Vec<i32> {
 }
 
 /// Build a game message. Its caller owns any tracing of the received packet.
-pub fn ee_gamecpp_msg_build(memory: &[u8]) -> Option<NetMessage> {
+pub fn msg_build(memory: &[u8]) -> Option<NetMessage> {
     let &kind = memory.get(1)?;
     if builds_record(ee_netmsg_record_class(kind), ee_netmsg_class_of_type(kind)) {
         super::mrecord::new_record_from(memory)
@@ -94,7 +94,7 @@ pub(crate) fn selection_record(kind: u8, data: &[u8], class: Option<ee_sim::ids:
 
 /// EENewSelectUnits: the local player's units of a class, or all, in the rectangle picked and stored compressed (the count,
 /// the blob), the rectangle and the type beside (members 3 and 4, off the wire); the UI fixture's hook sees the ids.
-pub fn ee_gamecpp_msg_select_units(
+pub fn msg_select_units(
     action: &mut crate::commands::game_actions::EeScreensGaFields,
     session: &crate::sim_world::WorldCell,
     rectangle: ee_base::math::types::GeRectangle,

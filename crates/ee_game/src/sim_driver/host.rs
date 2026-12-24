@@ -315,7 +315,7 @@ impl Game for CppGame {
         super::sim_host::capture_five_minutes(owner, token, shared, sim_world)
     }
     fn capture_messages(&self, recording: &ee_sim::app::capture::Recording) {
-        crate::gamecpp::msg_capture::ee_gamecpp_msgcap_sweep(recording)
+        crate::gamecpp::msg_capture::capture_message_sweep(recording)
     }
     fn cast_calamities(
         &self,
@@ -325,7 +325,7 @@ impl Game for CppGame {
         sim_world: &mut ee_sim::World,
     ) {
         if let Some(env) = world.and_then(|_| crate::gamecpp::persist_parts::calamity_owner(sim_world)) {
-            crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(owner, &env, n, sim_world);
+            crate::gamecpp::calamity_capture::capture_cast_calamities(owner, &env, n, sim_world);
         }
     }
     fn capture_minute(
@@ -344,7 +344,7 @@ impl Game for CppGame {
         recording: &ee_sim::app::capture::Recording,
         sim_world: &mut ee_sim::World,
     ) {
-        crate::gamecpp::cheats::ee_gamecpp_capture_cheat_sweep(owner, world, recording, sim_world)
+        crate::gamecpp::cheats::run_cheat_sweep(owner, world, recording, sim_world)
     }
     fn capture_storms(
         &self,
@@ -352,7 +352,7 @@ impl Game for CppGame {
         shared: &ee_sim::world::game_hooks::SharedWorld,
         sim_world: &mut ee_sim::World,
     ) {
-        crate::gamecpp::weather::ee_gamecpp_capture_storm_sweep(owner, shared, sim_world)
+        crate::gamecpp::weather::capture_storm_sweep(owner, shared, sim_world)
     }
     fn end_sweep(
         &self,
@@ -393,7 +393,7 @@ impl Game for CppGame {
         super::stdio::write(stream, bytes, flush)
     }
     fn tick_hook(&self, owner: &crate::sim_world::WorldCell) {
-        owner.set_tick_hook(Box::new(super::ffi::ee_sim_driver_tick_dump));
+        owner.set_tick_hook(Box::new(super::ffi::sim_driver_tick_dump));
     }
     fn quit(&self, code: i32) -> ! {
         crate::game_log::finish();

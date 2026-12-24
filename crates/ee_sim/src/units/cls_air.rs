@@ -943,17 +943,17 @@ mod tests {
         // the helicopter (7): the line from x 2 to 6, the last corner x 7: 3.5 + 1.5
         let c = class(EEUnitCategory::kUnitCategoryHelicopter, 1.5);
         assert_eq!(
-            height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 6.5, y: 3.5, z: 0.0 }, sim_world),
+            height_at(&mut m, &c, Some(UnitHandle::fixture(1)), Ge3DPoint { x: 6.5, y: 3.5, z: 0.0 }, sim_world),
             5.0
         );
         // at most 12, at least the cruise altitude
         assert_eq!(
-            height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 6.5, y: 3.5, z: 20.0 }, sim_world),
+            height_at(&mut m, &c, Some(UnitHandle::fixture(1)), Ge3DPoint { x: 6.5, y: 3.5, z: 20.0 }, sim_world),
             12.0
         );
         let high = class(EEUnitCategory::kUnitCategoryHelicopter, 14.0);
         assert_eq!(
-            height_at(&mut m, &high, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
+            height_at(&mut m, &high, Some(UnitHandle::fixture(1)), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
             14.0
         );
     }
@@ -964,12 +964,12 @@ mod tests {
         let mut m = mock(5);
         let c = class(EEUnitCategory::kUnitCategoryHelicopterTransport, 14.0);
         assert_eq!(
-            height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
+            height_at(&mut m, &c, Some(UnitHandle::fixture(1)), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
             12.0
         );
         let low = class(EEUnitCategory::kUnitCategoryHelicopterTransport, 0.0);
         assert_eq!(
-            height_at(&mut m, &low, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
+            height_at(&mut m, &low, Some(UnitHandle::fixture(1)), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
             1.5
         );
     }
@@ -980,14 +980,14 @@ mod tests {
         let mut m = mock(1);
         // the airplane (3, a landable), the point 2 above its tile (height 1)
         let c = class(EEUnitCategory::kUnitCategoryAirplane, 3.0);
-        let h = height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 3.0 }, sim_world);
+        let h = height_at(&mut m, &c, Some(UnitHandle::fixture(1)), Ge3DPoint { x: 2.5, y: 3.5, z: 3.0 }, sim_world);
         // the turning radius 4, to the right while circling left (order 1: -4): x -1.5, the tile -2 is off the map
         assert_eq!(m.near, vec![(Ge3DPoint { x: -1.5, y: 3.5, z: 4.0 }, 6.0)]);
         assert_eq!(h, 3.0);
         // in a straight line: the corners up to x 7 plus 2
         let mut m = mock(5);
         assert_eq!(
-            height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 6.5, y: 3.5, z: 3.0 }, sim_world),
+            height_at(&mut m, &c, Some(UnitHandle::fixture(1)), Ge3DPoint { x: 6.5, y: 3.5, z: 3.0 }, sim_world),
             5.5
         );
     }
@@ -998,12 +998,12 @@ mod tests {
         let mut m = mock(5);
         let c = class(EEUnitCategory::kUnitCategorySpaceTransport, 13.0);
         assert_eq!(
-            height_at(&mut m, &c, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
+            height_at(&mut m, &c, Some(UnitHandle::fixture(1)), Ge3DPoint { x: 2.5, y: 3.5, z: 0.0 }, sim_world),
             13.0
         );
         let ground = class(EEUnitCategory::kUnitCategoryLand8, 1.0);
         assert_eq!(
-            height_at(&mut m, &ground, UnitHandle::from_raw(1), Ge3DPoint { x: 2.5, y: 3.5, z: 0.25 }, sim_world),
+            height_at(&mut m, &ground, Some(UnitHandle::fixture(1)), Ge3DPoint { x: 2.5, y: 3.5, z: 0.25 }, sim_world),
             0.25
         );
     }
@@ -1014,17 +1014,17 @@ mod tests {
         let mut m = mock(5);
         // radius 4: a point 1 to the left of the plane is inside the left circle
         m.waypoints = vec![Ge3DPoint { x: 1.5, y: 3.5, z: 0.0 }];
-        assert_eq!(next_flight_state(&mut m, UnitHandle::from_raw(1), sim_world), 0);
+        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), 0);
         m.waypoints = vec![Ge3DPoint { x: 3.5, y: 3.5, z: 0.0 }];
-        assert_eq!(next_flight_state(&mut m, UnitHandle::from_raw(1), sim_world), 1);
+        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), 1);
         // far ahead: outside every circle
         m.waypoints = vec![Ge3DPoint { x: 2.5, y: 20.0, z: 0.0 }];
-        assert_eq!(next_flight_state(&mut m, UnitHandle::from_raw(1), sim_world), 5);
+        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), 5);
         // no waypoints: the goal's target, none: 5
         m.waypoints.clear();
-        assert_eq!(next_flight_state(&mut m, UnitHandle::from_raw(1), sim_world), 5);
+        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), 5);
         m.target = Some(Ge3DPoint { x: 2.5, y: 0.5, z: 0.0 });
-        assert_eq!(next_flight_state(&mut m, UnitHandle::from_raw(1), sim_world), 1);
+        assert_eq!(next_flight_state(&mut m, Some(UnitHandle::fixture(1)), sim_world), 1);
     }
 
     impl Mock {
@@ -1109,7 +1109,15 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut m = mock(5);
         let start = m.runway(4.0);
-        approach_runway(&mut m, Some(UnitClassHandle::fixture(9)), start, UnitHandle::from_raw(1), 0, 1, sim_world);
+        approach_runway(
+            &mut m,
+            Some(UnitClassHandle::fixture(9)),
+            start,
+            Some(UnitHandle::fixture(1)),
+            0,
+            1,
+            sim_world,
+        );
         // the turning radius ceil(4) = 4: run 6, the turn 6 / tan(30) + 6
         let turn = 6.0 / ee_base::math::um::um_tan(APPROACH_ANGLE) + 6.0;
         assert_eq!(m.log[0], format!("path 2.5 3.5 -> 10.5 {} 4 true", turn + 17.5));
@@ -1133,7 +1141,15 @@ mod tests {
         m.base_class = class(EEUnitCategory::kUnitCategoryNavalBuilding, 0.0);
         m.base_class.unit_type = TYPE_NAVY_YARD as _;
         let start = m.runway(4.0);
-        approach_runway(&mut m, Some(UnitClassHandle::fixture(9)), start, UnitHandle::from_raw(1), 1, 0, sim_world);
+        approach_runway(
+            &mut m,
+            Some(UnitClassHandle::fixture(9)),
+            start,
+            Some(UnitHandle::fixture(1)),
+            1,
+            0,
+            sim_world,
+        );
         assert!(m.log.contains(&"add 21 10.5 1.2 true".to_string()), "{:?}", m.log);
         assert_eq!(m.log.last().unwrap(), "goal 12 10.5");
     }
@@ -1147,7 +1163,7 @@ mod tests {
             &mut m,
             Some(UnitClassHandle::fixture(9)),
             start,
-            UnitHandle::from_raw(1),
+            Some(UnitHandle::fixture(1)),
             -1,
             0,
             sim_world,

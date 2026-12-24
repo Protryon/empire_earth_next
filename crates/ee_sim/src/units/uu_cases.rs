@@ -872,7 +872,7 @@ mod tests {
         assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), RtsUnitLink::default());
         let u = w.units_mut().get_mut(id).unwrap();
         u.rts.tile_node = Some(id);
-        let link = RtsUnitLink { next: UnitHandle::from_raw(0x100), prev: Some(Before::Head) };
+        let link = RtsUnitLink { next: Some(UnitHandle::fixture(0x100)), prev: Some(Before::Head) };
         u.tile_node = Some(link);
         assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), link);
         w.units_mut().remove(id);

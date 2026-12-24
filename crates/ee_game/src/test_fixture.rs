@@ -329,7 +329,7 @@ pub(super) fn ally(
         other,
         0,
         has_map,
-        gc::minimap::ee_gamecpp_minimap_redraw,
+        gc::minimap::minimap_redraw,
         sim_world,
     );
 }

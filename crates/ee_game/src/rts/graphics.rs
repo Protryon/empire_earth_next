@@ -388,7 +388,7 @@ mod rust {
     }
     pub fn game_frame_starting(system: &mut FrameSystem, worker: &mut GraphicsWorker) {
         let owner = worker.session.as_ref().expect("graphics session").0;
-        game::ee_gamecpp_gfx_frame_starting(owner, system, worker)
+        game::gfx_frame_starting(owner, system, worker)
     }
     pub fn scene_starting(system: &mut FrameSystem, worker: &mut GraphicsWorker) {
         objects_pass_direct(system, worker, RenderPass::SceneStarting)
@@ -397,7 +397,7 @@ mod rust {
         objects_pass_direct(system, worker, RenderPass::RenderScene)
     }
     pub fn game_frame_done(system: &mut FrameSystem, worker: &mut GraphicsWorker) {
-        game::ee_gamecpp_gfx_frame_done(system, worker)
+        game::gfx_frame_done(system, worker)
     }
 }
 
@@ -666,7 +666,7 @@ fn next_request(requests: &Receiver<Request>, headless: bool) -> Option<Request>
 #[cfg_attr(all(windows, target_arch = "x86_64"), expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?Main@EEGraphics@@SAKPEAX@Z")]
 #[inline(never)]
-fn ee_rtsgcpp_main(mut plat: Plat, mut worker: GraphicsWorker) -> u32 {
+fn graphics_main(mut plat: Plat, mut worker: GraphicsWorker) -> u32 {
     while main_pass(&mut Ffi, &mut plat, &mut worker) {
         // (it has waited for its request)
         if crate::rts::ge_direct::sim_mode() {
@@ -697,7 +697,7 @@ pub fn construct_direct(
     worker.session = Some((owner, shared));
     worker.fill = FillState::new(&crate::gamecpp::database::ambient());
     let run = move || {
-        ee_rtsgcpp_main(Plat(queue), worker);
+        graphics_main(Plat(queue), worker);
     };
     let thread = ee_base::ts::MessageThread::spawn("graphics", 0, run).expect("a started graphics thread");
     thread.set_priority(priority);

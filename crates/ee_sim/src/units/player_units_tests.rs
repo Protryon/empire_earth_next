@@ -883,7 +883,7 @@ fn pending_entries_are_reloaded_after_each_add() {
     assert_eq!(seen, [11, 12, 13]);
     owner.update(|w| assert_eq!(pending_unit(w, player, 3), None));
     owner.update(|w| {
-        assert_eq!(UnitQuery::Pending { player: Some(player), index: 2 }.resolve(w), UnitHandle::from_u64(13));
+        assert_eq!(UnitQuery::Pending { player: Some(player), index: 2 }.resolve(w), Some(UnitHandle::fixture(13)));
         assert_eq!(UnitQuery::Pending { player: Some(player), index: 3 }.resolve(w), None);
     });
     owner.update(|w| drop(w.take_player_by_addr(player)));
