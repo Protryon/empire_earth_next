@@ -1519,8 +1519,12 @@ impl Physics {
         if !p.works() {
             return;
         }
-        while Arc::ptr_eq(&p.shared, &p.owner.shared()) {
+        loop {
             let scope = WorldScope::write_session(p.owner);
+            // another session can have come while this thread waited
+            if !Arc::ptr_eq(&p.shared, &p.owner.shared()) {
+                break;
+            }
             let frame = PhysicsFrame::for_scope(&scope);
             if p.ticks_to_process() == 0 {
                 frame.owner.update(std::panic::Location::caller(), |sim_world| drain_input(p, frame, sim_world));
@@ -1529,6 +1533,7 @@ impl Physics {
                 }
             }
             tick(p, frame);
+            crate::rts::physics::tick_done(p);
         }
     }
 
@@ -1736,7 +1741,8 @@ mod tests {
         use crate::sim_world::{ready_on_this_thread, ReleasedWorld, WorldCell};
         let _ready = ready_on_this_thread();
         let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
-        let worker = Arc::new(EePhysicsObject { owner, shared: owner.shared(), ..Default::default() });
+        // a session that has ended meanwhile: it has no ticks left to play, but it learns so only under the gate
+        let worker = Arc::new(EePhysicsObject { owner, ..Default::default() });
         with_requests(&worker, |requests| requests.taking = true);
         let tick = WorldScope::write_session(owner);
         let (said, heard) = std::sync::mpsc::channel();
