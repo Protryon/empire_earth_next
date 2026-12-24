@@ -68,7 +68,7 @@ fn add_plague(world: &mut World) -> CalamityHead {
     let mut fields = EeCalamityClassFields { class_enum: Some(Calamity::kCalamityPlague), id: 0, ..Default::default() };
     let functor = Some(ContagionFunctor::default());
     let handle = world.calamity_class_records.insert(CalamityClassRecord { fields, functor });
-    fields.functor = handle.raw();
+    fields.functor = Some(handle);
     world.calamity_class_records.get_mut(handle).expect("a new class").fields = fields;
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot::read(Some(handle), &fields))]);
     let mut plague = CalamityHead::empty();
