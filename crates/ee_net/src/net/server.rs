@@ -1586,7 +1586,7 @@ mod restored_input_tests {
         for (admitted, left) in [(true, vec![1, 2, 3]), (false, vec![1, 3]), (true, vec![1, 3])] {
             let next = q.resume(14).unwrap();
             assert!(q.pending().any(|&m| m == next));
-            q.resumed(admitted.then_some(next));
+            assert_eq!(q.resumed(admitted.then_some(next)), Some(next));
             assert_eq!(q.pending().copied().collect::<Vec<_>>(), left);
         }
     }
