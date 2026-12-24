@@ -425,3 +425,16 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
 - Native faults (a bad access, a stack overflow, an illegal instruction, an abort) are left out by the owner's decision,
   2026-12-23: catching them takes new unsafe code, and the count must not rise. The version that caught them on Linux
   stays unmerged on the branch `rust-base1-crash`.
+
+## Orders with a place outside the map
+
+- The map is a diamond in a square grid. `kMessageHackANewUnit` (0x6b, the cheat window's unit) with a place off the
+  diamond ended the process for submarines and sea animals, which are put at the water's height there. It is refused
+  where the messages are read (`netmsg::named::claim`), with the one line that a refused order has in the game log.
+- The host takes this message from its own machine alone (`netmsg::session::players_send`), and the cheat window tests the
+  tile before it sends. So no game was seen to get there.
+- The other orders with a place take one outside without harm. They look for the tile themselves, and a move ends at the
+  edge of the map. `crates/ee_sim/tests/standalone_places.rs` plays all of them, for each kind of unit, on a map of the
+  game's shape.
+- The scripted editor's `place` puts a unit only where the map has a tile, and otherwise says so
+  (`refused: the map has no tile at ...`).
