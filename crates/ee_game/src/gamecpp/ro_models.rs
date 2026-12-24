@@ -470,7 +470,8 @@ mod live {
         draw_recorded_models(g);
     }
 
-    /// The models recorded outside a scene block drawn now (`Pass::Models`).
+    /// The models recorded so far drawn now (`Pass::Models`): one outside a scene block, or those of a block that what
+    /// is drawn next goes over.
     fn draw_recorded_models(g: &mut System) {
         if g.renderer().frame_mut().is_some_and(|f| !f.models.pieces.is_empty()) {
             crate::rts::frame::run_pass(g, Pass::Models);
@@ -530,6 +531,7 @@ mod live {
         start_u: f32,
         end_u: f32,
     ) {
+        draw_recorded_models(g); // the building the lines go over
         let r_ = rast::frame_viewport(g).view_rectangle;
         let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
         let load = ee_render::renderer::textures::TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };

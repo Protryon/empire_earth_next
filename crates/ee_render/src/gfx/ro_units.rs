@@ -768,7 +768,9 @@ pub fn render_scene(
 ) {
     let l = s.lists();
     let mut alpha_ref = 0.0;
-    // the states, the selection and the rings: before the models' recording starts
+    // the selection, the rings and the models, recorded into one models' pass in this order (each piece keeps its own
+    // depth range and test)
+    (s.models)(system, true);
     drawn(system, true, &mut |d| {
         alpha_ref = d.get_alpha_ref();
         d.lighting(EeGfxLighting::SceneFog);
@@ -787,8 +789,6 @@ pub fn render_scene(
         d.set_shading_source(ShadingSource::Material);
         d.lighting(EeGfxLighting::SceneFog);
     });
-    // the models, recorded into the models' pass
-    (s.models)(system, true);
     drawn(system, true, &mut |d| {
         draw_object_models(d, &l, l.objects0, s.camera_yaw);
         draw_unit_models(d, s, &l, l.units0);
@@ -796,7 +796,9 @@ pub fn render_scene(
         draw_object_models(d, &l, l.objects1, s.camera_yaw);
     });
     (s.models)(system, false);
-    // the ghosts, the selection rings and the bars, then the effects
+    // the ghosts (a land building's outline draws the models recorded before it), the selection rings and the bars, then
+    // the effects
+    (s.models)(system, true);
     drawn(system, true, &mut |d| {
         d.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         for g in l.ghosts {
@@ -815,6 +817,7 @@ pub fn render_scene(
         }
         d.set_culling(CullMode::None);
     });
+    (s.models)(system, false);
     (s.draw_effects)(system);
     drawn(system, false, &mut |d| d.set_alpha_ref(alpha_ref));
 }
