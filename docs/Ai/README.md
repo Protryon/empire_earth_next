@@ -7,6 +7,7 @@ to its own [result tables](results/).
 ## Run and interpret experiments
 
 * [Run a local duel](CLASSIC_LOCAL_DUEL.md) from Prehistoric or replay a verified position.
+* [Verify profile-guided builds on matched games](CLASSIC_GUIDED_BUILDS.md).
 * [Compare strategies across maps and rolls](CLASSIC_ROLL_PROTOCOL.md).
 * [See which conclusions depend on one match](CLASSIC_ROLL_INFLUENCE.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).

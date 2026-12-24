@@ -2,6 +2,10 @@
 
 ## Retesting close decisions
 
+[Profile-guided builds](CLASSIC_GUIDED_BUILDS.md) reproduced
+16 games on two simulator revisions. They ran 24% and 27%
+more simulated time per hour on this host.
+
 The [historical review](CLASSIC_HISTORICAL_REVIEW.md)
 identified three trials with a negative average lead
 and a positive median map. Retest the limit on pursuits
