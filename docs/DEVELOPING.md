@@ -160,12 +160,12 @@ python -I tools/harness/posix_game.py --exe build/cargo-address/aarch64-apple-da
 ## Testing
 
 **Game logs.** Every game writes `Logs/game-<date>-<time>.log` in the data root (config.yaml `debug: game_log: false`
-turns it off). It holds every player's state every 30 game seconds, human and computer alike: epoch, citizens and
-what they do, army, buildings, towers, stock, income and losses, with who caused them. Epoch times and the computer
-players' decision trace are in the same file, and every chat line with its game time: type notes
-in the chat while playing. `python -I tools/game_log.py [LOG]` summarises the newest one (under
-`build/data-root` by default; `--data ROOT` for another data root, `--every MIN` for the timeline step). The log only reads the
-game: a game plays the same with it on or off.
+turns it off; a second game started in the same second adds its process' number to the name). It holds every player's
+state every 30 game seconds, human and computer alike: epoch, citizens and what they do, army, buildings, towers,
+stock, income and losses, with who caused them. Epoch times and the computer players' decision trace are in the same
+file, and every chat line with its game time: type notes in the chat while playing. `python -I tools/game_log.py [LOG]`
+summarises the newest one (under `build/data-root` by default; `--data ROOT` for another data root, `--every MIN` for
+the timeline step). The log only reads the game: a game plays the same with it on or off.
 
 `tools/harness/` is a headless live-game harness (ported from the reconstruction project): it stages a test build
 (`python -I tools/build_game.py --test-profile`), drives the menus, plays AI games with a time shim and

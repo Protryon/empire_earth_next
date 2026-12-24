@@ -212,6 +212,13 @@ pub trait SettingsHost {
     /// The selected line of a combo box, of a list box.
     fn combo_selection(&mut self, control: SettingsId) -> Option<u32>;
     fn list_selection(&mut self, control: SettingsId) -> Option<u32>;
+    /// The selected line for the readers that take the first one when none is.
+    fn combo_line(&mut self, control: SettingsId) -> u32 {
+        self.combo_selection(control).unwrap_or(0)
+    }
+    fn list_line(&mut self, control: SettingsId) -> u32 {
+        self.list_selection(control).unwrap_or(0)
+    }
     fn combo_select(&mut self, control: SettingsId, line: u32);
     fn list_select(&mut self, control: SettingsId, line: u32);
     fn combo_clear(&mut self, control: SettingsId);
@@ -256,7 +263,7 @@ pub trait SettingsHost {
     fn modes(&mut self, rasterizer: u32, screen: u32) -> Vec<EeScreensVideoMode>;
     /// The current mode of `gRasterizer`'s screen `screen`.
     fn current_mode(&mut self, screen: u32) -> EeScreensVideoMode;
-    /// `GXGameSize(percent, windowed)`: the game's width and height.
+    /// The game's width and height for the UI scale `percent` (`app::settings::game_size`).
     fn game_size(&mut self, percent: u32, windowed: bool) -> (u32, u32);
 }
 
@@ -557,10 +564,11 @@ fn port_apply<H: SettingsActions>(
         };
         host.set_audio_device(&name);
     }
-    s.full_screen = s.window_mode == 0;
+    s.full_screen = crate::app::settings::is_full_screen(s.window_mode);
     s.wait_for_vsync = s.frame_rate_limit == 0;
-    // the game's size follows the UI scale (32 bits: the bit depth is no setting any more)
-    (s.game_window_width, s.game_window_height) = host.game_size(s.ui_scale as u32, s.window_mode != 0);
+    // the game's size follows the UI scale, or is the pinned window's, as at the start (32 bits: the bit depth is no
+    // setting any more)
+    (s.game_window_width, s.game_window_height) = host.game_size(s.ui_scale as u32, !s.full_screen);
     s.game_bit_depth = 32;
     s.texture_bit_depth = 32;
     host.put_settings(s);
@@ -579,8 +587,7 @@ fn apply_settings<H: SettingsActions>(
     s.anti_aliasing = false;
     let rasterizer = host.list_selection(Id::RenderingList).unwrap_or(0);
     let screen = host.combo_selection(Id::VideoCard).unwrap_or(0);
-    let adapter = host.combo_selection(Id::Adapter).unwrap_or(0);
-    s.network_adapter = adapter as i32;
+    s.network_adapter = host.combo_line(Id::Adapter) as i32;
     let name = host.rasterizer_name(rasterizer);
     if host.rasterizer_setting(false) != name || s.screen_id as u32 != screen {
         host.change_rasterizer(rasterizer, screen, sim_world);
@@ -680,7 +687,7 @@ fn show_rasterizers<H: SettingsActions>(host: &mut H, defaults: bool, sim_world:
 fn show_screens<H: SettingsActions>(host: &mut H, s: &EeScreensSettingsRecord) {
     host.release_mouse(Id::VideoCard);
     host.combo_clear(Id::VideoCard);
-    let rasterizer = host.list_selection(Id::RenderingList).unwrap_or(0);
+    let rasterizer = host.list_line(Id::RenderingList);
     let count = host.screen_count(rasterizer);
     let line = screen_line(count as u32, s.screen_id as u32);
     for i in 0..count {
@@ -694,8 +701,8 @@ fn show_screens<H: SettingsActions>(host: &mut H, s: &EeScreensSettingsRecord) {
 
 fn show_resolutions<H: SettingsHost>(host: &mut H, s: &EeScreensSettingsRecord) {
     let defaults = host.settings(true);
-    let rasterizer = host.list_selection(Id::RenderingList).unwrap_or(0);
-    let screen = host.combo_selection(Id::VideoCard).unwrap_or(0);
+    let rasterizer = host.list_line(Id::RenderingList);
+    let screen = host.combo_line(Id::VideoCard);
     let modes = fill_modes(host, rasterizer, screen);
     let line = resolution_line(&modes, &settings_mode(s), &settings_mode(&defaults));
     host.list_clear(Id::ResolutionList);
@@ -978,7 +985,7 @@ pub fn dispatch<H: SettingsActions>(
         }
         SettingsEvent::RenderingSystem => {
             // refills the screen list when another rendering system is selected
-            let selection = host.list_selection(Id::RenderingList).unwrap_or(0);
+            let selection = host.list_line(Id::RenderingList);
             let name = host.list_data(Id::RenderingList, selection);
             if state.borrow().last_rasterizer != name {
                 let s = host.settings(false);
@@ -1005,7 +1012,7 @@ pub fn dispatch<H: SettingsActions>(
         }
         SettingsEvent::VideoCard => {
             // refills the resolution list when another video card is selected
-            let selection = host.combo_selection(Id::VideoCard).unwrap_or(0);
+            let selection = host.combo_line(Id::VideoCard);
             let name = host.combo_data(Id::VideoCard, selection);
             if state.borrow().last_screen != name {
                 let s = host.settings(false);

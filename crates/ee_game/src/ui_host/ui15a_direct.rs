@@ -31,9 +31,7 @@ use crate::gamecpp::{cheats, options, persist_save, records as r, server_direct,
 use crate::hud::main_form_ffi;
 use crate::preload_media;
 use crate::ui_host::fs_direct;
-use crate::ui_host::game_cpp::{
-    EditorKey, EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut,
-};
+use crate::ui_host::game_cpp::{EditorKey, EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText};
 use crate::ui_host::scratch::WideSlot as S;
 use crate::ui_host::str_direct;
 use ee_base::fs::ResultCode as _;
@@ -384,17 +382,6 @@ pub(crate) fn ll_problems(
 
 // ---- display, screens calls, mouse entities, PDCS, debug sound, texts, editor start
 
-/// `GXGameSize(percent, windowed, width, height)`.
-pub(crate) fn disp_game_size(
-    percent: u32,
-    windowed: bool,
-    width: EeScreensShimULongOut,
-    height: EeScreensShimULongOut,
-) {
-    use ee_render::renderer::modes;
-    (*width.0, *height.0) = modes::game_size(&modes::display_info(), percent, windowed);
-}
-
 /// `gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, true)`.
 pub(crate) fn sc_hk_reset_saved(sim_world: &mut ee_sim::World) {
     ee_sim::units::player_stats::record_hotkey(sim_world);
@@ -474,12 +461,6 @@ fn se_player_call(
 
 pub(crate) fn ib_queued_goal(unit: UnitHandle, queue: u8, sim_world: &ee_sim::World) -> bool {
     ee_sim::units::goals::queued_goal_in(unit, queue.into(), sim_world).is_some()
-}
-
-pub(crate) fn ib_select_these(ids: &[i32]) -> usize {
-    use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-    let v = V::ids(crate::gamecpp::mrecord::Ids::Units(ids));
-    new_record(ee_sim::message_ids::EEMessageID::kMessageSelectTheseUnits as u8, &[v])
 }
 
 // ---- shell / bars / sf shims

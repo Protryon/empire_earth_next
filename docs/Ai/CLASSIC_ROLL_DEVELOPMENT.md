@@ -1692,3 +1692,84 @@ same citizen to the same building. Exclude incomplete
 windows from rate comparisons and count them. Retain
 the whole game in the main comparison regardless of
 exposure, onset or offset.
+
+## Can the mining rule follow the current scripts?
+
+The [first eight-map comparison](CLASSIC_MINING_BUDGET.md)
+identified enough purchases to check the implementation.
+Preserve the prices, waiting periods and choices from that
+comparison. Use names from the game's technology tree, the
+named Bronze era and the existing land economy switch.
+Keep other modes on the ordinary research manager. Report
+the request separately from the eventual purchase.
+
+On 1545, 1547, 1548 and 1551, compare the historical
+`ore` overlay with the named `mining` implementation.
+Use the current scripts on `7284b8dc55` and the ordinary
+draw from the same seats as before. Match all gameplay
+events (allow the renamed selection message), ticks and
+research orders through the full 150-minute budget.
+Check a reload with the second upgrade selected and its
+producer still waiting, if that interval recurs. This is
+a replay check, separate from the policy comparison.
+
+## Mining on the third playtest map
+
+Keep the [third playtest setup](CLASSIC_GAME3_REMATCH.md#the-high-map)
+separate. Compare the named mining rule in P2 with ordinary
+Byzantine Rome. Both play an unchanged Classic opponent
+in P1 with the local player's civilization bonuses. Use
+the current scripts and simulator from `7284b8dc55`.
+Start in Prehistoric on High Continental 1323416794 with
+the same four draws, the same clocks and the same timeout
+rule. Compare orders, metal work, delivery totals, the
+army, building losses, citizens and age timing. One map
+can show what the AI did in that situation. It cannot
+supply a second estimate of general strength.
+
+## Wood in Copper
+
+Start on 1546, 1558, 1560 and 1559 with draws 0 and 5.
+These are development maps picked for time with at least
+ten cutters and under 100 wood before Hand Axe. Count
+only Copper and later samples at 15 or more citizens.
+Keep the standard seat and opponent from the mining pilot
+and test Hand Axe alone. At 16 assigned cutters in
+Copper, check every 30 seconds for the ordinary upgrade.
+Retain the 150 food and 100 wood margins at order time.
+Measure the paid orders, carried wood per assigned minute,
+time between full loads, minutes below 100 wood, citizen
+training, Bronze timing and the usual strategic outcomes.
+Expand to all 16 maps and four draws if there is an
+observable gain in cutting speed. The selected games are
+part of that set. Test interactions with mining separately.
+
+
+## Who keeps sending farm builders?
+
+On the [High map](#mining-on-the-third-playtest-map)
+some of the same unfinished plots recur in the last
+repair command before a hit. On the two affected draws,
+0 and 5, trace all three routes to the field, including
+the player with ordinary research. Require each passive
+trace to reproduce its own game. Count accepted requests,
+known danger, other workers already building the plot and
+deaths after dispatch. Compare this with the original
+[queued farm guard](CLASSIC_FARM_JOBS.md).
+Test a remedy only on the affected route, check both
+research backgrounds and retain healthy field use, food,
+Bronze timing and citizen survival as separate outcomes.
+
+The verified [dispatch observer](../../tools/classic_ai/pilots/recovery/roll-fieldwatch.patch)
+traced the deaths to the food planner and periodic builder
+check. Compare a two-minute pause on that plot (`vacant`)
+and on plots within squared distance 32 (`fallow`).
+Require a death with a killer within two minutes of a
+successful assignment and an unfinished plot that still
+exists. A subsequent accepted gathering order cancels
+the record. Clear it on a conversion or replacement.
+From Copper in ordinary land games, leave other workers,
+the building queue and finished fields alone. Compare
+with the corresponding ordinary and mining games at 0
+and 5 draws on High. If the first local incident improves,
+check the remaining draws and other towns.
