@@ -49,8 +49,8 @@ pub fn mfb_release_grab_scroll() {
 
 /// `gWorld.ClearGhostUnits()`.
 pub fn world_clear_ghosts(rec: &crate::hud::hud_direct::FormCallHead, sim_world: &mut ee_sim::World) {
-    if let Some(owner) = rec.owner {
-        crate::gamecpp::world::clear_ghosts(owner, sim_world);
+    if rec.owner.is_some() {
+        crate::gamecpp::world::clear_ghosts(sim_world);
     }
 }
 

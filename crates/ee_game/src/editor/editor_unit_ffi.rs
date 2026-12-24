@@ -127,7 +127,6 @@ impl<'a> Host<'a> {
             _ => return,
         };
         let tiles = build::wall_tiles(start, mouse);
-        self.lock_ghosts(true);
         crate::ui_host::ui15a_direct::preview_wall_rust(
             self.owner,
             self.session,
@@ -136,7 +135,6 @@ impl<'a> Host<'a> {
             wall.player,
             sim_world,
         );
-        self.lock_ghosts(false);
     }
 
     /// The gate tool's ghost on the wall under the mouse, else no ghost.
@@ -144,9 +142,7 @@ impl<'a> Host<'a> {
         let tile = self.mouse_tile(sim_world);
         let found = ucb_gate::find_gate_wall(&mut OwnedGate(self.owner), tile, sim_world).filter(|d| *d >= 0);
         let Some(found) = found else {
-            self.lock_ghosts(true);
             self.clear_ghosts(sim_world);
-            self.lock_ghosts(false);
             return;
         };
         let gate = self.tools.gate.snapshot();
@@ -329,16 +325,7 @@ impl UnitHost for Host<'_> {
     }
 
     fn clear_ghosts(&mut self, sim_world: &mut ee_sim::World) {
-        crate::gamecpp::world::clear_ghosts(self.owner, sim_world);
-    }
-
-    fn lock_ghosts(&mut self, lock: bool) {
-        let section = &self.owner.ghost_section;
-        if lock {
-            section.enter();
-        } else {
-            section.leave();
-        }
+        crate::gamecpp::world::clear_ghosts(sim_world);
     }
 
     fn set_game_view(&mut self, beside_panel: bool) {

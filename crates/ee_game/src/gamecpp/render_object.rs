@@ -1122,7 +1122,6 @@ fn fill_ghost_records(
     sim_world: &ee_sim::World,
 ) {
     let mut record = ListGhost::default();
-    let _guard = owner.ghost_section.lock();
     let mut cursor = None;
     while let Some(obj) = {
         let world = sim_world;

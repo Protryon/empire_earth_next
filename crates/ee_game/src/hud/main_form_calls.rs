@@ -318,16 +318,6 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.gate_preview_at_mouse(self.rec, OutL::of(&mut direction), world);
         direction.into()
     }
-    fn lock_ghosts(&mut self) {
-        if let (true, Some(owner)) = (self.has_session(), self.rec.owner) {
-            owner.ghost_section.enter();
-        }
-    }
-    fn unlock_ghosts(&mut self) {
-        if let (true, Some(owner)) = (self.has_session(), self.rec.owner) {
-            owner.ghost_section.leave();
-        }
-    }
     fn clear_ghosts(&mut self, world: &mut World) {
         if self.has_session() {
             self.c.mf_clear_ghosts(self.rec, world);

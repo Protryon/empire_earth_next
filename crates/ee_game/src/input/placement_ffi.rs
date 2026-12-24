@@ -87,8 +87,7 @@ pub fn ee_screens_gate_clear_ghosts(
 ) {
     let (player, wall_type) = gate.get(|g| (g.player, g.wall_type));
     crate::ui_host::ui14a_direct::pl_gate_unhighlight(owner, player, wall_type, sim_world);
-    let _ghosts = owner.ghost_section.lock();
-    crate::gamecpp::world::clear_ghosts(owner, sim_world);
+    crate::gamecpp::world::clear_ghosts(sim_world);
 }
 
 pub fn ee_screens_gate_initialize(

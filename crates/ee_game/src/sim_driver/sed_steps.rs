@@ -337,7 +337,6 @@ fn put_ghosts(
     ty: i32,
     sim_world: &mut ee_sim::World,
 ) {
-    let guard = owner.ghost_section.lock();
     session.ghost_units.set_visible(true);
     use ee_sim::{app::ghosts, units::obj_fields::GhostKey};
     let n = ghosts::count_in(sim_world);
@@ -399,12 +398,10 @@ fn put_ghosts(
             });
         }
     }
-    drop(guard);
 }
 
 /// Copy each tile and its placement result from the same world, in list order.
-fn ghost_text(owner: &'static crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> String {
-    let _guard = owner.ghost_section.lock();
+fn ghost_text(sim_world: &ee_sim::World) -> String {
     {
         let world = sim_world;
         use ee_sim::units::obj_fields::GhostKey;
@@ -424,15 +421,6 @@ fn ghost_text(owner: &'static crate::sim_world::WorldCell, sim_world: &ee_sim::W
         }
         s
     }
-}
-
-fn clear_ghosts(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    #[cfg(test)]
-    let _ = owner;
-    let guard = owner.ghost_section.lock();
-    #[cfg(not(test))]
-    crate::gamecpp::world::clear_ghosts(owner, sim_world);
-    drop(guard);
 }
 
 /// An elevation file's heights: a ridge of land rising to 300 across the middle, water down to -200 at the two
@@ -716,8 +704,6 @@ fn with_command(
         "putdown" => Box::new(|_, sim_world| {
             // putdown X Y YAW: the picked-up unit's ghosts on the tile, turned, then PutDown
             let Some(a) = moving() else { return };
-            let guard = target().0.ghost_section.lock();
-            let _world = target().0;
             let count = ee_sim::app::ghosts::count_in(sim_world);
             for k in 0..count {
                 let id = {
@@ -734,7 +720,6 @@ fn with_command(
                     }
                 });
             }
-            drop(guard);
             sim_world.editor.unit_under_mouse = None;
             #[cfg(not(test))]
             a.put_down(placement(), sim_world);
@@ -804,11 +789,11 @@ fn with_command(
                 );
             }
             put_ghosts(target().0, owner(), l(3), l(4), sim_world);
-            out.push(ghost_text(target().0, sim_world));
+            out.push(ghost_text(sim_world));
         }),
         "ghostat" => Box::new(|out, sim_world| {
             put_ghosts(target().0, owner(), l(1), l(2), sim_world);
-            out.push(ghost_text(target().0, sim_world));
+            out.push(ghost_text(sim_world));
         }),
         "placeghost" | "drop" => Box::new(|out, sim_world| {
             // placeghost PLAYER [UNIT] | drop [UNIT]
@@ -832,7 +817,8 @@ fn with_command(
                 let _ = a;
             }
             sim_world.editor.unit_under_mouse = None;
-            clear_ghosts(target().0, sim_world);
+            #[cfg(not(test))]
+            crate::gamecpp::world::clear_ghosts(sim_world);
             out.push(format!("  placed {}", if placed { "1" } else { "0" }));
         }),
         "cancelmove" => Box::new(|_, sim_world| {
@@ -840,7 +826,8 @@ fn with_command(
             if let Some(action) = moving() {
                 action.cancel(sim_world);
             }
-            clear_ghosts(target().0, sim_world);
+            #[cfg(not(test))]
+            crate::gamecpp::world::clear_ghosts(sim_world);
         }),
         // check ID 0|1: SetChecked, which fires the box's checked or unchecked event. The hide-UI box (0x12) shows
         // the UI while checked: EESEEHideUI posts the check state as EESEEChangeViewport's flag, which calls

@@ -6,6 +6,7 @@ use crate::app::game_options::EeAppOptionsPlayerFields;
 use crate::input::mouse_modes::MouseMode;
 use crate::lle::nemsg::{self, NetMessage};
 use crate::lle::netrecord;
+use crate::rts::physics::TickBatch;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::UiSignal;
 
@@ -132,18 +133,6 @@ impl SessHost for session_objs::Frame {
             Lock::SlotSearch => Some(session_objs::session_lock(self.comms, SessionLock::Search)),
             Lock::Removal => Some(session_objs::session_lock(self.comms, SessionLock::Attempt)),
             Lock::FastSelection => Some(session_objs::session_lock(self.comms, SessionLock::Fast)),
-            Lock::PhysicsQueue => {
-                let queue = self
-                    .owner()
-                    .expect("live session owner")
-                    .physics()
-                    .worker()
-                    .rts
-                    .mServerMessageQueueLock
-                    .get()
-                    .expect("live server queue lock");
-                Some(queue.lock_arc())
-            }
         };
         SessionGuard::Section { _guard: section }
     }
@@ -339,8 +328,9 @@ impl SessHost for session_objs::Frame {
             nemsg::execute(owner, m, &shared, sim_world);
         }
     }
-    fn queue(&mut self, m: NetMessage) {
-        crate::rts::physics::server_queue_push(self.owner().expect("live session owner").physics().worker(), m);
+    fn queue(&mut self, tick: NetMessage, inputs: Vec<NetMessage>) {
+        let physics = self.owner().expect("live session owner").physics();
+        crate::rts::physics::server_queue_push(physics.worker(), TickBatch { tick, inputs });
     }
     fn log_response(&mut self, m: &NetMessage) {
         if let Some(s) = n(self).server {

@@ -20,7 +20,6 @@ pub enum Lock {
     SlotSearch,
     Removal,
     FastSelection,
-    PhysicsQueue,
 }
 /// The fields and the name must travel together when copying lobby slots.
 #[derive(Default, Clone, Debug, PartialEq)]
@@ -225,7 +224,8 @@ pub trait SessHost {
     /// Notes a client's message that is not taken in the game log.
     fn refuse(&mut self, m: &Self::Msg);
     fn execute(&mut self, m: &Self::Msg, sim_world: &mut crate::World);
-    fn queue(&mut self, m: Self::Msg);
+    /// A physics tick and this side's inputs to it, for the physics thread.
+    fn queue(&mut self, tick: Self::Msg, inputs: Vec<Self::Msg>);
     fn log_response(&mut self, m: &Self::Msg);
     fn broadcast(&mut self, m: &mut Self::Msg);
     fn send_all(&mut self, m: Self::Msg);
@@ -793,14 +793,14 @@ pub fn ping_quality(ping: u32) -> f32 {
 fn communications_tick<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim_world: &mut crate::World) {
     let count = s.h.input_count(m);
     let ticks = s.h.value(m, 1) & 0xff;
-    let mut inputs = 0u32;
-    for i in 0..count {
-        let input = s.h.input(m, i);
-        if s.for_me(&input) {
-            inputs += 1;
-        }
-    }
     if ticks != 0xff {
+        let mut inputs = Vec::new();
+        for i in 0..count {
+            let input = s.h.input(m, i);
+            if s.for_me(&input) {
+                inputs.push(input);
+            }
+        }
         if !s.server {
             let pt = s.h.current_pt();
             s.h.set_pt(pt.wrapping_add(ticks as u32));
@@ -808,27 +808,10 @@ fn communications_tick<H: SessHost + ?Sized>(s: &mut Session<H>, m: &H::Msg, sim
         let checksum = u32::from(s.h.value(m, 3) != 0);
         let dump = u32::from(s.h.value(m, 4) != 0);
         let rate = s.h.value(m, 2) & 0xff;
-        let tick = s.h.physics_tick([inputs, ticks as u32, checksum, dump, rate as u32]);
-        let queue_lock = s.h.acquire(Lock::PhysicsQueue);
-        s.h.queue(tick);
-        for i in 0..count {
-            let input = s.h.input(m, i);
-            if s.for_me(&input) {
-                s.h.queue(input);
-            }
-        }
-        drop(queue_lock);
+        let tick = s.h.physics_tick([inputs.len() as u32, ticks as u32, checksum, dump, rate as u32]);
+        s.h.queue(tick, inputs);
     } else {
-        let queue_lock = s.h.acquire(Lock::PhysicsQueue);
-        if s.server {
-            s.h.increment_cts();
-            drop(queue_lock);
-            s.h.cts_in_physics(); // the original reads it and drops it
-        } else {
-            s.h.cts_in_physics();
-            s.h.increment_cts();
-            drop(queue_lock);
-        }
+        s.h.increment_cts();
         for i in 0..count {
             let input = s.h.input(m, i);
             if s.for_me(&input) {
@@ -1566,7 +1549,7 @@ mod tests {
     enum Event {
         Refuse(u64),
         Execute(u64),
-        Queue(u64),
+        Queue(u64, Vec<u64>),
         LogResponse(u64),
         Broadcast(u64),
         FastId(u64, u8),
@@ -1802,8 +1785,8 @@ mod tests {
         fn execute(&mut self, m: &u64, _sim_world: &mut crate::World) {
             self.events.push(Event::Execute(*m));
         }
-        fn queue(&mut self, m: u64) {
-            self.events.push(Event::Queue(m));
+        fn queue(&mut self, tick: u64, inputs: Vec<u64>) {
+            self.events.push(Event::Queue(tick, inputs));
         }
         fn log_response(&mut self, m: &u64) {
             self.events.push(Event::LogResponse(*m));
@@ -2448,7 +2431,7 @@ mod tests {
             h.new_message = 70;
             communications_tick(&mut Session::new(&mut h, server), &55, sim_world);
             assert_eq!(h.tick, Some([1, 3, 1, 0, 19]));
-            assert_eq!(h.events, [Event::Queue(70), Event::Queue(71)]);
+            assert_eq!(h.events, [Event::Queue(70, vec![71])]);
         }
     }
 }

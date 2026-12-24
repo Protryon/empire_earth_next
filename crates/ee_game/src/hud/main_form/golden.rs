@@ -233,6 +233,22 @@ pub(crate) enum Field {
     BuildTech = 18,
 }
 
+/// The original locked its ghosts around some of the recorded calls. Whoever has the World has the ghosts now, so these
+/// calls are checked to be in pairs and set aside.
+pub(crate) fn set_ghost_locks_aside<C>(calls: &mut Vec<C>, call: impl Fn(&C) -> (i64, i64)) {
+    let mut held = false;
+    calls.retain(|recorded| {
+        let (op, on) = call(recorded);
+        if op != Op::GhostLock as i64 {
+            return true;
+        }
+        assert_eq!(on, i64::from(!held), "the recording's lock comes in pairs");
+        held = !held;
+        false
+    });
+    assert!(!held, "the recording left the ghosts locked");
+}
+
 /// The in and out values of one recorded call.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Io {
@@ -635,12 +651,6 @@ impl<T: Trace> FormHost for T {
     }
     fn preview_gate_at_mouse(&mut self, direction: i64, _: &mut World) -> i64 {
         self.io(Op::PreviewGate, 0, 0, Io::n([direction, 0])).n[0]
-    }
-    fn lock_ghosts(&mut self) {
-        self.a(Op::GhostLock, 1);
-    }
-    fn unlock_ghosts(&mut self) {
-        self.a(Op::GhostLock, 0);
     }
     fn clear_ghosts(&mut self, _: &mut World) {
         self.a(Op::ClearGhosts, 0);

@@ -15,7 +15,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::rts::physics::{Plain, Slot};
+use crate::rts::physics::{Plain, TickBatch};
 
 use ee_sim::netmsg::bodies::DaylightCommand;
 use ee_sim::units::game_over::{VictoryCheck, VictoryEvent};
@@ -37,19 +37,23 @@ use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 use ee_sim::world::view::{Header, WorldView};
 
+/// The saves asked for, run between ticks. A worker takes them from when it is ready until it is retired.
+#[derive(Default)]
+struct SaveRequests {
+    taking: bool,
+    waiting: VecDeque<NetMessage>,
+}
+
 /// `EEPhysics`' own members after its two records (game core round 27: the class is a Rust allocation,
 /// [`EePhysicsObject`]; EEPhysics.cpp is gone). The session owns its random stream.
 #[allow(non_snake_case)]
 #[derive(Default)]
 pub struct EePhysicsMembers {
-    /// Save and load callbacks may enqueue further requests while a batch is draining.
-    mSaveGameLock: Slot<parking_lot::ReentrantMutex<()>>,
     /// the user-input messages executed (Init clears it; part of the out-of-synch checksum)
     pub mInputMessagesProcessed: Plain<i32>,
     /// GetOutOfSynchChecksum's last result (written, never read)
     pub mLastOutOfSynchChecksum: Plain<u32>,
-    /// The save lock serializes batches. The queue mutex protects individual operations.
-    requests: std::sync::Mutex<VecDeque<NetMessage>>,
+    requests: std::sync::Mutex<SaveRequests>,
     /// Wall-time reporting belongs to the worker issuing local input.
     report: std::sync::Mutex<Option<Report>>,
     restart: TimerRestart,
@@ -102,19 +106,24 @@ impl Default for EePhysicsObject {
 
 /// A request may run game code that enqueues another request. Keep the
 /// queue borrow limited to a single operation, including during teardown.
-fn with_requests<R>(p: &EePhysicsObject, f: impl FnOnce(&mut VecDeque<NetMessage>) -> R) -> R {
+fn with_requests<R>(p: &EePhysicsObject, f: impl FnOnce(&mut SaveRequests) -> R) -> R {
     f(&mut p.members.requests.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 fn drain_requests<R>(p: &EePhysicsObject, mut run: impl FnMut(&NetMessage) -> R) -> Option<R> {
     let mut last = None;
-    while let Some(request) = with_requests(p, VecDeque::pop_front) {
+    while let Some(request) = with_requests(p, |requests| requests.waiting.pop_front()) {
         last = Some(run(&request));
     }
     last
 }
 
 impl EePhysicsObject {
+    /// Whether this worker is ready and not yet retired.
+    fn works(&self) -> bool {
+        with_requests(self, |requests| requests.taking)
+    }
+
     /// A save and a tick both serialize the input take with the snapshot.
     /// A load already owns the destination and calls timing_snapshot_in.
     fn timing_snapshot(&self, sim_world: &mut ee_sim::World) -> Result<EeUnitsPhysicsSaved, i32> {
@@ -178,10 +187,7 @@ impl EePhysicsObject {
                 self.shared.clock.retire_detached();
             }
         }
-        if let Some(lock) = self.members.mSaveGameLock.take() {
-            let _save = lock.lock();
-            let _ = drain_requests(&self, |_| ());
-        }
+        drop(with_requests(&self, std::mem::take));
         #[cfg(not(test))]
         crate::rts::physics::physics_destruct(&self);
     }
@@ -207,7 +213,7 @@ pub(crate) fn new_physics(
     );
     #[cfg(test)]
     let _ = timer;
-    worker.members.mSaveGameLock.set(Some(Arc::new(parking_lot::ReentrantMutex::new(()))));
+    with_requests(&worker, |requests| requests.taking = true);
     Physics::from_worker(Arc::clone(&worker)).init(sim_world);
     worker
 }
@@ -558,32 +564,23 @@ impl Physics {
     /// `Init`: the clocks, tick counters and game flags reset; the queued server messages and load/save requests dropped.
     pub(crate) fn init(&self, sim_world: &mut ee_sim::World) {
         let p = self.worker();
-        // Keep Init's existing frame guard until the rate is committed. As
-        // in the tick driver, take queue locks inside the frame, never inside
-        // the simulation edit. Both locks are released before the timer runs.
+        // Keep Init's existing frame guard until the rate is committed.
         let _guard = gc::WorldReadGuard::acquire();
         let start = time() as i32;
         let previous = time() as i32;
-        let Some(lock) = p.members.mSaveGameLock.get() else { return };
-        if !p.reset_clock(sim_world, start, previous) {
+        if !p.works() || !p.reset_clock(sim_world, start, previous) {
             return;
         }
 
         self.clear_server_messages();
-        let save = lock.lock();
-        let _ = drain_requests(p, |_| ());
-        drop(save);
+        drop(with_requests(p, |requests| std::mem::take(&mut requests.waiting)));
         p.members.mInputMessagesProcessed.set(0);
         set_frame_rate(p, p.owner, &p.shared, p.shared.clock.timer_seconds(), sim_world);
     }
 
-    /// `ClearServerMessages`: every queued server message dropped (under the queue's lock).
+    /// `ClearServerMessages`: every queued server message dropped.
     pub(crate) fn clear_server_messages(&self) {
-        let p = self.worker();
-        let queue = p.rts.mServerMessageQueueLock.get();
-        let Some(queue) = queue else { return };
-        let _queue = queue.lock();
-        while crate::rts::physics::server_queue_pop(p).is_some() {}
+        crate::rts::physics::server_queue_clear(self.worker());
     }
 }
 
@@ -1279,24 +1276,18 @@ fn physics_log(
 }
 
 /// `DrainInput`: runs the queued physics tick messages (one while the timer runs): the world checksummed or dumped
-/// when asked, the owed ticks and the speed taken, the tick's player inputs executed; a stray message at the head is
-/// dropped.
+/// when asked, the owed ticks and the speed taken, the tick's player inputs executed.
 fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_sim::World) {
     use ee_sim::netmsg::batch::{Framing, Removal, Step, TickAdvance, TickHeader};
     let shared = frame.owner.shared();
     if !std::ptr::eq(p.owner, frame.owner) || !Arc::ptr_eq(&p.shared, &shared) {
         return;
     }
-    let Some(queue_lock) = p.rts.mServerMessageQueueLock.get() else { return };
-    let _queue = queue_lock.lock();
     loop {
         if p.saved(sim_world).mTicksToProcess != 0 && p.rts.timer_running() {
             break;
         }
-        let Some(message) = crate::rts::physics::server_queue_pop(p) else { break };
-        if nemsg::message_type(&message) != TickHeader::MESSAGE_TYPE {
-            continue;
-        }
+        let Some(TickBatch { tick: message, inputs: queued }) = crate::rts::physics::server_queue_pop(p) else { break };
         if ne_get(&message, 2, 1) != 0
             && (crate::gamecpp::net::global().is_server() || (gc::net::global().is_client() && !client_has_left()))
         {
@@ -1341,8 +1332,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
                 frame.view(sim_world),
             )
         });
-        for position in batch {
-            let input = crate::rts::physics::server_queue_pop(p).expect("complete tick batch");
+        for (position, input) in batch.zip(queued) {
             let destination = nemsg::for_specific_slot(&input);
             let mut processed = p.members.mInputMessagesProcessed.get();
             position.record(destination, &mut processed);
@@ -1452,16 +1442,13 @@ fn report_statistics(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &e
 }
 
 impl Physics {
-    /// `QueueMessage`: a load/save request queued under the save-game lock.
+    /// `QueueMessage`: a save request queued. A retired worker takes none.
     pub(crate) fn queue_message(&self, message: NetMessage) {
-        let p = self.worker();
-        let Some(lock) = p.members.mSaveGameLock.get() else { return };
-        let save = lock.lock();
-        if !p.members.mSaveGameLock.is_some() {
-            return;
-        }
-        with_requests(p, |queue| queue.push_back(message));
-        drop(save);
+        with_requests(self.worker(), |requests| {
+            if requests.taking {
+                requests.waiting.push_back(message);
+            }
+        });
     }
 }
 
@@ -1508,12 +1495,10 @@ fn deliver_civ_timer(timer: CivTimer, sim_world: &mut ee_sim::World) {
     }
 }
 
-/// `ServeLoadSaveRequests`: between ticks every queued load/save request runs (under the save-game lock) and one
+/// `ServeLoadSaveRequests`: between ticks every queued load/save request runs and one
 /// response carries the last result (logged on a server); with ticks owed it waits.
 fn serve_load_save_requests(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_sim::World) {
-    let Some(lock) = p.members.mSaveGameLock.get() else { return };
-    let _save = lock.lock();
-    if with_requests(p, |queue| queue.is_empty()) {
+    if with_requests(p, |requests| requests.waiting.is_empty()) {
         return;
     }
     if p.saved(sim_world).mTicksToProcess != 0 {
@@ -1580,7 +1565,7 @@ impl Physics {
     /// tick takes the World for itself.
     pub(crate) fn run_owed_ticks(&self, _: &mut crate::sim_world::ReleasedWorld<'_>) {
         let p = self.worker();
-        if !p.members.mSaveGameLock.is_some() {
+        if !p.works() {
             return;
         }
         let scope = WorldScope::session(p.owner);
@@ -1598,7 +1583,7 @@ impl Physics {
 
     pub(crate) fn end_game(&self, victory: bool, sim_world: &mut ee_sim::World) {
         let p = self.worker();
-        if !Arc::ptr_eq(&p.shared, &sim_world.shared) || !p.members.mSaveGameLock.is_some() {
+        if !Arc::ptr_eq(&p.shared, &sim_world.shared) || !p.works() {
             return;
         }
         let mut scope = WorldScope::outputs(sim_world);
@@ -1644,10 +1629,10 @@ fn test_save_request() -> NetMessage {
 #[test]
 fn delayed_save_callback_cannot_reopen_a_retired_queue() {
     let worker = Arc::<EePhysicsObject>::default();
-    worker.members.mSaveGameLock.set(Some(Arc::default()));
+    with_requests(&worker, |requests| requests.taking = true);
     let old = Physics::from_worker(worker.clone());
     let other = Arc::<EePhysicsObject>::default();
-    other.members.mSaveGameLock.set(Some(Arc::default()));
+    with_requests(&other, |requests| requests.taking = true);
     let current = Physics::from_worker(other);
     let input = test_save_request();
     old.queue_message(input.clone());
@@ -1656,8 +1641,8 @@ fn delayed_save_callback_cannot_reopen_a_retired_queue() {
     assert_eq!(input.holders(), 1);
     old.queue_message(input.clone());
     assert_eq!(input.holders(), 1);
-    assert!(with_requests(old.worker(), |requests| requests.is_empty()));
-    assert!(with_requests(current.worker(), |requests| requests.is_empty()));
+    assert!(with_requests(old.worker(), |requests| requests.waiting.is_empty()));
+    assert!(with_requests(current.worker(), |requests| requests.waiting.is_empty()));
     current.queue_message(input.clone());
     assert_eq!(drain_requests(current.worker(), |request| request.is_same(&input)), Some(true));
     assert_eq!(input.holders(), 1);
@@ -1666,8 +1651,7 @@ fn delayed_save_callback_cannot_reopen_a_retired_queue() {
 #[test]
 fn save_batch_includes_reentrant_requests_and_drops_each() {
     let worker = Arc::<EePhysicsObject>::default();
-    let lock = Arc::new(parking_lot::ReentrantMutex::new(()));
-    worker.members.mSaveGameLock.set(Some(Arc::clone(&lock)));
+    with_requests(&worker, |requests| requests.taking = true);
     let record = worker.as_ref();
     let physics = Physics::from_worker(worker.clone());
     let requests = [test_save_request(), test_save_request(), test_save_request()];
@@ -1676,7 +1660,6 @@ fn save_batch_includes_reentrant_requests_and_drops_each() {
     physics.queue_message(requests[1].clone());
     assert_eq!(holders(), [2, 2, 1]);
 
-    let _guard = lock.lock();
     let mut seen = Vec::new();
     let result = drain_requests(record, |request| {
         let which = requests.iter().position(|known| known.is_same(request)).unwrap();
@@ -1719,13 +1702,13 @@ fn physics_is_borrowed_shared_nested_and_from_two_threads() {
             s.spawn(|| {
                 for _ in 0..500 {
                     handle.rts.mTicksOwed.fetch_add(1, Ordering::Relaxed);
-                    with_requests(handle, |queue| queue.push_back(input.clone()));
+                    with_requests(handle, |requests| requests.waiting.push_back(input.clone()));
                 }
             });
         }
     });
     assert_eq!(physics.rts.mTicksOwed.load(Ordering::Relaxed), 1000);
-    assert_eq!(physics.members.requests.lock().unwrap().len(), 1000);
+    assert_eq!(physics.members.requests.lock().unwrap().waiting.len(), 1000);
     physics.destroy(sim_world);
     assert_eq!(input.holders(), 1);
 }
@@ -1735,8 +1718,8 @@ fn physics_owns_independent_queues_and_a_world_has_the_original_random_seed() {
     let sim_world = &mut ee_sim::World::new();
     let a = Arc::<EePhysicsObject>::default();
     let b = Arc::<EePhysicsObject>::default();
-    a.members.requests.lock().unwrap().push_back(test_save_request());
-    assert!(b.members.requests.lock().unwrap().is_empty());
+    a.members.requests.lock().unwrap().waiting.push_back(test_save_request());
+    assert!(b.members.requests.lock().unwrap().waiting.is_empty());
     let mut expected =
         ee_base::random::LcgRandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
     assert_eq!(sim_world.gameplay_seed(), expected.seed);
