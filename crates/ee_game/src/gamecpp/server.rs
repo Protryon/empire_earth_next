@@ -63,18 +63,16 @@ pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields
     }
 }
 
-/// The tick lock, the World and the temporary ping pause share the protocol's
+/// The tick lock and the temporary ping pause share the protocol's
 /// lifetime rules. Retain the original target until that scope ends.
 pub(super) enum SessionGuard {
     Tick { _guard: Option<ee_net::net::server::TickGuard> },
-    World,
     Ping(net::Net),
 }
 
 impl Drop for SessionGuard {
     fn drop(&mut self) {
         match self {
-            Self::World => super::world_write_lock(false),
             Self::Ping(transport) => transport.sv_set(EeNetSvSet::Ping, 1),
             Self::Tick { .. } => {}
         }
@@ -99,10 +97,6 @@ impl SessHost for session_objs::Frame {
         match lock {
             Lock::CommunicationsTick => {
                 SessionGuard::Tick { _guard: n(self).server.and_then(|server| server.lock_send_communications_tick()) }
-            }
-            Lock::WriteWorld => {
-                super::world_write_lock(true);
-                SessionGuard::World
             }
             Lock::Ping => {
                 let transport = n(self);

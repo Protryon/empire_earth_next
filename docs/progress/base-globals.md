@@ -109,7 +109,7 @@ The lines and numbers of the lock's calls were taken out of the recordings from 
 | `PINNED` | `ee_base` `time/mod.rs` | `current_time`, on every call | stays for now: two test drivers pin the time of one thread. It goes when the script's steps and the frame are given their time |
 | `TICKING`, `TOLD` | `ee_render` `media.rs` | the renderer's tables: a tick must not wait for one | stays: a check of what this thread is doing |
 | `COUNTS`, `GATED_EDITS`, `IN_RENDER_DRAW_PASS` | `sim_world.rs` | the World's gate | stay as long as the gate: what this thread holds |
-| `NESTED_WRITES` | `gamecpp/mod.rs` | `world_write_lock` | goes with the paired lock and unlock calls: three callers are left (`input_direct.rs`, `editor_selt_ffi.rs`, the session's `Lock::WriteWorld`) |
+| `NESTED_WRITES` | `gamecpp/mod.rs` | `world_write_lock` | goes with the paired lock and unlock calls, which only the UI thread has left (`UiLock`, `ui_calls.rs`) |
 | `PENDING_INPUTS` | `gamecpp/net.rs` | `before_local_delivery` | stays: the inputs that this thread sends once its edit of the World is over |
 | `SIMULATING` | `mods/running.rs` | the mods' handlers: does the simulation ask, or the interface | goes when the question carries it as an argument |
 | `TEXT_DIRECTORY`, `CONTENT` | `gamecpp/db_text.rs` | the compiler of the tables at startup | go: the content belongs to the load of the database, and the folder to its reader |
@@ -123,6 +123,10 @@ The lines and numbers of the lock's calls were taken out of the recordings from 
 
 Gone: the depth of the nested map edits (`map_capture.rs`), which is with the capture's other open scopes in the World
 (`World::map_edit_scope`).
+
+Two callers of `world_write_lock` are gone as well: a player's slot information (`Lock::WriteWorld`) and the editor's text
+files. Both had `&mut World` in hand. The World is lent only to a thread that holds the gate, so the lock could only count a
+level of nesting.
 
 ## Waiting for the main thread
 
