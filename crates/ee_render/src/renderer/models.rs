@@ -695,6 +695,11 @@ pub(super) struct Run {
 }
 
 impl Run {
+    /// The index of its first piece.
+    pub fn first(&self) -> usize {
+        self.pieces.start as usize
+    }
+
     /// The same run of a slice that begins `by` pieces earlier.
     pub fn moved(self, by: u32) -> Run {
         Run { pieces: self.pieces.start + by..self.pieces.end + by, ..self }

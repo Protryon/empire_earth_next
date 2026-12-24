@@ -22,6 +22,7 @@ ee_models = { path = "../ee_models", features = ["gltf"] }
 # the Graphics Engine's JPG and JPG2 surface files are written with it (libjpeg left the tree, 2026-11-17)
 jpeg-encoder = "0.7.1"
 log = "0.4"
+rustc-hash = "2"
 parking_lot = { version = "0.12", features = ["arc_lock"] }
 wgpu = { version = "27.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "metal", "noop", "counters"] }
 

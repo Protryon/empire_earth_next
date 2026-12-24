@@ -1527,6 +1527,7 @@ dependencies = [
  "log",
  "naga",
  "parking_lot",
+ "rustc-hash 2.1.4",
  "slab",
  "wgpu",
 ]

@@ -14,8 +14,10 @@
 //! shading them, and one that draws in tiles shades only what no later opaque run covers.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use crate::gestate::{BlendFactor, CompareFunction, CullMode};
+use rustc_hash::FxHashMap;
 use wgpu::util::DeviceExt;
 
 use super::models::{
@@ -26,7 +28,7 @@ use super::pipelines::Pipelines;
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
 use super::terrain::TerrainSampler;
-use super::textures::TextureLibrary;
+use super::textures::{TextureId, TextureLibrary};
 use super::upload::UploadBuffer;
 
 const SHADER: &str = r#"
@@ -301,46 +303,112 @@ fn pack_words<T, const N: usize>(dest: &mut Vec<u8>, rows: &[T], words: fn(&T) -
     grow
 }
 
+/// What a material's bind group is made of: its texture, its addressing and the sampler's filters. The group stays right
+/// as long as the key does: a texture's pixels never change, and the id of one that went never names another.
+type MaterialKey = (Option<TextureId>, AddressMode, (bool, u16));
+
+/// A material on the device.
+struct Material {
+    group: wgpu::BindGroup,
+    /// every texel is fully opaque
+    opaque: bool,
+    /// the frame that drew with it last
+    used: u64,
+}
+
+/// The materials drawn lately, so that a frame makes no bind group that the last one had.
+#[derive(Default)]
+struct Materials {
+    made: FxHashMap<MaterialKey, Material>,
+    frame: u64,
+}
+
+impl Materials {
+    /// The frames between two looks for materials to drop, and those that keep an unused one (a texture that went stays
+    /// on the device while its material is here).
+    const LOOK: u64 = 64;
+    const KEPT: u64 = 256;
+
+    fn begin_frame(&mut self) {
+        self.frame += 1;
+        if self.frame.is_multiple_of(Self::LOOK) {
+            let frame = self.frame;
+            self.made.retain(|_, material| material.used + Self::KEPT > frame);
+        }
+    }
+
+    /// Whether `key` is made; it is then in use this frame.
+    fn use_made(&mut self, key: &MaterialKey) -> bool {
+        let frame = self.frame;
+        self.made.get_mut(key).map(|material| material.used = frame).is_some()
+    }
+}
+
 /// Models ready to draw in the frame's pass: everything on the device, the draw calls of their runs.
-pub(super) struct PreparedModels {
+pub(super) struct PreparedModels<'a> {
     frame: wgpu::BindGroup,
     viewport: [f32; 4],
-    runs: Vec<PreparedRun>,
+    pipelines: Vec<wgpu::RenderPipeline>,
+    runs: Vec<PreparedRun<'a>>,
+    /// each range of pieces that was asked for, by its first piece, and its runs
+    ranges: Vec<(usize, Range<usize>)>,
 }
 
 /// One instanced draw.
-struct PreparedRun {
+struct PreparedRun<'a> {
     /// the pieces it draws, as instances
-    pieces: std::ops::Range<u32>,
-    pipeline: wgpu::RenderPipeline,
-    material: wgpu::BindGroup,
+    pieces: Range<u32>,
+    /// an index into the pipelines
+    pipeline: usize,
+    material: &'a wgpu::BindGroup,
     depth_range: (f32, f32),
+    mesh: &'a GpuMesh,
     /// the current frame's vertices and the next one's
-    vertices: [(wgpu::Buffer, u64); 2],
-    indices: wgpu::Buffer,
-    index_range: std::ops::Range<u32>,
+    vertices: [u64; 2],
+    index_range: Range<u32>,
     base_vertex: i32,
 }
 
-impl PreparedModels {
-    /// Draws the pieces of `range` (one that was prepared) in their order; the number of draw calls.
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, range: &std::ops::Range<usize>) -> u64 {
+/// Sets `last` to `value`; whether that is another one.
+fn changes<T: PartialEq>(last: &mut Option<T>, value: T) -> bool {
+    let changed = last.as_ref() != Some(&value);
+    *last = Some(value);
+    changed
+}
+
+impl PreparedModels<'_> {
+    /// Draws the pieces of `range` (one that was prepared) in their order; the number of draw calls. What the last run
+    /// set and the next one keeps is not set again: each command is checked and encoded for the device.
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, range: &Range<usize>) -> u64 {
+        let Ok(at) = self.ranges.binary_search_by_key(&range.start, |(first, _)| *first) else { return 0 };
+        let runs = &self.runs[self.ranges[at].1.clone()];
         let [x, y, w, h] = self.viewport;
-        let mut calls = 0;
         pass.set_bind_group(0, &self.frame, &[]);
-        for run in self.runs.iter().filter(|run| range.contains(&(run.pieces.start as usize))) {
-            let (near, far) = run.depth_range;
-            pass.set_viewport(x, y, w, h, near.clamp(0.0, 1.0), far.clamp(0.0, 1.0));
-            pass.set_pipeline(&run.pipeline);
-            pass.set_bind_group(1, &run.material, &[]);
-            for (slot, (buffer, offset)) in (0..).zip(&run.vertices) {
-                pass.set_vertex_buffer(slot, buffer.slice(*offset..));
+        let (mut depth, mut pipeline, mut material, mut indices) = (None, None, None, None);
+        let mut vertices = [None; 2];
+        for run in runs {
+            if changes(&mut depth, run.depth_range) {
+                let (near, far) = run.depth_range;
+                pass.set_viewport(x, y, w, h, near.clamp(0.0, 1.0), far.clamp(0.0, 1.0));
             }
-            pass.set_index_buffer(run.indices.slice(..), wgpu::IndexFormat::Uint16);
+            if changes(&mut pipeline, run.pipeline) {
+                pass.set_pipeline(&self.pipelines[run.pipeline]);
+            }
+            if changes(&mut material, std::ptr::from_ref(run.material)) {
+                pass.set_bind_group(1, run.material, &[]);
+            }
+            let mesh = std::ptr::from_ref(run.mesh);
+            for (slot, (last, &offset)) in (0..).zip(vertices.iter_mut().zip(&run.vertices)) {
+                if changes(last, (mesh, offset)) {
+                    pass.set_vertex_buffer(slot, run.mesh.vertices.slice(offset..));
+                }
+            }
+            if changes(&mut indices, mesh) {
+                pass.set_index_buffer(run.mesh.indices.slice(..), wgpu::IndexFormat::Uint16);
+            }
             pass.draw_indexed(run.index_range.clone(), run.base_vertex, run.pieces.clone());
-            calls += 1;
         }
-        calls
+        runs.len() as u64
     }
 }
 
@@ -356,7 +424,8 @@ pub struct ModelPass {
     pipelines: Pipelines<PipelineKey>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     samplers: HashMap<(bool, u16, AddressMode), wgpu::Sampler>,
-    meshes: HashMap<MeshId, GpuMesh>,
+    meshes: FxHashMap<MeshId, GpuMesh>,
+    materials: Materials,
     white: Option<wgpu::TextureView>,
 }
 
@@ -372,7 +441,8 @@ impl Default for ModelPass {
             pipelines: Pipelines::default(),
             layout: None,
             samplers: HashMap::new(),
-            meshes: HashMap::new(),
+            meshes: FxHashMap::default(),
+            materials: Materials::default(),
             white: None,
         }
     }
@@ -381,6 +451,7 @@ impl Default for ModelPass {
 impl ModelPass {
     pub(super) fn begin_frame(&mut self) {
         self.uploads = UploadStats::default();
+        self.materials.begin_frame();
     }
 
     pub(super) fn upload_stats(&self) -> UploadStats {
@@ -572,6 +643,7 @@ impl ModelPass {
     /// static meshes stay uploaded across games).
     pub fn retain_meshes(&mut self, keep: &HashSet<MeshId>) {
         self.meshes.retain(|id, _| keep.contains(id));
+        self.materials = Materials::default();
         // The previous map's busiest frame need not set the next map's memory floor.
         self.piece_bytes = Vec::new();
         self.state_bytes = Vec::new();
@@ -582,8 +654,9 @@ impl ModelPass {
 
     /// Uploads the meshes of the pieces not yet on the device (their data taken from the table).
     fn upload(&mut self, device: &wgpu::Device, meshes: &mut MeshTable, pieces: &[ModelPiece]) {
+        let mut last = None;
         for p in pieces {
-            if self.meshes.contains_key(&p.mesh) {
+            if last.replace(p.mesh) == Some(p.mesh) || self.meshes.contains_key(&p.mesh) {
                 continue;
             }
             let Some(data) = meshes.take_data(p.mesh) else { continue };
@@ -648,8 +721,8 @@ impl ModelPass {
         meshes: &mut MeshTable,
         textures: &TextureLibrary,
         targets: &FrameTargets<'_>,
-    ) -> Option<PreparedModels> {
-        let (device, queue) = (targets.device, targets.queue);
+    ) -> Option<PreparedModels<'_>> {
+        let device = targets.device;
         let pieces = &draws.pieces[..];
         let ranges = || ranges.iter().filter(|range| range.end <= pieces.len() && !range.is_empty()).cloned();
         ranges().next()?;
@@ -658,24 +731,29 @@ impl ModelPass {
         for range in ranges() {
             self.upload(device, meshes, &pieces[range]);
         }
-        let drawn = || ranges().flat_map(|range| &pieces[range]);
-        let mut textured: Vec<_> = drawn().map(|p| p.texture).collect();
-        textured.dedup();
-        let views = textures.views(device, queue, textured);
+        let filters = (sampler.mip_linear, sampler.anisotropy);
+        self.make_materials(ranges().flat_map(|range| &pieces[range]), sampler, textures, targets);
+        let material = |p: &ModelPiece| &self.materials.made[&(p.texture, p.address_mode, filters)];
         let mut runs = Vec::new();
+        let mut prepared_ranges = Vec::new();
         for range in ranges() {
             let first = range.start as u32;
-            let found = runs_for(&pieces[range], &draws.states, |p| OpaqueMedia {
+            let before = runs.len();
+            let found = runs_for(&pieces[range.clone()], &draws.states, |p| OpaqueMedia {
                 colors: self.meshes.get(&p.mesh).is_some_and(|mesh| mesh.opaque_colors),
-                texture: views.opaque(p.texture),
+                texture: material(p).opaque,
             });
-            runs.extend(found.into_iter().map(|run| run.moved(first)));
+            // (a mesh whose data is gone has nothing on the device)
+            let drawn =
+                found.into_iter().filter(|run| self.meshes.contains_key(&pieces[range.clone()][run.first()].mesh));
+            runs.extend(drawn.map(|run| run.moved(first)));
+            prepared_ranges.push((range.start, before..runs.len()));
         }
+        prepared_ranges.sort_unstable_by_key(|(first, _)| *first);
         self.uploads.opaque_draws += runs.iter().filter(|r| r.opaque).count() as u64;
         self.uploads.opaque_pieces += runs.iter().filter(|r| r.opaque).map(|r| r.pieces.len() as u64).sum::<u64>();
         self.uploads.draws += runs.len() as u64;
-        self.uploads.pieces += drawn().count() as u64;
-        let white = self.white.get_or_insert_with(|| super::textures::white(device, queue)).clone();
+        self.uploads.pieces += ranges().map(|range| range.len() as u64).sum::<u64>();
         let frame_bytes = frame_uniforms(draws).map(f32::to_le_bytes);
         let frame_bytes = frame_bytes.as_flattened();
         let grew_pieces = pack_words(&mut self.piece_bytes, pieces, piece_words);
@@ -686,20 +764,22 @@ impl ModelPass {
         let (pieces_upload, new_pieces) = self.pieces_gpu.write(targets, &self.piece_bytes);
         let (states_upload, new_states) = self.states_gpu.write(targets, &self.state_bytes);
         self.uploads.gpu_buffer_creations += u64::from(new_frame) + u64::from(new_pieces) + u64::from(new_states);
-        let pipelines: Vec<wgpu::RenderPipeline> = runs
+        // the few pipelines of the flush, and each run's
+        let mut keys: Vec<PipelineKey> = Vec::new();
+        let run_pipelines: Vec<usize> = runs
             .iter()
             .map(|r| {
-                let s = &draws.states[pieces[r.pieces.start as usize].state as usize];
+                let s = &draws.states[pieces[r.first()].state as usize];
                 let blend = (!r.opaque).then_some(s.blend);
-                self.pipeline(device, (targets.color_format, blend, s.depth.test, s.depth.write, s.culling))
+                let key = (targets.color_format, blend, s.depth.test, s.depth.write, s.culling);
+                keys.iter().position(|k| *k == key).unwrap_or_else(|| {
+                    keys.push(key);
+                    keys.len() - 1
+                })
             })
             .collect();
-        let mut samplers_by_mode: HashMap<AddressMode, wgpu::Sampler> = HashMap::new();
-        for r in &runs {
-            let mode = pieces[r.pieces.start as usize].address_mode;
-            samplers_by_mode.entry(mode).or_insert_with(|| self.sampler(device, sampler, mode));
-        }
-        let (frame_layout, material_layout, _, _) = self.layout.as_ref().expect("the layout");
+        let pipelines = keys.into_iter().map(|key| self.pipeline(device, key)).collect();
+        let (frame_layout, _, _, _) = self.layout.as_ref().expect("the layout");
         let frame = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("renderer models frame"),
             layout: frame_layout,
@@ -709,38 +789,71 @@ impl ModelPass {
                 wgpu::BindGroupEntry { binding: 2, resource: states_upload.binding() },
             ],
         });
-        let mut groups: HashMap<(Option<super::textures::TextureId>, AddressMode), wgpu::BindGroup> = HashMap::new();
-        let mut prepared = Vec::with_capacity(runs.len());
-        for (run, pipeline) in runs.into_iter().zip(pipelines) {
-            let p = &pieces[run.pieces.start as usize];
-            let Some(mesh) = self.meshes.get(&p.mesh) else { continue };
-            let material = groups.entry((p.texture, p.address_mode)).or_insert_with(|| {
-                let view = views.get(p.texture).unwrap_or(&white);
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("renderer models material"),
-                    layout: material_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(&samplers_by_mode[&p.address_mode]),
-                        },
-                    ],
-                })
-            });
-            let frame_offset = |frame: u32| u64::from(frame) * u64::from(mesh.vertex_count) * VERTEX_BYTES;
-            prepared.push(PreparedRun {
-                pieces: run.pieces,
-                pipeline,
-                material: material.clone(),
-                depth_range: draws.states[p.state as usize].depth.range,
-                vertices: [p.frame, p.next_frame].map(|frame| (mesh.vertices.clone(), frame_offset(frame))),
-                indices: mesh.indices.clone(),
-                index_range: p.indices.clone(),
-                base_vertex: p.vertex_start as i32,
-            });
+        let (meshes, materials) = (&self.meshes, &self.materials.made);
+        let runs = runs
+            .into_iter()
+            .zip(run_pipelines)
+            .map(|(run, pipeline)| {
+                let p = &pieces[run.first()];
+                let mesh = &meshes[&p.mesh];
+                let frame_offset = |frame: u32| u64::from(frame) * u64::from(mesh.vertex_count) * VERTEX_BYTES;
+                PreparedRun {
+                    pieces: run.pieces,
+                    pipeline,
+                    material: &materials[&(p.texture, p.address_mode, filters)].group,
+                    depth_range: draws.states[p.state as usize].depth.range,
+                    mesh,
+                    vertices: [p.frame, p.next_frame].map(frame_offset),
+                    index_range: p.indices.clone(),
+                    base_vertex: p.vertex_start as i32,
+                }
+            })
+            .collect();
+        Some(PreparedModels { frame, viewport, pipelines, runs, ranges: prepared_ranges })
+    }
+
+    /// Makes the materials of `drawn` that no frame made lately.
+    fn make_materials<'a>(
+        &mut self,
+        drawn: impl Iterator<Item = &'a ModelPiece>,
+        sampler: TerrainSampler,
+        textures: &TextureLibrary,
+        targets: &FrameTargets<'_>,
+    ) {
+        let (device, queue) = (targets.device, targets.queue);
+        let filters = (sampler.mip_linear, sampler.anisotropy);
+        let mut new: Vec<MaterialKey> = Vec::new();
+        let mut last = None;
+        for p in drawn {
+            let key = (p.texture, p.address_mode, filters);
+            if last.replace(key) != Some(key) && !self.materials.use_made(&key) && !new.contains(&key) {
+                new.push(key);
+            }
         }
-        Some(PreparedModels { frame, viewport, runs: prepared })
+        if new.is_empty() {
+            return;
+        }
+        let views = textures.views(device, queue, new.iter().map(|(texture, ..)| *texture));
+        self.layout(device);
+        for key in new {
+            let (texture, mode, _) = key;
+            let sampler = self.sampler(device, sampler, mode);
+            let white = self.white.get_or_insert_with(|| super::textures::white(device, queue));
+            let (_, layout, _, _) = self.layout.as_ref().expect("the layout");
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("renderer models material"),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(views.get(texture).unwrap_or(white)),
+                    },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                ],
+            });
+            let material = Material { group, opaque: views.opaque(texture), used: self.materials.frame };
+            self.materials.made.insert(key, material);
+        }
     }
 }
 
@@ -760,5 +873,81 @@ mod staging_tests {
         pass.retain_meshes(&HashSet::new());
         assert_eq!(pass.piece_bytes.capacity(), 0);
         assert_eq!(pass.state_bytes.capacity(), 0);
+    }
+
+    /// A material is made at its first use, one for each texture, addressing and filter, and goes when no frame drew with
+    /// it for long or the map ends.
+    #[test]
+    fn a_material_is_made_once_for_each_of_its_inputs() {
+        use crate::renderer::commands::FrameCommands;
+        use crate::renderer::models::{MeshData, MeshKey, StageOp};
+        use crate::renderer::{test_gpu, textures::Image, textures::TextureLoad};
+
+        let Some(gpu) = test_gpu::fallback() else { return };
+        let (color, depth) = test_gpu::target(&gpu, (8, 8));
+        let (color_view, depth_view) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));
+        let commands = FrameCommands::immediate();
+        let targets = FrameTargets {
+            device: &gpu.device,
+            queue: &gpu.queue,
+            color: &color_view,
+            color_format: color.format(),
+            depth: Some(&depth_view),
+            physical: (8, 8),
+            logical: (8, 8),
+            commands: &commands,
+        };
+        let textures = TextureLibrary::default();
+        let texture = |alpha| {
+            let image = Image { width: 1, height: 1, rgba: vec![9, 9, 9, alpha] };
+            Some(textures.textures().insert(image, TextureLoad::default()))
+        };
+        let (solid, glass) = (texture(255), texture(100));
+        let mut meshes = MeshTable::default();
+        let mesh = meshes.id(MeshKey::default(), MeshData::default);
+        let piece = |texture, address_mode| ModelPiece {
+            mesh,
+            indices: 0..0,
+            vertex_start: 0,
+            frame: 0,
+            next_frame: 0,
+            fraction: 0.0,
+            world: [[0.0; 4]; 4],
+            texture,
+            diffuse: [1.0; 4],
+            ambient: [1.0; 3],
+            specular: [0.0; 3],
+            specular_power: 0.0,
+            state: 0,
+            mip_map_bias: 0.0,
+            address_mode,
+            color_mode: StageOp::Modulate,
+            alpha_mode: StageOp::Modulate,
+        };
+        let mut pass = ModelPass::default();
+        let plain = TerrainSampler { mip_linear: false, anisotropy: 1, lod_bias: 0.0 };
+        let draw = |pass: &mut ModelPass, sampler, texture, mode| {
+            pass.make_materials([piece(texture, mode)].iter(), sampler, &textures, &targets);
+            pass.materials.made.len()
+        };
+        assert_eq!(draw(&mut pass, plain, solid, AddressMode::Wrap), 1);
+        assert_eq!(draw(&mut pass, plain, solid, AddressMode::Wrap), 1, "the same again");
+        assert_eq!(draw(&mut pass, plain, glass, AddressMode::Wrap), 2, "another texture");
+        assert_eq!(draw(&mut pass, plain, None, AddressMode::Wrap), 3, "no texture");
+        assert_eq!(draw(&mut pass, plain, solid, AddressMode::Clamp), 4, "another addressing");
+        let linear = TerrainSampler { mip_linear: true, ..plain };
+        assert_eq!(draw(&mut pass, linear, solid, AddressMode::Wrap), 5, "another MIP filter");
+        let anisotropic = TerrainSampler { anisotropy: 8, ..plain };
+        assert_eq!(draw(&mut pass, anisotropic, solid, AddressMode::Wrap), 6, "another anisotropy");
+        let opaque = |texture| pass.materials.made[&(texture, AddressMode::Wrap, (false, 1))].opaque;
+        assert!(opaque(solid) && !opaque(glass));
+
+        for _ in 0..Materials::KEPT + Materials::LOOK {
+            pass.begin_frame();
+            assert!(pass.materials.use_made(&(solid, AddressMode::Wrap, (false, 1))), "drawn in every frame");
+        }
+        assert_eq!(pass.materials.made.len(), 1, "the others were not drawn");
+        pass.retain_meshes(&HashSet::new());
+        assert!(pass.materials.made.is_empty());
     }
 }
