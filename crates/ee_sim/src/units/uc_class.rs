@@ -296,7 +296,6 @@ impl Pending<'_> {
     }
 }
 
-#[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::ids::{ButtonHandle, GraphicObjectHandle, UpgradeDataHandle};

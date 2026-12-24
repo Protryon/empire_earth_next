@@ -261,7 +261,6 @@ impl RunningState {
 /// Unit archives account for the manager node and machine independently.
 /// Check both identities before charging either. The actual frontier stays
 /// in the server turn, which restores both references together.
-#[cfg(not(test))]
 pub(crate) fn pending_walkers(world: &World) -> Result<BTreeSet<crate::ids::SavedUnitId>> {
     let mut walkers = BTreeSet::new();
     let Some(installed) = &world.path_manager else { return Ok(walkers) };

@@ -21,7 +21,6 @@ use crate::records::EeAreaEffectList;
 use crate::world::handle_map::HandleMap;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
-#[cfg(not(test))]
 #[path = "unit_pool.rs"]
 pub(crate) mod pool_checkpoint;
 
