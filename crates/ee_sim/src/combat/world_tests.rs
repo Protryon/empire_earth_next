@@ -317,6 +317,7 @@ fn attack_destination_defers_only_an_on_map_flight() {
     class.fields.domains = Domains::AIR;
     world.unit_classes_mut().insert(id, class);
     let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.rts.tile_xy = Some([0, 0]);
     actor.unit.unit_class = Some(id);
     actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
     let (_, unit) = world.units_mut().insert(actor, false);
