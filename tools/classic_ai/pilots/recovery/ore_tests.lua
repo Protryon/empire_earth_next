@@ -1,0 +1,69 @@
+-- Exercise the actual research manager with a low gold balance and a hard epoch reserve.
+local paid, allowed, data = {}, true, {}
+local function tech(id, age)
+    data[id] = {id=id, kind=0, epoch=age, producers={"town"}, plain_producer=true,
+                available=true, producible=true, cost={food=150, wood=100}}
+end
+tech(4091,3)
+tech(4092,3)
+tech(6050,5)
+tech(6093,5)
+package.loaded["classic_lua.units"] = {
+    tree=function() return {byId=data} end,
+    count=function() return 1 end,
+    can_afford=function() return allowed end
+}
+package.loaded["classic_lua.tune"] = {C={town_center="town"}}
+package.loaded["classic_lua.resource"] = {
+    state=function(m) return m.rm end, add_costs=function() end, touch=function() end,
+    of_type=function() return {11} end,
+    unit=function(id) return {id=id,built=true,action="idle"} end
+}
+ai = {
+    research=function(uid, id)
+        assert(uid == 11)
+        paid[#paid+1] = id
+        return "ok"
+    end,
+    random=function() error("unexpected random choice") end
+}
+local M = dofile(assert(arg[1]))
+local function fixture(gold, iron, age)
+    local list = {gold={}, iron={}}
+    for i=1,gold do list.gold[i]=i end
+    for i=1,iron do list.iron[i]=gold+i end
+    local m = {rm={lists=list}, t={epoch_count=15}}
+    local rs = M.state(m)
+    rs.enabled,rs.started,rs.epoch,rs.next_time=false,true,age,9000000
+    rs.candidates = age == 5 and {6050,6093} or {4091,4092}
+    return {time=100000,epoch=age,stock={gold=0,iron=0,stone=0,food=300,wood=200}},m,rs
+end
+
+-- Nothing before Bronze, without eight miners or against the budget.
+for _, args in ipairs({{8,8,2}, {7,7,3}, {10,10,3}}) do
+    local view,m,rs=fixture(table.unpack(args))
+    allowed=args[1]~=10
+    M.update(view,m)
+    assert(#paid==0 and #rs.ids[4]==0)
+end
+allowed=true
+local view,m,rs=fixture(8,11,3)
+view.stock.wood=199
+M.update(view,m)
+assert(#rs.ids[4]==0 and rs.next_mining==130000)
+view.time, view.stock.wood=130000,200
+M.update(view,m)
+assert(rs.ids[4][1]==4092 and rs.mining_request[4092] and rs.next_mining==430000)
+assert(rs.next_time==9000000)
+-- If a previous order spent the surplus, defer the upgrade alone.
+view.time,view.stock.food=131000,299
+rs.ids[4][2]=4091
+M.update(view,m)
+assert(#paid==1 and paid[1]==4091 and rs.ids[4][1]==4092)
+view.time,view.stock.food=132000,300
+M.update(view,m)
+assert(#paid==2 and paid[2]==4092 and not rs.mining_request[4092])
+local later,state,queue=fixture(8,7,5)
+M.update(later,state)
+assert(queue.ids[6][1]==6050)
+print("Mining selection and payment checks passed")

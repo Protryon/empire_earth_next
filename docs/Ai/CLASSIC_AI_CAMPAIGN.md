@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+The [mining budget retest](CLASSIC_MINING_BUDGET.md)
+raised deliveries on eight of eight map averages. Time
+between full loads fell from 150 to 127 seconds for
+both metals. The military exchange worsened on five maps.
+Check the same rules over four draws on 16 maps.
+
 [Emergency orders in Bronze and Dark](CLASSIC_EMERGENCY_PRICES.md)
 left threatened towns with soldiers more often. Paying
 from income saved 18 citizens in the first ten minutes
