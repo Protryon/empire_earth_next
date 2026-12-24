@@ -1,9 +1,9 @@
 use super::*;
 use crate::combat::goal_objects::test_file::Field;
 use crate::combat::goal_objects::test_file::File;
+use crate::ids::FamilyId;
 use crate::ids::GoalId;
 use crate::ids::{ClassId, PlayerId};
-use crate::unit_ids::EEUnitFamily;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::goal_obj::GoalFile;
 use crate::world::{Player, Unit, UnitClass};
@@ -160,7 +160,7 @@ fn multipart_attacks_count_once_and_preserve_the_original_destination() {
         rec::unit_mut_in(world, part).unwrap().unit.complex_unit = world.units().id_of_handle(complex);
         world.player_mut(PlayerId::new(1).unwrap()).unwrap().kind.kind =
             crate::units::player_kind::EeUnitsPlayerKindTag::Human;
-        world.class_mut(ClassId::new(44)).unwrap().fields.family = EEUnitFamily::kUnitFamilyAnimal as u32;
+        world.class_mut(ClassId::new(44)).unwrap().fields.family = ee_data::known::family::ANIMAL;
     });
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create(&mut w, goal, attacker, target, false, sim_world));
@@ -371,7 +371,7 @@ fn suits_an_enemy_target() {
     w.session().update(|world| {
         world.player_mut(one).unwrap().saved.enemies[3] = 1;
         world.class_mut(shooter).unwrap().fields.ammo_type = 0;
-        world.class_mut(victim).unwrap().fields.family = 0;
+        world.class_mut(victim).unwrap().fields.family = FamilyId::new(0);
     });
     assert!(!w.session().inspect(|world| suits(world)), "missing damage row");
     w.session().update(|world| {

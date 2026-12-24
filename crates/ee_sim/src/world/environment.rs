@@ -5,7 +5,7 @@
 use super::game_hooks::GameWorld;
 use crate::app::capture::Recording;
 use crate::app::storm::archive::StormRecord;
-use crate::app::storm::{StormOutput, StormSchedule, StormState, StormVisual, STORM_BLIZZARD, STORM_SNOW};
+use crate::app::storm::{StormKind, StormOutput, StormSchedule, StormState, StormVisual};
 use crate::astar::storage::AStarRect;
 use crate::ids::EnvironmentHandle;
 use crate::tech::calamity_record::Calamities;
@@ -238,8 +238,7 @@ impl Storms {
     pub fn in_snow(&self, tile: [i32; 2]) -> bool {
         self.current.and_then(|manager| self.managers.get(&manager)).is_some_and(|list| {
             list.iter().rev().any(|storm| {
-                matches!(storm.state.fields.kind, STORM_SNOW | STORM_BLIZZARD)
-                    && storm.state.area.bounds().contains(tile)
+                storm.state.fields.kind.is_some_and(StormKind::is_snow) && storm.state.area.bounds().contains(tile)
             })
         })
     }
@@ -482,7 +481,7 @@ fn shared_assets_do_not_share_installed_or_staged_storms() {
 
 #[test]
 fn snow_tracks_only_installed_storms_as_they_move_and_load() {
-    use crate::app::storm::{new_fields, STORM_HURRICANE, STORM_RAIN};
+    use crate::app::storm::{new_fields, StormKind};
     let state = |kind| {
         let mut state = StormState { fields: new_fields(kind), ..Default::default() };
         state.area.set(StormRect::at([5, 5]).grown(2, 10));
@@ -490,9 +489,9 @@ fn snow_tracks_only_installed_storms_as_they_move_and_load() {
     };
     let mut env = Storms::default();
     env.install_manager(weather_key(1));
-    env.add_state(weather_key(1), 11, state(STORM_RAIN));
-    env.add_state(weather_key(1), 12, state(STORM_HURRICANE));
-    let mut staged = state(STORM_BLIZZARD);
+    env.add_state(weather_key(1), 11, state(StormKind::Rain));
+    env.add_state(weather_key(1), 12, state(StormKind::Hurricane));
+    let mut staged = state(StormKind::Blizzard);
     staged.fields.state = 2;
     env.add_state(weather_key(2), 21, staged);
     env.storms_mut(weather_key(2))[0].state.restore([1, 1], &[[1, 1]]);
@@ -524,7 +523,7 @@ fn snow_tracks_only_installed_storms_as_they_move_and_load() {
 fn reverse_steps_capture_expired_storms_and_keep_other_managers_untouched() {
     use crate::app::{
         capture::tests::recorded,
-        storm::{new_fields, STORM_RAIN},
+        storm::{new_fields, StormKind},
     };
     use crate::world::game_hooks::TestOwner;
 
@@ -537,10 +536,10 @@ fn reverse_steps_capture_expired_storms_and_keep_other_managers_untouched() {
         state
     };
     env.install_manager(weather_key(1));
-    env.add_state(weather_key(1), 11, storm(STORM_SNOW, 5));
-    env.add_state(weather_key(1), 12, storm(STORM_RAIN, 2));
-    env.add_state(weather_key(1), 13, storm(STORM_BLIZZARD, 6));
-    env.add_state(weather_key(2), 21, storm(STORM_SNOW, 5));
+    env.add_state(weather_key(1), 11, storm(StormKind::Snow, 5));
+    env.add_state(weather_key(1), 12, storm(StormKind::Rain, 2));
+    env.add_state(weather_key(1), 13, storm(StormKind::Blizzard, 6));
+    env.add_state(weather_key(2), 21, storm(StormKind::Snow, 5));
     assert!(env.in_snow([4, 5]));
     let owner = TestOwner(std::sync::Mutex::new(world));
     let bytes = recorded(|recording| {
@@ -553,7 +552,7 @@ fn reverse_steps_capture_expired_storms_and_keep_other_managers_untouched() {
         assert_eq!(results[1].state.fields.state, 3);
     });
     let expected = recorded(|recording| {
-        for (kind, phase) in [(STORM_BLIZZARD, 6), (STORM_RAIN, 2), (STORM_SNOW, 5)] {
+        for (kind, phase) in [(StormKind::Blizzard, 6), (StormKind::Rain, 2), (StormKind::Snow, 5)] {
             let mut state = storm(kind, phase);
             assert!(matches!(
                 state.advance_in(&mut owner.0.lock().unwrap(), 42, recording, crate::app::storm::StormInput::Start),
@@ -577,7 +576,7 @@ fn reverse_steps_capture_expired_storms_and_keep_other_managers_untouched() {
 fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
     use crate::app::{
         capture::tests::recorded,
-        storm::{new_fields, STORM_RAIN},
+        storm::{new_fields, StormKind},
     };
     use crate::world::game_hooks::TestOwner;
     let run = |recording: &Recording| {
@@ -595,7 +594,7 @@ fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
         world.install_map(map);
         world.set_standalone_rate(1, 1.);
         let mut moving = StormState {
-            fields: new_fields(STORM_RAIN),
+            fields: new_fields(StormKind::Rain),
             center: [2, 2],
             tiles: vec![[2, 2]; 45],
             path: vec![[10, 2]],
@@ -603,7 +602,7 @@ fn captured_and_batched_storm_steps_publish_motion_before_resampling_speed() {
         };
         moving.fields.state = 3;
         moving.route.goal = [10, 2];
-        let mut ready = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+        let mut ready = StormState { fields: new_fields(StormKind::Snow), ..Default::default() };
         ready.fields.state = 2;
         world.storms.install_manager(weather_key(1));
         world.storms.add_state(weather_key(1), 1, ready.clone());
@@ -655,7 +654,7 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
     world.set_standalone_rate(1, 1.);
     let recording = world.shared.recording.clone();
     world.storms.install_manager(weather_key(1));
-    let mut storm = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
+    let mut storm = StormState { fields: new_fields(StormKind::Snow), ..Default::default() };
     storm.fields.state = 2;
     world.storms.add_state(weather_key(1), 1, storm);
     let owner = Arc::new(Sweep { owner: TestOwner(std::sync::Mutex::new(world)), edits: AtomicUsize::new(0) });
@@ -739,7 +738,7 @@ fn paused_weather_draws_before_pending_outputs_are_delivered_and_resamples_the_c
     world.set_standalone_rate(1, 1.);
     let recording = world.shared.recording.clone();
     world.storms.install_manager(weather_key(1));
-    let mut storm = StormState { fields: crate::app::storm::new_fields(STORM_SNOW), ..Default::default() };
+    let mut storm = StormState { fields: crate::app::storm::new_fields(StormKind::Snow), ..Default::default() };
     storm.fields.state = 4;
     world.storms.add_state(weather_key(1), 1, storm);
     world.improvement_rejected(vec![1]);

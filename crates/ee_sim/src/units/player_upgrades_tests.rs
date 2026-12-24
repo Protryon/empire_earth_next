@@ -78,7 +78,7 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
     u.rts.player = Some(id);
     u.unit.unit_class = Some(normal);
     u.complex.launcher_class = Some(launcher);
-    assert_eq!(crate::world::UnitView::from_world_handle(&w, handle).unwrap().handle(), handle.raw_u64());
+    assert_eq!(crate::world::UnitView::from_world_handle(&w, handle).unwrap().key(), handle);
     assert_eq!(class_upgrade_in(&w, handle, None), Some(OLD_UPGRADE));
     let shot = launcher_in(&w, handle).unwrap();
     assert_eq!(shot.unit_type, 1);

@@ -515,7 +515,8 @@ mod tests {
     fn players_are_borrowed_from_the_world_one_writer_at_a_time() {
         let cell = crate::sim_world::WorldCell::isolated();
         let caller = std::panic::Location::caller();
-        let pl = cell.update(caller, |w| w.register_unplaced_player(Box::new(Player::new()))).raw();
+        let pl = cell.update(caller, |w| w.register_unplaced_player(Box::new(Player::new())));
+        let unknown = cell.update(caller, |w| w.name_player(&mut Player::new()));
         cell.update(caller, |sim_world| {
             with_player_mut(
                 pl,
@@ -532,7 +533,7 @@ mod tests {
             assert_eq!(player_rts(pl, sim_world).player_id, 3);
             // no player: None, not a dangling record
             assert_eq!(try_with_player(None, |p| p.rts.player_id, sim_world), None);
-            assert_eq!(try_with_player_mut(pl + 8, |p| p.rts.player_id, sim_world), None);
+            assert_eq!(try_with_player_mut(unknown, |p| p.rts.player_id, sim_world), None);
             // a second borrow nested inside a writer (e.g. a callback) panics instead of aliasing the `&mut Player`
         });
         let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

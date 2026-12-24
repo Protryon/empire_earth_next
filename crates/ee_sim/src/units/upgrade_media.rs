@@ -14,6 +14,11 @@ impl ButtonHandle {
 }
 
 impl UpgradeDataHandle {
+    /// The table of this number. A class without one has a negative number or an empty row.
+    pub fn from_index(data: &ee_data::tables::SimulationData, index: i32) -> Option<Self> {
+        Self::from_raw(data.upgrade_handle(usize::try_from(index).ok()?))
+    }
+
     /// The levels, factors and limits of the table.
     pub fn fields(self, data: &ee_data::tables::SimulationData) -> Option<ee_data::tables::EeDataUpgradeFields> {
         data.upgrade_by_addr(self.raw())

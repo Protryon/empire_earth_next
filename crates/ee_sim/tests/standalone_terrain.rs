@@ -5,7 +5,7 @@ mod climate;
 use climate::{Climate, MANAGER};
 use ee_sim::game_ids::TerrainType;
 use ee_sim::{
-    app::storm::{StormRoute, StormSchedule, STORM_RAIN, STORM_SNOW},
+    app::storm::{StormKind, StormRoute, StormSchedule},
     ids::PlayerId,
     units::tick_driver::{
         offline::{self, TerrainArchive},
@@ -115,7 +115,7 @@ fn terrain_mesh_visibility_and_column_major_ai_data_survive_fresh_handles() {
     });
     assert_eq!(TerrainArchive::save(&world).unwrap(), bytes);
     let target = WorldStore::new(world);
-    for kind in [STORM_RAIN, STORM_SNOW] {
+    for kind in [StormKind::Rain, StormKind::Snow] {
         let route = target.update(|sim_world| {
             StormRoute::choose_standalone(&target, kind.into(), PlayerId::new(1).unwrap(), &terrain, sim_world)
         });

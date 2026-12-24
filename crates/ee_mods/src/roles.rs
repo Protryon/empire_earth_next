@@ -4,6 +4,7 @@
 use crate::database::UNITS;
 use crate::table::Serial;
 use crate::things::{whole_list, Arg, Done, RowRef, Things};
+use ee_data::unit_category::EEUnitCategory;
 use ee_data::unit_roles::{Role, Roles, SetRoles};
 use std::collections::BTreeMap;
 
@@ -19,16 +20,16 @@ pub struct DeclaredRoles {
 
 impl DeclaredRoles {
     /// The roles of a unit type of a category: the mods', or those the rules give it.
-    fn of(&self, unit_type: i32, category: u32) -> Roles {
+    fn of(&self, unit_type: i32, category: Option<EEUnitCategory>) -> Roles {
         self.by_type.get(&unit_type).copied().unwrap_or_else(|| Roles::given(unit_type, category))
     }
 }
 
 impl Things {
     /// The unit type of a unit's row and its category.
-    fn unit_kind(&mut self, row: RowRef) -> Done<(i32, u32)> {
+    fn unit_kind(&mut self, row: RowRef) -> Done<(i32, Option<EEUnitCategory>)> {
         let (t, place) = self.at(row)?;
-        Ok((t.number(place, "mUnitType") as i32, t.number(place, "mCategory") as u32))
+        Ok((t.number(place, "mUnitType") as i32, EEUnitCategory::from_id(t.number(place, "mCategory") as u32)))
     }
 
     /// `unit "Farm".roles`, in the roles' order.
@@ -54,7 +55,8 @@ impl Things {
         let others = (0..units.rows.len()).filter(|&i| {
             !units.is_hole(i) && units.rows[i].serial != row.serial && units.number(i, "mUnitType") as i32 == unit_type
         });
-        let others: Vec<_> = others.map(|i| (units.row_name(i), units.number(i, "mCategory") as u32)).collect();
+        let category = |i| EEUnitCategory::from_id(units.number(i, "mCategory") as u32);
+        let others: Vec<_> = others.map(|i| (units.row_name(i), category(i))).collect();
         let differs = |category| self.declared.roles.of(unit_type, category) != roles;
         if let Some((name, _)) = others.iter().find(|(_, category)| differs(*category)) {
             return Err(format!(

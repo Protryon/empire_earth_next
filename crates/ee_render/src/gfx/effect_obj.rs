@@ -111,12 +111,11 @@ impl EffectUnitSlot {
             _ => None,
         }
     }
-    /// The member as `RepairPointers` reads it back as a saved id (the C++'s pointer member's low word).
-    fn saved_value(self) -> u32 {
+    /// The saved id that `RepairPointers` looks up (0 for a slot that holds none).
+    fn saved_id(self) -> u32 {
         match self {
-            Self::Empty => 0,
             Self::Saved(id) => id,
-            Self::Held { handle, .. } => handle.raw() as u32,
+            Self::Empty | Self::Held { .. } => 0,
         }
     }
     /// The C++'s member is non-null.
@@ -988,7 +987,7 @@ impl EffectRef<'_> {
             }
         }
         let is_2d = self.with(|fx| {
-            let saved = if loaded.has_unit { loaded.unit_id } else { fx.head.unit.saved_value() };
+            let saved = if loaded.has_unit { loaded.unit_id } else { fx.head.unit.saved_id() };
             fx.head.unit = EffectUnitSlot::Saved(saved);
             fx.head.is_2d
         });
@@ -1073,7 +1072,7 @@ impl EffectRef<'_> {
 }
 
 fn repair_line(ends: [EffectUnitSlot; 2], lookup: impl Fn(u32) -> Option<UnitHandle>) -> [EffectUnitSlot; 2] {
-    ends.map(|end| match end.saved_value() {
+    ends.map(|end| match end.saved_id() {
         0 => end,
         id => EffectUnitSlot::held(lookup(id), None),
     })
@@ -1089,7 +1088,7 @@ impl EffectRef<'_> {
             return call_op(token, self, EeGfxEffect3DOp::Repair, sim_world);
         }
         let mut lost = false;
-        let id = self.with(|fx| fx.head.unit.saved_value());
+        let id = self.with(|fx| fx.head.unit.saved_id());
         let (unit, unit_id) = if id == NO_UNIT_SAVED { (None, None) } else { units.restore_effect_unit(id, sim_world) };
         if id != NO_UNIT_SAVED && unit.is_none() {
             lost = true;
@@ -1117,7 +1116,7 @@ impl EffectRef<'_> {
         }
         if k == kind::TRACER_BEAM {
             let (target, target_id) = if !lost && target != EffectUnitSlot::Saved(NO_UNIT_SAVED) {
-                let restored = units.restore_effect_unit(target.saved_value(), sim_world);
+                let restored = units.restore_effect_unit(target.saved_id(), sim_world);
                 lost = restored.0.is_none();
                 restored
             } else {
@@ -1128,7 +1127,7 @@ impl EffectRef<'_> {
         }
         if k == kind::MARCHING_LINE {
             let repaired = if !lost {
-                if ends.iter().any(|end| end.saved_value() != 0) {
+                if ends.iter().any(|end| end.saved_id() != 0) {
                     // Neither endpoint owns its unit. Resolve both against one view of this effect's arena.
                     #[cfg(not(test))]
                     let repaired = repair_line(ends, |id| ee_sim::units::uu_cases::world_unit_in(sim_world, id));

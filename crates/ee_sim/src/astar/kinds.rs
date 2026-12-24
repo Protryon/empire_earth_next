@@ -56,14 +56,17 @@ pub fn mask_index(kind: Option<TileKind>) -> usize {
 }
 
 with_from_id! {
-/// What a continent is made of.
+/// What a continent is made of. Its first tile decides, and only tiles of the same category join it. A continent
+/// without a tile has no category yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContinentCategory {
+    /// Any ground that is none of the others, the shallows included.
     Land = 1,
     /// Deep water.
     Water = 2,
     Cliff = 3,
     Space = 4,
+    /// The rim of the map, whatever its ground.
     MapEdge = 5,
 }
 }
