@@ -26,8 +26,6 @@ use std::sync::{
 use super::effects::EFFECT_NOT_MADE;
 use super::graphic_effects::GraphicKind;
 use super::handle_map::HandleHasher;
-/// `kEffect3DMultiEffect`: created unsaved.
-const MULTI_EFFECT: i32 = 0x3b;
 
 /// The manager's creation entry points (the effects' constructors differ by entry).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,48 +71,102 @@ fn needs(entry: EffectEntry, kind: GraphicKind) -> Option<Needs> {
     use EffectEntry::*;
     use Needs::*;
     match entry {
-        Unit => match kind.0 {
-            4 | 5 | 6 | 7 | 3 | 14 | 13 | 8 | 2 | 0x28 | 0x2e | 0x41 | 0x3f | 0x3e | 0x3b | 0x3a | 0x44 => {
-                Some(Nothing)
-            }
-            9 | 18 | 10 | 16 | 15 | 0x18 | 0x27 | 0x24 | 0x23 | 0x1e | 0x29 | 0x34 | 0x2f | 0x2c | 0x2b | 0x35
-            | 0x42 | 0x47 | 0x46 | 0x45 => Some(From),
+        Unit => match kind {
+            GraphicKind::EXPLOSION
+            | GraphicKind::FIRE
+            | GraphicKind::IMPACT
+            | GraphicKind::IMPACT_BLOOD
+            | GraphicKind::EXHAUST_TRAIL
+            | GraphicKind::FIRE_TRAIL
+            | GraphicKind::LIGHT_GLOW
+            | GraphicKind::LIGHTNING
+            | GraphicKind::ICON
+            | GraphicKind::NUCLEAR_EXPLOSION
+            | GraphicKind::PARTICLE_2D
+            | GraphicKind::CONFIRMATION
+            | GraphicKind::TELEPORT
+            | GraphicKind::DAMAGED
+            | GraphicKind::MULTI_EFFECT
+            | GraphicKind::EMITTER
+            | GraphicKind::TIME_WARP => Some(Nothing),
+            GraphicKind::MUZZLE_FLASH
+            | GraphicKind::SHOCKWAVE
+            | GraphicKind::PLASMA_PULSE
+            | GraphicKind::CIRCULAR_ICONS
+            | GraphicKind::SQUARE_ICONS
+            | GraphicKind::BLAST_WAVE
+            | GraphicKind::ADDITIVE_PASS
+            | GraphicKind::HURRICANE
+            | GraphicKind::DISEASE
+            | GraphicKind::DESTRUCTION_SMOKE
+            | GraphicKind::FARM
+            | GraphicKind::ENERGY_WALL
+            | GraphicKind::PULSE_WAVE
+            | GraphicKind::DAMAGE_SMOKE
+            | GraphicKind::SMOKE_GENERATOR
+            | GraphicKind::DAMAGE_VENT
+            | GraphicKind::VIRUS
+            | GraphicKind::ENERGY_WAVE
+            | GraphicKind::SCREEN_FLASH
+            | GraphicKind::SHIELD => Some(From),
             _ => None,
         },
-        // muzzle blast, tracers, 2D projectile, tracer beam: both; winter breath: the first; shells: none
-        BetweenUnits => match kind.0 {
-            0x14 | 0x21 | 0x30 | 0x40 => Some(Both),
-            0x16 => Some(From),
-            0x26 => Some(Nothing),
+        BetweenUnits => match kind {
+            GraphicKind::SMOKE_MUZZLE_BLAST
+            | GraphicKind::TRACERS
+            | GraphicKind::PROJECTILE_2D
+            | GraphicKind::TRACER_BEAM => Some(Both),
+            GraphicKind::WINTER_BREATH => Some(From),
+            GraphicKind::SHELLS => Some(Nothing),
             _ => None,
         },
-        // muzzle blast, 2D projectile, citizen beam, tracer beam, pulse cannon ball: the unit; confirmation: none
-        UnitToPoint => match kind.0 {
-            0x14 | 0x30 | 0x33 | 0x40 | 0x43 => Some(From),
-            0x41 => Some(Nothing),
+        UnitToPoint => match kind {
+            GraphicKind::SMOKE_MUZZLE_BLAST
+            | GraphicKind::PROJECTILE_2D
+            | GraphicKind::CITIZEN_BEAM
+            | GraphicKind::TRACER_BEAM
+            | GraphicKind::PULSE_CANNON_BALL => Some(From),
+            GraphicKind::CONFIRMATION => Some(Nothing),
             _ => None,
         },
-        Placed => match kind.0 {
-            2 | 6 | 8 | 0xb | 0x12 | 0x18 | 0x1b | 0x20 | 0x22 | 0x2b | 0x2e | 0x31 | 0x32 | 0x39 | 0x3a | 0x3b
-            | 0x3c => Some(Nothing),
+        Placed => match kind {
+            GraphicKind::ICON
+            | GraphicKind::IMPACT
+            | GraphicKind::LIGHTNING
+            | GraphicKind::SMOKE_PLUME
+            | GraphicKind::SHOCKWAVE
+            | GraphicKind::BLAST_WAVE
+            | GraphicKind::WATER_SPLASH
+            | GraphicKind::VOLCANO
+            | GraphicKind::WATER_RIPPLE
+            | GraphicKind::SMOKE_GENERATOR
+            | GraphicKind::PARTICLE_2D
+            | GraphicKind::VORTEX
+            | GraphicKind::DECAL
+            | GraphicKind::PARTICLE_3D
+            | GraphicKind::EMITTER
+            | GraphicKind::MULTI_EFFECT
+            | GraphicKind::GOAL => Some(Nothing),
             _ => None,
         },
-        Transformation => match kind.0 {
-            0x22 | 0x32 => Some(Nothing),
+        Transformation => match kind {
+            GraphicKind::WATER_RIPPLE | GraphicKind::DECAL => Some(Nothing),
             _ => None,
         },
-        Line => match kind.0 {
-            0xc | 0x2e | 0x39 | 0x3a | 0x3b => Some(Nothing),
+        Line => match kind {
+            GraphicKind::VELOCITY_PARTICLE
+            | GraphicKind::PARTICLE_2D
+            | GraphicKind::PARTICLE_3D
+            | GraphicKind::EMITTER
+            | GraphicKind::MULTI_EFFECT => Some(Nothing),
             _ => None,
         },
-        // earthquake, 3D projectile, marching line
-        Between => match kind.0 {
-            0x1a | 0x25 | 0x2d => Some(Nothing),
+        Between => match kind {
+            GraphicKind::EARTHQUAKE | GraphicKind::LINEAR_PROJECTILE | GraphicKind::MARCHING_LINE => Some(Nothing),
             _ => None,
         },
-        // rain, snow
-        Weather => match kind.0 {
-            0x2a | 0x3d => Some(Nothing),
+        Weather => match kind {
+            GraphicKind::RAIN | GraphicKind::SNOW => Some(Nothing),
             _ => None,
         },
     }
@@ -144,7 +196,7 @@ pub fn plan(entry: EffectEntry, kind: GraphicKind, detail_ok: bool, from_alive: 
     if !units_ok {
         return none(EFFECT_NOT_MADE);
     }
-    EffectPlan { create: true, saved: kind.0 != MULTI_EFFECT, result: 0 }
+    EffectPlan { create: true, saved: kind != GraphicKind::MULTI_EFFECT, result: 0 }
 }
 
 /// Check unit admission using a single snapshot of the source and target.
@@ -452,12 +504,6 @@ pub enum EffectAction<K> {
     AreaIcon(K),
 }
 
-impl GraphicKind {
-    pub fn is_area_icon(self) -> bool {
-        matches!(self.0, 0xf | 0x10)
-    }
-}
-
 /// Only the connected projection uses the viewer, selection and placement
 /// ghosts. They cannot affect the simulation's retirement decision.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -673,13 +719,13 @@ mod tests {
         let c = |saved| EffectPlan { create: true, saved, result: 0 };
         let n = |result| EffectPlan { create: false, saved: true, result };
         // An area icon needs its unit at every detail level.
-        for kind in [GraphicKind(0xf), GraphicKind(0x10)] {
+        for kind in [GraphicKind::SQUARE_ICONS, GraphicKind::CIRCULAR_ICONS] {
             assert_eq!(plan(Unit, kind, false, true, false), c(true));
             assert_eq!(plan(Unit, kind, false, false, false), n(10));
             assert_eq!(plan(Placed, kind, false, true, false), n(0));
         }
         // Pure visuals above the detail setting: nothing, 0.
-        assert_eq!(plan(Unit, GraphicKind(4), false, true, true), n(0));
+        assert_eq!(plan(Unit, GraphicKind::EXPLOSION, false, true, true), n(0));
         assert_eq!(plan(Unit, GraphicKind(99), false, true, true), n(0));
         // unknown kinds: 10, but 0 for the point pair and the weather
         for entry in [Unit, BetweenUnits, UnitToPoint, Placed, Transformation, Line] {
@@ -687,25 +733,25 @@ mod tests {
             assert_eq!(plan(entry, GraphicKind(-1), true, true, true), n(10), "{entry:?}");
         }
         assert_eq!(plan(Between, GraphicKind(0x11), true, true, true), n(0));
-        assert_eq!(plan(Weather, GraphicKind(4), true, true, true), n(0));
+        assert_eq!(plan(Weather, GraphicKind::EXPLOSION, true, true, true), n(0));
         // a unit's kinds with and without the living unit
-        assert_eq!(plan(Unit, GraphicKind(4), true, false, false), c(true));
-        assert_eq!(plan(Unit, GraphicKind(9), true, false, false), n(10));
-        assert_eq!(plan(Unit, GraphicKind(9), true, true, false), c(true));
-        assert_eq!(plan(Unit, GraphicKind(0x3b), true, false, false), c(false));
+        assert_eq!(plan(Unit, GraphicKind::EXPLOSION, true, false, false), c(true));
+        assert_eq!(plan(Unit, GraphicKind::MUZZLE_FLASH, true, false, false), n(10));
+        assert_eq!(plan(Unit, GraphicKind::MUZZLE_FLASH, true, true, false), c(true));
+        assert_eq!(plan(Unit, GraphicKind::MULTI_EFFECT, true, false, false), c(false));
         // two units: both, the first, none
-        assert_eq!(plan(BetweenUnits, GraphicKind(0x40), true, true, false), n(10));
-        assert_eq!(plan(BetweenUnits, GraphicKind(0x40), true, true, true), c(true));
-        assert_eq!(plan(BetweenUnits, GraphicKind(0x16), true, true, false), c(true));
-        assert_eq!(plan(BetweenUnits, GraphicKind(0x26), true, false, false), c(true));
-        assert_eq!(plan(UnitToPoint, GraphicKind(0x41), true, false, false), c(true));
-        assert_eq!(plan(UnitToPoint, GraphicKind(0x43), true, false, false), n(10));
-        assert_eq!(plan(Placed, GraphicKind(0x3b), true, false, false), c(false));
-        assert_eq!(plan(Placed, GraphicKind(0x3c), true, false, false), c(true));
-        assert_eq!(plan(Line, GraphicKind(0x3b), true, false, false), c(false));
-        assert_eq!(plan(Transformation, GraphicKind(0x32), true, false, false), c(true));
-        assert_eq!(plan(Between, GraphicKind(0x2d), true, false, false), c(true));
-        assert_eq!(plan(Weather, GraphicKind(0x3d), true, false, false), c(true));
+        assert_eq!(plan(BetweenUnits, GraphicKind::TRACER_BEAM, true, true, false), n(10));
+        assert_eq!(plan(BetweenUnits, GraphicKind::TRACER_BEAM, true, true, true), c(true));
+        assert_eq!(plan(BetweenUnits, GraphicKind::WINTER_BREATH, true, true, false), c(true));
+        assert_eq!(plan(BetweenUnits, GraphicKind::SHELLS, true, false, false), c(true));
+        assert_eq!(plan(UnitToPoint, GraphicKind::CONFIRMATION, true, false, false), c(true));
+        assert_eq!(plan(UnitToPoint, GraphicKind::PULSE_CANNON_BALL, true, false, false), n(10));
+        assert_eq!(plan(Placed, GraphicKind::MULTI_EFFECT, true, false, false), c(false));
+        assert_eq!(plan(Placed, GraphicKind::GOAL, true, false, false), c(true));
+        assert_eq!(plan(Line, GraphicKind::MULTI_EFFECT, true, false, false), c(false));
+        assert_eq!(plan(Transformation, GraphicKind::DECAL, true, false, false), c(true));
+        assert_eq!(plan(Between, GraphicKind::MARCHING_LINE, true, false, false), c(true));
+        assert_eq!(plan(Weather, GraphicKind::SNOW, true, false, false), c(true));
         // every kind each entry creates (the C++ switches' cases)
         let count = |entry| (-1..0x60).filter(|&k| needs(entry, GraphicKind(k)).is_some()).count();
         assert_eq!(

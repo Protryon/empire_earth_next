@@ -14,11 +14,11 @@ use ee_sim::world::unit::Units;
 use ee_sim::world::{TileView, Unit, UnitView, WorldView};
 
 use crate::gfx::effect_confirm::EeGfxConfirmGoal;
+use crate::gfx::effect_damage::EeGfxDamagedTick;
 use crate::gfx::effect_glow::EeGfxGlowArea;
 use crate::gfx::effect_obj::{EeGfxEffectAsk, EeGfxEffectTick, EffectRegionsId};
 use crate::gfx::effect_reads::{terrain, EffectScope, Gobj, GraphicEffectId, TagKind};
 use crate::gfx::effect_sprite::EeGfx2DPoint;
-use crate::gfx::effect_state::EeGfxDamagedTick;
 
 /// `kUnitTypeWallSpace`, `kUnitTypeGateSpace`.
 const TYPE_WALL_SPACE: u32 = ee_data::known::unit::B_WALL_SPACE as u32;

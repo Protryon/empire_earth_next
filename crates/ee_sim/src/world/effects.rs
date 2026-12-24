@@ -323,7 +323,7 @@ mod tests {
         let (replacement, reused) = world.units_mut().insert(source, false);
         assert_eq!(unit, reused);
         assert_ne!(id, replacement);
-        let icon = AreaIcon { unit, source: id, kind: GraphicKind(0xf), graphic_effect, reserved: None };
+        let icon = AreaIcon { unit, source: id, kind: GraphicKind::SQUARE_ICONS, graphic_effect, reserved: None };
         assert_eq!(
             world.take_outputs().unwrap(),
             [Output::AreaIcon(icon), Output::AreaIcon(AreaIcon { reserved: Some(retained), ..icon })]
