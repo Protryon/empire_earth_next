@@ -538,7 +538,7 @@ mod tests {
         EeUnitRecord {
             id,
             owner: id >> 24,
-            player: Some(PlayerHandle::fixture(player)),
+            player: r(player),
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             unit_type,
             category: Some(category),
