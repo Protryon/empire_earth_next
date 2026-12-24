@@ -484,14 +484,19 @@ pub fn dump_media(
 /// scenario, its end time, any cinematic ended; the local player's minimap redrawn).
 /// The legacy harness's --no-human-defeat guard breaks at its entry (tools/harness/no_human_defeat.py OUT_SYMBOL).
 #[inline(never)]
-pub fn world_remove_player(owner: &crate::sim_world::WorldCell, won: bool, id: u32, sim_world: &mut ee_sim::World) {
+pub fn world_remove_player(
+    owner: &crate::sim_world::WorldCell,
+    won: bool,
+    id: PlayerId,
+    sim_world: &mut ee_sim::World,
+) {
     let w = super::records::world_handle(&sim_world.shared);
     let removed = {
         let arena = &mut *sim_world;
-        let pl = player(id, arena);
+        let pl = super::records::player_in(arena, id.index());
         let departure = ee_sim::units::player_diplomacy::Departure::Finished {
             won,
-            local: id as i32 == current(arena),
+            local: i32::from(id.raw()) == current(arena),
             scenario: crate::gamecpp::records::world_options(w).is_scenario_game,
             time: if owner.try_physics().is_none() { 0 } else { arena.saved_physics().game_time as u32 },
         };
@@ -507,7 +512,7 @@ pub fn world_remove_player(owner: &crate::sim_world::WorldCell, won: bool, id: u
 /// game's saved options before any cinematic or minimap callbacks.
 pub(crate) fn publish_departure(
     owner: &crate::sim_world::WorldCell,
-    id: u32,
+    id: PlayerId,
     player: PlayerHandle,
     sim_world: &mut ee_sim::World,
 ) {
@@ -609,15 +614,10 @@ pub(crate) fn apply_engines(
 fn start_teams(owner: &crate::sim_world::WorldCell, teams: ee_sim::app::teams::Teams, sim_world: &mut ee_sim::World) {
     if !teams.is_empty() {
         ee_sim::app::teams_ffi::append_in(sim_world, teams);
-        let mut i = num_players(sim_world);
-        while i <= 16 {
-            if player(i, sim_world).is_none() {
-                ({
-                    let world = &mut *sim_world;
-                    ee_sim::app::teams_ffi::remove_player_in(world, i)
-                });
+        for id in (num_players(sim_world) as usize..PlayerId::MAX_SLOTS).filter_map(PlayerId::from_index) {
+            if super::records::player_in(sim_world, id.index()).is_none() {
+                ee_sim::app::teams_ffi::remove_player_in(sim_world, id);
             }
-            i += 1;
         }
     } else {
         let players = num_players(sim_world);
@@ -1155,8 +1155,8 @@ fn install_roster_size(owner: &crate::sim_world::WorldCell, world: &mut ee_sim::
 }
 
 /// Mirror the departed seat in the game's saved options.
-pub(super) fn mark_options_out(id: u32, sim_world: &ee_sim::World) {
-    let Some(seat) = PlayerId::from_index(id as usize).and_then(LobbySeat::of_player) else { return };
+pub(super) fn mark_options_out(id: PlayerId, sim_world: &ee_sim::World) {
+    let Some(seat) = LobbySeat::of_player(id) else { return };
     let world = crate::gamecpp::records::world_handle(&sim_world.shared);
     let slot = super::global_objects::opt_slot(super::records::world_options_ptr(world), seat);
     crate::gamecpp::records::edit_options_player(slot, |r| r.set_kind(PlayerKind::Observer));

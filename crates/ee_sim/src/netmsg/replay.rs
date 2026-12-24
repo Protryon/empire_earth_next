@@ -399,7 +399,8 @@ impl Message<'_> {
                 order.apply_offline(world, victory.input(world));
             }
             None if self.kind == t::MIGRATION_SLOT_INFO => {
-                let migration = crate::units::game_over::Migration { seat: record.u8(1), slot: record.u8(2) };
+                let Some(seat) = crate::ids::PlayerId::new(record.u8(1)) else { return Ok(None) };
+                let migration = crate::units::game_over::Migration { seat, slot: record.u8(2) };
                 migration.replay(world, rules.victory.ok_or(())?.input(world));
             }
             // Legacy requests omit the proposed name. New tapes retain

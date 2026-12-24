@@ -1453,8 +1453,8 @@ pub(super) fn lua_resign(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let command = s.command();
     let pending = command.execute(|world| {
         let pending = crate::units::game_over::Resignation::computer(world, input.player.0)?;
-        if let Some((slot, player)) = pending.departed {
-            world.announce_departure(slot, player);
+        if let Some((id, player)) = pending.departed {
+            world.announce_departure(id, player);
         }
         command.state().owner.flush_outputs_in(world);
         Some(pending)

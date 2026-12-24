@@ -1041,7 +1041,7 @@ impl TimedEffect {
                     }
                     if victory.player_result(world, slot, won) {
                         use crate::world::outputs::{MediaRequest, ScenarioNotice};
-                        MediaRequest::scenario_notice(ScenarioNotice::SeatOut(u32::from(slot.raw()))).queue(world);
+                        MediaRequest::scenario_notice(ScenarioNotice::SeatOut(slot)).queue(world);
                         if victory.cinematic {
                             crate::scenario::cinematic::end_offline(world, manager);
                         }

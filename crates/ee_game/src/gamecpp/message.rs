@@ -293,18 +293,18 @@ fn load_unit_data(m: &NetMessage, sim_world: &mut ee_sim::World) {
 /// After a host migration, a player moved to its new slot; one left without a slot announced as dropped and (unless
 /// observing) removed as defeated; the local client told a new host is set.
 fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &mut ee_sim::World) {
+    let Some(seat) = PlayerId::new(get_byte(m, 1)) else { return };
     let text = new_str();
     let format = new_str();
-    let index = get_byte(m, 1) as i64;
-    let migration = ee_sim::units::game_over::Migration { seat: index as u8, slot: get_byte(m, 2) };
+    let migration = ee_sim::units::game_over::Migration { seat, slot: get_byte(m, 2) };
     if NetSlot::from_wire(migration.slot).is_none() {
-        let slot = super::records::player_rts(world_player(index, sim_world), sim_world).slot;
+        let slot = super::records::player_rts(super::records::player_in(sim_world, seat.index()), sim_world).slot;
         if NetSlot::from_wire(slot).is_some_and(|slot| slot != NetSlot::Host) {
             res(&format, IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME);
             format_into(
                 text.0,
                 &wstr::bytes(format.0),
-                &[&crate::gamecpp::player_name(world_player(index, sim_world), sim_world)],
+                &[&crate::gamecpp::player_name(super::records::player_in(sim_world, seat.index()), sim_world)],
             );
             chat(text.0, 1);
         }
@@ -313,10 +313,10 @@ fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_
         let world = &mut *sim_world;
         migration.begin(world)
     } {
-        super::world::world_remove_player(owner, false, index as u32, sim_world);
+        super::world::world_remove_player(owner, false, seat, sim_world);
         super::world::finish_result(owner, loss, sim_world);
     }
-    if index as u32 == super::records::player_rts(current(sim_world), sim_world).player_id
+    if u32::from(seat.raw()) == super::records::player_rts(current(sim_world), sim_world).player_id
         && super::net::global().is_client()
     {
         res(&text, IDS_NEW_HOST_ESTABLISHED);

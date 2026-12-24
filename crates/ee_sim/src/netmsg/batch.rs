@@ -142,7 +142,8 @@ impl Removal {
     /// Replay a departure accepted for the shared world. Local connection
     /// loss, migration, chat and unregistering peers remain session work.
     pub fn apply_in(self, world: &mut crate::World) -> bool {
-        crate::units::player_diplomacy::Departure::disconnect_in(world, u32::from(self.player))
+        crate::ids::PlayerId::new(self.player)
+            .is_some_and(|player| crate::units::player_diplomacy::Departure::disconnect_in(world, player))
     }
 }
 

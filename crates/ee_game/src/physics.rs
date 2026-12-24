@@ -616,9 +616,7 @@ fn auto_save() {
 fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck, sim_world: &mut ee_sim::World) {
     loop {
         match check.advance(sim_world) {
-            VictoryEvent::Departed { slot, player } => {
-                gc::world::publish_departure(frame.owner, slot, player, sim_world)
-            }
+            VictoryEvent::Departed { id, player } => gc::world::publish_departure(frame.owner, id, player, sim_world),
             VictoryEvent::Announcement { message, .. } => {
                 let (won, name) = message.announcement();
                 frame.owner.announce_result(won, name);
