@@ -359,14 +359,14 @@ pub fn trunc_long(v: f32) -> i32 {
     }
 }
 
-/// Economic and production data copied under one tech store borrow.
 /// The player may have this technology made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Approved {
+pub struct Approved {
     /// what it is; `None` for a number of the table that names no kind
     pub(crate) kind: Option<EETechKind>,
 }
 
+/// Economic and production data copied under one tech store borrow.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Node {
     makes_unit: bool,

@@ -9,7 +9,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
-use crate::tech::calamity_class::kind_number;
 use crate::units::host::LoadTraits;
 
 const NONE: u32 = u32::MAX;

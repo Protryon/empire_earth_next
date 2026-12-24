@@ -29,6 +29,7 @@
 pub(crate) mod wonders;
 
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+#[cfg(test)]
 use crate::tech_tree_ids::EETechKind;
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
