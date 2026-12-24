@@ -169,6 +169,53 @@ deadlock, only cost time.
 3. The actions as values, then the messages as values, then the sessions.
 4. The settings' records; after them the screens' thread locals.
 
+## Does the pointer still follow the mouse? Forms against the old game (23 December)
+
+With the open forms on the UI thread, that thread does more itself. So the time from a motion of the mouse to the picture
+that shows the pointer at its new place was measured in live games, forms (8a3d702320) against the old game (c56af30c1f),
+both with the repaired test driver. Lavapipe on 12 processors, `graphics.texture_filtering=1`.
+
+The rule was set before the first pair: over all five pairs the bursts of motions later than 0.3 s are at most twice the
+old game's plus two, and in each situation the 95 % value is at most 20 ms worse. Each pair ran one after the other with
+the compilers paused; the order alternated. A pair with a load above 14 at the start or the end of a half was void, before
+anyone looked at its result, and repeated.
+
+**The five pairs that count** (load 7.3 to 13.8, 175 motions a situation and game, none left out): the rule holds.
+Bursts 0 / 0.
+
+| Situation | Median, old / forms | 95 %, old / forms | Longest, old / forms |
+|---|---|---|---|
+| menu | 10 / 10 ms | 17 / 21 ms | 29 / 28 ms |
+| game | 25 / 26 ms | 43 / 45 ms | 167 / 89 ms |
+| units chosen | 28 / 27 ms | 46 / 46 ms | 79 / 66 ms |
+| a building's ghost | 29 / 29 ms | 48 / 50 ms | 91 / 56 ms |
+
+**The four void pairs** (140 motions a situation and game), looked at after the fifth pair counted. Alone they would break
+the rule. Bursts 2 / 0.
+
+| Situation | Median, old / forms | 95 %, old / forms | |
+|---|---|---|---|
+| menu | 11 / 16 ms | 24 / 35 ms | |
+| game | 32 / 47 ms | 94 / 77 ms | |
+| units chosen | 37 / 57 ms | 82 / 108 ms | worse than allowed |
+| a building's ghost | 38 / 65 ms | 84 / 110 ms | worse than allowed |
+
+| Void pair | Load at the end, old / forms | What ran beside the overloaded half |
+|---|---|---|
+| 1, first try | 13.7 / 26.1 | two games of another worktree |
+| 5, first try | 17.6 / 12.1 | not known |
+| 5, second try | 12.2 / 25.4 | the test programs of the landing |
+| 5, third try | 10.2 / 29.0 | this lane's own tests, then the landing's |
+
+Three of the four overloaded halves were halves of forms, so the void pairs compare different conditions and cannot say
+which game copes better with an overloaded machine. The counted pairs say only that the two are equal on a machine that is
+not overloaded. A series with the same artificial load beside both is still to come.
+
+**The harness tool for it** is `tools/harness/mouse_stalls.py`: 25 motions in each of the four situations, and more than two
+bursts of late pictures fail the run. Two runs of forms beside other programs (load 20 to 33) passed without a burst; the
+95 % values were 42 to 49 ms in the menu, 69 to 77 in a game, 88 to 97 with units chosen and 88 to 103 with a ghost. To see it
+fail, the game was stopped for one second in every three, once it ran: 11 bursts, 95 % at 902 and 792 ms, and the run failed.
+
 ## The interface's picture
 
 The UI thread and the graphics thread had one recursive lock, the frame lock, because the renderer read the forms. It is
