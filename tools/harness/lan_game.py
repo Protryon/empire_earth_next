@@ -1229,7 +1229,7 @@ def lost_host(a, host, joiner, third, summary):
     host.iclick('ws_launch', 'Start Game')
     wait_launched((host, *ends), 1)
     for g in (host, *ends):
-        fixture_driver.wait_running(g, players=4, timeout=240)
+        fixture_driver.wait_running(g, players=4 + a.ai_players, timeout=240)
     time.sleep(15)
     if a.lost_host == 'exits':
         fg.press(host, None, GAME, 'hud_options', (PAUSE,), 'the pause menu to leave')
